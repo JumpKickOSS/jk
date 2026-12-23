@@ -84,64 +84,6 @@ class JdkInventoryTest {
     }
 
     @Test
-    void record_hashes_the_tree(@TempDir Path tmp) throws IOException {
-        Path jdks = Files.createDirectories(tmp.resolve("jdks"));
-        Path home = fakeJdk(jdks.resolve("temurin-25.0.4"), "25.0.4", "Eclipse Adoptium");
-        JdkInventory inv = new JdkInventory(jdks, tmp.resolve("jk-jdks.toml"));
-        inv.record(new InstalledJdk("temurin-25.0.4", home), true);
-        String body = Files.readString(inv.file());
-        assertThat(body).contains("sha256 = \"");
-        String sha = body.lines()
-                .filter(l -> l.startsWith("sha256"))
-                .map(l -> l.substring(l.indexOf('"') + 1, l.lastIndexOf('"')))
-                .findFirst()
-                .orElseThrow();
-        assertThat(sha).isEqualTo(JdkFingerprint.compute(home));
-
-        List<JdkInventory.Finding> findings = inv.verify();
-        assertThat(findings).hasSize(1);
-        assertThat(findings.getFirst().kind()).isEqualTo(JdkInventory.Finding.Kind.OK);
-    }
-
-    @Test
-    void verify_detects_tamper_missing_unhashed_untracked(@TempDir Path tmp) throws IOException {
-        Path jdks = Files.createDirectories(tmp.resolve("jdks"));
-        Path hashed = fakeJdk(jdks.resolve("temurin-25.0.4"), "25.0.4", "Eclipse Adoptium");
-        Path unhashed = fakeJdk(jdks.resolve("temurin-21.0.5"), "21.0.5", "Eclipse Adoptium");
-        JdkInventory inv = new JdkInventory(jdks, tmp.resolve("jk-jdks.toml"));
-        inv.record(new InstalledJdk("temurin-25.0.4", hashed), true);
-        inv.record(new InstalledJdk("temurin-21.0.5", unhashed), false);
-        Files.writeString(hashed.resolve("extra"), "x\n");
-        Path extra = fakeJdk(jdks.resolve("corretto-25.0.4"), "25.0.4", "Amazon.com Inc.");
-
-        List<JdkInventory.Finding> findings = inv.verify();
-        assertThat(findings)
-                .extracting(JdkInventory.Finding::kind)
-                .contains(
-                        JdkInventory.Finding.Kind.TAMPERED,
-                        JdkInventory.Finding.Kind.UNHASHED,
-                        JdkInventory.Finding.Kind.UNTRACKED);
-
-        inv.repair();
-        assertThat(inv.verify().stream().allMatch(JdkInventory.Finding::ok)).isTrue();
-        assertThat(Files.readString(inv.file())).contains("id = \"corretto-25.0.4\"");
-        assertThat(extra).isDirectory();
-    }
-
-    @Test
-    void remove_clears_matching_defaults(@TempDir Path tmp) throws IOException {
-        Path jdks = Files.createDirectories(tmp.resolve("jdks"));
-        Path home = fakeJdk(jdks.resolve("temurin-25.0.4"), "25.0.4", "Eclipse Adoptium");
-        JdkInventory inv = new JdkInventory(jdks, tmp.resolve("jk-jdks.toml"));
-        inv.setDefault(new InstalledJdk("temurin-25.0.4", home));
-        inv.setGraal(new InstalledJdk("temurin-25.0.4", home));
-        inv.remove("temurin-25.0.4");
-        assertThat(inv.defaultId()).contains("temurin-25.0.4");
-        assertThat(inv.graalId()).contains("temurin-25.0.4");
-        assertThat(Files.readString(inv.file())).doesNotContain("[[jdk]]");
-    }
-
-    @Test
     void round_trip_parse_render(@TempDir Path tmp) throws IOException {
         Path jdks = Files.createDirectories(tmp.resolve("jdks"));
         Path home = fakeJdk(jdks.resolve("temurin-25.0.4"), "25.0.4", "Eclipse Adoptium");
@@ -151,29 +93,6 @@ class JdkInventoryTest {
         String once = Files.readString(inv.file());
         JdkInventory.Snapshot parsed = JdkInventory.parse(once);
         assertThat(JdkInventory.render(parsed)).isEqualTo(once);
-    }
-
-    @Test
-    void external_and_unowned_defaults_verify_ok_and_survive_repair(@TempDir Path tmp) throws IOException {
-        Path jdks = Files.createDirectories(tmp.resolve("jdks"));
-        // External home (sdkman-style): no ownership marker, jk never fingerprints it.
-        Path external = fakeUnownedJdk(tmp.resolve("sdkman/25.0.4-tem"), "25.0.4", "Eclipse Adoptium");
-        // Unowned tree in the shared jdks root (IntelliJ-installed): no ownership marker.
-        Path unowned = fakeUnownedJdk(jdks.resolve("corretto-21.0.5"), "21.0.5", "Amazon.com Inc.");
-        JdkInventory inv = new JdkInventory(jdks, tmp.resolve("jk-jdks.toml"));
-        inv.setDefault(new InstalledJdk("25.0.4-tem", external));
-        inv.setGraal(new InstalledJdk("corretto-21.0.5", unowned));
-
-        // Neither row can ever be UNHASHED or TAMPERED — jk doesn't own the bytes.
-        assertThat(inv.verify().stream().allMatch(JdkInventory.Finding::ok)).isTrue();
-
-        // Repair keeps both rows and both pointers — it must never clear a default whose home
-        // still resolves, and never drop a row for a tree it merely doesn't own.
-        inv.repair();
-        assertThat(inv.defaultId()).contains("25.0.4-tem");
-        assertThat(inv.graalId()).contains("corretto-21.0.5");
-        assertThat(inv.defaultHome()).contains(external.toRealPath());
-        assertThat(inv.verify().stream().allMatch(JdkInventory.Finding::ok)).isTrue();
     }
 
     @Test
@@ -219,11 +138,6 @@ class JdkInventoryTest {
         // The row records WHICH install the user chose; the same-basename tree under the jdks
         // root must not shadow it.
         assertThat(inv.defaultHome()).contains(external.toRealPath());
-    }
-
-    private static Path fakeUnownedJdk(Path home, String version, String implementor) throws IOException {
-        writeFakeBin(home, version, implementor);
-        return home;
     }
 
     /** The inventory and its lock file are owner-only under the state root, whatever the umask. */

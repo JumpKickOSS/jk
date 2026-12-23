@@ -2,7 +2,6 @@
 package cc.jumpkick.scaffold;
 
 import cc.jumpkick.host.GitConfigFiles;
-import cc.jumpkick.host.WorkingDirectory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,33 +47,7 @@ public final class NewGroupGuess {
 
     private NewGroupGuess() {}
 
-    /** Convenience entry point that uses the working directory and {@code $HOME}. */
-    public static String guess() {
-        return guess(
-                WorkingDirectory.current(),
-                Optional.ofNullable(System.getProperty("user.home"))
-                        .map(Path::of)
-                        .orElse(null));
-    }
-
-    /**
-     * The group from git's user file alone, walking no directory: for the engine's new-project form,
-     * whose process has a working directory that belongs to no project. The walk {@link #guess()}
-     * makes from there read whichever repository the engine happened to start in (under a test
-     * JVM, the checkout's own {@code .git/config}).
-     */
-    public static String forUser() {
-        return forUser(Optional.ofNullable(System.getProperty("user.home"))
-                .map(Path::of)
-                .orElse(null));
-    }
-
-    /** As {@link #forUser()}, for the user whose home is {@code home}. */
-    static String forUser(@Nullable Path home) {
-        return forUser(home, GitConfigFiles.named());
-    }
-
-    /** As {@link #forUser(Path)}, with git's user file named by {@code GIT_CONFIG_GLOBAL} given. */
+    /** The group guessed for the user, with git's user file named by {@code GIT_CONFIG_GLOBAL} given. */
     static String forUser(@Nullable Path home, @Nullable Path named) {
         return userEmail(home, named).map(NewGroupGuess::groupForEmail).orElse(FALLBACK);
     }

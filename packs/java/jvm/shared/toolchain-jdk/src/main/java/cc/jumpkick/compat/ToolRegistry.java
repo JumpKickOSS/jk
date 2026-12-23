@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.util.ToolUse;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
@@ -45,10 +40,6 @@ public final class ToolRegistry {
 
     public ToolRegistry(Path toolsRoot) {
         this.toolsRoot = Objects.requireNonNull(toolsRoot, "toolsRoot");
-    }
-
-    public Path toolsRoot() {
-        return toolsRoot;
     }
 
     /**
@@ -95,7 +86,7 @@ public final class ToolRegistry {
 
     /**
      * The family directory of distributions whose URL a repository chose: {@code <slug>-wrapper},
-     * beside {@code <slug>}, so {@link #list} of a tool never shows them as versions.
+     * beside {@code <slug>}, never among the tool's own versions.
      */
     public static String wrapperFamily(BuildTool tool) {
         return tool.slug() + "-wrapper";
@@ -143,43 +134,5 @@ public final class ToolRegistry {
         if (!Files.isDirectory(dir)) return Optional.empty();
         ToolUse.record(toolsRoot, tool.slug(), dir);
         return Optional.of(new InstalledTool(tool, version, dir));
-    }
-
-    /** Record that a build is using {@code tool}, an install this registry listed rather than found. */
-    public InstalledTool used(InstalledTool tool) {
-        ToolUse.record(toolsRoot, tool.tool().slug(), tool.home());
-        return tool;
-    }
-
-    /** Usable installs of {@code tool}: a broken link is not one, so it is not listed. */
-    public List<InstalledTool> list(BuildTool tool) throws IOException {
-        return list(tool, false);
-    }
-
-    /**
-     * As {@link #list}, but {@code includeBrokenLinks} also returns entries whose symlink target is
-     * gone.
-     *
-     * <p>Both answers live here because both are questions about this layout. {@code jk doctor}
-     * wants the broken ones — it exists to prune them — and had its own copy of the
-     * {@code <slug>/<version>} walk to get them, which is one layout with two readers and one
-     * rename away from disagreeing.
-     */
-    public List<InstalledTool> list(BuildTool tool, boolean includeBrokenLinks) throws IOException {
-        Path slugDir = toolsRoot.resolve(tool.slug());
-        if (!Files.exists(slugDir)) return List.of();
-        List<InstalledTool> result = new ArrayList<>();
-        List<Path> installs = new ArrayList<>();
-        PathUtil.forEachChild(slugDir, (p, attrs) -> {
-            if (p.getFileName().toString().startsWith(STAGE_PREFIX)) return true;
-            if (attrs.isDirectory()
-                    || !attrs.isRegularFile() && Files.isDirectory(p)
-                    || includeBrokenLinks && attrs.isSymbolicLink()) installs.add(p);
-            return true;
-        });
-        installs.stream()
-                .sorted(Comparator.comparing(Path::getFileName))
-                .forEach(p -> result.add(new InstalledTool(tool, p.getFileName().toString(), p)));
-        return result;
     }
 }

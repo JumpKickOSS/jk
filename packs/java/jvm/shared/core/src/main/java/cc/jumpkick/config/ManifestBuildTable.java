@@ -266,8 +266,8 @@ final class ManifestBuildTable {
             "suites");
 
     /**
-     * {@code [test] quarantine}: {@code false}, or {@code { flakes = N, runs = M }} with {@code 1 <= N
-     * <= M}. Only the workspace root's is read ({@link TestQuarantine.Policy#of}).
+     * {@code [test] quarantine}: {@code false}, or {@code { flakes = N, runs = M }} with {@code 1
+     * <= N <= M}.
      */
     private static void checkQuarantine(TomlTable test) {
         if (!test.contains("quarantine")) return;
@@ -276,8 +276,8 @@ final class ManifestBuildTable {
         if (Boolean.FALSE.equals(raw)) return;
         if (!(raw instanceof TomlTable t)) throw JkBuildParseException.at(test, "quarantine", shape);
         rejectUnknownKeys(t, List.of("flakes", "runs"), "[test].quarantine");
-        long flakes = count(t, "flakes", TestQuarantine.Policy.DEFAULT.flakes(), shape);
-        long runs = count(t, "runs", TestQuarantine.Policy.DEFAULT.runs(), shape);
+        long flakes = count(t, "flakes", QuarantinePolicy.DEFAULT.flakes(), shape);
+        long runs = count(t, "runs", QuarantinePolicy.DEFAULT.runs(), shape);
         if (flakes < 1 || runs < flakes) {
             throw JkBuildParseException.at(test, "quarantine", "[test].quarantine needs 1 <= flakes <= runs");
         }

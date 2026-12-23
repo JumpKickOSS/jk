@@ -23,13 +23,7 @@ import org.jspecify.annotations.Nullable;
 public final class FakePrograms {
 
     /** What a fake does: a {@code /bin/sh} body and a batch body ({@code @echo off} is added). */
-    public record Script(String sh, String cmd) {
-
-        /** Prints {@code line} and exits 0, whatever its arguments. */
-        public static Script printing(String line) {
-            return new Script("echo " + line, "echo " + line);
-        }
-    }
+    public record Script(String sh, String cmd) {}
 
     /** The batch file a {@linkplain #windowsShim() shim} named {@code x.exe} runs: {@code x.fake.cmd}. */
     public static final String SHIM_SCRIPT_SUFFIX = ".fake.cmd";

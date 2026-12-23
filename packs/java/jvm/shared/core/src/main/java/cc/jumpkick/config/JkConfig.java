@@ -2,15 +2,13 @@
 package cc.jumpkick.config;
 
 import java.nio.file.Path;
-import java.util.Locale;
-import java.util.Optional;
 import lombok.With;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Immutable CLI-wide settings (color, offline, quiet, …) after merging file layers and env.
- * {@code null} means unset — use the built-in default, which the {@code …Or(fallback)} readers
- * below supply. CLI flags are applied by the caller after {@link JkConfigLoader#load}.
+ * Immutable CLI-wide settings (color, offline, quiet, …) after merging file layers and env. {@code
+ * null} means unset — use the built-in default, which the {@code …Or(fallback)} readers below
+ * supply. CLI flags are applied by the caller after the layers are merged.
  *
  * <p>The components are {@code @Nullable T}, not {@code Optional<T>}: a record component is a field
  * plus an accessor, and the house rule is that {@code Optional} is a return type only. Twelve
@@ -65,16 +63,6 @@ public record JkConfig(
         AUTO,
         ALWAYS,
         NEVER;
-
-        public static Optional<ColorChoice> parse(@Nullable String s) {
-            if (s == null || s.isBlank()) return Optional.empty();
-            return switch (s.trim().toLowerCase(Locale.ROOT)) {
-                case "auto" -> Optional.of(AUTO);
-                case "always" -> Optional.of(ALWAYS);
-                case "never" -> Optional.of(NEVER);
-                default -> Optional.empty();
-            };
-        }
     }
 
     /**
@@ -86,16 +74,6 @@ public record JkConfig(
         AUTO,
         ALWAYS,
         NEVER;
-
-        public static Optional<NotifyChoice> parse(@Nullable String s) {
-            if (s == null || s.isBlank()) return Optional.empty();
-            return switch (s.trim().toLowerCase(Locale.ROOT)) {
-                case "auto" -> Optional.of(AUTO);
-                case "always", "true", "yes", "on", "1" -> Optional.of(ALWAYS);
-                case "never", "false", "no", "off", "0" -> Optional.of(NEVER);
-                default -> Optional.empty();
-            };
-        }
     }
 
     /** Empty config — every setting unset. Used as the seed before layers merge. */
@@ -129,11 +107,6 @@ public record JkConfig(
         return over != null ? over : under;
     }
 
-    /** Convenience: color with a fallback when empty. */
-    public ColorChoice colorOr(ColorChoice fallback) {
-        return color != null ? color : fallback;
-    }
-
     public boolean offlineOr(boolean fallback) {
         return offline != null ? offline : fallback;
     }
@@ -152,53 +125,5 @@ public record JkConfig(
     public boolean rebuildOr(boolean fallback) {
         if (force == null && rebuild == null) return fallback;
         return Boolean.TRUE.equals(force) || Boolean.TRUE.equals(rebuild);
-    }
-
-    /** True when {@code --no-ansi} was set — all ANSI sequences suppressed, ASCII only. */
-    public boolean noAnsiOr(boolean fallback) {
-        return noAnsi != null ? noAnsi : fallback;
-    }
-
-    /**
-     * True when ANSI was forced on — outranks the {@code TERM=dumb}/{@code CI} suppressors, so a
-     * test (or a user in CI) can pin the mode instead of inheriting it.
-     */
-    public boolean forceAnsiOr(boolean fallback) {
-        return forceAnsi != null ? forceAnsi : fallback;
-    }
-
-    /** True when {@code --no-osc} was set — no window title, taskbar progress, or notifications. */
-    public boolean noOscOr(boolean fallback) {
-        return noOsc != null ? noOsc : fallback;
-    }
-
-    public boolean noProgressOr(boolean fallback) {
-        return noProgress != null ? noProgress : fallback;
-    }
-
-    public boolean quietOr(boolean fallback) {
-        return quiet != null ? quiet : fallback;
-    }
-
-    public boolean verboseOr(boolean fallback) {
-        return verbose != null ? verbose : fallback;
-    }
-
-    /** The {@code -C}/{@code --dir} / {@code config.dir} root, or {@code fallback}. */
-    public Path dirOr(Path fallback) {
-        return dir != null ? dir : fallback;
-    }
-
-    /** Notify policy with fallback (default {@link NotifyChoice#AUTO}). */
-    public NotifyChoice notifyOr(NotifyChoice fallback) {
-        return notifyPolicy != null ? notifyPolicy : fallback;
-    }
-
-    /**
-     * True when live-plan process output should start open ({@code config.build-output} /
-     * {@code JK_BUILD_OUTPUT}). Default {@code false}.
-     */
-    public boolean buildOutputOr(boolean fallback) {
-        return buildOutput != null ? buildOutput : fallback;
     }
 }

@@ -22,11 +22,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
-import org.tomlj.TomlTable;
 
 /**
  * Short-name → {@code group:artifact} catalog, with a {@code [packages]} table naming the library a
@@ -66,11 +64,6 @@ public final class LibraryCatalog {
     /** ETag sidecar next to {@code cacheFile} for conditional-GET revalidation. */
     public static Path etagFileFor(Path cacheFile) {
         return cacheFile.resolveSibling("." + cacheFile.getFileName() + ".etag");
-    }
-
-    /** The validating {@code ETag} sidecar for {@link #downloadedFile()}. */
-    public static Path etagFile() {
-        return etagFileFor(downloadedFile());
     }
 
     /** Path of the project/workspace catalog file under {@code root}. */
@@ -244,63 +237,11 @@ public final class LibraryCatalog {
         return Optional.empty();
     }
 
-    /**
-     * The library a package belongs to, by the {@code [packages]} tables: the longest package
-     * prefix ({@code com.google.common} covers {@code com.google.common.collect}, not
-     * {@code com.google.commonest}) in the highest layer that has one, its name resolved through
-     * {@link #lookup}. Empty when no table names a prefix of the package.
-     */
-    public Optional<Module> moduleForPackage(@Nullable String pkg) {
-        if (pkg == null || pkg.isBlank()) return Optional.empty();
-        for (Layer layer : layers) {
-            String best = null;
-            for (String prefix : layer.packages.keySet()) {
-                if (!(pkg.equals(prefix) || pkg.startsWith(prefix + "."))) continue;
-                if (best == null || prefix.length() > best.length()) best = prefix;
-            }
-            if (best != null) return lookup(layer.packages.get(best));
-        }
-        return Optional.empty();
-    }
-
-    /** Every {@code [packages]} row across the layers, package prefix → short name, a higher layer's row winning. */
-    public Map<String, String> packages() {
-        Map<String, String> out = new TreeMap<>();
-        for (int i = layers.size() - 1; i >= 0; i--) out.putAll(layers.get(i).packages);
-        return Collections.unmodifiableMap(out);
-    }
-
-    /**
-     * Reverse lookup: first short name whose module key equals {@code moduleKey} (layers in lookup
-     * order). Empty when blank or unmapped.
-     */
-    public Optional<String> nameForModule(@Nullable String moduleKey) {
-        if (moduleKey == null || moduleKey.isBlank()) return Optional.empty();
-        for (Layer layer : layers) {
-            for (var e : layer.libraries.entrySet()) {
-                if (moduleKey.equals(e.getValue().moduleKey())) return Optional.of(e.getKey());
-            }
-        }
-        return Optional.empty();
-    }
-
     /** All names across every layer, sorted lexicographically. */
     public Set<String> names() {
         Set<String> all = new TreeSet<>();
         for (Layer layer : layers) all.addAll(layer.libraries.keySet());
         return all;
-    }
-
-    /**
-     * For diagnostics: report which layer a name resolves through. Empty when no layer carries it.
-     */
-    public Optional<Source> source(String name) {
-        if (name == null) return Optional.empty();
-        for (Layer layer : layers) {
-            Module hit = layer.libraries.get(name);
-            if (hit != null) return Optional.of(new Source(layer.name, hit));
-        }
-        return Optional.empty();
     }
 
     /** All layers, in lookup order (highest precedence first). */
@@ -366,9 +307,6 @@ public final class LibraryCatalog {
             return group + ":" + artifact;
         }
     }
-
-    /** Where a lookup resolved — used by {@code jk library list}. */
-    public record Source(String layer, Module module) {}
 
     /** One catalog layer: its libraries and its {@code [packages]} rows (package prefix → short name). */
     private record Layer(String name, Map<String, Module> libraries, Map<String, String> packages) {}
@@ -532,35 +470,5 @@ public final class LibraryCatalog {
             if (key.charAt(key.length() - 1) == q) return key.substring(1, key.length() - 1);
         }
         return key;
-    }
-
-    /**
-     * Parse an already-located {@code [libraries]} sub-table. Used when a caller already navigated
-     * to the table (tests / importers).
-     */
-    public static Map<String, Module> parseLibrariesTable(TomlTable table, String displayPath) {
-        Map<String, Module> out = new LinkedHashMap<>();
-        for (String name : table.keySet()) {
-            Object raw = table.get(List.of(name));
-            if (!(raw instanceof String coord)) {
-                throw new IllegalStateException(
-                        displayPath + ".libraries." + name + " must be a string of the form \"group:artifact\"");
-            }
-            int sep = coord.indexOf(':');
-            if (sep <= 0 || sep == coord.length() - 1) {
-                throw new IllegalStateException(
-                        displayPath + ".libraries." + name + " must be \"group:artifact\" — got: " + coord);
-            }
-            if (coord.indexOf(':', sep + 1) >= 0) {
-                throw new IllegalStateException(displayPath
-                        + ".libraries."
-                        + name
-                        + " carries a version — strip it; the catalog is name→coord only: "
-                        + coord);
-            }
-            rejectReservedSeparator(displayPath, name, coord);
-            out.put(name, new Module(coord.substring(0, sep), coord.substring(sep + 1)));
-        }
-        return out;
     }
 }

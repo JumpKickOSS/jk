@@ -4,7 +4,6 @@ package cc.jumpkick.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Files;
@@ -31,13 +30,10 @@ class ManifestWarTest {
     }
 
     @Test
-    void an_empty_table_is_a_war_named_like_the_jar_from_src_main_webapp() throws Exception {
+    void an_empty_table_is_an_unnamed_war_from_src_main_webapp() throws Exception {
         JkBuild build = parse("[java.war]\n");
         BuildBlock.War war = Objects.requireNonNull(build.build().war());
         assertThat(war).isEqualTo(new BuildBlock.War(null, "src/main/webapp"));
-        BuildLayout layout = BuildLayout.of(tmp, build);
-        assertThat(layout.warFile(war)).isEqualTo(tmp.resolve("target/web-1.0-SNAPSHOT.war"));
-        assertThat(layout.explodedWarDir(war)).isEqualTo(tmp.resolve("target/web-1.0-SNAPSHOT"));
     }
 
     @Test
@@ -45,7 +41,7 @@ class ManifestWarTest {
         JkBuild build = parse("[java.war]\nname = \"ROOT\"\nwebapp = \"web\"\n");
         BuildBlock.War war = Objects.requireNonNull(build.build().war());
         assertThat(war.webapp()).isEqualTo("web");
-        assertThat(BuildLayout.of(tmp, build).warFile(war)).isEqualTo(tmp.resolve("target/ROOT.war"));
+        assertThat(war.name()).isEqualTo("ROOT");
     }
 
     @Test

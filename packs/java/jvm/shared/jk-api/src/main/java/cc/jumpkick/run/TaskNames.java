@@ -30,8 +30,7 @@ public final class TaskNames {
 
     /**
      * The Mill-friendly alias of {@link #COMPILE_JAVA} that {@code jk explain}, the action cache
-     * and the freshness stamps use. The live plan and the metrics store use {@code compile-java};
-     * {@code EffortWeights.metricsStepName} is the single translation between the two.
+     * and the freshness stamps use. The live plan and the metrics store use {@code compile-java}.
      */
     public static final String COMPILE_MAIN = "compile-main";
 

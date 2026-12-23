@@ -73,10 +73,6 @@ public final class IdeSourceRoots {
         return TestSuites.available(moduleDir, ModuleLayout.isCompact(moduleDir), declared);
     }
 
-    public static boolean isCompact(Path moduleDir) {
-        return ModuleLayout.isCompact(moduleDir);
-    }
-
     private static Kind map(ModuleLayout.Kind k) {
         return switch (k) {
             case SOURCE -> Kind.SOURCE;

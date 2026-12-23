@@ -57,12 +57,7 @@ public record Lockfile(
      * lowest} to {@code highest} (both inclusive) that choose the same ones. {@code 0} below and
      * {@link Integer#MAX_VALUE} above stand for no bound.
      */
-    public record VariantJdk(int jdk, int lowest, int highest) {
-        /** True when the variants chosen for {@link #jdk} are the ones a build on {@code level} chooses. */
-        public boolean holdsFor(int level) {
-            return level >= lowest && level <= highest;
-        }
-    }
+    public record VariantJdk(int jdk, int lowest, int highest) {}
 
     /**
      * The GraalVM reachability-metadata repository release a native build reads, resolved from
@@ -145,24 +140,9 @@ public record Lockfile(
         return edit(e -> e.jkMin = floor);
     }
 
-    /** This lock as written by another jk: {@code generated-by} names the writer, nothing else moves. */
-    public Lockfile withGeneratedBy(String writer) {
-        return edit(e -> e.generatedBy = writer);
-    }
-
     /** This lock as written by the build {@code build} names; null when the writer ran from no archive. */
     public Lockfile withWriterBuild(@Nullable WriterBuild build) {
         return edit(e -> e.writerBuild = build);
-    }
-
-    /** This lock with a content digest of the manifests used to produce it. */
-    public Lockfile withManifestsSha256(String digest) {
-        return edit(e -> e.manifestsSha256 = digest);
-    }
-
-    /** This lock with a durable project identity. */
-    public Lockfile withProjectId(String id) {
-        return edit(e -> e.projectId = id);
     }
 
     /**
@@ -177,11 +157,6 @@ public record Lockfile(
     /** This lock with the resolved reachability-metadata repository pin. */
     public Lockfile withNativeMetadata(NativeMetadata pin) {
         return edit(e -> e.nativeMetadata = pin);
-    }
-
-    /** This lock with a resolved JDK pin. */
-    public Lockfile withJdk(JdkPin pin) {
-        return edit(e -> e.jdk = pin);
     }
 
     /** This lock with a resolved Node.js pin (null clears it). */
@@ -211,16 +186,6 @@ public record Lockfile(
         this(version, generatedBy, resolutionAlgorithm, jdk, kotlin, artifacts, plugins, List.of());
     }
 
-    /** Constructor that stamps a JDK but no Kotlin version. */
-    public Lockfile(
-            int version,
-            String generatedBy,
-            String resolutionAlgorithm,
-            @Nullable JdkPin jdk,
-            List<Artifact> artifacts) {
-        this(version, generatedBy, resolutionAlgorithm, jdk, null, artifacts, List.of());
-    }
-
     /** Constructor that does not stamp a JDK. */
     public Lockfile(int version, String generatedBy, String resolutionAlgorithm, List<Artifact> artifacts) {
         this(version, generatedBy, resolutionAlgorithm, null, null, artifacts, List.of());
@@ -239,11 +204,6 @@ public record Lockfile(
     /** Return a copy with the given plugin entries (replaces any existing). */
     public Lockfile withPlugins(List<PluginEntry> newPlugins) {
         return edit(e -> e.plugins = newPlugins);
-    }
-
-    /** Return a copy with the given provisioned-SDK component pins (replaces any existing). */
-    public Lockfile withSdk(List<SdkEntry> newSdk) {
-        return edit(e -> e.sdk = newSdk);
     }
 
     /** Return a copy with the given {@code [[tool]]} rows (replaces any existing). */
@@ -996,28 +956,6 @@ public record Lockfile(
         public String packageKey() {
             if (!PackageId.isMavenPackageKey(name)) return name;
             return PackageId.parse(name).key();
-        }
-
-        /**
-         * True when {@code moduleOrKey} refers to this row — exact name/key match, or the same
-         * {@code group:artifact} as a full package key ({@code g:a:jar:}). Used by {@code jk why},
-         * tests, and lookups that still speak GA after package identity gained type/classifier.
-         */
-        public boolean matchesModule(String moduleOrKey) {
-            if (moduleOrKey == null || moduleOrKey.isBlank()) return false;
-            if (name.equals(moduleOrKey) || packageKey().equals(moduleOrKey)) return true;
-            String thisGa = gaOf(name);
-            String thatGa = gaOf(moduleOrKey);
-            return thisGa != null && thisGa.equals(thatGa);
-        }
-
-        private static String gaOf(String nameOrKey) {
-            if (!PackageId.isMavenPackageKey(nameOrKey)) return nameOrKey;
-            try {
-                return PackageId.parse(nameOrKey).ga();
-            } catch (RuntimeException e) {
-                return nameOrKey;
-            }
         }
 
         /** This artifact as a {@link Coordinate} at its {@link #version}. */

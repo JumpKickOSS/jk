@@ -23,7 +23,6 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * {@code <root>/engine/<key>.genN.sock}, and on macOS the default {@code TMPDIR} is already
  * {@code /var/folders/xx/yy…/T/}; JUnit's own random suffix pushes the total past what the JDK
  * will bind, so {@code bind} fails with a message about the *path* rather than about the test.
- * The budget is {@link UnixSocketPaths#MAX_PATH_LENGTH} — one number, proven by binding.
  * {@link #root()} is {@code ~/.jk-test-tmp/<pid>}: under the user home on every OS (the
  * environment's, see {@link #namespace()}), never a drive
  * root ({@code C:\tmp}, {@code C:\opt}, {@code /opt}, …).

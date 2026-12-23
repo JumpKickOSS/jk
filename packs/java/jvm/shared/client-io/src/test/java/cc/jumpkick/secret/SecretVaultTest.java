@@ -9,7 +9,6 @@ import cc.jumpkick.host.Settled;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -115,18 +114,6 @@ class SecretVaultTest {
         assertThat(stored.pointer()).isEqualTo(new SecretVault.Pointer("fake", "repo/nexus"));
     }
 
-    @Test
-    void destination_names_the_headless_reason_when_auto_asks_no_keychain() {
-        List<String> reasons = new ArrayList<>();
-        FakeKeychain up = new FakeKeychain();
-
-        assertThat(SecretVault.of(SecretVault.Choice.AUTO, List.of(up), session(Map.of("CI", "true")))
-                        .destination(reasons))
-                .isEmpty();
-        assertThat(reasons).containsExactly("this is a CI server (CI is set)");
-        assertThat(up.probes).isZero();
-    }
-
     private static HostSession session(Map<String, String> env) {
         return new HostSession(env::get, path -> false);
     }
@@ -223,25 +210,6 @@ class SecretVaultTest {
                 .as("a pointer the client did not speak for is the engine's to read")
                 .isEmpty();
         assertThat(keychain.calls).containsExactly("read repo/other");
-    }
-
-    @Test
-    void a_client_read_is_the_secret_or_why_there_is_none() {
-        FakeKeychain keychain = new FakeKeychain();
-        keychain.items.put("repo/nexus", "tok");
-        SecretVault vault = SecretVault.of(SecretVault.Choice.AUTO, List.of(keychain));
-
-        assertThat(vault.readForRequest(new SecretVault.Pointer("fake", "repo/nexus")))
-                .isEqualTo(new SecretVault.ClientRead("tok", null));
-        assertThat(vault.readForRequest(new SecretVault.Pointer("fake", "repo/gone")))
-                .isEqualTo(new SecretVault.ClientRead(null, "it holds no item repo/gone"));
-        assertThat(vault.readForRequest(new SecretVault.Pointer("elsewhere", "repo/nexus"))
-                        .refused())
-                .startsWith("this machine has no elsewhere keychain");
-        keychain.refusing = "denied";
-        assertThat(vault.readForRequest(new SecretVault.Pointer("fake", "repo/nexus"))
-                        .refused())
-                .contains("denied");
     }
 
     @Test

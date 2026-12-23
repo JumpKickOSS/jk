@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.plugin.manifest;
 
-import cc.jumpkick.host.Log;
 import cc.jumpkick.layout.BuildLayout;
-import cc.jumpkick.lock.LockPaths;
-import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.PluginDeclaration;
 import java.io.IOException;
@@ -36,23 +32,6 @@ public final class PluginDescriptorStore {
 
     public static Path fileFor(Path moduleDir, String sha256Hex) {
         return storeDir(moduleDir).resolve(sha256Hex + ".jk-plugin.toml");
-    }
-
-    /** The lock's pinned entry for {@code decl}, or empty when unlocked/no lock. */
-    public static Optional<Lockfile.PluginEntry> lockEntry(Path moduleDir, PluginDeclaration decl) {
-        Path lock = LockPaths.lockFile(moduleDir);
-        if (!Files.isRegularFile(lock)) return Optional.empty();
-        try {
-            for (Lockfile.PluginEntry e : LockfileReader.read(lock).plugins()) {
-                if (e.coordinate().equals(decl.coordinate()) && e.version().equals(decl.version())) {
-                    return Optional.of(e);
-                }
-            }
-        } catch (Exception e) {
-            // unreadable lock — reads as unlocked, the same soft behavior every reader has
-            Log.debug("lockEntry: unreadable lock", e);
-        }
-        return Optional.empty();
     }
 
     /**

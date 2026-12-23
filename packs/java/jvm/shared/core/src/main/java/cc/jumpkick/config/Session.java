@@ -471,27 +471,10 @@ public record Session(
         return (s == null || s.isBlank()) ? null : s.trim();
     }
 
-    /** JDK install root, resolving the default when unset. */
-    public Path jdksRoot() {
-        return jdksDir != null ? jdksDir : JkDirs.jdks();
-    }
-
     // ---- convenience delegators onto config -------------------------------
 
     public boolean offline() {
         return config.offlineOr(false);
-    }
-
-    public boolean force() {
-        return config.forceOr(false);
-    }
-
-    public boolean quiet() {
-        return config.quietOr(false);
-    }
-
-    public boolean verbose() {
-        return config.verboseOr(false);
     }
 
     /** Whether this session's {@link #cancel() cancellation token} has been signalled. */

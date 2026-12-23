@@ -22,7 +22,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * suite cannot leave a property set for whatever runs next in the same fork.
  *
  * <p>The leak this closes is not hypothetical. Nineteen test classes set a property and restored
- * nothing: eight {@code :cli} command suites and {@code :resolver}'s {@code CacheSyncTest} pointed
+ * nothing: eight {@code :cli} command suites and a {@code :resolver} suite pointed
  * {@code jk.m2.local} at a {@code @TempDir} in {@code @BeforeAll}, so every *later* class in the
  * fork resolved artifacts into a directory JUnit had already deleted; eight {@code :engine} Android
  * suites left {@code AndroidSdk.ROOT_PROPERTY} pointing at their own fixture SDK. Whether that

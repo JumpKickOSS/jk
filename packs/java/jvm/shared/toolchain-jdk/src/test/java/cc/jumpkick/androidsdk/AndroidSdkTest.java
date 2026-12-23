@@ -63,25 +63,6 @@ class AndroidSdkTest {
     }
 
     @Test
-    void component_layout_and_license_recording_follow_sdkmanager(@TempDir Path tmp) throws Exception {
-        AndroidSdk sdk = AndroidSdk.resolve(var -> null, tmp.resolve("android-sdk"));
-        assertThat(sdk.componentDir("platforms;android-28"))
-                .isEqualTo(sdk.root().resolve("platforms").resolve("android-28"));
-        assertThat(sdk.installed("platforms;android-28")).isFalse();
-
-        String hash = AndroidRepoFeed.licenseHash("some license text");
-        assertThat(sdk.licenseAccepted("android-sdk-license", hash)).isFalse();
-        sdk.recordLicense("android-sdk-license", hash);
-        assertThat(sdk.licenseAccepted("android-sdk-license", hash)).isTrue();
-        // Idempotent + append-preserving.
-        sdk.recordLicense("android-sdk-license", hash);
-        String other = AndroidRepoFeed.licenseHash("other text");
-        sdk.recordLicense("android-sdk-license", other);
-        assertThat(sdk.licenseAccepted("android-sdk-license", hash)).isTrue();
-        assertThat(sdk.licenseAccepted("android-sdk-license", other)).isTrue();
-    }
-
-    @Test
     void installer_gates_on_license_before_downloading(@TempDir Path tmp) throws Exception {
         Path fixtureFile = tmp.resolve("feed.xml");
         Files.write(fixtureFile, fixture());

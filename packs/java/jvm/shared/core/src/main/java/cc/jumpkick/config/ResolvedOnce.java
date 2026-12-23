@@ -14,12 +14,11 @@ import org.jspecify.annotations.Nullable;
  * it, and each resolve walks the ancestors for the root, re-applies the root and probes the module's
  * layout.
  *
- * <p>The key is the module, its {@link JkBuildParser#parseLocal(Path)} instance, the root's
- * {@code parseLocal} instance and whether the session qualifies snapshots. A parse instance is new
+ * <p>The key is the module, its {@link JkBuildParser#parseLocal(Path)} instance, the root's {@code
+ * parseLocal} instance and whether the session qualifies snapshots. A parse instance is new
  * whenever its file's stamp or a user pin moves, and on every ask while it is provisional, so a
  * manifest written mid-request (a {@code jk add}, an edited root) is resolved again rather than
- * answered from the memo. A text not yet written ({@link JkBuildParser#parse(String, Path)}) never
- * comes here.
+ * answered from the memo. A text not yet written never comes here.
  */
 final class ResolvedOnce {
 

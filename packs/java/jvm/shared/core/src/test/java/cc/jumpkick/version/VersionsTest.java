@@ -169,32 +169,4 @@ class VersionsTest {
         assertThat(Versions.numericCore("1.2.3-RC1")).isEqualTo("1.2.3");
         assertThat(Versions.numericCore("0.2.3-beta")).isEqualTo("0.2.3");
     }
-    /** Under SemVer a 0.x release may change anything; so may any qualifier or snapshot. */
-    @Test
-    void zero_major_and_unstable_versions_are_pre_releases_and_stable_majors_are_not() {
-        assertThat(Versions.isPreRelease("0.13.3")).isTrue();
-        assertThat(Versions.isPreRelease("0.1")).isTrue();
-        assertThat(Versions.isPreRelease("1.0.0-rc1")).isTrue();
-        assertThat(Versions.isPreRelease("1.0-SNAPSHOT")).isTrue();
-        assertThat(Versions.isPreRelease("1.0.0")).isFalse();
-        assertThat(Versions.isPreRelease("2.4.0.Final")).isFalse();
-    }
-
-    /** A major too long for a long is read as digits: zero only when every digit is. */
-    @Test
-    void a_major_past_a_long_is_read_without_overflow() {
-        assertThat(Versions.isPreRelease("20260520123456789012.0")).isFalse();
-        assertThat(Versions.isPreRelease("00000000000000000000.1")).isTrue();
-    }
-
-    @Test
-    void a_move_crosses_a_minor_when_the_major_or_the_minor_changes() {
-        assertThat(Versions.crossesMinor("2.18.0", "2.18.2")).isFalse();
-        assertThat(Versions.crossesMinor("33.4.8-jre", "33.4.9-jre")).isFalse();
-        assertThat(Versions.crossesMinor("1.0.0", "1.1.0")).isTrue();
-        assertThat(Versions.crossesMinor("2.18.2", "3.0.0")).isTrue();
-        assertThat(Versions.crossesMinor("5", "5.0.1"))
-                .as("a missing minor reads as 0")
-                .isFalse();
-    }
 }

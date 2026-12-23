@@ -70,23 +70,6 @@ class AuditReportTest {
         assertThat(dayAfter.ignore()).isEqualTo(new AuditReport.Ignore("waiting on upstream", TODAY, true));
     }
 
-    @Test
-    void blocking_is_the_threshold_filter_minus_the_ignored_and_an_expired_entry_blocks_again() {
-        Finding high = finding("GHSA-high", Severity.HIGH);
-        Finding ignoredHigh = finding("GHSA-quiet", Severity.HIGH).withIgnore(new AuditReport.Ignore("r", null, false));
-        Finding expiredCritical =
-                finding("GHSA-late", Severity.CRITICAL).withIgnore(new AuditReport.Ignore("r", TODAY, true));
-        Finding low = finding("GHSA-low", Severity.LOW);
-        AuditReport report = new AuditReport(List.of(high, ignoredHigh, expiredCritical, low));
-
-        assertThat(report.filterAtLeast(Severity.HIGH))
-                .as("the threshold filter alone still lists the ignored one")
-                .containsExactly(high, ignoredHigh, expiredCritical);
-        assertThat(report.blocking(Severity.HIGH)).containsExactly(high, expiredCritical);
-        assertThat(report.blocking(Severity.LOW)).containsExactly(high, expiredCritical, low);
-        assertThat(report.ignored()).containsExactly(ignoredHigh);
-    }
-
     /** An unclassifiable advisory fails closed unless an entry names it — then it is a decision, not a gap. */
     @Test
     void an_unknown_severity_gates_unless_ignored() {
@@ -96,20 +79,5 @@ class AuditReportTest {
         Finding decided = unknown.withIgnore(new AuditReport.Ignore("vector-only advisory, reviewed", null, false));
         assertThat(new AuditReport(List.of(decided)).blocking(Severity.CRITICAL))
                 .isEmpty();
-    }
-
-    @Test
-    void the_markdown_says_ignored_with_the_reason_expired_when_lapsed_and_names_the_fix() {
-        Finding fixed = new Finding("g:a", "1.0", "GHSA-fix", "s", Severity.HIGH, "1.1");
-        Finding quiet = finding("GHSA-quiet", Severity.HIGH)
-                .withIgnore(new AuditReport.Ignore("test only", LocalDate.of(2026, 12, 31), false));
-        Finding lapsed =
-                finding("GHSA-late", Severity.LOW).withIgnore(new AuditReport.Ignore("was waiting", TODAY, true));
-        String md = new AuditReport(List.of(fixed, quiet, lapsed)).renderMarkdown();
-        assertThat(md)
-                .contains("3 findings by severity: HIGH=2, LOW=1 (1 ignored)")
-                .contains("GHSA-fix) — s — fixed in 1.1")
-                .contains("GHSA-quiet) — summary of GHSA-quiet — ignored (test only, until 2026-12-31)")
-                .contains("GHSA-late) — summary of GHSA-late — ignore expired (was waiting, until 2026-09-11)");
     }
 }

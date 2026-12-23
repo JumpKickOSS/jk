@@ -289,7 +289,7 @@ public final class ManifestProject {
 
     /**
      * {@code [java.install] destination}: {@code "m2"} or {@code "jk"}. Null when unset, which defers to the
-     * machine's choice in {@link JkInstallConfig}: {@code JK_INSTALL_DESTINATION}, then {@code
+     * machine's choice: {@code JK_INSTALL_DESTINATION}, then {@code
      * config.toml}, then {@code "m2"} under {@code [m2] integration = "share"}, else {@code "jk"}. A
      * member that names none inherits its workspace root's.
      */

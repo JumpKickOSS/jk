@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * CAS/ActionCache materialization: hard-link when possible, else copy. Deletes any existing
+ * CAS materialization: hard-link when possible, else copy. Deletes any existing
  * {@code target} first.
  *
  * <p><strong>A hard link is only safe for a consumer that never writes through it.</strong>
@@ -23,8 +23,8 @@ import org.jspecify.annotations.Nullable;
  * other name for that file sees it. Only temp-and-rename breaks the link.
  *
  * <p>Link out of the CAS only for a consumer that reads (a classpath entry, a launcher's lib dir).
- * A consumer that may rewrite the file gets a copy. {@code ActionCache} copies compile outputs
- * rather than linking them, because compilers rewrite class files in place. Linking <em>into</em>
+ * A consumer that may rewrite the file gets a copy. Compile outputs are copied
+ * rather than linked, because compilers rewrite class files in place. Linking <em>into</em>
  * the CAS is safe in the other direction: a blob's name is its content hash and nothing rewrites
  * one in place.
  *

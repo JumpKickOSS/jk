@@ -46,15 +46,7 @@ public final class ModuleLayout {
     }
 
     /** Relative path under the module dir. */
-    public record Root(String relative, Kind kind) {
-        public boolean test() {
-            return kind == Kind.TEST || kind == Kind.TEST_RESOURCE;
-        }
-
-        public boolean resource() {
-            return kind == Kind.RESOURCE || kind == Kind.TEST_RESOURCE;
-        }
-    }
+    public record Root(String relative, Kind kind) {}
 
     private ModuleLayout() {}
 
@@ -99,20 +91,6 @@ public final class ModuleLayout {
         }
     }
 
-    static boolean hasTraditionalDirs(Path moduleDir) {
-        return SourceLayout.looksTraditional(moduleDir);
-    }
-
-    /**
-     * Main Groovy source roots. SIMPLE shares {@code src/} by extension; TRADITIONAL is
-     * {@code src/main/groovy} plus {@code src/main/java} (stray {@code .groovy} under the Java
-     * root compiles too, mirroring the Kotlin collector).
-     */
-    public static List<Path> mainGroovyRoots(Path moduleDir, boolean compact) {
-        if (compact) return List.of(moduleDir.resolve("src"));
-        return List.of(moduleDir.resolve("src/main/groovy"), moduleDir.resolve("src/main/java"));
-    }
-
     /**
      * Main Scala source roots. SIMPLE shares {@code src/} by extension; TRADITIONAL is
      * {@code src/main/scala} plus {@code src/main/java} (stray {@code .scala} under the Java
@@ -141,11 +119,6 @@ public final class ModuleLayout {
         return compact ? moduleDir.resolve("resources") : moduleDir.resolve("src/main/resources");
     }
 
-    /** Default-suite test resources. */
-    public static Path testResourcesDir(Path moduleDir, boolean compact) {
-        return suiteResourcesDir(moduleDir, compact, TestSuites.DEFAULT);
-    }
-
     /**
      * Test-resource root for a suite Mill-like).
      *
@@ -164,17 +137,6 @@ public final class ModuleLayout {
         }
         if (TestSuites.DEFAULT.equals(s)) return moduleDir.resolve("src/test/resources");
         return moduleDir.resolve("src").resolve(s).resolve("resources");
-    }
-
-    /** Resource dirs for the selected suites that exist on disk (stable order). */
-    public static List<Path> suiteResourceDirs(Path moduleDir, boolean compact, List<String> suites) {
-        List<String> want = suites == null || suites.isEmpty() ? List.of(TestSuites.DEFAULT) : suites;
-        LinkedHashSet<Path> out = new LinkedHashSet<>();
-        for (String suite : want) {
-            Path r = suiteResourcesDir(moduleDir, compact, suite);
-            if (Files.isDirectory(r)) out.add(r.toAbsolutePath().normalize());
-        }
-        return List.copyOf(out);
     }
 
     /**
@@ -267,44 +229,6 @@ public final class ModuleLayout {
             }
         }
         return List.copyOf(dirs);
-    }
-
-    /**
-     * The trees a live loop watches for a module: SIMPLE's {@code src/} and {@code resources/}, and
-     * each test suite's sources and resources ({@code test/src/}, {@code test/resources/}, {@code
-     * <suite>/src/}, …); TRADITIONAL's {@code src/}, which holds them all. A tree is named whether or
-     * not it exists yet, so one made while the loop runs is watched once it appears; a suite is one
-     * on disk, or the default (a loop over the tests looks for one made later itself). Unlike
-     * {@link #fingerprintDirs} it never names a suite's whole directory, so a stray file beside
-     * {@code test/src/} wakes no loop. When {@code skipTests}, only the main trees.
-     */
-    public static List<Path> watchDirs(Path moduleDir, boolean skipTests) {
-        boolean compact = isCompact(moduleDir);
-        LinkedHashSet<Path> dirs = new LinkedHashSet<>();
-        dirs.add(absolute(moduleDir.resolve("src")));
-        if (!compact) return List.copyOf(dirs);
-        dirs.add(absolute(mainResourcesDir(moduleDir, true)));
-        if (skipTests) return List.copyOf(dirs);
-        LinkedHashSet<String> suites = new LinkedHashSet<>();
-        suites.add(TestSuites.DEFAULT);
-        suites.addAll(TestSuites.discover(moduleDir, true));
-        for (String suite : suites) dirs.addAll(suiteWatchDirs(moduleDir, suite));
-        return List.copyOf(dirs);
-    }
-
-    /**
-     * The trees a live loop watches for one test suite of a simple-layout module, made yet or not:
-     * its sources and its resources ({@code <suite>/src/}, {@code <suite>/resources/}).
-     */
-    public static List<Path> suiteWatchDirs(Path moduleDir, String suite) {
-        LinkedHashSet<Path> dirs = new LinkedHashSet<>();
-        for (Path r : TestSuites.javaRoots(moduleDir, true, suite)) dirs.add(absolute(r));
-        dirs.add(absolute(suiteResourcesDir(moduleDir, true, suite)));
-        return List.copyOf(dirs);
-    }
-
-    private static Path absolute(Path p) {
-        return p.toAbsolutePath().normalize();
     }
 
     private static boolean hasDefaultSuiteDir(Path moduleDir, boolean compact) {

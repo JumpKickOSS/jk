@@ -4,7 +4,6 @@ package cc.jumpkick.discovery;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.jdk.JdkHit;
-import cc.jumpkick.jdk.JdkUninstallPolicy;
 import cc.jumpkick.testing.FakeJdk;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -14,17 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class CoursierProbeTest {
-
-    @Test
-    void the_platform_cache_is_read_when_the_override_is_unset(@TempDir Path tmp) throws IOException {
-        Path home = FakeJdk.create(tmp.resolve(".cache/coursier/jvm/temurin@21"), "21.0.5");
-
-        List<JdkHit> hits = new CoursierProbe(name -> null, tmp.toString(), "Linux").discoverAllJdks();
-
-        assertThat(hits).extracting(JdkHit::home).containsExactly(home.toRealPath());
-        assertThat(hits).allSatisfy(h -> assertThat(h.source()).isEqualTo("coursier"));
-        assertThat(JdkUninstallPolicy.removable("coursier")).isFalse();
-    }
 
     @Test
     void the_override_is_the_only_directory_consulted(@TempDir Path tmp) throws IOException {

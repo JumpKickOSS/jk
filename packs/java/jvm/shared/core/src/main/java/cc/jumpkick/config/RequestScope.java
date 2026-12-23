@@ -35,7 +35,6 @@ import org.jspecify.annotations.Nullable;
  * lifecycle hook that a new verb could miss.
  *
  * <p><strong>Cache derived facts, never bytes.</strong> The engine runs a 256 MB SerialGC heap;
- * {@code PreflightMemo.fingerprintModule} streams rather than slurps for that reason, and
  * {@code details.jsonl} reaches 46.7 MB for one test run. A path list or a parsed manifest belongs
  * here. File contents do not. A fact whose size grows with the tree (a path list) is remembered
  * through {@link #get(Object, Function, ToLongFunction)}, which holds one request to {@link
@@ -43,11 +42,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p><strong>What must not use this.</strong> Anything whose answer can change <em>during</em> a
  * request: build outputs under {@code target/}, live compiler output, CAS blob presence (another
- * process's prune can unlink one mid-build), and any negative result near a store — the rules
- * {@code ActionCache} and {@code ClasspathResolver} already document. This scope is for facts about
+ * process's prune can unlink one mid-build), and any negative result near a store. This scope is for facts about
  * the <em>inputs</em> a request was launched against, which are fixed at launch by definition. The
- * one output-side fact kept here is a classes tree found whole against its compile record
- * ({@code ModuleOutputs.compileOutputsOnDisk}): a build never removes an output a hitting record
+ * one output-side fact kept here is a classes tree found whole against its compile record: a
+ * build never removes an output a hitting record
  * owns, so a yes holds for the request, and only the yes is kept. The other is a classes tree's
  * class-file stamps ({@code ClassStamps}), each taken with the count of steps ended so far and
  * trusted only while no other step has ended, since only a step writes a classes tree.

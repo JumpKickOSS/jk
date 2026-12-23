@@ -85,10 +85,6 @@ public final class MavenStub {
         return bytes(path(group, artifact, version, ".jar"), EMPTY_JAR);
     }
 
-    public MavenStub sourcesJar(String group, String artifact, String version) {
-        return bytes(path(group, artifact, version, "-sources.jar"), EMPTY_JAR);
-    }
-
     public MavenStub text(String path, String body) {
         return bytes(path, body.getBytes(StandardCharsets.UTF_8));
     }

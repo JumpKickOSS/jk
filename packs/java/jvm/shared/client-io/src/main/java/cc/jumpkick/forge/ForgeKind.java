@@ -3,7 +3,6 @@ package cc.jumpkick.forge;
 
 import java.net.URI;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -49,16 +48,8 @@ public enum ForgeKind {
         this.nativeEnvVars = nativeEnvVars;
     }
 
-    public String id() {
-        return id;
-    }
-
     public String displayName() {
         return displayName;
-    }
-
-    public boolean supportsDeviceFlow() {
-        return supportsDeviceFlow;
     }
 
     /** Default host, or empty when the user must pass {@code --host}. */
@@ -81,52 +72,7 @@ public enum ForgeKind {
         return "JK_" + name() + "_TOKEN";
     }
 
-    /** Env var that overrides the OAuth-app client id: {@code JK_GITHUB_OAUTH_CLIENT_ID}, etc. */
-    public String oauthClientIdEnvVar() {
-        return "JK_" + name() + "_OAUTH_CLIENT_ID";
-    }
-
-    /**
-     * jk's built-in public OAuth-app client id for this provider's <i>default host</i> (the app jk
-     * registered on the public instance). Empty for providers/instances jk hasn't registered an app
-     * for — those must supply one via {@code JK_<PROVIDER>_OAUTH_CLIENT_ID} or {@code [java.forge.*]}
-     * config. Not a secret; safe to ship.
-     *
-     * <p>Deliberately scoped to the default host only: github.com's client id is meaningless to a
-     * self-hosted GitHub Enterprise instance, so callers must not fall back to it for non-default
-     * hosts.
-     */
-    public Optional<String> defaultOAuthClientId() {
-        return switch (this) {
-            // Registered under github.com/JumpKickOSS.
-            case GITHUB -> Optional.of("Ov23liOYrWd84ZK2Eg2n");
-            case GITLAB, GITEA, BITBUCKET -> Optional.empty();
-        };
-    }
-
     // -- endpoints (RFC 8628 device authorization grant) -----------------
-
-    /** Device-code endpoint for a concrete host. */
-    public URI deviceCodeUri(String host) {
-        String h = normalizeHost(host);
-        return switch (this) {
-            case GITHUB -> URI.create("https://" + h + "/login/device/code");
-            case GITLAB -> URI.create("https://" + h + "/oauth/authorize_device");
-            case GITEA -> URI.create("https://" + h + "/login/oauth/authorize_device");
-            case BITBUCKET -> throw new AuthException("Bitbucket does not support the device flow.");
-        };
-    }
-
-    /** Token endpoint for a concrete host. */
-    public URI tokenUri(String host) {
-        String h = normalizeHost(host);
-        return switch (this) {
-            case GITHUB -> URI.create("https://" + h + "/login/oauth/access_token");
-            case GITLAB -> URI.create("https://" + h + "/oauth/token");
-            case GITEA -> URI.create("https://" + h + "/login/oauth/access_token");
-            case BITBUCKET -> throw new AuthException("Bitbucket does not support the device flow.");
-        };
-    }
 
     /** REST API base for a concrete host. */
     public URI apiBase(String host) {
@@ -142,19 +88,6 @@ public enum ForgeKind {
     }
 
     // -- lookup ----------------------------------------------------------
-
-    /** Resolve a provider by its CLI id (case-insensitive); aliases included. */
-    public static Optional<ForgeKind> fromId(String raw) {
-        if (raw == null) return Optional.empty();
-        String id = raw.toLowerCase(Locale.ROOT).strip();
-        return switch (id) {
-            case "github", "gh" -> Optional.of(GITHUB);
-            case "gitlab", "glab" -> Optional.of(GITLAB);
-            case "gitea", "forgejo", "codeberg" -> Optional.of(GITEA);
-            case "bitbucket", "bb" -> Optional.of(BITBUCKET);
-            default -> Optional.empty();
-        };
-    }
 
     /** Best-effort guess of the provider from a host name. */
     public static Optional<ForgeKind> inferFromHost(String host) {

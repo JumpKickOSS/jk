@@ -32,30 +32,12 @@ class ProjectLocksTest {
     }
 
     @Test
-    void a_first_write_mints_the_id_it_returns_and_records_the_checkout(@TempDir Path dir) throws Exception {
-        Files.writeString(
-                dir.resolve("jk.toml"), "name = \"demo\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\n");
-        Path file = dir.resolve("jk-lock.toml");
-
-        Lockfile written = ProjectLocks.write(Lockfile.empty("test"), file);
-
-        assertThat(written.projectId()).isNotBlank();
-        assertThat(LockfileReader.read(file).projectId())
-                .as("the lock on disk records the id the write returned")
-                .isEqualTo(written.projectId());
-        Path home = ProjectBuilds.projectHome(ProjectBuilds.buildsRoot(), ProjectIdentity.resolve(dir));
-        assertThat(ProjectIdentity.IdentityFile.read(home))
-                .as("the checkout is recorded under the id")
-                .isPresent();
-    }
-
-    @Test
     void the_lock_writer_alone_writes_the_lock_as_given(@TempDir Path dir) throws Exception {
         Files.writeString(
                 dir.resolve("jk.toml"), "name = \"demo\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\n");
         Path file = dir.resolve("jk-lock.toml");
 
-        LockfileWriter.write(Lockfile.empty("test"), file);
+        Files.writeString(file, LockfileWriter.render(Lockfile.empty("test")));
 
         assertThat(LockfileReader.read(file).projectId()).isNull();
     }

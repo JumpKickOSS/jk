@@ -6,15 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.model.PluginConfig;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.jar.JarEntry;
-import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -417,32 +414,5 @@ class PluginTableRegistryTest {
                         "grails-app/conf",
                         "grails-app/i18n",
                         "grails-app/views");
-    }
-
-    @Test
-    void resourceText_reads_from_self_describing_jar(@TempDir Path dir) throws Exception {
-        Path jar = dir.resolve("plug.jar");
-        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
-            out.putNextEntry(new JarEntry("jk-plugin.toml"));
-            out.write("""
-                    [plugin]
-                    id = "zip-plug"
-                    table = "zip-plug"
-                    version = "1"
-                    """.getBytes(StandardCharsets.UTF_8));
-            out.closeEntry();
-            out.putNextEntry(new JarEntry("templates/hello.txt"));
-            out.write("hi from zip".getBytes(StandardCharsets.UTF_8));
-            out.closeEntry();
-        }
-        PluginDescriptor d = PluginDescriptors.parse("""
-                [plugin]
-                id = "zip-plug"
-                table = "zip-plug"
-                version = "1"
-                """, "zip-plug.jk-plugin.toml");
-        PluginTableRegistry.putBuiltIn(d, jar);
-        assertThat(PluginTableRegistry.byTable("zip-plug")).isPresent();
-        assertThat(PluginTableRegistry.resourceText(d, "templates/hello.txt")).isEqualTo("hi from zip");
     }
 }

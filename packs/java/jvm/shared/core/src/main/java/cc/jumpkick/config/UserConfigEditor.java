@@ -137,18 +137,6 @@ public final class UserConfigEditor {
     }
 
     /**
-     * Set root-level {@code nerd-font}, creating the file as needed. Returns the path written.
-     */
-    public static Path setNerdFont(Path configFile, NerdFontMode mode) throws IOException {
-        return setRoot(configFile, "nerd-font", mode.toToml());
-    }
-
-    private static Path setRoot(Path configFile, String key, String value) throws IOException {
-        edit(configFile, text -> upsertRoot(text, key, value), "set " + key + " = " + value);
-        return configFile;
-    }
-
-    /**
      * Pure text transform for tests. {@code value} is already TOML-encoded and is one of a closed
      * set of literals (booleans or a quoted mode word), none containing {@code $} or {@code \}, so
      * it is safe to splice into a replacement without escaping.

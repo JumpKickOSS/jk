@@ -35,8 +35,4 @@ public final class ToolProvisioner {
         }
         return Optional.empty();
     }
-
-    public List<LocalToolProbe> probes() {
-        return probes;
-    }
 }

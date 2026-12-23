@@ -32,21 +32,6 @@ class CachedModulesTest {
     }
 
     @Test
-    void every_known_store_is_merged_by_module_key(@TempDir Path dir) throws IOException {
-        Path store = store(dir);
-
-        assertThat(CachedModules.allModules(store))
-                .extracting(RepoArtifactStore.Module::moduleKey)
-                .containsExactlyInAnyOrder("g:a", "org.x:b");
-        assertThat(CachedModules.allModules(store))
-                .filteredOn(m -> m.moduleKey().equals("g:a"))
-                .singleElement()
-                .satisfies(m -> assertThat(m.versions()).containsExactlyInAnyOrder("1", "2"));
-        assertThat(CachedModules.allVersions(store, "g", "a")).containsExactlyInAnyOrder("1", "2");
-        assertThat(CachedModules.allVersions(store, "g", "z")).isEmpty();
-    }
-
-    @Test
     void module_keys_list_only_the_directories_the_filter_admits(@TempDir Path dir) throws IOException {
         Path store = store(dir);
         List<Path> listed = new ArrayList<>();

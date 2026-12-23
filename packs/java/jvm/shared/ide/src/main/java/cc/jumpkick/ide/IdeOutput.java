@@ -34,10 +34,6 @@ public final class IdeOutput {
         return new IdeOutput(false);
     }
 
-    public boolean writes() {
-        return write;
-    }
-
     /** One project file, UTF-8; the parent directory is created on demand. */
     public void file(Path file, String content) throws IOException {
         if (write) {

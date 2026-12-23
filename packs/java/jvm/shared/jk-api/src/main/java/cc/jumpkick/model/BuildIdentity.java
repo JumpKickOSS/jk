@@ -98,9 +98,9 @@ public final class BuildIdentity {
      * #CACHE_KEY_SALT}, and nothing of the running code, even on a {@code -SNAPSHOT} build. A key
      * names the program that executes its action by content (the compiler worker, the test runner, a
      * plugin's jar, GraalVM) beside every input it reads, and the engine code that produces or judges
-     * a result itself is named by its contract's digest ({@code KeyContract}); so an engine rebuilt
-     * from other sources, installed with {@code jk install -S}, replays every compile, suite, package
-     * and lane its change does not reach.
+     * a result itself is named by its contract's digest; so an engine rebuilt from other sources,
+     * installed with {@code jk install -S}, replays every compile, suite, package and lane its change
+     * does not reach.
      */
     public static String cacheKeyVersion() {
         String pinned = overrideKeyVersion;

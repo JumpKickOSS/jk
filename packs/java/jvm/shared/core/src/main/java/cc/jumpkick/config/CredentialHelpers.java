@@ -53,10 +53,6 @@ import org.jspecify.annotations.Nullable;
  * repositories, so without this an always-refused helper (an expired SSO login) would run twice per
  * module. The next request runs it again, so a user who logs in again is not kept waiting.
  *
- * <p><b>Handing a value off.</b> A process jk cannot refresh (a plugin step's forked resolver)
- * holds the value it was given for as long as it runs. {@link #renewForHandOff} drops a cached
- * value that no run of this request printed, so what the process receives is at most as old as
- * the request, not as old as the time to live.
  */
 public final class CredentialHelpers {
 
@@ -178,8 +174,6 @@ public final class CredentialHelpers {
                     if (rerun) rerunsThisRequest().add(key);
                 }
             }
-            // Filed on every answer, cached or not: each workspace that uses it masks it.
-            ResolvedSecrets.record(value);
             return value;
         } finally {
             slot.lock.unlock();
@@ -224,30 +218,6 @@ public final class CredentialHelpers {
             }
         }
         return dropped || !spent;
-    }
-
-    /**
-     * Before {@code value} is handed to a process that cannot ask for it again: drop it from every
-     * slot whose helper did not print it during the current request (off a request: every slot), so
-     * the next resolve runs the helper and the process holds a value printed for this command. Not a
-     * refusal: the run it causes is an ordinary one. True when a value was dropped.
-     */
-    public static boolean renewForHandOff(@Nullable String value) {
-        if (value == null) return false;
-        boolean dropped = false;
-        for (Map.Entry<Key, Slot> entry : SLOTS.entrySet()) {
-            Slot slot = entry.getValue();
-            slot.lock.lock();
-            try {
-                if (!value.equals(slot.value)) continue;
-                if (RequestScope.hasRequest() && runsThisRequest().contains(entry.getKey())) continue;
-                slot.value = null;
-                dropped = true;
-            } finally {
-                slot.lock.unlock();
-            }
-        }
-        return dropped;
     }
 
     /** The helpers run during the current request; the set ends with the request. */
@@ -327,7 +297,7 @@ public final class CredentialHelpers {
      */
     private static String stderrTail(String stderr, String stdout) {
         String s = stderr.strip();
-        if (!stdout.isEmpty()) s = s.replace(stdout, SecretRedactor.MASK);
+        if (!stdout.isEmpty()) s = s.replace(stdout, "***");
         return s.length() <= STDERR_TAIL ? s : "…" + s.substring(s.length() - STDERR_TAIL);
     }
 

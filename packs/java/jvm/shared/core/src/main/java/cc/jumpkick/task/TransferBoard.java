@@ -62,15 +62,6 @@ public final class TransferBoard {
         public Snapshot {
             rows = List.copyOf(rows);
         }
-
-        /**
-         * True while the run is downloading: bytes have moved and a body is streaming, or a step's
-         * declared set is still settling. A run whose files were all on disk moves no bytes and is
-         * never downloading, so a warm sync shows nothing.
-         */
-        public boolean downloading() {
-            return bytes > 0 && (inflight > 0 || settled < planned);
-        }
     }
 
     /** One body streaming to disk. Close it however the stream ends; closing twice is harmless. */
@@ -116,7 +107,6 @@ public final class TransferBoard {
     private final LongAdder bytes = new LongAdder();
     private final LongAdder files = new LongAdder();
     private final LongAdder artifacts = new LongAdder();
-    private final Set<String> artifactLabels = ConcurrentHashMap.newKeySet();
     /** Labels that landed and no declared set has counted yet. */
     private final Set<String> unclaimed = ConcurrentHashMap.newKeySet();
     /** Files the declared sets that closed downloaded; they stay in the run's count. */
@@ -151,36 +141,6 @@ public final class TransferBoard {
      */
     public boolean claimLanding(String label) {
         return unclaimed.remove(label);
-    }
-
-    /**
-     * The labels ({@code g:a:v}) of the artifacts that landed this run, so a caller can tell its own
-     * files from the rest: a sync counts the lock's rows among them, not a toolchain's jars.
-     */
-    public Set<String> artifactLabelsLanded() {
-        return Set.copyOf(artifactLabels);
-    }
-
-    /**
-     * What the bodies streaming now still owe: {@code owed} bytes of the ones that declared a length,
-     * {@code read} bytes already in of all of them, and {@code undeclared} bodies whose length is
-     * unknown.
-     */
-    public record InFlight(long owed, long read, int undeclared) {}
-
-    /** The bodies streaming now, in bytes; see {@link InFlight}. */
-    public InFlight inFlight() {
-        long owed = 0;
-        long read = 0;
-        int undeclared = 0;
-        for (Live t : live.keySet()) {
-            long r = t.read;
-            long total = t.total;
-            read += r;
-            if (total > 0) owed += Math.max(0, total - r);
-            else undeclared++;
-        }
-        return new InFlight(owed, read, undeclared);
     }
 
     /** A step that will settle {@code items} files. */
@@ -268,7 +228,6 @@ public final class TransferBoard {
             files.increment();
             if (artifact) {
                 artifacts.increment();
-                artifactLabels.add(label);
                 unclaimed.add(label);
             }
         }

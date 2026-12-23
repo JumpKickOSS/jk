@@ -15,8 +15,4 @@ public final class IdeException extends RuntimeException {
         super(message);
         this.code = code;
     }
-
-    public int code() {
-        return code;
-    }
 }

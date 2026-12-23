@@ -2,7 +2,6 @@
 package cc.jumpkick.util;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -19,14 +18,6 @@ public final class ToolUse {
     /** The ledger key of {@code family/version}. */
     public static String key(String family, String version) {
         return "tool:" + family + "/" + version;
-    }
-
-    /** True when the install a ledger {@code key} names is still on disk. */
-    public static boolean exists(Path toolsRoot, String key) {
-        if (!key.startsWith("tool:")) return false;
-        String[] parts = key.substring("tool:".length()).split("/", 2);
-        return parts.length == 2
-                && Files.isDirectory(toolsRoot.resolve(parts[0]).resolve(parts[1]));
     }
 
     /** The ledger that records the uses of installs under {@code toolsRoot}. */

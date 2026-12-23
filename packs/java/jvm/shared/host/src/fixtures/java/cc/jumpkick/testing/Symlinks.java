@@ -12,7 +12,7 @@ import java.nio.file.Path;
  * A symbolic link for a test: created on Linux and macOS, skipped on Windows.
  *
  * <p>A symlink is a POSIX-only shape in jk — a directory pointer is a junction on Windows
- * ({@code DirLinks}), a file is materialised with a hard link on every platform ({@link Linking}),
+ * ({@code DirLinks}), a file is materialised with a hard link on every platform,
  * and the toolchain registry declines to link at all there ({@code SymlinkProvisioner.canSymlink}).
  * Creating one on Windows also needs {@code SeCreateSymbolicLinkPrivilege}: Developer Mode or an
  * elevated shell, which most Windows contributors do not hold.

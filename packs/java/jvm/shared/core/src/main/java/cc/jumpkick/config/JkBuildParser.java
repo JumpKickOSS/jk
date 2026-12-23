@@ -7,7 +7,6 @@ import cc.jumpkick.host.Settled;
 import cc.jumpkick.host.StatIdentity;
 import cc.jumpkick.layout.NodeShape;
 import cc.jumpkick.library.LibraryCatalog;
-import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DenyPolicy;
 import cc.jumpkick.model.DevReady;
@@ -37,8 +36,6 @@ import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.plugin.manifest.PluginDescriptorStore;
 import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
-import cc.jumpkick.release.ReleaseTable;
-import cc.jumpkick.release.ReleaseTag;
 import cc.jumpkick.run.SourceLocation;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -206,9 +203,9 @@ public final class JkBuildParser {
         }
     }
 
-    /** The module {@code manifest} defines ({@link ManifestPaths#moduleOf}). A manifest at a filesystem root has none. */
+    /** The directory of the module {@code manifest} defines. A manifest at a filesystem root has none. */
     private static Path moduleDirOf(Path manifest) {
-        Path dir = ManifestPaths.moduleOf(manifest);
+        Path dir = manifest.toAbsolutePath().normalize().getParent();
         if (dir == null) throw new JkBuildParseException("jk.toml must live in a directory: " + manifest);
         return dir;
     }
@@ -229,21 +226,8 @@ public final class JkBuildParser {
         }
     }
 
-    /**
-     * {@code toml}, the text about to be written as {@code file}, read as {@link #parse(Path)} will
-     * read the file once written: a check made before the write judges what the build then reads.
-     */
-    public static JkBuild parse(String toml, Path file) {
-        try {
-            return resolved(moduleDirOf(file.toAbsolutePath().normalize()), parseLocal(toml, file));
-        } catch (JkBuildParseException e) {
-            throw e.locatedIn(file);
-        }
-    }
-
     /** {@code toml}, the text about to be written as {@code file}, read as {@link #parseLocal(Path)} will read it. */
     public static JkBuild parseLocal(String toml, Path file) {
-        PluginTableRegistry.syncUserPins();
         Path moduleDir = moduleDirOf(file.toAbsolutePath().normalize());
         try {
             return build(document(toml), catalogOf(moduleDir), moduleDir);
@@ -292,7 +276,6 @@ public final class JkBuildParser {
         Path key = file.toAbsolutePath().normalize();
         PARSE_REQUESTS.incrementAndGet();
         // Before the memo: a user pin that changed drops every memoized parse it validated.
-        PluginTableRegistry.syncUserPins();
         ManifestStamp stamp = ManifestStamp.of(key, JkBuildParser::readManifest);
         boolean[] provisional = new boolean[1];
         try {
@@ -474,37 +457,6 @@ public final class JkBuildParser {
     static int dropMemos() {
         TomlFile.clearCache();
         return PARSE_CACHE.clear() + DOC_CACHE.clear() + SHARED_CACHE.clear();
-    }
-
-    /**
-     * Drop the memo for {@code file} and parse it again, as {@link #parse(Path)}.
-     *
-     * @throws UserConfigParseException when {@code ~/.jk/config.toml} does not parse: the parse folds
-     *     its {@code [java.plugins]} pins in
-     */
-    public static JkBuild reparse(Path file) throws IOException {
-        forget(file);
-        return parse(file);
-    }
-
-    /**
-     * Drop memo and re-parse without workspace resolution.
-     *
-     * @throws UserConfigParseException when {@code ~/.jk/config.toml} does not parse, as {@link
-     *     #parseLocal(Path)}
-     */
-    public static @Nullable JkBuild reparseLocal(Path file) throws IOException {
-        forget(file);
-        return parseLocal(file);
-    }
-
-    /** Evict every memo of {@code file}; the document memo backs the single-table entry points. */
-    private static void forget(Path file) {
-        Path key = file.toAbsolutePath().normalize();
-        PARSE_CACHE.forget(key);
-        DOC_CACHE.forget(key);
-        SHARED_CACHE.forget(key);
-        TomlFile.forget(key);
     }
 
     public static JkBuild parse(String toml) {
@@ -759,11 +711,6 @@ public final class JkBuildParser {
         return result;
     }
 
-    static Variants parseVariants(
-            TomlTable java, Workspace workspace, LibraryCatalog catalog, List<PluginDescriptor> installed) {
-        return ManifestTables.parseVariants(java, workspace, catalog, installed);
-    }
-
     static boolean isVersionSpecOrKeyword(String value) {
         return ManifestDeps.isVersionSpecOrKeyword(value);
     }
@@ -777,21 +724,6 @@ public final class JkBuildParser {
         return ManifestDeps.splitEmbeddedUrl(urlRaw);
     }
 
-    /**
-     * {@code [release]} — the tag template and the version-carrying files; defaults when the file or
-     * table is absent. A workspace a group root lists, with no {@code [release] tag} of its own,
-     * tags {@code <name>-v<version>} ({@link ReleaseTag#defaultTemplate}).
-     */
-    public static ReleaseTable releaseTable(Path file) {
-        TomlParseResult root = documentIfPresent(file);
-        ReleaseTable table = root == null ? ReleaseTable.DEFAULT : ManifestTables.parseRelease(root);
-        if (root == null || root.isString(List.of("release", "tag"))) return table;
-        Path dir = file.toAbsolutePath().normalize().getParent();
-        if (dir == null || WorkspaceGroup.listing(dir) == null) return table;
-        String name = root.isString(List.of("name")) ? root.getString(List.of("name")) : null;
-        return new ReleaseTable(ReleaseTag.defaultTemplate(name), table.files(), table.publish());
-    }
-
     /** {@code [java.deny]} — the dependency policy block. Permissive when the file/table is absent. */
     public static DenyPolicy denyPolicy(Path file) {
         TomlParseResult root = documentIfPresent(file);
@@ -802,18 +734,6 @@ public final class JkBuildParser {
     public static GuardsConfig guardsConfig(Path file) {
         TomlParseResult root = documentIfPresent(file);
         return root == null ? GuardsConfig.ABSENT : ManifestGuards.parse(root);
-    }
-
-    /** {@code [java.train]} — the dynamic-surface training config. {@link TrainConfig#EMPTY} when the table is absent. */
-    public static TrainConfig trainConfig(Path file) {
-        TomlParseResult root = documentIfPresent(file);
-        return root == null ? TrainConfig.EMPTY : ManifestTrain.parse(JavaTable.of(root), String.valueOf(file));
-    }
-
-    /** {@code [graph]} — the code graph's settings. {@link GraphConfig#EMPTY} when the table is absent. */
-    public static GraphConfig graphConfig(Path file) {
-        TomlParseResult root = documentIfPresent(file);
-        return root == null ? GraphConfig.EMPTY : ManifestGraph.parse(root);
     }
 
     /** {@code [java.jvm]} — worker-fork JVM tuning. {@link PluginTuning#NONE} when the table is absent. */

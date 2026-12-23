@@ -11,7 +11,6 @@ import cc.jumpkick.publish.PublishablePom;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -82,68 +81,6 @@ class ManifestPublishTest {
         assertThat(off.sbom()).isFalse();
         assertThat(off.provenance()).isFalse();
         assertThat(off.hold()).isTrue();
-    }
-
-    @Test
-    void who_publishes_a_release_is_ci_local_or_none_and_nothing_else() throws Exception {
-        parse("");
-        assertThat(JkBuildParser.releaseTable(tmp.resolve("jk.toml")).publish()).isEmpty();
-
-        parse("[release]\npublish = \"ci\"\n");
-        assertThat(JkBuildParser.releaseTable(tmp.resolve("jk.toml")).publish()).isEqualTo("ci");
-
-        assertThatThrownBy(() -> {
-                    parse("[release]\npublish = \"cloud\"\n");
-                    JkBuildParser.releaseTable(tmp.resolve("jk.toml"));
-                })
-                .hasMessageContaining("[release] publish must be");
-    }
-
-    @Test
-    void the_release_tag_defaults_and_can_be_templated() throws Exception {
-        parse("");
-        assertThat(JkBuildParser.releaseTable(tmp.resolve("jk.toml")).tag()).isEqualTo("v{version}");
-
-        parse("""
-                [release]
-                tag = "widget-{version}"
-                """);
-        assertThat(JkBuildParser.releaseTable(tmp.resolve("jk.toml")).tag()).isEqualTo("widget-{version}");
-    }
-
-    @Test
-    void the_release_files_are_read_with_their_patterns() throws Exception {
-        parse("""
-                [release]
-                files = [{ path = "install.sh", pattern = 'FLOOR="([^"]+)"' }]
-                """);
-
-        assertThat(JkBuildParser.releaseTable(tmp.resolve("jk.toml")).files())
-                .containsExactly(Map.entry("install.sh", "FLOOR=\"([^\"]+)\""));
-    }
-
-    @Test
-    void a_release_file_pattern_needs_exactly_one_group() {
-        assertThatThrownBy(() -> {
-                    parse("""
-                            [release]
-                            files = [{ path = "install.sh", pattern = 'FLOOR=.+' }]
-                            """);
-                    JkBuildParser.releaseTable(tmp.resolve("jk.toml"));
-                })
-                .hasMessageContaining("exactly one group");
-    }
-
-    @Test
-    void a_release_tag_without_the_version_is_refused() {
-        assertThatThrownBy(() -> {
-                    parse("""
-                            [release]
-                            tag = "latest"
-                            """);
-                    JkBuildParser.releaseTable(tmp.resolve("jk.toml")).tag();
-                })
-                .hasMessageContaining("must contain {version}");
     }
 
     @Test

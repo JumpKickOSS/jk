@@ -501,10 +501,9 @@ public final class PathUtil {
      *
      * <p><strong>A byte-identical target is left alone</strong>, and that is a correctness property
      * before it is a saving. {@code Files.copy} is the most expensive operation jk measures — 305.2 µs
-     * on Windows against 12.8 on Linux — but the reason {@code ActionCache.restoreArtifacts} already
-     * did this is sharper: re-copying bumps the file's mtime, {@code FreshnessStamp} compares
-     * classpath entries by mtime, and so re-copying an unchanged tree invalidated every downstream
-     * stamp and forced a full KSP round on every single build. Ten of the twelve copies could do that.
+     * on Windows against 12.8 on Linux — but the reason is
+     * sharper: re-copying bumps the file's mtime, and a reader that compares classpath entries by
+     * mtime takes an unchanged tree for a changed one.
      *
      * <p>Symbolic links are not followed and not recreated. {@code walkFileTree}'s default is
      * no-follow, so a link arrives here as a non-regular file and is skipped — a copy that follows

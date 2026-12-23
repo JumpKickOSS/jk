@@ -33,10 +33,8 @@ public final class JdkSelector {
      * back to the unbiased {@link #select} when none match (or when the spec already names a vendor,
      * e.g. {@code corretto-25}).
      *
-     * <p>This is the entry point every <em>install</em> path should use so the preference is
-     * consistent across {@code jk jdk install <ver>}, {@code jk jdk ensure <ver>}, and the build
-     * plan's auto-install — the keyword path ({@code lts}/{@code latest}) is already
-     * Temurin-biased via {@link JdkKeywords#resolveToMajorSpec}. Range specs ({@code >=21}) skip the
+     * <p>This is the entry point every <em>install</em> path should use, so the preference is the
+     * same on each of them. Range specs ({@code >=21}) skip the
      * bias and resolve via {@link #selectFlexible}'s vendor-ranked tie-break.
      */
     public static Optional<JdkCatalog.Entry> selectPreferred(

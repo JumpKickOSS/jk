@@ -41,15 +41,6 @@ public final class PluginContributions {
     /** A compile-time Kotlin compiler plugin: BTA id, jar coordinate pieces, plugin options. */
     public record KotlinPluginUse(String id, String group, String artifact, String version, List<String> options) {}
 
-    /**
-     * The platform dependencies every present plugin contributes — evaluated at parse time
-     * (before resolution; the manifest loader already rejected classpath-has conditions here).
-     */
-    public static List<ImpliedPlatform> platformDependencies(
-            Project project, boolean nativeDeclared, Map<String, PluginConfig> pluginConfigs) {
-        return platformDependencies(project, nativeDeclared, pluginConfigs, PluginTableRegistry.manifests());
-    }
-
     /** As above against an explicit manifest set (the parser passes built-ins + resolved third-party). */
     public static List<ImpliedPlatform> platformDependencies(
             Project project,
@@ -162,14 +153,6 @@ public final class PluginContributions {
                     c.entry().dir(), c.entry().resource(), c.entry().generated()));
         }
         return out;
-    }
-
-    /**
-     * The KSP processor options ({@code key=value}) every present plugin contributes — handed to
-     * the KSP round as {@code -processor-options} (Hilt's superclass-validation toggle et al.).
-     */
-    public static List<String> kspOptions(JkBuild build, @Nullable Path moduleDir, Set<String> classpathModules) {
-        return compilerArgs(build, moduleDir, classpathModules, PluginDescriptor.CompilerArgs::ksp);
     }
 
     /**
@@ -431,22 +414,6 @@ public final class PluginContributions {
             forSteps = forSteps == null ? List.of() : List.copyOf(forSteps);
             unpackInclude = unpackInclude == null ? List.of() : List.copyOf(unpackInclude);
             hostVariants = hostVariants == null ? List.of() : List.copyOf(hostVariants);
-        }
-
-        public StepDep(String artifact, @Nullable String coordinateSpec) {
-            this(
-                    artifact,
-                    coordinateSpec,
-                    false,
-                    null,
-                    null,
-                    null,
-                    List.of(),
-                    List.of(),
-                    null,
-                    false,
-                    List.of(),
-                    List.of());
         }
 
         public StepDep(
@@ -778,35 +745,6 @@ public final class PluginContributions {
     }
 
     /**
-     * The {@code [contribute.resolution] jvm-environment} for resolve/lock ({@code "android"} or
-     * {@code "standard-jvm"}) — the GMM environment KMP runtime variants select.
-     *
-     * <p>For a single module: the active plugin that declares one wins; two conflicting
-     * declarations are a config error. Default {@code standard-jvm}.
-     *
-     * <p>For a <strong>workspace root</strong> (often no {@code [java.android]} on the aggregator
-     * itself): if <em>any</em> member module selects {@code android}, the unified workspace graph
-     * uses {@code android}. Otherwise AndroidX multiplatform roots resolve to {@code -jvmstubs}
-     * and PubGrub cannot align suites that expect the android line (Now in Android).
-     */
-    public static String jvmEnvironment(JkBuild build, Path moduleDir) {
-        String selected = jvmEnvironmentLocal(build, moduleDir);
-        if ("android".equals(selected)) return selected;
-        if (build.isWorkspaceRoot()) {
-            try {
-                for (var entry : WorkspaceLoader.loadModules(moduleDir, build).entrySet()) {
-                    if ("android".equals(jvmEnvironmentLocal(entry.getValue(), entry.getKey()))) {
-                        return "android";
-                    }
-                }
-            } catch (IOException ignored) {
-                // Fall through to the root's selection / default.
-            }
-        }
-        return selected;
-    }
-
-    /**
      * The {@code [contribute.resolution.conditional-dependencies]} of every plugin active in the
      * module, or for a workspace root in it or any member, each once: the lock follows them across
      * the whole graph, as one solve serves every member.
@@ -834,24 +772,6 @@ public final class PluginContributions {
                     plugin.manifest().contributions().conditionalDependencies();
             if (rule != null) out.add(rule);
         }
-    }
-
-    /** Plugin-local environment for one module only (no workspace walk). */
-    private static String jvmEnvironmentLocal(JkBuild build, Path moduleDir) {
-        String selected = null;
-        String selectedBy = null;
-        for (Active plugin : active(build, moduleDir)) {
-            String env = plugin.manifest().contributions().jvmEnvironment();
-            if (env == null) continue;
-            if (selected != null && !selected.equals(env)) {
-                throw new IllegalStateException("[java." + selectedBy + "] and [java."
-                        + plugin.manifest().id() + "] declare conflicting resolution jvm-environments (" + selected
-                        + " vs " + env + ")");
-            }
-            selected = env;
-            selectedBy = plugin.manifest().id();
-        }
-        return selected == null ? "standard-jvm" : selected;
     }
 
     /**

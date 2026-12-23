@@ -74,36 +74,6 @@ class ReleaseVerifierTest {
     }
 
     @Test
-    void checksum_manifest_requires_one_strict_exact_entry() throws Exception {
-        byte[] valid = ("a".repeat(64) + "  jk-linux-x86_64.xz\n" + "b".repeat(64) + "  jk-engine-1.0.0.jar\n")
-                .getBytes(StandardCharsets.UTF_8);
-        assertThat(ReleaseVerifier.sha256For(valid, "jk-linux-x86_64.xz")).isEqualTo("a".repeat(64));
-
-        byte[] duplicate = ("a".repeat(64) + "  jk-linux-x86_64.xz\n" + "b".repeat(64) + "  jk-linux-x86_64.xz\n")
-                .getBytes(StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> ReleaseVerifier.sha256For(duplicate, "jk-linux-x86_64.xz"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("duplicate");
-        assertThatThrownBy(() -> ReleaseVerifier.sha256For(valid, "other.xz"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("no unique exact entry");
-        assertThatThrownBy(() -> ReleaseVerifier.sha256For(
-                        ("a".repeat(64) + " *jk-linux-x86_64.xz\n").getBytes(StandardCharsets.UTF_8),
-                        "jk-linux-x86_64.xz"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("malformed");
-        // Strict LF: a CRLF manifest is a different file, and the shell verifiers already say so.
-        assertThatThrownBy(() -> ReleaseVerifier.sha256For(
-                        ("a".repeat(64) + "  jk-linux-x86_64.xz\r\n").getBytes(StandardCharsets.UTF_8),
-                        "jk-linux-x86_64.xz"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("malformed");
-        // Absent is an answer, corruption is not.
-        assertThat(ReleaseVerifier.find(valid, "other.xz")).isEmpty();
-        assertThatThrownBy(() -> ReleaseVerifier.find(duplicate, "other.xz")).isInstanceOf(IOException.class);
-    }
-
-    @Test
     void latest_pointer_is_the_two_lines_and_the_signature_over_them() throws Exception {
         byte[] object = "version 0.13.3\nissued 1757700000\nsignature QUJDRA==\n".getBytes(StandardCharsets.US_ASCII);
         var signed = ReleaseVerifier.parseSignedPointer(object);

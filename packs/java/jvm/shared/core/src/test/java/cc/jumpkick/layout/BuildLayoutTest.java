@@ -2,19 +2,15 @@
 package cc.jumpkick.layout;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.host.Os;
-import cc.jumpkick.host.ReleasePlatform;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -41,51 +37,6 @@ class BuildLayoutTest {
     }
 
     @Test
-    void a_library_jar_was_compiled_into_the_module_s_main_classes(@TempDir Path dir) throws IOException {
-        BuildLayout layout = BuildLayout.of(dir, project("widget", "0.1.0"));
-        Files.createDirectories(layout.classesDir());
-        Files.createDirectories(layout.mainJar().getParent());
-        Files.createFile(layout.mainJar());
-
-        assertThat(BuildLayout.compiledClassesOf(layout.mainJar())).contains(layout.classesDir());
-    }
-
-    @Test
-    void an_application_jar_was_compiled_into_the_classes_beside_it(@TempDir Path dir) throws IOException {
-        BuildLayout layout = BuildLayout.of(dir, appProject("app", "0.1.0"));
-        Files.createDirectories(layout.classesDir());
-        Files.createFile(layout.mainJar());
-
-        assertThat(layout.mainJar().getParent()).isEqualTo(layout.targetDir());
-        assertThat(BuildLayout.compiledClassesOf(layout.mainJar())).contains(layout.classesDir());
-    }
-
-    @Test
-    void a_classes_tree_is_its_own_compile_output(@TempDir Path dir) throws IOException {
-        BuildLayout layout = BuildLayout.of(dir, project("widget", "0.1.0"));
-        Files.createDirectories(layout.classesDir());
-        Files.createDirectories(layout.testClassesDir());
-        Files.createDirectories(layout.kotlinClassesDir());
-
-        assertThat(BuildLayout.compiledClassesOf(layout.classesDir())).contains(layout.classesDir());
-        assertThat(BuildLayout.compiledClassesOf(layout.testClassesDir())).contains(layout.testClassesDir());
-        // Another compiler's tree is not a javac output.
-        assertThat(BuildLayout.compiledClassesOf(layout.kotlinClassesDir())).isEmpty();
-    }
-
-    @Test
-    void a_jar_with_no_classes_tree_beside_it_was_not_compiled_by_jk(@TempDir Path dir) throws IOException {
-        Path m2 = dir.resolve("m2/lib/guava.jar");
-        Files.createDirectories(m2.getParent());
-        Files.createFile(m2);
-        Path missing = dir.resolve("target/gone.jar");
-
-        assertThat(BuildLayout.compiledClassesOf(m2)).isEmpty();
-        assertThat(BuildLayout.compiledClassesOf(missing)).isEmpty();
-        assertThat(BuildLayout.compiledClassesOf(dir)).isEmpty();
-    }
-
-    @Test
     void single_project_roots_resolve_to_project_dir(@TempDir Path dir) {
         BuildLayout layout = BuildLayout.of(dir, project("widget", "0.1.0"));
 
@@ -102,33 +53,14 @@ class BuildLayoutTest {
         assertThat(layout.classesDir()).isEqualTo(dir.resolve("target/classes"));
         assertThat(layout.testClassesDir()).isEqualTo(dir.resolve("target/test-classes"));
         assertThat(layout.kotlinClassesDir()).isEqualTo(dir.resolve("target/kotlin/main"));
-        assertThat(layout.kotlinTestClassesDir()).isEqualTo(dir.resolve("target/kotlin/test"));
         assertThat(layout.generatedSourcesDir("annotations"))
                 .isEqualTo(dir.resolve("target/generated-sources/annotations"));
         assertThat(layout.generatedSourcesDir("annotations", "test"))
                 .isEqualTo(dir.resolve("target/generated-test-sources/test-annotations"));
         assertThat(layout.generatedSourcesDir("annotations", "fixtures"))
                 .isEqualTo(dir.resolve("target/generated-sources/annotations-fixtures"));
-        assertThat(layout.testResultsDir()).isEqualTo(dir.resolve("target/surefire-reports"));
-        assertThat(layout.integrationResultsDir()).isEqualTo(dir.resolve("target/failsafe-reports"));
         assertThat(layout.jacocoExec()).isEqualTo(dir.resolve("target/jacoco.exec"));
         assertThat(layout.jacocoReportDir()).isEqualTo(dir.resolve("target/site/jacoco"));
-        assertThat(layout.apidocsDir()).isEqualTo(dir.resolve("target/site/apidocs"));
-    }
-
-    @Test
-    void a_plugin_step_scratch_is_one_directory_inside_the_plugin_dir(@TempDir Path dir) {
-        BuildLayout layout = BuildLayout.of(dir, project("widget", "1.2.3"));
-
-        assertThat(layout.pluginStepScratch("generate-api")).isEqualTo(dir.resolve("target/plugin/generate-api"));
-        assertThat(layout.pluginStepScratch("org.hibernate.orm"))
-                .isEqualTo(dir.resolve("target/plugin/org.hibernate.orm"));
-        for (String step : List.of("generate-x/../../..", "..", ".", "", "a\\b", dir.toString())) {
-            assertThatThrownBy(() -> layout.pluginStepScratch(step))
-                    .as(step)
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("plugin step \"" + step + "\": name must not contain a path");
-        }
     }
 
     /** Every build but a release names its artifacts -SNAPSHOT, whichever manifest view it reads. */
@@ -151,29 +83,9 @@ class BuildLayoutTest {
 
         assertThat(layout.artifactDir()).isEqualTo(dir.resolve("target"));
         assertThat(layout.mainJar()).isEqualTo(dir.resolve("target/widget-1.2.3-SNAPSHOT.jar"));
-        assertThat(layout.assemblyJar()).isEqualTo(dir.resolve("target/widget-1.2.3-SNAPSHOT-all.jar"));
-        assertThat(layout.minifiedJar()).isEqualTo(dir.resolve("target/widget-1.2.3-SNAPSHOT-min.jar"));
-        assertThat(layout.sourcesJar()).isEqualTo(dir.resolve("target/widget-1.2.3-SNAPSHOT-sources.jar"));
-        assertThat(layout.javadocJar()).isEqualTo(dir.resolve("target/widget-1.2.3-SNAPSHOT-javadoc.jar"));
         assertThat(layout.nativeBinary())
                 .isEqualTo(dir.resolve("target").resolve(BuildLayout.nativeExecutableFileName("widget")));
-        assertThat(layout.nativeLibrary()).isEqualTo(dir.resolve("target/libwidget"));
         assertThat(layout.ociImageTar()).isEqualTo(dir.resolve("target/widget.oci.tar"));
-        assertThat(layout.sbomDir()).isEqualTo(dir.resolve("target/sbom"));
-        assertThat(layout.provenanceDir()).isEqualTo(dir.resolve("target/widget-1.2.3-SNAPSHOT-provenance"));
-    }
-
-    @Test
-    void the_distribution_archives_are_named_for_the_version_and_the_image_for_its_platform(@TempDir Path dir) {
-        BuildLayout layout = BuildLayout.of(dir, appProject("app", "1.2.3"));
-
-        assertThat(layout.archiveRoot()).isEqualTo("app-1.2.3-SNAPSHOT");
-        assertThat(layout.libDirArchive()).isEqualTo(dir.resolve("target/app-1.2.3-SNAPSHOT.zip"));
-        String ext = Os.isWindows() ? ".zip" : ".tar.gz";
-        assertThat(layout.jlinkArchive())
-                .isEqualTo(dir.resolve("target/app-1.2.3-SNAPSHOT-" + ReleasePlatform.current() + ext));
-        assertThat(layout.jlinkArchive().getFileName().toString())
-                .matches("app-1\\.2\\.3-SNAPSHOT-[a-z0-9_]+-[a-z0-9_]+\\.(tar\\.gz|zip)");
     }
 
     @Test
@@ -256,18 +168,15 @@ class BuildLayoutTest {
         Files.writeString(dir.resolve("jk-plugin.toml"), "[plugin]\nid = \"x\"\ntable = \"x\"\n");
         BuildLayout layout = BuildLayout.of(dir, project("jk-x", "1.0.0"));
         assertThat(layout.hasMain()).isFalse();
-        assertThat(layout.pluginWorker()).isTrue();
-        assertThat(layout.packagedAtRoot()).isTrue();
         assertThat(layout.artifactDir()).isEqualTo(dir.resolve("target"));
         assertThat(layout.mainJar()).isEqualTo(dir.resolve("target/jk-x-1.0.0-SNAPSHOT.jar"));
     }
 
     @Test
-    void artifact_and_version_are_exposed(@TempDir Path dir) {
+    void artifact_is_exposed(@TempDir Path dir) {
         BuildLayout layout = BuildLayout.of(dir, project("alpha", "9.9.9-SNAPSHOT"));
 
         assertThat(layout.artifact()).isEqualTo("alpha");
-        assertThat(layout.version()).isEqualTo("9.9.9-SNAPSHOT");
     }
 
     @Test

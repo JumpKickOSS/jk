@@ -3,10 +3,7 @@ package cc.jumpkick.lock;
 
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.ReleaseVerb;
-import cc.jumpkick.model.RepositorySpec;
-import java.util.List;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -20,13 +17,6 @@ import org.jspecify.annotations.Nullable;
 public final class LocalInstallRows {
 
     private LocalInstallRows() {}
-
-    /** The rows of {@code lock} an install served, in lock order. */
-    public static List<Lockfile.Artifact> of(Lockfile lock) {
-        return lock.artifacts().stream()
-                .filter(a -> RepositorySpec.LOCAL_INSTALL.equals(a.source()))
-                .toList();
-    }
 
     /** The verb that ships what it builds, by name ({@code jk release}, {@code jk publish}), or null. */
     public static @Nullable String releasing(ReleaseVerb verb) {
@@ -47,19 +37,6 @@ public final class LocalInstallRows {
         return EnvValues.isCi(env) ? "a CI build" : null;
     }
 
-    /** The one line a developer's build says about {@code rows}: what it took, and who refuses it. */
-    public static String note(List<Lockfile.Artifact> rows) {
-        return "depends on a local install of " + names(rows)
-                + " (jk install on this machine); jk release and jk publish refuse until it is a released version";
-    }
-
-    /** Why {@code who} ({@link #shipping}) stops on {@code rows}, and what to do. */
-    public static String refusal(List<Lockfile.Artifact> rows, String who) {
-        return who + " refuses " + names(rows) + ": " + (rows.size() == 1 ? "it comes" : "they come")
-                + " from a local install (jk install on this machine), which no other machine has; release or"
-                + " publish " + (rows.size() == 1 ? "it" : "them") + " first and depend on that version";
-    }
-
     /**
      * One row in a snapshot rule's words: {@code ga@version} is a snapshot {@code who} may not take
      * from a local install, and what to do.
@@ -68,9 +45,5 @@ public final class LocalInstallRows {
         return ga + "@" + version + " is a snapshot from a local install (jk install on this machine), which "
                 + who + " refuses: no other machine has it; release or publish " + ga
                 + " first and depend on that version";
-    }
-
-    private static String names(List<Lockfile.Artifact> rows) {
-        return rows.stream().map(a -> a.coordinate().toGav()).distinct().collect(Collectors.joining(", "));
     }
 }

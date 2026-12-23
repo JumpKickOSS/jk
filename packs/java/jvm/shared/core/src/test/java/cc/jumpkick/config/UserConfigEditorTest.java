@@ -4,12 +4,10 @@ package cc.jumpkick.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.changes.Change;
-import cc.jumpkick.changes.ChangeActor;
 import cc.jumpkick.changes.ChangeJournal;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -68,15 +66,6 @@ class UserConfigEditorTest {
         assertThat(out).contains("nerd-font = \"pill\"");
         assertThat(out).doesNotContain("wedge");
         assertThat(countOccurrences(out, "nerd-font")).isEqualTo(1);
-    }
-
-    @Test
-    void round_trips_every_mode_through_the_writer_and_the_reader() {
-        for (NerdFontMode mode : NerdFontMode.values()) {
-            String out = UserConfigEditor.upsertRoot("", "nerd-font", mode.toToml());
-            String value = out.substring(out.indexOf('=') + 1).strip();
-            assertThat(NerdFontMode.parse(value)).as("%s -> %s", mode, out).contains(mode);
-        }
     }
 
     @Test
@@ -149,27 +138,6 @@ class UserConfigEditorTest {
     }
 
     @Test
-    void setting_a_key_is_journaled_with_its_diff_and_who_ran_it(@TempDir Path dir) throws Exception {
-        Path config = dir.resolve("config.toml");
-        Files.writeString(config, "other = 1\n");
-        Path journal = dir.resolve("changes");
-        ChangeActor shell = ChangeActor.shell(List.of("self", "setup-terminal", "--mode", "pill"));
-
-        ChangeJournal.into(
-                journal,
-                () -> Request.actingAs(
-                        shell,
-                        () -> UserConfigEditor.setNerdFont(
-                                config, NerdFontMode.parse("pill").orElseThrow())));
-
-        Change entry = new ChangeJournal(journal).page(null, 10).entries().getFirst();
-        assertThat(entry.action()).isEqualTo(Change.EDIT);
-        assertThat(entry.what()).endsWith("config.toml");
-        assertThat(entry.diff()).contains("+nerd-font = \"pill\"").contains(" other = 1");
-        assertThat(entry.actor().label()).isEqualTo("jk self setup-terminal --mode");
-    }
-
-    @Test
     void an_added_credential_is_journaled_with_its_secret_masked(@TempDir Path dir) throws Exception {
         Path config = dir.resolve("config.toml");
         Path journal = dir.resolve("changes");
@@ -187,22 +155,6 @@ class UserConfigEditorTest {
                 .contains("+password = \"***\"")
                 .doesNotContain("pa55-literal");
         assertThat(Files.readString(config)).contains("pa55-literal");
-    }
-
-    /**
-     * An edit publishes a new file by rename instead of rewriting the old one in place, so a reader
-     * holding the old file (here a second name for its inode) never sees it truncated or half
-     * written.
-     */
-    @Test
-    void an_edit_replaces_the_file_rather_than_rewriting_it_in_place(@TempDir Path tmp) throws Exception {
-        Path config = Files.writeString(tmp.resolve("config.toml"), "color = \"auto\"\n");
-        Path reader = Files.createLink(tmp.resolve("reader-view"), config);
-
-        ChangeJournal.into(tmp.resolve("changes"), () -> UserConfigEditor.setNerdFont(config, NerdFontMode.ON));
-
-        assertThat(Files.readString(config)).contains("nerd-font");
-        assertThat(Files.readString(reader)).isEqualTo("color = \"auto\"\n");
     }
 
     private static int countOccurrences(String haystack, String needle) {

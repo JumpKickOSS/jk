@@ -56,25 +56,16 @@ public final class SourceText {
     }
 
     /**
-     * {@code src} with comments blanked to spaces — newlines, length and therefore every offset and
-     * line number preserved. String and char literals are kept verbatim, because a scan hunting a
-     * literal needs to see it.
-     */
-    public static String withoutComments(String src) {
-        return blank(src, /* blankLiterals */ false);
-    }
-
-    /**
-     * As {@link #withoutComments}, and string / char / text-block <em>bodies</em> blanked too.
+     * {@code src} with its comments, and its string / char / text-block <em>bodies</em>, blanked.
      *
      * <p>For a scan whose target could appear inside a fixture string: an exit code in a text block
      * is some other program's exit code, and a class name inside a JSONL fixture is data.
      */
     public static String codeOnly(String src) {
-        return blank(src, /* blankLiterals */ true);
+        return blank(src);
     }
 
-    private static String blank(String src, boolean blankLiterals) {
+    private static String blank(String src) {
         int n = src.length();
         StringBuilder out = new StringBuilder(n);
         int i = 0;
@@ -107,20 +98,20 @@ public final class SourceText {
             } else if (text) {
                 if (triple) {
                     text = false;
-                    append(out, src, i, 3, blankLiterals);
+                    out.append(" ".repeat(3));
                     i += 3;
                 } else {
-                    out.append(c == '\n' ? '\n' : literal(c, blankLiterals));
+                    out.append(c == '\n' ? '\n' : ' ');
                     i++;
                 }
             } else if (str || chr) {
                 if (c == '\\') {
-                    append(out, src, i, Math.min(2, n - i), blankLiterals);
+                    out.append(" ".repeat(Math.min(2, n - i)));
                     i += 2;
                 } else {
                     if (str && c == '"') str = false;
                     if (chr && c == '\'') chr = false;
-                    out.append(literal(c, blankLiterals));
+                    out.append(' ');
                     i++;
                 }
             } else if (c == '/' && next == '/') {
@@ -133,12 +124,12 @@ public final class SourceText {
                 i += 2;
             } else if (triple) {
                 text = true;
-                append(out, src, i, 3, blankLiterals);
+                out.append(" ".repeat(3));
                 i += 3;
             } else if (c == '"' || c == '\'') {
                 if (c == '"') str = true;
                 else chr = true;
-                out.append(literal(c, blankLiterals));
+                out.append(' ');
                 i++;
             } else {
                 out.append(c);
@@ -146,17 +137,5 @@ public final class SourceText {
             }
         }
         return out.toString();
-    }
-
-    private static char literal(char c, boolean blankLiterals) {
-        return blankLiterals ? ' ' : c;
-    }
-
-    private static void append(StringBuilder out, String src, int from, int len, boolean blankLiterals) {
-        if (blankLiterals) {
-            out.append(" ".repeat(len));
-        } else {
-            out.append(src, from, from + len);
-        }
     }
 }

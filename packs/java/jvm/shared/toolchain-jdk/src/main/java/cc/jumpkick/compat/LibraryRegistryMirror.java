@@ -3,7 +3,6 @@ package cc.jumpkick.compat;
 
 import cc.jumpkick.config.GlobalConfig;
 import cc.jumpkick.host.JkDirs;
-import cc.jumpkick.http.Http;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.repo.LibraryRegistryClient;
 import java.net.URI;
@@ -52,10 +51,5 @@ public record LibraryRegistryMirror(@Nullable DownloadOrigin origin) {
         return origin == null
                 ? LibraryRegistryClient.DEFAULT_SOURCE
                 : origin.url().resolve(FILE);
-    }
-
-    /** {@code http} carrying the mirror's credential on requests under it; {@code http} itself without one. */
-    public Http authorized(Http http) {
-        return origin == null ? http : http.withAuthorization(DownloadOrigins.authorization(List.of(origin)));
     }
 }

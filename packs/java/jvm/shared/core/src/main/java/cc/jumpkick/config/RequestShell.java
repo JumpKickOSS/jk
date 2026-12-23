@@ -49,41 +49,6 @@ public final class RequestShell {
         return vars == null || vars.isEmpty() ? null : new RequestShell(vars, Set.of(), false, null);
     }
 
-    /**
-     * A shell of {@code vars} the client sent knowing more about it: the names it looked up, set
-     * or not ({@code asked}), whether {@code vars} is its whole environment, and the names its shell
-     * sets ({@code names}, null when not sent). {@code null} when it sent nothing at all.
-     */
-    public static @Nullable RequestShell of(
-            @Nullable Map<String, String> vars,
-            Collection<String> asked,
-            boolean whole,
-            @Nullable Collection<String> names) {
-        boolean none = (vars == null || vars.isEmpty()) && asked.isEmpty() && !whole && names == null;
-        return none ? null : new RequestShell(vars == null ? Map.of() : vars, asked, whole, names);
-    }
-
-    /**
-     * Whether the caller's shell is known to leave {@code name} unset: {@link #vars} lacks it and the
-     * client looked it up, sent its whole environment, or listed the names it sets. A name the
-     * client never looked up is not known either way: a request carries only what it was asked for.
-     */
-    public boolean knownUnset(String name) {
-        if (vars.containsKey(name)) return false;
-        return whole || asked.contains(name) || (names != null && !names.contains(name));
-    }
-
-    /** Whether {@link #vars} is the caller's whole environment. */
-    public boolean whole() {
-        return whole;
-    }
-
-    /** The names the caller's shell sets, when the client sent them or its whole environment; else null. */
-    public @Nullable Set<String> names() {
-        if (whole) return vars.keySet();
-        return names;
-    }
-
     /** The shell of the running request, or {@code null} off a request or for one without a shell. */
     public static @Nullable RequestShell current() {
         Request r = Request.current();

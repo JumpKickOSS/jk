@@ -86,12 +86,4 @@ class AvailableCpusTest {
         System.setProperty(AvailableCpus.PROP, "5");
         assertThat(AvailableCpus.count(root, root.resolve("nope"), () -> 64)).isEqualTo(5);
     }
-
-    @Test
-    void jobs_default_uses_available_cpus_probe() {
-        System.setProperty(AvailableCpus.PROP, "9");
-        assertThat(Jobs.effective(null)).isEqualTo(9);
-        assertThat(Jobs.effective(0)).isEqualTo(9);
-        assertThat(Jobs.effective(2)).isEqualTo(2);
-    }
 }

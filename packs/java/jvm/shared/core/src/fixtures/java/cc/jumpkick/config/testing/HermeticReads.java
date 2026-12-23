@@ -62,8 +62,8 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  *
  * <p>Only this JVM's own reads are seen: a {@code git} child reads its configuration where its
  * environment points it, which jk's test environment sets to the sandbox ({@code GIT_CONFIG_GLOBAL},
- * {@code GIT_CONFIG_NOSYSTEM}); in process, JGit is pointed there before each class ({@link
- * #sandboxJGit}).
+ * {@code GIT_CONFIG_NOSYSTEM}); in process, a reader is pointed there before each class ({@link
+ * #sandboxGit}).
  *
  * <p>The keychain is judged on two signs. A backend over the real Secret Service, macOS Keychain
  * or Windows Credential Manager refuses in a test JVM ({@link KeychainSandbox}), and the class that
@@ -332,7 +332,7 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
         String jkHome = System.getenv("JK_HOME");
         if (jkHome == null || realHome(jkHome) == null) return;
         sandboxMaven(Path.of(jkHome), System.getenv("JK_M2_LOCAL"));
-        sandboxJGit(Path.of(jkHome));
+        sandboxGit(Path.of(jkHome));
         Watcher w = watcher(context.getRequiredTestClass(), jkHome);
         if (w == null) return;
         context.getStore(NS).put(WATCH, w.open(context.getRequiredTestClass().getName()));
@@ -419,11 +419,10 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
     }
 
     /**
-     * JGit in this JVM reads the sandbox's git configuration and no system file, as the {@code git}
-     * the engine's test environment hands it does; through {@code cc.jumpkick.git.JGitEnvironment}
-     * when the suite carries the engine, since this harness serves modules that do not.
+     * What reads git's configuration in this JVM reads the sandbox's and no system file, as the
+     * {@code git} the engine's test environment hands it does.
      */
-    static void sandboxJGit(Path sandboxHome) {
+    static void sandboxGit(Path sandboxHome) {
         if (System.getProperty(GitConfigFiles.GLOBAL_PROPERTY) == null) {
             System.setProperty(
                     GitConfigFiles.GLOBAL_PROPERTY,
@@ -431,15 +430,6 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
         }
         if (System.getProperty(GitConfigFiles.NOSYSTEM_PROPERTY) == null) {
             System.setProperty(GitConfigFiles.NOSYSTEM_PROPERTY, "1");
-        }
-        try {
-            Class.forName("cc.jumpkick.git.JGitEnvironment")
-                    .getMethod("install")
-                    .invoke(null);
-        } catch (ClassNotFoundException noEngine) {
-            // No JGit in this suite.
-        } catch (ReflectiveOperationException | LinkageError e) {
-            throw new AssertionError("cannot point JGit at the sandbox's git configuration", e);
         }
     }
 

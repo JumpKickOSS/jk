@@ -379,11 +379,6 @@ class JdkResolutionTest {
             return this;
         }
 
-        ReqBuilder envSpec(String s) {
-            this.envSpec = s;
-            return this;
-        }
-
         ReqBuilder lockJdk(String vendor, String version) {
             this.lockJdk = JdkPin.suggested(vendor, version);
             return this;
@@ -391,11 +386,6 @@ class JdkResolutionTest {
 
         ReqBuilder lockJdk(JdkPin pin) {
             this.lockJdk = pin;
-            return this;
-        }
-
-        ReqBuilder env(String key, String value) {
-            this.env.put(key, value);
             return this;
         }
 

@@ -47,16 +47,6 @@ public record ToolDistribution(
         }
     }
 
-    public ToolDistribution(
-            BuildTool tool,
-            String version,
-            URI downloadUri,
-            String archiveType,
-            @Nullable String sha256,
-            @Nullable String sha512) {
-        this(tool, version, downloadUri, archiveType, sha256, sha512, null);
-    }
-
     public ToolDistribution(BuildTool tool, String version, URI downloadUri, String archiveType) {
         this(tool, version, downloadUri, archiveType, null, null, null);
     }

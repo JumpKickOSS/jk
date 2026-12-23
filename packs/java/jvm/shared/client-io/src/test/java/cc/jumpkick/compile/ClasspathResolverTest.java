@@ -105,35 +105,6 @@ class ClasspathResolverTest {
     }
 
     @Test
-    void a_row_that_names_the_pom_or_module_file_it_stands_for_is_left_out_silently(@TempDir Path tempDir)
-            throws Exception {
-        Path a = putJar(tempDir, "com/foo/a/1.0/a-1.0.jar", "aaaa");
-        Lockfile lock = lock(
-                pkg("com.foo:a", "1.0", Hashing.sha256Hex(a)),
-                fileless("com.foo:aggregator:jar:", "aggregator-1.0.pom"),
-                fileless("com.foo:kmp-root:jar:", "kmp-root-1.0.module"),
-                fileless("com.foo:bom:pom:", null));
-
-        assertThat(new ClasspathResolver(tempDir).classpathFor(lock, ClasspathResolver.COMPILE_MAIN, true))
-                .containsExactly(a.toAbsolutePath().normalize());
-        assertThat(ClasspathResolver.lockedWithoutFile(lock, ClasspathResolver.COMPILE_MAIN))
-                .as("only a jar-typed row standing for a POM is a suspect when a package is missing")
-                .extracting(Lockfile.Artifact::name)
-                .containsExactly("com.foo:aggregator:jar:");
-    }
-
-    private static Lockfile.Artifact fileless(String name, @Nullable String path) {
-        return new Lockfile.Artifact(
-                name,
-                "1.0",
-                "central+https://repo.maven.apache.org/maven2/",
-                null,
-                path,
-                List.of(Scope.MAIN),
-                List.of());
-    }
-
-    @Test
     void accepts_raw_hex_checksum(@TempDir Path tempDir) throws Exception {
         Path a = putJar(tempDir, "com/foo/a/1.0/a-1.0.jar", "abcd");
         Lockfile lock = lock(pkg("com.foo:a", "1.0", Hashing.sha256Hex(a)));

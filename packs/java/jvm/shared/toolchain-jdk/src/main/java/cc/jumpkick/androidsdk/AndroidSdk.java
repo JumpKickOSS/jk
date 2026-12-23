@@ -2,7 +2,6 @@
 package cc.jumpkick.androidsdk;
 
 import cc.jumpkick.config.BuildEnv;
-import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.DirLinks;
@@ -131,23 +130,5 @@ public final class AndroidSdk {
             // unreadable → not accepted
         }
         return false;
-    }
-
-    /**
-     * Record acceptance of {@code licenseId} (appends, preserving other accepted hashes). The file
-     * is replaced whole, so a reader in another process never sees it empty or half-written.
-     */
-    public void recordLicense(String licenseId, String textHash) throws IOException {
-        Path dir = Files.createDirectories(root.resolve("licenses"));
-        Path file = dir.resolve(licenseId);
-        if (Files.isRegularFile(file)) {
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                if (line.strip().equalsIgnoreCase(textHash)) return;
-            }
-            AtomicWrites.replace(
-                    file, Files.readString(file, StandardCharsets.UTF_8).stripTrailing() + "\n" + textHash + "\n");
-            return;
-        }
-        AtomicWrites.replace(file, textHash + "\n");
     }
 }

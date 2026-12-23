@@ -17,9 +17,9 @@ import java.util.List;
  * none of them.
  *
  * <p>The split matters beyond the count, because the four populations are reclaimed on different
- * terms: {@code ActionCachePrune} evicts a key record and its pointer together against the action
- * budget, sheds the incremental trees against a <em>separate</em> Zinc budget, and lets
- * {@link #SYNCED} age out on the record TTL. A directory that is bounded on its own denominator has
+ * terms: a key record and its pointer are evicted together against the action
+ * budget, the incremental trees are shed against a <em>separate</em> Zinc budget, and
+ * {@link #SYNCED} ages out on the record TTL. A directory that is bounded on its own denominator has
  * to be nameable on its own, and it was not.
  *
  * <p>Paths compose from the two owners — {@code ActionTree.KEYS.under(CacheTree.ACTIONS.under(root))}
@@ -67,9 +67,7 @@ public enum ActionTree {
 
     /**
      * The analysis trees the incremental budget bounds — the ones every report subtracts from the
-     * action index so each bar measures its own tier. Three copies of this pair were typed out by
-     * hand ({@code CacheSnapshot}, {@code CacheInventoryOps}, {@code ActionCachePrune}); adding a
-     * third language now reaches all of them.
+     * action index so each bar measures its own tier.
      */
     public static List<ActionTree> incremental() {
         return List.of(INCREMENTAL_JAVA, INCREMENTAL_KOTLIN);

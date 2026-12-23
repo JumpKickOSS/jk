@@ -13,7 +13,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -31,32 +30,19 @@ class GlobalConfigTest {
     // the real terminal, so asserting caps through it would make the test a property of this machine.
 
     @Test
-    void reads_every_config_spelling(@TempDir Path dir) throws IOException {
-        assertThat(mode(write(dir, "nerd-font = false\n"))).isEqualTo(NerdFontMode.OFF);
-        assertThat(mode(write(dir, "nerd-font = true\n"))).isEqualTo(NerdFontMode.ON);
-        assertThat(mode(write(dir, "nerd-font = \"auto\"\n"))).isEqualTo(NerdFontMode.AUTO);
-        assertThat(mode(write(dir, "nerd-font = \"wedge\"\n"))).isEqualTo(NerdFontMode.WEDGE);
-        assertThat(mode(write(dir, "nerd-font = \"pill\"\n"))).isEqualTo(NerdFontMode.PILL);
-    }
-
-    @Test
-    void mirrors_maps_each_tool_to_its_base_and_node_keeps_its_registry(@TempDir Path dir) throws IOException {
+    void mirrors_maps_each_tool_to_its_base(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("config.toml");
         Files.writeString(file, """
                 [mirrors]
                 kotlin = "https://nexus.corp/kotlin/"
                 gradle = "${NEXUS}/gradle"
                 node = ""
-
-                [node]
-                registry = "https://nexus.corp/npm/"
                 """);
 
         assertThat(GlobalConfig.mirrors(file))
                 .as("as written, a blank value dropped")
                 .containsOnly(
                         Map.entry("kotlin", "https://nexus.corp/kotlin/"), Map.entry("gradle", "${NEXUS}/gradle"));
-        assertThat(GlobalConfig.nodeSources(file).registry()).isEqualTo("https://nexus.corp/npm/");
         assertThat(GlobalConfig.mirrors(dir.resolve("absent.toml"))).isEmpty();
     }
 
@@ -83,153 +69,8 @@ class GlobalConfigTest {
         assertThat(GlobalConfig.repositories(file).get(1).url().toString()).endsWith("/repos/other/");
     }
 
-    @Test
-    void defaults_to_auto_when_unset_or_unparseable(@TempDir Path dir) throws IOException {
-        assertThat(mode(dir.resolve("nope.toml"))).isEqualTo(NerdFontMode.AUTO); // no file
-        assertThat(mode(write(dir, "# empty-ish\n"))).isEqualTo(NerdFontMode.AUTO);
-        assertThat(mode(write(dir, "[cache]\nauto-prune = true\n"))).isEqualTo(NerdFontMode.AUTO); // no nerd-font
-        // An unknown word is not an error: it falls through to the default, so a typo degrades to
-        // detection rather than failing a build.
-        assertThat(mode(write(dir, "nerd-font = \"sparkle\"\n"))).isEqualTo(NerdFontMode.AUTO);
-        // Legacy [global] table is ignored (breaking change — keys must be root-level).
-        assertThat(mode(write(dir, "[global]\nnerd-font = false\n"))).isEqualTo(NerdFontMode.AUTO);
-    }
-
-    @Test
-    void jk_env_overrides_config(@TempDir Path dir) throws IOException {
-        Path cfgOn = write(dir, "nerd-font = true\n");
-        Path cfgOff = write(dir, "nerd-font = false\n");
-
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, "false", null)).isEqualTo(NerdFontMode.OFF);
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, "0", null)).isEqualTo(NerdFontMode.OFF);
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, "FALSE", null)).isEqualTo(NerdFontMode.OFF);
-        assertThat(GlobalConfig.nerdFontMode(cfgOff, "true", null)).isEqualTo(NerdFontMode.ON);
-        assertThat(GlobalConfig.nerdFontMode(cfgOff, "1", null)).isEqualTo(NerdFontMode.ON);
-        assertThat(GlobalConfig.nerdFontMode(cfgOff, "yes", null)).isEqualTo(NerdFontMode.ON);
-        assertThat(GlobalConfig.nerdFontMode(cfgOff, "on", null)).isEqualTo(NerdFontMode.ON);
-
-        // the mode words are env-settable too
-        assertThat(GlobalConfig.nerdFontMode(cfgOff, "wedge", null)).isEqualTo(NerdFontMode.WEDGE);
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, "pill", null)).isEqualTo(NerdFontMode.PILL);
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, "auto", null)).isEqualTo(NerdFontMode.AUTO);
-
-        // unrecognised value falls through to the file
-        assertThat(GlobalConfig.nerdFontMode(cfgOff, "maybe", null)).isEqualTo(NerdFontMode.OFF);
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, "maybe", null)).isEqualTo(NerdFontMode.ON);
-    }
-
-    @Test
-    void host_nerd_font_env_sits_between_jk_env_and_config(@TempDir Path dir) throws IOException {
-        Path cfgOn = write(dir, "nerd-font = true\n");
-        Path cfgOff = write(dir, "nerd-font = false\n");
-
-        // NERD_FONT beats the file
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, null, "0")).isEqualTo(NerdFontMode.OFF);
-        assertThat(GlobalConfig.nerdFontMode(cfgOff, null, "1")).isEqualTo(NerdFontMode.ON);
-
-        // JK_NERD_FONT beats NERD_FONT
-        assertThat(GlobalConfig.nerdFontMode(cfgOff, "true", "false")).isEqualTo(NerdFontMode.ON);
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, "false", "true")).isEqualTo(NerdFontMode.OFF);
-    }
-
-    @Test
-    void host_nerd_font_env_ignores_mode_words(@TempDir Path dir) throws IOException {
-        // NERD_FONT is a cross-tool variable with no notion of jk's two axes, so a mode word there
-        // is ignored rather than honoured — it must not silently mean something jk-specific.
-        Path cfgOn = write(dir, "nerd-font = true\n");
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, null, "wedge")).isEqualTo(NerdFontMode.ON);
-        assertThat(GlobalConfig.nerdFontMode(cfgOn, null, "auto")).isEqualTo(NerdFontMode.ON);
-    }
-
-    @Test
-    void color_disabled_degrades_to_no_glyphs(@TempDir Path dir) throws IOException {
-        // colorEnabled=false (--color never / NO_COLOR / --no-ansi / TERM=dumb / CI) must win over
-        // everything: PUA glyphs without color produce misaligned or blank-box output.
-        Path cfgOn = write(dir, "nerd-font = true\n");
-        assertThat(GlobalConfig.nerdFont(cfgOn, null, null, false)).isEqualTo(NerdFontCaps.NONE);
-        assertThat(GlobalConfig.nerdFont(cfgOn, "true", null, false)).isEqualTo(NerdFontCaps.NONE);
-        assertThat(GlobalConfig.nerdFont(cfgOn, "wedge", null, false)).isEqualTo(NerdFontCaps.NONE);
-        assertThat(GlobalConfig.nerdFont(cfgOn, null, "1", false)).isEqualTo(NerdFontCaps.NONE);
-    }
-
-    @Test
-    void each_fixed_mode_grants_exactly_its_axes(@TempDir Path dir) throws IOException {
-        Path none = dir.resolve("nope.toml");
-        assertThat(GlobalConfig.nerdFont(none, "true", null, true)).isEqualTo(NerdFontCaps.ALL);
-        assertThat(GlobalConfig.nerdFont(none, "false", null, true)).isEqualTo(NerdFontCaps.NONE);
-        assertThat(GlobalConfig.nerdFont(none, "wedge", null, true)).isEqualTo(NerdFontCaps.WEDGE_ONLY);
-        assertThat(GlobalConfig.nerdFont(none, "pill", null, true)).isEqualTo(NerdFontCaps.PILL_ONLY);
-    }
-
-    private static NerdFontMode mode(Path configFile) {
-        return GlobalConfig.nerdFontMode(configFile, null, null);
-    }
-
     // ───────────────────────────────────────────────────────────────
     // The no-ANSI gate: one owner, two predicates
-
-    private static Function<String, @Nullable String> env(String... pairs) {
-        Map<String, String> m = new HashMap<>();
-        for (int i = 0; i < pairs.length; i += 2) m.put(pairs[i], pairs[i + 1]);
-        return m::get;
-    }
-
-    @Test
-    void ansi_suppressed_is_the_bare_trigger_triple() {
-        JkConfig plain = JkConfig.empty();
-        assertThat(GlobalConfig.ansiSuppressed(plain, env())).isFalse();
-        assertThat(GlobalConfig.ansiSuppressed(plain.withNoAnsi(true), env())).isTrue();
-        assertThat(GlobalConfig.ansiSuppressed(plain, env("TERM", "dumb"))).isTrue();
-        assertThat(GlobalConfig.ansiSuppressed(plain, env("TERM", "xterm-256color")))
-                .isFalse();
-        assertThat(GlobalConfig.ansiSuppressed(plain, env("CI", "true"))).isTrue();
-        assertThat(GlobalConfig.ansiSuppressed(plain, env("CI", "1"))).isTrue();
-        assertThat(GlobalConfig.ansiSuppressed(plain, env("CI", "false"))).isFalse();
-        // NO_COLOR and --color never do NOT suppress ANSI — they only disable color.
-        assertThat(GlobalConfig.ansiSuppressed(plain, env("NO_COLOR", "1"))).isFalse();
-        assertThat(GlobalConfig.ansiSuppressed(plain.withColor(JkConfig.ColorChoice.NEVER), env()))
-                .isFalse();
-    }
-
-    @Test
-    void color_enabled_is_the_triple_plus_the_color_choice() {
-        JkConfig plain = JkConfig.empty();
-        // The triple wins outright, even over --color always.
-        assertThat(GlobalConfig.colorEnabled(plain.withNoAnsi(true), env())).isFalse();
-        assertThat(GlobalConfig.colorEnabled(plain, env("TERM", "dumb"))).isFalse();
-        assertThat(GlobalConfig.colorEnabled(plain, env("CI", "true"))).isFalse();
-        assertThat(GlobalConfig.colorEnabled(plain.withColor(JkConfig.ColorChoice.ALWAYS), env("CI", "1")))
-                .isFalse();
-        // Then the choice: ALWAYS ignores NO_COLOR, NEVER ignores its absence, AUTO honors it.
-        assertThat(GlobalConfig.colorEnabled(plain.withColor(JkConfig.ColorChoice.ALWAYS), env("NO_COLOR", "1")))
-                .isTrue();
-        assertThat(GlobalConfig.colorEnabled(plain.withColor(JkConfig.ColorChoice.NEVER), env()))
-                .isFalse();
-        assertThat(GlobalConfig.colorEnabled(plain, env())).isTrue();
-        assertThat(GlobalConfig.colorEnabled(plain, env("NO_COLOR", "1"))).isFalse();
-        assertThat(GlobalConfig.colorEnabled(plain, env("NO_COLOR", ""))).isTrue();
-    }
-
-    @Test
-    void reads_toolchain_engine_jdk_pin(@TempDir Path dir) throws IOException {
-        Path cfg = write(dir, "[toolchain]\njdk = \"temurin-25\"\n");
-        assertThat(GlobalConfig.engineJdkPin(cfg, null)).contains("temurin-25");
-    }
-
-    @Test
-    void engine_jdk_pin_empty_when_unset_or_missing(@TempDir Path dir) throws IOException {
-        assertThat(GlobalConfig.engineJdkPin(dir.resolve("nope.toml"), null)).isEmpty(); // no file
-        assertThat(GlobalConfig.engineJdkPin(write(dir, "[toolchain]\n"), null)).isEmpty(); // table, no key
-        assertThat(GlobalConfig.engineJdkPin(write(dir, "nerd-font = true\n"), null))
-                .isEmpty(); // no [toolchain]
-    }
-
-    @Test
-    void engine_jdk_pin_env_overrides_config(@TempDir Path dir) throws IOException {
-        Path cfg = write(dir, "[toolchain]\njdk = \"temurin-25\"\n");
-        assertThat(GlobalConfig.engineJdkPin(cfg, "graalvm-25")).contains("graalvm-25");
-        assertThat(GlobalConfig.engineJdkPin(cfg, "  ")).contains("temurin-25"); // blank env ignored
-    }
 
     private static Path write(Path dir, String content) throws IOException {
         Path f = Files.createTempFile(dir, "config", ".toml");
@@ -514,34 +355,15 @@ class GlobalConfigTest {
 
     /** One mistyped entry is dropped on its own; the rest of the table still reads. */
     @Test
-    void a_mistyped_mirror_or_scope_drops_only_itself(@TempDir Path dir) throws IOException {
+    void a_mistyped_mirror_drops_only_itself(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("config.toml");
         Files.writeString(file, """
                 [mirrors]
                 kotlin = "https://nexus.corp/kotlin/"
                 gradle = 3
-
-                [node]
-                registry = "https://nexus.corp/npm/"
-
-                [node.scopes]
-                acme = "https://npm.acme/"
-                broken = true
                 """);
 
         assertThat(GlobalConfig.mirrors(file)).containsOnly(Map.entry("kotlin", "https://nexus.corp/kotlin/"));
-        assertThat(GlobalConfig.nodeSources(file).registry()).isEqualTo("https://nexus.corp/npm/");
-        assertThat(GlobalConfig.nodeSources(file).scopes()).containsOnly(Map.entry("@acme", "https://npm.acme/"));
-    }
-
-    @Test
-    void the_update_check_is_on_unless_updates_check_is_false(@TempDir Path dir) throws IOException {
-        Path file = dir.resolve("config.toml");
-        assertThat(GlobalConfig.updatesCheck(file)).as("no file").isTrue();
-        Files.writeString(file, "[updates]\ncheck = true\n");
-        assertThat(GlobalConfig.updatesCheck(file)).isTrue();
-        Files.writeString(file, "[updates]\ncheck = false\n");
-        assertThat(GlobalConfig.updatesCheck(file)).isFalse();
     }
 
     /** A jk.toml whose repositories are {@code table}'s, as the user's config.toml writes them. */

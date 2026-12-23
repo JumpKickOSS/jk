@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
-import cc.jumpkick.cache.Cas;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.HeldOpen;
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
@@ -27,13 +25,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
@@ -405,12 +401,6 @@ public final class RepoArtifactStore {
     /** The ledger key of the artifact whose memo is {@code memo}, a file under the tree {@code root}. */
     public static String useKey(Path root, Path memo) {
         return "m2:" + root.relativize(memo).toString().replace('\\', '/');
-    }
-
-    /** SHA-256 hex from the materialised sidecar, if fully stored. */
-    public Optional<String> storedSha256(String relativePath) {
-        if (root == null || !contains(relativePath)) return Optional.empty();
-        return readSha256Sidecar(relativePath);
     }
 
     /**
@@ -796,63 +786,6 @@ public final class RepoArtifactStore {
         }
     }
 
-    /** A cached module and the versions held locally for it. */
-    public record Module(String group, String artifact, List<String> versions) {
-        public String moduleKey() {
-            return group + ":" + artifact;
-        }
-    }
-
-    /**
-     * Every {@code group:artifact} tracked by this store, with the versions held for each. Powers
-     * offline cache search ({@code jk repo search}, {@code jk library search -o}). Empty
-     * for {@link #NONE} or a cold store. Versions are in directory-listing order — callers wanting
-     * newest-first should sort.
-     */
-    public List<Module> modules() {
-        if (root == null || !Files.isDirectory(root)) return List.of();
-        // The real path: a tree linked in from a shared pool is walked, not visited as one entry.
-        Path tree;
-        try {
-            tree = root.toRealPath();
-        } catch (IOException e) {
-            return List.of();
-        }
-        // Group tracked files by their version directory (the file's parent).
-        Map<Path, Boolean> versionDirs = new TreeMap<>();
-        try {
-            // A tree another process prunes while this walks loses that entry, not the whole store.
-            PathUtil.forEachRegularFile(tree, RepoArtifactStore::isAccessDir, (file, attrs) -> {
-                if (!isBookkeeping(file.getFileName().toString())) versionDirs.put(file.getParent(), Boolean.TRUE);
-            });
-        } catch (IOException e) {
-            return List.of();
-        }
-        Map<String, List<String>> versionsByModule = new TreeMap<>();
-        Map<String, String[]> ga = new HashMap<>();
-        for (Path versionDir : versionDirs.keySet()) {
-            Path rel = tree.relativize(versionDir);
-            int n = rel.getNameCount();
-            if (n < 3) continue; // need at least one group segment + artifact + version
-            String version = rel.getName(n - 1).toString();
-            String artifact = rel.getName(n - 2).toString();
-            StringBuilder group = new StringBuilder();
-            for (int i = 0; i < n - 2; i++) {
-                if (i > 0) group.append('.');
-                group.append(rel.getName(i));
-            }
-            String key = group + ":" + artifact;
-            ga.putIfAbsent(key, new String[] {group.toString(), artifact});
-            versionsByModule.computeIfAbsent(key, k -> new ArrayList<>()).add(version);
-        }
-        List<Module> out = new ArrayList<>();
-        for (var e : versionsByModule.entrySet()) {
-            String[] parts = Objects.requireNonNull(ga.get(e.getKey()));
-            out.add(new Module(parts[0], parts[1], List.copyOf(e.getValue())));
-        }
-        return out;
-    }
-
     /**
      * Ids of every store under {@code <cacheRoot>/repos/} whose origin is known — the first-party
      * shelf, the reserved public origins, and every identity-keyed tree. A legacy name-keyed tree
@@ -954,16 +887,6 @@ public final class RepoArtifactStore {
         return root != null && m2 != null && inM2(artifactPath(relativePath));
     }
 
-    /**
-     * The directories the {@code relativePath}s of this store's artifacts resolve under, in the
-     * order they are looked in: {@link #root()}, then the Maven local repository for a repository
-     * that may be read from it. Readers that build a path to a jar try each.
-     */
-    public List<Path> artifactRoots() {
-        if (root == null) return List.of();
-        return m2 == null ? List.of(root) : List.of(root, m2);
-    }
-
     /** True when jk downloaded the artifact at {@code relativePath} and it is still the file it downloaded. */
     public boolean fetchedByJk(String relativePath) {
         if (root == null) return false;
@@ -981,22 +904,6 @@ public final class RepoArtifactStore {
         } catch (RuntimeException e) {
             return false;
         }
-    }
-
-    /**
-     * The SHA-256 the memo records for {@code relativePath} while it still describes the artifact
-     * on disk (one stat, no read); empty when there is no memo, no file, or either has moved on.
-     */
-    public Optional<String> unchangedSha256(String relativePath) {
-        if (root == null) return Optional.empty();
-        Path artifact = artifactPath(relativePath);
-        return ArtifactMemo.read(sidecarPath(relativePath)).flatMap(memo -> {
-            try {
-                return memo.stillMatches(artifact, memo.sha256()) ? Optional.of(memo.sha256()) : Optional.empty();
-            } catch (IOException e) {
-                return Optional.empty();
-            }
-        });
     }
 
     private Path sidecarPath(String relativePath) {
@@ -1034,93 +941,11 @@ public final class RepoArtifactStore {
         }
     }
 
-    /**
-     * Write a file directly into {@code repos/jk-local/} as a full-store entry (actual JAR on disk) —
-     * the local-install write path shared by the engine's install plan and the client's
-     * {@code jk install <file.jar>} mode (a local, content-addressed write, like {@code
-     * Cas.putFile} — no network).
-     *
-     * @return the sha256 of the published bytes, lower-case hex
-     */
-    public static String writeToLocalStore(Path artifactRoot, String relativePath, Path source) throws IOException {
-        return writeToLocalStore(artifactRoot, relativePath, source, null);
-    }
-
-    /**
-     * Why nothing may be shelved under {@code artifactRoot}: it is the default home's store while
-     * this process runs another home, whose shelf pins live in that home alone. Null when the shelf
-     * is this home's own.
-     */
-    public static @Nullable String borrowedShelf(Path artifactRoot) {
-        JkDirs dirs = JkDirs.current();
-        Path defaultStore = dirs.borrowedDefaultStore(artifactRoot);
-        if (defaultStore == null) return null;
-        Path home = dirs.homeDir();
-        return "refusing to shelve into " + defaultStore.resolve("repos").resolve(RepoArtifactResolver.JK_LOCAL)
-                + ": it is the default home's shelf, and this home (" + home + ") pins what it shelves in its own "
-                + "lib/jk-engine/ — jars written there would shadow the default home's installs with no pin naming them."
-                + " Give this home its own store: unset JK_STORE_DIR, or make " + home.resolve("store")
-                + " a directory rather than a link";
-    }
-
     /** The lock every publish of an artifact and its memo under one store takes; lives at the store's root. */
     public static final String SHELF_LOCK_NAME = ".shelf.lock";
 
     /** The lock every store takes to publish a file into the Maven local repository; lives at its root. */
     public static final String M2_LOCK_NAME = ".jk-share.lock";
-
-    /**
-     * As {@link #writeToLocalStore(Path, String, Path)}, recording {@code packagedBy} — the sha256
-     * of the engine jar that built the artifact — in its memo, so the shelf can later be compared
-     * with the engine the home names. Null records none (a client-side file install).
-     *
-     * <p>The bytes go into the store's artifact CAS before the shelf names them, so an engine
-     * whose install pinned this sha is served from there once another install has replaced the
-     * shelf path. The jar and its memo are published under one lock, the
-     * memo describing the bytes that were staged: two installs interleaving on one slot leave a
-     * memo that names the jar beside it, never the other install's.
-     */
-    public static String writeToLocalStore(
-            Path artifactRoot, String relativePath, Path source, @Nullable String packagedBy) throws IOException {
-        // The caller picks the root deliberately: the engine install plan passes the
-        // store (where resolvers read since the cache/store split); plugin install-local may pass
-        // an isolated --cache-dir root on purpose.
-        String borrowed = borrowedShelf(artifactRoot);
-        if (borrowed != null) throw new IOException(borrowed);
-        Path shelf = artifactRoot.resolve("repos").resolve(RepoArtifactResolver.JK_LOCAL);
-        Path target = MavenLayout.safeResolve(shelf, relativePath);
-        Path memoFile = target.resolveSibling(
-                ArtifactMemo.jkFileName(target.getFileName().toString()));
-        Files.createDirectories(target.getParent());
-        Path tmp = Files.createTempFile(target.getParent(), "." + target.getFileName() + ".", ".part");
-        // Failure path only — moveInto consumed tmp on success.
-        boolean moved = false;
-        try {
-            Files.copy(source, tmp, StandardCopyOption.REPLACE_EXISTING);
-            String hex = new Cas(artifactRoot).putFile(tmp).sha256();
-            // The move keeps the inode, so the staged copy's size and mtime are the published file's.
-            ArtifactMemo memo = new ArtifactMemo(
-                    inferGav(relativePath),
-                    Files.getLastModifiedTime(tmp).toMillis(),
-                    Files.size(tmp),
-                    hex,
-                    packagedBy);
-            boolean[] published = new boolean[1];
-            // The release runs between two takes of the lock, never under it.
-            HeldOpen.replace(target, () -> {
-                FileLocks.withLock(shelf.resolve(SHELF_LOCK_NAME), () -> {
-                    AtomicWrites.moveInto(tmp, target);
-                    published[0] = true;
-                    memo.write(memoFile);
-                });
-                return target;
-            });
-            moved = published[0];
-            return hex;
-        } finally {
-            if (!moved) Files.deleteIfExists(tmp);
-        }
-    }
 
     /**
      * A jk-owned side file of the tree, not an artifact: the origin marker, a checksum sidecar, the

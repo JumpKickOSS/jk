@@ -17,8 +17,7 @@ import java.nio.file.Path;
  * the text down to ASCII.
  *
  * <p>Machine-read files are not written through here: the JSONL transcript and the TOML jk reads
- * back have parsers a mark breaks. {@link #strip} is the other half, for the places jk hands a
- * report's text to a caller that asked for markdown rather than for a file.
+ * back have parsers a mark breaks.
  */
 public final class MarkdownReports {
 
@@ -30,10 +29,5 @@ public final class MarkdownReports {
     /** Write {@code markdown} to {@code target} atomically, the mark first. */
     public static void write(Path target, String markdown) throws IOException {
         AtomicWrites.replace(target, BOM + markdown);
-    }
-
-    /** {@code text} without a leading mark, for a caller that wants the markdown and not the file. */
-    public static String strip(String text) {
-        return text.startsWith(BOM) ? text.substring(BOM.length()) : text;
     }
 }

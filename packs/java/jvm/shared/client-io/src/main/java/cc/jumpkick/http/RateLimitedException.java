@@ -14,7 +14,6 @@ import java.time.Instant;
  * This names the condition, the host, when it lifts, and says so.
  */
 public final class RateLimitedException extends IOException {
-
     private static final long serialVersionUID = 1L;
 
     private final String host;

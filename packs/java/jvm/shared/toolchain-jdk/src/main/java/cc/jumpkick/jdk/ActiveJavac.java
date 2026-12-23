@@ -2,7 +2,6 @@
 package cc.jumpkick.jdk;
 
 import cc.jumpkick.config.BuildEnv;
-import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.SearchPath;
 import java.io.IOException;
@@ -29,8 +28,6 @@ import org.jspecify.annotations.Nullable;
 public final class ActiveJavac {
 
     private ActiveJavac() {}
-
-    private static final boolean WINDOWS = Os.isWindows();
 
     /** Resolve the current JDK home from the process {@code PATH}. */
     public static Optional<Path> home() {

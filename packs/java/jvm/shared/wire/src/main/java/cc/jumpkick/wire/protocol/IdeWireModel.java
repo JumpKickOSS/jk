@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.wire.protocol;
 
-import cc.jumpkick.jsonl.Jsonl;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -9,7 +8,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The engine's IDE-agnostic workspace model ({@link EngineProtocol#IDE_MODEL_REQUEST}): the model
+ * The engine's IDE-agnostic workspace model ({@link EngineProtocol#IDE_MODEL_ACK}): the model
  * math needs the parsed root, every workspace module and their lockfiles, so it runs engine-side.
  * The IntelliJ / VS Code generators ({@code cc.jumpkick.ide}, linked by the CLI and the engine
  * alike) consume this instead of {@code JkBuild}.
@@ -199,51 +198,5 @@ public record IdeWireModel(
                 .array("testJvmArgs", testJvmArgs)
                 .array("testEnv", testEnv)
                 .finish();
-    }
-
-    public static IdeWireModel decode(String line) {
-        return new IdeWireModel(
-                Jsonl.str(line, "error"),
-                orEmpty(Jsonl.str(line, "wsRoot")),
-                orEmpty(Jsonl.str(line, "rootName")),
-                Jsonl.bool(line, "workspace", false),
-                Jsonl.strArray(line, "moduleDirs"),
-                Jsonl.strArray(line, "names"),
-                Jsonl.strArray(line, "javaReleases"),
-                Jsonl.strArray(line, "mainClasses"),
-                Jsonl.strArray(line, "classesDirs"),
-                Jsonl.strArray(line, "testClassesDirs"),
-                Jsonl.strArray(line, "jdtClassesDirs"),
-                Jsonl.strArray(line, "jdtTestClassesDirs"),
-                Jsonl.strArray(line, "genSrcDirs"),
-                Jsonl.strArray(line, "genTestSrcDirs"),
-                Jsonl.strArray(line, "libNames"),
-                Jsonl.strArray(line, "libFiles"),
-                Jsonl.strArray(line, "libJars"),
-                Jsonl.strArray(line, "libSources"),
-                Jsonl.strArray(line, "siblingRefs"),
-                Jsonl.strArray(line, "libEntries"),
-                Jsonl.strArray(line, "processorJars"),
-                Jsonl.strArray(line, "sdkStableNames"),
-                Jsonl.strArray(line, "sdkNames"),
-                Jsonl.strArray(line, "sdkLevels"),
-                Jsonl.strArray(line, "sdkHomes"),
-                Jsonl.strArray(line, "sdkVersions"),
-                orEmpty(Jsonl.str(line, "defSdkStableName")),
-                orEmpty(Jsonl.str(line, "defSdkName")),
-                Jsonl.intValue(line, "defSdkLevel", 0),
-                orEmpty(Jsonl.str(line, "defSdkHome")),
-                orEmpty(Jsonl.str(line, "defSdkVersion")),
-                Jsonl.strArray(line, "sdkEntries"),
-                Jsonl.strArray(line, "languages"),
-                Jsonl.strArray(line, "scalaVersions"),
-                Jsonl.strArray(line, "scalaJars"),
-                Jsonl.strArray(line, "runJvmArgs"),
-                Jsonl.strArray(line, "testJvmArgs"),
-                Jsonl.strArray(line, "testEnv"));
-    }
-
-    private static String orEmpty(@Nullable String s) {
-        return s == null ? "" : s;
     }
 }

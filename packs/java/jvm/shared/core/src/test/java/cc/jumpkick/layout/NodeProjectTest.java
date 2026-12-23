@@ -46,43 +46,10 @@ class NodeProjectTest {
     }
 
     @Test
-    void a_vite_app_builds_dist_on_5173_with_vite_env() throws IOException {
-        NodeProject p = infer("""
-                {"scripts": {"dev": "vite", "build": "tsc -b && vite build", "test": "vitest run"}}
-                """, "vite.config.ts", "package-lock.json");
-        assertThat(p.framework()).isEqualTo("vite");
-        assertThat(p.packageManager()).isEqualTo("npm");
-        assertThat(p.build()).isEqualTo(NodeTable.Command.run("build"));
-        assertThat(p.test()).isEqualTo("test");
-        assertThat(p.dev()).isEqualTo("dev");
-        assertThat(p.out()).isEqualTo("dist");
-        assertThat(p.devPort()).isEqualTo(5173);
-        assertThat(p.envPrefixes()).containsExactly("VITE_");
-        assertThat(p.server()).isFalse();
-    }
-
-    @Test
     void vitest_alone_is_not_vite() throws IOException {
         assertThat(infer("{\"scripts\": {\"test\": \"vitest run\"}}", "package-lock.json")
                         .framework())
                 .isEqualTo("plain");
-    }
-
-    @Test
-    void next_is_a_server_unless_it_exports_and_standalone_runs_its_server_js() throws IOException {
-        NodeProject plain = infer("{\"scripts\": {\"build\": \"next build\", \"start\": \"next start\"}}");
-        assertThat(plain.framework()).isEqualTo("next");
-        assertThat(plain.out()).isEqualTo(".next");
-        assertThat(plain.start()).isEqualTo("next start");
-        assertThat(plain.envPrefixes()).containsExactly("NEXT_PUBLIC_");
-
-        write("next.config.mjs", "export default { output: 'standalone' }");
-        assertThat(NodeProject.infer(dir, NodeTable.EMPTY).start()).isEqualTo("node .next/standalone/server.js");
-
-        write("next.config.mjs", "export default { output: 'export' }");
-        NodeProject export = NodeProject.infer(dir, NodeTable.EMPTY);
-        assertThat(export.out()).isEqualTo("out");
-        assertThat(export.server()).isFalse();
     }
 
     @Test

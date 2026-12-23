@@ -111,17 +111,6 @@ public final class WorkspaceModules {
     }
 
     /**
-     * True when {@code entries} names the module at {@code rel} (a {@code /}-separated path relative
-     * to the root): a literal equal to it, or a glob it matches segment by segment where no
-     * wildcard segment matches a hidden ({@code .}-prefixed) name — the rules {@link #expand} walks
-     * by. Lexical — no directory is read — so it answers for a module whose {@code jk.toml} is
-     * not written yet, as an edit registering a new member needs.
-     */
-    public static boolean lists(List<String> entries, String rel) {
-        return match(entries, rel) != Match.NONE;
-    }
-
-    /**
      * True when {@code entries}, the list of the workspace at {@code root}, selects the module at
      * {@code rel}: what {@link #expand} would return it for, a literal as written or a glob match
      * that holds a {@code jk.toml}. Lexical but for one file check on a glob match, so a root

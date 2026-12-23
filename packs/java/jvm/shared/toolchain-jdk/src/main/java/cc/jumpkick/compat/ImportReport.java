@@ -27,10 +27,6 @@ public final class ImportReport {
         return issues;
     }
 
-    public boolean isEmpty() {
-        return issues.isEmpty();
-    }
-
     public boolean hasErrors() {
         return issues.stream().anyMatch(i -> i.severity() == Severity.ERROR);
     }

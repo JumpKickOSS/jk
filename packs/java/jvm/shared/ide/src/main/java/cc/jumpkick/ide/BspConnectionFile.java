@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.ide;
 
-import cc.jumpkick.host.AtomicWrites;
-import cc.jumpkick.jsonl.Jsonl;
-import cc.jumpkick.model.JkVersion;
 import cc.jumpkick.wire.protocol.IdeWireModel;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,32 +32,5 @@ public final class BspConnectionFile {
             if (present.contains(language)) out.add(language);
         }
         return out.isEmpty() ? List.of("java") : out;
-    }
-
-    /**
-     * Write the connection file under {@code projectDir}.
-     *
-     * @param argv0 the {@code jk} executable the IDE should spawn — a bare {@code jk} for PATH lookup,
-     *     or an explicit path
-     * @param languages the languages the workspace compiles ({@link #languages})
-     * @return the file written
-     */
-    public static Path write(Path projectDir, String argv0, List<String> languages) throws IOException {
-        Path bspDir = projectDir.resolve(".bsp");
-        Files.createDirectories(bspDir);
-        List<String> quoted = new ArrayList<>();
-        for (String language : languages) quoted.add(Jsonl.quote(language));
-        String json = """
-                {
-                  "name": "jk",
-                  "version": %s,
-                  "bspVersion": "2.1.0",
-                  "languages": [%s],
-                  "argv": [%s, "bsp", "serve"]
-                }
-                """.formatted(Jsonl.quote(JkVersion.VERSION), String.join(", ", quoted), Jsonl.quote(argv0));
-        Path out = bspDir.resolve("jk.json");
-        AtomicWrites.replace(out, json);
-        return out;
     }
 }

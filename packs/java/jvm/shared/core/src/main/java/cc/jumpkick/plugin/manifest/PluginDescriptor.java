@@ -103,10 +103,6 @@ public record PluginDescriptor(
             files = files == null ? Map.of() : Map.copyOf(new LinkedHashMap<>(files));
             credentials = credentials == null ? Map.of() : Map.copyOf(new LinkedHashMap<>(credentials));
         }
-
-        public GradleImport(String id, @Nullable String versionTo, @Nullable String missingVersionWarning) {
-            this(id, versionTo, missingVersionWarning, null, null, null, Map.of(), Map.of(), Map.of());
-        }
     }
 
     /** {@code [code]}: worker jar artifactId and protocol prefix. */
@@ -433,23 +429,6 @@ public record PluginDescriptor(
             forSteps = forSteps == null ? List.of() : List.copyOf(forSteps);
             unpackInclude = unpackInclude == null ? List.of() : List.copyOf(unpackInclude);
         }
-
-        public StepDependency(String artifact, @Nullable String coordinate, @Nullable Condition when) {
-            this(
-                    artifact,
-                    coordinate,
-                    false,
-                    null,
-                    null,
-                    null,
-                    List.of(),
-                    List.of(),
-                    false,
-                    when,
-                    null,
-                    false,
-                    List.of());
-        }
     }
 
     /**
@@ -493,11 +472,6 @@ public record PluginDescriptor(
             kotlin = kotlin == null ? List.of() : List.copyOf(kotlin);
             groovy = groovy == null ? List.of() : List.copyOf(groovy);
             ksp = ksp == null ? List.of() : List.copyOf(ksp);
-        }
-
-        /** No groovy lane. */
-        public CompilerArgs(List<String> javac, List<String> kotlin, List<String> ksp, @Nullable Condition when) {
-            this(javac, kotlin, List.of(), ksp, when);
         }
     }
 

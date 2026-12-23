@@ -373,27 +373,6 @@ class JdkInstallerTest {
     }
 
     @Test
-    void static_sweep_reclaims_orphans_without_downloading(@TempDir Path tempDir) throws Exception {
-        // The entry point jk jdk uninstall/update call — sweeps with no download.
-        Path jdksRoot = tempDir.resolve("jdks");
-
-        // No scratch dir yet → must be a silent no-op, not an error.
-        JdkInstaller.sweepStaleScratch(jdksRoot);
-
-        Path downloads = Files.createDirectories(jdksRoot.resolve(".downloads"));
-        Path stale = Files.writeString(downloads.resolve("jk-jdk-stale-.tar.gz"), "partial");
-        Path fresh = Files.writeString(downloads.resolve("jk-jdk-fresh-.tar.gz"), "partial");
-        Path unrelated = Files.writeString(downloads.resolve("keepme.txt"), "x");
-        Files.setLastModifiedTime(stale, FileTime.from(Instant.now().minus(Duration.ofDays(2))));
-
-        JdkInstaller.sweepStaleScratch(jdksRoot);
-
-        assertThat(stale).doesNotExist();
-        assertThat(fresh).exists();
-        assertThat(unrelated).exists();
-    }
-
-    @Test
     void sha256_mismatch_aborts_install(@TempDir Path tempDir) throws Exception {
         byte[] archive = TestArchives.tarGz("jdk", Map.of("bin/java", "#!/fake", "bin/javac", "#!/fake"));
         served.put("/jdk.tar.gz", archive);

@@ -36,14 +36,4 @@ class MarkdownReportsTest {
         assertThat(Files.readAllBytes(file)).startsWith(MARK);
         assertThat(Files.readString(file, StandardCharsets.UTF_8)).isEqualTo(MarkdownReports.BOM + "second\n");
     }
-
-    @Test
-    void strip_takes_the_mark_off_once_and_leaves_unmarked_text_alone() {
-        assertThat(MarkdownReports.strip(MarkdownReports.BOM + "# jk results")).isEqualTo("# jk results");
-        assertThat(MarkdownReports.strip("# jk results")).isEqualTo("# jk results");
-        assertThat(MarkdownReports.strip(MarkdownReports.BOM + MarkdownReports.BOM + "x"))
-                .as("a second mark is content, not a second header")
-                .isEqualTo(MarkdownReports.BOM + "x");
-        assertThat(MarkdownReports.strip("")).isEmpty();
-    }
 }

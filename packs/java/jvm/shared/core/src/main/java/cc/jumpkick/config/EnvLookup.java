@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import cc.jumpkick.host.ChildEnv;
-import cc.jumpkick.host.Os;
 import cc.jumpkick.lock.ManifestPaths;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -35,14 +33,6 @@ import org.jspecify.annotations.Nullable;
  * concept: a build must behave the same from a tarball as from a checkout, and a monorepo holding
  * several unrelated workspaces would otherwise cross-contaminate. The workspace root already is the
  * "whole project" scope.
- *
- * <h2>Secrets</h2>
- *
- * A {@code .env} is where tokens live, so {@link #fileNames} names the secrets and {@link
- * SecretRedactor#from(EnvLookup)} masks their effective values in free-form text (JSONL, journal,
- * errors) and hashes them for cache keys. {@link #isFromFile} answers the narrower question of
- * <em>which layer won</em> — {@code jk env} displays that; redaction deliberately does not depend
- * on it, because a shadowed name still names a credential.
  */
 public final class EnvLookup {
 
@@ -124,25 +114,6 @@ public final class EnvLookup {
     /** The layered {@code .env} values, module over workspace root, before the real environment. */
     public Map<String, String> fileValues() {
         return fromFiles;
-    }
-
-    /**
-     * Lay {@code fileValues} under {@code processEnv}, a child process's environment already holding
-     * the real one: each name is set only where {@code processEnv} lacks it, so the real environment
-     * wins. On Windows a name is matched whatever its case, so a file's {@code PATH} is under the
-     * real {@code Path} rather than a second entry beside it.
-     */
-    public static void layerUnder(Map<String, String> processEnv, Map<String, String> fileValues) {
-        layerUnder(processEnv, fileValues, Os.isWindows());
-    }
-
-    /** {@link #layerUnder(Map, Map)} for a platform whose names are case-insensitive or not. */
-    static void layerUnder(Map<String, String> processEnv, Map<String, String> fileValues, boolean caseInsensitive) {
-        fileValues.forEach((name, value) -> {
-            if (ChildEnv.get(processEnv, name, caseInsensitive) == null) {
-                ChildEnv.put(processEnv, name, value, caseInsensitive);
-            }
-        });
     }
 
     /**

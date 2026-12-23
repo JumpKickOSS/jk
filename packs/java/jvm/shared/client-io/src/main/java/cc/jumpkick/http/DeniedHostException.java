@@ -17,9 +17,4 @@ public final class DeniedHostException extends IOException {
                 + Http.DENY_HOSTS_ENV + " deny list");
         this.host = host;
     }
-
-    /** The host the list names, as the request spelled it. */
-    public String host() {
-        return host;
-    }
 }

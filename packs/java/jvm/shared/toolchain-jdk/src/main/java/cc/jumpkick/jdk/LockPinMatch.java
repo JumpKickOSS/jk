@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.jdk;
 
-import cc.jumpkick.lock.GraalPin;
 import cc.jumpkick.lock.JdkPin;
 import cc.jumpkick.lock.ToolchainPin;
 import cc.jumpkick.model.JdkTable;
@@ -81,16 +80,6 @@ public final class LockPinMatch {
         return m != null && m.intValue() == wantMajor.intValue();
     }
 
-    /** {@link #choose} restricted to GraalVM hits. */
-    public static Optional<JdkHit> chooseGraal(List<JdkHit> installed, String vendor, String version) {
-        if (installed == null) return Optional.empty();
-        List<JdkHit> graals = new ArrayList<>();
-        for (JdkHit h : installed) {
-            if (DefaultGraalPolicy.isGraal(h)) graals.add(h);
-        }
-        return choose(graals, vendor, version);
-    }
-
     /**
      * True when {@code hitVersion} is at least the major of {@code floor}. The floor is the major
      * and only the major: a lock built on 25.0.3 is met by 25.0.1 and by 26.0.2, but not by 21.
@@ -112,16 +101,6 @@ public final class LockPinMatch {
             if (h != null && satisfies(h, pin)) ok.add(h);
         }
         return rank(ok, pin.vendor(), pin.version().replace(">=", ""));
-    }
-
-    /** {@link #choose(List, ToolchainPin)} restricted to GraalVM hits. */
-    public static Optional<JdkHit> chooseGraal(List<JdkHit> installed, ToolchainPin pin) {
-        if (installed == null) return Optional.empty();
-        List<JdkHit> graals = new ArrayList<>();
-        for (JdkHit h : installed) {
-            if (DefaultGraalPolicy.isGraal(h)) graals.add(h);
-        }
-        return choose(graals, pin);
     }
 
     /** True when {@code hit} meets every requirement the pin states, and clears its suggested floor. */
@@ -157,13 +136,6 @@ public final class LockPinMatch {
     public static JdkPin jdkPin(@Nullable ToolchainSpec spec, @Nullable JdkHit hit, @Nullable ToolchainPin previous) {
         String[] f = fields(spec, hit, previous);
         return new JdkPin(f[0], f[1], f[2], f[3]);
-    }
-
-    /** The {@code [graal]} table for {@code spec}, with blanks filled from the GraalVM that resolved. */
-    public static GraalPin graalPin(
-            @Nullable ToolchainSpec spec, @Nullable JdkHit hit, @Nullable ToolchainPin previous) {
-        String[] f = fields(spec, hit, previous);
-        return new GraalPin(f[0], f[1], f[2], f[3]);
     }
 
     /**

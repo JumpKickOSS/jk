@@ -9,16 +9,11 @@ import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.RepoArtifactStore;
-import cc.jumpkick.resolver.DependencyTree;
-import cc.jumpkick.resolver.DependencyTreeStyle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -261,26 +256,6 @@ class WorkspaceModuleClasspathTest {
         assertThat(classpath(library, ClasspathResolver.TEST))
                 .as("the provided API is on the test classpath, so its engine is too, as under Surefire")
                 .contains(jar(api), jar(engine), jar(launcher));
-    }
-
-    @Test
-    void jk_tree_and_the_compile_classpath_name_the_same_artifacts() throws Exception {
-        JkBuild build = JkBuildParser.parse(library.resolve("jk.toml"));
-        String tree = DependencyTree.render(
-                build, lock, library, 0, DependencyTreeStyle.Styling.plain(), true, List.of(Scope.MAIN));
-
-        Set<String> drawn = new TreeSet<>();
-        Matcher coord =
-                Pattern.compile("\\b(com\\.(?:lib|web|test):[a-z]+):1\\.0\\b").matcher(tree);
-        while (coord.find()) drawn.add(coord.group(1));
-        Set<String> onClasspath = new TreeSet<>();
-        for (ClasspathResolver.Entry entry :
-                new ClasspathResolver(store).entriesFor(lock, ClasspathResolver.COMPILE_MAIN, false, build, library)) {
-            onClasspath.add(
-                    entry.artifact().moduleGroup() + ":" + entry.artifact().moduleArtifact());
-        }
-
-        assertThat(drawn).isEqualTo(onClasspath).containsExactly("com.lib:boot", "com.lib:core");
     }
 
     private List<Path> classpath(Path moduleDir, Set<Scope> scopes) throws Exception {

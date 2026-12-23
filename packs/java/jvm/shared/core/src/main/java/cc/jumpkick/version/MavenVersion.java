@@ -73,8 +73,6 @@ final class MavenVersion implements Comparable<MavenVersion> {
 
     private String value;
 
-    private @Nullable String canonical;
-
     private ListItem items;
 
     private interface Item {
@@ -516,26 +514,6 @@ final class MavenVersion implements Comparable<MavenVersion> {
             }
             return buffer.toString();
         }
-
-        /**
-         * Return the contents in the same format that is used when you call toString() on a List.
-         */
-        private String toListString() {
-            StringBuilder buffer = new StringBuilder();
-            buffer.append("[");
-            for (Item item : this) {
-                if (buffer.length() > 1) {
-                    buffer.append(", ");
-                }
-                if (item instanceof ListItem) {
-                    buffer.append(((ListItem) item).toListString());
-                } else {
-                    buffer.append(item);
-                }
-            }
-            buffer.append("]");
-            return buffer.toString();
-        }
     }
 
     public MavenVersion(String version) {
@@ -662,13 +640,6 @@ final class MavenVersion implements Comparable<MavenVersion> {
     @Override
     public String toString() {
         return value;
-    }
-
-    public String getCanonical() {
-        if (canonical == null) {
-            canonical = items.toString();
-        }
-        return canonical;
     }
 
     @Override

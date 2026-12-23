@@ -4,11 +4,8 @@ package cc.jumpkick.lock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /** The lock's {@code [node]} table: written, read back, scanned and checked for staleness. */
 class LockfileNodePinTest {
@@ -50,27 +47,5 @@ class LockfileNodePinTest {
                 .hasMessageContaining("[node] has unknown key(s) [corepack]");
         assertThatThrownBy(() -> LockfileReader.parse(base + "\n[node]\nnpm = \"11.6.0\"\n"))
                 .hasMessageContaining("[node] names no version");
-    }
-
-    @Test
-    void the_line_scan_reads_the_node_version(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("jk.toml"), "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n");
-        LockfileWriter.write(Lockfile.empty("1.0.0").withNode(PIN), dir.resolve("jk-lock.toml"));
-
-        assertThat(ToolchainPins.scan(dir).node()).isEqualTo("24.21.0");
-        assertThat(ToolchainPins.scan(dir).nodePackageManager()).isEqualTo("pnpm@10.18.1");
-    }
-
-    @Test
-    void a_lock_without_node_for_a_project_that_declares_it_is_stale(@TempDir Path dir) throws Exception {
-        Files.writeString(
-                dir.resolve("jk.toml"), "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\nnode = 24\n");
-        Path lock = dir.resolve("jk-lock.toml");
-
-        LockfileWriter.write(Lockfile.empty("1.0.0"), lock);
-        assertThat(LockFreshness.isStale(dir, lock)).as("no [node] pin").isTrue();
-
-        LockfileWriter.write(Lockfile.empty("1.0.0").withNode(PIN), lock);
-        assertThat(LockFreshness.isStale(dir, lock)).as("pinned").isFalse();
     }
 }

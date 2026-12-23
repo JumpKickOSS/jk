@@ -40,9 +40,7 @@ import org.junit.jupiter.api.Test;
  *   <li><b>Arm 2, the three names with no homonym</b> ({@code synced}, {@code incremental-java},
  *       {@code incremental-kotlin}) — the literal anywhere. These words mean exactly one thing in
  *       jk, so a stricter arm costs nothing and covers the shape arm 1 cannot see: a name held in
- *       a {@code String[]} or {@code List.of(…)} and resolved through a variable. That shape is
- * precisely what deleted from {@code CacheSnapshot}, {@code CacheInventoryOps} and
- *       {@code ActionCachePrune}, so leaving it undetectable would invite it straight back.
+ *       a {@code String[]} or {@code List.of(…)} and resolved through a variable.
  * </ul>
  *
  * <p>Comments and imports are stripped before matching, so a javadoc {@code {@code "tasks"}} is not

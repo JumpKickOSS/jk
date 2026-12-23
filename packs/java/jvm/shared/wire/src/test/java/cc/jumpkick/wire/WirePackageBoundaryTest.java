@@ -10,8 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -28,8 +26,7 @@ class WirePackageBoundaryTest {
     private static final Pattern IMPORT =
             Pattern.compile("(?m)^\\s*import\\s+(?:static\\s+)?(cc\\.jumpkick\\.[\\w.]+)\\s*;");
 
-    private static final int WIRE_SOURCES_FLOOR = 50;
-    private static final int ENGINE_SOURCES_FLOOR = 200;
+    private static final int WIRE_SOURCES_FLOOR = 5;
 
     @Test
     void wire_production_types_live_in_the_wire_namespace() throws IOException {
@@ -73,16 +70,6 @@ class WirePackageBoundaryTest {
 
     private static List<Path> productionJava(String fromRoot) throws IOException {
         return SourceText.javaUnder(RepoRoot.dir(WirePackageBoundaryTest.class, fromRoot));
-    }
-
-    private static Set<String> packages(List<Path> sources) throws IOException {
-        Set<String> out = new TreeSet<>();
-        for (Path file : sources) {
-            if (file.getFileName().toString().equals("package-info.java")) continue;
-            String pkg = packageOf(file);
-            if (pkg != null) out.add(pkg);
-        }
-        return out;
     }
 
     private static @Nullable String packageOf(Path file) throws IOException {

@@ -94,10 +94,6 @@ public final class JdkInventory {
         return file;
     }
 
-    public Path jdksRoot() {
-        return jdksRoot;
-    }
-
     /** Identifier stored as {@code default}, if any. */
     public Optional<String> defaultId() {
         return Optional.ofNullable(snapshot().defaultId);
@@ -189,83 +185,6 @@ public final class JdkInventory {
         });
     }
 
-    /** Drop a row. Default ids that still name it are left for the caller to retarget. */
-    public void remove(String id) throws IOException {
-        if (id == null || id.isBlank()) return;
-        withExclusiveLock(() -> {
-            Snapshot snap = loadLocked();
-            Map<String, Row> rows = new LinkedHashMap<>(snap.rows);
-            rows.remove(id);
-            writeLocked(new Snapshot(snap.defaultId, snap.graalId, rows));
-        });
-    }
-
-    public List<Finding> verify() throws IOException {
-        // Plain read: writes are atomic replaces, so verify must not hold the exclusive lock
-        // across multi-hundred-MB fingerprint walks (it would starve installs and hook reads).
-        Snapshot snap = snapshot();
-        List<Finding> out = new ArrayList<>();
-        for (Row row : snap.rows.values()) {
-            out.add(checkRow(row));
-        }
-        for (Path dir : ownedInstallDirs()) {
-            String id = dir.getFileName().toString();
-            if (!snap.rows.containsKey(id)) {
-                out.add(new Finding(Finding.Kind.UNTRACKED, id, dir, "owned tree is not in the inventory"));
-            }
-        }
-        out.sort(Comparator.comparing((Finding f) -> f.kind().ordinal()).thenComparing(Finding::id));
-        return out;
-    }
-
-    /**
-     * Add untracked owned trees (hashed), drop rows whose tree is gone, fill empty hashes, keep
-     * non-owned rows (external homes, IDE installs in a shared root) as identity rows, and keep
-     * defaults whose row survived. Fingerprints are computed once, outside the lock — the walk
-     * covers every install tree and must not starve concurrent installs or hook reads — and the
-     * findings reuse that same pass instead of re-hashing.
-     */
-    public List<Finding> repair() throws IOException {
-        Snapshot before = snapshot();
-        Map<String, Row> owned = new LinkedHashMap<>();
-        for (Path dir : ownedInstallDirs()) {
-            String id = dir.getFileName().toString();
-            Path home = IntellijJdkDir.javaHome(dir);
-            owned.put(id, rowFor(new InstalledJdk(id, home), before.row(id), true));
-        }
-        Snapshot next = withExclusiveLockGet(() -> {
-            Snapshot snap = loadLocked();
-            Map<String, Row> rows = new LinkedHashMap<>(owned);
-            for (Row row : snap.rows.values()) {
-                if (rows.containsKey(row.id)) continue;
-                Path dir = row.home != null ? IntellijJdkDir.installDirOf(row.home) : installDir(row.id);
-                if (Files.isDirectory(dir) && hasJavac(IntellijJdkDir.javaHome(dir))) {
-                    rows.put(row.id, row); // not jk-owned but alive: identity row, never dropped
-                }
-            }
-            String def = snap.defaultId != null && rows.containsKey(snap.defaultId) ? snap.defaultId : null;
-            String graal = snap.graalId != null && rows.containsKey(snap.graalId) ? snap.graalId : null;
-            Snapshot merged = new Snapshot(def, graal, rows);
-            writeLocked(merged);
-            return merged;
-        });
-        List<Finding> out = new ArrayList<>();
-        for (Row row : next.rows.values()) {
-            if (owned.containsKey(row.id)) {
-                // Fingerprinted moments ago in this very pass — re-walking the tree to compare
-                // the hash against itself is pure cost. A null sha means that walk failed.
-                out.add(
-                        row.sha256 != null && !row.sha256.isBlank()
-                                ? new Finding(Finding.Kind.OK, row.id, installDir(row.id), null)
-                                : new Finding(Finding.Kind.UNHASHED, row.id, installDir(row.id), "fingerprint failed"));
-            } else {
-                out.add(checkRow(row)); // identity-only rows: cheap presence probe
-            }
-        }
-        out.sort(Comparator.comparing((Finding f) -> f.kind().ordinal()).thenComparing(Finding::id));
-        return out;
-    }
-
     public Optional<Path> homeOf(String id) {
         if (id == null || id.isBlank()) return Optional.empty();
         // The row's recorded home is WHICH install the user chose — an external install can
@@ -288,38 +207,6 @@ public final class JdkInventory {
         } catch (IOException e) {
             return p.toAbsolutePath().normalize();
         }
-    }
-
-    private Finding checkRow(Row row) {
-        Path dir = row.home != null ? IntellijJdkDir.installDirOf(row.home) : installDir(row.id);
-        if (!Files.isDirectory(dir)) {
-            return new Finding(Finding.Kind.MISSING, row.id, dir, "install directory is gone");
-        }
-        if (!JdkOwnership.isJkOwned(dir)) {
-            // Not a jk-written tree: an external home (`jk jdk default ~/.sdkman/...`) or an
-            // IDE-installed JDK in the shared jdks root. jk never fingerprinted it, other tools
-            // legitimately touch it, and repair could not re-baseline what jk doesn't own —
-            // presence and a working javac are the whole contract.
-            return hasJavac(IntellijJdkDir.javaHome(dir))
-                    ? new Finding(Finding.Kind.OK, row.id, dir, null)
-                    : new Finding(Finding.Kind.MISSING, row.id, dir, "no working javac in tree");
-        }
-        if (row.sha256 == null || row.sha256.isBlank()) {
-            return new Finding(Finding.Kind.UNHASHED, row.id, dir, "no sha256 recorded yet");
-        }
-        try {
-            String actual = JdkFingerprint.compute(dir);
-            if (!row.sha256.equalsIgnoreCase(actual)) {
-                return new Finding(Finding.Kind.TAMPERED, row.id, dir, "sha256 mismatch");
-            }
-        } catch (IOException e) {
-            return new Finding(Finding.Kind.TAMPERED, row.id, dir, "fingerprint failed: " + e.getMessage());
-        }
-        return new Finding(Finding.Kind.OK, row.id, dir, null);
-    }
-
-    private Path installDir(String id) {
-        return jdksRoot.resolve(id);
     }
 
     private boolean isUnderJdksRoot(Path dir) {
@@ -424,15 +311,6 @@ public final class JdkInventory {
             rows.put(id, rowFor(new InstalledJdk(id, home), null, false));
         }
         return new Snapshot(null, null, rows);
-    }
-
-    private static @Nullable Path installDirOfHome(Path home) {
-        try {
-            if (!Files.exists(home)) return null;
-            return IntellijJdkDir.installDirOf(home.toRealPath());
-        } catch (IOException e) {
-            return IntellijJdkDir.installDirOf(home);
-        }
     }
 
     private List<Path> ownedInstallDirs() {
@@ -672,23 +550,4 @@ public final class JdkInventory {
             @Nullable Instant touched,
             @Nullable String sha256,
             @Nullable Path home) {}
-
-    /**
-     * One verify result. {@link Kind#OK} is a match; any other kind is a problem {@code jk jdk
-     * verify} reports as a non-zero exit.
-     */
-    public record Finding(
-            Kind kind, String id, Path installDir, @Nullable String detail) {
-        public enum Kind {
-            OK,
-            UNHASHED,
-            UNTRACKED,
-            MISSING,
-            TAMPERED
-        }
-
-        public boolean ok() {
-            return kind == Kind.OK;
-        }
-    }
 }

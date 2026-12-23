@@ -36,9 +36,7 @@ import org.jspecify.annotations.Nullable;
  * <p><strong>Not {@code cc.jumpkick.host}.</strong> It is JDK-only and would meet that module's bar,
  * but every reader of it is a {@code :core} config reader, and {@code :host} lands on all sixteen
  * forked plugin workers and inside the native image. A type goes to the lowest module its
- * <em>readers</em> can reach, not the lowest module it <em>could</em> compile in. Nothing here is the
- * compile-output freshness question {@code BuildStamps} / {@code FreshnessStamp} answer either:
- * those are sentinel files on disk that outlive the process, this is a map that does not.
+ * <em>readers</em> can reach, not the lowest module it <em>could</em> compile in.
  *
  * <p><strong>Three refinements</strong>, each a factory or a method rather than a hand-rolled map:
  * {@link #keeping} records only the values worth keeping (a found tool, never "not found"), so an

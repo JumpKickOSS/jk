@@ -29,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SafeUri {
 
-    /** What a credential becomes. Same three asterisks {@code SecretRedactor} uses. */
+    /** What a credential becomes. */
     public static final String MASK = "***";
 
     private SafeUri() {}

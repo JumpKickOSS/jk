@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.time.Clock;
 import java.nio.file.Path;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,25 +52,6 @@ class DiskGuardTest {
     }
 
     @Test
-    void a_heavy_blob_is_refused_on_a_critical_volume_and_the_refusal_wakes_the_listeners() {
-        AtomicInteger woken = new AtomicInteger();
-        DiskGuard.onRefused(woken::incrementAndGet);
-        DiskGuard.putProbeForTest(volume, new JkCacheConfig.DiskSpace(100 * GIB, GIB));
-
-        assertThat(DiskGuard.admits(volume, DiskGuard.HEAVY_BYTES - 1))
-                .as("a small blob is never refused")
-                .isTrue();
-        assertThat(woken).hasValue(0);
-        assertThat(DiskGuard.admits(volume, DiskGuard.HEAVY_BYTES)).isFalse();
-        assertThat(woken).hasValue(1);
-
-        DiskGuard.putProbeForTest(volume, new JkCacheConfig.DiskSpace(100 * GIB, 50 * GIB));
-        assertThat(DiskGuard.admits(volume, 10 * DiskGuard.HEAVY_BYTES))
-                .as("room again")
-                .isTrue();
-    }
-
-    @Test
     void a_probe_is_trusted_for_five_seconds_then_taken_again() {
         JkCacheConfig.DiskSpace planted = new JkCacheConfig.DiskSpace(100 * GIB, GIB);
         DiskGuard.putProbeForTest(volume, planted);
@@ -113,11 +93,5 @@ class DiskGuardTest {
         assertThat(DiskGuard.criticalLine(1000 * GIB))
                 .as("a large disk: the cap")
                 .isEqualTo(10 * GIB);
-    }
-
-    @Test
-    void the_reason_line_names_free_and_total_space() {
-        assertThat(DiskGuard.describe(new JkCacheConfig.DiskSpace(100 * GIB, (long) (1.5 * GIB))))
-                .isEqualTo("1.5 GiB free of 100.0 GiB (2%)");
     }
 }

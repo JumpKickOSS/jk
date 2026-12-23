@@ -10,11 +10,9 @@ import org.junit.jupiter.api.Test;
 /**
  * A credential that prints itself prints no secret.
  *
- * <p>Defence in depth, and worth saying which depth. The redactor masks free-form text on its way
- * out of the engine, so a credential concatenated into an event is already covered. These are the
- * paths that never reach a redactor: an exception message, a stack trace, a {@code System.err} in a
- * forked worker, a debugger. On those the record's generated {@code toString} was the leak, and it
- * fired for anything that so much as put the credential in a list.
+ * <p>An exception message, a stack trace, a {@code System.err} in a forked worker and a debugger all
+ * print through {@code toString}, and a record's generated one would show the secret to anything that
+ * so much as put the credential in a list.
  *
  * <p>Assertions on the leak are on a boolean, not on the printed text: a {@code doesNotContain}
  * failure quotes both sides, so the test that catches the leak would be the thing that publishes it.
@@ -77,12 +75,10 @@ class RepoCredentialTest {
     }
 
     /**
-     * Masking the print must not mask the value: {@link RepoCredential#secret} is what the resolver
-     * and the engine's publish decode file with the redactor, and a credential that stopped
-     * returning its own secret would silently stop being masked everywhere else.
+     * Masking the print must not mask the value: {@link RepoCredential#secret} returns it whole.
      */
     @Test
-    void the_secret_half_is_still_readable_by_the_code_that_files_it() {
+    void the_secret_half_is_still_readable() {
         assertThat(new RepoCredential.Bearer(TOKEN).secret()).isEqualTo(TOKEN);
         assertThat(new RepoCredential.Basic("alice", PASSWORD).secret()).isEqualTo(PASSWORD);
         // Not the username: it is a name, and treating it as a secret blanks ordinary output.

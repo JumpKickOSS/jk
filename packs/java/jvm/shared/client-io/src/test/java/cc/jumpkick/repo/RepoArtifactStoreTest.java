@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatIOException;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import cc.jumpkick.cache.Cas;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.HeldOpen;
 import cc.jumpkick.host.Os;
@@ -19,11 +18,6 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -368,113 +362,6 @@ class RepoArtifactStoreTest {
         assertThat(store.verify(rel, sha)).isEqualTo(RepoArtifactStore.IndexState.VERIFIED);
     }
 
-    @Test
-    void a_memo_refresh_keeps_the_packager_while_the_bytes_stand_and_drops_it_when_they_change(@TempDir Path dir)
-            throws IOException {
-        Path store = dir.resolve("store");
-        String rel = "cc/jumpkick/jk-foo/1.0/jk-foo-1.0.jar";
-        Path built = dir.resolve("jk-foo-1.0.jar");
-        Files.writeString(built, "shelved by the engine");
-        String engine = "a".repeat(64);
-        RepoArtifactStore.writeToLocalStore(store, rel, built, engine);
-        RepoArtifactStore shelf = new RepoArtifactStore(store, "jk-local");
-        Path shelved = store.resolve("repos/jk-local").resolve(rel);
-        Path memo = ArtifactMemo.jkPath(store.resolve("repos/jk-local"), rel);
-        assertThat(ArtifactMemo.read(memo).orElseThrow().packagedBy()).isEqualTo(engine);
-
-        // The resolver re-verifies the shelved jar (a Maven-local write-through, a re-hash): same bytes.
-        shelf.writeMemo(rel, shelved, Hashing.sha256Hex(shelved));
-        assertThat(ArtifactMemo.read(memo).orElseThrow().packagedBy()).isEqualTo(engine);
-
-        // Different bytes under the same path are another artifact; nothing vouches for its packager.
-        Files.writeString(shelved, "replaced from a remote");
-        shelf.writeMemo(rel, shelved, Hashing.sha256Hex(shelved));
-        assertThat(ArtifactMemo.read(memo).orElseThrow().packagedBy()).isNull();
-    }
-
-    @Test
-    void a_shelf_publish_puts_the_bytes_in_the_cas_and_memoizes_the_staged_copy(@TempDir Path dir) throws IOException {
-        Path store = dir.resolve("store");
-        String rel = "cc/jumpkick/jk-foo/1.0/jk-foo-1.0.jar";
-        Path built = Files.writeString(dir.resolve("jk-foo-1.0.jar"), "worker bytes");
-        String expected = Hashing.sha256Hex(built);
-
-        String hex = RepoArtifactStore.writeToLocalStore(store, rel, built, null);
-
-        assertThat(hex).isEqualTo(expected);
-        Path shelved = store.resolve("repos/jk-local").resolve(rel);
-        ArtifactMemo memo = ArtifactMemo.read(ArtifactMemo.jkPath(store.resolve("repos/jk-local"), rel))
-                .orElseThrow();
-        assertThat(memo.sha256()).isEqualTo(expected);
-        assertThat(memo.size()).isEqualTo(Files.size(shelved));
-        assertThat(memo.mtimeMillis())
-                .isEqualTo(Files.getLastModifiedTime(shelved).toMillis());
-        assertThat(memo.coordinate()).isEqualTo("cc.jumpkick:jk-foo:1.0");
-        assertThat(new Cas(store).pathFor(expected))
-                .as("the store holds the bytes by sha")
-                .hasContent("worker bytes");
-    }
-
-    /**
-     * Two installs racing on one slot: however their moves and memo writes interleave, the memo
-     * beside the published jar describes that jar, never the other install's.
-     */
-    @Test
-    void racing_publishes_of_different_bytes_to_one_slot_leave_the_memo_of_the_jar_beside_it(@TempDir Path dir)
-            throws Exception {
-        Path store = dir.resolve("store");
-        String rel = "cc/jumpkick/jk-foo/1.0/jk-foo-1.0.jar";
-        Path shelf = store.resolve("repos/jk-local");
-        Path shelved = shelf.resolve(rel);
-        Path memoFile = ArtifactMemo.jkPath(shelf, rel);
-        Path treeA = Files.writeString(dir.resolve("a.jar"), "a".repeat(4096));
-        Path treeB = Files.writeString(dir.resolve("b.jar"), "b".repeat(8192));
-        String shaA = Hashing.sha256Hex(treeA);
-        String shaB = Hashing.sha256Hex(treeB);
-
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            for (int round = 0; round < 40; round++) {
-                CountDownLatch go = new CountDownLatch(1);
-                Future<String> a = pool.submit(() -> {
-                    go.await();
-                    return RepoArtifactStore.writeToLocalStore(store, rel, treeA, "a".repeat(64));
-                });
-                Future<String> b = pool.submit(() -> {
-                    go.await();
-                    return RepoArtifactStore.writeToLocalStore(store, rel, treeB, "b".repeat(64));
-                });
-                go.countDown();
-                assertThat(a.get(30, TimeUnit.SECONDS)).isEqualTo(shaA);
-                assertThat(b.get(30, TimeUnit.SECONDS)).isEqualTo(shaB);
-
-                ArtifactMemo memo = ArtifactMemo.read(memoFile).orElseThrow();
-                byte[] bytes = Files.readAllBytes(shelved);
-                assertThat(memo.sha256())
-                        .as("round %d: the memo names the jar beside it", round)
-                        .isEqualTo(Hashing.sha256Hex(bytes));
-                assertThat(memo.size()).isEqualTo(bytes.length);
-                assertThat(memo.mtimeMillis())
-                        .isEqualTo(Files.getLastModifiedTime(shelved).toMillis());
-                assertThat(memo.packagedBy()).isEqualTo(memo.sha256().equals(shaA) ? "a".repeat(64) : "b".repeat(64));
-            }
-        } finally {
-            pool.shutdownNow();
-        }
-        Cas cas = new Cas(store);
-        assertThat(cas.pathFor(shaA))
-                .as("both installs' bytes stay in the store")
-                .exists();
-        assertThat(cas.pathFor(shaB)).exists();
-        assertThat(new String(Files.readAllBytes(cas.pathFor(shaA)), StandardCharsets.UTF_8))
-                .isEqualTo("a".repeat(4096));
-        try (var files = Files.list(shelved.getParent())) {
-            assertThat(files.map(p -> p.getFileName().toString()))
-                    .as("no staging file lingers")
-                    .noneMatch(n -> n.endsWith(".part"));
-        }
-    }
-
     // ---- a store that may read the Maven local repository -----------------------------------
 
     private static final URI CENTRAL = URI.create("https://repo.maven.apache.org/maven2/");
@@ -718,34 +605,6 @@ class RepoArtifactStoreTest {
         try (Stream<Path> left = Files.list(stored.getParent())) {
             assertThat(left.map(f -> f.getFileName().toString())).noneMatch(n -> n.endsWith(".part"));
         }
-    }
-
-    @Test
-    void a_shelved_jar_held_open_is_replaced_once_the_installed_release_frees_it(@TempDir Path dir) throws IOException {
-        assumeTrue(Os.isWindows(), "only Windows refuses to rename onto an open file");
-        Path store = dir.resolve("store");
-        String rel = "com/acme/lib/0.1.0-SNAPSHOT/lib-0.1.0-SNAPSHOT.jar";
-        RepoArtifactStore.writeToLocalStore(store, rel, jar(dir.resolve("first.jar"), "one"), null);
-        Path shelved =
-                store.resolve("repos").resolve(RepoArtifactResolver.JK_LOCAL).resolve(rel);
-        ZipFile compiler = new ZipFile(shelved.toFile());
-        AtomicInteger releases = new AtomicInteger();
-        HeldOpen.Release previous = HeldOpen.install(() -> {
-            releases.incrementAndGet();
-            close(compiler);
-            return new HeldOpen.Holder("a compiler", "stop it");
-        });
-        String hex;
-        try {
-            hex = RepoArtifactStore.writeToLocalStore(store, rel, jar(dir.resolve("again.jar"), "two"), null);
-        } finally {
-            HeldOpen.install(previous);
-            compiler.close();
-        }
-
-        assertThat(releases).hasValue(1);
-        assertThat(entry(shelved)).isEqualTo("two");
-        assertThat(Hashing.sha256Hex(shelved)).isEqualTo(hex);
     }
 
     @Test

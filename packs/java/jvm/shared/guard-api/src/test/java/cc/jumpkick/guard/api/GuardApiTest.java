@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.MethodFacts;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -91,43 +90,5 @@ class GuardApiTest {
         assertThat(tiers.fingerprint()).isEqualTo("tiers");
         assertThat(new Toolchain(Map.of("", 25), null, List.of("central")).fingerprint())
                 .isEqualTo("toolchain");
-    }
-
-    /** The minimum a runtime must implement; every other method is unreachable from this test. */
-    private record FactsStub(List<ClassFacts> classes) implements Facts {
-        @Override
-        public List<CallSite> calls(Sig sig) {
-            return List.of();
-        }
-
-        @Override
-        public List<FieldAccess> fieldRefs() {
-            return List.of();
-        }
-
-        @Override
-        public List<Annotated> annotations(On on) {
-            return List.of();
-        }
-
-        @Override
-        public Map<String, String> constants(String ownerBinaryName) {
-            return Map.of();
-        }
-
-        @Override
-        public Map<String, Set<String>> packageEdges() {
-            return Map.of();
-        }
-
-        @Override
-        public List<TaggedClass> testClasses() {
-            return List.of();
-        }
-
-        @Override
-        public List<Path> classDirs() {
-            return List.of();
-        }
     }
 }

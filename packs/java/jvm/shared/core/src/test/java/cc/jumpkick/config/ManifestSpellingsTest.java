@@ -7,8 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import cc.jumpkick.builds.ProjectIdentity;
 import cc.jumpkick.config.testing.ManifestSpellings;
 import cc.jumpkick.layout.ModuleLayout;
-import cc.jumpkick.layout.NativePreflight;
-import cc.jumpkick.layout.NodeShape;
 import cc.jumpkick.model.JkBuild;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,8 +35,6 @@ class ManifestSpellingsTest {
         assertThat(ProjectIdentity.coordOf(app)).isEqualTo("g:app");
         assertThat(BuildLogicToml.resolve(app)).contains(new BuildLogicToml.Logic(logic));
         assertThat(BuildLogicToml.watched(app)).contains(logic);
-        assertThat(NativePreflight.specifiedMain(app, null)).isEqualTo("g.Main");
-        assertThat(NodeShape.scannedNodeDir(app)).isEqualTo(app.resolve("ui"));
         assertThat(TestSelection.guardSuites(app)).containsExactly("it");
     }
 

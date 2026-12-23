@@ -32,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * Deterministic — no serial number, no timestamp — so a reproducible jar stays byte-stable and a
  * module's publish sidecar equals the copy its jar carries.
  *
- * <p>Components are sorted by {@code group}, {@code artifact}, {@code version}, classifier and type. {@code LockFlow}
+ * <p>Components are sorted by {@code group}, {@code artifact}, {@code version}, classifier and type. The solver
  * keeps solver order in memory; {@code LockfileWriter} sorts by name on disk. Without this sort the
  * first {@code jk build} (in-memory lock) and the next {@code jk run} (disk lock) embed different
  * SBOM bytes, miss the package-jar cache, and rebuild native-image.

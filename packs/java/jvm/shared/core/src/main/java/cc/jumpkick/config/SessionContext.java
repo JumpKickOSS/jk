@@ -2,7 +2,6 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.run.ContextPropagator;
-import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -80,14 +79,6 @@ public final class SessionContext {
     }
 
     /**
-     * The open invocation's session as any thread can read it, or {@code null} outside one. A signal
-     * handler runs on a thread no binding reaches, where {@link #current()} is the process static.
-     */
-    public static @Nullable Supplier<Session> invocationSession() {
-        return INVOCATION.isBound() ? INVOCATION.get().session()::get : null;
-    }
-
-    /**
      * {@code compute}'s value for {@code key}, read once per CLI invocation: every later ask in the
      * same invocation gets the first answer until its {@link #nextPass}, and the next invocation in the
      * same JVM reads afresh.
@@ -133,15 +124,6 @@ public final class SessionContext {
             if (s != null) return s;
         }
         return INVOCATION.isBound() ? INVOCATION.get().session().get() : current;
-    }
-
-    /**
-     * The current session's test selection as the module at {@code moduleDir} runs it ({@link
-     * TestSelection#forModule}): a module-qualified {@code --class} holds there alone.
-     */
-    public static TestSelection selectionFor(Path moduleDir) {
-        Session session = current();
-        return session.testSelection().forModule(moduleDir, session.workingDir());
     }
 
     /** The request bound on this thread, or {@code null}; read through {@link Request#current()}. */

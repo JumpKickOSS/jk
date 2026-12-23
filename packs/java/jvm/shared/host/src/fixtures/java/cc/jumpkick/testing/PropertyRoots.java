@@ -5,7 +5,6 @@ import cc.jumpkick.host.PathUtil;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ServiceLoader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -41,25 +40,5 @@ public final class PropertyRoots {
             System.clearProperty(r.property());
         }
         PathUtil.deleteRecursively(r.dir());
-    }
-
-    /**
-     * Run every registered {@link RootTeardownHook} — call while the redirects are still in
-     * force, before {@link #restore}. This is the seam that lets a module contribute teardown
-     * this fixture cannot know about: the CLI stops the per-method engine daemon here, and
-     * {@code :host} never grows a dependency on it.
-     */
-    public static void runTeardownHooks() {
-        for (RootTeardownHook hook : ServiceLoader.load(RootTeardownHook.class)) {
-            hook.beforeRootTeardown();
-        }
-    }
-
-    /**
-     * Contributed teardown that must run while redirected roots are still in force. Register via
-     * {@code META-INF/services/cc.jumpkick.testing.PropertyRoots$RootTeardownHook} (the nested interface's binary name) on the test classpath.
-     */
-    public interface RootTeardownHook {
-        void beforeRootTeardown();
     }
 }

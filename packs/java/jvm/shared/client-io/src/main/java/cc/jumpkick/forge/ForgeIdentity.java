@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.forge;
 
-import cc.jumpkick.config.SecretRedactor;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.jsonl.MiniJson;
@@ -53,9 +52,8 @@ public interface ForgeIdentity {
             // The token identifies the cache entry; it must not BE the cache entry's name. A live
             // bearer token in a map key is readable in a heap dump, in any debug print of the map,
             // and in anything that ever serializes the cache. A digest distinguishes two tokens
-            // exactly as well and reveals neither. Same `sha256:<hex>` spelling SecretRedactor uses
-            // when a secret has to take part in an action key.
-            String cacheKey = userEndpoint + " " + SecretRedactor.KEY_PREFIX + Hashing.sha256Hex(token);
+            // exactly as well and reveals neither.
+            String cacheKey = userEndpoint + " sha256:" + Hashing.sha256Hex(token);
             String cached = cache.get(cacheKey);
             if (cached != null) return Optional.of(cached);
             try {

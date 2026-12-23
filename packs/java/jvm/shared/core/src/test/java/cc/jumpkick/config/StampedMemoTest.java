@@ -16,8 +16,6 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * {@link StampedMemo} itself, and the fold: all five config memos get their staleness rule from this
@@ -108,113 +106,6 @@ class StampedMemoTest {
     }
 
     // ---- the fold ----------------------------------------------------------
-
-    /** How a memo decides its entry is stale. Two rules, and each one is a stated policy. */
-    enum Stamp {
-        /** Size + mtime: one stat in front of a parse, for files jk only ever reads. */
-        FILE,
-        /** The file's own bytes: {@code jk.toml}, where a same-length edit in one tick is real. */
-        BODY
-    }
-
-    /**
-     * One memoized reader. {@code body} must produce the same byte length for every marker, so arm 2
-     * can rewrite the file without moving a {@link Stamp#FILE} stamp.
-     */
-    record Memo(String name, String fileName, Stamp stamp, Body body, Read read) {
-        @Override
-        public String toString() {
-            return name;
-        }
-    }
-
-    interface Body {
-        String of(String marker);
-    }
-
-    interface Read {
-        String of(Path file) throws Exception;
-    }
-
-    /** Each row's marker is the last path segment of what it reads, so the arms compare markers. */
-    private static String lastSegment(String s) {
-        return s.substring(s.lastIndexOf('/') + 1);
-    }
-
-    private static final String SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
-    static List<Memo> memos() {
-        return List.of(
-                new Memo(
-                        "TomlFile PARSED",
-                        "config.toml",
-                        Stamp.FILE,
-                        m -> "[toolchain]\njdk = \"" + m + "\"\n",
-                        f -> GlobalConfig.engineJdkPin(f, null).orElse("")),
-                new Memo(
-                        "GlobalConfig CONFIG_CACHE",
-                        "config.toml",
-                        Stamp.FILE,
-                        m -> "[repositories]\nacme = \"https://example.invalid/" + m + "\"\n",
-                        f -> lastSegment(
-                                GlobalConfig.repositories(f).getFirst().url().toString())),
-                new Memo(
-                        "UserPlugins CACHE",
-                        "config.toml",
-                        Stamp.FILE,
-                        m -> "[plugins]\nspring-boot = { path = \"/tmp/" + m + ".jar\", sha256 = \"" + SHA + "\" }\n",
-                        f -> lastSegment(Objects.requireNonNull(
-                                        UserPlugins.fromConfig(f).getFirst().path()))
-                                .replace(".jar", "")),
-                new Memo(
-                        "JkBuildParser PARSE_CACHE",
-                        "jk.toml",
-                        Stamp.BODY,
-                        m -> "name = \"" + m + "\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n",
-                        f -> JkBuildParser.parseLocal(f).project().name()),
-                new Memo(
-                        "JkBuildParser DOC_CACHE",
-                        "jk.toml",
-                        Stamp.BODY,
-                        m -> "name = \"widget\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n"
-                                + "[release]\ntag = \"" + m + "-{version}\"\n",
-                        f -> JkBuildParser.releaseTable(f).tag().replace("-{version}", "")));
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("memos")
-    void each_memo_serves_its_own_stamp_and_revalidates_when_it_moves(Memo memo, @TempDir Path dir) throws Exception {
-        Path file = dir.resolve(memo.fileName());
-
-        // 1. fresh read
-        Files.writeString(file, memo.body().of("AAA"));
-        FileTime pinned = Files.getLastModifiedTime(file);
-        assertThat(memo.read().of(file)).isEqualTo("AAA");
-
-        // 2. same size, same mtime, different bytes (cp -p, touch -r): every memo reads again,
-        // a stat stamp because the change time moved, a body stamp because the bytes did.
-        Thread.sleep(20);
-        Files.writeString(file, memo.body().of("BBB"));
-        Files.setLastModifiedTime(file, pinned);
-        assertThat(Files.size(file)).isEqualTo(memo.body().of("AAA").length());
-        assertThat(memo.read().of(file)).isEqualTo("BBB");
-
-        // 3. mtime moved — every memo revalidates, whatever its stamp.
-        Files.writeString(file, memo.body().of("CCC"));
-        Files.setLastModifiedTime(file, FileTime.fromMillis(pinned.toMillis() + 5_000));
-        assertThat(memo.read().of(file)).isEqualTo("CCC");
-    }
-
-    /**
-     * The table's own size. Five memos, both stamp rules represented — if a row stops running, or a
-     * sixth memo is hand-rolled beside these, this is what notices.
-     */
-    @Test
-    void the_table_covers_all_five_memos() {
-        assertThat(memos()).hasSize(5);
-        assertThat(memos().stream().filter(m -> m.stamp() == Stamp.FILE)).hasSize(3);
-        assertThat(memos().stream().filter(m -> m.stamp() == Stamp.BODY)).hasSize(2);
-    }
 
     @Test
     void a_memo_keeping_only_found_values_asks_again_after_an_absence() {

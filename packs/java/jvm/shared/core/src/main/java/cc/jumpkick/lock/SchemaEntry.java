@@ -31,13 +31,7 @@ public record SchemaEntry(
         List<Ref> references) {
 
     /** A reference: the name the schema refers to it by, and the subject version it is. */
-    public record Ref(String name, String subject, int version) {
-
-        /** {@code <subject>@<version>}: the row it is. */
-        public String key() {
-            return subject + "@" + version;
-        }
-    }
+    public record Ref(String name, String subject, int version) {}
 
     public SchemaEntry {
         Objects.requireNonNull(registry, "registry");
@@ -45,21 +39,6 @@ public record SchemaEntry(
         Objects.requireNonNull(checksum, "checksum");
         type = type.toLowerCase(Locale.ROOT);
         references = references == null ? List.of() : List.copyOf(references);
-    }
-
-    /** {@code <subject>@<version>}: how a reference names this row. */
-    public String key() {
-        return subject + "@" + version;
-    }
-
-    /** The hex digest of the schema text. */
-    public String sha256Hex() {
-        return checksum.startsWith("sha256:") ? checksum.substring(7) : checksum;
-    }
-
-    /** Whether this row answers for the module at {@code modulePath} (null: the lock's own project). */
-    public boolean answersFor(@Nullable String modulePath) {
-        return Objects.equals(module, modulePath);
     }
 
     static final Comparator<SchemaEntry> ORDER = Comparator.comparing(

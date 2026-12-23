@@ -92,9 +92,7 @@ public final class AgentsGuide {
         /** jk's section differed from this release's and was rewritten. */
         UPDATED,
         /** jk's section already matched. */
-        UNCHANGED,
-        /** {@link #refresh} only: no file, or a file without jk's section; left alone. */
-        ABSENT
+        UNCHANGED
     }
 
     private AgentsGuide() {}
@@ -152,57 +150,10 @@ public final class AgentsGuide {
         return text.contains(BEGIN) ? Change.UPDATED : Change.INSERTED;
     }
 
-    /**
-     * Rewrite jk's section of {@code dir/AGENTS.md} when the file already has one and it is stale. A
-     * file without the section, or with malformed markers, is left alone: a build never adds the
-     * section uninvited and never fails over it.
-     */
-    public static Change refresh(Path dir) throws IOException {
-        Path file = dir.resolve(FILE);
-        if (!Files.isRegularFile(file)) return Change.ABSENT;
-        String text = Files.readString(file, StandardCharsets.UTF_8);
-        if (!text.contains(BEGIN)) return Change.ABSENT;
-        String updated;
-        try {
-            updated = apply(text, file, blockFor(dir));
-        } catch (IOException malformed) {
-            return Change.UNCHANGED;
-        }
-        if (updated.equals(text)) return Change.UNCHANGED;
-        Files.writeString(file, updated, StandardCharsets.UTF_8);
-        return Change.UPDATED;
-    }
-
-    /**
-     * Remove jk's section from {@code dir/AGENTS.md}; the file goes too when only its title is left.
-     * Absent or unpaired markers leave the file alone.
-     */
-    public static Change remove(Path dir) throws IOException {
-        Path file = dir.resolve(FILE);
-        if (!Files.isRegularFile(file)) return Change.ABSENT;
-        String text = Files.readString(file, StandardCharsets.UTF_8);
-        int begin = text.indexOf(BEGIN);
-        int end = text.indexOf(END, Math.max(begin, 0));
-        if (begin < 0 || end < 0) return Change.ABSENT;
-        String eol = text.contains("\r\n") ? "\r\n" : "\n";
-        int after = end + END.length();
-        if (text.startsWith(eol, after)) after += eol.length();
-        if (text.startsWith(eol, after)) after += eol.length();
-        String rest = (text.substring(0, begin) + text.substring(after)).strip();
-        if (rest.isEmpty() || rest.equals("# " + FILE)) Files.delete(file);
-        else Files.writeString(file, rest + eol, StandardCharsets.UTF_8);
-        return Change.UPDATED;
-    }
-
     /** jk's section with its markers for the project or group root at {@code dir}. */
     static String blockFor(Path dir) {
         if (WorkspaceGroup.declares(dir)) return BEGIN + "\n" + GROUP_SECTION + END + "\n";
         return block(enforces(dir));
-    }
-
-    /** {@code text} with jk's section current: replaced between the markers, or inserted. */
-    static String apply(String text, Path file, boolean enforce) throws IOException {
-        return apply(text, file, block(enforce));
     }
 
     /** {@code text} with {@code lfBlock} (jk's section, markers and all) current. */

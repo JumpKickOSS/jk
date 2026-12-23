@@ -93,7 +93,7 @@ class LockPinMatchTest {
     /**
      * {@code jdk = 17} in a manifest is a floor, so a 25 on its own satisfies it — but a 17 that
      * is installed beside the 25 is the JDK the project named, and it ranks above the newer
-     * install of the same vendor; {@code JdkFloorTest} proves the forked JVM agrees.
+     * install of the same vendor.
      */
     @Test
     void the_named_major_beats_a_newer_install_of_the_same_vendor() {
@@ -133,16 +133,6 @@ class LockPinMatchTest {
                 .isEqualTo(JdkPin.suggested("temurin", "25.0.4"));
         JdkPin colleague = JdkPin.suggested("corretto", "25.0.1");
         assertThat(LockPinMatch.jdkPin(ToolchainSpec.NONE, temurin, colleague)).isEqualTo(colleague);
-    }
-
-    @Test
-    void graal_choose_ignores_non_graal_hits() {
-        JdkHit temurin = hit("25.0.4", JdkVendor.TEMURIN);
-        JdkHit ce = hit("25.0.4", JdkVendor.GRAALVM_CE);
-        assertThat(LockPinMatch.chooseGraal(List.of(temurin, ce), "graalvm-ce", "25.0.4"))
-                .contains(ce);
-        assertThat(LockPinMatch.chooseGraal(List.of(temurin), "graalvm-ce", "25.0.4"))
-                .isEmpty();
     }
 
     private static JdkHit hit(String version, JdkVendor vendor) {

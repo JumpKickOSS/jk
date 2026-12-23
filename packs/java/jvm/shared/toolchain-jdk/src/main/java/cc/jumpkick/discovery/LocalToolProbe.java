@@ -23,11 +23,6 @@ public interface LocalToolProbe {
     /** Probe identifier, surfaced in diagnostics and {@code jk jdk list}. */
     String name();
 
-    /** Stable identity — same as {@link #name()}. */
-    default String id() {
-        return name();
-    }
-
     /** Return a matching install, or empty if this probe doesn't have one. */
     Optional<DiscoveredTool> find(ToolSpec spec) throws IOException;
 

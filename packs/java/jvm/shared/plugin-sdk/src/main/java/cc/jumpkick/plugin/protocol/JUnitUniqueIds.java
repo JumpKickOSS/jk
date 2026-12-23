@@ -5,14 +5,13 @@ import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Dependency-free string walk over a JUnit Platform {@code UniqueId}
- * ({@code [engine:…]/[class:…]/[method:…]}) — the fallback grammar both sides of the test fork
- * share. The runner ({@code JUnitUniqueId}) prefers the platform-typed
- * {@code UniqueId.parse} and falls back here for a malformed id; the engine
- * ({@code JUnitLauncher}) has no junit-platform on its classpath and uses this walk whenever a
- * JSONL event lacks the split {@code testClass}/{@code testEngine} fields. One owner, so a
- * Platform quirk (the {@code [nested-class:…]} → {@code $} join, the {@code %XX} escape set)
- * cannot diverge across the fork.
+ * Dependency-free string walk over a JUnit Platform {@code UniqueId} ({@code
+ * [engine:…]/[class:…]/[method:…]}) — the fallback grammar both sides of the test fork share. The
+ * runner ({@code JUnitUniqueId}) prefers the platform-typed {@code UniqueId.parse} and falls back
+ * here for a malformed id; the engine has no junit-platform on its classpath and uses this walk
+ * whenever a JSONL event lacks the split {@code testClass}/{@code testEngine} fields. One owner, so a
+ * Platform quirk (the {@code [nested-class:…]} → {@code $} join, the {@code %XX} escape set) cannot
+ * diverge across the fork.
  *
  * <p>Two engine grammars are read. Jupiter names the class and method in segments of their own.
  * Vintage (JUnit 4) names the class in {@code [runner:…]} and every node below it in

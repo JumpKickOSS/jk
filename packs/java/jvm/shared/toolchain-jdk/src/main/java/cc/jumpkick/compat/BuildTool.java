@@ -7,7 +7,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -67,13 +66,6 @@ public enum BuildTool {
         return slug;
     }
 
-    /**
-     * The version a user writes for "whatever jk provisions by default". Here rather than beside
-     * the resolvers because the CLI parses it and the engine resolves it, and a second spelling
-     * would mean {@code kotlin:latest} installing something {@code jk build} does not then use.
-     */
-    public static final String LATEST = "latest";
-
     /** Binary name under {@code <home>/bin/} on the current OS. */
     public String binaryName() {
         return Os.isWindows() ? windowsBinary : posixBinary;
@@ -97,10 +89,5 @@ public enum BuildTool {
         if (slug == null) return Optional.empty();
         String s = slug.trim().toLowerCase(Locale.ROOT);
         return Arrays.stream(values()).filter(t -> t.slug.equals(s)).findFirst();
-    }
-
-    /** Every slug, comma-separated — for help text and for "unknown tool" messages. */
-    public static String slugs() {
-        return Arrays.stream(values()).map(BuildTool::slug).collect(Collectors.joining(", "));
     }
 }

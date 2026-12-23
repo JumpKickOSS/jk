@@ -5,9 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.config.JkBuildParseException;
-import cc.jumpkick.config.ResolvedSecrets;
 import cc.jumpkick.config.RunNotices;
-import cc.jumpkick.config.SecretRedactor;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
@@ -52,7 +50,6 @@ class RepoCredentialFileSourcesTest {
     @AfterEach
     void forget() {
         RunNotices.clear();
-        ResolvedSecrets.clear();
     }
 
     private static Path secret(Path dir, String name, String body) throws IOException {
@@ -98,19 +95,6 @@ class RepoCredentialFileSourcesTest {
         Files.setLastModifiedTime(token, FileTime.from(Instant.now().plusSeconds(5)));
         assertThat(r.resolve("corp", CORP, Optional.of(declared)))
                 .isEqualTo(new RepoCredential.Bearer("rotated-token-2"));
-    }
-
-    @Test
-    void a_resolved_file_secret_is_filed_for_redaction(@TempDir Path dir) throws Exception {
-        Path props = secret(dir, "secrets.properties", "corp.password=file-sourced-pass\n");
-        var declared = new RepoCredential.Basic("svc", "${file:" + props + "#corp.password}");
-        var r = resolver(dir, Map.of(), Map.of(), List.of(new RepositorySpec("corp", CORP, declared)));
-
-        SessionContext.where(
-                Session.defaults().withWorkingDir(dir), () -> r.resolve("corp", CORP, Optional.of(declared)));
-
-        assertThat(ResolvedSecrets.plus(dir, SecretRedactor.none()).redact("svc:file-sourced-pass"))
-                .isEqualTo("svc:" + SecretRedactor.MASK);
     }
 
     @Test

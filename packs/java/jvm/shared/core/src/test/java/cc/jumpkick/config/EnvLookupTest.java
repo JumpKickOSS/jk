@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -55,19 +54,6 @@ class EnvLookupTest {
         Files.setLastModifiedTime(module.resolve(".env"), FileTime.fromMillis(System.currentTimeMillis() + 2_000));
 
         assertThat(EnvLookup.forModule(module, name -> null).get("TOKEN")).isEqualTo("second-longer");
-    }
-
-    @Test
-    void repeated_lookups_reuse_one_redactor_instance(@TempDir Path tmp) throws Exception {
-        Path module = workspace(tmp);
-        Files.writeString(module.resolve(".env"), "SECRET=hunter2-hunter2\n");
-
-        var first = SecretRedactor.from(EnvLookup.forModule(module, name -> null));
-        var second = SecretRedactor.from(EnvLookup.forModule(module, name -> null));
-
-        // Same value set → same memoized instance: per-line redaction must not rebuild.
-        assertThat(second).isSameAs(first);
-        assertThat(first.redact("token is hunter2-hunter2")).doesNotContain("hunter2");
     }
 
     @Test
@@ -137,28 +123,6 @@ class EnvLookupTest {
     }
 
     @Test
-    void a_project_added_to_a_workspace_later_layers_the_roots_env(@TempDir Path tmp) throws Exception {
-        Path module = Files.createDirectories(tmp.resolve("mod"));
-        Files.writeString(module.resolve("jk.toml"), """
-                name  = "mod"
-                version = "1.0.0"
-
-                [java]
-                group = "com.example"
-                """);
-        Files.writeString(tmp.resolve(".env"), "ROOT_TOKEN=from-the-root\n");
-        assertThat(EnvLookup.forModule(module, name -> null).get("ROOT_TOKEN"))
-                .as("standalone: no root above")
-                .isNull();
-
-        workspace(tmp);
-
-        EnvLookup env = EnvLookup.forModule(module, name -> null);
-        assertThat(env.get("ROOT_TOKEN")).isEqualTo("from-the-root");
-        assertThat(SecretRedactor.from(env).redact("token from-the-root")).isEqualTo("token " + SecretRedactor.MASK);
-    }
-
-    @Test
     void nothing_is_read_from_above_the_workspace_root(@TempDir Path tmp) throws Exception {
         // A.env in a parent directory — a git root, say — must not be picked up: a build has to
         // behave the same from a tarball as from a checkout.
@@ -191,24 +155,5 @@ class EnvLookupTest {
         Files.writeString(module.resolve(".env"), "SHARED=module\n");
         assertThat(EnvLookup.dotEnv(module)).containsEntry("SHARED", "module").containsEntry("ROOT_ONLY", "1");
         assertThat(EnvLookup.dotEnv(tmp)).containsEntry("SHARED", "root");
-    }
-
-    @Test
-    void layer_under_fills_only_names_the_process_environment_lacks() {
-        Map<String, String> processEnv = new HashMap<>(Map.of("SHELL_SET", "shell"));
-        EnvLookup.layerUnder(processEnv, Map.of("SHELL_SET", "file", "FILE_ONLY", "file"));
-        assertThat(processEnv).containsEntry("SHELL_SET", "shell").containsEntry("FILE_ONLY", "file");
-    }
-
-    @Test
-    void on_windows_a_file_name_in_another_case_is_under_the_real_one_not_beside_it() {
-        // ProcessBuilder.environment() on Windows: case-sensitive, the system path spelled Path.
-        Map<String, String> processEnv = new HashMap<>(Map.of("Path", "C:\\Windows\\System32"));
-        EnvLookup.layerUnder(processEnv, Map.of("PATH", "/from/dot/env", "Temp", "C:\\t"), true);
-        assertThat(processEnv).containsOnlyKeys("Path", "Temp").containsEntry("Path", "C:\\Windows\\System32");
-
-        Map<String, String> posix = new HashMap<>(Map.of("Path", "a"));
-        EnvLookup.layerUnder(posix, Map.of("PATH", "b"), false);
-        assertThat(posix).as("elsewhere it is another variable").containsEntry("PATH", "b");
     }
 }

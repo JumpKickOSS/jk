@@ -16,9 +16,9 @@ import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /**
- * The {@code [java.train]} table of a {@code jk.toml} → a {@link TrainConfig}. A table parser, not a
- * reader: the document comes from {@link JkBuildParser#trainConfig(java.nio.file.Path)}, which owns
- * the disk read, the syntax-error message and {@link Interpolation#guard}.
+ * The {@code [java.train]} table of a {@code jk.toml} → a {@link TrainConfig}. A table parser, not
+ * a reader: the document comes from {@link JkBuildParser}, which owns the disk read, the
+ * syntax-error message and {@link Interpolation#guard}.
  */
 final class ManifestTrain {
 

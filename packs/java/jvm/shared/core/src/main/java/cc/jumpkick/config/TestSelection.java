@@ -186,16 +186,6 @@ public record TestSelection(
         }
     }
 
-    /** True when {@code --exclusive} limits the run's suites to {@link #onlyModules}. */
-    public boolean exclusive() {
-        return !onlyModules.isEmpty();
-    }
-
-    /** Guard scripts run with {@code --guard} unless {@link #noScripts}, or with {@link #scriptsOnly}. */
-    public boolean runGuardScripts() {
-        return !noScripts && (scriptsOnly || guard);
-    }
-
     /** Resolve concrete suite names for a module (validates unknown names). */
     public Resolved resolve(List<String> discovered) {
         return resolve(discovered, Set.of());
@@ -244,24 +234,6 @@ public record TestSelection(
                 + (classes.isEmpty() ? "" : ";class=" + String.join(",", classes));
     }
 
-    /** Whether this selection runs {@code suite}: it is named, or {@link #allSuites} and it is not {@code explicit}. */
-    public boolean runs(String suite, boolean explicit) {
-        return allSuites ? !explicit : wanted().contains(suite);
-    }
-
-    /**
-     * The suites asked for: the named ones, else the guard's list under {@link #guard}, else the
-     * default suite; empty under {@link #allSuites}, which names none.
-     */
-    public List<String> wantedSuites() {
-        return allSuites ? List.of() : wanted();
-    }
-
-    /** Whether this selection runs the default suite alone: plain {@code jk test}, the fast tier's scope. */
-    public boolean defaultSuiteAlone() {
-        return !allSuites && wanted().equals(List.of(TestSuites.DEFAULT));
-    }
-
     /** The suites asked for: the named ones, else the guard's list under {@link #guard}, else the default suite. */
     private List<String> wanted() {
         if (!suites.isEmpty()) return suites;
@@ -278,51 +250,6 @@ public record TestSelection(
                 scriptsOnly,
                 noScripts,
                 names == null ? List.of() : names,
-                onlyModules);
-    }
-
-    public TestSelection withOnlyModules(List<String> moduleDirs) {
-        return new TestSelection(
-                suites,
-                allSuites,
-                includeTags,
-                excludeTags,
-                guard,
-                scriptsOnly,
-                noScripts,
-                classes,
-                moduleDirs == null ? List.of() : moduleDirs);
-    }
-
-    public TestSelection withExcludeTags(List<String> more) {
-        if (more == null || more.isEmpty()) return this;
-        LinkedHashSet<String> merged = new LinkedHashSet<>(excludeTags);
-        merged.addAll(normalizeNames(more));
-        return new TestSelection(
-                suites,
-                allSuites,
-                includeTags,
-                List.copyOf(merged),
-                guard,
-                scriptsOnly,
-                noScripts,
-                classes,
-                onlyModules);
-    }
-
-    public TestSelection withIncludeTags(List<String> more) {
-        if (more == null || more.isEmpty()) return this;
-        LinkedHashSet<String> merged = new LinkedHashSet<>(includeTags);
-        merged.addAll(normalizeNames(more));
-        return new TestSelection(
-                suites,
-                allSuites,
-                List.copyOf(merged),
-                excludeTags,
-                guard,
-                scriptsOnly,
-                noScripts,
-                classes,
                 onlyModules);
     }
 

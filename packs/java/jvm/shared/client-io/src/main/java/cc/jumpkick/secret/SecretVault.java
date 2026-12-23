@@ -33,14 +33,14 @@ import org.jspecify.annotations.Nullable;
  * prompts or waits on one: a locked keychain refuses on the spot.
  *
  * <p>A secret in a keychain leaves a {@link Pointer} in its record. {@link #resolve} turns the
- * pointer back into the secret. A {@code jk} command reads every pointer its logins hold ({@link
- * #readForRequest}) and sends the secret, or why the keychain did not give it up, with its request
- * ({@link RequestKeychain}), because a resident engine keeps the session of whichever shell
- * started it: the Secret Service is found through that shell's D-Bus variables, the Windows
- * Credential Manager belongs to its logon session, and the macOS login keychain is unlocked per
- * security session. The engine answers from what the command sent and asks the keychain from its
- * own process only for a pointer no command spoke for: a build the dashboard or an MCP client
- * started, which reaches a keychain only when the engine was started from a desktop session.
+ * pointer back into the secret. A {@code jk} command reads every pointer its logins hold and sends
+ * the secret, or why the keychain did not give it up, with its request ({@link RequestKeychain}),
+ * because a resident engine keeps the session of whichever shell started it: the Secret Service is
+ * found through that shell's D-Bus variables, the Windows Credential Manager belongs to its logon
+ * session, and the macOS login keychain is unlocked per security session. The engine answers from
+ * what the command sent and asks the keychain from its own process only for a pointer no command
+ * spoke for: a build the dashboard or an MCP client started, which reaches a keychain only when the
+ * engine was started from a desktop session.
  */
 public final class SecretVault {
 
@@ -63,10 +63,6 @@ public final class SecretVault {
                     throw new IllegalArgumentException(
                             source + " is \"" + text.strip() + "\"; it takes \"keychain\", \"file\" or \"auto\"");
             };
-        }
-
-        public String spelling() {
-            return name().toLowerCase(Locale.ROOT);
         }
     }
 
@@ -182,29 +178,9 @@ public final class SecretVault {
         };
     }
 
-    public Choice choice() {
-        return choice;
-    }
-
-    /** Why the configured choice could not be read, or {@code null} when it could. */
-    public @Nullable String misconfigured() {
-        return misconfigured;
-    }
-
     /** The backend a pointer names, when this vault has it. */
     public Optional<SecretBackend> backend(String id) {
         return backends.stream().filter(b -> b.id().equals(id)).findFirst();
-    }
-
-    /**
-     * Where a new secret would go, without storing one: the keychain that answers, or empty for the
-     * file. {@code reasons} collects why each keychain did not.
-     */
-    public Optional<SecretBackend> destination(List<String> reasons) {
-        Placement placement = place();
-        reasons.addAll(placement.refusals());
-        reasons.addAll(placement.absences());
-        return Optional.ofNullable(placement.backend());
     }
 
     /**
@@ -304,34 +280,6 @@ public final class SecretVault {
         if (stamp == null) return backend.read(pointer.item());
         return Optional.ofNullable(READS.get(
                 pointer.text(), stamp, () -> backend.read(pointer.item()).orElse(null)));
-    }
-
-    /** What a client read for one pointer: the secret, or why the keychain did not give it up. */
-    public record ClientRead(
-            @Nullable String secret, @Nullable String refused) {
-        public ClientRead {
-            if ((secret == null) == (refused == null)) {
-                throw new IllegalArgumentException("a read has a secret or a refusal, not both or neither");
-            }
-        }
-    }
-
-    /**
-     * Read {@code pointer} from the keychain directly, for the client to send: the secret, or why
-     * there is none — the keychain refused, it holds no such item, or this machine has no such
-     * keychain.
-     */
-    public ClientRead readForRequest(Pointer pointer) {
-        Optional<SecretBackend> backend = backend(pointer.backend());
-        if (backend.isEmpty()) return new ClientRead(null, noSuchKeychain(pointer));
-        try {
-            Optional<String> secret = backend.get().read(pointer.item());
-            return secret.isPresent()
-                    ? new ClientRead(secret.get(), null)
-                    : new ClientRead(null, "it holds no item " + pointer.item());
-        } catch (SecretBackendException refused) {
-            return new ClientRead(null, String.valueOf(refused.getMessage()));
-        }
     }
 
     private static String noSuchKeychain(Pointer pointer) {

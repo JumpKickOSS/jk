@@ -149,44 +149,6 @@ class AgentSetupTest {
     }
 
     @Test
-    void remove_undoes_all_and_keeps_other_keys(@TempDir Path dir) throws Exception {
-        Files.createDirectories(dir.resolve(".vscode"));
-        Path vscode = dir.resolve(".vscode/mcp.json");
-        Files.writeString(vscode, "{\"servers\":{\"other\":{\"type\":\"stdio\",\"command\":\"x\"}}}");
-        AgentSetup.install(dir, AgentSetup.Mode.ALL, Set.of());
-        AgentSetup.remove(dir);
-        Object servers = MiniJson.get(MiniJson.parse(Files.readString(vscode)), "servers");
-        assertThat(MiniJson.get(servers, "other")).isNotNull();
-        assertThat(MiniJson.get(servers, "jk")).isNull();
-        assertThat(dir.resolve(".cursor/mcp.json")).doesNotExist();
-        assertThat(dir.resolve("opencode.json")).doesNotExist();
-        assertThat(dir.resolve(".mcp.json")).doesNotExist();
-        assertThat(dir.resolve("AGENTS.md")).doesNotExist();
-    }
-
-    @Test
-    void a_second_remove_finds_nothing_and_says_nothing(@TempDir Path dir) throws Exception {
-        AgentSetup.install(dir, AgentSetup.Mode.ALL, Set.of());
-        AgentSetup.Report first = AgentSetup.remove(dir);
-        assertThat(first.changes()).extracting(AgentSetup.Change::action).contains("Removed jk from", "Deleted");
-        AgentSetup.Report again = AgentSetup.remove(dir);
-        assertThat(again.changes()).isEmpty();
-        assertThat(again.notes()).isEmpty();
-    }
-
-    @Test
-    void an_installed_agy_gets_its_measured_rule_and_remove_takes_it(@TempDir Path dir) throws Exception {
-        AgentSetup.install(dir, AgentSetup.Mode.DETECT, Set.of(AgentSetup.Host.AGY));
-        Path rule = dir.resolve(".agents/rules/jk.md");
-        assertThat(Files.readString(rule))
-                .startsWith("---\ntrigger: always_on\n---\n")
-                .contains("rename");
-        assertThat(dir.resolve(".mcp.json")).doesNotExist();
-        AgentSetup.remove(dir);
-        assertThat(rule).doesNotExist();
-    }
-
-    @Test
     void the_trust_step_is_one_note_for_every_agent_and_codex_hears_its_mcp_command(@TempDir Path dir)
             throws Exception {
         AgentSetup.Report report =

@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  * project-overridable. Read once at engine start — not hot-reloaded.
  *
  * <p>{@code jobs} is Mill-shaped concurrent-work budget: {@code null} = default (cores),
- * {@code 0} = all cores, {@code 1} = serial, {@code N} = cap. Resolved via {@link Jobs}.
+ * {@code 0} = all cores, {@code 1} = serial, {@code N} = cap.
  *
  * <p>The unset engine heap scales with the host: a {@value #HEAP_RAM_DIVISOR}th of its RAM, at least
  * {@link #DEFAULT_MAX_HEAP_MB} (256 MiB) and at most {@link #MAX_DEFAULT_HEAP_MB} (512 MiB): 256 MiB
@@ -85,7 +85,7 @@ public record JkEngineConfig(
     private static final MachineConfig<Integer> MAX_HEAP_MB =
             MachineConfig.of(DEFAULT_MAX_HEAP_MB, JkEngineConfig::validHeap);
 
-    /** {@code jobs} / {@code JK_JOBS}: the built-in is "unset", which {@link Jobs} reads as cores. */
+    /** {@code jobs} / {@code JK_JOBS}: the built-in is "unset", which reads as cores. */
     private static final MachineConfig<@Nullable Integer> JOBS = MachineConfig.of(null);
 
     /** {@code continue} / {@code JK_CONTINUE}: the built-in is fail-fast; CI moves the floor. */
@@ -106,48 +106,6 @@ public record JkEngineConfig(
 
     /** {@code keep-awake} / {@code JK_KEEP_AWAKE}: the built-in holds the machine awake on mains power. */
     private static final MachineConfig<KeepAwake> KEEP_AWAKE = MachineConfig.of(KeepAwake.AC);
-
-    /** Heap-only config; everything else at its default. */
-    public JkEngineConfig(int maxHeapMb) {
-        this(
-                maxHeapMb,
-                null,
-                false,
-                DEFAULT_VFS_MAX_MB,
-                true,
-                JobLimits.DEFAULTS,
-                DEFAULT_LOG_MAX_MB,
-                DEFAULT_LOG_LEVEL,
-                KeepAwake.AC);
-    }
-
-    /** Heap + jobs + continue; everything else at its default. */
-    public JkEngineConfig(int maxHeapMb, @Nullable Integer jobs, boolean keepGoing) {
-        this(
-                maxHeapMb,
-                jobs,
-                keepGoing,
-                DEFAULT_VFS_MAX_MB,
-                true,
-                JobLimits.DEFAULTS,
-                DEFAULT_LOG_MAX_MB,
-                DEFAULT_LOG_LEVEL,
-                KeepAwake.AC);
-    }
-
-    /** Heap + jobs + continue + VFS; everything else at its default. */
-    public JkEngineConfig(int maxHeapMb, @Nullable Integer jobs, boolean keepGoing, int vfsMaxMb) {
-        this(
-                maxHeapMb,
-                jobs,
-                keepGoing,
-                vfsMaxMb,
-                true,
-                JobLimits.DEFAULTS,
-                DEFAULT_LOG_MAX_MB,
-                DEFAULT_LOG_LEVEL,
-                KeepAwake.AC);
-    }
 
     /** This config with different job limits — how a test gives a live engine a millisecond deadline. */
     public JkEngineConfig withJobLimits(JobLimits limits) {
@@ -199,20 +157,6 @@ public record JkEngineConfig(
                                 .orElse(null),
                         KeepAwake.parse(scan.get(EngineControls.KEEP_AWAKE.dotted()))
                                 .orElse(null)));
-    }
-
-    /** Machine defaults only (CI-aware heap and continue, no file/env override). */
-    public static JkEngineConfig resolvedDefaults(Function<String, @Nullable String> env) {
-        return new JkEngineConfig(
-                defaultMaxHeapMb(env),
-                null,
-                defaultKeepGoing(env),
-                DEFAULT_VFS_MAX_MB,
-                true,
-                JobLimits.DEFAULTS,
-                DEFAULT_LOG_MAX_MB,
-                DEFAULT_LOG_LEVEL,
-                KeepAwake.AC);
     }
 
     /**

@@ -11,10 +11,8 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Wires a project for the coding agents that work in it: jk's {@code AGENTS.md} section, then, for
@@ -24,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class AgentSetup {
 
-    /** The hook command both the settings file and {@link AgentHook} agree on. */
+    /** The hook command the settings file carries. */
     public static final String HOOK_COMMAND = "jk agent-hook";
 
     static final String MCP_FILE = ".mcp.json";
@@ -101,16 +99,6 @@ public final class AgentSetup {
         ALL,
         /** {@code AGENTS.md} only. */
         NONE;
-
-        /** {@code detect}, {@code all} or {@code none}; anything else (or {@code null}) is {@link #DETECT}. */
-        public static Mode parse(@Nullable String text) {
-            if (text == null) return DETECT;
-            return switch (text.trim().toLowerCase(Locale.ROOT)) {
-                case "all" -> ALL;
-                case "none" -> NONE;
-                default -> DETECT;
-            };
-        }
     }
 
     /** The step every agent leaves to the user, so it is said once, not per agent. */
@@ -171,7 +159,7 @@ public final class AgentSetup {
         Draft lines = new Draft(dir);
         lines.notes().add(TRUST_NOTE);
         AgentsGuide.Change guide = AgentsGuide.sync(dir);
-        if (guide != AgentsGuide.Change.UNCHANGED && guide != AgentsGuide.Change.ABSENT) {
+        if (guide != AgentsGuide.Change.UNCHANGED) {
             lines.changes().add(new Change(WROTE, dir.resolve(AgentsGuide.FILE)));
         }
         if (mode == Mode.NONE) return lines.report();
@@ -226,38 +214,6 @@ public final class AgentSetup {
         return true;
     }
 
-    /**
-     * Take jk's entries out of {@code dir}: its {@code AGENTS.md} section and the Claude Code files
-     * {@link #install} wrote. Everything else in those files stays, and a file left empty is deleted.
-     *
-     * @return each file changed, then each file left alone; no changes when jk had written nothing here
-     */
-    public static Report remove(Path dir) throws IOException {
-        Draft lines = new Draft(dir);
-        String done = "Removed jk from";
-        if (AgentsGuide.remove(dir) == AgentsGuide.Change.UPDATED) {
-            lines.changes().add(new Change(done, dir.resolve(AgentsGuide.FILE)));
-        }
-        step(dir.resolve(CLAUDE_MD), lines, () -> dropClaudeMd(dir.resolve(CLAUDE_MD)), done);
-        Path mcp = dir.resolve(MCP_FILE);
-        step(mcp, lines, () -> mergeJson(mcp, AgentSetup::dropMcpServer), done);
-        Path settings = dir.resolve(CLAUDE_DIR).resolve(CLAUDE_SETTINGS);
-        step(settings, lines, () -> mergeJson(settings, AgentSetup::dropClaudeSettings), done);
-        Path cursor = dir.resolve(CURSOR_MCP);
-        step(cursor, lines, () -> mergeJson(cursor, AgentSetup::dropMcpServer), done);
-        Path vscode = dir.resolve(VSCODE_MCP);
-        step(vscode, lines, () -> mergeJson(vscode, root -> dropServer(root, "servers")), done);
-        Path gemini = dir.resolve(GEMINI_SETTINGS);
-        step(gemini, lines, () -> mergeJson(gemini, AgentSetup::dropMcpServer), done);
-        Path opencode = opencodeFile(dir);
-        step(opencode, lines, () -> mergeJson(opencode, AgentSetup::dropOpencode), done);
-        Path cursorRules = dir.resolve(CURSOR_RULES_FILE);
-        step(cursorRules, lines, () -> dropOwnedFile(cursorRules, CURSOR_RULES), "Deleted");
-        Path agy = dir.resolve(AGY_RULES_FILE);
-        step(agy, lines, () -> dropOwnedFile(agy, AGY_RULES), "Deleted");
-        return lines.report();
-    }
-
     private static final String WROTE = "Wrote";
 
     /** Claude Code's files; true when any of them now holds jk's entries. */
@@ -305,57 +261,6 @@ public final class AgentSetup {
         String sep = text.isEmpty() ? "" : text.endsWith("\n") ? eol : eol + eol;
         Files.writeString(file, text + sep + line + eol, StandardCharsets.UTF_8);
         return true;
-    }
-
-    /** Deletes a file jk owns, unless the project has changed it. */
-    private static boolean dropOwnedFile(Path file, String text) throws IOException {
-        if (!Files.exists(file)
-                || !Files.readString(file, StandardCharsets.UTF_8).equals(text)) return false;
-        Files.delete(file);
-        return true;
-    }
-
-    private static boolean dropClaudeMd(Path file) throws IOException {
-        if (!Files.exists(file)) return false;
-        String line = "@" + AgentsGuide.FILE;
-        String text = Files.readString(file, StandardCharsets.UTF_8);
-        if (text.lines().noneMatch(l -> l.strip().equals(line))) return false;
-        String rest = String.join(
-                        "\n", text.lines().filter(l -> !l.strip().equals(line)).toList())
-                .strip();
-        if (rest.isEmpty()) Files.delete(file);
-        else Files.writeString(file, rest + "\n", StandardCharsets.UTF_8);
-        return true;
-    }
-
-    private static void dropMcpServer(Map<String, Object> root) throws IOException {
-        dropServer(root, "mcpServers");
-    }
-
-    private static void dropClaudeSettings(Map<String, Object> root) throws IOException {
-        Map<String, Object> permissions = existingObject(root, "permissions");
-        if (permissions != null) {
-            List<Object> allow = existingArray(permissions, "allow");
-            if (allow != null) {
-                allow.removeAll(List.of("mcp__" + SERVER, "Bash(jk *)"));
-                if (allow.isEmpty()) permissions.remove("allow");
-            }
-            if (permissions.isEmpty()) root.remove("permissions");
-        }
-        List<Object> enabled = existingArray(root, "enabledMcpjsonServers");
-        if (enabled != null) {
-            enabled.remove(SERVER);
-            if (enabled.isEmpty()) root.remove("enabledMcpjsonServers");
-        }
-        Map<String, Object> hooks = existingObject(root, "hooks");
-        if (hooks != null) {
-            List<Object> pre = existingArray(hooks, "PreToolUse");
-            if (pre != null) {
-                pre.removeIf(AgentSetup::runsHook);
-                if (pre.isEmpty()) hooks.remove("PreToolUse");
-            }
-            if (hooks.isEmpty()) root.remove("hooks");
-        }
     }
 
     private static Map<String, Object> entry(Object... keyValues) {
@@ -408,18 +313,6 @@ public final class AgentSetup {
         return Files.exists(jsonc) ? jsonc : dir.resolve(OPENCODE_JSON);
     }
 
-    private static void dropServer(Map<String, Object> root, String key) throws IOException {
-        Map<String, Object> servers = existingObject(root, key);
-        if (servers == null) return;
-        servers.remove(SERVER);
-        if (servers.isEmpty()) root.remove(key);
-    }
-
-    private static void dropOpencode(Map<String, Object> root) throws IOException {
-        dropServer(root, "mcp");
-        if (root.size() == 1 && root.containsKey("$schema")) root.clear();
-    }
-
     private static void claudeSettings(Map<String, Object> root) throws IOException {
         addAll(array(object(root, "permissions"), "allow"), List.of("mcp__" + SERVER, "Bash(jk *)"));
         addAll(array(root, "enabledMcpjsonServers"), List.of(SERVER));
@@ -468,17 +361,6 @@ public final class AgentSetup {
         if (parent != null) Files.createDirectories(parent);
         Files.writeString(file, MiniJson.writePretty(root), StandardCharsets.UTF_8);
         return true;
-    }
-
-    /** The mutable object at {@code key}, or {@code null} when absent or not an object. */
-    private static @Nullable Map<String, Object> existingObject(Map<String, Object> parent, String key)
-            throws IOException {
-        return parent.get(key) instanceof Map<?, ?> ? object(parent, key) : null;
-    }
-
-    /** The mutable array at {@code key}, or {@code null} when absent or not an array. */
-    private static @Nullable List<Object> existingArray(Map<String, Object> parent, String key) throws IOException {
-        return parent.get(key) instanceof List<?> ? array(parent, key) : null;
     }
 
     @SuppressWarnings("unchecked")

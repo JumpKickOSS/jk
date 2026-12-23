@@ -3,7 +3,6 @@ package cc.jumpkick.forge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.config.SecretRedactor;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import com.sun.net.httpserver.HttpServer;
@@ -110,8 +109,8 @@ class ForgeIdentityTest {
         assertThat(dump.keySet())
                 .as("the map as a heap dump or a debug print would show it: %s", dump)
                 .containsExactlyInAnyOrder(
-                        endpoint + " " + SecretRedactor.KEY_PREFIX + Hashing.sha256Hex("ghp_live-token-A"),
-                        endpoint + " " + SecretRedactor.KEY_PREFIX + Hashing.sha256Hex("ghp_live-token-B"));
+                        endpoint + " sha256:" + Hashing.sha256Hex("ghp_live-token-A"),
+                        endpoint + " sha256:" + Hashing.sha256Hex("ghp_live-token-B"));
         assertThat(String.join("\n", dump.keySet()))
                 .doesNotContain("ghp_live-token-A")
                 .doesNotContain("ghp_live-token-B");

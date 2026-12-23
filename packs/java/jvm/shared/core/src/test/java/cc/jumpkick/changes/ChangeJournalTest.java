@@ -99,7 +99,7 @@ class ChangeJournalTest {
     void pages_run_newest_first_and_the_cursor_reaches_every_entry() {
         AtomicLong now = new AtomicLong(1_000);
         ChangeJournal journal = new ChangeJournal(dir, now::incrementAndGet);
-        for (int i = 0; i < 7; i++) journal.record("thing " + i, Change.DELETE, "deleted " + i, null);
+        for (int i = 0; i < 7; i++) journal.record("thing " + i, Change.CLEAR, "deleted " + i, null);
 
         var first = journal.page(null, 3);
         assertThat(first.entries()).extracting(Change::what).containsExactly("thing 6", "thing 5", "thing 4");
@@ -113,10 +113,10 @@ class ChangeJournalTest {
     @Test
     void a_full_file_rolls_over_and_both_files_stay_readable() throws Exception {
         ChangeJournal journal = new ChangeJournal(dir);
-        journal.record("old", Change.CLEAN, "first", null);
+        journal.record("old", Change.EDIT, "first", null);
         Path file = dir.resolve(ChangeJournal.FILE);
         Files.writeString(file, "x".repeat((int) ChangeJournal.ROLL_BYTES) + "\n", StandardOpenOption.APPEND);
-        journal.record("new", Change.CLEAN, "second", null);
+        journal.record("new", Change.EDIT, "second", null);
 
         assertThat(dir.resolve(ChangeJournal.ROLLED)).exists();
         assertThat(Files.size(file)).isLessThan(10_000);
@@ -139,7 +139,7 @@ class ChangeJournalTest {
                     Thread.currentThread().interrupt();
                     return;
                 }
-                for (int i = 0; i < each; i++) journal.record("t" + id + "-" + i, Change.CLEAN, "s", null);
+                for (int i = 0; i < each; i++) journal.record("t" + id + "-" + i, Change.EDIT, "s", null);
             }));
         }
         start.countDown();
@@ -152,15 +152,14 @@ class ChangeJournalTest {
     void a_journal_that_cannot_be_written_costs_the_entry_only() throws Exception {
         Path blocked = dir.resolve("blocked");
         Files.writeString(blocked, "a file where the directory should be");
-        assertThat(new ChangeJournal(blocked).record("x", Change.DELETE, "y", null))
+        assertThat(new ChangeJournal(blocked).record("x", Change.CLEAR, "y", null))
                 .isEmpty();
     }
 
     @Test
     void the_line_shape_is_the_api_shape() {
         ChangeJournal journal = new ChangeJournal(dir, () -> 42L);
-        Change c =
-                journal.record("cache tier", Change.CLEAN, "freed 1 GB", null).orElseThrow();
+        Change c = journal.record("cache tier", Change.EDIT, "freed 1 GB", null).orElseThrow();
         Map<String, Object> m = c.toMap();
         assertThat(m).containsKeys("kind", "id", "at", "what", "action", "summary", "actor");
         assertThat(m.get("kind")).isEqualTo("change");

@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -112,16 +111,6 @@ public enum JdkVendor {
         return Optional.ofNullable(foojayDistro);
     }
 
-    /** {@code jbPrefix + "-" + version}, e.g. {@code "corretto-26.0.1"}; empty when no prefix. */
-    public Optional<String> jbIdentifier(String version) {
-        return jbPrefix().map(p -> p + "-" + version);
-    }
-
-    /** {@code version + "-" + sdkmanSuffix}, e.g. {@code "26.0.1-amzn"}; empty when no suffix. */
-    public Optional<String> sdkmanIdentifier(String version) {
-        return sdkmanSuffix().map(s -> version + "-" + s);
-    }
-
     /**
      * Vendor preference for a vendor-unqualified spec (and for breaking ties): Eclipse Temurin, then
      * BellSoft Liberica, Oracle OpenJDK, Amazon Corretto. Any vendor not listed sorts after all
@@ -129,18 +118,10 @@ public enum JdkVendor {
      */
     public static final List<JdkVendor> PREFERENCE = List.of(TEMURIN, LIBERICA, ORACLE_OPENJDK, CORRETTO);
 
-    /** GraalVM-flavour preference for the native / graal chain: Oracle GraalVM, then GraalVM CE. */
-    public static final List<JdkVendor> GRAAL_PREFERENCE = List.of(ORACLE_GRAALVM, GRAALVM_CE);
-
     /** Lower is more preferred. Listed vendors get their index; others sort after, by enum order. */
     public int preferenceRank() {
         int i = PREFERENCE.indexOf(this);
         return i >= 0 ? i : PREFERENCE.size() + ordinal();
-    }
-
-    /** Comparator ordering vendors most-preferred first (by {@link #preferenceRank}). */
-    public static Comparator<JdkVendor> byPreference() {
-        return Comparator.comparingInt(JdkVendor::preferenceRank);
     }
 
     /**
@@ -175,24 +156,6 @@ public enum JdkVendor {
             }
         }
         return UNKNOWN;
-    }
-
-    /**
-     * Display-form vendor for raw feed {@code vendor}+{@code product} strings (e.g.
-     * {@code "Eclipse"} + {@code "Temurin"} → {@code "Eclipse Temurin"}), the one form
-     * {@link JdkInventory} records. Unrecognised feeds fall back to joining the
-     * raw strings the same way {@link #displayName()} does, never to {@code "Unknown"}.
-     */
-    public static String displayNameFromFeed(String vendor, String product) {
-        JdkVendor v = fromFeed(vendor, product);
-        if (v != UNKNOWN) return v.displayName();
-        String ven = vendor == null ? "" : vendor.trim();
-        String prod = product == null ? "" : product.trim();
-        if (ven.isEmpty()) return prod;
-        if (prod.isEmpty() || ven.toLowerCase(Locale.ROOT).startsWith(prod.toLowerCase(Locale.ROOT))) {
-            return ven;
-        }
-        return ven + " " + prod;
     }
 
     /** Read {@code home/release} and detect the vendor; missing/unknown → {@link #UNKNOWN}. */

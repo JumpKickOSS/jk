@@ -3,7 +3,6 @@ package cc.jumpkick.builds;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.lock.Lockfile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterEach;
@@ -25,33 +24,6 @@ class ProjectIdCacheTest {
     @AfterEach
     void restoreState() {
         ProjectIdCache.clear();
-    }
-
-    /**
-     * A first build memoizes the lockless id at admission, then its lock step mints {@code
-     * project-id}. The memo must follow the write inside the same build, or every key the rest of
-     * that build stores is tagged with an id no later build resolves to.
-     */
-    @Test
-    void writing_a_lock_that_mints_an_id_refreshes_the_memo(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("jk.toml"), """
-                name = "demo"
-                version = "0.1.0"
-
-                [java]
-                group = "com.example"
-                """);
-        String before = ProjectIdCache.idOf(dir.toString());
-        assertThat(before).isNotNull();
-
-        ProjectLocks.write(Lockfile.empty("test"), dir.resolve("jk-lock.toml"));
-        String minted = ProjectIdentity.recordedId(dir.resolve("jk-lock.toml")).orElseThrow();
-
-        assertThat(minted).isNotEqualTo(before);
-        assertThat(ProjectIdCache.idOf(dir.toString()))
-                .as("the memo names the lock's id inside the build that minted it")
-                .isEqualTo(minted);
-        assertThat(ProjectIdCache.idOf(dir.toRealPath().toString())).isEqualTo(minted);
     }
 
     @Test

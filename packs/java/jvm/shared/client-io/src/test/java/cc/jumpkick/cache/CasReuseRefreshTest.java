@@ -3,8 +3,6 @@ package cc.jumpkick.cache;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.host.Hashing;
-import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,20 +21,6 @@ class CasReuseRefreshTest {
     private static final byte[] PAYLOAD = "class bytes".getBytes(StandardCharsets.UTF_8);
 
     @Test
-    void a_store_hit_refreshes_a_blob_older_than_the_window(@TempDir Path root) throws Exception {
-        Cas cas = new Cas(root);
-        Path blob = cas.put(PAYLOAD);
-        Path source = Files.write(root.resolve("A.class"), PAYLOAD);
-        for (Runnable store : new Runnable[] {
-            () -> put(cas), () -> putFile(cas, source), () -> putStream(cas),
-        }) {
-            backdate(blob, Duration.ofDays(60));
-            store.run();
-            assertThat(age(blob)).isLessThan(Duration.ofMinutes(1));
-        }
-    }
-
-    @Test
     void within_the_window_a_store_hit_writes_nothing(@TempDir Path root) throws Exception {
         Cas cas = new Cas(root);
         Path blob = cas.put(PAYLOAD);
@@ -53,30 +37,9 @@ class CasReuseRefreshTest {
         return Files.getLastModifiedTime(blob);
     }
 
-    private static Duration age(Path blob) throws Exception {
-        return Duration.ofMillis(
-                System.currentTimeMillis() - Files.getLastModifiedTime(blob).toMillis());
-    }
-
     private static void put(Cas cas) {
         try {
             cas.put(PAYLOAD);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static void putFile(Cas cas, Path source) {
-        try {
-            cas.putFile(source, Hashing.sha256Hex(PAYLOAD));
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static void putStream(Cas cas) {
-        try {
-            cas.putStream(new ByteArrayInputStream(PAYLOAD));
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }

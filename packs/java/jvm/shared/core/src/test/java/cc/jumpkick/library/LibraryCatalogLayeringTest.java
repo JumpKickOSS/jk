@@ -17,41 +17,6 @@ class LibraryCatalogLayeringTest {
 
     private static final LibraryCatalog.Module BUNDLED_PICOCLI = new LibraryCatalog.Module("info.picocli", "picocli");
 
-    private static final LibraryCatalog.Module FORK_PICOCLI = new LibraryCatalog.Module("io.fork", "picocli");
-
-    @Test
-    void project_overrides_shadow_bundled_entries() {
-        LibraryCatalog bundled = LibraryCatalog.of(Map.of("picocli", BUNDLED_PICOCLI));
-        LibraryCatalog effective = bundled.withProjectOverrides(Map.of("picocli", FORK_PICOCLI));
-
-        assertThat(effective.lookup("picocli")).contains(FORK_PICOCLI);
-        assertThat(effective.source("picocli"))
-                .get()
-                .extracting(LibraryCatalog.Source::layer)
-                .isEqualTo("project");
-    }
-
-    @Test
-    void project_layer_extends_bundled_without_collisions() {
-        LibraryCatalog bundled = LibraryCatalog.of(Map.of("picocli", BUNDLED_PICOCLI));
-        LibraryCatalog effective = bundled.withProjectOverrides(
-                Map.of("internal-thing", new LibraryCatalog.Module("com.acme", "internal-thing")));
-
-        assertThat(effective.lookup("picocli")).contains(BUNDLED_PICOCLI);
-        assertThat(effective.lookup("internal-thing"))
-                .get()
-                .extracting(LibraryCatalog.Module::moduleKey)
-                .isEqualTo("com.acme:internal-thing");
-        assertThat(effective.source("picocli"))
-                .get()
-                .extracting(LibraryCatalog.Source::layer)
-                .isEqualTo("test");
-        assertThat(effective.source("internal-thing"))
-                .get()
-                .extracting(LibraryCatalog.Source::layer)
-                .isEqualTo("project");
-    }
-
     @Test
     void empty_project_overrides_return_the_same_catalog() {
         LibraryCatalog bundled = LibraryCatalog.of(Map.of("picocli", BUNDLED_PICOCLI));
@@ -70,40 +35,6 @@ class LibraryCatalogLayeringTest {
     @Test
     void system_layered_has_no_local_layer() {
         assertThat(LibraryCatalog.layered().layerNames()).doesNotContain("local");
-    }
-
-    @Test
-    void for_project_loads_workspace_root_jk_libs(@TempDir Path tmp) throws Exception {
-        Path root = tmp.resolve("ws");
-        Path mod = root.resolve("app");
-        Files.createDirectories(mod);
-        Files.writeString(root.resolve("jk.toml"), """
-                name = "ws"
-                version = "1.0.0"
-
-                [java]
-                group = "com.example"
-
-                [workspace]
-                members = ["app"]
-                """);
-        Files.writeString(mod.resolve("jk.toml"), """
-                name = "app"
-                """);
-        Files.writeString(root.resolve("jk-libs.toml"), """
-                [libraries]
-                internal = "com.acme:internal"
-                """);
-
-        LibraryCatalog catalog = LibraryCatalog.forProject(mod);
-        assertThat(catalog.lookup("internal"))
-                .get()
-                .extracting(LibraryCatalog.Module::moduleKey)
-                .isEqualTo("com.acme:internal");
-        assertThat(catalog.source("internal"))
-                .get()
-                .extracting(LibraryCatalog.Source::layer)
-                .isEqualTo("project");
     }
 
     /**

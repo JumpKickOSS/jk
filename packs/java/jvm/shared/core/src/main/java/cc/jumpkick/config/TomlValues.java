@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -19,55 +17,10 @@ public final class TomlValues {
 
     private TomlValues() {}
 
-    /**
-     * Parse a TOML file, swallowing IO and syntax errors. Empty when the path is {@code null},
-     * absent, unreadable, or fails to parse — callers then fall back to their defaults instead of
-     * failing the command.
-     */
-    public static Optional<TomlParseResult> parse(Path file) {
-        if (file == null) return Optional.empty();
-        try {
-            return Optional.of(TomlFile.parsed(file)).filter(toml -> !toml.hasErrors());
-        } catch (IOException absent) {
-            return Optional.empty();
-        }
-    }
-
-    /** A boolean value; absent table/key or wrong type → empty. */
-    public static Optional<Boolean> optBoolean(@Nullable TomlTable table, String key) {
-        if (table == null) return Optional.empty();
-        return (table.get(key) instanceof Boolean b) ? Optional.of(b) : Optional.empty();
-    }
-
     /** A non-blank string value; absent table/key, blank, or wrong type → empty. */
     public static Optional<String> optString(@Nullable TomlTable table, String key) {
         if (table == null) return Optional.empty();
         return (table.get(key) instanceof String s && !s.isBlank()) ? Optional.of(s) : Optional.empty();
-    }
-
-    /**
-     * A TOML integer coerced to {@code int}; absent, non-integer, or out of {@code int} range →
-     * empty. Callers needing a narrower range (e.g. only non-negative) should {@link Optional#filter}
-     * the result.
-     */
-    public static Optional<Integer> optInt(@Nullable TomlTable table, String key) {
-        if (table == null) return Optional.empty();
-        if (table.get(key) instanceof Long l && l >= Integer.MIN_VALUE && l <= Integer.MAX_VALUE) {
-            return Optional.of(l.intValue());
-        }
-        return Optional.empty();
-    }
-
-    /** A TOML integer as {@code long}; absent or non-integer → empty. */
-    public static Optional<Long> optLong(TomlTable table, String key) {
-        if (table == null) return Optional.empty();
-        return (table.get(key) instanceof Long l) ? Optional.of(l) : Optional.empty();
-    }
-
-    /** A TOML number (integer or float) as {@code double}; absent or non-number → empty. */
-    public static Optional<Double> optDouble(TomlTable table, String key) {
-        if (table == null) return Optional.empty();
-        return (table.get(key) instanceof Number n) ? Optional.of(n.doubleValue()) : Optional.empty();
     }
 
     /**

@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.jar.Attributes;
@@ -201,16 +200,6 @@ public final class ToolHealth {
                 BuildTool.bySlug(spec.kind())
                         .map(tool -> tool.launcher(home))
                         .orElseThrow(() -> new IllegalArgumentException("unknown tool kind: " + spec.kind()));
-        };
-    }
-
-    /** Required artifacts beyond the launcher — useful for cheap structural checks. */
-    public static List<Path> requiredArtifacts(ToolSpec spec, Path home) {
-        return switch (spec.kind()) {
-            case "java" -> List.of(home.resolve("release"));
-            case "maven", "gradle" -> List.of(home.resolve("lib"));
-            case "kotlin" -> List.of(home.resolve("lib").resolve("kotlin-compiler.jar"));
-            default -> List.of();
         };
     }
 }

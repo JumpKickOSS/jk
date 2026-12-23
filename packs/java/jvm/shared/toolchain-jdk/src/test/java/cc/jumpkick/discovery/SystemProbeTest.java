@@ -4,7 +4,6 @@ package cc.jumpkick.discovery;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.jdk.JdkHit;
-import cc.jumpkick.jdk.JdkUninstallPolicy;
 import cc.jumpkick.testing.FakeJdk;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -28,25 +27,6 @@ class SystemProbeTest {
                         Path.of("/usr/lib64/jvm"),
                         Path.of("/usr/local/java"),
                         Path.of("/opt/java"));
-    }
-
-    @Test
-    void every_root_is_listed_and_every_hit_is_system(@TempDir Path tmp) throws IOException {
-        List<Path> roots = List.of(
-                tmp.resolve("usr/lib/jvm"),
-                tmp.resolve("usr/java"),
-                tmp.resolve("usr/lib64/jvm"),
-                tmp.resolve("usr/local/java"),
-                tmp.resolve("opt/java"));
-        for (int i = 0; i < roots.size(); i++) {
-            FakeJdk.create(roots.get(i).resolve("jdk-" + i), "21.0." + i);
-        }
-
-        List<JdkHit> hits = new SystemProbe(roots, List::of).discoverAllJdks();
-
-        assertThat(hits).hasSize(5);
-        assertThat(hits).allSatisfy(h -> assertThat(h.source()).isEqualTo("system"));
-        assertThat(JdkUninstallPolicy.removable("system")).isFalse();
     }
 
     @Test

@@ -1,54 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
-import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 
 /**
  * The verified download path from a release directory ({@code releases/<version>/}): the signed
  * {@code SHA256SUMS} first ({@link Manifest}), then each artifact, whose bytes must hash to the
- * manifest's entry. A plugin's jar and the digests of the first-party repository ({@link
- * ReleaseRepoDigests}) are fetched through here and nowhere else, so all are held to the same
- * evidence; {@link #latestVersion} reads the signed latest-release pointer the same way.
+ * manifest's entry. A plugin's jar is fetched through here and nowhere else; {@link #latestVersion}
+ * reads the signed latest-release pointer the same way.
  */
 public final class ReleaseArtifacts {
 
     /** The release site root; one immutable subdirectory per version. */
     static final String DEFAULT_RELEASES_URL = "https://jumpkick.build/releases";
-
-    /** Bytes per read while an artifact streams in; each read advances the progress once. */
-    private static final int DOWNLOAD_BUFFER = 64 * 1024;
-
-    /**
-     * A download as the terminal shows it: opened with the artifact's size, fed cumulative bytes,
-     * then settled on the file in place. The checksum and signature fetches before it are small
-     * and unreported.
-     */
-    public interface Progress {
-        /** Renders nothing. */
-        Progress NONE = new Progress() {};
-
-        /** The download is about to begin; {@code totalBytes} is 0 when the server did not say. */
-        default void start(String artifactName, long totalBytes) {}
-
-        /** Cumulative bytes read so far; {@code totalBytes} mirrors {@link #start}. */
-        default void progress(long readBytes, long totalBytes) {}
-
-        /** The verified artifact is in place. */
-        default void done(Path artifact) {}
-    }
-
-    /** An artifact's bytes and the SHA-256 they were verified against. */
-    public record Verified(byte[] bytes, String sha256) {}
 
     /**
      * One release's verified {@code SHA256SUMS}: fetched and signature-checked once, then every
@@ -65,38 +34,6 @@ public final class ReleaseArtifacts {
             this.versionDir = versionDir;
             this.sums = sums;
         }
-
-        /** The manifest text, one {@code <sha256>  <name>} line per artifact. */
-        public String text() {
-            return new String(sums, StandardCharsets.UTF_8);
-        }
-
-        /** The manifest's exact bytes, as signed. */
-        public byte[] bytes() {
-            return sums.clone();
-        }
-
-        /** Whether the release ships {@code artifactName}. */
-        public boolean has(String artifactName) throws IOException {
-            return ReleaseVerifier.find(sums, artifactName).isPresent();
-        }
-
-        /**
-         * Download {@code artifactName} from this release and verify its bytes against the
-         * manifest's exact entry. {@code what} names the artifact in messages ({@code engine jar}).
-         * Nothing is written here; the caller places the verified bytes.
-         */
-        public Verified fetch(String artifactName, String what, Progress progress) throws IOException {
-            String expectedSha = ReleaseVerifier.sha256For(sums, artifactName);
-            URI uri = versionDir.resolve(artifactName);
-            byte[] bytes = stream(http, uri, artifactName, what, progress);
-            String actualSha = Hashing.sha256Hex(bytes);
-            if (!actualSha.equalsIgnoreCase(expectedSha)) {
-                throw new IOException(what + " checksum mismatch for " + uri + ": expected sha256 " + expectedSha
-                        + ", got " + actualSha);
-            }
-            return new Verified(bytes, actualSha);
-        }
     }
 
     /** The release directory serves no {@code SHA256SUMS} (HTTP 404): no release of the version is published. */
@@ -106,11 +43,6 @@ public final class ReleaseArtifacts {
         NotPublished(String version, URI versionDir) {
             super("no jk " + version + " release at " + versionDir + ": HTTP 404");
             this.version = version;
-        }
-
-        /** The version the release site does not publish. */
-        public String version() {
-            return version;
         }
     }
 
@@ -127,8 +59,8 @@ public final class ReleaseArtifacts {
 
     /**
      * The verified manifest of {@code releasesBase/version/}: {@code SHA256SUMS} and its signature
-     * fetched, the signature checked against {@code verifier}. Every artifact of that release is
-     * then fetched through {@link Manifest#fetch}. A 404 on the checksums is {@link NotPublished}.
+     * fetched, the signature checked against {@code verifier}. A 404 on the checksums is {@link
+     * NotPublished}.
      */
     public static Manifest manifest(URI releasesBase, String version, ReleaseVerifier verifier) throws IOException {
         URI versionDir = URI.create(releasesBase.toString() + "/" + version + "/");
@@ -148,62 +80,6 @@ public final class ReleaseArtifacts {
         ReleaseVerifier.SignedPointer signed = ReleaseVerifier.parseSignedPointer(object);
         verifier.verify(signed.signedBytes(), signed.signature());
         return signed.pointer().version();
-    }
-
-    /**
-     * The artifact, streamed so {@code progress} advances as bytes arrive rather than once at the
-     * end. The whole payload is still held in memory for the checksum: it is at most the engine's
-     * size, and the CAS takes bytes.
-     */
-    private static byte[] stream(Http http, URI uri, String artifactName, String what, Progress progress)
-            throws IOException {
-        HttpResponse<InputStream> response;
-        try {
-            response = http.getStream(uri);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted while downloading the " + what + " from " + uri);
-        } catch (IOException e) {
-            throw downloadFailed(uri, what, e);
-        }
-        if (response.statusCode() != 200) {
-            try (InputStream body = response.body()) {
-                body.transferTo(OutputStream.nullOutputStream());
-            }
-            throw new IOException(
-                    "could not download the " + what + " from " + uri + ": HTTP " + response.statusCode());
-        }
-        long total = contentLength(response);
-        progress.start(artifactName, total);
-        ByteArrayOutputStream out =
-                new ByteArrayOutputStream(total > 0 && total < Integer.MAX_VALUE ? (int) total : DOWNLOAD_BUFFER);
-        try (InputStream body = response.body()) {
-            byte[] buf = new byte[DOWNLOAD_BUFFER];
-            long read = 0;
-            int n;
-            while ((n = body.read(buf)) > 0) {
-                out.write(buf, 0, n);
-                read += n;
-                progress.progress(read, total);
-            }
-        } catch (IOException e) {
-            throw downloadFailed(uri, what, e);
-        }
-        return out.toByteArray();
-    }
-
-    /**
-     * The body size the server declared, for an identity-encoded body; 0 when it did not say or
-     * the body is content-encoded, since the stream hands back decoded bytes the declared length
-     * does not count.
-     */
-    static long contentLength(HttpResponse<?> response) {
-        boolean encoded = response.headers()
-                .firstValue("Content-Encoding")
-                .map(v -> !v.equalsIgnoreCase("identity"))
-                .orElse(false);
-        if (encoded) return 0;
-        return response.headers().firstValueAsLong("Content-Length").orElse(0L);
     }
 
     private static IOException downloadFailed(URI uri, String what, IOException cause) {

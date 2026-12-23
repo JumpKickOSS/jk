@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.Toml;
 import org.tomlj.TomlInvalidTypeException;
@@ -72,24 +71,6 @@ public final class LockfileReader {
      */
     private static final StampedMemo<Path, StampedMemo.FileStamp, Lockfile> READ_CACHE = StampedMemo.bounded(64);
 
-    /** Test seam: drop the per-process read memo so freshly-written files re-parse. */
-    public static void clearCache() {
-        READ_CACHE.clear();
-        PARSES.set(0);
-    }
-
-    /** Drop {@code file}'s parsed lock, so its next read parses what was just written; other locks keep theirs. */
-    public static void forget(Path file) {
-        READ_CACHE.forget(file.toAbsolutePath().normalize());
-    }
-
-    private static final AtomicLong PARSES = new AtomicLong();
-
-    /** Test seam: lock texts parsed since the last {@link #clearCache()}. */
-    public static long parses() {
-        return PARSES.get();
-    }
-
     /**
      * The lock at {@code file}: the one in hand for it ({@link HeldLock}), else the file's.
      */
@@ -130,7 +111,6 @@ public final class LockfileReader {
 
     /** The row grammar first; tomlj's grammar and diagnostics for whatever lies outside it. */
     private static Lockfile parse(String content, String origin) {
-        PARSES.incrementAndGet();
         try {
             return readRows(content, origin);
         } catch (LockRowParser.Unrecognised outsideTheRowGrammar) {

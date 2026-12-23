@@ -80,7 +80,6 @@ class UserConfigParseFailureTest {
         assertThatThrownBy(() -> GlobalConfig.repositories(file)).isInstanceOf(UserConfigParseException.class);
         assertThatThrownBy(() -> GlobalConfig.repositoryMirrors(file)).isInstanceOf(UserConfigParseException.class);
         assertThatThrownBy(() -> GlobalConfig.mirrors(file)).isInstanceOf(UserConfigParseException.class);
-        assertThatThrownBy(() -> GlobalConfig.nodeSources(file)).isInstanceOf(UserConfigParseException.class);
         assertThatThrownBy(() -> GlobalConfig.image(file)).isInstanceOf(UserConfigParseException.class);
         assertThatThrownBy(() -> GlobalConfig.network(file)).isInstanceOf(UserConfigParseException.class);
         assertThatThrownBy(() -> JkTemplatesConfig.resolve(file)).isInstanceOf(UserConfigParseException.class);

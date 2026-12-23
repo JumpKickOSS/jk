@@ -376,7 +376,6 @@ class ProxyEnvironmentTest {
         PasswordAuthentication credential = Objects.requireNonNull(endpoint.credential());
         assertThat(credential.getUserName()).isEqualTo("us:er");
         assertThat(new String(credential.getPassword())).isEqualTo("p@ss");
-        assertThat(endpoint.spelledPassword()).isEqualTo("p%40ss");
     }
 
     @Test

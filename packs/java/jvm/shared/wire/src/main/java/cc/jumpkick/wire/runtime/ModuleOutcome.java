@@ -3,13 +3,11 @@ package cc.jumpkick.wire.runtime;
 
 import cc.jumpkick.model.InstallDestination;
 import java.nio.file.Path;
-import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The result of one module's build (see {@link WorkspaceBuildListener#onModuleFinish}).
+ * The result of one module's build.
  *
  * @param millis the module's wall from the start of its plan, waits included
  *
@@ -24,8 +22,8 @@ import org.jspecify.annotations.Nullable;
  * @param cancelled session/user cancel (Ctrl-C, {@code jk cancel}, deadline) ended this module —
  * not a compile/test failure. The shorter overloads leave this {@code false}.
  *
- * @param stopped another module's failure stopped this one before it could be judged (see
- * {@link #stoppedByFailure}); {@code success} is then {@code false}.
+ * @param stopped another module's failure stopped this one before it could be judged; {@code
+ * success} is then {@code false}.
  *
  * @param installed what an install pass left in the local repository for this module; {@code null} when
  * the plan carried no {@code cache-install} step, or never reached it.
@@ -79,19 +77,6 @@ public record ModuleOutcome(
             UNCHANGED,
             /** A snapshot slot held other bytes and was overwritten. */
             REPLACED;
-
-            /** The word on the wire. */
-            public String word() {
-                return name().toLowerCase(Locale.ROOT);
-            }
-
-            /** The change spelled {@code word}; {@link #NEW} for anything else. */
-            public static Change parse(@Nullable String word) {
-                for (Change c : values()) {
-                    if (c.word().equals(word)) return c;
-                }
-                return NEW;
-            }
         }
     }
 
@@ -122,144 +107,4 @@ public record ModuleOutcome(
      * whether they were replayed from the suite's last green run rather than run.
      */
     public record Tests(long total, long skipped, boolean replayed) {}
-
-    public ModuleOutcome(
-            String coord, Path dir, boolean success, int exitCode, long millis, boolean didWork, boolean cancelled) {
-        this(coord, dir, success, exitCode, millis, 0, didWork, cancelled, false, null, null, null, null);
-    }
-
-    /** Assume work was done when the caller does not know (fail-open for "built"). */
-    public ModuleOutcome(String coord, Path dir, boolean success, int exitCode, long millis) {
-        this(coord, dir, success, exitCode, millis, 0, true, false, false, null, null, null, null);
-    }
-
-    public ModuleOutcome(String coord, Path dir, boolean success, int exitCode, long millis, boolean didWork) {
-        this(coord, dir, success, exitCode, millis, 0, didWork, false, false, null, null, null, null);
-    }
-
-    public ModuleOutcome withStopped(boolean stop) {
-        return new ModuleOutcome(
-                coord,
-                dir,
-                success,
-                exitCode,
-                millis,
-                waitedMillis,
-                didWork,
-                cancelled,
-                stop,
-                image,
-                installed,
-                published,
-                tests);
-    }
-
-    /**
-     * Whether a module was stopped by a failure elsewhere rather than failed: it did not succeed,
-     * the run was not cancelled, it recorded steps and none of them failed ({@code CANCELLED} is not
-     * a failure), and something else in the run failed. The live module-finish and the results
-     * journal both decide with this rule.
-     *
-     * @param stepStatuses the module's step terminals by name ({@code FAIL}, {@code CANCELLED}, …)
-     */
-    public static boolean stoppedByFailure(
-            boolean success, boolean runCancelled, Collection<String> stepStatuses, boolean failedElsewhere) {
-        if (success || runCancelled || stepStatuses.isEmpty() || !failedElsewhere) return false;
-        for (String status : stepStatuses) {
-            if (failedStatus(status)) return false;
-        }
-        return true;
-    }
-
-    private static boolean failedStatus(@Nullable String status) {
-        if (status == null) return false;
-        String u = status.trim().toUpperCase(Locale.ROOT);
-        return "FAIL".equals(u) || "FAILED".equals(u);
-    }
-
-    /** This outcome with {@code waited} of its millis spent blocked, clamped to them. */
-    public ModuleOutcome withWaited(long waited) {
-        return new ModuleOutcome(
-                coord,
-                dir,
-                success,
-                exitCode,
-                millis,
-                Math.clamp(waited, 0, millis),
-                didWork,
-                cancelled,
-                stopped,
-                image,
-                installed,
-                published,
-                tests);
-    }
-
-    public ModuleOutcome withImage(Image img) {
-        return new ModuleOutcome(
-                coord,
-                dir,
-                success,
-                exitCode,
-                millis,
-                waitedMillis,
-                didWork,
-                cancelled,
-                stopped,
-                img,
-                installed,
-                published,
-                tests);
-    }
-
-    public ModuleOutcome withInstalled(Installed shelf) {
-        return new ModuleOutcome(
-                coord,
-                dir,
-                success,
-                exitCode,
-                millis,
-                waitedMillis,
-                didWork,
-                cancelled,
-                stopped,
-                image,
-                shelf,
-                published,
-                tests);
-    }
-
-    public ModuleOutcome withPublished(Published pub) {
-        return new ModuleOutcome(
-                coord,
-                dir,
-                success,
-                exitCode,
-                millis,
-                waitedMillis,
-                didWork,
-                cancelled,
-                stopped,
-                image,
-                installed,
-                pub,
-                tests);
-    }
-
-    public ModuleOutcome withTests(Tests counted) {
-        return new ModuleOutcome(
-                coord,
-                dir,
-                success,
-                exitCode,
-                millis,
-                waitedMillis,
-                didWork,
-                cancelled,
-                stopped,
-                image,
-                installed,
-                published,
-                counted);
-    }
 }

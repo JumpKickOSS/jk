@@ -12,22 +12,10 @@ import org.jspecify.annotations.Nullable;
  * Where GraalVM's {@code native-image} launcher lives inside a GraalVM home, and — given a launcher
  * — which home owns it.
  *
- * <p>Round 3 found four independent answers to that question, one per module: {@code
- * NativeImageDriver} ({@code :toolchain-jdk}), {@code NativePreflight} ({@code :core}), {@code
- * TrainRunner} ({@code :engine}) and {@code GraalResolver} ({@code :cli}). They disagreed on three
- * axes — the Windows suffix ({@code .cmd}, {@code .exe}, or neither), whether {@code lib/svm/bin}
- * exists at all (one of the four knew about it), and the direction of the mapping. The disagreement
- * was not academic. {@code GraalResolver} inverted the path by taking the parent of the parent, so a
- * launcher legitimately found at {@code <home>/lib/svm/bin/native-image.exe} yielded {@code
- * <home>/lib/svm} as the "GraalVM home" and every step downstream was handed a directory that is not
- * one. {@code TrainRunner} probed only {@code native-image} and {@code native-image.cmd}, so a
- * Windows GraalVM whose launcher is {@code .exe}-only was not recognised as GraalVM at all.
- *
- * <p>This class lives in the {@code :host} leaf because that is the only module all four reach.
- * {@code :core} cannot depend on {@code :toolchain-jdk} — the edge already runs the other way — so
- * the richest of the four copies could not have become the owner without deleting the {@code :core}
- * one, and {@code :host} is where the campaign's other path vocabularies ({@code CacheTree}, {@code
- * Classpaths}) already sit.
+ * <p>One answer for every module: the launcher's suffix differs by distribution on Windows
+ * ({@code .cmd}, {@code .exe}, or neither), it sits in {@code bin} or in {@code lib/svm/bin}, and a
+ * home is found from a launcher by the directory it matched, never by taking the parent of the
+ * parent: {@code <home>/lib/svm} is no GraalVM home.
  *
  * <p>{@code native-image} is spelled here as a FILE. The identical characters are also a step name,
  * owned by {@code cc.jumpkick.run.TaskNames.NATIVE_IMAGE}. Two vocabularies, free to diverge, and
@@ -68,8 +56,8 @@ public final class GraalLauncher {
      *
      * <p>Every spelling is probed on every host, not just the one this OS is expected to use: a name
      * that cannot exist here simply does not exist, and it costs one {@code isRegularFile} to be
-     * sure. A one-name-per-OS search is how {@code TrainRunner} came to miss an {@code .exe}-only
-     * GraalVM, and how {@code NativeImageDriver} came to miss it under a POSIX-looking {@code $PATH}.
+     * sure. A one-name-per-OS search misses an {@code .exe}-only GraalVM, and one under a
+     * POSIX-looking {@code $PATH}.
      */
     public static List<String> filenames() {
         return filenames(Os.isWindows());
@@ -152,8 +140,7 @@ public final class GraalLauncher {
 
     /**
      * The directories under a home this class searches, rendered for a user-facing message: {@code
-     * bin, lib/svm/bin}. Read it instead of restating the layout in prose — a message naming only
-     * {@code bin} is how {@code NativePreflight} came to describe a search it did not perform.
+     * bin, lib/svm/bin}. Read it instead of restating the layout in prose.
      */
     public static String searchedDirs() {
         StringBuilder out = new StringBuilder();

@@ -132,18 +132,6 @@ public final class TestSuites {
         return List.copyOf(names);
     }
 
-    /**
-     * Whether {@code dir}, a directory directly in a simple-layout module, is named as a test suite
-     * may be: a suite name that is not reserved, the fixtures or guard set, nor a workspace member.
-     * It is a suite once it holds sources ({@link #holdsSources}).
-     */
-    public static boolean maySimpleSuiteDir(Path projectDir, Path dir) {
-        Path name = dir.getFileName();
-        return name != null
-                && maySimpleSuite(name.toString())
-                && !WorkspaceModules.memberDirs(projectDir).contains(dir.normalize());
-    }
-
     private static boolean maySimpleSuite(String name) {
         return !name.startsWith(".")
                 && !SIMPLE_RESERVED.contains(name.toLowerCase(Locale.ROOT))
@@ -345,30 +333,6 @@ public final class TestSuites {
         return new ArrayList<>(out);
     }
 
-    /** Collect {@code .kt} under the selected suites (deduped, stable order). */
-    public static List<Path> collectKotlinSources(Path projectDir, boolean compact, List<String> suites)
-            throws IOException {
-        LinkedHashSet<Path> out = new LinkedHashSet<>();
-        for (String suite : effectiveSuites(suites)) {
-            for (Path root : kotlinRoots(projectDir, compact, suite)) {
-                out.addAll(collectExt(root, ".kt"));
-            }
-        }
-        return new ArrayList<>(out);
-    }
-
-    /** Collect {@code .groovy} under the selected suites (deduped, stable order). */
-    public static List<Path> collectGroovySources(Path projectDir, boolean compact, List<String> suites)
-            throws IOException {
-        LinkedHashSet<Path> out = new LinkedHashSet<>();
-        for (String suite : effectiveSuites(suites)) {
-            for (Path root : groovyRoots(projectDir, compact, suite)) {
-                out.addAll(collectExt(root, ".groovy"));
-            }
-        }
-        return new ArrayList<>(out);
-    }
-
     /** Collect {@code .scala} under the selected suites (deduped, stable order). */
     public static List<Path> collectScalaSources(Path projectDir, boolean compact, List<String> suites)
             throws IOException {
@@ -379,13 +343,6 @@ public final class TestSuites {
             }
         }
         return new ArrayList<>(out);
-    }
-
-    /** Primary Java root used for incremental compile task identity (first selected suite). */
-    public static Path primaryJavaRoot(Path projectDir, boolean compact, List<String> suites) {
-        List<String> eff = effectiveSuites(suites);
-        String first = eff.isEmpty() ? DEFAULT : eff.getFirst();
-        return javaRoots(projectDir, compact, first).getFirst();
     }
 
     private static List<String> effectiveSuites(List<String> suites) {

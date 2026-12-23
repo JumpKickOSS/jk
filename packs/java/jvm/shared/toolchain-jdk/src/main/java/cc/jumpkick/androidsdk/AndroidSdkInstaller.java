@@ -138,10 +138,6 @@ public final class AndroidSdkInstaller {
         return feed;
     }
 
-    public AndroidSdk sdk() {
-        return sdk;
-    }
-
     /**
      * Download the archive next to the SDK root, verifying its sha1 as it streams. SHA-1 is what
      * Google's repository feed advertises for each archive, so the feed's format names the

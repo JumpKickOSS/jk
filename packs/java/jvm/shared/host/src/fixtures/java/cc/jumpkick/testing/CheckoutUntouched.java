@@ -21,12 +21,12 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * Fails a test class that modified a tracked file of the jk checkout it runs from, or left a new
  * untracked one in the test JVM's working directory.
  *
- * <p>The test JVM's working directory is the module inside the checkout, so anything that resolves
- * a relative path against it, rather than against {@link cc.jumpkick.host.WorkingDirectory} (which
- * {@link TempWorkingDirectory} pins to a temp directory), edits the source tree: {@code jk new}
- * once registered a module into the module's own {@code jk.toml} and rewrote its lock, and nothing
- * failed. This extension compares {@code git status} of the checkout's tracked files before and after each class
- * and fails the class that changed one, naming the files to restore.
+ * <p>The test JVM's working directory is the module inside the checkout, so anything that resolves a
+ * relative path against it, rather than against {@link cc.jumpkick.host.WorkingDirectory}, edits the
+ * source tree: {@code jk new} once registered a module into the module's own {@code jk.toml} and
+ * rewrote its lock, and nothing failed. This extension compares {@code git status} of the checkout's
+ * tracked files before and after each class and fails the class that changed one, naming the files to
+ * restore.
  *
  * <p>Untracked files that {@code .gitignore} does not cover count too, but only under the JVM's
  * working directory when it lies inside the checkout: that is where a relative path lands, and

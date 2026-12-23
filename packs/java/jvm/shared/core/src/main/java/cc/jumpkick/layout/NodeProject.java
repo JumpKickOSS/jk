@@ -51,11 +51,6 @@ public record NodeProject(
         envPrefixes = List.copyOf(envPrefixes);
     }
 
-    /** Whether the build output is a server jk can run, rather than static files. */
-    public boolean server() {
-        return start != null;
-    }
-
     /** The node build in {@code dir} as {@code table} overrides it. */
     public static NodeProject infer(Path dir, NodeTable table) {
         Object pkg = packageJson(dir);
@@ -76,11 +71,6 @@ public record NodeProject(
                 table.out() != null ? table.out() : d.out(),
                 table.devPort() != null ? table.devPort() : d.devPort(),
                 table.envPrefixes() != null ? table.envPrefixes() : d.envPrefixes());
-    }
-
-    /** The text of {@code package.json}'s script {@code name} in {@code dir}; {@code null} when it has none. */
-    public static @Nullable String script(Path dir, String name) {
-        return MiniJson.str(MiniJson.get(packageJson(dir), "scripts"), name);
     }
 
     /** {@code package.json} parsed; an empty object when it is unreadable as JSON. */

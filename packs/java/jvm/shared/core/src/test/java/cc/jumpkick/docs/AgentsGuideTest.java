@@ -2,7 +2,6 @@
 package cc.jumpkick.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.docs.AgentsGuide.Change;
 import java.io.IOException;
@@ -21,19 +20,6 @@ class AgentsGuideTest {
         assertThat(AgentsGuide.sync(dir)).isEqualTo(Change.CREATED);
         assertThat(read(dir)).isEqualTo(AgentsGuide.newFile()).startsWith("# AGENTS.md\n\n" + AgentsGuide.BEGIN);
         assertThat(AgentsGuide.sync(dir)).isEqualTo(Change.UNCHANGED);
-    }
-
-    @Test
-    void a_group_root_gets_the_section_that_describes_the_group(@TempDir Path dir) throws IOException {
-        Files.writeString(dir.resolve("jk.toml"), "[workspaces]\nmembers = [\"cache\"]\n");
-
-        assertThat(AgentsGuide.sync(dir)).isEqualTo(Change.CREATED);
-
-        assertThat(read(dir))
-                .contains(AgentsGuide.GROUP_SECTION)
-                .doesNotContain(AgentsGuide.SECTION)
-                .contains("<artifact>-v<version>");
-        assertThat(AgentsGuide.refresh(dir)).isEqualTo(Change.UNCHANGED);
     }
 
     @Test
@@ -67,41 +53,12 @@ class AgentsGuideTest {
     }
 
     @Test
-    void refresh_rewrites_only_a_file_that_already_has_the_section(@TempDir Path dir) throws IOException {
-        assertThat(AgentsGuide.refresh(dir)).isEqualTo(Change.ABSENT);
-        assertThat(dir.resolve(AgentsGuide.FILE)).doesNotExist();
-
-        write(dir, "# Mine\n");
-        assertThat(AgentsGuide.refresh(dir)).isEqualTo(Change.ABSENT);
-        assertThat(read(dir)).isEqualTo("# Mine\n");
-
-        write(dir, "# Mine\n\n" + AgentsGuide.BEGIN + "\nold\n" + AgentsGuide.END + "\n");
-        assertThat(AgentsGuide.refresh(dir)).isEqualTo(Change.UPDATED);
-        assertThat(read(dir)).isEqualTo("# Mine\n\n" + AgentsGuide.block());
-        assertThat(AgentsGuide.refresh(dir)).isEqualTo(Change.UNCHANGED);
-    }
-
-    @Test
     void crlf_files_stay_crlf(@TempDir Path dir) throws IOException {
         write(dir, "# Win\r\n\r\nRules.\r\n");
         AgentsGuide.sync(dir);
         String text = read(dir);
         assertThat(text.replace("\r\n", "")).doesNotContain("\n");
         assertThat(text).isEqualTo(("# Win\n\n" + AgentsGuide.block() + "\nRules.\n").replace("\n", "\r\n"));
-    }
-
-    @Test
-    void malformed_markers_are_refused_by_sync_and_left_alone_by_refresh(@TempDir Path dir) throws IOException {
-        String broken = "# X\n\n" + AgentsGuide.BEGIN + "\nhalf a section\n";
-        write(dir, broken);
-        assertThatThrownBy(() -> AgentsGuide.sync(dir))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("with no " + AgentsGuide.END);
-        assertThat(AgentsGuide.refresh(dir)).isEqualTo(Change.UNCHANGED);
-        assertThat(read(dir)).isEqualTo(broken);
-
-        write(dir, AgentsGuide.block() + AgentsGuide.block());
-        assertThatThrownBy(() -> AgentsGuide.sync(dir)).hasMessageContaining("more than once");
     }
 
     /**
@@ -139,27 +96,6 @@ class AgentsGuideTest {
                     .contains("Done when the gate is OK, or when `rename` says the task is done (it ran the tests and"
                             + " guards).");
         }
-    }
-
-    @Test
-    void a_project_that_enforces_formatting_is_told_guard_formats(@TempDir Path dir) throws IOException {
-        Files.writeString(dir.resolve("jk.toml"), """
-                name = "app"
-                version = "0.1.0"
-
-                [java]
-                group = "com.example"
-
-                [format]
-                enforce = true
-                """);
-        assertThat(AgentsGuide.sync(dir)).isEqualTo(Change.CREATED);
-        assertThat(read(dir)).isEqualTo(AgentsGuide.newFile(true)).contains("| finish: format, tests + guards |");
-
-        Files.writeString(
-                dir.resolve("jk.toml"), "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\n");
-        assertThat(AgentsGuide.refresh(dir)).isEqualTo(Change.UPDATED);
-        assertThat(read(dir)).isEqualTo(AgentsGuide.newFile(false));
     }
 
     private static void write(Path dir, String text) throws IOException {

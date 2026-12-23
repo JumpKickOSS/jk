@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.util.AccessLedger;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -36,51 +35,6 @@ class CasTest {
         assertThat(path).exists();
         assertThat(Files.readAllBytes(path)).isEqualTo(payload);
         assertThat(path.startsWith(tempDir.resolve("sha256"))).isTrue();
-    }
-
-    @Test
-    void putStream_keys_by_content_hash_and_round_trips(@TempDir Path tempDir) throws IOException {
-        Cas cas = new Cas(tempDir);
-        byte[] payload = "hello world".getBytes(StandardCharsets.UTF_8);
-
-        Cas.Stored stored = cas.putStream(new ByteArrayInputStream(payload));
-
-        // Same key and bytes as the buffered put — streaming must not change the hash.
-        assertThat(stored.path()).isEqualTo(cas.put(payload));
-        assertThat(stored.sha256()).isEqualTo("b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9");
-        assertThat(stored.size()).isEqualTo(payload.length);
-        assertThat(Files.readAllBytes(stored.path())).isEqualTo(payload);
-    }
-
-    @Test
-    void putStream_is_idempotent(@TempDir Path tempDir) throws IOException {
-        Cas cas = new Cas(tempDir);
-        byte[] payload = "hello".getBytes(StandardCharsets.UTF_8);
-        Cas.Stored a = cas.putStream(new ByteArrayInputStream(payload));
-        Cas.Stored b = cas.putStream(new ByteArrayInputStream(payload));
-        assertThat(a.path()).isEqualTo(b.path());
-        assertThat(stagingFiles(tempDir))
-                .as("the discarded second write leaves no temp")
-                .isEmpty();
-    }
-
-    /** Every writer stages under {@code sha256/}, the one tree the temp sweep reads, and none leaves a temp behind. */
-    @Test
-    void every_writer_stages_under_the_sha256_tree_and_leaves_nothing(@TempDir Path tempDir) throws IOException {
-        Cas cas = new Cas(tempDir.resolve("cas"));
-        Path src = Files.write(
-                Files.createDirectories(tempDir.resolve("in")).resolve("f"), "file".getBytes(StandardCharsets.UTF_8));
-
-        cas.put("bytes".getBytes(StandardCharsets.UTF_8));
-        cas.putStream(new ByteArrayInputStream("stream".getBytes(StandardCharsets.UTF_8)));
-        cas.putFile(src, Hashing.sha256Hex(src));
-        Files.writeString(src, "file again");
-        cas.putFile(src);
-
-        assertThat(stagingFiles(cas.root())).isEmpty();
-        try (Stream<Path> top = Files.list(cas.root())) {
-            assertThat(top.map(p -> p.getFileName().toString())).containsExactly("sha256");
-        }
     }
 
     /** Every {@code .put-} name anywhere under {@code root}'s {@code sha256/} tree. */

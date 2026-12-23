@@ -89,8 +89,7 @@ class GraalLauncherTest {
 
     @Test
     void every_spelling_is_probed_on_every_host() {
-        // TrainRunner missed .exe-only GraalVMs by probing two of the three names; the OS decides
-        // the ORDER here, never the membership.
+        // The OS decides the ORDER here, never the membership.
         assertThat(GraalLauncher.filenames(true))
                 .containsExactly(GraalLauncher.EXE, GraalLauncher.CMD, GraalLauncher.NAME);
         assertThat(GraalLauncher.filenames(false))

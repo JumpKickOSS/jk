@@ -72,19 +72,6 @@ public final class NativeImageDriver {
         public Request(Path launcher, List<Path> classpath, String mainClass, Path outputPath, List<String> extraArgs) {
             this(launcher, classpath, mainClass, outputPath, extraArgs, false);
         }
-
-        /**
-         * Run {@code args} exactly as given from {@code workingDir}. For frameworks that compute
-         * their own native-image invocation — Quarkus writes the classpath, the entry feature, the
-         * output name and every flag into {@code native-image.args}. jk supplies the toolchain and
-         * runs it; rewriting a list the framework derived would only reintroduce guessing.
-         *
-         * @param outputPath where the produced binary ends up (the args name it themselves, so the
-         *     caller moves it there afterwards)
-         */
-        public static Request verbatim(Path launcher, Path workingDir, List<String> args, Path outputPath) {
-            return new Request(launcher, List.of(), null, outputPath, args, false, workingDir, true);
-        }
     }
 
     /**
@@ -122,11 +109,6 @@ public final class NativeImageDriver {
     private static final String INSTALLABLE = "=graalvm-ce-25";
 
     private NativeImageDriver() {}
-
-    /** Exec native-image with no progress listener and a discarded output sink; return its exit code. */
-    public static int run(Request request) throws IOException, InterruptedException {
-        return run(request, null, null);
-    }
 
     /**
      * Exec native-image; return its exit code.

@@ -19,9 +19,7 @@ import org.jspecify.annotations.Nullable;
  * class, so it is an error rather than a read or a run.
  *
  * <p>Strict: an unset variable, a missing file or a missing key is an error that starts with {@code
- * where}, never an empty string. A value read from a file is filed with {@link ResolvedSecrets} so
- * the redactor masks it wherever it travels; an environment value is filed by the credential
- * resolver that asked for it, as before.
+ * where}, never an empty string.
  */
 public final class ReferenceResolver {
 
@@ -88,9 +86,7 @@ public final class ReferenceResolver {
         if (ref.isEnv()) return env.apply(ref.body());
         if (origin != Origin.USER_CONFIG) throw notHere(ref, where);
         if (ref.scheme() == ConfigReference.Scheme.CMD) return CredentialHelpers.value(ref.body(), where);
-        String value = SecretFiles.reference(ref.body(), baseDir.get(), where);
-        ResolvedSecrets.record(value);
-        return value;
+        return SecretFiles.reference(ref.body(), baseDir.get(), where);
     }
 
     /** The error for a scheme a project manifest may not use. */

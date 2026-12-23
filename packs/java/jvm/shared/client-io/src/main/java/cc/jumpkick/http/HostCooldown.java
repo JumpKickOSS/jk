@@ -7,7 +7,6 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.time.Clock;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -120,11 +119,6 @@ public final class HostCooldown {
         } catch (IOException | RuntimeException e) {
             return Optional.empty(); // unreadable: prefer asking the host over blocking a build
         }
-    }
-
-    /** True while {@code uri}'s host is cooling down. */
-    public boolean active(URI uri) {
-        return uri != null && until(uri.getHost()).isPresent();
     }
 
     /**

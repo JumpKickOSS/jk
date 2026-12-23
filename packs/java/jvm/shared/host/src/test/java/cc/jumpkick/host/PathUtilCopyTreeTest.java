@@ -47,12 +47,7 @@ class PathUtilCopyTreeTest {
     }
 
     /**
-     * The property the whole ticket is for: an unchanged target keeps its mtime.
-     *
-     * <p>Not a saving — {@code FreshnessStamp} compares classpath entries by mtime, so re-copying an
-     * unchanged tree invalidated every downstream stamp and forced a full KSP round on every build.
-     * {@code ActionCache.restoreArtifacts} learned that the hard way; ten of the twelve hand-rolled
-     * copies could still do it.
+     * An unchanged target keeps its mtime, so nothing that compares files by mtime sees it as new.
      */
     @Test
     void an_identical_target_is_left_alone(@TempDir Path tmp) throws IOException {

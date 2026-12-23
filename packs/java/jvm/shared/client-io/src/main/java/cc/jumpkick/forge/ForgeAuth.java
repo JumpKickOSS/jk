@@ -2,7 +2,6 @@
 package cc.jumpkick.forge;
 
 import cc.jumpkick.config.BuildEnv;
-import cc.jumpkick.secret.SecretVault;
 import java.util.Optional;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
@@ -10,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Token for a {@code (provider, host)}: {@code JK_<KIND>_TOKEN} → ecosystem env → native CLI →
- * stored credential → interactive {@link DeviceFlow}. Env/CLI injected for tests.
+ * stored credential. Env/CLI injected for tests.
  */
 @RequiredArgsConstructor
 public final class ForgeAuth {
@@ -44,20 +43,6 @@ public final class ForgeAuth {
 
         // 4. jk's stored credential for this host
         return store.read(resolveHost(kind, host)).map(t -> new ResolvedToken(t, TokenSource.STORE));
-    }
-
-    /**
-     * Persist a freshly-obtained token (device flow or pasted PAT).
-     *
-     * @return where the token went, and the notice to show when a keychain refused
-     */
-    public SecretVault.Stored store(ForgeKind kind, String host, String token) {
-        return store.write(resolveHost(kind, host), token);
-    }
-
-    /** Forget jk's stored credential for a host. Leaves env/CLI tokens alone. */
-    public void logout(ForgeKind kind, String host) {
-        store.clear(resolveHost(kind, host));
     }
 
     /**

@@ -71,16 +71,12 @@ class SearchCeilingTest {
         // With no ceiling between them every search reaches the workspace at the top.
         assertThat(WorkspaceScan.findRoot(app)).contains(tmp);
         assertThat(WorkspaceScan.findEnclosingWorkspace(deep)).contains(tmp);
-        assertThat(ConfigSources.findProjectConfig(deep)).isEqualTo(tmp.resolve("jk.toml"));
 
         System.setProperty(OVERLAY, tmp.resolve("fence").toString());
         try {
             assertThat(WorkspaceScan.findRoot(app)).isEmpty();
             assertThat(WorkspaceScan.owningRoot(app)).isEmpty();
             assertThat(WorkspaceScan.findEnclosingWorkspace(deep)).isEmpty();
-            assertThat(ConfigSources.findProjectConfig(deep)).isNull();
-            // The directory a search starts in is always examined.
-            assertThat(ConfigSources.findProjectConfig(app)).isEqualTo(app.resolve("jk.toml"));
         } finally {
             System.clearProperty(OVERLAY);
         }

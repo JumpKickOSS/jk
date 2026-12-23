@@ -9,10 +9,9 @@ import org.jspecify.annotations.Nullable;
  * of {@code jk test} and {@code jk run}, and the {@code data.debug} field of a BSP test or run.
  *
  * <p>The spec grammar is {@code [[host:]port][,suspend=y|n]}: an empty spec is {@link #DEFAULT}
- * ({@code localhost:5005}, suspended — what a stock IDE remote configuration attaches to);
- * {@code 0} asks the client to pick a free port before the launch; {@code *:port} listens on
- * every interface. {@link #spelling()} is the canonical form and parses back to an equal value, so
- * it is what rides the wire.
+ * ({@code localhost:5005}, suspended — what a stock IDE remote configuration attaches to); {@code
+ * 0} asks the client to pick a free port before the launch; {@code *:port} listens on every
+ * interface.
  *
  * <p>Only the one JVM the user asked to debug ever sees {@link #agentArg()}: the engine, compiler
  * workers, discovery and pull-mode test workers are started without it.
@@ -69,28 +68,9 @@ public record DebugJvm(String host, int port, boolean suspend) {
         return new DebugJvm(host, port, suspend);
     }
 
-    /** {@link #parse}, or {@code null} for a {@code null}/blank spec — the wire's "no debug" reading. */
-    public static @Nullable DebugJvm parseOrNull(@Nullable String spec) {
-        return spec == null || spec.isBlank() ? null : parse(spec);
-    }
-
-    /** Canonical {@code host:port,suspend=y|n}; {@link #parse} of it yields an equal value. */
-    public String spelling() {
-        return address() + ",suspend=" + (suspend ? "y" : "n");
-    }
-
     /** {@code host:port} — what a debugger connects to. */
     public String address() {
         return host + ":" + port;
-    }
-
-    /** True until a client has replaced the {@code 0} with a port it bound. */
-    public boolean portChosenByClient() {
-        return port == 0;
-    }
-
-    public DebugJvm withPort(int newPort) {
-        return new DebugJvm(host, newPort, suspend);
     }
 
     /** The one JVM flag this stands for. */

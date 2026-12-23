@@ -6,15 +6,12 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.util.AccessLedger;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
@@ -43,13 +40,12 @@ public final class Cas {
 
     /**
      * Staging-name discriminator. Every writer stages under {@code sha256/} as {@code
-     * .put-<hex>-<pid>-<n>.tmp} beside its target — {@link #putStream} and {@link #putFile(Path)},
-     * which learn their hash last, as {@code .put-stream-<pid>-<n>.tmp} and {@code
-     * .put-file-<pid>-<n>.tmp} at the top of the tree. Unique by construction, so the
-     * create needs none of the random-name generation and collision retry {@link Files#createTempFile}
-     * does, which is measurable when one build deposits thousands of outputs. The {@code .put-} prefix
-     * is the one shape the cache GC and {@code CasSweep} recognise as a leaked temp; the pid keeps two
-     * engines staging the same blob off each other's file.
+     * .put-<hex>-<pid>-<n>.tmp} beside its target — {@link #putFile(Path)}, which learns its hash
+     * last, as {@code .put-file-<pid>-<n>.tmp} at the top of the tree. Unique by construction, so
+     * the create needs none of the random-name generation and collision retry {@link
+     * Files#createTempFile} does, which is measurable when one build deposits thousands of outputs.
+     * The {@code .put-} prefix is the one shape the cache GC and {@code CasSweep} recognise as a
+     * leaked temp; the pid keeps two engines staging the same blob off each other's file.
      */
     private static final AtomicLong STAGING_SEQ = new AtomicLong();
 
@@ -176,65 +172,6 @@ public final class Cas {
             if (!moved) Files.deleteIfExists(tmp);
         }
         return target;
-    }
-
-    /**
-     * Stream {@code in} into the CAS, hashing as the bytes flow through a fixed buffer so the full
-     * payload is never resident in memory — the memory-safe counterpart to {@link #put(byte[])} for
-     * large artifacts fetched off the network. The content's own SHA-256 becomes its key, so the hash
-     * isn't known until the stream is drained: bytes land in a temp file first, then move atomically
-     * into place. The caller owns closing {@code in}.
-     *
-     * <p>Idempotent — if a blob with the computed hash is already present the temp file is discarded
-     * and the existing entry returned.
-     */
-    public Stored putStream(InputStream in) throws IOException {
-        return stream(in, null);
-    }
-
-    /**
-     * As {@link #putStream}, for bytes another machine sent under {@code expectedHex}: stored only
-     * when they hash to it. Bytes that hash to anything else are discarded and refused with {@link
-     * DigestMismatch}, leaving nothing in the CAS; the caller's digest is never trusted.
-     */
-    public Stored putVerified(InputStream in, String expectedHex) throws IOException {
-        if (!Hashing.isHex(expectedHex, 64)) throw new IllegalArgumentException("not a sha256: " + expectedHex);
-        return stream(in, expectedHex.toLowerCase(Locale.ROOT));
-    }
-
-    /** Bytes that hash to another digest than the one they were stored under. */
-    public static final class DigestMismatch extends IOException {
-        public DigestMismatch(String expected, String actual, long size) {
-            super("blob refused: " + size + " bytes sent as " + expected + " hash to " + actual);
-        }
-    }
-
-    private Stored stream(InputStream in, @Nullable String expected) throws IOException {
-        // Staged under sha256/, not the CAS root: that is the tree the temp sweep reads, and the
-        // final move stays within one directory tree.
-        Path shaRoot = root.resolve("sha256");
-        Files.createDirectories(shaRoot);
-        Path tmp = staging(shaRoot, "stream");
-        MessageDigest digest = Hashing.newSha256();
-        long size = 0;
-        try {
-            try (OutputStream out = Files.newOutputStream(tmp)) {
-                byte[] buf = new byte[64 * 1024];
-                int n;
-                // Until end of stream: a read of no bytes is not the end, though it ends a "> 0" loop.
-                while ((n = in.read(buf)) >= 0) {
-                    digest.update(buf, 0, n);
-                    out.write(buf, 0, n);
-                    size += n;
-                }
-            }
-            String hex = Hashing.hex(digest.digest());
-            if (expected != null && !expected.equals(hex)) throw new DigestMismatch(expected, hex, size);
-            return place(tmp, hex, size);
-        } catch (IOException | RuntimeException e) {
-            Files.deleteIfExists(tmp);
-            throw e;
-        }
     }
 
     /** Move the staged {@code tmp}, whose bytes hash to {@code hex}, to its path; drop it when the blob is there. */

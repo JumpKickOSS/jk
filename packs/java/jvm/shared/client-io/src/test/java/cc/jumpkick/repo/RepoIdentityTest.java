@@ -60,13 +60,4 @@ class RepoIdentityTest {
                 .matches("[a-z0-9.-]+-[0-9a-f]{12}");
         assertThat(id).doesNotContain("/").doesNotContain(" ");
     }
-
-    @Test
-    void a_store_id_is_recognisable_as_one_among_group_segments() {
-        assertThat(RepoIdentity.looksLikeStoreId("central")).isTrue();
-        assertThat(RepoIdentity.looksLikeStoreId("jk-local")).isTrue();
-        assertThat(RepoIdentity.looksLikeStoreId("nexus.acme.com-0123456789ab")).isTrue();
-        assertThat(RepoIdentity.looksLikeStoreId("org")).isFalse();
-        assertThat(RepoIdentity.looksLikeStoreId("private")).isFalse();
-    }
 }

@@ -97,11 +97,6 @@ public final class PluginTableRegistry {
     private static final List<String> BUILT_IN =
             BUILT_INS.stream().map(b -> b.id() + BUILT_IN_SUFFIX).toList();
 
-    /** The built-in manifest filenames — the only names the resources strip may delete. */
-    public static List<String> builtInManifestNames() {
-        return BUILT_IN;
-    }
-
     /**
      * The id of the first-party plugin named by {@code idOrTable}, which may be either: the
      * plugin's id ({@code generator}) or the table it owns ({@code generate}). Empty for a name no
@@ -122,34 +117,6 @@ public final class PluginTableRegistry {
         Map<String, String> out = new LinkedHashMap<>();
         for (BuiltIn b : BUILT_INS) out.put(b.id(), b.table());
         return out;
-    }
-
-    /** Load a plugin resource relative to its manifest ({@code <id>/<relPath>}). */
-    public static String resourceText(PluginDescriptor manifest, String relPath) {
-        Path archive = ARCHIVES.get(manifest.id());
-        if (archive != null) {
-            try {
-                String text = zipEntryText(archive, relPath);
-                if (text == null) {
-                    throw new JkBuildParseException(
-                            "plugin " + manifest.id() + " names a missing resource: " + relPath);
-                }
-                return text;
-            } catch (IOException e) {
-                throw new JkBuildParseException(
-                        "plugin " + manifest.id() + " resource " + relPath + " is unreadable: " + e.getMessage());
-            }
-        }
-        String resource = manifest.id() + "/" + relPath;
-        try (InputStream in = openBuiltIn(resource)) {
-            if (in == null) {
-                throw new JkBuildParseException("plugin " + manifest.id() + " names a missing resource: " + relPath);
-            }
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new JkBuildParseException(
-                    "plugin " + manifest.id() + " resource " + relPath + " is unreadable: " + e.getMessage());
-        }
     }
 
     /** Plugin id → jar that owns {@code jk-plugin.toml} and {@code templates/}. */
@@ -241,27 +208,6 @@ public final class PluginTableRegistry {
      */
     private static Map<String, PluginDescriptor> byTableOrder(Map<String, PluginDescriptor> byTable) {
         return Collections.unmodifiableSortedMap(new TreeMap<>(byTable));
-    }
-
-    /**
-     * Engine-registered hook that brings the user-config ({@code ~/.jk/config.toml [plugins]})
-     * path pins in the registry in step with the file, run before every manifest parse so a pin
-     * edited while the engine runs validates the next parse. Unset outside the engine.
-     */
-    private static volatile @Nullable Runnable USER_PIN_SYNC;
-
-    public static void userPinSync(@Nullable Runnable sync) {
-        USER_PIN_SYNC = sync;
-    }
-
-    /**
-     * Run the {@link #userPinSync} hook, when one is registered.
-     *
-     * @throws JkBuildParseException when a pin in the file cannot be honored
-     */
-    public static void syncUserPins() {
-        Runnable sync = USER_PIN_SYNC;
-        if (sync != null) sync.run();
     }
 
     /**
@@ -740,9 +686,8 @@ public final class PluginTableRegistry {
      * class init. The engine replaces entries per plugin via {@code putBuiltIn} at install time;
      * only catalog-less CLI/test JVMs would validate tables against the stale schemas until the
      * next build's copy-resources refresh. The manifests carry no jk-version stamp to compare
-     * against, stamping one would touch fixture generation for a window this narrow, and the
-     * PlannerResources strip plus drift detection already remove leftovers from main classes —
-     * so the gap is documented rather than closed.
+     * against, stamping one would touch fixture generation for a window this narrow, and so
+     * the gap is documented rather than closed.
      */
     static Map<String, PluginDescriptor> acceptClasspathCatalog(Map<String, PluginDescriptor> loaded) {
         if (loaded.isEmpty() || loaded.size() == BUILT_IN.size()) return loaded;

@@ -4,7 +4,6 @@ package cc.jumpkick.discovery;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.jdk.JdkHit;
-import cc.jumpkick.jdk.JdkUninstallPolicy;
 import cc.jumpkick.testing.FakeJdk;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -90,12 +89,6 @@ class InstallationListsTest {
 
         assertThat(hits).extracting(JdkHit::home).containsExactly(listed.toRealPath(), viaEnv.toRealPath());
         assertThat(hits).allSatisfy(h -> assertThat(h.source()).isEqualTo("jdk-paths"));
-    }
-
-    @Test
-    void list_hits_are_refused_by_uninstall() {
-        assertThat(JdkUninstallPolicy.removable("gradle-properties")).isFalse();
-        assertThat(JdkUninstallPolicy.removable("jdk-paths")).isFalse();
     }
 
     /** A {@code gradle.properties}, where a backslash is an escape, so a Windows path is written doubled. */

@@ -158,19 +158,6 @@ public final class ChangeJournal {
         return all;
     }
 
-    /**
-     * A number that changes whenever an entry is appended: the live file's size and modification
-     * time, so a watcher learns of new entries from one stat instead of a read. 0 when there is none.
-     */
-    public long stamp() {
-        Path file = dir.resolve(FILE);
-        try {
-            return Files.size(file) * 31 + Files.getLastModifiedTime(file).toMillis();
-        } catch (IOException e) {
-            return 0;
-        }
-    }
-
     private void append(Change change) throws IOException {
         OwnerOnlyFiles.createDirectories(dir);
         Path file = dir.resolve(FILE);

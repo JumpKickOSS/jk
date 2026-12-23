@@ -3,15 +3,10 @@ package cc.jumpkick.jdk;
 
 import cc.jumpkick.discovery.JkProbe;
 import cc.jumpkick.discovery.LocalToolProbe;
-import cc.jumpkick.discovery.Probes;
-import cc.jumpkick.host.JkDirs;
-import cc.jumpkick.host.Os;
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -26,8 +21,8 @@ import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Flat view of host JDKs via the probe chain (JAVA_HOME, IntelliJ, SDKMAN, …). Dedup by real
- * home path (first probe wins). {@link #remove} only under {@link #jdksRoot()}.
+ * Flat view of host JDKs via the probe chain (JAVA_HOME, IntelliJ, SDKMAN, …). Dedup by real home
+ * path (first probe wins).
  */
 public final class JdkRegistry {
 
@@ -57,11 +52,6 @@ public final class JdkRegistry {
         boolean fresh(long rootMtimeNow, long now) {
             return rootMtime == rootMtimeNow && now - scannedNanos < MEMO_TTL_NANOS;
         }
-    }
-
-    /** Production: jk's own JDK dir as the write target + the default probe chain. */
-    public JdkRegistry() {
-        this(JkDirs.jdks(), Probes.defaultChain());
     }
 
     /**
@@ -242,12 +232,6 @@ public final class JdkRegistry {
                 .findFirst();
     }
 
-    public Optional<InstalledJdk> findByPrefix(String prefix) throws IOException {
-        return list().stream()
-                .filter(jdk -> jdk.identifier().startsWith(prefix))
-                .findFirst();
-    }
-
     /**
      * Spec-driven lookup: parses inputs like {@code 25}, {@code temurin-25}, {@code corretto-25.0.3},
      * or {@code 26.0.1-librca} into {@code (major, exactVersion?, hints[])} (via {@link
@@ -266,43 +250,6 @@ public final class JdkRegistry {
      */
     public Optional<JdkHit> findHitBySpec(String spec) {
         return findHitBySpec(spec, null);
-    }
-
-    /**
-     * Every <em>jk-managed</em> install — those under {@link #jdksRoot()}, surfaced by {@link
-     * cc.jumpkick.discovery.JkProbe} with source {@code "jk"} — optionally narrowed to a spec. A
-     * blank/null spec returns all of them; otherwise the same flexible matcher {@link #findHitBySpec}
-     * uses is applied (so {@code 25} matches major 25 across every vendor, {@code temurin} matches
-     * all Temurin, {@code temurin-25} matches Temurin 25). Used by {@code jk jdk update}, which only
-     * ever touches installs jk owns. Returned in probe-chain order.
-     */
-    public List<JdkHit> managedHits(@Nullable String spec) {
-        JdkSelector.FlexibleQuery query = (spec == null || spec.isBlank()) ? null : JdkSelector.parseFlexible(spec);
-        List<JdkHit> out = new ArrayList<>();
-        for (JdkHit hit : listHits()) {
-            if (!"jk".equals(hit.source())) continue;
-            if (query == null || matchesSpec(hit, query)) out.add(hit);
-        }
-        return out;
-    }
-
-    /**
-     * Every install matching {@code spec}, from every probe — {@link #findHitBySpec}'s matcher
-     * without its "pick one" step, in probe-chain order.
-     *
-     * <p>{@link #managedHits} answers the same question for jk's own root only. A caller choosing a
-     * toolchain has to see the JDK a developer installed through their IDE too, and a caller that
-     * then applies its own constraint — a floor, a flavour preference — needs the candidates rather
-     * than the registry's pick among them.
-     */
-    public List<JdkHit> hitsMatching(@Nullable String spec) {
-        if (spec == null || spec.isBlank()) return List.of();
-        JdkSelector.FlexibleQuery query = JdkSelector.parseFlexible(spec);
-        List<JdkHit> out = new ArrayList<>();
-        for (JdkHit hit : listHits()) {
-            if (matchesSpec(hit, query)) out.add(hit);
-        }
-        return List.copyOf(out);
     }
 
     /**
@@ -338,85 +285,6 @@ public final class JdkRegistry {
         }
         // Non-range: first match in probe-chain order (unchanged behaviour).
         return Optional.of(matches.getFirst());
-    }
-
-    /**
-     * Delete {@code hit}'s install directory for {@code jk jdk uninstall}, with or without a jk
-     * ownership marker. Throws, deleting nothing, when the directory is outside {@link #jdksRoot()}
-     * ({@link JdkUninstallPolicy#deletable}). Returns {@code true} when it existed and was deleted.
-     */
-    public boolean purge(JdkHit hit) throws IOException {
-        Objects.requireNonNull(hit, "hit");
-        Path installDir = IntellijJdkDir.installDirOf(hit.home());
-        if (!Files.exists(installDir, LinkOption.NOFOLLOW_LINKS)) return false;
-        if (!JdkUninstallPolicy.deletable(hit.home(), jdksRoot)) {
-            throw new IOException(JdkUninstallPolicy.outsideRoot(hit, jdksRoot));
-        }
-        deleteRecursively(installDir);
-        refresh();
-        // Drop the StableJdkPointer symlinks that now dangle at the deleted directory. Windows
-        // junctions are left for the OS; only POSIX symlinks are removed here.
-        if (!Os.isWindows()) {
-            Path canonical = installDir.toAbsolutePath().normalize();
-            try {
-                PathUtil.forEachChild(jdksRoot, (link, attrs) -> {
-                    if (!attrs.isSymbolicLink()) return true;
-                    try {
-                        Path target = Files.readSymbolicLink(link);
-                        if (!target.isAbsolute()) target = jdksRoot.resolve(target);
-                        if (target.toAbsolutePath().normalize().equals(canonical)) {
-                            Files.deleteIfExists(link);
-                        }
-                    } catch (IOException ignored) {
-                        // unreadable or already gone
-                    }
-                    return true;
-                });
-            } catch (IOException ignored) {
-                // best-effort; the install itself is already deleted
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Minimum-version-aware installed lookup, used by {@code jk jdk ensure}. Returns the first
-     * installed JDK (in probe-chain order) that:
-     *
-     * <ul>
-     *   <li>is the given {@code major},
-     *   <li>matches every vendor {@code hint} (case-insensitive, against the same vendor haystack
-     *       {@link #findHitBySpec} uses), and
-     *   <li>when {@code minVersion} is non-null, has a version &ge; {@code minVersion} per {@link
-     *       JdkSelector#versionKey} ordering ({@code 25.0.3} satisfies a {@code 25.0.3} floor; {@code
-     *       25.0.2} does not; {@code 25.0.4} does).
-     * </ul>
-     *
-     * A {@code null} {@code minVersion} means "any point release of the major" — the bare-major case.
-     */
-    public Optional<JdkHit> findHitAtLeast(int major, @Nullable String minVersion, List<String> hints) {
-        String floor = minVersion == null ? null : JdkSelector.versionKey(minVersion);
-        for (JdkHit hit : listHits()) {
-            Integer m = JdkKeywords.leadingMajor(hit.version());
-            if (m == null || m != major) continue;
-            if (floor != null) {
-                if (hit.version() == null) continue;
-                if (JdkSelector.versionKey(hit.version()).compareTo(floor) < 0) continue;
-            }
-            if (hints != null && !hints.isEmpty()) {
-                String haystack = hintHaystack(hit.vendor());
-                boolean all = true;
-                for (String hint : hints) {
-                    if (!haystack.contains(hint.toLowerCase(Locale.ROOT))) {
-                        all = false;
-                        break;
-                    }
-                }
-                if (!all) continue;
-            }
-            return Optional.of(hit);
-        }
-        return Optional.empty();
     }
 
     private static boolean matchesSpec(JdkHit hit, JdkSelector.FlexibleQuery query) {
@@ -457,28 +325,6 @@ public final class JdkRegistry {
     }
 
     /**
-     * Delete the install named {@code identifier}, but only when it lives under {@link #jdksRoot()}
-     * <em>and</em> carries a jk ownership marker. Alien installs that share the IntelliJ JDK root
-     * (and every other probe source) are read-only from {@code jk}'s perspective and yield
-     * {@code false}. Use {@link #purge} when the user has explicitly qualified a non-owned copy.
-     */
-    public boolean remove(String identifier) throws IOException {
-        Optional<InstalledJdk> match = find(identifier);
-        if (match.isEmpty()) return false;
-        Path home = match.get().home();
-        Path installDir = IntellijJdkDir.installDirOf(home);
-        if (!JdkUninstallPolicy.deletable(home, jdksRoot)) {
-            return false;
-        }
-        if (!JdkOwnership.isJkOwned(installDir)) {
-            return false;
-        }
-        deleteRecursively(installDir);
-        refresh();
-        return true;
-    }
-
-    /**
      * Compute the identifier for a discovered JDK. For installs under {@link #jdksRoot()} this is the
      * install-folder name (matches what the JetBrains catalog publishes). For external installs it's
      * the basename of the install dir (the home itself, or its grandparent on macOS where the real
@@ -486,9 +332,5 @@ public final class JdkRegistry {
      */
     public static String identifierFor(Path home) {
         return IntellijJdkDir.installDirOf(home).getFileName().toString();
-    }
-
-    private static void deleteRecursively(Path root) {
-        PathUtil.deleteRecursively(root);
     }
 }

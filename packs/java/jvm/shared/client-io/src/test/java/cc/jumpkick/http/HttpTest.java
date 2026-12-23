@@ -16,7 +16,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -233,76 +232,6 @@ class HttpTest {
         try (var in = response.body()) {
             assertThat(new String(in.readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("streamed payload");
         }
-    }
-
-    @Test
-    void post_form_sends_urlencoded_body_and_accepts_json() throws Exception {
-        AtomicReference<String> seenContentType = new AtomicReference<>();
-        AtomicReference<String> seenAccept = new AtomicReference<>();
-        AtomicReference<String> seenBody = new AtomicReference<>();
-        server.createContext("/device/code", exchange -> {
-            seenContentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
-            seenAccept.set(exchange.getRequestHeaders().getFirst("Accept"));
-            seenBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] body = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
-        });
-
-        // LinkedHashMap to keep the encoded order deterministic for the assertion.
-        var form = new LinkedHashMap<String, String>();
-        form.put("client_id", "Iv1.abc");
-        form.put("scope", "read:packages");
-        HttpResponse<byte[]> response = http().postForm(base.resolve("/device/code"), form);
-
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(seenContentType.get()).isEqualTo("application/x-www-form-urlencoded");
-        assertThat(seenAccept.get()).isEqualTo("application/json");
-        assertThat(seenBody.get()).isEqualTo("client_id=Iv1.abc&scope=read%3Apackages");
-    }
-
-    @Test
-    void post_form_returns_4xx_body_without_throwing() throws Exception {
-        // The device-flow poll loop depends on this: GitHub signals
-        // authorization_pending with a non-2xx status + JSON error body.
-        AtomicInteger calls = new AtomicInteger();
-        server.createContext("/device/token", exchange -> {
-            calls.incrementAndGet();
-            byte[] body = "{\"error\":\"authorization_pending\"}".getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(400, body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
-        });
-
-        HttpResponse<byte[]> response =
-                http().postForm(base.resolve("/device/token"), Map.of("grant_type", "device_code"));
-        assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(new String(response.body(), StandardCharsets.UTF_8)).contains("authorization_pending");
-        assertThat(calls.get()).isEqualTo(1); // 4xx is not retried
-    }
-
-    @Test
-    void post_form_retries_on_503_then_succeeds() throws Exception {
-        AtomicInteger calls = new AtomicInteger();
-        server.createContext("/flaky-post", exchange -> {
-            int n = calls.incrementAndGet();
-            // Drain the request body so the connection can be reused.
-            exchange.getRequestBody().readAllBytes();
-            if (n < 3) {
-                exchange.sendResponseHeaders(503, -1);
-                exchange.close();
-                return;
-            }
-            byte[] body = "{\"access_token\":\"gho_x\"}".getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
-        });
-
-        HttpResponse<byte[]> response = http().postForm(base.resolve("/flaky-post"), Map.of("client_id", "Iv1.abc"));
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(calls.get()).isEqualTo(3);
     }
 
     @Test

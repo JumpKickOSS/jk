@@ -6,12 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Scope;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /** The written order of rows (artifact, plugin, tool) that share a coordinate and version, a CRLF checkout, and which table a missing key names. */
 class LockfileRowsTest {
@@ -68,19 +65,6 @@ class LockfileRowsTest {
         assertThat(one).isEqualTo(other);
         assertThat(one.indexOf("aa".repeat(32))).isLessThan(one.indexOf("bb".repeat(32)));
         assertThat(one.indexOf("11".repeat(32))).isLessThan(one.indexOf("22".repeat(32)));
-    }
-
-    @Test
-    void a_crlf_checkout_of_the_same_lock_is_left_untouched(@TempDir Path tmp) throws Exception {
-        Path file = tmp.resolve("jk-lock.toml");
-        Lockfile lock = lock(List.of(row(List.of(Scope.MAIN), List.of())));
-        LockfileWriter.write(lock, file);
-        String crlf = Files.readString(file)
-                .replaceFirst("(?m)^generated-by = .*$", "generated-by = \"jk 0.0.1\"")
-                .replace("\n", "\r\n");
-        Files.writeString(file, crlf);
-        LockfileWriter.write(lock, file);
-        assertThat(Files.readString(file)).isEqualTo(crlf);
     }
 
     @Test

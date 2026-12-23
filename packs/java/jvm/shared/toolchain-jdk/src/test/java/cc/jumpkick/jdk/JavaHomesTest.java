@@ -104,10 +104,6 @@ class JavaHomesTest {
         Path ok = fakeJdk(jdks.resolve("temurin-99.0.7"), "99.0.7");
         assertThat(JavaHomes.resolveJavaHome(dir, new JdkRegistry(jdks)).toRealPath())
                 .isEqualTo(ok);
-        Files.writeString(dir.resolve(".jdk-version"), "temurin-99");
-        assertThat(new JdkResolver(new JdkRegistry(jdks)).resolve(dir).map(j -> j.home()))
-                .as("jk jdk home: .jdk-version's JDK gives way to one that meets the floor")
-                .hasValueSatisfying(h -> assertThat(h.getFileName().toString()).isEqualTo("temurin-99.0.7"));
     }
 
     private static Path fakeJdk(Path home, String version) throws IOException {

@@ -9,8 +9,7 @@ import org.tomlj.TomlTable;
 
 /**
  * A table of {@code ~/.jk/config.toml} as its reader sees it. The reader declares each key it reads
- * once, as a constant it reads through ({@link #key}), and {@link UserConfigKeys} takes every known
- * key from these declarations. An {@link #open} table holds names the user chooses.
+ * once, as a constant it reads through. An {@link #open} table holds names the user chooses.
  */
 public final class UserConfigTable {
 
@@ -62,15 +61,6 @@ public final class UserConfigTable {
         if (keys.contains(key)) throw new IllegalStateException(key.dotted() + " is declared twice");
         keys.add(key);
         return key;
-    }
-
-    /** This table's path, outermost first; empty for the top level. */
-    public List<String> path() {
-        return path;
-    }
-
-    public boolean isOpen() {
-        return open;
     }
 
     /** The keys declared so far, in declaration order. */

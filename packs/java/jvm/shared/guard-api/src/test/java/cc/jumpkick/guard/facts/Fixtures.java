@@ -31,10 +31,6 @@ final class Fixtures {
         return new MethodFacts(name, desc, ACC_PUBLIC, List.of(), List.of(), List.of(), List.of(), 0, 0);
     }
 
-    static MethodFacts method(String name, String desc, List<AnnotationFacts> annotations) {
-        return new MethodFacts(name, desc, ACC_PUBLIC, annotations, List.of(), List.of(), List.of(), 0, 0);
-    }
-
     static MethodFacts method(String name, String desc, List<CallSite> calls, List<FieldRef> refs) {
         return new MethodFacts(name, desc, ACC_PUBLIC, List.of(), List.of(), calls, refs, 2, 11);
     }

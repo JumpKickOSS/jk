@@ -8,19 +8,13 @@ import org.jspecify.annotations.Nullable;
  * {@link Bearer}. Header/signing rendering lives in {@code :io}.
  *
  * <p>Printing one never prints its secret: {@link Basic#toString} and {@link Bearer#toString} mask
- * it. That is deliberately independent of the redactor, which masks free-form engine text after the
- * fact. A stack trace, a {@code System.err} in a worker, a debugger's variable pane and an
- * exception message built by string concatenation are all paths that never reach a redactor, and on
- * those paths the only thing standing between a bearer token and a build log is this type.
+ * it. A stack trace, a {@code System.err} in a worker, a debugger's variable pane and an exception
+ * message built by string concatenation all print it, and on those paths the only thing standing
+ * between a bearer token and a build log is this type.
  */
 public sealed interface RepoCredential permits RepoCredential.Anonymous, RepoCredential.Basic, RepoCredential.Bearer {
 
-    /**
-     * What a secret becomes when a credential prints itself. The same three characters
-     * {@code SecretRedactor} uses, spelled again rather than shared: {@code :jk-api} reaches
-     * {@code :host} and nothing else, and a mask that stops working when the redactor is
-     * unreachable is not defence in depth.
-     */
+    /** What a secret becomes when a credential prints itself. */
     String MASK = "***";
 
     /** No authentication — public repositories. */
@@ -68,10 +62,6 @@ public sealed interface RepoCredential permits RepoCredential.Anonymous, RepoCre
      * Basic's password, which is where a token lands when the username is a login (the forge
      * bridge does exactly that). The username is excluded: it is a person's or a repository's name,
      * and treating it as a secret would blank ordinary build output.
-     *
-     * <p>One owner for the rule, because two callers need the same answer for different reasons —
-     * the resolver files this value with the redactor, and the engine's publish verb files the one
-     * that arrived over the socket.
      */
     default @Nullable String secret() {
         return switch (this) {

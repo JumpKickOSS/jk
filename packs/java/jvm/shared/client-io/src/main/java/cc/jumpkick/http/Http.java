@@ -13,7 +13,6 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
@@ -21,7 +20,6 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpResponse.BodySubscribers;
 import java.net.http.HttpTimeoutException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -184,24 +182,14 @@ public final class Http {
     /**
      * A client builder routed through the proxy jk is configured with, for the few callers whose
      * request shape the verbs here do not fit — a readiness probe that must answer in one attempt,
-     * on HTTP/1.1, and take a 3xx as alive. Pair every request sent through it with
-     * {@link #proxiedRequest}, which carries the proxy's credential. Everything else uses the
-     * verbs, which add the retry ladder, the redirect policy, the offline guard and the Central
-     * failover; this and {@link #loopbackClientBuilder} are the only other places jk builds an
-     * {@link HttpClient}, and a guard holds
-     * {@code HttpClient.newBuilder()} to this class.
+     * on HTTP/1.1, and take a 3xx as alive. Pair every request sent through it with {@link
+     * #proxiedRequest}, which carries the proxy's credential. Everything else uses the verbs, which
+     * add the retry ladder, the redirect policy, the offline guard and the Central failover; this
+     * is the only other place jk builds an {@link HttpClient}, and a guard holds {@code
+     * HttpClient.newBuilder()} to this class.
      */
     public static HttpClient.Builder proxiedClientBuilder() {
         return HttpClient.newBuilder().proxy(ProxyEnvironment.ambient());
-    }
-
-    /**
-     * A client builder that never goes through a proxy, for one engine reaching another on loopback
-     * (the front door, {@code cc.jumpkick.engine.http.FrontDoor}): those requests carry an engine's
-     * bearer token, and no proxy setting, however written, may route them off the machine.
-     */
-    public static HttpClient.Builder loopbackClientBuilder() {
-        return HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY);
     }
 
     /**
@@ -361,29 +349,6 @@ public final class Http {
         return new Http(
                 client,
                 backoffs,
-                centralMirror,
-                cooldown,
-                clock,
-                proxies,
-                deniedHosts,
-                requestTimeout,
-                false,
-                authorization,
-                bodyIdle,
-                bodyLimit,
-                addressGuard);
-    }
-
-    /**
-     * This client making one attempt per request: a 5xx, a refused connection or a silent server is
-     * the answer, not a reason to wait and ask again. For a caller that goes without when a request
-     * fails (a shared build cache: the step runs locally), which must not hold a build up for the
-     * retry ladder.
-     */
-    public Http withoutRetries() {
-        return new Http(
-                client,
-                new Duration[0],
                 centralMirror,
                 cooldown,
                 clock,
@@ -684,33 +649,11 @@ public final class Http {
     }
 
     /**
-     * POST an {@code application/x-www-form-urlencoded} body and ask for a JSON reply. Same
-     * retry/offline policy as {@link #get(URI)}: retries on connect failures and 5xx, never on 4xx,
-     * max 5 attempts.
-     *
-     * <p>Responses below 500 are returned to the caller as-is — including 4xx. The OAuth device flow
-     * (docs/gh-integration.md) relies on this: GitHub signals {@code authorization_pending} / {@code
-     * slow_down} with a non-2xx status plus a JSON {@code error} field, so the poll loop needs the
-     * body, not an exception. The form values ride the wire URL-encoded; callers must use https URIs
-     * for anything sensitive.
-     */
-    public HttpResponse<byte[]> postForm(URI uri, Map<String, String> form) throws IOException, InterruptedException {
-        checkOffline(uri);
-        HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
-                .POST(HttpRequest.BodyPublishers.ofString(urlEncode(form)))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .header("Accept", "application/json")
-                .timeout(requestTimeout);
-        HttpRequest request = withProxyAuthorization(builder, uri).build();
-        return sendWithRetry("POST", uri, request, cappedBytes(uri), null);
-    }
-
-    /**
      * POST a byte body with caller-supplied headers ({@code Content-Type}, {@code Accept}, …) and
      * get the response bytes — the primitive for a JSON query API such as OSV's batch endpoint.
-     * Same offline guard and retry policy as {@link #postForm}: a query is safe to repeat, so
-     * connect failures and 5xx are retried, and 4xx comes back to the caller as-is. The generous
-     * timeout is for a body that names every artifact of a lockfile.
+     * Same offline guard and retry policy as {@link #get}: a query is safe to repeat, so connect
+     * failures and 5xx are retried, and 4xx comes back to the caller as-is. The generous timeout is
+     * for a body that names every artifact of a lockfile.
      */
     public HttpResponse<byte[]> post(URI uri, byte[] body, Map<String, String> headers)
             throws IOException, InterruptedException {
@@ -759,17 +702,6 @@ public final class Http {
             builder.header("Accept-Encoding", "gzip");
         }
         return withProxyAuthorization(builder, uri).build();
-    }
-
-    private static String urlEncode(Map<String, String> form) {
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : form.entrySet()) {
-            if (sb.length() > 0) sb.append('&');
-            sb.append(URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8))
-                    .append('=')
-                    .append(URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8));
-        }
-        return sb.toString();
     }
 
     /**
@@ -846,10 +778,11 @@ public final class Http {
     }
 
     /**
-     * The one send-with-retry loop shared by {@link #get}, {@link #getStream}, {@link #postForm},
-     * {@link #put} and {@link #putFile}: retry on connect failures and 5xx (never on 4xx), {@code backoffs.length + 1}
-     * attempts with jittered backoff, then throw a verb-tagged {@link IOException}. {@code drain}
-     * (nullable) runs on each retried 5xx and each followed redirect before the next request.
+     * The one send-with-retry loop shared by {@link #get}, {@link #getStream}, {@link #put} and
+     * {@link #putFile}: retry on connect failures and 5xx (never on 4xx), {@code backoffs.length +
+     * 1} attempts with jittered backoff, then throw a verb-tagged {@link IOException}. {@code
+     * drain} (nullable) runs on each retried 5xx and each followed redirect before the next
+     * request.
      */
     private <T> HttpResponse<T> sendWithRetry(
             String verb,
@@ -1126,11 +1059,6 @@ public final class Http {
         StatusException(String message, int status) {
             super(message);
             this.status = status;
-        }
-
-        /** The status of the last answer. */
-        public int status() {
-            return status;
         }
     }
 

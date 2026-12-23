@@ -86,24 +86,6 @@ class TomlTableReaderTest {
     @CsvSource(
             delimiter = ';',
             value = {
-                "[java.train]|command = 1; [java.train] command must be a string",
-                "[java.train]|require-fresh = 'yes'; [java.train] require-fresh must be true or false",
-                "[java.train]|bogus = 1; [java.train] unknown key `bogus`",
-                "[[java.train.profile]]|name = 'p'|bogus = 1; unknown key `bogus`",
-                "[[java.train.profile]]|name = 'p'|args = [1]; to be a list of strings",
-                "train = 1; `java.train` must be a table",
-            })
-    void the_train_table_is_strict(String body, String message) throws Exception {
-        Path f = manifest(body.replace('\'', '"'));
-        assertThatThrownBy(() -> JkBuildParser.trainConfig(f))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining(message);
-    }
-
-    @ParameterizedTest
-    @CsvSource(
-            delimiter = ';',
-            value = {
                 "[java.deny]|yanked = 1; java.deny.yanked must be a string",
                 "[java.deny]|bogus = 1; [java.deny] unknown key `bogus`",
                 "[java.deny.sources]|allow = ['x']; [java.deny.sources] unknown key `allow`",

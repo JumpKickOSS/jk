@@ -91,23 +91,6 @@ public final class LibraryRegistrySync {
         }
     }
 
-    /** {@code jk library update}: always hit the network and surface fetch/parse failures. */
-    public static void refreshNow(URI source, Http http, Path cacheFile) throws IOException {
-        Objects.requireNonNull(source, "source");
-        Objects.requireNonNull(http, "http");
-        Objects.requireNonNull(cacheFile, "cacheFile");
-        try {
-            fetchAndStore(source, http, cacheFile);
-        } catch (IOException e) {
-            throw e;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException(e);
-        } catch (RuntimeException e) {
-            throw new IOException(Errors.text(e), e);
-        }
-    }
-
     private static void fetchAndStore(URI source, Http http, Path cacheFile) throws IOException, InterruptedException {
         Path etagFile = LibraryCatalog.etagFileFor(cacheFile);
         // The client skips If-None-Match when cacheFile is missing/empty, so an orphan etag

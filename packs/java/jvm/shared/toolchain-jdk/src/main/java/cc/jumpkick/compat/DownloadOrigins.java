@@ -89,11 +89,6 @@ public final class DownloadOrigins {
                 refs.expand(raw, "~/.jk/config.toml " + key, ReferenceResolver.Origin.USER_CONFIG));
     }
 
-    /** The credential {@code origin} authenticates with; anonymous when the chain holds none for it. */
-    public static RepoCredential credential(DownloadOrigin origin) {
-        return credential(origin, RepoCredentialResolver.withEnv(JkDirs::env));
-    }
-
     /**
      * The chain under the origin's credential id, starting from the credential of the user's own
      * {@code ~/.jk/config.toml} table of that id at that origin — a native mirror's {@code token}

@@ -5,10 +5,8 @@ import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.BuildBlock;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -183,80 +181,7 @@ public final class AuditReport {
         return out;
     }
 
-    /** The findings an unexpired {@code [audit] ignore} entry covers. */
-    public List<Finding> ignored() {
-        List<Finding> out = new ArrayList<>();
-        for (Finding f : findings) {
-            if (f.ignored()) out.add(f);
-        }
-        return out;
-    }
-
-    /** Count of findings grouped by severity, descending. */
-    public Map<Severity, Integer> bySeverity() {
-        Map<Severity, Integer> counts = new LinkedHashMap<>();
-        for (Severity s : Severity.values()) counts.put(s, 0);
-        for (Finding f : findings) {
-            counts.merge(f.severity(), 1, Integer::sum);
-        }
-        return counts;
-    }
-
     public boolean isEmpty() {
         return findings.isEmpty();
-    }
-
-    /** Render as Markdown for human consumption. */
-    public String renderMarkdown() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("# jk audit\n\n");
-        if (findings.isEmpty()) {
-            sb.append("No known vulnerabilities in the locked dependencies.\n");
-            return sb.toString();
-        }
-        sb.append(findings.size())
-                .append(" finding")
-                .append(findings.size() == 1 ? "" : "s")
-                .append(" by severity: ");
-        Map<Severity, Integer> counts = bySeverity();
-        boolean first = true;
-        for (var entry : counts.entrySet()) {
-            if (entry.getValue() == 0) continue;
-            if (!first) sb.append(", ");
-            first = false;
-            sb.append(entry.getKey()).append('=').append(entry.getValue());
-        }
-        int ignored = ignored().size();
-        if (ignored > 0) sb.append(" (").append(ignored).append(" ignored)");
-        sb.append("\n\n");
-        for (Finding f : findings) {
-            sb.append("- **")
-                    .append(f.severity())
-                    .append("** ")
-                    .append(f.module())
-                    .append(':')
-                    .append(f.version())
-                    .append(" — [")
-                    .append(f.vulnId())
-                    .append("](https://osv.dev/vulnerability/")
-                    .append(f.vulnId())
-                    .append(')');
-            if (!f.summary().isEmpty()) {
-                sb.append(" — ").append(f.summary());
-            }
-            if (f.fixedIn() != null) {
-                sb.append(" — fixed in ").append(f.fixedIn());
-            }
-            Ignore ignore = f.ignore();
-            if (ignore != null) {
-                sb.append(ignore.expired() ? " — ignore expired" : " — ignored")
-                        .append(" (")
-                        .append(ignore.reason());
-                if (ignore.until() != null) sb.append(", until ").append(ignore.until());
-                sb.append(')');
-            }
-            sb.append('\n');
-        }
-        return sb.toString();
     }
 }

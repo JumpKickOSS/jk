@@ -42,14 +42,6 @@ public sealed interface ToolchainPin permits JdkPin, GraalPin {
         return vendor().isEmpty() && version().isEmpty();
     }
 
-    /**
-     * All four fields, for cache keys. A fingerprint that folded the axes together would
-     * collide across two locks that ask for very different things.
-     */
-    default String fingerprint() {
-        return String.join("|", suggestedVendor(), suggestedVersion(), requiredVendor(), requiredVersion());
-    }
-
     /** Trimmed text, or {@code ""} for a missing or blank value. Toolchain pins never hold null. */
     static String blankToEmpty(@Nullable String s) {
         return s == null || s.isBlank() ? "" : s.trim();

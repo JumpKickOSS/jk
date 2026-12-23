@@ -31,8 +31,4 @@ public record GraphConfig(Map<String, List<String>> aliases, String anchorTail) 
     public GraphConfig {
         aliases = Map.copyOf(aliases);
     }
-
-    public GraphConfig(Map<String, List<String>> aliases) {
-        this(aliases, TAIL_DEFAULT);
-    }
 }

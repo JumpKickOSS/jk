@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.lock;
 
-import cc.jumpkick.config.TomlFile;
-import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginDescriptors;
 import cc.jumpkick.util.MinimalToml;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -23,59 +18,6 @@ import org.jspecify.annotations.Nullable;
 public final class LockfileWriter {
 
     private LockfileWriter() {}
-
-    /** The directory that owns {@code file}. A lockfile at a filesystem root has no owner. */
-    private static Path ownerOf(Path file) {
-        Path owner = file.toAbsolutePath().normalize().getParent();
-        if (owner == null) throw new IllegalArgumentException("jk-lock.toml must live in a directory: " + file);
-        return owner;
-    }
-
-    /**
-     * Write {@code lockfile} to {@code file} as given: a project's lock goes through {@code
-     * ProjectLocks.write}, which also keeps its {@code project-id} and records its checkout.
-     */
-    public static void write(Lockfile lockfile, Path file) throws IOException {
-        // Always stamp a live manifests digest so staleness survives git-clone mtimes.
-        Path owner = ownerOf(file);
-        write(lockfile, file, LockManifestDigest.compute(owner));
-    }
-
-    /**
-     * As {@link #write(Lockfile, Path)} with a caller-captured {@code manifestsSha256} — capture it
-     * when the manifests are first read so a manifest edited mid-resolution leaves a lock that
-     * reads as stale, instead of stamping itself fresh from the live files.
-     */
-    public static void write(Lockfile lockfile, Path file, String manifestsSha256) throws IOException {
-        // The writer is whoever writes the file: the running build, or none from a classes directory.
-        Lockfile stamped =
-                lockfile.withManifestsSha256(manifestsSha256).withWriterBuild(LockRewriteGuard.runningBuild());
-        // A relock never lowers the floor: the lock in hand is freshly resolved and carries only the
-        // floors this resolve found, so a floor the file held (raised by hand, or by a newer jk) is
-        // kept from the file itself, scanned from its head.
-        String held = heldFloor(file);
-        if (held != null) stamped = stamped.withJkMin(PluginDescriptors.maxFloor(held, stamped.jkMin()));
-        // Atomic (temp + rename): concurrent readers never observe a truncated lock.
-        // Durable: the lockfile is the source of truth, not a cache. A torn target after power loss is
-        // not recoverable by re-running — the resolve that produced it is gone.
-        // A relock that resolved what the file already says leaves it alone: restamping only the
-        // writer lines would turn every `jk lock` into a diff in a committed lock.
-        String text = render(stamped);
-        if (!sameButWriter(file, text)) AtomicWrites.replaceDurably(file, text);
-        LockfileReader.forget(file);
-        TomlFile.forget(file);
-    }
-
-    /** The {@code jk-min} the lock at {@code file} holds; null when there is none or no lock. */
-    static @Nullable String heldFloor(Path file) {
-        if (!Files.isRegularFile(file)) return null;
-        try {
-            String floor = TomlFile.head(file).get("jk-min");
-            return floor == null || floor.isBlank() ? null : floor;
-        } catch (RuntimeException unreadable) {
-            return null;
-        }
-    }
 
     /**
      * The lowest floor any written lock carries: the oldest jk that reads
@@ -106,22 +48,6 @@ public final class LockfileWriter {
         writeTools(out, lockfile);
         SchemaEntry.write(out, lockfile.schemas());
         writeModules(out, lockfile);
-        return out.toString();
-    }
-
-    /** True when {@code file} holds {@code text} up to the writer lines {@link #writeHeader} stamps. */
-    private static boolean sameButWriter(Path file, String text) throws IOException {
-        if (!Files.isRegularFile(file)) return false;
-        return withoutWriter(Files.readString(file)).equals(withoutWriter(text));
-    }
-
-    /** {@code text} without the writer lines, line endings read as {@code \n} (a checkout may hold the lock with CRLF). */
-    private static String withoutWriter(String text) {
-        StringBuilder out = new StringBuilder(text.length());
-        for (String line : text.split("\r?\n", -1)) {
-            if (line.startsWith("generated-by")) continue;
-            out.append(line).append('\n');
-        }
         return out.toString();
     }
 

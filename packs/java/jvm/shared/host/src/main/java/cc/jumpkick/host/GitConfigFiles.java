@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
  * Where git's own configuration files are, as the {@code git} command finds them: {@code
  * GIT_CONFIG_GLOBAL} names the user's file in place of {@code ~/.gitconfig}, and {@code
  * GIT_CONFIG_NOSYSTEM} drops the system file. Everything in jk that reads git configuration without
- * running git (JGit, the {@code jk new} group guess) reads it from here, so a process whose git is
+ * running git (the {@code jk new} group guess) reads it from here, so a process whose git is
  * pointed elsewhere is pointed elsewhere all through.
  *
  * <p>The {@code jk.git.config.global} and {@code jk.git.config.nosystem} system properties stand in

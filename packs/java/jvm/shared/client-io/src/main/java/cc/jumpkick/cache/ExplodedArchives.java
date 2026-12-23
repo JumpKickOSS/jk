@@ -21,15 +21,6 @@ public final class ExplodedArchives {
 
     private ExplodedArchives() {}
 
-    /** The exploded dir for the CAS blob {@code sha256Hex}, exploding on first use. */
-    public static Path explode(Cas cas, String sha256Hex) throws IOException {
-        Path archive = cas.pathFor(sha256Hex);
-        if (!Files.isRegularFile(archive)) {
-            throw new IOException("archive blob missing from the cache: " + sha256Hex + " — run `jk sync`");
-        }
-        return explodeAt(cas.root().resolve("exploded").resolve(shard(sha256Hex)), archive);
-    }
-
     /** The exploded dir for an arbitrary archive file (a workspace sibling's AAR), keyed by its content. */
     public static Path explodeFile(Cas cas, Path archive) throws IOException {
         String hex = Hashing.sha256Hex(archive);

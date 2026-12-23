@@ -214,22 +214,12 @@ public final class ClasspathResolver {
     }
 
     /**
-     * The roots {@code jk lock} added to {@code module}'s test graph that its manifest does not
-     * declare (the JUnit Platform launcher, the engines its frameworks need), as lock row names: the
-     * roots its test classpath grows from beside its declarations. {@code lock} is the module's view.
-     */
-    public static List<String> addedTestRoots(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
-        return ModuleRoots.testPlatform(module, moduleDir, lock.artifacts());
-    }
-
-    /**
      * The names of the rows of {@code module}'s test classpath ({@link #TEST}) that only the test
-     * runner's platform reaches: the launcher and engines {@code jk lock} added ({@link
-     * #addedTestRoots}) and what they alone bring, never a row the module's own declarations or a
-     * sibling's pass on. What Surefire's JUnit 4 and TestNG providers never put before the tests
-     * (a TestNG suite asserts {@code org.opentest4j} is absent; the TestNG engine brings it). The
-     * Jupiter added to a module that declares no test dependency is the tests' own: they compile
-     * against it.
+     * runner's platform reaches: the launcher and engines {@code jk lock} added and what they alone
+     * bring, never a row the module's own declarations or a sibling's pass on. What Surefire's
+     * JUnit 4 and TestNG providers never put before the tests (a TestNG suite asserts {@code
+     * org.opentest4j} is absent; the TestNG engine brings it). The Jupiter added to a module that
+     * declares no test dependency is the tests' own: they compile against it.
      */
     public static Set<String> testRunnerOnlyRows(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
         List<String> platform = ModuleRoots.testPlatform(module, moduleDir, lock.artifacts());
@@ -282,27 +272,9 @@ public final class ClasspathResolver {
         }
     }
 
-    /**
-     * As {@link #classpathFor(Lockfile, Set)}, but keeping each path paired with its lockfile
-     * artifact — packagers that need original coordinates (Boot's {@code BOOT-INF/lib} uses
-     * {@code artifact-version.jar} names, never CAS hashes) read these.
-     */
-    public List<Entry> entriesFor(Lockfile lock, Set<Scope> scopes) {
-        return entriesFor(lock, scopes, false);
-    }
-
-    /** As {@link #entriesFor(Lockfile, Set)} with optional post-sync presence enforcement. */
+    /** The entries of {@code lock} in {@code scopes}, with optional post-sync presence enforcement. */
     public List<Entry> entriesFor(Lockfile lock, Set<Scope> scopes, boolean requirePresent) {
         return resolveEntries(lock, selected(lock, scopes), Missing.of(requirePresent), effectiveLocator(lock));
-    }
-
-    /**
-     * The rows in {@code scopes} whose jar the store holds, and nothing said about the rest. For a
-     * reader that only consults what is on disk — a diagnostic naming the jar that carries a
-     * package — a row of a scope this build never synced is not a shortfall worth a warning.
-     */
-    public List<Entry> entriesOnDisk(Lockfile lock, Set<Scope> scopes) {
-        return resolveEntries(lock, selected(lock, scopes), Missing.SKIP, effectiveLocator(lock));
     }
 
     /** What a checksummed row the store lacks does to the resolve. */
@@ -317,19 +289,6 @@ public final class ClasspathResolver {
         static Missing of(boolean requirePresent) {
             return requirePresent ? FAIL : WARN;
         }
-    }
-
-    /**
-     * The lock rows a classpath over {@code scopes} is made of, without locating a jar: one per
-     * module, dual-scoped rows collapsed as {@link #entriesFor} collapses them, POM-only aliases
-     * (rows with no checksum, never classpath jars) left out. What a bill of materials names.
-     */
-    public static List<Lockfile.Artifact> artifactsFor(Lockfile lock, Set<Scope> scopes) {
-        List<Lockfile.Artifact> out = new ArrayList<>();
-        for (Lockfile.Artifact pkg : selected(lock, scopes)) {
-            if (pkg.checksum() != null) out.add(pkg);
-        }
-        return out;
     }
 
     /**
@@ -500,22 +459,6 @@ public final class ClasspathResolver {
                         ? "dependency " + coords.get(0) + " has no file in jk-lock.toml"
                         : "dependencies " + String.join(", ", coords) + " have no file in jk-lock.toml")
                 + "; run jk lock";
-    }
-
-    /**
-     * The jar-typed rows in {@code scopes} that stand for a POM alone — a {@code packaging=pom}
-     * module or aggregator with no jar beside it, a relocation stub — and so put nothing on a
-     * classpath. A compile that fails on a package one of them was expected to provide names them.
-     * A BOM ({@code pom} type) and a Kotlin multiplatform root (whose {@code -jvm} row holds the
-     * bytes) are not among them.
-     */
-    public static List<Lockfile.Artifact> lockedWithoutFile(Lockfile lock, Set<Scope> scopes) {
-        List<Lockfile.Artifact> out = new ArrayList<>();
-        for (Lockfile.Artifact pkg : selected(lock, scopes)) {
-            String path = pkg.path();
-            if (pkg.checksum() == null && path != null && path.endsWith(".pom")) out.add(pkg);
-        }
-        return out;
     }
 
     /** Every checksummed row the store lacks, named in one line: the whole repair, not its first step. */

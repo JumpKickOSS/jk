@@ -7,8 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The host's OS / architecture in the vocabulary the JetBrains JDK feed uses ({@code linux} /
- * {@code macOS} / {@code windows}; {@code x86_64} / {@code aarch64}). Separate from {@link
- * Platform}, which encodes foojay vocabulary for the dormant {@code DiscoClient} path.
+ * {@code macOS} / {@code windows}; {@code x86_64} / {@code aarch64}).
  *
  * <p>Hosts the feed doesn't cover (AIX, FreeBSD, 32-bit x86, arm32, Alpine/musl) return {@link
  * #UNSUPPORTED} so callers can surface a clean "set JAVA_HOME explicitly" message instead of
@@ -36,25 +35,6 @@ public final class HostPlatform {
 
     public static boolean supported() {
         return !UNSUPPORTED.equals(currentOs()) && !UNSUPPORTED.equals(currentArch());
-    }
-
-    /** Friendly display name for an OS (feed vocabulary → user-facing). */
-    public static String displayOs(String os) {
-        return switch (os) {
-            case "linux" -> "Linux";
-            case "macOS" -> "macOS";
-            case "windows" -> "Windows";
-            default -> os;
-        };
-    }
-
-    /** Friendly display name for an architecture. */
-    public static String displayArch(String arch) {
-        return switch (arch) {
-            case "x86_64" -> "64-bit";
-            case "aarch64" -> "ARM 64-bit";
-            default -> arch;
-        };
     }
 
     static String mapOs(@Nullable String osName) {

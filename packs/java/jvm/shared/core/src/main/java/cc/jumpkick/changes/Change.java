@@ -14,8 +14,8 @@ import org.jspecify.annotations.Nullable;
  * @param at when, in epoch milliseconds
  * @param what the file or resource: {@code ~/.jk/config.toml}, {@code JDK temurin-25}, {@code cache
  *     tier}
- * @param action what happened to it: {@link #EDIT}, {@link #INSTALL}, {@link #UNINSTALL}, {@link
- *     #CLEAN}, {@link #DELETE}, {@link #STORE}, {@link #CLEAR}, {@link #APPLY}
+ * @param action what happened to it: {@link #EDIT}, {@link #INSTALL}, {@link #STORE} or
+ *     {@link #CLEAR}
  * @param summary one line a person reads
  * @param diff a unified diff of the file, secrets masked, or a before/after summary; null when the
  *     change has no text to show
@@ -35,12 +35,8 @@ public record Change(
 
     public static final String EDIT = "edit";
     public static final String INSTALL = "install";
-    public static final String UNINSTALL = "uninstall";
-    public static final String CLEAN = "clean";
-    public static final String DELETE = "delete";
     public static final String STORE = "store";
     public static final String CLEAR = "clear";
-    public static final String APPLY = "apply";
 
     public Change {
         Objects.requireNonNull(id);

@@ -142,7 +142,7 @@ class SessionPropagationTest {
     void a_pool_task_meters_into_the_runs_ledger() throws Exception {
         IoLedger run = new IoLedger();
         // The pool worker pre-dates the request, so it inherits no thread state — it reaches the
-        // run's ledger only through the propagated binding. This is how MavenRepo/ActionCache meter.
+        // run's ledger only through the propagated binding.
         Request.of(1, run).run(() -> {
             Session session = sessionAt("/tmp/jk-io-pool");
             SessionContext.where(session, () -> CompletableFuture.supplyAsync(

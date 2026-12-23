@@ -26,29 +26,10 @@ class DebugJvmTest {
     }
 
     @Test
-    void zero_means_the_client_picks_the_port() {
-        DebugJvm d = DebugJvm.parse("0");
-        assertThat(d.portChosenByClient()).isTrue();
-        assertThat(d.withPort(41_000).portChosenByClient()).isFalse();
-        assertThat(d.withPort(41_000).address()).isEqualTo("localhost:41000");
-    }
-
-    @Test
     void host_and_suspend_override_in_either_order() {
         assertThat(DebugJvm.parse("*:5005,suspend=n")).isEqualTo(new DebugJvm("*", 5005, false));
         assertThat(DebugJvm.parse("suspend=false,0.0.0.0:7000")).isEqualTo(new DebugJvm("0.0.0.0", 7000, false));
         assertThat(DebugJvm.parse("suspend=n").port()).isEqualTo(DebugJvm.DEFAULT_PORT);
-    }
-
-    @Test
-    void the_spelling_round_trips() {
-        for (String spec : new String[] {"", "0", "9009", "*:5005,suspend=n", "suspend=y", "127.0.0.1:1"}) {
-            DebugJvm d = DebugJvm.parse(spec);
-            assertThat(DebugJvm.parse(d.spelling())).as(spec).isEqualTo(d);
-        }
-        assertThat(DebugJvm.DEFAULT.spelling()).isEqualTo("localhost:5005,suspend=y");
-        assertThat(DebugJvm.parseOrNull(" ")).isNull();
-        assertThat(DebugJvm.parseOrNull("0")).isEqualTo(DebugJvm.parse("0"));
     }
 
     @Test

@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.lock.ManifestPaths;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -16,8 +13,7 @@ import org.jspecify.annotations.Nullable;
  * Where a project's build logic lives: {@code [java.build].logic}, else {@value #DEFAULT_DIR}/.
  *
  * <p>{@value #JK_DIR}/ holds a project's checked-in jk state, one subdirectory per concern; only
- * {@value #DEFAULT_DIR}/ is build logic. A script left at the top of {@value #JK_DIR}/ is not
- * read ({@link #strayScripts}).
+ * {@value #DEFAULT_DIR}/ is build logic. A script left at the top of {@value #JK_DIR}/ is not read.
  *
  * <p>One answer for every caller: the engine that runs the logic, the plan that lists its tasks and
  * the keys that hash its scripts ask here, so none of them can name a directory another does not.
@@ -31,13 +27,6 @@ public final class BuildLogicToml {
     public static final String DEFAULT_DIR = JK_DIR + "/scripts";
 
     private static final String LOGIC = JavaTable.key("build.logic");
-
-    /**
-     * {@code --scripts-only} with no {@code guard} stem at the invocation root. Canonical paths the
-     * lookup covers; {@code [java.build].logic} still resolves first when set.
-     */
-    public static final String NO_GUARD_SCRIPTS =
-            "no guard scripts in this project (looked for .jk/scripts/guard.{kts,groovy} at the root)";
 
     private BuildLogicToml() {}
 
@@ -92,35 +81,6 @@ public final class BuildLogicToml {
     }
 
     /**
-     * The script files at the top of {@code projectDir}'s {@value #JK_DIR}/, which no build reads:
-     * scripts live in {@value #DEFAULT_DIR}/. Sorted names; empty when there are none.
-     */
-    public static List<String> strayScripts(Path projectDir) {
-        Path dir = projectDir.toAbsolutePath().normalize().resolve(JK_DIR);
-        if (!Files.isDirectory(dir)) return List.of();
-        List<String> out = new ArrayList<>();
-        try {
-            PathUtil.forEachChild(dir, (f, attrs) -> {
-                String n = f.getFileName().toString();
-                if (attrs.isRegularFile() && (n.endsWith(".kts") || n.endsWith(".groovy"))) out.add(n);
-                return true;
-            });
-        } catch (IOException unreadable) {
-            return List.of();
-        }
-        out.sort(null);
-        return out;
-    }
-
-    /** The one line a build says about {@link #strayScripts}, or {@code null} when there are none. */
-    public static @Nullable String strayScriptsNote(Path projectDir) {
-        List<String> stray = strayScripts(projectDir);
-        if (stray.isEmpty()) return null;
-        return String.join(", ", stray) + (stray.size() == 1 ? " is" : " are") + " at the top of " + JK_DIR
-                + "/ and will not run: build scripts live in " + DEFAULT_DIR + "/";
-    }
-
-    /**
      * The build-logic directory of {@code moduleDir} as a list: the one {@link #resolve} finds, or
      * none. For a reader that hashes or scans it; a {@code [java.build].logic} that {@link #resolve}
      * refuses is refused by the build itself, with its message.
@@ -131,27 +91,6 @@ public final class BuildLogicToml {
         } catch (IllegalStateException refused) {
             return List.of();
         }
-    }
-
-    /**
-     * True when the resolved logic dir has {@code name.kts} or {@code name.groovy} (underscore
-     * alias too). Suffix variants ({@code name-…}) still run when the engine discovers them.
-     */
-    public static boolean hasStem(Path projectDir, String name) {
-        if (name == null || name.isBlank()) return false;
-        Optional<Logic> logic = resolve(projectDir);
-        if (logic.isEmpty()) return false;
-        Path dir = logic.get().dir();
-        String stem = name.trim().toLowerCase(Locale.ROOT).replace('_', '-');
-        String under = stem.replace('-', '_');
-        return file(dir, stem + ".kts")
-                || file(dir, stem + ".groovy")
-                || file(dir, under + ".kts")
-                || file(dir, under + ".groovy");
-    }
-
-    private static boolean file(Path dir, String name) {
-        return Files.isRegularFile(dir.resolve(name));
     }
 
     /**

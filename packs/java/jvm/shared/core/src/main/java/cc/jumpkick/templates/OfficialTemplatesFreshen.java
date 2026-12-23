@@ -59,9 +59,7 @@ public final class OfficialTemplatesFreshen {
      * Best-effort freshen; never throws. Network / missing git → silent skip. Attempts are rate
      * limited to one per cache key per {@link #ATTEMPT_TTL_NANOS} (success <em>or</em> failure), so
      * short-name resolution on the engine's request path does not retry a failing fetch on every
-     * call. {@link #refreshNow} is the
-     * on-demand counterpart for a real user action ({@code jk new}/{@code init}): every call
-     * attempts a real fetch, no TTL.
+     * call.
      */
     public static void refreshQuiet(Consumer<String> log, GitProxy proxy) {
         if (log == null) log = s -> {};
@@ -71,21 +69,6 @@ public final class OfficialTemplatesFreshen {
             if (refs.isEmpty()) return; // the templates ship with the pack; no catalogue is configured
             if (!markAttempt(parse(refs.getFirst()).cacheKey(), Clock.SYSTEM.nanos())) return;
             refresh(cfg, log, true, proxy);
-        } catch (Throwable t) {
-            log.accept(skipped(t));
-        }
-    }
-
-    /**
-     * On-demand freshen for a real user action ({@code jk new}/{@code init}, engine-hosted via
-     * {@code FRESHEN_CATALOG_REQUEST}): always attempts a fetch — no TTL guard, since the caller is
-     * the engine (already the single long-lived process; a CLI-process-local TTL here would reset
-     * on every invocation and never actually gate anything). Best-effort; never throws.
-     */
-    public static void refreshNow(Consumer<String> log, GitProxy proxy) {
-        if (log == null) log = s -> {};
-        try {
-            refresh(JkTemplatesConfig.resolve(), log, false, proxy);
         } catch (Throwable t) {
             log.accept(skipped(t));
         }
@@ -475,8 +458,7 @@ public final class OfficialTemplatesFreshen {
 
     /**
      * Every way {@link #runGit} can fail, said the same way: what went wrong, which invocation, and
-     * then the tail of what git wrote to stderr when it wrote anything. Wording matches {@code
-     * GitCliExtension}, the other place jk shells out to git.
+     * then the tail of what git wrote to stderr when it wrote anything.
      */
     private static String failure(String what, List<String> args, Path stderr) {
         String tail = stderrTail(stderr);

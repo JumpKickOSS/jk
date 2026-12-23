@@ -2,7 +2,6 @@
 package cc.jumpkick.node;
 
 import cc.jumpkick.compat.BuildTool;
-import cc.jumpkick.host.Os;
 import cc.jumpkick.jsonl.MiniJson;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -52,18 +51,6 @@ public final class PackageManagerShims {
                                     .replace("%ARGS%", "%*") + "\r\n",
                     StandardCharsets.UTF_8);
         }
-    }
-
-    /**
-     * The file that runs {@code tool} installed at {@code home}: its {@code package.json} {@code
-     * bin} entry, else the native binary at the package root (pnpm from 12) or under {@code bin/}.
-     */
-    public static Path entry(BuildTool tool, Path home) throws IOException {
-        String rel = bins(home).get(tool.slug());
-        if (rel != null) return home.resolve(rel);
-        String exe = Os.isWindows() ? tool.slug() + ".exe" : tool.slug();
-        Path atRoot = home.resolve(exe);
-        return Files.exists(atRoot) ? atRoot : home.resolve("bin").resolve(exe);
     }
 
     /** A JS entry point, which {@code node} runs; anything else is executed directly. */

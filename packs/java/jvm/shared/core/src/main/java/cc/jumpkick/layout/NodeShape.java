@@ -3,7 +3,6 @@ package cc.jumpkick.layout;
 
 import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkBuildParseException;
-import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.JkBuild;
@@ -25,9 +24,9 @@ import org.jspecify.annotations.Nullable;
  * Whether a module has a node build, and where. A dedicated node module holds {@code package.json}
  * in its own directory and no JVM sources; a JVM module holds one beside its sources in {@code
  * src/main/node} (or {@code [java.node] dir}). A {@code package.json} at a JVM module's root that no
- * {@code [java.node]} table asks for is the repository's tooling and is ignored. Workspace roots and
- * modules built from a {@code pom.xml} have no node build, and neither does a module that declares no
- * {@code node} version and writes no {@code [java.node]} table.
+ * {@code [java.node]} table asks for is the repository's tooling and is ignored. A workspace root
+ * has no node build, and neither does a module that declares no {@code node} version and writes no
+ * {@code [java.node]} table.
  */
 public final class NodeShape {
 
@@ -48,11 +47,7 @@ public final class NodeShape {
 
     /** The node build {@code build} (inheritance applied) has in {@code moduleDir}. */
     public static Kind kind(JkBuild build, Path moduleDir) {
-        // A pom.xml-built module has a node build only when its shadow placed one: a tooling
-        // package.json beside a Maven module is not one.
-        if (build.isWorkspaceRoot() || (ManifestPaths.isShadowed(moduleDir) && !build.declaresNodeTable())) {
-            return Kind.NONE;
-        }
+        if (build.isWorkspaceRoot()) return Kind.NONE;
         if (build.project().nodeSpec().isEmpty() && !build.declaresNodeTable()) return Kind.NONE;
         NodeTable table = build.node();
         // A war packages its node output, whatever its sources: it is never a node module of its own.
@@ -78,60 +73,6 @@ public final class NodeShape {
     }
 
     /**
-     * As {@link #nodeDir} from {@code moduleDir}'s manifest alone, with nothing inherited: a {@code
-     * package.json} at {@code [java.node] dir}, else the module root, else {@code src/main/node},
-     * beside a manifest that names {@code node}.
-     */
-    public static @Nullable Path scannedNodeDir(Path moduleDir) {
-        TomlFile scan = scan(moduleDir);
-        if (scan == null) return null;
-        boolean declared = scan.get("java.node") != null
-                || scan.get("java.node.version") != null
-                || scan.get("java.node.workspace") != null;
-        String dir = scan.get("java.node.dir");
-        if (!declared && dir == null) return null;
-        Path nodeDir = dir != null
-                ? moduleDir.resolve(dir)
-                : Files.isRegularFile(moduleDir.resolve(NodeProject.PACKAGE_JSON))
-                        ? moduleDir
-                        : moduleDir.resolve(NodeTable.SIDE_BY_SIDE_DIR);
-        return Files.isRegularFile(nodeDir.resolve(NodeProject.PACKAGE_JSON)) ? nodeDir.normalize() : null;
-    }
-
-    /** As {@link #outputDir} from the manifest alone; see {@link #scannedNodeDir}. */
-    public static @Nullable Path scannedOutputDir(Path moduleDir) {
-        Path nodeDir = scannedNodeDir(moduleDir);
-        TomlFile scan = scan(moduleDir);
-        if (nodeDir == null || scan == null) return null;
-        String out = scan.get("java.node.out");
-        if (out == null) {
-            String framework = scan.get("java.node.framework");
-            NodeTable table = framework == null
-                    ? NodeTable.EMPTY
-                    : new NodeTable(
-                            null, framework, null, null, null, null, null, null, null, null, null, null, null, false,
-                            List.of(), Map.of(), List.of());
-            out = NodeProject.infer(nodeDir, table).out();
-        }
-        return nodeDir.resolve(out).normalize();
-    }
-
-    private static @Nullable TomlFile scan(Path moduleDir) {
-        Path manifest = ManifestPaths.manifestIn(moduleDir);
-        if (!Files.isRegularFile(manifest)) return null;
-        return TomlFile.read(manifest);
-    }
-
-    /** The node build's output directory in {@code moduleDir}, or {@code null} when it has no node build. */
-    public static @Nullable Path outputDir(JkBuild build, Path moduleDir) {
-        Path nodeDir = nodeDir(build, moduleDir);
-        return nodeDir == null
-                ? null
-                : nodeDir.resolve(NodeProject.infer(nodeDir, build.node()).out())
-                        .normalize();
-    }
-
-    /**
      * True for a dedicated node module: {@code node} resolves, {@code package.json} at the module root,
      * no JVM sources. Such a module has no JVM compile.
      */
@@ -146,7 +87,7 @@ public final class NodeShape {
      * {@code [java]}: another pack builds it), and whatever {@link NodeProject#infer} refuses (Yarn 1).
      */
     public static void check(JkBuild build, Path moduleDir) {
-        if (exempt(build, moduleDir)) return;
+        if (build.isWorkspaceRoot()) return;
         NodeTable table = build.node();
         boolean jvm = jvmSources(moduleDir);
         if (jvm
@@ -239,10 +180,6 @@ public final class NodeShape {
         if (t.toLowerCase(Locale.ROOT).startsWith("lts")) return "\"lts\"";
         Matcher m = MAJOR.matcher(t);
         return m.find() ? m.group(1) : null;
-    }
-
-    private static boolean exempt(JkBuild build, Path moduleDir) {
-        return build.isWorkspaceRoot() || ManifestPaths.isShadowed(moduleDir);
     }
 
     /** Whether the manifest in {@code moduleDir} says nothing under {@code [java]}. */

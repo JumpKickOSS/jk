@@ -2,9 +2,7 @@
 package cc.jumpkick.config;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 import org.jspecify.annotations.Nullable;
@@ -31,20 +29,9 @@ public final class TrimRegistry {
 
     private TrimRegistry() {}
 
-    /** Join {@code memo}: the next {@link #trimAll} trims it. */
+    /** Join {@code memo}. */
     public static void join(Trimmable memo) {
         MEMOS.add(memo);
-    }
-
-    /** Trim every joined memo to {@code keep} (all of it when null); how many entries went in all. */
-    public static int trimAll(@Nullable Path keep) {
-        List<Trimmable> all;
-        synchronized (MEMOS) {
-            all = new ArrayList<>(MEMOS);
-        }
-        int dropped = 0;
-        for (Trimmable m : all) dropped += m.trimOutside(keep);
-        return dropped;
     }
 
     /** Whether {@code memo} has joined. Test seam. */

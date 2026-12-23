@@ -13,9 +13,7 @@ import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -148,53 +146,5 @@ public final class ReleaseVerifier {
     /** The version and issued time {@link #parseSignedPointer} reads out of the object. */
     public static Pointer parsePointer(byte[] objectBytes) throws IOException {
         return parseSignedPointer(objectBytes).pointer();
-    }
-
-    /**
-     * Return the unique digest for {@code artifactName} from a strict coreutils checksum manifest.
-     * Every non-final line must be {@code <64 hex><two spaces><plain filename>}.
-     */
-    public static String sha256For(byte[] sumsBytes, String artifactName) throws IOException {
-        return find(sumsBytes, artifactName)
-                .orElseThrow(() -> new IOException("release SHA256SUMS has no unique exact entry for " + artifactName));
-    }
-
-    /**
-     * The digest for {@code artifactName}, or empty when the manifest simply has no such entry. A
-     * manifest that is malformed, not UTF-8, or names an artifact twice still throws: absence is an
-     * answer, corruption is not. Strict LF line endings — the signer and every verifier agree on
-     * the exact bytes, so a CRLF manifest is a different file, not the same file typed on Windows.
-     */
-    public static Optional<String> find(byte[] sumsBytes, String artifactName) throws IOException {
-        String text;
-        try {
-            text = StandardCharsets.UTF_8
-                    .newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(sumsBytes))
-                    .toString();
-        } catch (CharacterCodingException e) {
-            throw new IOException("release SHA256SUMS is not valid UTF-8", e);
-        }
-
-        Pattern entry = Pattern.compile("^([0-9A-Fa-f]{64})  ([A-Za-z0-9][A-Za-z0-9._-]*)$");
-        var seen = new HashSet<String>();
-        String found = null;
-        String[] lines = text.split("\n", -1);
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            if (line.isEmpty() && i == lines.length - 1) continue;
-            var match = entry.matcher(line);
-            if (!match.matches()) {
-                throw new IOException("release SHA256SUMS has a malformed entry");
-            }
-            String name = match.group(2);
-            if (!seen.add(name)) {
-                throw new IOException("release SHA256SUMS has a duplicate entry for " + name);
-            }
-            if (name.equals(artifactName)) found = match.group(1).toLowerCase(Locale.ROOT);
-        }
-        return Optional.ofNullable(found);
     }
 }

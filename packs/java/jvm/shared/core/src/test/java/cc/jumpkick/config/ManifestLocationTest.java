@@ -9,7 +9,6 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.run.SourceLocation;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -476,29 +475,6 @@ class ManifestLocationTest {
 
         assertThat(e.getMessage()).startsWith(root + ": ").contains("lib");
         assertThat(e.location()).isEqualTo(SourceLocation.of(root));
-    }
-
-    @Test
-    void a_dependency_is_located_at_its_key_in_the_member_that_declares_it(@TempDir Path dir) throws Exception {
-        write(dir, """
-                name = "ws"
-                version = "0.1.0"
-
-                [java]
-                group = "x.y"
-                version = 25
-
-                [workspace]
-                members = ["app"]
-                """);
-        Path member = Files.createDirectories(dir.resolve("app"));
-        Path memberFile = write(
-                member,
-                HEAD + "version = 25\n\n[java.dependencies]\nlib = { group = \"com.example\", version = \"1.0\" }\n");
-
-        assertThat(ManifestLocator.dependency(dir, List.of("absent:thing", "com.example:lib")))
-                .isEqualTo(new SourceLocation(memberFile.toString(), 9, 1));
-        assertThat(ManifestLocator.dependency(dir, List.of("absent:thing"))).isNull();
     }
 
     private static SourceLocation locationOf(Path file) {

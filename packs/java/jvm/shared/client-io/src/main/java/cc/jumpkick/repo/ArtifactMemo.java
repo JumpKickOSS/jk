@@ -69,11 +69,6 @@ public record ArtifactMemo(
         this(coordinate, mtimeMillis, size, sha256, null, false);
     }
 
-    /** A memo that records {@code packagedBy} and no download. */
-    public ArtifactMemo(String coordinate, long mtimeMillis, long size, String sha256, @Nullable String packagedBy) {
-        this(coordinate, mtimeMillis, size, sha256, packagedBy, false);
-    }
-
     /**
      * Memo path for a Maven-relative artifact path. The path comes from a lock row, so it is
      * resolved through {@link MavenLayout#safeResolve}: a memo is a write, and a write sink
@@ -133,11 +128,6 @@ public record ArtifactMemo(
             throws IOException {
         return new ArtifactMemo(
                 coordinate, Files.getLastModifiedTime(blob).toMillis(), Files.size(blob), sha256, packagedBy, fetched);
-    }
-
-    /** This memo with {@code packagedBy} as its packaging engine. */
-    public ArtifactMemo withPackagedBy(@Nullable String engineSha256) {
-        return new ArtifactMemo(coordinate, mtimeMillis, size, sha256, engineSha256, fetched, published);
     }
 
     /** This memo with {@code checksum}, {@code <algorithm>:<hex>}, as what the repository published for its bytes. */
@@ -221,15 +211,7 @@ public record ArtifactMemo(
         return true;
     }
 
-    /**
-     * The memo of {@code blob}'s bytes as one read finds them, or empty when the file was replaced
-     * or changed while it was read: a memo pairs a digest only with the stat of the file hashed.
-     */
-    public static Optional<ArtifactMemo> ofRead(Path blob, String coordinate) throws IOException {
-        return ofRead(blob, coordinate, () -> {});
-    }
-
-    /** As {@link #ofRead(Path, String)}, running {@code read} after the hash: a test seam. */
+    /** The memo of {@code file}'s hash, running {@code read} after the hash: a test seam. */
     static Optional<ArtifactMemo> ofRead(Path blob, String coordinate, Runnable read) throws IOException {
         Hashed hashed = hash(blob, coordinate, read);
         return hashed.stable() ? Optional.of(hashed.memo()) : Optional.empty();

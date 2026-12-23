@@ -32,12 +32,4 @@ public final class JdkOwnership {
     public static boolean isJkOwned(Path installDir) {
         return JkOwnership.isOwned(installDir);
     }
-
-    /**
-     * Resolve the install directory from a JAVA_HOME (unwraps macOS {@code Contents/Home}) and
-     * check ownership.
-     */
-    public static boolean isJkOwnedJavaHome(Path javaHome) {
-        return isJkOwned(IntellijJdkDir.installDirOf(javaHome));
-    }
 }

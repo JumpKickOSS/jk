@@ -42,11 +42,6 @@ public record JkM2Config(Mode mode, boolean autoClean, int cleanAfterDays) {
             this.spelling = spelling;
         }
 
-        /** The word {@code config.toml} and {@code JK_M2_INTEGRATION} spell this mode with. */
-        public String spelling() {
-            return spelling;
-        }
-
         /**
          * The mode {@code raw} names, or null. A boolean keeps what it meant before the modes had
          * names: {@code false} is {@link #OFF} and {@code true}, which then wrote downloads through,

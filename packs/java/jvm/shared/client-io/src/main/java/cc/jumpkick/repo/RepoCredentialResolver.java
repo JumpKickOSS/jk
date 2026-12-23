@@ -7,7 +7,6 @@ import cc.jumpkick.config.CredentialHelpers;
 import cc.jumpkick.config.GlobalConfig;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.ReferenceResolver;
-import cc.jumpkick.config.ResolvedSecrets;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SecretFiles;
 import cc.jumpkick.credential.RepoCredential;
@@ -77,10 +76,6 @@ public final class RepoCredentialResolver {
 
     /** The repositories the user's own config declares — a declaration the project cannot edit. */
     private final Supplier<List<RepositorySpec>> userRepositories;
-
-    public RepoCredentialResolver() {
-        this(BuildEnv::get, MavenSettings.current());
-    }
 
     /** Every collaborator explicit — tests. */
     public RepoCredentialResolver(
@@ -171,19 +166,8 @@ public final class RepoCredentialResolver {
      * Resolve credentials for the repository named {@code repoId} at {@code url}. {@code inline} is
      * the credential declared inline in {@code jk.toml} (empty when none / not yet parsed). Never
      * returns null; falls back to {@link RepoCredential#ANONYMOUS}.
-     *
-     * <p>Whatever it returns is also filed with {@link ResolvedSecrets}. This is the one funnel all
-     * five sources pass through and the only place in jk that holds the value before anything can
-     * print it, so it is where the redactor gets told. Nothing here inspects a name to decide
-     * secrecy — the value is secret because this method just resolved it as a credential.
      */
     public RepoCredential resolve(@Nullable String repoId, @Nullable URI url, Optional<RepoCredential> inline) {
-        RepoCredential credential = select(repoId, url, inline);
-        ResolvedSecrets.record(credential.secret());
-        return credential;
-    }
-
-    private RepoCredential select(@Nullable String repoId, @Nullable URI url, Optional<RepoCredential> inline) {
         // 1. inline: the user's own declaration of this id at this origin, whatever the project
         // wrote (the resolver sees one merged declaration per id, a project's beating the user's),
         // else the project's. ${VAR} expands here, where the request's environment is in scope.

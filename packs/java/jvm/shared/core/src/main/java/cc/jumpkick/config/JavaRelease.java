@@ -4,10 +4,9 @@ package cc.jumpkick.config;
 /**
  * The bounds on {@code java}, the {@code --release} a module compiles for. jk's floor is {@link
  * #FLOOR}, the oldest level it builds and tests for by default; a level below it is not refused,
- * since the toolchain JDK cross-compiles for it, but it is a module the build warns about once
- * ({@link #floorNote}) — the place for it is a module whose sources or dependencies still need an
- * API a later JDK removed. Below {@link #OLDEST} no current javac has a {@code --release}, so the
- * manifest refuses it.
+ * since the toolchain JDK cross-compiles for it; the place for it is a module whose sources or
+ * dependencies still need an API a later JDK removed. Below {@link #OLDEST} no current javac has a
+ * {@code --release}, so the manifest refuses it.
  */
 public final class JavaRelease {
 
@@ -18,15 +17,4 @@ public final class JavaRelease {
     public static final int OLDEST = 8;
 
     private JavaRelease() {}
-
-    /** True for a declared level ({@code 0} is inherited or unset) below {@link #FLOOR}. */
-    public static boolean belowFloor(int java) {
-        return java > 0 && java < FLOOR;
-    }
-
-    /** The one sentence a module compiling below the floor gets, once per build. */
-    public static String floorNote(int java) {
-        return "java " + java + " is below JumpKick's minimum " + FLOOR + "; raise it to [java] version = " + FLOOR
-                + " when you can";
-    }
 }

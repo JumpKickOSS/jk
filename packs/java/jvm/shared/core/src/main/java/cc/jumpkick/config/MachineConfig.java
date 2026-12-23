@@ -83,14 +83,4 @@ public record MachineConfig<T extends @Nullable Object>(T builtIn, Predicate<T> 
         }
         return floor;
     }
-
-    /**
-     * One layer's raw read, judged by this setting's rule and nothing else — for a caller that must
-     * keep the layer separate (a unit it has to convert, a "was it set at all?" question)
-     * rather than collapse it here. A rejected value comes back {@code null}, so it ranks exactly
-     * like an absent one.
-     */
-    public @Nullable T accept(@Nullable T read) {
-        return read != null && valid.test(read) ? read : null;
-    }
 }

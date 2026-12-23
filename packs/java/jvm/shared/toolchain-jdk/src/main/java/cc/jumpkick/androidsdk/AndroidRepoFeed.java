@@ -114,11 +114,6 @@ public final class AndroidRepoFeed {
         return licenseTexts.get(id);
     }
 
-    /** Every license id → text in the feed, in document order. */
-    public Map<String, String> licenses() {
-        return Map.copyOf(licenseTexts);
-    }
-
     /**
      * The feed's spelling of the running OS: {@code linux} / {@code macosx} / {@code windows}.
      */

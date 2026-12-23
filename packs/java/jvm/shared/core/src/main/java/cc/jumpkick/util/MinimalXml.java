@@ -73,13 +73,6 @@ public final class MinimalXml {
             return children.remove(child);
         }
 
-        /** Direct child elements, in order. */
-        public List<Element> elements() {
-            List<Element> out = new ArrayList<>();
-            for (Node n : children) if (n instanceof Element e) out.add(e);
-            return out;
-        }
-
         /** Direct child elements with the given name, in order. */
         public List<Element> elements(String childName) {
             List<Element> out = new ArrayList<>();

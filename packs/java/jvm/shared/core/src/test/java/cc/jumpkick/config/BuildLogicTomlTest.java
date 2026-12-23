@@ -76,16 +76,6 @@ class BuildLogicTomlTest {
     }
 
     @Test
-    void has_stem_sees_gate_kts_and_suffixes() throws IOException {
-        manifest("name = \"demo\"\n");
-        Files.createDirectories(dir.resolve(".jk/scripts"));
-        assertThat(BuildLogicToml.hasStem(dir, "guard")).isFalse();
-        Files.writeString(dir.resolve(".jk/scripts/guard.groovy"), "//\n");
-        assertThat(BuildLogicToml.hasStem(dir, "guard")).isTrue();
-        assertThat(BuildLogicToml.hasStem(dir, "after-build")).isFalse();
-    }
-
-    @Test
     void only_jk_scripts_is_build_logic_and_jk_alone_is_not() throws IOException {
         manifest("name = \"demo\"\n");
         Files.createDirectories(dir.resolve(".jk/ci"));
@@ -94,20 +84,5 @@ class BuildLogicTomlTest {
         assertThat(BuildLogicToml.dirs(dir)).isEmpty();
         Files.createDirectories(dir.resolve(".jk/scripts"));
         assertThat(BuildLogicToml.dirs(dir)).containsExactly(dir.resolve(".jk/scripts"));
-    }
-
-    @Test
-    void a_script_left_at_the_top_of_jk_is_named_and_not_read() throws IOException {
-        manifest("name = \"demo\"\n");
-        assertThat(BuildLogicToml.strayScriptsNote(dir)).isNull();
-        Files.createDirectories(dir.resolve(".jk/scripts"));
-        Files.writeString(dir.resolve(".jk/guard.groovy"), "//\n");
-        Files.writeString(dir.resolve(".jk/before-compile.kts"), "//\n");
-        Files.writeString(dir.resolve(".jk/notes.txt"), "not a script\n");
-        assertThat(BuildLogicToml.hasStem(dir, "guard")).isFalse();
-        assertThat(BuildLogicToml.strayScripts(dir)).containsExactly("before-compile.kts", "guard.groovy");
-        assertThat(BuildLogicToml.strayScriptsNote(dir))
-                .isEqualTo("before-compile.kts, guard.groovy are at the top of .jk/ and will not run:"
-                        + " build scripts live in .jk/scripts/");
     }
 }

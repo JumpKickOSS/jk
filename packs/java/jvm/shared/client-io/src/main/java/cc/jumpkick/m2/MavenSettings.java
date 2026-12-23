@@ -302,23 +302,17 @@ public final class MavenSettings {
         return settingsXml == null ? EMPTY : SettingsXml.read(SettingsXml.parse(settingsXml), SettingsValues.of(env));
     }
 
-    /** The user file over the installation file, both located through the ambient environment. */
-    public static MavenSettings load() {
-        return load(BuildEnv.ambient()).warn();
-    }
-
-    /** As {@link #load()} with the environment given, without saying the warnings — tests. */
+    /** The settings under the environment given, without saying the warnings — tests. */
     static MavenSettings load(Function<String, @Nullable String> env) {
         return Parsed.of(env).expand(SettingsValues.of(env));
     }
 
     /**
-     * {@link #load()} for the request being served. The parse is memoized on the two files'
-     * identity: the engine is resident and asks per request — the proxy selector once per HTTP
-     * request — so the files are re-read only when they change, and a file that appears or is
-     * edited is seen by the next request. The expansion is the request's own: it is reused only
-     * while every variable it read answers the same, so one shell's {@code ${env.NEXUS_PASSWORD}}
-     * is never another's.
+     * The settings for the request being served. The parse is memoized on the two files' identity:
+     * the engine is resident and asks per request — the proxy selector once per HTTP request — so
+     * the files are re-read only when they change, and a file that appears or is edited is seen by
+     * the next request. The expansion is the request's own: it is reused only while every variable
+     * it read answers the same, so one shell's {@code ${env.NEXUS_PASSWORD}} is never another's.
      */
     public static MavenSettings current() {
         Function<String, @Nullable String> env = BuildEnv.ambient();

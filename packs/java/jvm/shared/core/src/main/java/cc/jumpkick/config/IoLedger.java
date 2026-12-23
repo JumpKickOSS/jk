@@ -143,25 +143,6 @@ public final class IoLedger {
         remoteDown(sizeOf(file));
     }
 
-    /** Bytes uploaded to a remote build cache (records and blobs this run shared). */
-    public void cacheUp(long bytes) {
-        if (bytes > 0) cacheUp.add(bytes);
-    }
-
-    /**
-     * Records and blobs this run offered a remote build cache that it did not store: refused, or
-     * failed past their retries. Counts, not bytes; the run's closing line says why.
-     */
-    public void cacheNotStored(int records, int blobs) {
-        if (records > 0) cacheRecordsNotStored.add(records);
-        if (blobs > 0) cacheBlobsNotStored.add(blobs);
-    }
-
-    /** Bytes fetched from a remote build cache (blobs of records this run restored). */
-    public void cacheDown(long bytes) {
-        if (bytes > 0) cacheDown.add(bytes);
-    }
-
     /** Bytes written into the local build cache (this run's action outputs). */
     public void localUp(long bytes) {
         if (bytes > 0) localUp.add(bytes);

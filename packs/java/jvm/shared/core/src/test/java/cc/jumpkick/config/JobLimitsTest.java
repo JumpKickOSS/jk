@@ -8,38 +8,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** The job knobs resolve from an explicit environment and file, so no test depends on the JVM's own. */
 class JobLimitsTest {
-
-    @Test
-    void unset_environment_yields_the_documented_defaults() {
-        JobLimits limits = JobLimits.resolve(k -> null);
-        assertThat(limits).isEqualTo(JobLimits.DEFAULTS);
-        assertThat(limits.heartbeatMs()).isEqualTo(registryDefault("JK_ENGINE_HEARTBEAT_MS"));
-        assertThat(limits.deadlineMs()).isEqualTo(registryDefault("JK_ENGINE_JOB_DEADLINE_MS"));
-        assertThat(limits.detachedDeadlineMs()).isEqualTo(registryDefault("JK_ENGINE_DETACHED_DEADLINE_MS"));
-        assertThat(limits.deadlineGraceMs()).isEqualTo(registryDefault("JK_ENGINE_JOB_DEADLINE_GRACE_MS"));
-        assertThat(limits.cancelGraceMs()).isEqualTo(registryDefault("JK_CANCEL_GRACE_MS"));
-        assertThat(limits.drainDeadlineMs()).isEqualTo(registryDefault("JK_ENGINE_DRAIN_DEADLINE_MS"));
-    }
-
-    /**
-     * A socket job's EOF is its deadline, so its wall cap is off by default; a detached job has
-     * nothing but the clock, so its cap is on by default and is the one job knob with a file key.
-     */
-    @Test
-    void only_the_detached_deadline_is_on_by_default() {
-        assertThat(JobLimits.DEFAULTS.deadlineMs()).isZero();
-        assertThat(JobLimits.DEFAULTS.detachedDeadlineMs())
-                .isEqualTo(Duration.ofHours(1).toMillis());
-        assertThat(EngineControls.TABLE.stream().map(EngineControls.Control::toml))
-                .contains("detached-deadline-ms")
-                .doesNotContain("job-deadline-ms");
-    }
 
     @Test
     void the_detached_deadline_reads_env_over_file_over_default() {
@@ -156,14 +129,5 @@ class JobLimitsTest {
                         .withJobLimits(new JobLimits(1L, 2L, 4L, 3L, 500L, 6L, 7L))
                         .jobLimits())
                 .isEqualTo(new JobLimits(1L, 2L, 4L, 3L, 500L, 6L, 7L));
-    }
-
-    /** The default {@code docs/user/engine.md} renders for {@code env}, so the two cannot disagree. */
-    private static long registryDefault(String env) {
-        return Stream.concat(EngineControls.PROCESS.stream(), EngineControls.TABLE.stream())
-                .filter(c -> c.env().equals(env))
-                .mapToLong(c -> Long.parseLong(c.defaultValue()))
-                .findFirst()
-                .orElseThrow();
     }
 }

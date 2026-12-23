@@ -78,12 +78,6 @@ public final class S3Transport implements ObjectStoreTransport {
         this.clock = clock;
     }
 
-    /** Resolve endpoint/region/credentials from the AWS environment for an {@code s3://} URL. */
-    public static S3Transport fromEnv(
-            Http http, URI s3Url, AwsCredentialChain chain, Function<String, @Nullable String> env) {
-        return forS3(http, s3Url, ObjectStoreConfig.EMPTY, chain, env);
-    }
-
     /**
      * Transport for an {@code s3://} URL, merging explicit per-repo {@link ObjectStoreConfig} (from
      * {@code jk.toml}) over the AWS environment / default chain. Region: config → chain (env/profile)

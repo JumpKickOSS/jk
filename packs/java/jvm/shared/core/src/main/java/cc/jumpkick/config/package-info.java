@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Locates, reads, and merges user/project configuration through a shared SPI
- * ({@link cc.jumpkick.config.ConfigSources}, {@link cc.jumpkick.config.TomlValues},
+ * ({@link cc.jumpkick.config.TomlValues},
  * {@link cc.jumpkick.config.EnvValues}).
  *
  * <p>Layered settings ({@code [config]}, {@code [java.forge]}): user-global → project

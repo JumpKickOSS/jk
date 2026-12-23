@@ -13,11 +13,6 @@ public final class IdeGenerators {
 
     private IdeGenerators() {}
 
-    /** Every generator, IntelliJ first. */
-    public static List<IdeGenerator> all() {
-        return ALL;
-    }
-
     /** Run one generator; {@code preview} lists the files without writing them. */
     public static IdeGeneration run(IdeGenerator generator, IdeModel model, boolean preview) throws IOException {
         IdeOutput out = preview ? IdeOutput.preview() : IdeOutput.writing();

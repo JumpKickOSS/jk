@@ -13,9 +13,4 @@ public enum IdeTarget {
     IdeTarget(String label) {
         this.label = label;
     }
-
-    /** Human label for the shared {@code IDE} wedge phase ({@code JetBrains IDEA}, {@code VS Code}). */
-    public String label() {
-        return label;
-    }
 }

@@ -39,16 +39,8 @@ public final class Probes {
     }
 
     /**
-     * As {@link #defaultChain()} with jk's own probe rooted at {@code sharedRoot} — the caller's
-     * managed JDK root rather than this process's — and every other probe as usual.
-     */
-    public static List<LocalToolProbe> defaultChain(Path sharedRoot) {
-        return defaultChain(sharedRoot, null);
-    }
-
-    /**
-     * As {@link #defaultChain(Path)}, also reading the {@code gradle.properties} in {@code
-     * buildRoot}, the root of the build being run, when it is not null.
+     * The default probe chain, also reading the {@code gradle.properties} in {@code buildRoot}, the
+     * root of the build being run, when it is not null.
      */
     public static List<LocalToolProbe> defaultChain(Path sharedRoot, @Nullable Path buildRoot) {
         return restrict(fullChain(JkProbe.sharedRoot(sharedRoot), buildRoot), JkDirs.env(ALLOWLIST_ENV));

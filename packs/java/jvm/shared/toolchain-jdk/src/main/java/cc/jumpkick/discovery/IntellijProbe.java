@@ -41,11 +41,6 @@ public final class IntellijProbe implements LocalToolProbe {
         this.jdksRoot = jdksRoot;
     }
 
-    /** Test seam: synthetic user.home + os.name pair. */
-    public static IntellijProbe forPlatform(String osName, String userHome) {
-        return new IntellijProbe(defaultRoot(osName, userHome));
-    }
-
     static Path defaultRoot(String osName, String userHome) {
         String lower = osName.toLowerCase(Locale.ROOT);
         Path home = Path.of(userHome);

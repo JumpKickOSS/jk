@@ -8,12 +8,9 @@ import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,16 +27,13 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Lookups accept an artifact name, full package key ({@code g:a:type:classifier}), or bare GA —
  * the same aliasing the lockfile index always had. A coordinate the lock holds at one version for
- * main and another for test has two rows under one name; a graph built {@linkplain #forLock(Lockfile,
- * Collection) for a scope} answers with the row in that scope, and a graph built for none with the
- * lock's last row. The reverse adjacency is materialized lazily: tree/graph renders never pay for it.
+ * main and another for test has two rows under one name; a graph built for a scope answers with the
+ * row in that scope, and a graph built for none with the lock's last row. The reverse adjacency is
+ * materialized lazily: tree/graph renders never pay for it.
  */
 public final class LockGraph {
 
     private static final LockGraph EMPTY = new LockGraph(Map.of(), Map.of(), Map.of(), Set.of(), Map.of(), Map.of());
-
-    /** Module → the members-annotation of every partition row its subtree reaches; see {@link #subtreeKey}. */
-    private final Map<String, String> subtreeMembers = new HashMap<>();
 
     private final Map<String, Lockfile.Artifact> byModule;
     /** Artifact name → version-stripped dep modules, lock order. */
@@ -88,19 +82,6 @@ public final class LockGraph {
      */
     public record AddedRoot(String reason, @Nullable String units) {}
 
-    /**
-     * This graph with {@code added} (root {@code group:artifact} → why jk added it) as roots too, so
-     * a walk to a row only jk's own roots reach ends at one of them. A declared root stays declared.
-     */
-    public LockGraph withAddedRoots(Map<String, AddedRoot> added) {
-        if (added.isEmpty()) return this;
-        Map<String, AddedRoot> kept = new LinkedHashMap<>();
-        added.forEach((module, root) -> {
-            if (!isRoot(module)) kept.put(ga(module), root);
-        });
-        return new LockGraph(byModule, forward, forwardSorted, declaredRoots, rootDeclarations, Map.copyOf(kept));
-    }
-
     /** Why jk added root {@code module}, or null when it is not a root jk added. */
     public @Nullable String addedReason(String module) {
         AddedRoot added = addedRoots.get(ga(module));
@@ -120,21 +101,13 @@ public final class LockGraph {
             @Nullable JkBuild project, @Nullable Lockfile lock, @Nullable Path projectDir, FeatureSelection selection) {
         Set<String> roots = project == null
                 ? Set.of()
-                : new LinkedHashSet<>(DependencyTree.collectRoots(project, projectDir, selection));
-        return build(lock, roots, DependencyTree.collectRootDeclarations(project, projectDir, selection), Set.of());
+                : new LinkedHashSet<>(DeclaredRoots.collectRoots(project, projectDir, selection));
+        return build(lock, roots, DeclaredRoots.collectRootDeclarations(project, projectDir, selection), Set.of());
     }
 
     /** Lock-only graph (no declared roots) — per-member locks in workspace renders. */
     public static LockGraph forLock(@Nullable Lockfile lock) {
         return build(lock, Set.of(), Map.of(), Set.of());
-    }
-
-    /**
-     * Lock-only graph as one scope section reads it: where a name has several rows, the one in any
-     * of {@code scopes} answers for it, so a test-only version never stands in for the main one.
-     */
-    public static LockGraph forLock(@Nullable Lockfile lock, Collection<Scope> scopes) {
-        return build(lock, Set.of(), Map.of(), Set.copyOf(scopes));
     }
 
     private static LockGraph build(
@@ -183,53 +156,6 @@ public final class LockGraph {
         return pkg;
     }
 
-    /**
-     * The members a partition row is read by, as the tree and {@code jk why} print it: {@code " (for
-     * a, b)"}; empty for the workspace's own row or a module not in the lock.
-     */
-    public String membersTag(String module) {
-        Lockfile.Artifact pkg = artifact(module);
-        return pkg == null ? "" : membersTag(pkg);
-    }
-
-    private static String membersTag(Lockfile.Artifact pkg) {
-        return pkg.isPartition() ? " (for " + String.join(", ", pkg.members()) + ")" : "";
-    }
-
-    /**
-     * What makes {@code module}'s subtree the one this graph's reader sees: the module, plus the
-     * members of every partition row the subtree reaches. Two members whose locks fold the same
-     * coordinate to different rows below it get different keys, so a tree that marks a subtree as
-     * shown by this key expands it again for the reader whose rows differ instead of folding it to
-     * a back-reference.
-     */
-    public String subtreeKey(String module) {
-        Lockfile.Artifact pkg = artifact(module);
-        if (pkg == null) return module;
-        return module + subtreeMembers(pkg.name(), new HashSet<>());
-    }
-
-    private String subtreeMembers(String name, Set<String> onPath) {
-        String known = subtreeMembers.get(name);
-        if (known != null) return known;
-        if (!onPath.add(name)) return "";
-        Lockfile.Artifact pkg = artifact(name);
-        TreeSet<String> tags = new TreeSet<>();
-        if (pkg != null) {
-            if (pkg.isPartition()) tags.add(membersTag(pkg));
-            for (String child : forward.getOrDefault(pkg.name(), List.of())) {
-                Lockfile.Artifact row = artifact(child);
-                if (row == null) continue;
-                String below = subtreeMembers(row.name(), onPath);
-                if (!below.isEmpty()) tags.add(below);
-            }
-        }
-        onPath.remove(name);
-        String joined = String.join("", tags);
-        subtreeMembers.put(name, joined);
-        return joined;
-    }
-
     /** Version-stripped children of {@code module} in lock order; empty when not in the lock. */
     public List<String> forward(String module) {
         Lockfile.Artifact pkg = artifact(module);
@@ -258,8 +184,8 @@ public final class LockGraph {
     }
 
     /**
-     * True when {@code module} is a root, matching package key or GA form: declared, or added by jk
-     * ({@link #withAddedRoots}).
+     * True when {@code module} is a root, matching package key or GA form: declared, or added by
+     * jk.
      */
     public boolean isRoot(String module) {
         if (addedRoots.containsKey(ga(module))) return true;
@@ -292,15 +218,7 @@ public final class LockGraph {
     // ---- the one home for the shared primitives --------------------------------------------
 
     /**
-     * Lock index by artifact name, full package key, and bare GA. GA aliases resolve to the
-     * default-jar row when one exists.
-     */
-    static Map<String, Lockfile.Artifact> indexByModule(Lockfile lock) {
-        return indexByModule(lock, Set.of());
-    }
-
-    /**
-     * As {@link #indexByModule(Lockfile)}; with {@code scopes} given, a row in one of them is never
+     * The rows of {@code lock} by module; with {@code scopes} given, a row in one of them is never
      * displaced under its name by a row in none of them, so a scope-split coordinate indexes to the
      * row the section reads.
      */

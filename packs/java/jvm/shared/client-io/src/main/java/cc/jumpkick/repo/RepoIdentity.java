@@ -2,14 +2,12 @@
 package cc.jumpkick.repo;
 
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.lock.RepoStoreDirs;
 import cc.jumpkick.model.RepositorySpec;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,8 +32,6 @@ public final class RepoIdentity {
             canonicalOrigin(RepositorySpec.MAVEN_CENTRAL.url()), RepositorySpec.CENTRAL,
             canonicalOrigin(RepositorySpec.GOOGLE_MAVEN.url()), RepositorySpec.GOOGLE,
             canonicalOrigin(RepositorySpec.JUMPKICK.url()), RepositorySpec.JUMPKICK_NAME);
-
-    private static final Pattern DERIVED_ID = Pattern.compile(".+-[0-9a-f]{12}");
 
     /** Hex digits of the canonical origin's SHA-256 that follow the host in a derived id. */
     private static final int DIGEST_CHARS = 12;
@@ -113,28 +109,12 @@ public final class RepoIdentity {
         return s.isEmpty() ? "origin" : s;
     }
 
-    /** True when {@code id} is a reserved public-origin id ({@link RepoStoreDirs#isReservedName}). */
-    public static boolean isReserved(String id) {
-        return RepoStoreDirs.isReservedName(id);
-    }
-
     /** The canonical origin a reserved id stands for, or {@code null} when {@code id} is not reserved. */
     public static @Nullable String reservedOrigin(String id) {
         for (Map.Entry<String, String> e : RESERVED.entrySet()) {
             if (e.getValue().equals(id)) return e.getKey();
         }
         return null;
-    }
-
-    /**
-     * True when a directory name under {@code repos/} has the shape this class produces — a
-     * reserved id, the first-party shelf, or {@code <host>-<12 hex>} — so a path walker can tell
-     * the store root from a group segment without knowing every store on disk.
-     */
-    public static boolean looksLikeStoreId(String name) {
-        return isReserved(name)
-                || RepositorySpec.JK_LOCAL.equals(name)
-                || DERIVED_ID.matcher(name).matches();
     }
 
     private static int defaultPort(String scheme) {

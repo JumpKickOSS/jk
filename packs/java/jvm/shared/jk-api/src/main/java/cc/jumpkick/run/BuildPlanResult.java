@@ -72,8 +72,8 @@ public record BuildPlanResult(
      * that tool's own name for the diagnostic ({@code compiler.err.cant.resolve.location}), {@code
      * ""} when the tool reports text only. {@code suite} is a test failure's suite ({@link
      * TestFailureInfo#suite}). {@code conflict} is an unsatisfiable resolve's conflict as one JSON
-     * object (the resolver's {@code Conflict.toMap()}: {@code conclusion}, {@code packages}, {@code
-     * facts}, {@code declared}), {@code ""} for every other diagnostic.
+     * object ({@code conclusion}, {@code packages}, {@code facts}, {@code declared}), {@code ""} for
+     * every other diagnostic.
      */
     public record Diagnostic(
             String step,

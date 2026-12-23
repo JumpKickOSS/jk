@@ -33,8 +33,7 @@ final class ManifestEnv {
      * }</pre>
      *
      * <p>Values are stored exactly as written; {@code ${target}}, {@code ${module}} and {@code
-     * ${VAR}} are expanded later by {@link TestEnvValues}, because the forked JVM wants real values
-     * while the run-tests cache key wants portable tokens. This is one of the few positions where
+     * ${VAR}} are expanded later by {@link TestEnvValues}. This is one of the few positions where
      * {@code ${VAR}} is legal at all — see {@link Interpolation}.
      *
      * <p>A bare string is a name and nothing else: it may not carry {@code =} or {@code ${…}}.

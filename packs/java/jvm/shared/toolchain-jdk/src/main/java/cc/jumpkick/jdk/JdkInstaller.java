@@ -24,8 +24,6 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongConsumer;
 import org.jspecify.annotations.Nullable;
 
@@ -49,61 +47,6 @@ public final class JdkInstaller {
 
     /** Prefix for the tree an archive is unpacked into under the jdks root before its rename. */
     private static final String STAGE_PREFIX = ".stage-";
-
-    /**
-     * Scratch this process created and has not finished with: the archive being streamed, and the
-     * staging tree being unpacked into. Drained by {@link #reapInFlight} when the user cancels.
-     *
-     * <p>Every entry was made by {@code createTempFile} / {@code createTempDirectory} in this
-     * process, so the path in hand <em>is</em> the ownership evidence — there is no shared-root
-     * question of the kind {@code JkOwnership} exists for. Weakly typed as paths rather
-     * than a richer handle because the only thing the cancel path does with them is unlink.
-     */
-    private static final Set<Path> IN_FLIGHT = ConcurrentHashMap.newKeySet();
-
-    /**
-     * Unlink the scratch this process was still using, and report the bytes reclaimed.
-     *
-     * <p>Ctrl-C ends in {@code Runtime.halt}, which neither runs shutdown hooks nor unwinds the
-     * stack, so the {@code finally} blocks that normally delete this scratch never execute. The
-     * scratch's backstop, {@link #sweepStaleScratch}, spares anything younger than six hours so it
-     * cannot yank a concurrent install's archive or stage. Deleting a path this process holds from
-     * its own creation cannot make that mistake, so this runs at once on cancel and the age-based
-     * sweep is the fallback for a process that died without getting here.
-     *
-     * <p>Never throws: it runs on the SIGINT thread, moments before the halt. On POSIX an unlink of a
-     * file another thread still has open succeeds (the writer keeps its descriptor); on Windows it
-     * can fail, and a file left for the sweep is the right answer there.
-     */
-    public static long reapInFlight() {
-        long bytes = 0;
-        for (Path p : IN_FLIGHT) {
-            IN_FLIGHT.remove(p);
-            try {
-                if (Files.isDirectory(p)) {
-                    bytes += sizeOfTree(p);
-                    PathUtil.deleteRecursively(p);
-                } else {
-                    bytes += Files.exists(p) ? Files.size(p) : 0L;
-                    Files.deleteIfExists(p);
-                }
-            } catch (IOException | RuntimeException stillOpenOrGone) {
-                // Best-effort by contract; sweepStaleScratch is the fallback.
-                Log.debug("reapInFlight: Best-effort by contract", stillOpenOrGone);
-            }
-        }
-        return bytes;
-    }
-
-    private static long sizeOfTree(Path root) {
-        long[] total = {0L};
-        try {
-            PathUtil.forEachRegularFile(root, (f, attrs) -> total[0] += attrs.size());
-        } catch (IOException unreadable) {
-            return total[0];
-        }
-        return total[0];
-    }
 
     private final Http http;
     private final JdkRegistry registry;
@@ -201,7 +144,6 @@ public final class JdkInstaller {
             throws IOException, InterruptedException {
         Path downloads = prepareDownloadDir();
         Path archive = Files.createTempFile(downloads, DOWNLOAD_PREFIX, "-" + extensionFor(entry.packageType()));
-        IN_FLIGHT.add(archive);
         boolean keep = false;
         try {
             long bytes = streamingDownload(
@@ -211,9 +153,6 @@ public final class JdkInstaller {
             SessionContext.current().io().remoteDown(bytes);
             return new DownloadedArchive(archive, bytes);
         } finally {
-            // Handed to extractInstalled on success, which owns it from here; either way this
-            // method is no longer the one that would have to clean it up on a cancel.
-            IN_FLIGHT.remove(archive);
             if (!keep) Files.deleteIfExists(archive);
         }
     }
@@ -230,11 +169,10 @@ public final class JdkInstaller {
         try {
             StaleScratch.sweep(registry.jdksRoot(), STAGE_PREFIX);
             Path stagingDir = Files.createTempDirectory(registry.jdksRoot(), STAGE_PREFIX);
-            IN_FLIGHT.add(stagingDir);
             try {
                 ArchiveExtractor.extract(dl.path(), stagingDir, entry.packageType());
             } catch (IOException | RuntimeException e) {
-                discardStaging(stagingDir);
+                deleteRecursively(stagingDir);
                 throw e;
             }
             moveIntoPlace(stagingDir, target, javaHome);
@@ -342,15 +280,15 @@ public final class JdkInstaller {
         try {
             Files.move(ArchiveExtractor.root(stagingDir), target);
         } catch (FileSystemException raced) {
-            discardStaging(stagingDir);
+            deleteRecursively(stagingDir);
             if (!completeInstall(target, javaHome)) throw raced;
         } catch (IOException | RuntimeException e) {
-            discardStaging(stagingDir);
+            deleteRecursively(stagingDir);
             throw e;
         }
         // Drop the (now-empty) staging wrapper when the root lifted was a child; when the
         // rename consumed the stage itself this is a no-op.
-        discardStaging(stagingDir);
+        deleteRecursively(stagingDir);
         JdkOwnership.mark(target);
     }
 
@@ -414,17 +352,6 @@ public final class JdkInstaller {
         Files.createDirectories(dir);
         StaleScratch.sweep(dir, DOWNLOAD_PREFIX);
         return dir;
-    }
-
-    /**
-     * Delete the scratch a killed or canceled install left under {@code jdksRoot}: partial archives
-     * under {@code .downloads} and half-unpacked {@code .stage-*} trees, each only once it is older
-     * than {@link StaleScratch#AGE}, so a concurrent install's scratch is never yanked. The install
-     * path sweeps on its own; {@code jk jdk} commands that do not download call this once each.
-     */
-    public static void sweepStaleScratch(Path jdksRoot) {
-        StaleScratch.sweep(jdksRoot.resolve(DOWNLOAD_DIR), DOWNLOAD_PREFIX);
-        StaleScratch.sweep(jdksRoot, STAGE_PREFIX);
     }
 
     /**
@@ -525,12 +452,6 @@ public final class JdkInstaller {
             case "targz" -> "tar.gz";
             default -> archiveType;
         };
-    }
-
-    /** Delete a staging tree and stop tracking it — the two always happen together. */
-    private static void discardStaging(Path stagingDir) {
-        IN_FLIGHT.remove(stagingDir);
-        deleteRecursively(stagingDir);
     }
 
     private static void deleteRecursively(Path root) {

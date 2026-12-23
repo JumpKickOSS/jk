@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.lock.ManifestPaths;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlTable;
 
 /**
- * Resolves {@link PluginTuning} layers: client ({@link #resolveClient}: CLI &gt; {@code JK_JVM_*}),
- * then project {@code [java.jvm]} ({@link #overlayProject}) at worker-fork time.
+ * The project's {@code [java.jvm]} laid over the client's {@link PluginTuning} ({@link
+ * #overlayProject}) at worker-fork time.
  *
  * <p>The {@code JK_JVM_*} variables are the shell's spelling of {@code --jvm-arg} and
  * {@code --ram-percent}: read once, client-side, where the process really is the caller's shell,
@@ -24,11 +22,6 @@ import org.tomlj.TomlTable;
 public final class PluginTunings {
 
     private PluginTunings() {}
-
-    public static final String ENV_MAX_RAM = "JK_MAX_RAM_PERCENT";
-    public static final String ENV_GC = "JK_JVM_GC";
-    public static final String ENV_STRING_DEDUP = "JK_JVM_STRING_DEDUP";
-    public static final String ENV_ARGS = "JK_JVM_ARGS";
 
     /**
      * Overlay {@code high} onto {@code low}: high's non-null scalars win; args concatenate (low
@@ -44,19 +37,6 @@ public final class PluginTunings {
                 args);
     }
 
-    /** Full resolution: CLI &gt; env &gt; project {@code [java.jvm]}. */
-    public static PluginTuning resolve(PluginTuning cli, Path projectDir) {
-        return overlayProject(resolveClient(cli), projectDir);
-    }
-
-    /**
-     * Client layers only: CLI &gt; {@code JK_JVM_*} env (no TOML I/O). The environment is read
-     * through {@link JkDirs#env}, so a test varies it per invocation the way it varies the layout.
-     */
-    public static PluginTuning resolveClient(PluginTuning cli) {
-        return overlay(cli == null ? PluginTuning.NONE : cli, fromEnv(JkDirs::env));
-    }
-
     /**
      * Overlay {@code base} (the client's flag/env layers) onto {@code projectDir/jk.toml [java.jvm]}:
      * base's scalars win; the table's args run first. Engine-side only (tomlj).
@@ -64,15 +44,6 @@ public final class PluginTunings {
     public static PluginTuning overlayProject(PluginTuning base, Path projectDir) {
         PluginTuning eff = base == null ? PluginTuning.NONE : base;
         return projectDir == null ? eff : overlay(eff, JkBuildParser.jvmTuning(ManifestPaths.manifestIn(projectDir)));
-    }
-
-    /** The {@code JK_*} environment layer as {@code env} answers it. Coercion via the shared {@link EnvValues}. */
-    public static PluginTuning fromEnv(Function<String, @Nullable String> env) {
-        return new PluginTuning(
-                EnvValues.doubleValue(env, ENV_MAX_RAM).orElse(null),
-                EnvValues.string(env, ENV_GC).orElse(null),
-                EnvValues.bool(env, ENV_STRING_DEDUP).orElse(null),
-                splitArgs(env.apply(ENV_ARGS)));
     }
 
     /** The keys {@code [java.jvm]} reads; any other is refused. */
@@ -114,12 +85,5 @@ public final class PluginTunings {
         if (pct > 0 && pct <= 100) return pct;
         throw JkBuildParseException.at(
                 jvm, "max-ram-percent", "java.jvm.max-ram-percent must be a number above 0 and at most 100");
-    }
-
-    private static List<String> splitArgs(@Nullable String s) {
-        if (s == null || s.isBlank()) return List.of();
-        List<String> out = new ArrayList<>();
-        for (String part : s.trim().split("\\s+")) if (!part.isBlank()) out.add(part);
-        return out;
     }
 }

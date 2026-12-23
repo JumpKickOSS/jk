@@ -2,7 +2,6 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.host.JkDirs;
-import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.model.ImageTable;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.RepositoryMirror;
@@ -17,7 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlArray;
 import org.tomlj.TomlParseError;
@@ -34,19 +32,6 @@ public final class GlobalConfig {
 
     private GlobalConfig() {}
 
-    /** The file's top level and the keys read there. */
-    public static final UserConfigTable ROOT = UserConfigTable.of();
-
-    public static final UserConfigTable.Key NERD_FONT = ROOT.key("nerd-font");
-
-    public static final UserConfigTable TOOLCHAIN = UserConfigTable.of("toolchain");
-
-    static final UserConfigTable.Key TOOLCHAIN_JDK = TOOLCHAIN.key("jdk");
-
-    public static final UserConfigTable UPDATES = UserConfigTable.of("updates");
-
-    private static final UserConfigTable.Key UPDATES_CHECK = UPDATES.key("check");
-
     public static final UserConfigTable CREDENTIALS = UserConfigTable.of("credentials");
 
     static final UserConfigTable.Key CREDENTIALS_STORE = CREDENTIALS.key("store");
@@ -54,13 +39,6 @@ public final class GlobalConfig {
     public static final UserConfigTable RELEASE = UserConfigTable.of("release");
 
     private static final UserConfigTable.Key RELEASE_TRUSTED_KEYS = RELEASE.key("trusted-keys");
-
-    public static final UserConfigTable NODE = UserConfigTable.of("node");
-
-    private static final UserConfigTable.Key NODE_REGISTRY = NODE.key("registry");
-
-    /** {@code [node.scopes]}: an {@code @scope} to its registry. */
-    public static final UserConfigTable NODE_SCOPES = UserConfigTable.open("node", "scopes");
 
     /** {@code [mirrors]}: a mirror per source the user names. */
     public static final UserConfigTable MIRRORS = UserConfigTable.open("mirrors");
@@ -72,170 +50,6 @@ public final class GlobalConfig {
     public static final UserConfigTable IMPORT = UserConfigTable.of("import");
 
     private static final UserConfigTable.Key IMPORT_ENV = IMPORT.key("env");
-
-    /** {@code [windows]}: the setup decision a Windows host gives in advance. */
-    public static final UserConfigTable WINDOWS = UserConfigTable.of("windows");
-
-    private static final UserConfigTable.Key WINDOWS_FIX = WINDOWS.key("fix");
-
-    /** {@code [wsl]}: the engine a WSL guest starts on its Windows host. */
-    public static final UserConfigTable WSL = UserConfigTable.of("wsl");
-
-    private static final UserConfigTable.Key WSL_HOST_ENGINE = WSL.key("host-engine");
-
-    /**
-     * Which Nerd Font glyph families may be painted. Precedence, highest first:
-     *
-     * <ol>
-     *   <li>the color/ANSI gate — {@code --no-ansi}, {@code TERM=dumb}, {@code CI}, {@code NO_COLOR},
-     *       {@code --color never}. Absolute: beats even an explicit env override.
-     *   <li>env {@code JK_NERD_FONT} — the full value set, including the mode words.
-     *   <li>env {@code NERD_FONT} — the host-wide cross-tool variable, booleans only.
-     *   <li>{@code ~/.jk/config.toml} root-level {@code nerd-font}.
-     *   <li>default {@code "auto"} → {@link NerdFontDetect}.
-     * </ol>
-     *
-     * <p>Memoized for the life of the process. This is load-bearing, not an optimization:
-     * {@code RenderContext.current()} calls it on every animation frame, and {@code auto} can reach
-     * the filesystem.
-     */
-    public static NerdFontCaps nerdFont() {
-        NerdFontCaps hit = resolvedNerdFont;
-        if (hit != null) return hit;
-        NerdFontCaps fresh = nerdFont(
-                JkDirs.userConfigFile(), BuildEnv.get("JK_NERD_FONT"), BuildEnv.get("NERD_FONT"), colorEnabled());
-        resolvedNerdFont = fresh;
-        return fresh;
-    }
-
-    /** The process-wide resolved value; see {@link #nerdFont()}. Cleared by {@link #clearCache()}. */
-    private static volatile @Nullable NerdFontCaps resolvedNerdFont;
-
-    /**
-     * The bare no-ANSI triple — {@code --no-ansi}, {@code TERM=dumb}, {@code CI=true/1}. When true,
-     * <em>all</em> ANSI is off: color, Unicode glyphs, animations, cursor movement. Deliberately
-     * narrower than {@link #colorEnabled()}: {@code NO_COLOR} / {@code --color never} only disable
-     * color, never glyphs or animation. Owner of the triple — the interactivity axis
-     * ({@code Interactivity}: {@code JK_NONINTERACTIVE}, CI-set-at-all) and the nerd-font probe
-     * ({@code NerdFontDetect}: injectable env, reason strings) are different facts, not copies.
-     */
-    public static boolean ansiSuppressed() {
-        return ansiSuppressed(SessionContext.current().config(), BuildEnv::get);
-    }
-
-    /** Injectable overload of {@link #ansiSuppressed()} — tests pin the trigger matrix here. */
-    static boolean ansiSuppressed(JkConfig config, Function<String, @Nullable String> env) {
-        if (config.noAnsiOr(false)) return true;
-        // Forced ANSI outranks the environment suppressors: without it the mode cannot be pinned
-        // in the ANSI direction at all, so an assertion about ANSI output passes or fails on
-        // whatever TERM/CI the host happens to set.
-        if (config.forceAnsiOr(false)) return false;
-        if ("dumb".equals(env.apply("TERM"))) return true;
-        return EnvValues.isCi(env);
-    }
-
-    /**
-     * True when the flags and environment allow foreground color: {@link #ansiSuppressed()} wins
-     * outright, then the resolved {@code --color} choice ({@code AUTO} honors {@code NO_COLOR}).
-     * Whether a stream is a terminal is the CLI's question ({@code StreamCaps}), not this one's.
-     */
-    public static boolean colorEnabled() {
-        return colorEnabled(SessionContext.current().config(), BuildEnv::get);
-    }
-
-    /** Injectable overload of {@link #colorEnabled()} — tests pin the trigger matrix here. */
-    static boolean colorEnabled(JkConfig config, Function<String, @Nullable String> env) {
-        if (ansiSuppressed(config, env)) return false;
-        var choice = config.colorOr(JkConfig.ColorChoice.AUTO);
-        return switch (choice) {
-            case ALWAYS -> true;
-            case NEVER -> false;
-            // AUTO: color unless NO_COLOR is set. The device (a terminal or a redirect) is
-            // judged per stream by the CLI's StreamCaps on top of this.
-            case AUTO -> {
-                String nc = env.apply("NO_COLOR");
-                yield nc == null || nc.isEmpty();
-            }
-        };
-    }
-
-    /** As {@link #nerdFont()} but against an explicit config file — for tests. */
-    static NerdFontCaps nerdFont(Path configFile) {
-        return nerdFont(configFile, BuildEnv.get("JK_NERD_FONT"), BuildEnv.get("NERD_FONT"), colorEnabled());
-    }
-
-    /** As {@link #nerdFont(Path)} but with explicit env values — bypasses the color gate for tests. */
-    static NerdFontCaps nerdFont(Path configFile, @Nullable String jkEnv, @Nullable String hostEnv) {
-        return nerdFont(configFile, jkEnv, hostEnv, true);
-    }
-
-    /**
-     * Full testable overload: config file + both env values + explicit color-enabled flag. Resolves
-     * {@code auto} against the real environment; {@link #nerdFontMode} is the seam for tests that
-     * need to pin detection.
-     */
-    static NerdFontCaps nerdFont(
-            Path configFile, @Nullable String jkEnv, @Nullable String hostEnv, boolean colorEnabled) {
-        if (!colorEnabled) return NerdFontCaps.NONE;
-        NerdFontMode mode = nerdFontMode(configFile, jkEnv, hostEnv);
-        if (mode != NerdFontMode.AUTO) return mode.fixedCaps();
-        NerdFontDetect.Result detected = NerdFontDetect.detect();
-        lastAutoDetection = detected;
-        return detected.caps();
-    }
-
-    /** The most recent {@code auto} detection in this process; null when none ran. */
-    private static volatile NerdFontDetect.@Nullable Result lastAutoDetection;
-
-    /**
-     * What changed since the terminal's stored glyph confirmation, such as "terminal font and installed
-     * fonts", reported once per change. Empty when detection was pinned, found nothing stale, or the
-     * change was already reported.
-     */
-    public static Optional<String> nerdFontStaleChange() {
-        NerdFontDetect.Result r = lastAutoDetection;
-        if (r == null || r.stale() == null || !NerdFontDetect.claimStaleHint(r)) return Optional.empty();
-        List<String> changed = r.stale().changed();
-        return Optional.of(
-                changed.size() < 2
-                        ? String.join("", changed)
-                        : String.join(", ", changed.subList(0, changed.size() - 1)) + " and " + changed.getLast());
-    }
-
-    /**
-     * The declared mode, before {@code auto} is resolved. Split out so {@code jk self setup-terminal}
-     * can report what was asked for separately from what was detected.
-     */
-    static NerdFontMode nerdFontMode(Path configFile, @Nullable String jkEnv, @Nullable String hostEnv) {
-        return NerdFontMode.parse(jkEnv)
-                .or(() -> NerdFontMode.parseBooleanOnly(hostEnv))
-                .or(() -> string(configFile, NERD_FONT).flatMap(NerdFontMode::parse))
-                .orElse(NerdFontMode.AUTO);
-    }
-
-    /**
-     * Engine-host JDK pin ({@code JK_ENGINE_JDK} → {@code [toolchain].jdk}), independent of
-     * project {@code jdk}. Empty when unset.
-     */
-    public static Optional<String> engineJdkPin() {
-        return engineJdkPin(JkDirs.userConfigFile(), ProcessEnv.get("JK_ENGINE_JDK"));
-    }
-
-    /** As {@link #engineJdkPin()} but against an explicit config file + env value — for tests. */
-    static Optional<String> engineJdkPin(Path file, @Nullable String envValue) {
-        if (envValue != null && !envValue.isBlank()) return Optional.of(envValue.trim());
-        return string(file, TOOLCHAIN_JDK);
-    }
-
-    /** {@code [updates] check}: whether the engine checks the update manifest; on unless written {@code false}. */
-    public static boolean updatesCheck() {
-        return updatesCheck(JkDirs.userConfigFile());
-    }
-
-    /** As {@link #updatesCheck()} against an explicit config file. */
-    public static boolean updatesCheck(Path configFile) {
-        return !string(configFile, UPDATES_CHECK).map("false"::equalsIgnoreCase).orElse(false);
-    }
 
     /**
      * {@code [credentials] store}: where {@code jk repo login} and {@code jk auth login} keep a
@@ -295,19 +109,6 @@ public final class GlobalConfig {
         return List.copyOf(out);
     }
 
-    /**
-     * {@code [windows] fix} as written: the setup decision's answer in advance. Empty when unset or
-     * the file does not parse.
-     */
-    public static Optional<String> windowsFix(Path configFile) {
-        return TomlValues.parse(configFile).flatMap(WINDOWS_FIX::string);
-    }
-
-    /** {@code [wsl] host-engine} as written. Empty when unset or the file does not parse. */
-    public static Optional<String> wslHostEngine(Path configFile) {
-        return TomlValues.parse(configFile).flatMap(WSL_HOST_ENGINE::string);
-    }
-
     /** One string value; empty when it is unset, blank or the file is absent. */
     private static Optional<String> string(Path file, UserConfigTable.Key key) {
         if (file == null) return Optional.empty();
@@ -343,16 +144,7 @@ public final class GlobalConfig {
         return Optional.ofNullable(parsed.toml());
     }
 
-    /**
-     * Why {@code ~/.jk/config.toml} cannot be read, or empty when it parses or is absent. For the
-     * reports that must keep running on a broken file — {@code jk doctor}, the dashboard's
-     * configuration panel — and say so.
-     */
-    public static Optional<UserConfigParseException> userConfigProblem() {
-        return userConfigProblem(JkDirs.userConfigFile());
-    }
-
-    /** As {@link #userConfigProblem()} but against an explicit config file — for tests. */
+    /** What is wrong with {@code configFile}; null when it reads. */
     public static Optional<UserConfigParseException> userConfigProblem(@Nullable Path file) {
         return file == null
                 ? Optional.empty()
@@ -389,8 +181,6 @@ public final class GlobalConfig {
         CONFIG_CACHE.clear();
         TomlFile.clearCache();
         NETWORK_CACHE.clear();
-        resolvedNerdFont = null;
-        lastAutoDetection = null;
     }
 
     /**
@@ -467,47 +257,6 @@ public final class GlobalConfig {
     // Node sources
 
     /**
-     * {@code [node]} of {@code ~/.jk/config.toml}: the npm registry and {@code [node.scopes]} (an
-     * {@code @scope} to its registry), as written, {@code ${VAR}} references unexpanded. The Node
-     * distribution's mirror is {@code [mirrors] node} ({@link #mirrors}).
-     */
-    public record NodeSources(@Nullable String registry, Map<String, String> scopes) {
-        public static final NodeSources EMPTY = new NodeSources(null, Map.of());
-
-        public NodeSources {
-            scopes = Map.copyOf(scopes);
-        }
-    }
-
-    /**
-     * {@code [node]} of {@code ~/.jk/config.toml} ({@link NodeSources}).
-     *
-     * @throws UserConfigParseException when the file exists and is not valid TOML
-     */
-    public static NodeSources nodeSources() {
-        return nodeSources(JkDirs.userConfigFile());
-    }
-
-    /** As {@link #nodeSources()} but against an explicit config file — for tests. */
-    static NodeSources nodeSources(Path configFile) {
-        try {
-            return parseConfig(configFile)
-                    .map(toml -> {
-                        TomlTable node = NODE.in(toml);
-                        return node == null
-                                ? null
-                                : new NodeSources(
-                                        stringEntry(node, NODE_REGISTRY.name()), nodeScopes(NODE_SCOPES.in(toml)));
-                    })
-                    .orElse(NodeSources.EMPTY);
-        } catch (UserConfigParseException unparsed) {
-            throw unparsed;
-        } catch (RuntimeException e) {
-            return NodeSources.EMPTY;
-        }
-    }
-
-    /**
      * {@code [mirrors]} of {@code ~/.jk/config.toml}: a download's key to the base URL it is fetched
      * from instead of the public one, as written, {@code ${VAR}} references unexpanded. The keys are
      * the tool distributions ({@code node}, {@code kotlin}, {@code gradle}, {@code maven}), the JDK
@@ -539,16 +288,6 @@ public final class GlobalConfig {
         } catch (RuntimeException e) {
             return Map.of();
         }
-    }
-
-    private static Map<String, String> nodeScopes(@Nullable TomlTable scopes) {
-        if (scopes == null) return Map.of();
-        Map<String, String> out = new LinkedHashMap<>();
-        for (String scope : scopes.keySet()) {
-            String url = stringEntry(scopes, scope);
-            if (url != null) out.put(scope.startsWith("@") ? scope : "@" + scope, url);
-        }
-        return out;
     }
 
     /** The string at {@code key}, trimmed; null when it is absent, blank or not a string, so one bad entry drops alone. */

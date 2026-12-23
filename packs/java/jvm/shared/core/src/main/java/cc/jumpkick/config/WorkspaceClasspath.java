@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.layout.NodeShape;
 import cc.jumpkick.lock.ManifestPaths;
@@ -11,7 +10,6 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.AbstractMap;
 import java.util.AbstractSet;
@@ -26,7 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -58,8 +55,7 @@ public final class WorkspaceClasspath {
 
     /**
      * The direct edges a module's main compile reads: its export, main and provided siblings, as
-     * Maven's compile classpath holds a {@code provided} dependency. Packaging and running read
-     * {@link #RUNTIME_SCOPES}, where a provided sibling is absent, the platform supplying it.
+     * Maven's compile classpath holds a {@code provided} dependency.
      */
     public static final Set<Scope> COMPILE_SCOPES =
             Collections.unmodifiableSet(EnumSet.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED));
@@ -68,127 +64,12 @@ public final class WorkspaceClasspath {
     public static final Set<Scope> TEST_SCOPES = Collections.unmodifiableSet(
             EnumSet.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED, Scope.TEST, Scope.TEST_DEV));
 
-    /** The direct edges whose jars ride into a module's package, run and native image. */
-    public static final Set<Scope> RUNTIME_SCOPES = Collections.unmodifiableSet(EnumSet.of(Scope.EXPORT, Scope.MAIN));
-
     private WorkspaceClasspath() {}
 
     /**
-     * The module refs this manifest selects with {@code kind = "tests"} — the direct edges that put
-     * a sibling's {@code target/test-classes} on this module's classpath, and so the only reason anything
-     * outside a module can read its test compilation.
-     *
-     * <p>Direct edges only, because a tests kind never rides transitively: {@code workspaceClosure}
-     * seeds {@code testsKinds} from the module's own declarations and never from a sibling's.
-     *
-     * <p>Refs come back exactly as written — a {@code workspace:<name>} placeholder or a full coord
-     * — because the caller is the one holding a sibling index to resolve them against.
-     *
-     * <p>Every scope is scanned even though {@code ManifestDeps} rejects a tests kind outside
-     * {@code [java.test-dependencies]} and {@code [java.test-dev-dependencies]}. That rule is why the narrow
-     * answer would be the same one; it is not a reason for a second place to depend on it.
-     */
-    public static Set<String> directTestsKindRefs(JkBuild project) {
-        Set<String> refs = new LinkedHashSet<>();
-        for (List<Dependency> deps : project.dependencies().byScope().values()) {
-            for (Dependency dep : deps) {
-                if (dep.kind() == DependencyKind.TESTS && dep.module() != null) refs.add(dep.module());
-            }
-        }
-        return refs;
-    }
-
-    /**
-     * @param projectDir the module being built
-     * @param project the parsed manifest of {@code projectDir}
-     * @param scopes the scopes whose deps should contribute (typically {@code MAIN} for compile,
-     *     {@code MAIN}+{@code TEST} for tests)
-     */
-    public static Result resolve(Path projectDir, JkBuild project, Set<Scope> scopes) throws IOException {
-        Root workspace = locateRoot(projectDir, project);
-        if (workspace == null) return new Result(List.of(), List.of());
-
-        Siblings sib = indexSiblings(
-                workspace.dir(),
-                workspace.manifest(),
-                projectDir.toAbsolutePath().normalize());
-        Map<String, Path> siblingDirByModule = sib.dirByModule();
-        Map<String, Path> siblingJarByModule = sib.jarByModule();
-        Map<String, Path> siblingClassesByModule = sib.classesByModule();
-        Map<String, Path> siblingTestClassesByModule = sib.testClassesByModule();
-        Map<String, Path> siblingFixturesByModule = sib.fixturesByModule();
-        Closure closure =
-                substitutedMembers(workspace.dir(), project, scopes, workspaceClosure(project, scopes, sib), sib);
-        LinkedHashSet<String> visited = closure.visited();
-        Set<String> testsKinds = closure.testsKinds();
-        Set<String> fixturesKinds = closure.fixturesKinds();
-
-        List<Path> jars = new ArrayList<>();
-        List<Path> closureJars = new ArrayList<>();
-        List<Path> closureClasses = new ArrayList<>();
-        List<String> missing = new ArrayList<>();
-        List<String> missingClasses = new ArrayList<>();
-        List<String> missingTestOutputs = new ArrayList<>();
-        LinkedHashSet<Path> seenPaths = new LinkedHashSet<>();
-        for (String module : visited) {
-            Path siblingJar = siblingJarByModule.get(module);
-            if (siblingJar == null) continue;
-            Path siblingClasses = Objects.requireNonNull(siblingClassesByModule.get(module), "sibling classes");
-            // The full declared closure, whether or not the sibling is built yet —
-            // an IDE module graph depends on declared edges, not on compiled
-            // artifacts (IntelliJ compiles the modules itself), and an action key on
-            // deterministic paths reads the same after `jk clean`.
-            closureJars.add(siblingJar);
-            closureClasses.add(siblingClasses);
-            Path missingSibDir = siblingDirByModule.get(module);
-            boolean sourceless = missingSibDir != null
-                    && (!Files.exists(siblingJar) || !Files.exists(siblingClasses))
-                    && !hasAnySource(missingSibDir.resolve("src"));
-            String missingLabel = module + " (expected at " + siblingJar + ")";
-            String missingClassesLabel = module + " (expected classes at " + siblingClasses + ")";
-            if (sourceless) {
-                // Name the real cause: the sibling was never going to compile anything — its
-                // outputs only appear once the module is scheduled and packages empty.
-                missingLabel = module + " has no sources and is not built yet; expected " + siblingJar;
-                missingClassesLabel = module + " has no sources and is not built yet; expected " + siblingClasses;
-            }
-            addIfPresent(jars, seenPaths, siblingJar, missing, missingLabel);
-            if (!Files.exists(siblingClasses)) missingClasses.add(missingClassesLabel);
-
-            if (testsKinds.contains(module)) {
-                // Main output is always required for a tests kind (test classes
-                // reference main). Test classes dir is the monorepo stand-in for
-                // a Maven test-jar; test resources ride along when present.
-                Path testClasses = siblingTestClassesByModule.get(module);
-                if (testClasses != null) {
-                    closureJars.add(testClasses);
-                    closureClasses.add(testClasses);
-                    String label = module + " tests kind (expected test classes at " + testClasses + ")";
-                    addIfPresent(jars, seenPaths, testClasses, missing, label);
-                    if (!Files.exists(testClasses)) missingTestOutputs.add(label);
-                }
-            }
-            if (fixturesKinds.contains(module)) {
-                Path fixtures = siblingFixturesByModule.get(module);
-                if (fixtures != null) {
-                    closureJars.add(fixtures);
-                    closureClasses.add(fixtures);
-                    String label = module + " fixtures (expected at " + fixtures + ")";
-                    addIfPresent(jars, seenPaths, fixtures, missing, label);
-                    if (!Files.exists(fixtures)) missingTestOutputs.add(label);
-                }
-            }
-        }
-        return new Result(
-                jars, missing, closureJars, List.copyOf(visited), closureClasses, missingClasses, missingTestOutputs);
-    }
-
-    /**
      * The workspace siblings {@code projectDir} depends on through {@code scopes}, transitively
-     * over {@link #SIBLING_MODULE_SCOPES}, each as its directory and manifest in discovery order —
-     * the same closure {@link #resolve} puts on the classpath, for a caller that reads the
-     * siblings' sources or tables rather than their outputs. Empty for a module outside a
-     * workspace.
+     * over {@link #SIBLING_MODULE_SCOPES}, each as its directory and manifest in discovery order.
+     * Empty for a module outside a workspace.
      */
     public static Map<Path, JkBuild> closureSiblings(Path projectDir, JkBuild project, Set<Scope> scopes)
             throws IOException {
@@ -543,17 +424,6 @@ public final class WorkspaceClasspath {
         return new Closure(visited, closure.testsKinds(), closure.fixturesKinds());
     }
 
-    private static void addIfPresent(
-            List<Path> jars, Set<Path> seen, Path path, List<String> missing, String missingLabel) {
-        if (path == null) return;
-        if (!seen.add(path)) return;
-        if (Files.exists(path)) {
-            jars.add(path);
-        } else {
-            missing.add(missingLabel);
-        }
-    }
-
     /** Resolve a {@code workspace:<name>} or group-qualified dep reference to its full {@code group:name} coord. */
     private static String resolveWorkspaceRef(String module, Map<String, String> coordByName) {
         if (!Dependency.isWorkspaceRef(module)) return module;
@@ -561,57 +431,5 @@ public final class WorkspaceClasspath {
         if (qualified != null) return qualified;
         String coord = coordByName.get(Dependency.workspaceName(module));
         return coord != null ? coord : module;
-    }
-
-    /**
-     * @param jars the runtime view as built so far: every sibling main jar, tests-kind test
-     *     classes, test resources and fixtures directory that is on disk
-     * @param missingSiblingJars the runtime-view entries that are not on disk, each named with its
-     *     cause — a package, test or native step's concern
-     * @param siblingClosureJars the declared runtime view, built or not: main jars, then the test
-     *     classes, test resources and fixtures of the direct edges that select them
-     * @param siblingCoords full {@code group:name} coords of workspace siblings in this resolve
-     * @param siblingClosureClasses the declared compile view: {@link BuildLayout#classesDir} per
-     *     sibling in place of its jar, then the same test classes, test resources and fixtures. A compile
-     *     classpath, and the key that fingerprints it, read this list
-     * @param missingSiblingClasses the siblings whose classes tree is not on disk, each named with
-     *     its cause — the main compile's concern, and the only sibling absence it has to fail on
-     * @param missingSiblingTestOutputs the selected test classes and fixtures that are not on disk —
-     *     with {@code missingSiblingClasses}, what a test compile has to fail on
-     */
-    public record Result(
-            List<Path> jars,
-            List<String> missingSiblingJars,
-            List<Path> siblingClosureJars,
-            List<String> siblingCoords,
-            List<Path> siblingClosureClasses,
-            List<String> missingSiblingClasses,
-            List<String> missingSiblingTestOutputs) {
-        public Result {
-            jars = List.copyOf(jars);
-            missingSiblingJars = List.copyOf(missingSiblingJars);
-            siblingClosureJars = List.copyOf(siblingClosureJars);
-            siblingCoords = List.copyOf(siblingCoords);
-            siblingClosureClasses = List.copyOf(siblingClosureClasses);
-            missingSiblingClasses = List.copyOf(missingSiblingClasses);
-            missingSiblingTestOutputs = List.copyOf(missingSiblingTestOutputs);
-        }
-
-        /** The closure, in both views, defaults to {@code jars}. */
-        public Result(List<Path> jars, List<String> missingSiblingJars) {
-            this(jars, missingSiblingJars, jars, List.of(), jars, List.of(), List.of());
-        }
-    }
-
-    /** Existence probe — does not retain a listing. */
-    private static boolean hasAnySource(Path src) {
-        try {
-            return PathUtil.anyRegularFile(src, d -> false, p -> {
-                String n = p.getFileName().toString();
-                return n.endsWith(".java") || n.endsWith(".kt") || n.endsWith(".groovy") || n.endsWith(".scala");
-            });
-        } catch (IOException e) {
-            return false;
-        }
     }
 }
