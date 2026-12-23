@@ -5,21 +5,17 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.discovery.ToolHealth;
 import cc.jumpkick.host.Errors;
-import cc.jumpkick.host.Log;
 import cc.jumpkick.jdk.IntellijJdkDir;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkEnsure;
 import cc.jumpkick.jdk.JdkHit;
+import cc.jumpkick.jdk.JdkMatch;
 import cc.jumpkick.jdk.JdkRegistry;
 import cc.jumpkick.jdk.JdkVendor;
-import cc.jumpkick.jdk.LockPinMatch;
 import cc.jumpkick.jdk.StableJdkPointer;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.layout.Languages;
-import cc.jumpkick.lock.LockPaths;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -28,7 +24,6 @@ import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import cc.jumpkick.scala.ScalaResolver;
 import cc.jumpkick.wire.protocol.IdeWireModel;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -162,7 +157,7 @@ public final class IdeOps {
 
         List<Path> dirs = new ArrayList<>(allModules.keySet());
         Edges edges = edges(dirs, allModules, modules, allLibs, providedEntries, locks, sources);
-        ModuleColumns m = moduleColumns(dirs, allModules, sdkRefs);
+        ModuleColumns m = moduleColumns(dirs, allModules, sdkRefs, locks);
         LibColumns libs = libColumns(allLibs);
         List<String> scalaJars = scalaJars(dirs, m.scalaVersions(), cas);
 
@@ -298,17 +293,8 @@ public final class IdeOps {
      * The Scala compiler version a module compiles with — the lock's pin, else its exact
      * selector, else jk's default — or {@code ""} for a module that compiles no Scala.
      */
-    private static String scalaVersionOf(Path dir, JkBuild module) {
+    private static String scalaVersionOf(Path dir, JkBuild module, @Nullable Lockfile lock) {
         if (!Languages.resolve(module.project(), dir).scala()) return "";
-        Lockfile lock = null;
-        Path lockFile = LockPaths.lockFile(dir);
-        if (Files.exists(lockFile)) {
-            try {
-                lock = MemberRows.view(LockfileReader.read(lockFile), lockFile, dir);
-            } catch (IOException | RuntimeException e) {
-                Log.debug("scalaVersionOf: lock unreadable, falling back to the manifest", e);
-            }
-        }
         String version = CompileToolchain.scalaVersionFor(lock, module);
         return version == null || version.isBlank() ? ScalaResolver.DEFAULT_VERSION : version;
     }
@@ -389,7 +375,7 @@ public final class IdeOps {
     }
 
     private static ModuleColumns moduleColumns(
-            List<Path> dirs, Map<Path, JkBuild> allModules, Map<Path, String[]> sdkRefs) {
+            List<Path> dirs, Map<Path, JkBuild> allModules, Map<Path, String[]> sdkRefs, Map<Path, Lockfile> locks) {
         ModuleColumns m = ModuleColumns.empty();
         for (Path dir : dirs) {
             JkBuild module = Objects.requireNonNull(allModules.get(dir), "module");
@@ -412,7 +398,7 @@ public final class IdeOps {
             m.sdkHomes().add(sdk[3]);
             m.sdkVersions().add(sdk[4]);
             m.languages().add(languagesOf(dir, module));
-            m.scalaVersions().add(scalaVersionOf(dir, module));
+            m.scalaVersions().add(scalaVersionOf(dir, module, locks.get(dir)));
         }
         return m;
     }
@@ -452,7 +438,7 @@ public final class IdeOps {
             Set<String> seen)
             throws IOException {
         Path home = sources.javaHome(moduleDir, module);
-        Optional<JdkHit> hit = LockPinMatch.hitFor(home, registry.listHits());
+        Optional<JdkHit> hit = JdkMatch.hitFor(home, registry.listHits());
         JdkVendor v = hit.map(JdkHit::vendor).orElseGet(() -> JdkVendor.fromRelease(home));
         String vendor = v.jbPrefix().orElse(v.vendor().toLowerCase(Locale.ROOT));
         int major = JavaHomes.featureVersion(home);

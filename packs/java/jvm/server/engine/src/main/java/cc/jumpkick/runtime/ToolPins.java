@@ -27,7 +27,7 @@ import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
-/** The {@code [[tool]]} rows {@code jk lock} writes: every tool the active plugins fetch, pinned by digest. */
+/** The {@code tool} rows {@code jk lock} writes: every tool the active plugins fetch, pinned by digest. */
 public final class ToolPins {
 
     private ToolPins() {}

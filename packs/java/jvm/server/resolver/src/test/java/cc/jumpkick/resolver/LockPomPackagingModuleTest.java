@@ -5,9 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
@@ -74,7 +73,7 @@ class LockPomPackagingModuleTest {
                 new MavenRepo("empty", empty.toUri(), new Http(), cas),
                 new MavenRepo("maven-stub", http.base(), new Http(), cas)));
 
-        Lockfile lock = new LockOrchestrator(repos).lock(project(), "test");
+        Lockfile lock = new LockOrchestrator(repos).lock(project());
 
         Lockfile.Artifact picketbox = row(lock, "org.picketbox:picketbox");
         assertThat(picketbox.checksum())
@@ -95,7 +94,7 @@ class LockPomPackagingModuleTest {
                 .as("the row names the POM it stands for, so a reader can tell it from a jar nobody fetched")
                 .isEqualTo("aggregator-1.0.pom");
         assertThat(aggregator.pomOnly()).isTrue();
-        Lockfile reread = LockfileReader.parse(LockfileWriter.render(lock));
+        Lockfile reread = LockSection.canonical(lock);
         assertThat(row(reread, "com.foo:aggregator").pomOnly())
                 .as("the mark survives the round trip through jk-lock.toml")
                 .isTrue();

@@ -69,7 +69,7 @@ class LockGradlePublishedModuleTest {
         RepoGroup repos =
                 RepoGroup.of(new MavenRepo("maven-stub", http.base(), new Http(), new Cas(dir.resolve("cache"))));
 
-        Lockfile lock = new LockOrchestrator(repos).lock(project(), "test");
+        Lockfile lock = new LockOrchestrator(repos).lock(project());
 
         Lockfile.Artifact tool = row(lock, "com.foo:tool");
         assertThat(tool.checksum())

@@ -2,22 +2,12 @@
 package cc.jumpkick.lock;
 
 import cc.jumpkick.run.ContextPropagator;
-import java.nio.file.Path;
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/**
- * A lock held in hand in place of a file's: {@link LockfileReader#read} answers with it for the paths
- * it stands for. The pack host's guard run binds the workspace's lock, whose file jkd writes in its
- * own form.
- */
+/** The lock a run was handed: what the guard's rules read as the workspace's, on any of its threads. */
 public final class HeldLock {
 
-    private record Held(Set<Path> files, Lockfile lock) {}
-
-    private static final ScopedValue<Held> HELD = ScopedValue.newInstance();
+    private static final ScopedValue<Lockfile> HELD = ScopedValue.newInstance();
 
     static {
         ContextPropagator.carry(HELD);
@@ -31,16 +21,13 @@ public final class HeldLock {
         T run() throws Exception;
     }
 
-    /** {@code body}'s result, each of {@code files} read as {@code lock}. */
-    public static <T> T reading(Collection<Path> files, Lockfile lock, Body<T> body) throws Exception {
-        Set<Path> keys = new HashSet<>();
-        for (Path f : files) keys.add(f.toAbsolutePath().normalize());
-        return ScopedValue.where(HELD, new Held(Set.copyOf(keys), lock)).call(body::run);
+    /** {@code body}'s result, {@link #get} answering {@code lock} within it. */
+    public static <T> T holding(Lockfile lock, Body<T> body) throws Exception {
+        return ScopedValue.where(HELD, lock).call(body::run);
     }
 
-    /** The lock held for {@code file} (absolute, normalized), or null to read the file. */
-    static @Nullable Lockfile of(Path file) {
-        Held held = ContextPropagator.get(HELD);
-        return held != null && held.files().contains(file) ? held.lock() : null;
+    /** The lock held, or null outside {@link #holding}. */
+    public static @Nullable Lockfile get() {
+        return ContextPropagator.get(HELD);
     }
 }

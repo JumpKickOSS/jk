@@ -87,13 +87,7 @@ public final class ClasspathResolver {
     private final ArtifactLocator locator;
 
     /**
-     * Store-only locator for a lock that opted out of {@code [java.m2] integration}, built once so
-     * {@link #resolved} keys stay stable across calls.
-     */
-    private volatile @Nullable ArtifactLocator storeOnlyLocator;
-
-    /**
-     * Artifact coordinate &rarr; the jar backing it, per locator. A workspace resolves every
+     * Artifact coordinate &rarr; the jar backing it. A workspace resolves every
      * module's classpath against one lock, so the same few hundred artifacts are located tens of
      * thousands of times per build, and each miss costs a stat plus a checksum-memo read. The
      * answer depends only on the coordinate, its sha and the locator — all fixed for a run.
@@ -169,8 +163,7 @@ public final class ClasspathResolver {
     /** As {@link #classpathFor(Lockfile, Set, boolean, JkBuild, Path)}, each path paired with its lock row. */
     public List<Entry> entriesFor(
             Lockfile lock, Set<Scope> scopes, boolean requirePresent, JkBuild module, Path moduleDir) {
-        return resolveEntries(
-                lock, moduleRows(lock, scopes, module, moduleDir), Missing.of(requirePresent), effectiveLocator(lock));
+        return resolveEntries(lock, moduleRows(lock, scopes, module, moduleDir), Missing.of(requirePresent));
     }
 
     /**
@@ -190,7 +183,7 @@ public final class ClasspathResolver {
     public List<Entry> testRuntimeEntriesFor(Lockfile lock, boolean requirePresent, JkBuild module, Path moduleDir) {
         List<Lockfile.Artifact> rows = moduleRows(lock, TEST, module, moduleDir);
         rows.removeIf(row -> module.build().testExcludesDependency(row.moduleGroup(), row.moduleArtifact()));
-        return resolveEntries(lock, rows, Missing.of(requirePresent), effectiveLocator(lock));
+        return resolveEntries(lock, rows, Missing.of(requirePresent));
     }
 
     /**
@@ -274,7 +267,7 @@ public final class ClasspathResolver {
 
     /** The entries of {@code lock} in {@code scopes}, with optional post-sync presence enforcement. */
     public List<Entry> entriesFor(Lockfile lock, Set<Scope> scopes, boolean requirePresent) {
-        return resolveEntries(lock, selected(lock, scopes), Missing.of(requirePresent), effectiveLocator(lock));
+        return resolveEntries(lock, selected(lock, scopes), Missing.of(requirePresent));
     }
 
     /** What a checksummed row the store lacks does to the resolve. */
@@ -304,22 +297,6 @@ public final class ClasspathResolver {
             if (pkg.inAnyScope(scopes) && pkg.takenOn(platform)) matched.add(pkg);
         }
         return selectPerModule(matched, scopes);
-    }
-
-    /**
-     * Honor the project's {@code [java.m2] integration = false} recorded in the lock: use a store-only
-     * locator so {@code ~/.m2} is not consulted for the compile/runtime classpath, matching sync and
-     * the reference gate in {@code MavenRepo}. Any module opting out disables it.
-     */
-    private ArtifactLocator effectiveLocator(Lockfile lock) {
-        boolean projectOptOut = lock.modules().stream().anyMatch(m -> Boolean.FALSE.equals(m.m2integration()));
-        if (!projectOptOut) return locator;
-        ArtifactLocator storeOnly = storeOnlyLocator;
-        if (storeOnly == null) {
-            storeOnly = new ArtifactLocator(storeRoot);
-            storeOnlyLocator = storeOnly;
-        }
-        return storeOnly;
     }
 
     /**
@@ -397,8 +374,7 @@ public final class ClasspathResolver {
         return at > 0 ? depRef.substring(0, at) : depRef;
     }
 
-    private List<Entry> resolveEntries(
-            Lockfile lock, List<Lockfile.Artifact> selected, Missing missing, ArtifactLocator locator) {
+    private List<Entry> resolveEntries(Lockfile lock, List<Lockfile.Artifact> selected, Missing missing) {
         List<Entry> result = new ArrayList<>(selected.size());
         List<String> absent = new ArrayList<>();
         List<String> unpinned = new ArrayList<>();
@@ -418,7 +394,7 @@ public final class ClasspathResolver {
                         + " has no file in jk-lock.toml, left off the classpath; run jk lock");
                 continue;
             }
-            Path jar = locate(locator, pkg);
+            Path jar = locate(pkg);
             if (jar == null) {
                 if (missing == Missing.SKIP) continue;
                 if (missing == Missing.FAIL) {
@@ -470,18 +446,11 @@ public final class ClasspathResolver {
     }
 
     /** {@link #resolved}-backed {@code locate}; see that field for why this is worth caching. */
-    private @Nullable Path locate(ArtifactLocator loc, Lockfile.Artifact pkg) {
-        String key = (loc == locator ? "m|" : "s|")
-                + pkg.source()
-                + '|'
-                + pkg.name()
-                + '|'
-                + pkg.version()
-                + '|'
-                + pkg.checksumHex();
+    private @Nullable Path locate(Lockfile.Artifact pkg) {
+        String key = pkg.source() + '|' + pkg.name() + '|' + pkg.version() + '|' + pkg.checksumHex();
         Path hit = resolved.get(key);
         if (hit != null) return hit;
-        Path found = loc.locate(pkg).orElse(null);
+        Path found = locator.locate(pkg).orElse(null);
         if (found != null) resolved.put(key, found);
         return found;
     }

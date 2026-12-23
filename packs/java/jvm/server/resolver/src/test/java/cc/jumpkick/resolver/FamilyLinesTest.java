@@ -107,7 +107,7 @@ class FamilyLinesTest {
     }
 
     private static Lockfile lock(Lockfile.Artifact... rows) {
-        return Lockfile.empty("test").withArtifacts(List.of(rows));
+        return Lockfile.EMPTY.withArtifacts(List.of(rows));
     }
 
     private static Lockfile.Artifact row(String ga, String version, String... deps) {

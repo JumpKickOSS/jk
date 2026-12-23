@@ -10,10 +10,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * Process-wide memo of checkout dir → durable project id.
  *
- * <p>{@link cc.jumpkick.builds.ProjectIdentity#resolve} parses jk.toml twice and, for a checkout
- * whose lock has no {@code project-id}, spawns git subprocesses: fine once per build, ruinous once
- * per action key and per learned heap. Identity is stable for a checkout except when a lock first
- * mints an id, so a short TTL keeps the memo honest.
+ * <p>{@link cc.jumpkick.builds.ProjectIdentity#resolve} parses jk.toml twice and spawns git
+ * subprocesses: fine once per build, ruinous once per action key and per learned heap. Identity is
+ * stable for a checkout until its manifest or its remote changes, so a short TTL keeps the memo
+ * honest.
  */
 public final class ProjectIdCache {
 

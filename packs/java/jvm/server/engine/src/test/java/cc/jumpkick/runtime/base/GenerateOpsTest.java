@@ -4,11 +4,12 @@ package cc.jumpkick.runtime.base;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.wire.protocol.GeneratedFiles;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -51,7 +52,7 @@ class GenerateOpsTest {
                 core = { workspace = true }
                 """);
 
-        GeneratedFiles out = GenerateOps.generate(dir, "export-maven");
+        GeneratedFiles out = GenerateOps.generate(dir, "export-maven", Map.of(), d -> null);
 
         assertThat(out.error()).isNull();
         String appPom = out.contents()
@@ -63,7 +64,7 @@ class GenerateOpsTest {
     }
 
     @Test
-    void the_lock_comes_from_the_caller_when_it_holds_one() throws IOException {
+    void the_lock_comes_from_the_caller() throws IOException {
         write("jk.toml", """
                 name  = "app"
                 version = "1.2.3"
@@ -75,21 +76,17 @@ class GenerateOpsTest {
                 [java.dependencies]
                 commons-lang3 = "3.21.0"
                 """);
-        Lockfile held = LockfileReader.parse("""
-                version = 1
-                generated-by = "jk test"
-                resolution-algorithm = "pubgrub-v1"
+        Lockfile held = new Lockfile(List.of(new Lockfile.Artifact(
+                "org.apache.commons:commons-lang3:jar:",
+                "3.21.0",
+                "central+https://repo.maven.apache.org/maven2/",
+                "sha256:a2af247ec4db6eb8947e18e23e0433e4871a7c5d0a40e1f92e46ede54ae1defe",
+                null,
+                List.of(Scope.MAIN),
+                List.of())));
 
-                [[artifact]]
-                name     = "org.apache.commons:commons-lang3:jar:"
-                version  = "3.21.0"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:a2af247ec4db6eb8947e18e23e0433e4871a7c5d0a40e1f92e46ede54ae1defe"
-                scopes   = ["main"]
-                """);
-
-        // No jk-lock.toml on disk: the BOM is refused as before, and made from the lock handed in.
-        assertThat(GenerateOps.generate(dir, "export-bom").error()).contains("no jk-lock.toml");
+        assertThat(GenerateOps.generate(dir, "export-bom", Map.of(), d -> null).error())
+                .contains("no jk-lock.toml");
         GeneratedFiles bom = GenerateOps.generate(dir, "export-bom", Map.of(), d -> d.equals(dir) ? held : null);
         assertThat(bom.error()).isNull();
         assertThat(bom.paths())

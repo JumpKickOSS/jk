@@ -4,16 +4,19 @@ package cc.jumpkick.guard.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.lock.HeldLock;
+import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.GuardsConfig;
-import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,6 +26,9 @@ import org.junit.jupiter.api.io.TempDir;
  * what an earlier build unpacked for another version.
  */
 class GuardPacksPinTest {
+
+    /** The lock of each project made here, by its root: what its rules are loaded with. */
+    private static final Map<Path, Lockfile> LOCKS = new ConcurrentHashMap<>();
 
     private static final String FRAGMENT = """
             [guards.no-system-out]
@@ -38,28 +44,13 @@ class GuardPacksPinTest {
     }
 
     @Test
-    void a_first_party_row_with_no_digest_is_refused_even_with_the_jar_in_the_store(@TempDir Path tmp)
-            throws IOException {
-        GuardPacks.Coordinate c = coordinate("cc.jumpkick.guards:library:0.51.1");
-        Path root = project(tmp, c, c.version(), null);
-        Path store = tmp.resolve("store");
-        shelve(store, c);
-
-        assertThat(GuardPacks.ensure(root, store))
-                .singleElement()
-                .asString()
-                .contains(c.gav(), "without a checksum", "run jk lock");
-        assertThat(GuardPacks.fragment(GuardPacks.unpackedDir(root, c))).doesNotExist();
-    }
-
-    @Test
-    void a_first_party_row_with_its_digest_is_unpacked_and_stamped(@TempDir Path tmp) throws IOException {
+    void a_first_party_row_with_its_digest_is_unpacked_and_stamped(@TempDir Path tmp) throws Exception {
         GuardPacks.Coordinate c = coordinate("cc.jumpkick.guards:library:0.51.1");
         Path store = tmp.resolve("store");
         Path jar = shelve(store, c);
         Path root = project(tmp, c, c.version(), Hashing.sha256Hex(jar));
 
-        assertThat(GuardPacks.ensure(root, store)).isEmpty();
+        assertThat(ensure(root, store)).isEmpty();
         Path dir = GuardPacks.unpackedDir(root, c);
         assertThat(GuardPacks.fragment(dir)).hasContent(FRAGMENT);
         assertThat(GuardPacks.unpackedAs(dir, Hashing.sha256Hex(jar))).isTrue();
@@ -67,32 +58,33 @@ class GuardPacksPinTest {
 
     @Test
     void a_version_the_lock_does_not_pin_is_not_served_from_another_versions_unpack(@TempDir Path tmp)
-            throws IOException {
+            throws Exception {
         GuardPacks.Coordinate pinned = coordinate("cc.jumpkick.guards:library:0.51.1");
         Path store = tmp.resolve("store");
         Path jar = shelve(store, pinned);
         Path root = project(tmp, pinned, pinned.version(), Hashing.sha256Hex(jar));
-        assertThat(GuardPacks.ensure(root, store)).isEmpty();
+        assertThat(ensure(root, store)).isEmpty();
 
         // The rules file now names another version; the lock and target/ still hold 0.51.1's.
         GuardPacks.Coordinate edited = coordinate("cc.jumpkick.guards:library:0.50.2");
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), "[guards]\nextends = [\"" + edited.gav() + "\"]\n");
 
-        assertThat(GuardPacks.ensure(root, store))
+        assertThat(ensure(root, store))
                 .singleElement()
                 .asString()
                 .contains(edited.gav(), "not in jk-lock.toml", "run jk lock");
     }
 
     @Test
-    void a_load_without_the_store_refuses_another_versions_unpack_too(@TempDir Path tmp) throws IOException {
+    void a_load_without_the_store_refuses_another_versions_unpack_too(@TempDir Path tmp) throws Exception {
         GuardPacks.Coordinate pinned = coordinate("cc.jumpkick.guards:library:0.51.1");
         Path store = tmp.resolve("store");
         Path jar = shelve(store, pinned);
         Path root = project(tmp, pinned, pinned.version(), Hashing.sha256Hex(jar));
-        assertThat(GuardRules.load(root, GuardsConfig.ABSENT, store).hasErrors())
+        assertThat(held(root, () -> GuardRules.load(root, GuardsConfig.ABSENT, store))
+                        .hasErrors())
                 .isFalse();
-        assertThat(GuardRules.load(root, GuardsConfig.ABSENT).hasErrors())
+        assertThat(held(root, () -> GuardRules.load(root, GuardsConfig.ABSENT)).hasErrors())
                 .as("what the build unpacked is the pinned bytes")
                 .isFalse();
 
@@ -100,15 +92,26 @@ class GuardPacksPinTest {
                 root.resolve(GuardsPresence.RULES_FILE),
                 "[guards]\nextends = [\"cc.jumpkick.guards:library:0.50.2\"]\n");
 
-        LoadResult load = GuardRules.load(root, GuardsConfig.ABSENT);
+        LoadResult load = held(root, () -> GuardRules.load(root, GuardsConfig.ABSENT));
         assertThat(load.problems()).extracting(LoadError::message).anySatisfy(m -> assertThat(m)
                 .contains("cc.jumpkick.guards:library:0.50.2", "run jk build"));
         assertThat(load.rules().ids()).doesNotContain("no-system-out");
     }
 
-    /** A project extending {@code c}, whose lock pins {@code version} with {@code sha256} (none when null). */
-    private static Path project(Path tmp, GuardPacks.Coordinate c, String version, @Nullable String sha256)
-            throws IOException {
+    private static Lockfile lock(Lockfile.PluginEntry pin) {
+        return Lockfile.EMPTY.withPlugins(List.of(pin));
+    }
+
+    private static List<String> ensure(Path root, Path store) throws Exception {
+        return held(root, () -> GuardPacks.ensure(root, store));
+    }
+
+    private static <T> T held(Path root, HeldLock.Body<T> body) throws Exception {
+        return HeldLock.holding(Objects.requireNonNull(LOCKS.get(root)), body);
+    }
+
+    /** A project extending {@code c}, whose lock pins {@code version} at {@code sha256}. */
+    private static Path project(Path tmp, GuardPacks.Coordinate c, String version, String sha256) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(root.resolve("jk.toml"), """
                 name  = "demo"
@@ -118,19 +121,15 @@ class GuardPacksPinTest {
                 group = "com.example"
                 """);
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), "[guards]\nextends = [\"" + c.gav() + "\"]\n");
-        Files.writeString(
-                root.resolve("jk-lock.toml"),
-                "version = 1\ngenerated-by = \"jk test\"\nresolution-algorithm = \"pubgrub-v1\"\n\n[[plugin]]\ncoordinate = \""
-                        + c.ga() + "\"\nversion    = \"" + version + "\"\n"
-                        + (sha256 == null
-                                ? ""
-                                : "source     = \"jumpkick+https://jumpkick.build/repo/\"\nchecksum   = \"sha256:"
-                                        + sha256 + "\"\n"));
+        LOCKS.put(
+                root,
+                lock(Lockfile.PluginEntry.fetched(
+                        c.ga(), version, "sha256:" + sha256, "jumpkick+https://jumpkick.build/repo/")));
         return root;
     }
 
     /** The pack jar where a download from the JumpKick repository lands in the store. */
-    private static Path shelve(Path store, GuardPacks.Coordinate c) throws IOException {
+    private static Path shelve(Path store, GuardPacks.Coordinate c) throws Exception {
         Path dir = Files.createDirectories(store.resolve("repos/jumpkick")
                 .resolve(c.group().replace('.', '/'))
                 .resolve(c.artifact())

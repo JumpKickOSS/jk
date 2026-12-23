@@ -28,7 +28,7 @@ class LockOrchestratorFloatingBomTest {
                 Map.of(Scope.PLATFORM, List.of(Dependency.of("bom", "org.example:bom", VersionSelector.parse(">=4")))));
         LockOrchestrator orchestrator = new LockOrchestrator(RepoGroup.of(new MavenRepo(
                 "local", tempDir.resolve("never-dialed").toUri(), new Http(), new Cas(tempDir.resolve("c")))));
-        assertThatThrownBy(() -> orchestrator.lock(project, "test"))
+        assertThatThrownBy(() -> orchestrator.lock(project))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("platform dependency")
                 .hasMessageContaining("ranges are not allowed; use an exact, ^, ~, latest or snapshot version");

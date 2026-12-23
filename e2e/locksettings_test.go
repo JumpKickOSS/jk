@@ -61,9 +61,9 @@ func fixtureModule(t *testing.T, repo, g, a, v string, deps, managed []string) {
 	writeAll(t, filepath.Join(ga, "maven-metadata.xml"), meta+"</versions></versioning></metadata>")
 }
 
-// lockedVersions are the versions jk-lock.toml's rows hold for group:artifact, in every member.
+// lockedVersions are the versions jk-lock.toml's rows hold for group:artifact.
 func lockedVersions(lock, ga string) []string {
-	re := regexp.MustCompile(`name     = "` + regexp.QuoteMeta(ga) + `:jar:"\nversion  = "([^"]+)"`)
+	re := regexp.MustCompile(`name = "` + regexp.QuoteMeta(ga) + `:jar:"\nversion = "([^"]+)"`)
 	var out []string
 	for _, m := range re.FindAllStringSubmatch(lock, -1) {
 		out = append(out, m[1])

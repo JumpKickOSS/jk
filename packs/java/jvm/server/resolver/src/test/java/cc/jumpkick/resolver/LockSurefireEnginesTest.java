@@ -298,7 +298,7 @@ class LockSurefireEnginesTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(new LockOrchestrator.Member("app", app), new LockOrchestrator.Member("lib", lib)))
-                .lock(merged, "test");
+                .lock(merged);
 
         assertThat(versions(lock.forMember("app"), ENGINE)).containsExactly("5.12.2");
         assertThat(versions(lock.forMember("app"), LAUNCHER)).containsExactly("1.12.2");
@@ -322,7 +322,7 @@ class LockSurefireEnginesTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(new LockOrchestrator.Member("app", app), new LockOrchestrator.Member("lib", lib)))
-                .lock(merged, "test");
+                .lock(merged);
 
         assertThat(versions(lock.forMember("app"), ENGINE))
                 .as(
@@ -333,7 +333,7 @@ class LockSurefireEnginesTest {
     }
 
     private Lockfile lock(Path tempDir, JkBuild project) throws Exception {
-        return new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        return new LockOrchestrator(repoGroup(tempDir)).lock(project);
     }
 
     private static List<String> versions(Lockfile lock, String key) {

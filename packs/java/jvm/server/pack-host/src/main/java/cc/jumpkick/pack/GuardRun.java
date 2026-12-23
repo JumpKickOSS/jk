@@ -36,9 +36,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.HeldLock;
-import cc.jumpkick.lock.LockPaths;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.GuardsConfig;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
@@ -83,7 +81,6 @@ final class GuardRun {
     private static final AtomicLong RUNS = new AtomicLong(1L << 40); // apart from the host's (one process when merged)
 
     static PackWorkerMain.Outcome run(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
-        Path root = Path.of(J.str(spec, "root", "."));
         // A job request, as jk's engine runs a guard (and the host reads manifests, Manifests.reading):
         // RequestScope then keeps a workspace's member index, units and models for the run instead of
         // deriving them again for every rule and class.
@@ -93,12 +90,9 @@ final class GuardRun {
         Path report = x.optionalOutput("diagnostics");
         if (report != null) x.spoolDiagnostics();
         try {
-            // jkd's lock as jk's (Quality.lockView): every lock read of the guard's rules reads these facts.
-            String lock = J.str(spec, "lock");
-            if (lock == null) return request.call(() -> judge(x, spec));
-            Lockfile held = LockfileReader.parse(lock);
-            return request.call(() -> HeldLock.reading(
-                    List.of(root.resolve(ManifestNames.LOCK), LockPaths.lockFile(root)), held, () -> judge(x, spec)));
+            // What every rule that reads the workspace's lock reads.
+            Lockfile lock = GuardLock.read(J.map(spec, "lock"));
+            return request.call(() -> HeldLock.holding(lock, () -> judge(x, spec)));
         } finally {
             if (report != null) x.writeDiagnostics(report);
         }
@@ -408,7 +402,7 @@ final class GuardRun {
         Path baselineFile = GuardsPresence.baselineFile(root);
         feed.accept("baseline:" + (Files.isRegularFile(baselineFile) ? Hashing.sha256Hex(baselineFile) : "-"));
         new TreeMap<>(J.map(spec, "manifests")).forEach((k, v) -> feed.accept("manifest:" + k + ":" + v));
-        feed.accept("lock:" + J.str(spec, "lock", "-"));
+        feed.accept("lock:" + MiniJson.write(J.map(spec, "lock")));
         new TreeMap<>(facts).forEach((k, v) -> feed.accept("facts:" + k + ":" + v.bodyDigest()));
         for (Map<String, Object> in : J.maps(params, "inputs")) {
             feed.accept("input:" + J.str(in, "role", "") + ":" + J.str(in, "name", "") + ":" + J.str(in, "digest", ""));

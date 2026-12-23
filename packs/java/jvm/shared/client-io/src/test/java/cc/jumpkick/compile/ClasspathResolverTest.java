@@ -155,24 +155,16 @@ class ClasspathResolverTest {
         Path app = putJar(tempDir, "com/foo/app/1.0/app-1.0.jar", "app");
         Path lib = putJar(tempDir, "com/foo/lib/1.0/lib-1.0.jar", "lib");
         putJar(tempDir, "com/other/noise/9.0/noise-9.0.jar", "noise");
-        Lockfile lock = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(
-                        pkg(
-                                "com.foo:app:jar:",
-                                "1.0",
-                                "sha256:" + Hashing.sha256Hex(app),
-                                List.of("com.foo:lib:jar:@1.0")),
-                        pkg("com.foo:lib:jar:", "1.0", "sha256:" + Hashing.sha256Hex(lib), List.of()),
-                        pkg(
-                                "com.other:noise:jar:",
-                                "9.0",
-                                "sha256:"
-                                        + Hashing.sha256Hex(Files.readAllBytes(
-                                                tempDir.resolve("repos/central/com/other/noise/9.0/noise-9.0.jar"))),
-                                List.of())));
+        Lockfile lock = new Lockfile(List.of(
+                pkg("com.foo:app:jar:", "1.0", "sha256:" + Hashing.sha256Hex(app), List.of("com.foo:lib:jar:@1.0")),
+                pkg("com.foo:lib:jar:", "1.0", "sha256:" + Hashing.sha256Hex(lib), List.of()),
+                pkg(
+                        "com.other:noise:jar:",
+                        "9.0",
+                        "sha256:"
+                                + Hashing.sha256Hex(Files.readAllBytes(
+                                        tempDir.resolve("repos/central/com/other/noise/9.0/noise-9.0.jar"))),
+                        List.of())));
 
         ClasspathResolver resolver = new ClasspathResolver(tempDir);
         assertThat(resolver.classpathFor(lock, ClasspathResolver.RUNTIME)).hasSize(3);
@@ -197,20 +189,16 @@ class ClasspathResolverTest {
         Path fx = putJar(tempDir, "com/foo/fx/1.0/fx-1.0.jar", "fx");
         Path mine = putJar(tempDir, "com/foo/fx/1.0/fx-1.0-mine.jar", "mine");
         Path theirs = putJar(tempDir, "com/foo/fx/1.0/fx-1.0-theirs.jar", "theirs");
-        Lockfile lock = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(
-                        pkg(
-                                "com.foo:fx:jar:",
-                                "1.0",
-                                "sha256:" + Hashing.sha256Hex(fx),
-                                List.of("com.foo:fx:jar:mine@1.0", "com.foo:fx:jar:theirs@1.0")),
-                        pkg("com.foo:fx:jar:mine", "1.0", "sha256:" + Hashing.sha256Hex(mine), List.of())
-                                .withPlatforms(List.of(host)),
-                        pkg("com.foo:fx:jar:theirs", "1.0", "sha256:" + Hashing.sha256Hex(theirs), List.of())
-                                .withPlatforms(List.of(other))));
+        Lockfile lock = new Lockfile(List.of(
+                pkg(
+                        "com.foo:fx:jar:",
+                        "1.0",
+                        "sha256:" + Hashing.sha256Hex(fx),
+                        List.of("com.foo:fx:jar:mine@1.0", "com.foo:fx:jar:theirs@1.0")),
+                pkg("com.foo:fx:jar:mine", "1.0", "sha256:" + Hashing.sha256Hex(mine), List.of())
+                        .withPlatforms(List.of(host)),
+                pkg("com.foo:fx:jar:theirs", "1.0", "sha256:" + Hashing.sha256Hex(theirs), List.of())
+                        .withPlatforms(List.of(other))));
         JkBuild module = JkBuildParser.parse("""
                 name = "m"
                 [java.dependencies]
@@ -270,16 +258,12 @@ class ClasspathResolverTest {
 
     @Test
     void reachable_artifacts_bfs_and_strip_version_pins() {
-        Lockfile lock = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(
-                        pkg("a:root:jar:", "1", "sha256:aa", List.of("a:mid:jar:@2", "a:other:jar:@1")),
-                        pkg("a:mid:jar:", "2", "sha256:bb", List.of("a:leaf:jar:@3")),
-                        pkg("a:leaf:jar:", "3", "sha256:cc", List.of()),
-                        pkg("a:other:jar:", "1", "sha256:dd", List.of()),
-                        pkg("z:unrelated:jar:", "1", "sha256:ee", List.of())));
+        Lockfile lock = new Lockfile(List.of(
+                pkg("a:root:jar:", "1", "sha256:aa", List.of("a:mid:jar:@2", "a:other:jar:@1")),
+                pkg("a:mid:jar:", "2", "sha256:bb", List.of("a:leaf:jar:@3")),
+                pkg("a:leaf:jar:", "3", "sha256:cc", List.of()),
+                pkg("a:other:jar:", "1", "sha256:dd", List.of()),
+                pkg("z:unrelated:jar:", "1", "sha256:ee", List.of())));
 
         List<Lockfile.Artifact> reached = ClasspathResolver.reachableArtifacts(lock.artifacts(), List.of("a:root"));
         assertThat(reached)
@@ -359,7 +343,7 @@ class ClasspathResolverTest {
     }
 
     private static Lockfile lock(Lockfile.Artifact... artifacts) {
-        return new Lockfile(Lockfile.CURRENT_VERSION, "jk test", Lockfile.RESOLUTION_ALGORITHM, List.of(artifacts));
+        return new Lockfile(List.of(artifacts));
     }
 
     private static Lockfile.Artifact pkg(String module, String version, @Nullable String checksum) {

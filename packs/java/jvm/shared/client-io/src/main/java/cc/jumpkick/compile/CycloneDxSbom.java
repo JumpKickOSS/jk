@@ -33,7 +33,7 @@ import org.jspecify.annotations.Nullable;
  * module's publish sidecar equals the copy its jar carries.
  *
  * <p>Components are sorted by {@code group}, {@code artifact}, {@code version}, classifier and type. The solver
- * keeps solver order in memory; {@code LockfileWriter} sorts by name on disk. Without this sort the
+ * keeps solver order in memory; {@code LockSection} sorts them by name. Without this sort the
  * first {@code jk build} (in-memory lock) and the next {@code jk run} (disk lock) embed different
  * SBOM bytes, miss the package-jar cache, and rebuild native-image.
  */
@@ -138,7 +138,7 @@ public final class CycloneDxSbom {
      * not its siblings', with the lock's {@code deps} edges between them. POM-only rows (no
      * checksum) ship nothing; an edge through one lands on the rows it stands for.
      *
-     * @param lock the lock as the module reads it ({@code MemberRows.view})
+     * @param lock the lock as the module reads it ({@code MemberRows.narrow})
      * @param moduleDir the module's directory, which places it in its workspace
      */
     public static Closure closure(Lockfile lock, JkBuild module, Path moduleDir) {

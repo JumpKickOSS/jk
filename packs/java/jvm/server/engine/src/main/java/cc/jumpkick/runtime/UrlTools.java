@@ -16,7 +16,7 @@ import java.nio.file.Path;
 /**
  * A step-dependency that is a file at an http(s) URL — a Checkstyle rule set a POM names on
  * raw.githubusercontent.com — kept in the store under {@code tools/url/<sha256 of the
- * URL>/<file name>}. {@code jk lock} downloads it and pins its sha256 in a {@code [[tool]]} row;
+ * URL>/<file name>}. {@code jk lock} downloads it and pins its sha256 in a {@code tool} row;
  * a build reads the stored copy when it is the pinned bytes and downloads it again otherwise,
  * refusing any other bytes. An offline build with no pinned copy fails naming the URL instead of
  * reaching out.

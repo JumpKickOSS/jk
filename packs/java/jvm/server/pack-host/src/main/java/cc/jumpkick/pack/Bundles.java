@@ -6,7 +6,6 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
@@ -208,7 +207,7 @@ final class Bundles {
         Map<String, Object> extras = new TreeMap<>();
         List<String> keyed = new ArrayList<>();
         try {
-            // R8's [[tool]] row: the lock's, else pinned now (a one-off --minified, which the
+            // R8's tool row: the lock's, else pinned now (a one-off --minified, which the
             // resolution did not see), as jk lock pins a packager's tools.
             Lockfile lock = ToolPins.pin(
                     c.r().lock(),
@@ -218,11 +217,7 @@ final class Bundles {
                     (build, d) -> seams.repos(),
                     LockPipeline.Progress.SILENT);
             for (Map.Entry<String, Path> t : PluginBuild.fetchPackagerDependencies(
-                            b,
-                            m.dir(),
-                            JkStores.storeCas(),
-                            Plugins.materializedLock(LockfileWriter.render(lock)),
-                            seams.repos())
+                            b, m.dir(), JkStores.storeCas(), lock, seams.repos())
                     .entrySet()) {
                 extras.put(t.getKey(), t.getValue().toString());
                 keyed.add("tool:" + t.getKey() + "=" + Plugins.toolDigest(t.getValue()));

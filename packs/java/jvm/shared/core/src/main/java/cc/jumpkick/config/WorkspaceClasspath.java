@@ -80,9 +80,7 @@ public final class WorkspaceClasspath {
                 workspace.manifest(),
                 projectDir.toAbsolutePath().normalize());
         Map<Path, JkBuild> out = new LinkedHashMap<>();
-        for (String coord : substitutedMembers(
-                        workspace.dir(), project, scopes, workspaceClosure(project, scopes, sib), sib)
-                .visited()) {
+        for (String coord : workspaceClosure(project, scopes, sib).visited()) {
             Path dir = sib.dirByModule().get(coord);
             JkBuild manifest = sib.manifestByCoord().get(coord);
             if (dir != null && manifest != null) out.put(dir, manifest);
@@ -388,40 +386,6 @@ public final class WorkspaceClasspath {
             }
         }
         return new Closure(visited, testsKinds, fixturesKinds);
-    }
-
-    /**
-     * A published POM edge onto a workspace coordinate is not a lock row. The parent's dep list
-     * still names the member, and that member — plus the closure its own manifest declares — joins
-     * the classpath the same way a {@code workspace = true} edge would.
-     */
-    private static Closure substitutedMembers(
-            Path root, JkBuild project, Set<Scope> scopes, Closure closure, Siblings sib) {
-        List<Dependency> declared = new ArrayList<>();
-        for (Scope scope : declarationOrder(scopes))
-            declared.addAll(project.dependencies().of(scope));
-        Set<String> behind = PomSubstitution.membersBehindPublishedEdges(
-                root, declared, sib.jarByModule().keySet());
-        if (behind.isEmpty()) return closure;
-        LinkedHashSet<String> visited = new LinkedHashSet<>(closure.visited());
-        Queue<String> members = new ArrayDeque<>();
-        for (String member : behind) {
-            if (visited.add(member)) members.add(member);
-        }
-        while (!members.isEmpty()) {
-            String coord = members.poll();
-            JkBuild sibBuild = sib.manifestByCoord().get(coord);
-            if (sibBuild == null) continue;
-            for (Scope scope : SIBLING_MODULE_SCOPES) {
-                for (Dependency dep : sibBuild.dependencies().of(scope)) {
-                    if (dep.optional()) continue;
-                    String depModule = resolveWorkspaceRef(dep.module(), sib.coordByName());
-                    if (sib.jarByModule().containsKey(depModule) && visited.add(depModule)) members.add(depModule);
-                }
-            }
-        }
-        if (visited.equals(closure.visited())) return closure;
-        return new Closure(visited, closure.testsKinds(), closure.fixturesKinds());
     }
 
     /** Resolve a {@code workspace:<name>} or group-qualified dep reference to its full {@code group:name} coord. */

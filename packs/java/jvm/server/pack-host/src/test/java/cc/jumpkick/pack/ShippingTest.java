@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -41,42 +40,14 @@ class ShippingTest {
     @Test
     void aWorkspaceMembersPomResolvesCatalogAndSiblingDependencies(@TempDir Path dir) throws Exception {
         Members members = workspaceMembers(dir);
-        Lockfile lock = LockfileReader.parse("""
-                version = 1
-                generated-by = "jk 0.72.0"
-                resolution-algorithm = "pubgrub-v1"
-
-                [[artifact]]
-                name     = "com.zaxxer:HikariCP:jar:"
-                version  = "7.1.0"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:%1$s"
-                scopes   = ["main", "runtime"]
-                deps     = ["org.slf4j:slf4j-api:jar:"]
-
-                [[artifact]]
-                name     = "org.slf4j:slf4j-api:jar:"
-                version  = "2.0.20"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:%1$s"
-                scopes   = ["main", "runtime"]
-
-                [[artifact]]
-                name     = "org.postgresql:postgresql:jar:"
-                version  = "42.7.15"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:%1$s"
-                scopes   = ["provided"]
-
-                [[artifact]]
-                name     = "org.junit.jupiter:junit-jupiter:jar:"
-                version  = "6.1.3"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:%1$s"
-                scopes   = ["test"]
-                """.formatted("0".repeat(64)));
+        Lockfile lock = LockRows.lock(
+                shipped("com.zaxxer:HikariCP", "7.1.0", Scope.MAIN, Scope.RUNTIME)
+                        .withDeps(List.of("org.slf4j:slf4j-api:jar:")),
+                shipped("org.slf4j:slf4j-api", "2.0.20", Scope.MAIN, Scope.RUNTIME),
+                shipped("org.postgresql:postgresql", "42.7.15", Scope.PROVIDED),
+                shipped("org.junit.jupiter:junit-jupiter", "6.1.3", Scope.TEST));
         Resolutions.Resolved resolved = new Resolutions.Resolved(
-                lock, "", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
         Members.Member app = members.get("app");
 
         String snapPom = Shipping.pom(members.shipped(app), resolved, members.siblingCoordinates());
@@ -167,20 +138,9 @@ class ShippingTest {
     @Test
     void aCatalogReferenceShipsAtItsLockedVersion(@TempDir Path dir) throws Exception {
         Members members = workspaceMembers(dir);
-        Lockfile lock = LockfileReader.parse("""
-                version = 1
-                generated-by = "jk 0.72.0"
-                resolution-algorithm = "pubgrub-v1"
-
-                [[artifact]]
-                name     = "com.zaxxer:HikariCP:jar:"
-                version  = "7.1.1"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:%1$s"
-                scopes   = ["main", "runtime"]
-                """.formatted("0".repeat(64)));
+        Lockfile lock = LockRows.lock(shipped("com.zaxxer:HikariCP", "7.1.1", Scope.MAIN, Scope.RUNTIME));
         Resolutions.Resolved resolved = new Resolutions.Resolved(
-                lock, "", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
         String pom = Shipping.pom(members.shipped(members.get("app")), resolved, members.siblingCoordinates());
         String declared = pom.substring(pom.indexOf("  <dependencies>\n", pom.indexOf("</dependencyManagement>")));
         assertThat(declared)
@@ -357,5 +317,9 @@ class ShippingTest {
         assertThatThrownBy(() -> InstallPlans.installToM2(foreign, mine, pom, List.of(), m2))
                 .isInstanceOf(IOException.class);
         assertThat(m2.resolve("com/example/other/1.0/other-1.0.jar")).hasContent("maven wrote this");
+    }
+
+    private static Lockfile.Artifact shipped(String ga, String version, Scope... scopes) {
+        return LockRows.jar(ga, version, "0".repeat(64), scopes[0]).withScopes(List.of(scopes));
     }
 }

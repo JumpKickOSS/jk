@@ -79,7 +79,7 @@ class LockOrchestratorScopeTest {
                 Scope.MAIN, List.of(new Dependency("com.foo:lib-main", VersionSelector.parse("=1.0"))),
                 Scope.PROCESSOR, List.of(new Dependency("com.foo:lib-proc", VersionSelector.parse("=1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         List<Lockfile.Artifact> sharedRows = lock.artifacts().stream()
                 .filter(a -> a.packageKey().equals("com.foo:shared:jar:"))
@@ -131,8 +131,7 @@ class LockOrchestratorScopeTest {
                 Scope.TEST, List.of(new Dependency("com.foo:lib-test", VersionSelector.parse("=1.0")))));
         List<String> overrides = new ArrayList<>();
 
-        Lockfile lock =
-                new LockOrchestrator(repoGroup(tempDir)).lock(project, "test", List.of(), true, recording(overrides));
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, List.of(), true, recording(overrides));
 
         assertThat(lock.artifacts().stream()
                         .filter(a -> a.packageKey().equals("com.foo:shared:jar:"))
@@ -182,7 +181,7 @@ class LockOrchestratorScopeTest {
                 Scope.MAIN, List.of(new Dependency("com.foo:lib", VersionSelector.parse("=1.0"))),
                 Scope.PROCESSOR, List.of(new Dependency("com.foo:lib", VersionSelector.parse("=1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         List<Lockfile.Artifact> shared = lock.artifacts().stream()
                 .filter(a -> a.packageKey().equals("com.foo:shared:jar:"))
                 .toList();
@@ -223,7 +222,7 @@ class LockOrchestratorScopeTest {
                 Scope.MAIN, List.of(new Dependency("com.foo:lib-main", VersionSelector.parse("=1.0"))),
                 Scope.TEST, List.of(new Dependency("com.foo:lib-test", VersionSelector.parse("=1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         List<Lockfile.Artifact> sharedRows = lock.artifacts().stream()
                 .filter(a -> a.packageKey().equals("com.foo:shared:jar:"))
                 .toList();
@@ -239,7 +238,7 @@ class LockOrchestratorScopeTest {
         JkBuild project =
                 jkBuild(Map.of(Scope.PROCESSOR, List.of(new Dependency("com.foo:proc", VersionSelector.parse("1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         Lockfile.Artifact proc = lock.artifacts().stream()
                 .filter(a -> a.packageKey().equals("com.foo:proc:jar:"))
                 .findFirst()
@@ -259,7 +258,7 @@ class LockOrchestratorScopeTest {
                 Scope.PROCESSOR, List.of(new Dependency("com.foo:proc", VersionSelector.parse("1.0"))),
                 Scope.TEST_PROCESSOR, List.of(new Dependency("com.foo:test-proc", VersionSelector.parse("1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         Lockfile.Artifact proc = lock.artifacts().stream()
                 .filter(a -> a.packageKey().equals("com.foo:proc:jar:"))
                 .findFirst()

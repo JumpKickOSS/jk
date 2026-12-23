@@ -53,7 +53,7 @@ import org.jspecify.annotations.Nullable;
  *       {@code jk-plugin.toml} (data, read without loading a class) is what the member's table
  *       validates against, and the store copy is what forks, so a jar swapped after the check, or
  *       re-published under the same version, never runs.
- *   <li>Locked: {@link #pin} writes the {@code [[plugin]]} row with the plugin's closure: every
+ *   <li>Locked: {@link #pin} writes the {@code plugin} row with the plugin's closure: every
  *       other jar its fork runs on, each by its digest (a coordinate pin's POM runtime closure; the
  *       SDK a path pin compiled against, {@code jk-plugin-sdk} and {@code jk-host} at its manifest's
  *       {@code sdk}). {@link #closure} fetches and loads each at the digest the lock names and
@@ -464,7 +464,7 @@ final class ThirdPartyPlugins {
     // ---- the lock ------------------------------------------------------------------------------
 
     /**
-     * {@code lock} with {@code b}'s declared plugins pinned: a {@code [[plugin]]} row per declaration
+     * {@code lock} with {@code b}'s declared plugins pinned: a {@code plugin} row per declaration
      * that checks out (its coordinate, or {@code path:<alias>}; its jar's sha256; the repository a
      * coordinate pin came from) carrying its closure ({@link #closureOf}). A row {@code previous}
      * holds for the same pin is kept as it is, closure and all, unless {@code refresh} names the
@@ -505,17 +505,12 @@ final class ThirdPartyPlugins {
                     source = hit.get().repo().name() + "+" + hit.get().repo().baseUrl();
             }
             entries.add(new Lockfile.PluginEntry(
-                    d.coordinate(),
-                    d.version(),
-                    "sha256:" + d.sha256(),
-                    null,
-                    source,
-                    closureOf(d, manifest, repos, note)));
+                    d.coordinate(), d.version(), "sha256:" + d.sha256(), source, closureOf(d, manifest, repos, note)));
         }
         return lock.withPlugins(entries);
     }
 
-    /** {@code lock}'s {@code [[plugin]]} row for {@code d}'s coordinate and version, or null. */
+    /** {@code lock}'s {@code plugin} row for {@code d}'s coordinate and version, or null. */
     static Lockfile.@Nullable PluginEntry row(Lockfile lock, PluginDeclaration d) {
         for (Lockfile.PluginEntry e : lock.plugins()) {
             if (d.coordinate().equals(e.coordinate()) && d.version().equals(e.version())) return e;
@@ -529,15 +524,15 @@ final class ThirdPartyPlugins {
      */
     static @Nullable String covers(Lockfile.@Nullable PluginEntry row, PluginDeclaration d, Path moduleDir) {
         String what = "plugin " + d.alias() + " (" + d.coordinateWithVersion() + ")";
-        if (row == null) return "it has no [[plugin]] row for " + what;
+        if (row == null) return "it has no plugin row for " + what;
         if (!d.sha256().equals(row.sha256Hex())) {
-            return "its [[plugin]] row for " + what + " pins " + row.checksum() + ", not the sha256 [java.plugins] "
+            return "its plugin row for " + what + " pins " + row.checksum() + ", not the sha256 [java.plugins] "
                     + d.alias() + " pins (" + d.sha256() + ")";
         }
         PluginDescriptor manifest =
                 PluginDescriptorStore.manifestFor(moduleDir, d).orElse(null);
         if (row.closure().isEmpty() && forks(d, manifest)) {
-            return "its [[plugin]] row for " + what + " names no jar the plugin runs on (its closure)";
+            return "its plugin row for " + what + " names no jar the plugin runs on (its closure)";
         }
         return null;
     }

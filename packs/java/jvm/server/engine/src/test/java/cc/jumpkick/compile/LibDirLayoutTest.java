@@ -33,7 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 class LibDirLayoutTest {
 
     private static Lockfile.Artifact row(String key, String version) {
-        return new Lockfile.Artifact(key, version, "central", null, null, List.of(), List.of(), null, null, null);
+        return new Lockfile.Artifact(key, version, "central", null, null, List.of(), List.of(), null);
     }
 
     @Test

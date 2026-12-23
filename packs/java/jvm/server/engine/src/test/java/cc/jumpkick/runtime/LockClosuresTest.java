@@ -10,9 +10,8 @@ import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.lock.LockClosureStamp;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
@@ -99,7 +98,7 @@ class LockClosuresTest {
         Lockfile lock = lockWithRow(build, tmp);
         Cas cas = JkStores.storeCas();
 
-        List<LockClosures.Repo> planned = LockClosures.planned(build, tmp, tmp, "quarkus", cas, lock, lock);
+        List<LockClosures.Repo> planned = LockClosures.planned(build, tmp, tmp, "quarkus", cas, lock);
         assertThat(planned)
                 .extracting(LockClosures.Repo::extra)
                 .containsExactly("lock-closure.deployment", "lock-closure.test-deployment");
@@ -124,13 +123,12 @@ class LockClosuresTest {
         assertThat(ToolClosures.complete(repo)).isTrue();
 
         http.clearRequests();
-        assertThat(LockClosures.withRepositories(
-                        Map.of(), LockClosures.planned(build, tmp, tmp, "quarkus", cas, lock, lock)))
+        assertThat(LockClosures.withRepositories(Map.of(), LockClosures.planned(build, tmp, tmp, "quarkus", cas, lock)))
                 .containsEntry("lock-closure.deployment", repo);
         assertThat(http.requested())
                 .as("a whole repository is found, not rebuilt")
                 .isEmpty();
-        assertThat(LockClosures.planned(build, tmp, tmp, "spring-boot", cas, lock, lock))
+        assertThat(LockClosures.planned(build, tmp, tmp, "spring-boot", cas, lock))
                 .as("another plugin's steps receive none")
                 .isEmpty();
     }
@@ -143,7 +141,7 @@ class LockClosuresTest {
         Lockfile lock = lockWith(build, tmp, pinned);
 
         assertThatThrownBy(() -> LockClosures.withRepositories(
-                        Map.of(), LockClosures.planned(build, tmp, tmp, "quarkus", JkStores.storeCas(), lock, lock)))
+                        Map.of(), LockClosures.planned(build, tmp, tmp, "quarkus", JkStores.storeCas(), lock)))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("quarkus/deployment");
     }
@@ -161,7 +159,7 @@ class LockClosuresTest {
                 junit = "org.junit.jupiter:junit-jupiter:6.1.3"
                 """);
         build = JkBuildParser.parse(tmp.resolve("jk.toml"));
-        Lockfile without = Lockfile.empty("test");
+        Lockfile without = Lockfile.EMPTY;
         Lockfile with = without.withArtifacts(List.of(new Lockfile.Artifact(
                 "org.junit.jupiter:junit-jupiter",
                 "6.1.3",
@@ -170,8 +168,6 @@ class LockClosuresTest {
                 null,
                 List.of(Scope.TEST),
                 List.of(),
-                null,
-                null,
                 null)));
         var closures = PluginContributions.lockClosures(build, tmp);
         var deployment = closures.get(0);
@@ -271,12 +267,12 @@ class LockClosuresTest {
     }
 
     private static Lockfile lockWith(JkBuild build, Path dir, Map<Coordinate, String> files) {
-        return lockWith(Lockfile.empty("test"), build, dir, files);
+        return lockWith(Lockfile.EMPTY, build, dir, files);
     }
 
-    /** {@code base} with a row for each closure of the module, read off {@code base} as it reads back from disk. */
+    /** {@code base} with a row for each closure of the module, read off {@code base} as it reads back. */
     private static Lockfile lockWith(Lockfile base, JkBuild build, Path dir, Map<Coordinate, String> files) {
-        Lockfile written = LockfileReader.parse(LockfileWriter.render(base));
+        Lockfile written = LockSection.canonical(base);
         List<ToolEntry> rows = new ArrayList<>(base.tools());
         for (var closure : PluginContributions.lockClosures(build, dir)) {
             rows.add(ToolEntry.resolved(
@@ -325,31 +321,27 @@ class LockClosuresTest {
         JkBuild build = project(tmp);
         Lockfile previous = lockWithRow(build, tmp);
 
-        assertThat(relock(Lockfile.empty("test"), previous, tmp, build).tools())
-                .containsExactlyElementsOf(previous.tools());
+        assertThat(relock(Lockfile.EMPTY, previous, tmp, build).tools()).containsExactlyElementsOf(previous.tools());
         assertThat(http.requested()).isEmpty();
     }
 
     /**
-     * The inputs are read off the lock as it reads back from disk: a row the writer drops an empty
-     * field of (no scopes reads back as main) still matches the row a pin computed, so a fresh lock
+     * The inputs are read off the lock as it reads back: a row of no scopes, which reads back as
+     * main, still matches the row a pin computed, so a fresh lock
      * is never taken for stale and asked again.
      */
     @Test
     void the_inputs_are_the_written_locks(@TempDir Path tmp) throws Exception {
         JkBuild build = project(tmp);
-        Lockfile inMemory = Lockfile.empty("test")
-                .withArtifacts(List.of(new Lockfile.Artifact(
-                        "io.quarkus:quarkus-arc",
-                        QUARKUS,
-                        "central+https://repo.maven.apache.org/maven2/",
-                        "sha256:" + "5".repeat(64),
-                        null,
-                        List.of(),
-                        List.of(),
-                        null,
-                        null,
-                        null)));
+        Lockfile inMemory = Lockfile.EMPTY.withArtifacts(List.of(new Lockfile.Artifact(
+                "io.quarkus:quarkus-arc",
+                QUARKUS,
+                "central+https://repo.maven.apache.org/maven2/",
+                "sha256:" + "5".repeat(64),
+                null,
+                List.of(),
+                List.of(),
+                null)));
         Lockfile previous = lockWith(inMemory, build, tmp, digests());
 
         assertThat(relock(inMemory, previous, tmp, build).tools()).containsExactlyElementsOf(previous.tools());
@@ -358,7 +350,7 @@ class LockClosuresTest {
     @Test
     void a_module_without_the_plugin_is_left_as_it_was(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), "name = \"n\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
-        Lockfile lock = Lockfile.empty("test");
+        Lockfile lock = Lockfile.EMPTY;
 
         assertThat(relock(lock, null, tmp, JkBuildParser.parse(tmp.resolve("jk.toml"))))
                 .isSameAs(lock);

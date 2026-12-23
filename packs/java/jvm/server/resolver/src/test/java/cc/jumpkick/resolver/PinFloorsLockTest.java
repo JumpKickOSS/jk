@@ -90,7 +90,7 @@ class PinFloorsLockTest {
 
     @Test
     void a_hand_written_pin_below_a_transitive_floor_is_refused(@TempDir Path tempDir) {
-        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(project(), "test"))
+        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(project()))
                 .isInstanceOf(UnsatisfiableException.class)
                 .hasMessageContaining("jakarta.inject-api");
     }
@@ -98,7 +98,7 @@ class PinFloorsLockTest {
     @Test
     void read_as_floors_a_pin_rises_to_what_the_graph_needs_and_no_further(@TempDir Path tempDir) throws Exception {
         Lockfile lock =
-                new LockOrchestrator(repoGroup(tempDir)).withPinsAsFloors(true).lock(project(), "test");
+                new LockOrchestrator(repoGroup(tempDir)).withPinsAsFloors(true).lock(project());
 
         assertThat(row(lock, INJECT_API).version()).isEqualTo("2.0.1.MR");
         assertThat(row(lock, CRYPTOFS).version())
@@ -115,7 +115,7 @@ class PinFloorsLockTest {
     void a_pin_carried_from_a_sibling_is_a_floor_in_the_members_own_solve(@TempDir Path tempDir) throws Exception {
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withCarriedFloors(Set.of("jakarta.inject:jakarta.inject-api"))
-                .lock(project(), "test");
+                .lock(project());
 
         assertThat(row(lock, INJECT_API).version()).isEqualTo("2.0.1.MR");
         assertThat(row(lock, CRYPTOFS).version()).isEqualTo("2.10.0");
@@ -135,7 +135,7 @@ class PinFloorsLockTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withPinsAsFloors(true)
-                .lock(merged, "test", List.of(), true, ResolveObserver.NOOP);
+                .lock(merged, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(row(lock, INJECT_API).version()).isEqualTo("2.0.1.MR");
         assertThat(row(lock, SHIRO_LANG).deps()).contains(INJECT_API + "@2.0.1.MR");
@@ -152,7 +152,7 @@ class PinFloorsLockTest {
 
         assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir))
                         .withPinsAsFloors(true)
-                        .lock(serializerProject(List.of()), "test"))
+                        .lock(serializerProject(List.of())))
                 .isInstanceOf(UnsatisfiableException.class)
                 .hasMessageContaining("org.ex:serializer")
                 .hasMessageContaining("pinned 7.4.8: no version the graph asks for fits");
@@ -171,10 +171,8 @@ class PinFloorsLockTest {
 
         assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir))
                         .withPinsAsFloors(true)
-                        .lock(
-                                serializerProject(
-                                        List.of(new Dependency("org.ex:consumer", VersionSelector.parse("=1.0")))),
-                                "test"))
+                        .lock(serializerProject(
+                                List.of(new Dependency("org.ex:consumer", VersionSelector.parse("=1.0"))))))
                 .isInstanceOf(UnsatisfiableException.class)
                 .hasMessageContaining("org.ex:serializer");
         assertThat(serializerPomsRead()).containsExactlyInAnyOrder("7.4.8", "7.30.0");
@@ -192,9 +190,7 @@ class PinFloorsLockTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withPinsAsFloors(true)
-                .lock(
-                        serializerProject(List.of(new Dependency("org.ex:consumer", VersionSelector.parse("=1.0")))),
-                        "test");
+                .lock(serializerProject(List.of(new Dependency("org.ex:consumer", VersionSelector.parse("=1.0")))));
 
         assertThat(row(lock, "org.ex:serializer:jar:").version()).isEqualTo("7.30.0");
         assertThat(serializerPomsRead()).containsExactlyInAnyOrder("7.4.8", "7.30.0");
@@ -261,9 +257,9 @@ class PinFloorsLockTest {
      */
     @Test
     void a_managed_module_s_pin_stays_where_it_is_read_as_floors(@TempDir Path tempDir) throws Exception {
-        Lockfile exact = new LockOrchestrator(repoGroup(tempDir)).lock(managedProject(), "test");
+        Lockfile exact = new LockOrchestrator(repoGroup(tempDir)).lock(managedProject());
         Lockfile floors =
-                new LockOrchestrator(repoGroup(tempDir)).withPinsAsFloors(true).lock(managedProject(), "test");
+                new LockOrchestrator(repoGroup(tempDir)).withPinsAsFloors(true).lock(managedProject());
 
         assertThat(row(exact, INJECT_API).version()).isEqualTo("2.0.1");
         assertThat(row(floors, INJECT_API).version()).isEqualTo("2.0.1");
@@ -286,8 +282,7 @@ class PinFloorsLockTest {
         JkBuild project = new JkBuild(
                 new Project("org.cryptomator", "cryptomator", "1.0", 25), new JkBuild.Dependencies(byScope));
 
-        Lockfile lock =
-                new LockOrchestrator(repoGroup(tempDir)).lock(project, "test", List.of(), true, recording(overrides));
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, List.of(), true, recording(overrides));
 
         List<Lockfile.Artifact> injectRows = lock.artifacts().stream()
                 .filter(a -> a.packageKey().equals(INJECT_API))
@@ -334,8 +329,7 @@ class PinFloorsLockTest {
         JkBuild project = new JkBuild(new Project("com.foo", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
         List<String> overrides = new ArrayList<>();
 
-        Lockfile lock =
-                new LockOrchestrator(repoGroup(tempDir)).lock(project, "test", List.of(), true, recording(overrides));
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, List.of(), true, recording(overrides));
 
         List<Lockfile.Artifact> leaf = lock.artifacts().stream()
                 .filter(a -> a.packageKey().equals("com.foo:leaf:jar:"))

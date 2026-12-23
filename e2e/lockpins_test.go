@@ -23,26 +23,6 @@ import (
 // with "not pinned by digest … run `jk lock`", a loop. jk lock now resolves in lock mode whatever
 // the inputs say, keeping every version and digest the lock holds; -F also skips the plan cache.
 
-// dropLockRow removes the first blank-line separated row of the lock file that starts with header
-// and holds needle (a member section's last row keeps the section's closing quotes).
-func dropLockRow(t *testing.T, file, header, needle string) {
-	t.Helper()
-	blocks := strings.Split(read(t, file), "\n\n")
-	for i, b := range blocks {
-		if !strings.HasPrefix(strings.TrimLeft(b, "\n"), header) || !strings.Contains(b, needle) {
-			continue
-		}
-		if strings.HasSuffix(strings.TrimRight(b, "\n"), "'''") {
-			blocks[i] = "'''" + b[len(strings.TrimRight(b, "\n")):]
-		} else {
-			blocks = append(blocks[:i], blocks[i+1:]...)
-		}
-		write(t, file, strings.Join(blocks, "\n\n"))
-		return
-	}
-	t.Fatalf("%s has no %s row holding %q", file, header, needle)
-}
-
 // lastPlanCache is the reused and asked counts of the last "plan cache" line in a home's jkd log.
 func lastPlanCache(t *testing.T, home string) (reused, asked int) {
 	t.Helper()
@@ -86,7 +66,7 @@ func TestJavaLockRestoresMissingPins(t *testing.T) {
 	}
 
 	// The demand: without the plugin's row the build refuses, naming jk lock.
-	dropLockRow(t, lock, "[[plugin]]", "kotlin-serialization-compiler-plugin-embeddable")
+	dropLockRow(t, lock, "[[pack.java.plugin]]", "kotlin-serialization-compiler-plugin-embeddable")
 	if r := e.jk(dir, "build", "-S"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "not pinned by digest") ||
 		!strings.Contains(r.stdout+r.stderr, "jk lock") {
 		t.Fatalf("jk build without the plugin's pin: want a failure naming jk lock, got %s", r)
@@ -97,9 +77,9 @@ func TestJavaLockRestoresMissingPins(t *testing.T) {
 		name, header, needle string
 		args                 []string
 	}{
-		{"kotlin compiler plugin", "[[plugin]]", "kotlin-serialization-compiler-plugin-embeddable", []string{"lock"}},
-		{"kotlin compiler closure", "[[tool]]", "closure = [", []string{"lock", "-F"}},
-		{"one jar of the closure", "[[tool]]", `"org.jetbrains.kotlin:kotlin-compiler-embeddable"`, []string{"lock"}},
+		{"kotlin compiler plugin", "[[pack.java.plugin]]", "kotlin-serialization-compiler-plugin-embeddable", []string{"lock"}},
+		{"kotlin compiler closure", "[[pack.java.tool]]", "closure = [", []string{"lock", "-F"}},
+		{"one jar of the closure", "[[pack.java.tool]]", `"org.jetbrains.kotlin:kotlin-compiler-embeddable"`, []string{"lock"}},
 	} {
 		dropLockRow(t, lock, c.header, c.needle)
 		r := e.jk(dir, c.args...)
@@ -152,20 +132,13 @@ func TestJavaFrozenLockMissingRow(t *testing.T) {
 	complete := read(t, lock)
 	// An artifact some other row depends on: its name is in another row's deps.
 	var name, ga string
-	for _, b := range strings.Split(complete, "\n\n") {
-		b = strings.TrimLeft(b, "\n")
-		if !strings.HasPrefix(b, "[[artifact]]") {
+	for _, row := range lockTables(complete) {
+		if !strings.HasPrefix(row, "[[pack.java.artifact]]") {
 			continue
 		}
-		for _, line := range strings.Split(b, "\n") {
-			if n, ok := strings.CutPrefix(strings.TrimSpace(line), "name"); ok {
-				n = strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(n), "=")), `"`)
-				if strings.Contains(complete, `"`+n+"@") {
-					name = n
-				}
-			}
-		}
-		if name != "" {
+		_, n, _ := strings.Cut(row, `name = "`)
+		if n, _, _ = strings.Cut(n, `"`); strings.Contains(complete, `"`+n+"@") {
+			name = n
 			break
 		}
 	}
@@ -174,7 +147,7 @@ func TestJavaFrozenLockMissingRow(t *testing.T) {
 	}
 	parts := strings.Split(name, ":")
 	ga = parts[0] + ":" + parts[1]
-	dropLockRow(t, lock, "[[artifact]]", `name     = "`+name+`"`)
+	dropLockRow(t, lock, "[[pack.java.artifact]]", `name = "`+name+`"`)
 
 	r := e.jk(dir, "build", "-S")
 	out := r.stdout + r.stderr

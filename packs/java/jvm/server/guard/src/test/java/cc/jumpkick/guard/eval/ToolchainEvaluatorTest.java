@@ -11,8 +11,8 @@ import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.guard.rules.LoadResult;
 import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.GuardsConfig;
 import cc.jumpkick.model.PluginDeclaration;
@@ -23,10 +23,14 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ToolchainEvaluatorTest {
+
+    /** The lock of each workspace made here, by its root: what its rules are judged with. */
+    private static final Map<Path, Lockfile> LOCKS = new ConcurrentHashMap<>();
 
     private static final String SHA = "0".repeat(64);
 
@@ -69,31 +73,11 @@ class ToolchainEvaluatorTest {
                 group = "acme"
                 version = 21
                 """);
-        Lockfile lock = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                null,
-                null,
-                null,
-                null,
-                List.of(
-                        artifact("junit:junit:jar:", "4.13.2", "central+https://repo.maven.apache.org/maven2/"),
-                        artifact("acme:internal:jar:", "1.0", "corp+https://nexus.example/repository/maven-releases/"),
-                        artifact("acme:leaked:jar:", "3.0", "home-mirror+https://mirror.example/m2/")),
-                List.of(),
-                List.of(),
-                List.of(),
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                List.of(),
-                List.of(),
-                null);
-        Files.writeString(root.resolve(ManifestPaths.LOCK), LockfileWriter.render(lock));
+        Lockfile lock = new Lockfile(List.of(
+                artifact("junit:junit:jar:", "4.13.2", "central+https://repo.maven.apache.org/maven2/"),
+                artifact("acme:internal:jar:", "1.0", "corp+https://nexus.example/repository/maven-releases/"),
+                artifact("acme:leaked:jar:", "3.0", "home-mirror+https://mirror.example/m2/")));
+        LOCKS.put(root, lock);
     }
 
     private static Lockfile.Artifact artifact(String name, String version, String source) {
@@ -114,7 +98,9 @@ class ToolchainEvaluatorTest {
                 () -> FactsIndex.EMPTY,
                 () -> null,
                 List::of);
-        return LaneRun.evaluate(LaneRun.rulesFor(Lane.MODEL, load.rules(), ""), ctx);
+        return HeldLock.holding(
+                Objects.requireNonNull(LOCKS.get(root)),
+                () -> LaneRun.evaluate(LaneRun.rulesFor(Lane.MODEL, load.rules(), ""), ctx));
     }
 
     private static Evaluation ev(Map<String, Evaluation> r, String id) {

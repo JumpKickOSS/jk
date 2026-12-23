@@ -12,9 +12,8 @@ import cc.jumpkick.guard.rules.GuardRules;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.guard.rules.LoadResult;
 import cc.jumpkick.guard.schema.Lane;
+import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.GuardsConfig;
 import cc.jumpkick.model.RepositorySpec;
@@ -25,10 +24,14 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class DependEvaluatorTest {
+
+    /** The lock of each workspace made here, by its root: what its rules are judged with. */
+    private static final Map<Path, Lockfile> LOCKS = new ConcurrentHashMap<>();
 
     private static void workspace(Path root) throws IOException {
         Files.writeString(root.resolve(ManifestPaths.MANIFEST), """
@@ -68,36 +71,16 @@ class DependEvaluatorTest {
                 [java.dependencies]
                 log4j = { group = "org.apache.logging.log4j", name = "log4j-core", version = "=2.14.1" }
                 """);
-        Lockfile lock = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                null,
-                null,
-                null,
-                null,
-                List.of(
-                        artifact("junit:junit:jar:", "4.13.2", Scope.MAIN),
-                        artifact("org.projectlombok:lombok:jar:", "1.18.36", Scope.MAIN),
-                        artifact("com.google.guava:guava:jar:", "33.4.0-jre", Scope.MAIN),
-                        artifact("org.apache.logging.log4j:log4j-core:jar:", "2.14.1", Scope.MAIN),
-                        artifact("org.apache.logging.log4j:log4j-api:jar:", "2.14.1", Scope.MAIN),
-                        artifact("org.slf4j:slf4j-api:jar:", "1.7.36", Scope.MAIN),
-                        artifact("org.slf4j:slf4j-api:jar:", "2.0.16", Scope.TEST),
-                        artifact("acme:internal:jar:", "1.0-SNAPSHOT", Scope.MAIN)),
-                List.of(),
-                List.of(),
-                List.of(),
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                List.of(),
-                List.of(),
-                null);
-        Files.writeString(root.resolve(ManifestPaths.LOCK), LockfileWriter.render(lock));
+        Lockfile lock = new Lockfile(List.of(
+                artifact("junit:junit:jar:", "4.13.2", Scope.MAIN),
+                artifact("org.projectlombok:lombok:jar:", "1.18.36", Scope.MAIN),
+                artifact("com.google.guava:guava:jar:", "33.4.0-jre", Scope.MAIN),
+                artifact("org.apache.logging.log4j:log4j-core:jar:", "2.14.1", Scope.MAIN),
+                artifact("org.apache.logging.log4j:log4j-api:jar:", "2.14.1", Scope.MAIN),
+                artifact("org.slf4j:slf4j-api:jar:", "1.7.36", Scope.MAIN),
+                artifact("org.slf4j:slf4j-api:jar:", "2.0.16", Scope.TEST),
+                artifact("acme:internal:jar:", "1.0-SNAPSHOT", Scope.MAIN)));
+        LOCKS.put(root, lock);
     }
 
     private static Lockfile.Artifact artifact(String name, String version, Scope scope) {
@@ -108,9 +91,7 @@ class DependEvaluatorTest {
     /** The same workspace, its lock holding the rows given. */
     private static void workspace(Path root, Lockfile.Artifact... artifacts) throws IOException {
         workspace(root);
-        Lockfile lock = LockfileReader.read(root.resolve(ManifestPaths.LOCK));
-        Files.writeString(
-                root.resolve(ManifestPaths.LOCK), LockfileWriter.render(lock.withArtifacts(List.of(artifacts))));
+        LOCKS.put(root, new Lockfile(List.of(artifacts)));
     }
 
     private static Map<String, Evaluation> run(Path root, String rules) throws Exception {
@@ -131,7 +112,9 @@ class DependEvaluatorTest {
                 () -> FactsIndex.EMPTY,
                 () -> null,
                 List::of);
-        return LaneRun.evaluate(LaneRun.rulesFor(Lane.MODEL, load.rules(), ""), ctx);
+        return HeldLock.holding(
+                Objects.requireNonNull(LOCKS.get(root)),
+                () -> LaneRun.evaluate(LaneRun.rulesFor(Lane.MODEL, load.rules(), ""), ctx));
     }
 
     /**
@@ -352,7 +335,7 @@ class DependEvaluatorTest {
                 .rules()
                 .rule("no-snapshot-versions")
                 .orElseThrow();
-        Lockfile lock = LockfileReader.read(root.resolve(ManifestPaths.LOCK));
+        Lockfile lock = Objects.requireNonNull(LOCKS.get(root));
 
         assertThat(DependEvaluator.evaluate(rule, List.of(), lock, null).observations())
                 .as("a developer's build")
@@ -436,7 +419,11 @@ class DependEvaluatorTest {
                 () -> FactsIndex.EMPTY,
                 () -> null,
                 List::of);
-        Evaluation e = ev(LaneRun.evaluate(LaneRun.rulesFor(Lane.MODEL, load.rules(), ""), ctx), "no-junit4");
+        Evaluation e = ev(
+                HeldLock.holding(
+                        Objects.requireNonNull(LOCKS.get(root)),
+                        () -> LaneRun.evaluate(LaneRun.rulesFor(Lane.MODEL, load.rules(), ""), ctx)),
+                "no-junit4");
         assertThat(e.observations())
                 .extracting(Observation::key)
                 .contains("../sib [java.dependencies] junit:junit")

@@ -11,9 +11,8 @@ import cc.jumpkick.guard.facts.MethodFacts;
 import cc.jumpkick.guard.rules.Rule;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.layout.BuildLayout;
-import cc.jumpkick.lock.LockPaths;
+import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.RepoStoreDirs;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -267,10 +266,9 @@ final class ApiEvaluator implements Evaluator {
         }
         String[] parts = against.split(":");
         if (parts.length != 3) return null;
-        Path lock = LockPaths.lockFile(root);
-        if (!Files.isRegularFile(lock)) return null;
-        Lockfile lf = LockfileReader.read(lock);
-        for (Lockfile.Artifact a : lf.artifacts()) {
+        Lockfile lock = HeldLock.get();
+        if (lock == null) return null;
+        for (Lockfile.Artifact a : lock.artifacts()) {
             if (!a.version().equals(parts[2])) continue;
             String[] name = a.name().split(":", -1);
             if (name.length < 2 || !name[0].equals(parts[0]) || !name[1].equals(parts[1])) continue;

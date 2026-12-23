@@ -1,0 +1,557 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.lock;
+
+import cc.jumpkick.host.Hashing;
+import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.model.Scope;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The Java section of {@code jk-lock.toml} as data, the JSON tree jkd stores and hands back: every
+ * member's {@link Lockfile} in one.
+ *
+ * <ul>
+ *   <li>{@code artifact}: one row per artifact, shared by the members that resolve it alike, with
+ *       {@code members}: each one's id to the scopes it takes the row in. Members whose rows differ
+ *       in anything else (an edge, an exclusion, what pinned the version) have a row each, so what a
+ *       member reads back is exactly what it locked.
+ *   <li>{@code plugin} and {@code tool}: likewise, {@code members} being the list of ids.
+ *   <li>{@code members}: a table per locked member, its compilers' versions and its other pins; an
+ *       empty one is a member that needs none.
+ * </ul>
+ *
+ * <p>Both ways are canonical: rows sorted by name, version and then their own text, sets sorted. Two
+ * sections that say the same thing read as equal locks however their rows are ordered (a git merge
+ * may have put them anywhere), and equal locks write the same section. Reading is strict: a key this
+ * does not know, or a value of another type, is refused ({@link Malformed}).
+ */
+public final class LockSection {
+
+    /** A section this cannot read: written by another jk, or edited. */
+    public static final class Malformed extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+
+        Malformed(String message) {
+            super(message);
+        }
+    }
+
+    private static final String ARTIFACT = "artifact";
+    private static final String PLUGIN = "plugin";
+    private static final String TOOL = "tool";
+    private static final String MEMBERS = "members";
+    /** The rule pack pins beside the members' rows, which are the workspace's: the pack host's to read. */
+    private static final String GUARDS = "guards";
+
+    private LockSection() {}
+
+    /** The section holding {@code members}' locks, by member id. */
+    public static Map<String, Object> of(Map<String, Lockfile> members) {
+        return Rows.held(members).section();
+    }
+
+    /** Each member's lock in {@code section}, by id, in id order; empty for an empty section. */
+    public static Map<String, Lockfile> members(Map<String, Object> section) {
+        try {
+            return Rows.read(section).members();
+        } catch (Malformed e) {
+            throw e;
+        } catch (RuntimeException refused) {
+            // A row's own checks (a digest that is none, a coordinate that does not parse).
+            throw new Malformed(String.valueOf(refused.getMessage()));
+        }
+    }
+
+    /**
+     * {@code lock} as it reads back from the section it is written to. A solve orders its rows and
+     * edges as it met them; what is planned or keyed over them must not depend on that.
+     */
+    public static Lockfile canonical(Lockfile lock) {
+        return Objects.requireNonNull(Rows.held(Map.of("", lock)).members().get(""));
+    }
+
+    /** The digest of what {@code lock} pins: equal for locks that say the same thing, however ordered. */
+    public static String digest(Lockfile lock) {
+        return digest(of(Map.of("", lock)));
+    }
+
+    /** The digest of a section {@link #of} made. */
+    public static String digest(Map<String, Object> section) {
+        return Hashing.sha256Hex(MiniJson.write(section));
+    }
+
+    /** A row's place: its name, its version, then all of it. */
+    private record Key(String name, String version, String text) implements Comparable<Key> {
+        private static final Comparator<Key> ORDER =
+                Comparator.comparing(Key::name).thenComparing(Key::version).thenComparing(Key::text);
+
+        static Key of(String name, @Nullable String version, Map<String, Object> row) {
+            return new Key(name, version == null ? "" : version, MiniJson.write(row));
+        }
+
+        @Override
+        public int compareTo(Key o) {
+            return ORDER.compare(this, o);
+        }
+    }
+
+    /** One row and who holds it: {@code M} is the holders' ids, with their scopes for an artifact. */
+    private record Shared<T, M>(T row, Map<String, Object> data, M holders) {}
+
+    /** The members' rows, each distinct one once. */
+    private static final class Rows {
+        private final Map<String, Lockfile> facts = new TreeMap<>();
+        private final Map<Key, Shared<Lockfile.Artifact, Map<String, EnumSet<Scope>>>> artifacts = new TreeMap<>();
+        private final Map<Key, Shared<Lockfile.PluginEntry, Set<String>>> plugins = new TreeMap<>();
+        private final Map<Key, Shared<ToolEntry, Set<String>>> tools = new TreeMap<>();
+
+        static Rows held(Map<String, Lockfile> members) {
+            Rows out = new Rows();
+            members.forEach((id, lock) -> {
+                out.facts.put(id, lock);
+                for (Lockfile.Artifact a : lock.artifacts()) out.add(a, id, a.scopes());
+                for (Lockfile.PluginEntry p : lock.plugins()) out.add(p, id);
+                for (ToolEntry t : lock.tools()) out.add(t, id);
+            });
+            return out;
+        }
+
+        static Rows read(Map<String, Object> section) {
+            Rows out = new Rows();
+            out.read(new Table("pack.java", section));
+            return out;
+        }
+
+        private void read(Table top) {
+            for (Map.Entry<String, Table> m : top.tables(MEMBERS).entrySet())
+                facts.put(m.getKey(), facts(m.getValue()));
+            for (Table t : top.rows(ARTIFACT)) {
+                Table holders = t.table(MEMBERS);
+                if (holders == null || holders.keys().isEmpty()) throw new Malformed(t.where + " names no members");
+                Lockfile.Artifact row = artifact(t);
+                for (String id : holders.keys()) {
+                    List<Scope> scopes = new ArrayList<>();
+                    for (String s : holders.strings(id)) scopes.add(Scope.fromCanonical(s));
+                    if (scopes.isEmpty()) throw new Malformed(holders.where + "." + id + " names no scope");
+                    add(row, locked(id, t), scopes);
+                }
+                t.done();
+            }
+            for (Table t : top.rows(PLUGIN)) {
+                Lockfile.PluginEntry row = plugin(t);
+                for (String id : holders(t)) add(row, locked(id, t));
+                t.done();
+            }
+            for (Table t : top.rows(TOOL)) {
+                ToolEntry row = tool(t);
+                for (String id : holders(t)) add(row, locked(id, t));
+                t.done();
+            }
+            top.known(GUARDS);
+            top.done();
+        }
+
+        private static List<String> holders(Table row) {
+            List<String> ids = row.strings(MEMBERS);
+            if (ids.isEmpty()) throw new Malformed(row.where + " names no members");
+            return ids;
+        }
+
+        private String locked(String id, Table row) {
+            if (!facts.containsKey(id))
+                throw new Malformed(row.where + " names the member " + id + ", which is not locked");
+            return id;
+        }
+
+        private void add(Lockfile.Artifact a, String member, Collection<Scope> scopes) {
+            if (a.isPartition()) {
+                throw new IllegalArgumentException(a.name() + " is a workspace's partition row, not a member's");
+            }
+            Map<String, Object> data = data(a);
+            artifacts
+                    .computeIfAbsent(Key.of(a.name(), a.version(), data), k -> new Shared<>(a, data, new TreeMap<>()))
+                    .holders()
+                    .computeIfAbsent(member, k -> EnumSet.noneOf(Scope.class))
+                    .addAll(scopes.isEmpty() ? List.of(Scope.MAIN) : scopes);
+        }
+
+        private void add(Lockfile.PluginEntry p, String member) {
+            Map<String, Object> data = data(p);
+            plugins.computeIfAbsent(
+                            Key.of(p.coordinate(), p.version(), data), k -> new Shared<>(p, data, new TreeSet<>()))
+                    .holders()
+                    .add(member);
+        }
+
+        private void add(ToolEntry t, String member) {
+            Map<String, Object> data = data(t);
+            String name = t.url() != null ? t.url() : t.resolvedBy() != null ? t.resolvedBy() : t.coordinate();
+            tools.computeIfAbsent(
+                            Key.of(Objects.requireNonNull(name), t.version(), data),
+                            k -> new Shared<>(t, data, new TreeSet<>()))
+                    .holders()
+                    .add(member);
+        }
+
+        Map<String, Object> section() {
+            Map<String, Object> out = new TreeMap<>();
+            List<Object> rows = new ArrayList<>();
+            for (var shared : artifacts.values()) {
+                Map<String, Object> scopes = new TreeMap<>();
+                shared.holders()
+                        .forEach((id, in) ->
+                                scopes.put(id, in.stream().map(Scope::canonical).toList()));
+                rows.add(row(shared.data(), scopes));
+            }
+            if (!rows.isEmpty()) out.put(ARTIFACT, rows);
+            List<Object> pluginRows = new ArrayList<>();
+            for (var shared : plugins.values()) pluginRows.add(row(shared.data(), List.copyOf(shared.holders())));
+            if (!pluginRows.isEmpty()) out.put(PLUGIN, pluginRows);
+            List<Object> toolRows = new ArrayList<>();
+            for (var shared : tools.values()) toolRows.add(row(shared.data(), List.copyOf(shared.holders())));
+            if (!toolRows.isEmpty()) out.put(TOOL, toolRows);
+            if (!facts.isEmpty()) {
+                Map<String, Object> members = new TreeMap<>();
+                facts.forEach((id, lock) -> members.put(id, data(lock)));
+                out.put(MEMBERS, members);
+            }
+            return out;
+        }
+
+        private static Map<String, Object> row(Map<String, Object> row, Object holders) {
+            Map<String, Object> out = new TreeMap<>(row);
+            out.put(MEMBERS, holders);
+            return out;
+        }
+
+        Map<String, Lockfile> members() {
+            Map<String, List<Lockfile.Artifact>> rows = new HashMap<>();
+            for (var shared : artifacts.values()) {
+                // Members that take the row in the same scopes share one instance.
+                Map<EnumSet<Scope>, Lockfile.Artifact> byScopes = new HashMap<>();
+                shared.holders().forEach((id, scopes) -> rows.computeIfAbsent(id, k -> new ArrayList<>())
+                        .add(byScopes.computeIfAbsent(scopes, in -> taken(shared.row(), in))));
+            }
+            Map<String, List<Lockfile.PluginEntry>> pluginRows = byMember(plugins.values());
+            Map<String, List<ToolEntry>> toolRows = byMember(tools.values());
+            Map<String, Lockfile> out = new TreeMap<>();
+            facts.forEach((id, lock) -> out.put(
+                    id,
+                    new Lockfile(
+                            lock.kotlin(),
+                            lock.scala(),
+                            rows.getOrDefault(id, List.of()),
+                            pluginRows.getOrDefault(id, List.of()),
+                            toolRows.getOrDefault(id, List.of()),
+                            lock.nativeMetadata(),
+                            lock.variants())));
+            return out;
+        }
+
+        private static <T> Map<String, List<T>> byMember(Collection<Shared<T, Set<String>>> rows) {
+            Map<String, List<T>> out = new HashMap<>();
+            for (Shared<T, Set<String>> shared : rows) {
+                for (String id : shared.holders()) {
+                    out.computeIfAbsent(id, k -> new ArrayList<>()).add(shared.row());
+                }
+            }
+            return out;
+        }
+
+        /** {@code a} in {@code scopes}, its sets in the order they are written. */
+        private static Lockfile.Artifact taken(Lockfile.Artifact a, Collection<Scope> scopes) {
+            return new Lockfile.Artifact(
+                    a.name(),
+                    a.version(),
+                    a.source(),
+                    a.checksum(),
+                    a.path(),
+                    List.copyOf(scopes),
+                    sorted(a.deps()),
+                    a.pinnedBy(),
+                    sorted(a.excludedBy()),
+                    List.of(),
+                    a.licenses(),
+                    sorted(a.addedBy()),
+                    a.platforms());
+        }
+    }
+
+    // ---- a row as data -----------------------------------------------------------------------
+
+    private static Map<String, Object> data(Lockfile.Artifact a) {
+        Map<String, Object> out = new TreeMap<>();
+        out.put("name", a.name());
+        out.put("version", a.version());
+        out.put("source", a.source());
+        put(out, "checksum", a.checksum());
+        put(out, "path", a.path());
+        put(out, "pinned-by", a.pinnedBy());
+        put(out, "licenses", a.licenses());
+        putAll(out, "platforms", a.platforms());
+        putAll(out, "deps", sorted(a.deps()));
+        putAll(out, "excluded-by", sorted(a.excludedBy()));
+        putAll(out, "added-by", sorted(a.addedBy()));
+        return out;
+    }
+
+    private static Lockfile.Artifact artifact(Table t) {
+        for (String edge : t.strings("deps")) {
+            if (edge.indexOf(' ') >= 0)
+                throw new Malformed(t.where + " has a deps entry that is no module@version: " + edge);
+        }
+        return new Lockfile.Artifact(
+                t.required("name"),
+                t.required("version"),
+                t.required("source"),
+                t.string("checksum"),
+                t.string("path"),
+                List.of(),
+                t.strings("deps"),
+                t.string("pinned-by"),
+                t.strings("excluded-by"),
+                List.of(),
+                t.has("licenses") ? t.strings("licenses") : null,
+                t.strings("added-by"),
+                t.strings("platforms"));
+    }
+
+    private static Map<String, Object> data(Lockfile.PluginEntry p) {
+        Map<String, Object> out = new TreeMap<>();
+        out.put("name", p.coordinate());
+        out.put("version", p.version());
+        put(out, "checksum", p.checksum());
+        put(out, "source", p.source());
+        putAll(out, "closure", p.closure());
+        return out;
+    }
+
+    private static Lockfile.PluginEntry plugin(Table t) {
+        return new Lockfile.PluginEntry(
+                t.required("name"),
+                t.required("version"),
+                t.required("checksum"),
+                t.string("source"),
+                t.strings("closure"));
+    }
+
+    private static Map<String, Object> data(ToolEntry t) {
+        Map<String, Object> out = new TreeMap<>();
+        put(out, "name", t.coordinate());
+        put(out, "version", t.version());
+        // A URL's and a plugin's row are told by the key they are named under.
+        if (t.url() == null && !t.isResolved() && !JAR.equals(t.type())) out.put("type", t.type());
+        put(out, "classifier", t.classifier());
+        put(out, "checksum", t.checksum());
+        if (!t.sha256().isEmpty()) out.put("sha256", new TreeMap<String, Object>(t.sha256()));
+        put(out, "url", t.url());
+        putAll(out, "with", t.with());
+        put(out, "managed-by", t.managedBy());
+        putAll(out, "closure", t.closure());
+        put(out, "resolved-by", t.resolvedBy());
+        put(out, "inputs", t.inputs());
+        put(out, "module", t.module());
+        put(out, "plugin", t.plugin());
+        return out;
+    }
+
+    private static final String JAR = "jar";
+
+    private static ToolEntry tool(Table t) {
+        String url = t.string("url");
+        String resolvedBy = t.string("resolved-by");
+        String type = t.string("type");
+        if (type != null && (url != null || resolvedBy != null)) throw new Malformed(t.where + " names a type");
+        Map<String, String> sha256 = new TreeMap<>();
+        Table digests = t.table("sha256");
+        if (digests != null)
+            for (String classifier : digests.keys()) sha256.put(classifier, digests.required(classifier));
+        return new ToolEntry(
+                t.string("name"),
+                t.string("version"),
+                url != null ? ToolEntry.FILE : resolvedBy != null ? ToolEntry.RESOLVED : type != null ? type : JAR,
+                t.string("classifier"),
+                t.string("checksum"),
+                sha256,
+                url,
+                t.strings("with"),
+                t.string("managed-by"),
+                t.strings("closure"),
+                resolvedBy,
+                t.string("inputs"),
+                t.string("module"),
+                t.string("plugin"));
+    }
+
+    /** What a member's own table holds: {@code lock} less its rows. */
+    private static Map<String, Object> data(Lockfile lock) {
+        Map<String, Object> out = new TreeMap<>();
+        put(out, "kotlin", lock.kotlin());
+        put(out, "scala", lock.scala());
+        Lockfile.NativeMetadata pin = lock.nativeMetadata();
+        if (pin != null) {
+            Map<String, Object> table = new TreeMap<>();
+            table.put("metadata-repository", pin.version());
+            put(table, "checksum", pin.checksum());
+            out.put("native", table);
+        }
+        Lockfile.VariantJdk variants = lock.variants();
+        if (variants != null) {
+            Map<String, Object> table = new TreeMap<>();
+            table.put("jdk", (long) variants.jdk());
+            if (variants.lowest() > 0) table.put("jdk-lowest", (long) variants.lowest());
+            if (variants.highest() != Integer.MAX_VALUE) table.put("jdk-highest", (long) variants.highest());
+            out.put("variants", table);
+        }
+        return out;
+    }
+
+    private static Lockfile facts(Table t) {
+        Lockfile.NativeMetadata pin = null;
+        Table nativeTable = t.table("native");
+        if (nativeTable != null) {
+            pin = new Lockfile.NativeMetadata(
+                    nativeTable.required("metadata-repository"), nativeTable.string("checksum"));
+            nativeTable.done();
+        }
+        Lockfile.VariantJdk variants = null;
+        Table variantsTable = t.table("variants");
+        if (variantsTable != null) {
+            Integer jdk = variantsTable.number("jdk");
+            if (jdk == null) throw new Malformed(variantsTable.where + " names no jdk");
+            Integer lowest = variantsTable.number("jdk-lowest");
+            Integer highest = variantsTable.number("jdk-highest");
+            variants = new Lockfile.VariantJdk(
+                    jdk, lowest == null ? 0 : lowest, highest == null ? Integer.MAX_VALUE : highest);
+            variantsTable.done();
+        }
+        Lockfile out =
+                new Lockfile(t.string("kotlin"), t.string("scala"), List.of(), List.of(), List.of(), pin, variants);
+        t.done();
+        return out;
+    }
+
+    private static void put(Map<String, Object> out, String key, @Nullable Object value) {
+        if (value != null) out.put(key, value);
+    }
+
+    private static void putAll(Map<String, Object> out, String key, List<String> values) {
+        if (!values.isEmpty()) out.put(key, values);
+    }
+
+    private static List<String> sorted(List<String> values) {
+        if (values.size() < 2) return values;
+        List<String> out = new ArrayList<>(values);
+        Collections.sort(out);
+        return out;
+    }
+
+    /** One table of the tree: each key read by type, and none left unread ({@link #done}). */
+    private static final class Table {
+        private final String where;
+        private final Map<?, ?> values;
+        private final Set<String> read = new TreeSet<>();
+
+        Table(String where, Map<?, ?> values) {
+            this.where = where;
+            this.values = values;
+        }
+
+        boolean has(String key) {
+            return values.get(key) != null;
+        }
+
+        void known(String key) {
+            read.add(key);
+        }
+
+        List<String> keys() {
+            List<String> out = new ArrayList<>();
+            for (Object k : values.keySet()) out.add(String.valueOf(k));
+            return out;
+        }
+
+        private <T> @Nullable T value(String key, String expected, Function<Object, @Nullable T> as) {
+            read.add(key);
+            Object v = values.get(key);
+            if (v == null) return null;
+            T typed = as.apply(v);
+            if (typed == null) throw new Malformed(where + "." + key + " is not " + expected);
+            return typed;
+        }
+
+        @Nullable
+        String string(String key) {
+            return value(key, "a string", v -> v instanceof String s ? s : null);
+        }
+
+        String required(String key) {
+            String s = string(key);
+            if (s == null) throw new Malformed(where + " names no " + key);
+            return s;
+        }
+
+        @Nullable
+        Integer number(String key) {
+            return value(key, "a whole number", v -> v instanceof Long n ? Math.toIntExact(n) : null);
+        }
+
+        @Nullable
+        Table table(String key) {
+            return value(key, "a table", v -> v instanceof Map<?, ?> m ? new Table(where + "." + key, m) : null);
+        }
+
+        /** The tables under {@code key}, by their own keys. */
+        Map<String, Table> tables(String key) {
+            Table parent = table(key);
+            Map<String, Table> out = new TreeMap<>();
+            if (parent == null) return out;
+            for (String k : parent.keys()) out.put(k, Objects.requireNonNull(parent.table(k)));
+            return out;
+        }
+
+        List<Table> rows(String key) {
+            List<?> list = list(key);
+            List<Table> out = new ArrayList<>(list.size());
+            for (Object o : list) {
+                if (!(o instanceof Map<?, ?> m)) throw new Malformed(where + "." + key + " is not rows");
+                Object name = m.get("name");
+                out.add(new Table(name == null ? "a row of " + key : key + " " + name, m));
+            }
+            return out;
+        }
+
+        List<String> strings(String key) {
+            List<?> list = list(key);
+            List<String> out = new ArrayList<>(list.size());
+            for (Object o : list) {
+                if (!(o instanceof String s)) throw new Malformed(where + "." + key + " is not a list of strings");
+                out.add(s);
+            }
+            return out;
+        }
+
+        private List<?> list(String key) {
+            List<?> list = value(key, "a list", v -> v instanceof List<?> l ? l : null);
+            return list == null ? List.of() : list;
+        }
+
+        /** Refuses a key nothing read. */
+        void done() {
+            for (String k : keys()) if (!read.contains(k)) throw new Malformed(where + " has the unknown key " + k);
+        }
+    }
+}

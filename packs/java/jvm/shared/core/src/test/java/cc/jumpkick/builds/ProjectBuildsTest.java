@@ -21,7 +21,7 @@ class ProjectBuildsTest {
         String a2 = ProjectBuilds.key(aDir);
         String b = ProjectBuilds.key(bDir);
         assertThat(a).isEqualTo(a2);
-        assertThat(ProjectIds.isValid(a)).isTrue();
+        assertThat(ProjectIds.normalize(a)).isEqualTo(a);
         assertThat(a).isNotEqualTo(b);
     }
 }

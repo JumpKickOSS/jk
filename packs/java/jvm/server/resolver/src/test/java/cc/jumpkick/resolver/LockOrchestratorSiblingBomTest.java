@@ -115,7 +115,7 @@ class LockOrchestratorSiblingBomTest {
         }
         return new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(members)
-                .lock(WorkspaceMerge.merge(root, modules), "test", List.of(), true, ResolveObserver.NOOP);
+                .lock(WorkspaceMerge.merge(root, modules), List.of(), true, ResolveObserver.NOOP);
     }
 
     private static JkBuild root(List<String> names, Map<String, Workspace.WorkspaceDependency> shared) {

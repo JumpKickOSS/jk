@@ -8,9 +8,8 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginDeclaration;
@@ -121,7 +120,7 @@ class ThirdPartyPinsTest {
     }
 
     private static Lockfile empty() {
-        return new Lockfile(Lockfile.CURRENT_VERSION, "test", Lockfile.RESOLUTION_ALGORITHM, List.of());
+        return new Lockfile(List.of());
     }
 
     @Test
@@ -154,7 +153,7 @@ class ThirdPartyPinsTest {
         assertThat(ThirdPartyPlugins.covers(row, d, project)).isNull();
 
         // The lock reads back as it was written.
-        Lockfile read = LockfileReader.parse(LockfileWriter.render(lock));
+        Lockfile read = LockSection.canonical(lock);
         assertThat(ThirdPartyPlugins.row(read, d)).isEqualTo(row);
 
         // Loaded from the store at the pinned bytes: the plugin's fork classpath after its jar.
@@ -198,7 +197,6 @@ class ThirdPartyPinsTest {
                 ok.version(),
                 "sha256:" + p.pluginSha(),
                 null,
-                null,
                 List.of(Lockfile.PluginEntry.closureLine(util, pinned)))));
         assertThatThrownBy(() -> ThirdPartyPlugins.closure(ok, null, lock, repos))
                 .hasMessageContaining("plugin hello")
@@ -219,7 +217,7 @@ class ThirdPartyPinsTest {
         RepoGroup repos = RepoGroupBuilder.buildFor(b, p.repo().toUri(), JkStores.storeCas());
         String kept = Lockfile.PluginEntry.closureLine(p.util(), "ef".repeat(32));
         Lockfile previous = empty().withPlugins(List.of(new Lockfile.PluginEntry(
-                d.coordinate(), d.version(), "sha256:" + p.pluginSha(), null, "acme", List.of(kept))));
+                d.coordinate(), d.version(), "sha256:" + p.pluginSha(), "acme", List.of(kept))));
 
         Lockfile locked = ThirdPartyPlugins.pin(empty(), previous, x -> false, project, b, repos, n -> {});
         assertThat(ThirdPartyPlugins.row(locked, d).closure()).containsExactly(kept);
@@ -241,19 +239,19 @@ class ThirdPartyPinsTest {
                 Lockfile.@Nullable PluginEntry row,
                 @Nullable String gap) {}
         List<Case> cases = List.of(
-                new Case("no row", null, "has no [[plugin]] row for plugin hello (com.example:hello-plugin:1.0)"),
+                new Case("no row", null, "has no plugin row for plugin hello (com.example:hello-plugin:1.0)"),
                 new Case(
                         "other bytes",
                         new Lockfile.PluginEntry(
-                                d.coordinate(), "1.0", "sha256:" + "ef".repeat(32), null, null, List.of(line)),
+                                d.coordinate(), "1.0", "sha256:" + "ef".repeat(32), null, List.of(line)),
                         "pins sha256:" + "ef".repeat(32) + ", not the sha256 [java.plugins] hello pins (" + sha + ")"),
                 new Case(
                         "no closure",
-                        new Lockfile.PluginEntry(d.coordinate(), "1.0", "sha256:" + sha, null, null, List.of()),
+                        new Lockfile.PluginEntry(d.coordinate(), "1.0", "sha256:" + sha, null, List.of()),
                         "names no jar the plugin runs on"),
                 new Case(
                         "covered",
-                        new Lockfile.PluginEntry(d.coordinate(), "1.0", "sha256:" + sha, null, null, List.of(line)),
+                        new Lockfile.PluginEntry(d.coordinate(), "1.0", "sha256:" + sha, null, List.of(line)),
                         null));
         for (Case c : cases) {
             String gap = ThirdPartyPlugins.covers(c.row(), d, tmp);
@@ -276,10 +274,12 @@ class ThirdPartyPinsTest {
                 new Case("com.example:util:1.0 sha256:../../etc/passwd" + "a".repeat(48), false),
                 new Case(" sha256:" + "ab".repeat(32), false))) {
             if (c.ok()) {
-                assertThat(new Lockfile.PluginEntry(coord, "1.0", null, null, null, List.of(c.line())).closureFiles())
+                assertThat(new Lockfile.PluginEntry(coord, "1.0", "sha256:" + "ab".repeat(32), null, List.of(c.line()))
+                                .closureFiles())
                         .hasSize(1);
             } else {
-                assertThatThrownBy(() -> new Lockfile.PluginEntry(coord, "1.0", null, null, null, List.of(c.line())))
+                assertThatThrownBy(() -> new Lockfile.PluginEntry(
+                                coord, "1.0", "sha256:" + "ab".repeat(32), null, List.of(c.line())))
                         .as(c.line())
                         .isInstanceOf(IllegalArgumentException.class)
                         .hasMessageContaining("closure line");

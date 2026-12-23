@@ -77,8 +77,7 @@ class EdgeSelectorsMirrorTest {
         String source = "corp+" + origin.baseUrl();
         Lockfile.Artifact parent = row("com.foo:parent", source);
         Lockfile.Artifact child = row("com.foo:child", source);
-        Lockfile lock = new Lockfile(
-                Lockfile.CURRENT_VERSION, "jk test", Lockfile.RESOLUTION_ALGORITHM, List.of(parent, child));
+        Lockfile lock = new Lockfile(List.of(parent, child));
         RepoGroup repos =
                 RepoGroup.of(new MavenRepo("local", project.base(), new Http(), new Cas(tmp.resolve("cache"))));
 

@@ -73,16 +73,16 @@ class LockLoweredPinTest {
     @Test
     void a_lowered_pin_relocks_every_row_of_its_graph_to_the_pin_as_a_fresh_lock_does(@TempDir Path dir)
             throws Exception {
-        Lockfile old = new LockOrchestrator(repos(dir.resolve("old"))).lock(project("controls", HIGH), "test");
+        Lockfile old = new LockOrchestrator(repos(dir.resolve("old"))).lock(project("controls", HIGH));
         assertThat(versions(old)).as("the lock being replaced").allSatisfy((name, v) -> assertThat(v)
                 .isEqualTo(HIGH));
 
         JkBuild lowered = project("controls", LOW);
-        Lockfile fresh = new LockOrchestrator(repos(dir.resolve("fresh"))).lock(lowered, "test");
+        Lockfile fresh = new LockOrchestrator(repos(dir.resolve("fresh"))).lock(lowered);
         Lockfile kept = new LockOrchestrator(repos(dir.resolve("kept")))
-                .lockConservative(lowered, old, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockConservative(lowered, old, List.of(), true, ResolveObserver.NOOP);
         Lockfile floated = new LockOrchestrator(repos(dir.resolve("floated")))
-                .lockFloating(lowered, old, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockFloating(lowered, old, List.of(), true, ResolveObserver.NOOP);
 
         Map<String, String> expected = new TreeMap<>();
         for (String m : List.of("base", "graphics", "controls")) {
@@ -102,13 +102,11 @@ class LockLoweredPinTest {
      */
     @Test
     void a_package_an_untouched_root_also_reaches_keeps_its_locked_version(@TempDir Path dir) throws Exception {
-        Lockfile old =
-                new LockOrchestrator(repos(dir.resolve("old"))).lock(project("controls", HIGH, "chart", "1.0"), "test");
+        Lockfile old = new LockOrchestrator(repos(dir.resolve("old"))).lock(project("controls", HIGH, "chart", "1.0"));
         assertThat(versions(old)).containsEntry("org.demo:graphics:jar:", HIGH);
 
         Lockfile floated = new LockOrchestrator(repos(dir.resolve("floated")))
-                .lockFloating(
-                        project("controls", LOW, "chart", "1.0"), old, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockFloating(project("controls", LOW, "chart", "1.0"), old, List.of(), true, ResolveObserver.NOOP);
 
         Map<String, String> after = versions(floated);
         assertThat(after)

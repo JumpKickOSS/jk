@@ -10,8 +10,8 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PomRepositoriesPolicy;
 import cc.jumpkick.model.UnmappedPolicy;
@@ -41,18 +41,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ResolutionsTest {
-
-    /** jk lock after jk self update: a member's lock text that differs only in its writer keeps its text. */
-    @Test
-    void a_lock_that_differs_only_in_its_writer_is_the_same_lock() {
-        String old = "version = 1\ngenerated-by = \"jk 0.70.1\"\nresolution-algorithm = \"pubgrub-v1\"\n";
-        String now = "version = 1\ngenerated-by = \"jk 0.70.2\"\nresolution-algorithm = \"pubgrub-v1\"\n";
-        assertThat(MemberLockText.sameButWriter(old, now)).isTrue();
-        assertThat(MemberLockText.sameButWriter(old.replace("\n", "\r\n"), now)).isTrue();
-        assertThat(MemberLockText.sameButWriter(old, now.replace("pubgrub-v1", "other")))
-                .isFalse();
-        assertThat(MemberLockText.sameButWriter(null, now)).isFalse();
-    }
 
     /** The file a lock row names: its Maven type's extension, as jk's locator reads it. */
     @Test
@@ -111,14 +99,14 @@ class ResolutionsTest {
         List<Object> workspace = new ArrayList<>();
         for (String n : names) workspace.add(ws(n));
         for (String n : names) read(members, dir, workspace, n, "");
-        String text = "version = 1\ngenerated-by = \"jk test\"\nresolution-algorithm = \"pubgrub-v1\"\n";
-        Map<String, Object> sections = new LinkedHashMap<>();
-        for (String n : List.of("f", "e", "c", "a")) sections.put(n, text);
+        Map<String, Lockfile> locks = new LinkedHashMap<>();
+        for (String n : List.of("f", "e", "c", "a")) locks.put(n, Lockfile.EMPTY);
+        Map<String, Object> section = LockSection.of(locks);
         List<String> ids = List.of("f", "missing", "a", "b", "e", "c", "d");
         List<String> said = new ArrayList<>();
         Map<String, Object> answer = new Resolutions(members)
                 .resolve(
-                        J.obj("mode", "frozen", "members", ids, "lock", J.obj("members", sections)),
+                        J.obj("mode", "frozen", "members", ids, "lock", section),
                         (type, fields) -> said.add(type + " " + fields.getOrDefault("done", fields.get("text"))));
         assertThat(J.maps(answer, "diagnostics"))
                 .extracting(d -> String.valueOf(d.get("message")))
@@ -128,7 +116,46 @@ class ResolutionsTest {
                         "jk-lock.toml does not cover d's jk.toml: it has no entries for the member; run `jk lock` to complete it");
         assertThat(said)
                 .containsExactly("label resolving 7 members", "progress 1", "progress 2", "progress 3", "progress 4");
-        assertThat(J.map(J.map(answer, "lock"), "members").keySet()).containsExactly("f", "e", "c", "a");
+        assertThat(J.map(answer, "lock")).isEqualTo(section);
+    }
+
+    /**
+     * A section this jk cannot read (edited by hand, a merge gone wrong, another jk's): a frozen
+     * resolve answers one plain error saying what to run, and jk lock solves every member without it.
+     */
+    @Test
+    void an_unreadable_section_is_said_once_and_a_lock_solves_without_it(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        List<Object> workspace = List.of(ws("a"), ws("b"));
+        read(members, dir, workspace, "a", "");
+        read(members, dir, workspace, "b", "");
+        for (Map<String, Object> bad : List.of(
+                J.obj("members", J.obj("a", "version = 1\n", "b", "version = 1\n")),
+                J.obj("members", J.obj("a", J.obj()), "artifact", J.list(J.obj("name", "g:a:jar:"))))) {
+            Map<String, Object> frozen = new Resolutions(members)
+                    .resolve(J.obj("mode", "frozen", "members", List.of("a", "b"), "lock", bad), (type, fields) -> {});
+            assertThat(J.maps(frozen, "diagnostics")).singleElement().satisfies(d -> {
+                assertThat(d).containsEntry("severity", "error");
+                assertThat(String.valueOf(d.get("message")))
+                        .startsWith("the Java section of jk-lock.toml cannot be read: ")
+                        .endsWith("; run `jk lock` to write it again");
+            });
+            assertThat(frozen).doesNotContainKey("lock");
+
+            Map<String, Object> locked = new Resolutions(members)
+                    .resolve(
+                            J.obj("mode", "lock", "offline", true, "members", List.of("a", "b"), "lock", bad),
+                            (type, fields) -> {});
+            // Said once and passed over: what follows is each member's own solve (offline here).
+            assertThat(J.maps(locked, "diagnostics"))
+                    .filteredOn(d -> String.valueOf(d.get("message")).contains("jk-lock.toml cannot be read"))
+                    .singleElement()
+                    .satisfies(d -> assertThat(d).containsEntry("severity", "warning"));
+            assertThat(J.maps(locked, "diagnostics"))
+                    .extracting(d -> String.valueOf(d.get("message")))
+                    .anyMatch(d -> d.startsWith("resolving a: "))
+                    .anyMatch(d -> d.startsWith("resolving b: "));
+        }
     }
 
     /**
@@ -141,7 +168,6 @@ class ResolutionsTest {
         Members members = new Members(() -> "s");
         List<Object> workspace = List.of(ws("a"));
         read(members, dir, workspace, "a", "");
-        String text = "version = 1\ngenerated-by = \"jk test\"\nresolution-algorithm = \"pubgrub-v1\"\n";
         Resolutions resolutions = new Resolutions(members);
         List<String> said = new ArrayList<>();
         resolutions.resolve(
@@ -153,7 +179,7 @@ class ResolutionsTest {
                         "members",
                         List.of("a"),
                         "lock",
-                        J.obj("members", Map.of("a", text))),
+                        LockSection.of(Map.of("a", Lockfile.EMPTY))),
                 (type, fields) -> said.add(type));
         assertThat(said).containsExactly("label", "progress");
         assertThat(resolutions.get("a")).isNotNull();
@@ -283,9 +309,7 @@ class ResolutionsTest {
         assertThat(lock.kotlin()).isEqualTo("2.4.21");
         assertThat(version(lock, "org.jetbrains.kotlin:kotlin-stdlib")).isEqualTo("2.4.21");
 
-        Lockfile kept = LockfileReader.parse(
-                "version = 1\ngenerated-by = \"jk 0.70.1\"\nresolution-algorithm = \"pubgrub-v1\"\n"
-                        + "kotlin = \"2.4.15\"\n");
+        Lockfile kept = Lockfile.EMPTY.withKotlin("2.4.15");
         assertThat(MemberSolve.tools(floating.build(), kept, repos).kotlin()).isEqualTo("2.4.15");
         Members.Member below = kotlin(dir, "below", "2.3.21");
         assertThat(MemberSolve.tools(below.build(), null, repos).kotlin()).isEqualTo("2.4.10");
@@ -388,7 +412,7 @@ class ResolutionsTest {
                         Map.of(),
                         MemberSolve.settings(m.build(), m.dir()),
                         tools)
-                .lock(m.build(), "test");
+                .lock(m.build());
     }
 
     private static String version(Lockfile lock, String ga) {

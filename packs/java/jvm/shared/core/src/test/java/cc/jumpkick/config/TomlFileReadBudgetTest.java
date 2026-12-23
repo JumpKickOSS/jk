@@ -7,7 +7,6 @@ import cc.jumpkick.host.Settled;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
@@ -84,40 +83,6 @@ class TomlFileReadBudgetTest {
         assertThat(TomlFile.read(toml).get("engine.jobs"))
                 .as("an unsettled file must not be served from a size+mtime stamp")
                 .isEqualTo("8");
-    }
-
-    /**
-     * A lock's head scalars sit in its first lines, and the artifact rows behind them run to
-     * megabytes: a head reads to the first {@code [[artifact]]} and no further, so bytes at the
-     * file's far end that are no text do not matter to it.
-     */
-    @Test
-    void a_head_reads_only_the_head(@TempDir Path dir) throws IOException {
-        StringBuilder lock =
-                new StringBuilder("version = 1\nproject-id = \"abc\"\n\n[jdk]\nsuggested-vendor = \"temurin\"\n\n");
-        for (int i = 0; i < 20_000; i++) {
-            lock.append("[[artifact]]\ncoord = \"g:a:").append(i).append("\"\n\n");
-        }
-        Path file = dir.resolve("jk-lock.toml");
-        Files.writeString(file, lock);
-        Files.write(file, new byte[] {(byte) 0xff, (byte) 0xff}, StandardOpenOption.APPEND);
-
-        assertThat(TomlFile.head(file).get("project-id")).isEqualTo("abc");
-        assertThat(TomlFile.head(file).get("jdk.suggested-vendor")).isEqualTo("temurin");
-        assertThat(TomlFile.read(file).hasKey("project-id"))
-                .as("the whole file is not UTF-8")
-                .isFalse();
-        assertThat(TomlFile.parses()).isZero();
-    }
-
-    @Test
-    void an_edit_to_the_head_is_still_seen_by_a_head_scan(@TempDir Path dir) throws IOException {
-        Path file = aged(dir.resolve("jk-lock.toml"), "project-id = \"abc\"\n\n[[artifact]]\ncoord = \"g:a:1\"\n");
-        assertThat(TomlFile.head(file).get("project-id")).isEqualTo("abc");
-
-        aged(file, "project-id = \"def\"\n\n[[artifact]]\ncoord = \"g:a:1\"\n");
-
-        assertThat(TomlFile.head(file).get("project-id")).isEqualTo("def");
     }
 
     @Test

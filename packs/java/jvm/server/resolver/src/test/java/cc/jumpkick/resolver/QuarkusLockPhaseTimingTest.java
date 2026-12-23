@@ -63,12 +63,11 @@ class QuarkusLockPhaseTimingTest {
                 RepoGroup.of(new MavenRepo("central", URI.create("https://repo1.maven.org/maven2/"), new Http(), cas));
 
         // Warm once (ignore timing).
-        new LockOrchestrator(repos).withProjectDir(tmp).lock(project, "phase-warm");
+        new LockOrchestrator(repos).withProjectDir(tmp).lock(project);
 
         TimingObserver obs = new TimingObserver();
         long t0 = System.nanoTime();
-        Lockfile lock =
-                new LockOrchestrator(repos).withProjectDir(tmp).lock(project, "phase-measure", List.of(), true, obs);
+        Lockfile lock = new LockOrchestrator(repos).withProjectDir(tmp).lock(project, List.of(), true, obs);
         long totalMs = (System.nanoTime() - t0) / 1_000_000L;
 
         System.out.println(

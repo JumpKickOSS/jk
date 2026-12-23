@@ -238,7 +238,7 @@ class ModuleTest {
 	}
 	// Every platform OpenJFX publishes for, each row marked with its platform: the lock builds on all of them.
 	for platform, word := range map[string]string{"linux-amd64": "linux", "linux-arm64": "linux-aarch64", "darwin-amd64": "mac", "darwin-arm64": "mac-aarch64", "windows-amd64": "win"} {
-		if !strings.Contains(lock, `name     = "org.openjfx:javafx-base:jar:`+word+`"`) || !strings.Contains(lock, `platforms = ["`+platform+`"]`) {
+		if !strings.Contains(lock, `name = "org.openjfx:javafx-base:jar:`+word+`"`) || !strings.Contains(lock, `platforms = ["`+platform+`"]`) {
 			t.Errorf("the lock does not pin OpenJFX's %s jar for %s:\n%s", word, platform, lock)
 		}
 	}

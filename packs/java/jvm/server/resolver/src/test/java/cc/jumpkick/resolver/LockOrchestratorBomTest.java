@@ -68,7 +68,7 @@ class LockOrchestratorBomTest {
                         .withImpliedBy("quarkus"));
 
         LockOrchestrator orchestrator = new LockOrchestrator(repoGroup(tempDir));
-        assertThatThrownBy(() -> orchestrator.lock(project, "test"))
+        assertThatThrownBy(() -> orchestrator.lock(project))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("`[java.quarkus] version`")
                 .hasMessageContaining("io.quarkus.platform:quarkus-bom:999-SNAPSHOT")
@@ -82,7 +82,7 @@ class LockOrchestratorBomTest {
                 jkBuildWithPlatformDeps(Dependency.of("the-bom", "org.example:the-bom", VersionSelector.parse("=1.0")));
 
         LockOrchestrator orchestrator = new LockOrchestrator(repoGroup(tempDir));
-        assertThatThrownBy(() -> orchestrator.lock(project, "test"))
+        assertThatThrownBy(() -> orchestrator.lock(project))
                 .isInstanceOf(MavenRepo.ArtifactNotFoundException.class)
                 .hasMessageContaining("POM not found in any declared repo: org.example:the-bom:1.0");
     }
@@ -125,7 +125,7 @@ class LockOrchestratorBomTest {
                                 new Dependency("com.foo:widget", VersionSelector.parse("^1.0")))));
 
         LockOrchestrator orchestrator = new LockOrchestrator(repoGroup(tempDir));
-        Lockfile lock = orchestrator.lock(project, "test");
+        Lockfile lock = orchestrator.lock(project);
 
         Lockfile.Artifact widget = lock.artifacts().stream()
                 .filter(p -> p.packageKey().equals("com.foo:widget:jar:"))
@@ -182,7 +182,7 @@ class LockOrchestratorBomTest {
                 Scope.PLATFORM, List.of(Dependency.of("the-bom", "org.example:the-bom", VersionSelector.parse("=1.0"))),
                 Scope.MAIN, List.of(new Dependency("com.foo:middle", VersionSelector.parse("=1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         Lockfile.Artifact leafArt = lock.artifacts().stream()
                 .filter(p -> p.packageKey().equals("com.foo:leaf:jar:"))
                 .findFirst()
@@ -254,7 +254,7 @@ class LockOrchestratorBomTest {
                         List.of(Dependency.of("platform", "org.example:platform", VersionSelector.parse("=1.0"))),
                 Scope.MAIN, List.of(new Dependency("com.foo:middle", VersionSelector.parse("=1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         Lockfile.Artifact leafArt = lock.artifacts().stream()
                 .filter(p -> p.packageKey().equals("com.foo:leaf:jar:"))
                 .findFirst()
@@ -328,7 +328,7 @@ class LockOrchestratorBomTest {
                         List.of(Dependency.of("platform", "org.example:platform", VersionSelector.parse("=1.0"))),
                 Scope.MAIN, List.of(new Dependency("com.foo:middle", VersionSelector.parse("=1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         Lockfile.Artifact leafArt = lock.artifacts().stream()
                 .filter(p -> p.packageKey().equals("com.foo:leaf:jar:"))
                 .findFirst()
@@ -371,7 +371,7 @@ class LockOrchestratorBomTest {
                 Scope.PLATFORM, List.of(Dependency.of("the-bom", "org.example:the-bom", VersionSelector.parse("=1.0"))),
                 Scope.MAIN, List.of(Dependency.platformManaged("widget", "com.foo:widget"))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         Lockfile.Artifact widget = lock.artifacts().stream()
                 .filter(p -> p.packageKey().equals("com.foo:widget:jar:"))
                 .findFirst()
@@ -383,8 +383,7 @@ class LockOrchestratorBomTest {
     void platform_managed_dep_with_no_bom_covering_it_errors_with_the_fix(@TempDir Path tempDir) {
         JkBuild project =
                 jkBuildWithDeps(Map.of(Scope.MAIN, List.of(Dependency.platformManaged("widget", "com.foo:widget"))));
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> new LockOrchestrator(repoGroup(tempDir)).lock(project, "test"))
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(project))
                 .hasMessageContaining("has no version and no platform BOM manages it");
     }
 
@@ -404,7 +403,7 @@ class LockOrchestratorBomTest {
                 Map.of(Scope.PROCESSOR, List.of(new Dependency("com.foo:proc", VersionSelector.parse("1.0")))));
 
         LockOrchestrator orchestrator = new LockOrchestrator(repoGroup(tempDir));
-        Lockfile lock = orchestrator.lock(project, "test");
+        Lockfile lock = orchestrator.lock(project);
 
         Lockfile.Artifact proc = lock.artifacts().stream()
                 .filter(p -> p.packageKey().equals("com.foo:proc:jar:"))
@@ -434,11 +433,11 @@ class LockOrchestratorBomTest {
         LockOrchestrator orchestrator = new LockOrchestrator(repoGroup(tempDir));
 
         // No features, no defaults → the optional dep stays out of the lock.
-        Lockfile withoutFeature = orchestrator.lock(project, "test", List.of(), false);
+        Lockfile withoutFeature = orchestrator.lock(project, List.of(), false);
         assertThat(modules(withoutFeature)).contains("com.foo:core:jar:").doesNotContain("com.foo:extra:jar:");
 
         // Defaults on → the feature pulls the optional dep in.
-        Lockfile withFeature = orchestrator.lock(project, "test");
+        Lockfile withFeature = orchestrator.lock(project);
         assertThat(modules(withFeature)).contains("com.foo:core:jar:", "com.foo:extra:jar:");
     }
 
@@ -452,7 +451,7 @@ class LockOrchestratorBomTest {
                 new JkBuild.Dependencies(new EnumMap<>(Map.of(Scope.MAIN, List.of(core)))), features);
 
         LockOrchestrator orchestrator = new LockOrchestrator(repoGroup(tempDir));
-        assertThatThrownBy(() -> orchestrator.lock(project, "test"))
+        assertThatThrownBy(() -> orchestrator.lock(project))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("is not optional; add `optional = true`");
     }
@@ -484,7 +483,7 @@ class LockOrchestratorBomTest {
         JkBuild project = jkBuildWithDeps(
                 Map.of(Scope.MAIN, List.of(new Dependency("com.foo:ghost", VersionSelector.parse("=1.0")))));
 
-        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(project, "test"))
+        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(project))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("artifact com.foo:ghost:1.0 not found")
                 .hasMessageContaining("com.foo:ghost:1.0")
@@ -508,7 +507,7 @@ class LockOrchestratorBomTest {
         JkBuild project = jkBuildWithDeps(
                 Map.of(Scope.MAIN, List.of(new Dependency("com.foo:aggregator", VersionSelector.parse("=1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         Lockfile.Artifact row = lock.artifacts().stream()
                 .filter(p -> p.packageKey().equals("com.foo:aggregator:jar:"))
                 .findFirst()
@@ -564,7 +563,7 @@ class LockOrchestratorBomTest {
                 Scope.MAIN,
                 List.of(new Dependency("com.foo:widget", VersionSelector.parse("^1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
         Lockfile.Artifact widget = lock.artifacts().stream()
                 .filter(a -> a.packageKey().equals("com.foo:widget:jar:"))
                 .findFirst()
@@ -577,7 +576,7 @@ class LockOrchestratorBomTest {
     void empty_test_scope_defaults_to_latest_stable_junit(@TempDir Path tempDir) throws Exception {
         // No dependencies at all — jk still defaults the test framework.
         JkBuild project = jkBuildWithDeps(Map.of());
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         Lockfile.Artifact jupiter = lock.artifacts().stream()
                 .filter(p -> p.packageKey().equals("org.junit.jupiter:junit-jupiter:jar:"))
@@ -613,7 +612,7 @@ class LockOrchestratorBomTest {
         JkBuild project = jkBuildWithDeps(Map.of(
                 Scope.TEST,
                 List.of(new Dependency("org.junit.jupiter:junit-jupiter", VersionSelector.parse("=5.10.0")))));
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         assertThat(version(lock, "org.junit.jupiter:junit-jupiter:jar:")).isEqualTo("5.10.0");
         assertThat(version(lock, "org.junit.platform:junit-platform-launcher:jar:"))

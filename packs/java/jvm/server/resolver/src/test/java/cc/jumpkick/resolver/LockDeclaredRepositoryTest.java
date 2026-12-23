@@ -77,7 +77,7 @@ class LockDeclaredRepositoryTest {
     void a_transitive_only_the_poms_repository_has_locks_with_that_source_and_a_note(@TempDir Path dir)
             throws Exception {
         Lockfile lock = new LockOrchestrator(repos(dir))
-                .lock(project("io.apicurio:schema-util-json", "=2.6.13"), "test", List.of(), true, observer());
+                .lock(project("io.apicurio:schema-util-json", "=2.6.13"), List.of(), true, observer());
 
         Lockfile.Artifact everit = lock.artifacts().stream()
                 .filter(a -> a.name().startsWith("com.github.everit-org.json-schema:"))
@@ -95,7 +95,7 @@ class LockDeclaredRepositoryTest {
     void under_pom_repositories_ignore_the_poms_repository_is_never_asked(@TempDir Path dir) {
         assertThatThrownBy(() -> new LockOrchestrator(repos(dir))
                         .withPomRepositories(PomRepositoriesPolicy.IGNORE)
-                        .lock(project("io.apicurio:schema-util-json", "=2.6.13"), "test", List.of(), true, observer()))
+                        .lock(project("io.apicurio:schema-util-json", "=2.6.13"), List.of(), true, observer()))
                 .hasMessageContaining("org.everit.json.schema");
         assertThat(jitpack.requested()).isEmpty();
         assertThat(notes)
@@ -133,7 +133,7 @@ class LockDeclaredRepositoryTest {
                 .jar("io.apicurio", "over-http", "1.0");
 
         assertThatThrownBy(() -> new LockOrchestrator(repos(dir))
-                        .lock(project("io.apicurio:over-http", "=1.0"), "test", List.of(), true, observer()))
+                        .lock(project("io.apicurio:over-http", "=1.0"), List.of(), true, observer()))
                 .hasMessageContaining("only-there");
         assertThat(notes).singleElement().satisfies(note -> assertThat(note)
                 .startsWith("repository `plain` (http://repo.example.com/maven")
@@ -148,7 +148,7 @@ class LockDeclaredRepositoryTest {
 
         Lockfile lock = new LockOrchestrator(repos(dir))
                 .withPomRepositories(PomRepositoriesPolicy.IGNORE)
-                .lock(project("io.apicurio:schema-util-json", "=2.6.13"), "test", List.of(), true, observer());
+                .lock(project("io.apicurio:schema-util-json", "=2.6.13"), List.of(), true, observer());
 
         Lockfile.Artifact everit = lock.artifacts().stream()
                 .filter(a -> a.name().startsWith("com.github.everit-org.json-schema:"))
@@ -180,7 +180,7 @@ class LockDeclaredRepositoryTest {
                 """);
 
         Lockfile lock = new LockOrchestrator(repos(dir))
-                .lock(project("io.apicurio:schema-util-json", "=2.6.13"), "test", List.of(), true, observer());
+                .lock(project("io.apicurio:schema-util-json", "=2.6.13"), List.of(), true, observer());
 
         Lockfile.Artifact everit = lock.artifacts().stream()
                 .filter(a -> a.name().startsWith("com.github.everit-org.json-schema:"))
@@ -194,7 +194,6 @@ class LockDeclaredRepositoryTest {
         assertThatThrownBy(() -> new LockOrchestrator(repos(dir))
                         .lock(
                                 project("com.github.everit-org.json-schema:org.everit.json.schema", "=1.14.4"),
-                                "test",
                                 List.of(),
                                 true,
                                 observer()))
@@ -236,7 +235,7 @@ class LockDeclaredRepositoryTest {
                 .leaf("com.foo", "leaf", "1.0");
 
         Lockfile lock = new LockOrchestrator(repos(dir))
-                .lock(project("org.apache.httpcomponents:httpcore5", "=5.3"), "test", List.of(), true, observer());
+                .lock(project("org.apache.httpcomponents:httpcore5", "=5.3"), List.of(), true, observer());
 
         assertThat(lock.artifacts()).anyMatch(a -> a.name().startsWith("com.foo:leaf:"));
         assertThat(notes).singleElement().satisfies(note -> assertThat(note)
@@ -273,7 +272,7 @@ class LockDeclaredRepositoryTest {
                 .leaf("com.foo", "leaf", "1.0");
 
         Lockfile lock = new LockOrchestrator(repos(dir))
-                .lock(project("io.apicurio:declares-only", "=1.0"), "test", List.of(), true, observer());
+                .lock(project("io.apicurio:declares-only", "=1.0"), List.of(), true, observer());
 
         assertThat(lock.artifacts()).anyMatch(a -> a.name().startsWith("com.foo:leaf:"));
         assertThat(notes).isEmpty();

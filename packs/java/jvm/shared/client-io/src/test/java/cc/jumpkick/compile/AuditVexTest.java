@@ -108,6 +108,6 @@ class AuditVexTest {
     }
 
     private static Lockfile lock(Lockfile.Artifact... rows) {
-        return new Lockfile(1, "jk test", "pubgrub-v1", List.of(rows));
+        return new Lockfile(List.of(rows));
     }
 }

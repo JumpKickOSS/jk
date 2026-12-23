@@ -86,7 +86,7 @@ class LockDeclaredMirrorTest {
     void a_file_both_repositories_serve_is_downloaded_once(@TempDir Path dir) throws Exception {
         Lockfile lock = new LockOrchestrator(RepoGroup.of(
                         new MavenRepo("central", central.base(), new Http(), new Cas(dir.resolve("cache")))))
-                .lock(project("org.example:engine", "=3.5.4"), "test", List.of(), true, ResolveObserver.NOOP);
+                .lock(project("org.example:engine", "=3.5.4"), List.of(), true, ResolveObserver.NOOP);
 
         assertThat(lock.artifacts()).anyMatch(a -> a.name().startsWith("com.foo:leaf:"));
         assertThat(central.requestsFor(LEAF_JAR) + mirror.requestsFor(LEAF_JAR))
@@ -109,7 +109,7 @@ class LockDeclaredMirrorTest {
     void a_file_only_the_declared_repository_has_is_asked_of_it_first(@TempDir Path dir) throws Exception {
         new LockOrchestrator(RepoGroup.of(
                         new MavenRepo("central", central.base(), new Http(), new Cas(dir.resolve("cache")))))
-                .lock(project("org.example:engine", "=3.5.4"), "test", List.of(), true, ResolveObserver.NOOP);
+                .lock(project("org.example:engine", "=3.5.4"), List.of(), true, ResolveObserver.NOOP);
 
         assertThat(mirror.requestsFor(ONLY_THERE_JAR)).isEqualTo(1);
         assertThat(central.requestsFor(ONLY_THERE_JAR)).isZero();

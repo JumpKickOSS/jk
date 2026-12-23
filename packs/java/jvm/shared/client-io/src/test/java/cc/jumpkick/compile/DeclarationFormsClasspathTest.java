@@ -6,22 +6,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
-import cc.jumpkick.model.GitSource;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Every form a dependency can be declared in roots the module's classpath at the lock row
- * {@code jk lock} wrote for it: a local jar by its declared name, a git dependency by the row
- * stamped with its repository and ref, a path dependency by the coordinate its target publishes,
- * and the optional dependencies a path dependency's features activate.
+ * {@code jk lock} wrote for it: a local jar by its declared name, a path dependency by the
+ * coordinate its target publishes, and the optional dependencies a path dependency's features activate.
  */
 class DeclarationFormsClasspathTest {
 
@@ -45,26 +42,6 @@ class DeclarationFormsClasspathTest {
 
         assertThat(names(lock, ClasspathResolver.COMPILE_MAIN, build, app)).containsExactly(declared);
         assertThat(names(lock, ClasspathResolver.RUNTIME, build, app)).containsExactly(declared);
-    }
-
-    @Test
-    void a_git_dependency_is_the_row_stamped_with_its_repository_and_ref() throws Exception {
-        Path app = project("app", """
-                [java.dependencies]
-                codec = { git = "https://github.com/acme/codec", tag = "v0.9.1" }
-                """);
-        JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
-        GitSource git = Objects.requireNonNull(only(build).gitSource());
-        Lockfile lock = lock(
-                row("com.acme:codec:jar:", List.of(Scope.MAIN), "com.acme:codec-core:jar:@1.0")
-                        .withGit(new Lockfile.Artifact.GitInfo(
-                                git.canonicalUrl(), "abc123", git.ref().token())),
-                row("com.acme:codec-core:jar:", List.of(Scope.MAIN)),
-                row("com.acme:other:jar:", List.of(Scope.MAIN))
-                        .withGit(new Lockfile.Artifact.GitInfo(git.canonicalUrl(), "def456", "tag=v2")));
-
-        assertThat(names(lock, ClasspathResolver.COMPILE_MAIN, build, app))
-                .containsExactly("com.acme:codec:jar:", "com.acme:codec-core:jar:");
     }
 
     @Test
@@ -206,7 +183,7 @@ class DeclarationFormsClasspathTest {
     }
 
     private static Lockfile lock(Lockfile.Artifact... rows) {
-        return new Lockfile(Lockfile.CURRENT_VERSION, "jk test", Lockfile.RESOLUTION_ALGORITHM, List.of(rows));
+        return new Lockfile(List.of(rows));
     }
 
     private static Lockfile.Artifact row(String name, List<Scope> scopes, String... deps) {

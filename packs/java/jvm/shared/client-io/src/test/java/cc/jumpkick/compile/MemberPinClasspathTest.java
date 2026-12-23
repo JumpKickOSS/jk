@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.RepoArtifactStore;
@@ -30,7 +29,6 @@ class MemberPinClasspathTest {
     Path tmp;
 
     private Path store;
-    private Path lockFile;
     private Path app;
     private Path lib;
     private Lockfile lock;
@@ -54,7 +52,6 @@ class MemberPinClasspathTest {
                 [workspace]
                 members = ["app", "lib"]
                 """);
-        lockFile = root.resolve("jk-lock.toml");
         app = module(root, "app", """
                 [java.dependencies]
                 leaf = { group = "com.foo", version = "2.0" }
@@ -72,16 +69,12 @@ class MemberPinClasspathTest {
         leaf2 = putJar("com/foo/leaf/2.0/leaf-2.0.jar", "leaf2");
         leaf3 = putJar("com/foo/leaf/3.0/leaf-3.0.jar", "leaf3");
         proc = putJar("com/proc/proc/1.0/proc-1.0.jar", "proc");
-        lock = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(
-                        row("com.foo:middle", "1.0", middle, List.of(Scope.MAIN, Scope.TEST), "com.foo:leaf:jar:@1.0"),
-                        row("com.foo:leaf", "1.0", leaf1, List.of(Scope.MAIN, Scope.TEST)),
-                        row("com.foo:leaf", "3.0", leaf3, List.of(Scope.PROCESSOR)),
-                        row("com.foo:leaf", "2.0", leaf2, List.of(Scope.MAIN)).withMembers(List.of("app")),
-                        row("com.proc:proc", "1.0", proc, List.of(Scope.PROCESSOR), "com.foo:leaf:jar:@3.0")));
+        lock = new Lockfile(List.of(
+                row("com.foo:middle", "1.0", middle, List.of(Scope.MAIN, Scope.TEST), "com.foo:leaf:jar:@1.0"),
+                row("com.foo:leaf", "1.0", leaf1, List.of(Scope.MAIN, Scope.TEST)),
+                row("com.foo:leaf", "3.0", leaf3, List.of(Scope.PROCESSOR)),
+                row("com.foo:leaf", "2.0", leaf2, List.of(Scope.MAIN)).withMembers(List.of("app")),
+                row("com.proc:proc", "1.0", proc, List.of(Scope.PROCESSOR), "com.foo:leaf:jar:@3.0")));
     }
 
     @Test
@@ -103,7 +96,7 @@ class MemberPinClasspathTest {
 
     private List<Path> classpath(Path moduleDir, Set<Scope> scopes) throws Exception {
         JkBuild build = JkBuildParser.parse(moduleDir.resolve("jk.toml"));
-        Lockfile view = MemberRows.view(lock, lockFile, moduleDir);
+        Lockfile view = lock.forMember(moduleDir.getFileName().toString());
         return new ClasspathResolver(store).classpathFor(view, scopes, false, build, moduleDir);
     }
 

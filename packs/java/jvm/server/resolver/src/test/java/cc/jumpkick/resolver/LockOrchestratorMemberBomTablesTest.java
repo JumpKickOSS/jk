@@ -141,7 +141,7 @@ class LockOrchestratorMemberBomTablesTest {
         };
         return new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(members)
-                .lock(WorkspaceMerge.merge(root, modules), "test", List.of(), true, recording);
+                .lock(WorkspaceMerge.merge(root, modules), List.of(), true, recording);
     }
 
     /** {@code the-bom} manages leaf at 2.0; {@code middle} declares leaf 1.0; both leaf releases exist. */

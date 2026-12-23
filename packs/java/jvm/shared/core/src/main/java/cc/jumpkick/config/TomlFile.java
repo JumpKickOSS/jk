@@ -2,7 +2,6 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.config.StampedMemo.FileStamp;
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -39,9 +38,6 @@ public final class TomlFile {
 
     private static final StampedMemo<Path, Stamp, TomlParseResult> PARSED = StampedMemo.bounded(MEMO_ENTRIES);
 
-    /** The part of each file before its first array of tables; see {@link #head}. */
-    private static final StampedMemo<Path, FileStamp, TomlFile> HEADS = StampedMemo.bounded(MEMO_ENTRIES);
-
     private static final AtomicLong ASKED = new AtomicLong();
 
     private static final AtomicLong PARSES = new AtomicLong();
@@ -62,29 +58,6 @@ public final class TomlFile {
         } catch (IOException unreadable) {
             return ABSENT;
         }
-    }
-
-    /**
-     * The part of {@code file} before its first {@code [[array-of-tables]]}, for a lock, whose writer
-     * puts its scalars and toolchain tables first: a scalar of a megabyte lock costs a few lines.
-     */
-    public static TomlFile head(Path file) {
-        Path key = file.toAbsolutePath().normalize();
-        FileStamp stamp = FileStamp.of(key);
-        return stamp == null ? ABSENT : HEADS.get(key, stamp, () -> readHead(key));
-    }
-
-    private static TomlFile readHead(Path file) {
-        StringBuilder head = new StringBuilder();
-        try (BufferedReader reader = Files.newBufferedReader(file)) {
-            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
-                if (line.startsWith("[[")) break;
-                head.append(line).append('\n');
-            }
-        } catch (IOException unreadable) {
-            return ABSENT;
-        }
-        return new TomlFile(Toml.parse(head.toString()));
     }
 
     /** The parse of {@code file}, its errors with it. */
@@ -118,9 +91,7 @@ public final class TomlFile {
 
     /** Drops {@code file}, for a writer that has just rewritten it. */
     public static void forget(Path file) {
-        Path key = file.toAbsolutePath().normalize();
-        PARSED.forget(key);
-        HEADS.forget(key);
+        PARSED.forget(file.toAbsolutePath().normalize());
     }
 
     /** Test seam: {@link #read}s since the last {@link #clearCache}. */
@@ -136,7 +107,6 @@ public final class TomlFile {
     /** Test seam: drops every file. */
     public static void clearCache() {
         PARSED.clear();
-        HEADS.clear();
         ASKED.set(0);
         PARSES.set(0);
     }

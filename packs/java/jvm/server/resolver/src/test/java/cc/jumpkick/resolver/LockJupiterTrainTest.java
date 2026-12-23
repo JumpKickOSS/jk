@@ -124,14 +124,13 @@ class LockJupiterTrainTest {
             sixRows.add(new Lockfile.Artifact(
                     name, "6.1.3", source, "sha256:0", null, List.of(Scope.TEST), List.of(), null));
         }
-        Lockfile implicitSix =
-                new Lockfile(Lockfile.CURRENT_VERSION, "jk test", Lockfile.RESOLUTION_ALGORITHM, sixRows);
+        Lockfile implicitSix = new Lockfile(sixRows);
         JkBuild declaresFive = project(Map.of(
                 Scope.TEST,
                 List.of(new Dependency("org.junit.jupiter:junit-jupiter", VersionSelector.parse("5.12.2")))));
 
         Lockfile relocked = new LockOrchestrator(repos(dir))
-                .lockConservative(declaresFive, implicitSix, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockConservative(declaresFive, implicitSix, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(version(relocked, "org.junit.jupiter:junit-jupiter:jar:")).isEqualTo("5.12.2");
         assertThat(version(relocked, "org.junit.jupiter:junit-jupiter-api:jar:"))
@@ -156,25 +155,21 @@ class LockJupiterTrainTest {
                 "junit-platform-commons",
                 "1.12.3",
                 MavenStub.emptyPom("org.junit.platform", "junit-platform-commons", "1.12.3"));
-        Lockfile held = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(new Lockfile.Artifact(
-                        "org.junit.platform:junit-platform-commons:jar:",
-                        "1.12.3",
-                        source,
-                        "sha256:0",
-                        null,
-                        List.of(Scope.TEST),
-                        List.of(),
-                        null)));
+        Lockfile held = new Lockfile(List.of(new Lockfile.Artifact(
+                "org.junit.platform:junit-platform-commons:jar:",
+                "1.12.3",
+                source,
+                "sha256:0",
+                null,
+                List.of(Scope.TEST),
+                List.of(),
+                null)));
         JkBuild declaresFive = project(Map.of(
                 Scope.TEST,
                 List.of(new Dependency("org.junit.jupiter:junit-jupiter", VersionSelector.parse("5.12.2")))));
 
         Lockfile relocked = new LockOrchestrator(repos(dir))
-                .lockConservative(declaresFive, held, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockConservative(declaresFive, held, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(version(relocked, "org.junit.platform:junit-platform-commons:jar:"))
                 .as("keep-pins still holds a pin on the declared Jupiter's own train")

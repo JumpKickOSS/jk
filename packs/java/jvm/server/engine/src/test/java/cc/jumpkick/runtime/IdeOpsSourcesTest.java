@@ -51,10 +51,8 @@ class IdeOpsSourcesTest {
                 null,
                 List.of(Scope.MAIN),
                 List.of(),
-                null,
-                null,
                 null);
-        Lockfile lock = new Lockfile(1, "test", "pubgrub-v1", List.of(row));
+        Lockfile lock = new Lockfile(List.of(row));
 
         IdeOps.Sources sources = new IdeOps.Sources() {
             @Override

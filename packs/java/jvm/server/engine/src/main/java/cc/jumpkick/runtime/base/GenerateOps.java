@@ -9,11 +9,8 @@ import cc.jumpkick.gradle.GradleExporter;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.lock.BomExporter;
-import cc.jumpkick.lock.LockPaths;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.ManifestPaths;
-import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Layout;
 import cc.jumpkick.model.Workspace;
@@ -38,31 +35,13 @@ public final class GenerateOps {
 
     private GenerateOps() {}
 
-    public static GeneratedFiles generate(Path dir, @Nullable String kind) {
-        return generate(dir, kind, Map.of());
-    }
-
-    public static GeneratedFiles generate(Path dir, @Nullable String kind, Map<String, String> params) {
-        return generate(dir, kind, params, Locks.ON_DISK);
-    }
-
-    /**
-     * Where the generators read a directory's lock: {@link #ON_DISK} is its {@code jk-lock.toml}
-     * (a workspace member's partition of the root's); another caller hands the lock it holds
-     * (jkd's Java pack: the member's lock jkd sent). {@code null}: the directory has none.
-     */
+    /** The lock of a directory's module, as the caller holds it; null when it has none. */
     @FunctionalInterface
     public interface Locks {
-        Locks ON_DISK = dir -> {
-            Path lock = LockPaths.lockFile(dir);
-            return Files.isRegularFile(lock) ? MemberRows.view(LockfileReader.read(lock), lock, dir) : null;
-        };
-
         @Nullable
-        Lockfile of(Path dir) throws IOException;
+        Lockfile of(Path dir);
     }
 
-    /** As {@link #generate(Path, String, Map)}, each directory's lock from {@code locks}. */
     public static GeneratedFiles generate(Path dir, @Nullable String kind, Map<String, String> params, Locks locks) {
         try {
             return switch (kind == null ? "" : kind) {
@@ -111,7 +90,6 @@ public final class GenerateOps {
      */
     private static GeneratedFiles exportBom(Path dir, Map<String, String> params, Locks locks) throws IOException {
         Loaded loaded = load(dir, locks);
-        Path lockPath = LockPaths.lockFile(dir);
         Lockfile lock = locks.of(dir);
         if (lock == null) {
             return GeneratedFiles.error("no jk-lock.toml; run jk lock before jk export bom");
@@ -131,7 +109,7 @@ public final class GenerateOps {
                 null,
                 List.of(out.toString()),
                 List.of(xml),
-                List.of("BOM scope=" + scopeName + " from " + lockPath.getFileName()));
+                List.of("BOM scope=" + scopeName + " from " + ManifestPaths.LOCK));
     }
 
     private static GeneratedFiles exportGradle(Path dir, Locks locks) throws IOException {
@@ -185,23 +163,10 @@ public final class GenerateOps {
     }
 
     private static Map<String, String> lockedVersions(Path dir, Locks locks) {
-        try {
-            Lockfile lf = locks == Locks.ON_DISK ? rawOnDisk(dir) : locks.of(dir);
-            if (lf == null) return Map.of();
-            Map<String, String> out = new LinkedHashMap<>();
-            for (Lockfile.Artifact a : lf.artifacts()) {
-                if (a.version() != null && !a.version().isBlank()) out.put(a.name(), a.version());
-            }
-            return out;
-        } catch (Exception e) {
-            return Map.of(); // corrupt/unreadable lock — fall back to declared selectors
-        }
-    }
-
-    /** A directory's own jk-lock.toml as written (every member's rows), or null. */
-    private static @Nullable Lockfile rawOnDisk(Path dir) throws IOException {
-        Path lock = LockPaths.lockFile(dir);
-        return Files.isRegularFile(lock) ? LockfileReader.read(lock) : null;
+        Lockfile lock = locks.of(dir);
+        Map<String, String> out = new LinkedHashMap<>();
+        if (lock != null) for (Lockfile.Artifact a : lock.artifacts()) out.put(a.name(), a.version());
+        return out;
     }
 
     private static Layout resolveLayout(Path dir, JkBuild build) {

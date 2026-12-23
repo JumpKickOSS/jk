@@ -10,7 +10,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
-import cc.jumpkick.lock.LockfileWriter;
+import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.ProjectFacts;
 import cc.jumpkick.plugin.manifest.PluginContributions;
@@ -26,7 +26,6 @@ import cc.jumpkick.runtime.PluginBuild;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -60,7 +59,7 @@ import org.jspecify.annotations.Nullable;
  *       worker answered once per plugin, config and project facts, then memoized here and on disk)
  *       and turns each source-generating step into one action, {@code java:plugin-step}: its
  *       declared inputs as action inputs (module files by content, classpaths, chained steps), its
- *       config and its tools (the lock's {@code [[tool]]} digests) in the key, its declared output
+ *       config and its tools (the lock's {@code tool} digests) in the key, its declared output
  *       directories as outputs. The compile reads what a step contributes as sources.
  *   <li>The step runs on the {@code javac} worker's slot, which writes jk's spec file ({@link
  *       SpecWriter}) and forks the plugin worker JVM on it, as jk's engine forks one per step: a
@@ -391,7 +390,6 @@ final class Plugins {
         List<String> problems = new ArrayList<>();
         List<String> nativeOnly = new ArrayList<>();
         List<String> errors = new ArrayList<>();
-        Map<String, Path> lockFile = new LinkedHashMap<>();
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
         for (ActivePlugin a : active) {
             String id = a.manifest().id();
@@ -454,8 +452,7 @@ final class Plugins {
                 List<String> keyed = new ArrayList<>(in.keyed());
                 Map<String, Object> extras;
                 try {
-                    Path lf = lockFile.computeIfAbsent("lock", k -> materializedLock(r));
-                    extras = stepTools(tools, m, b, id, step, lf, repos, keyed);
+                    extras = stepTools(tools, m, b, id, step, r.lock(), repos, keyed);
                 } catch (IOException | RuntimeException e) {
                     errors.add("[" + a.manifest().path() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
@@ -520,19 +517,19 @@ final class Plugins {
             JkBuild b,
             String plugin,
             TaskDecl step,
-            Path lockFile,
+            Lockfile lock,
             RepoGroup repos,
             List<String> keyed)
             throws IOException, InterruptedException {
         Map<String, Object> extras = new TreeMap<>();
-        List<PluginContributions.StepDep> deps = tools.forConsumer(b, m.dir(), lockFile, step.name());
+        List<PluginContributions.StepDep> deps = tools.forConsumer(b, m.dir(), lock, step.name());
         for (Map.Entry<String, Path> t :
-                tools.fetch(deps, b, JkStores.storeCas(), lockFile, repos).entrySet()) {
+                tools.fetch(deps, b, JkStores.storeCas(), lock, repos).entrySet()) {
             extras.put(t.getKey(), t.getValue().toString());
             keyed.add("tool:" + t.getKey() + "=" + toolDigest(t.getValue()));
         }
         for (LockClosures.Repo closure :
-                tools.lockClosures(b, m.dir(), JkStores.storeCas(), lockFile, plugin, step.name())) {
+                tools.lockClosures(b, m.dir(), JkStores.storeCas(), lock, plugin, step.name())) {
             extras.put(closure.extra(), closure.materialize().toString());
             keyed.add("tool:" + closure.token());
         }
@@ -604,8 +601,7 @@ final class Plugins {
                 c.siblingClasspath(),
                 repos);
         List<String> keyed = new ArrayList<>(in.keyed());
-        Map<String, Object> extras =
-                stepTools(new PluginBuild.StepTools(), m, b, id, step, materializedLock(c.r()), repos, keyed);
+        Map<String, Object> extras = stepTools(new PluginBuild.StepTools(), m, b, id, step, c.r().lock(), repos, keyed);
         String home = c.jdk().home();
         if (main == null) in.ins().add(mainFound(c));
         String stepId = Planner.prefix(m) + "java:plugin:" + step.name();
@@ -1055,39 +1051,6 @@ final class Plugins {
         return out;
     }
 
-    /**
-     * The member's lock as a file jk's tool fetch reads ({@code [[tool]]} rows): the text jkd holds
-     * for the member, written once by its digest.
-     */
-    static Path materializedLock(Resolutions.Resolved r) {
-        String text = r.lockText();
-        if (text == null || text.isBlank()) text = LockfileWriter.render(r.lock());
-        return materializedLock(text);
-    }
-
-    /**
-     * A lock's text as a file jk's tool fetch reads, written once by its digest. Two members with
-     * the same lock (two workspaces whose apps resolve alike) name one file, and their hosts, each
-     * a process, may both find it absent and write it at once while the first already reads it: a
-     * writer stages its own temporary file and renames it over the name atomically, so a reader
-     * never meets the name removed (a plain replace unlinks the target before its rename) or a
-     * file another writer has not finished.
-     */
-    static Path materializedLock(String text) {
-        try {
-            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-            Path f = JkDirs.cache()
-                    .resolve("pack-java")
-                    .resolve("locks")
-                    .resolve(Hashing.sha256Hex(bytes).substring(0, 24))
-                    .resolve(ManifestNames.LOCK);
-            if (!Files.isRegularFile(f)) AtomicWrites.replace(f, bytes);
-            return f;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     private static final Map<Path, String> TOOL_DIGESTS = new ConcurrentHashMap<>();
 
     /** A fetched tool by content: a file's sha256, a directory's (a closure, an unpacked archive) tree. */
@@ -1171,9 +1134,8 @@ final class Plugins {
         }
         Map<String, Object> extras = new TreeMap<>();
         List<String> keyed = new ArrayList<>();
-        Path lf = materializedLock(r);
         for (Map.Entry<String, Path> t : PluginBuild.fetchPackagerDependencies(
-                        b, m.dir(), JkStores.storeCas(), lf, repos)
+                        b, m.dir(), JkStores.storeCas(), r.lock(), repos)
                 .entrySet()) {
             extras.put(t.getKey(), t.getValue().toString());
             keyed.add("tool:" + t.getKey() + "=" + toolDigest(t.getValue()));

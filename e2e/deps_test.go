@@ -172,11 +172,10 @@ class SiblingTest {
 		t.Fatalf("jk test -m tests: %s", r)
 	}
 	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
-	_, section, ok := strings.Cut(lock, "tests = '''")
-	if !ok {
+	section := lockSection(t, lock, "tests")
+	if section == "" {
 		t.Fatalf("the lock has no section for tests:\n%s", lock)
 	}
-	section, _, _ = strings.Cut(section, "'''")
 	if strings.Contains(section, `"org.apiguardian:apiguardian-api:jar:"`) {
 		t.Errorf("tests' lock section locks the published apiguardian-api the member serves:\n%s", section)
 	}

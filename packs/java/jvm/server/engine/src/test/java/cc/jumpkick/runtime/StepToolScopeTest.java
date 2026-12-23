@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.androidsdk.AndroidSdk;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
@@ -37,6 +38,9 @@ class StepToolScopeTest {
 
     private static final Path ANDROID_MANIFEST =
             RepoRoot.file(StepToolScopeTest.class, "plugins/android/jk-plugin.toml");
+
+    /** These tools are the SDK's, which no lock pins. */
+    private static final Lockfile NO_LOCK = Lockfile.EMPTY;
 
     @TempDir
     Path tmp;
@@ -107,15 +111,11 @@ class StepToolScopeTest {
         Cas cas = new Cas(tmp.resolve("cas"));
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
 
-        List<PluginContributions.StepDep> forA = tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "step-a");
+        List<PluginContributions.StepDep> forA = tools.forConsumer(build, tmp, NO_LOCK, "step-a");
         assertThat(forA).extracting(PluginContributions.StepDep::artifact).containsExactly("tool-a", "shared");
-        assertThat(tools.fetch(forA, build, cas, tmp.resolve("jk-lock.toml"))).containsOnlyKeys("tool-a", "shared");
+        assertThat(tools.fetch(forA, build, cas, NO_LOCK)).containsOnlyKeys("tool-a", "shared");
 
-        assertThatThrownBy(() -> tools.fetch(
-                        tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "step-b"),
-                        build,
-                        cas,
-                        tmp.resolve("jk-lock.toml")))
+        assertThatThrownBy(() -> tools.fetch(tools.forConsumer(build, tmp, NO_LOCK, "step-b"), build, cas, NO_LOCK))
                 .as("step-b's own slice is the one that needs the missing file")
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("tool-b");
@@ -130,19 +130,11 @@ class StepToolScopeTest {
         Cas cas = new Cas(tmp.resolve("cas"));
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
 
-        tools.fetch(
-                tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "step-a"),
-                build,
-                cas,
-                tmp.resolve("jk-lock.toml"));
+        tools.fetch(tools.forConsumer(build, tmp, NO_LOCK, "step-a"), build, cas, NO_LOCK);
         // Gone from disk: a second resolve of `shared` would now fail. The build already has it.
         Files.delete(shared);
 
-        assertThat(tools.fetch(
-                        tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "step-b"),
-                        build,
-                        cas,
-                        tmp.resolve("jk-lock.toml")))
+        assertThat(tools.fetch(tools.forConsumer(build, tmp, NO_LOCK, "step-b"), build, cas, NO_LOCK))
                 .containsEntry("shared", shared)
                 .containsKey("tool-b");
     }
@@ -152,7 +144,7 @@ class StepToolScopeTest {
         JkBuild build = twoStepBuild();
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
 
-        assertThat(tools.named(build, tmp, tmp.resolve("jk-lock.toml"), List.of("tool-b", "unknown")))
+        assertThat(tools.named(build, tmp, NO_LOCK, List.of("tool-b", "unknown")))
                 .as("[[contribute.provided-classpath]] names its tool; whose step it is does not matter")
                 .extracting(PluginContributions.StepDep::artifact)
                 .containsExactly("tool-b");
@@ -184,34 +176,34 @@ class StepToolScopeTest {
 
         for (String consumer : List.of(
                 "android-manifest", "android-res-deps", "android-res", "android-test-config", "android-dex", "apk")) {
-            assertThat(tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), consumer))
+            assertThat(tools.forConsumer(build, tmp, NO_LOCK, consumer))
                     .as("debug consumer %s", consumer)
                     .extracting(PluginContributions.StepDep::artifact)
                     .doesNotContain("bundletool");
         }
-        assertThat(tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "aab"))
+        assertThat(tools.forConsumer(build, tmp, NO_LOCK, "aab"))
                 .extracting(PluginContributions.StepDep::artifact)
                 .containsExactly("bundletool");
-        assertThat(tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "android-manifest"))
+        assertThat(tools.forConsumer(build, tmp, NO_LOCK, "android-manifest"))
                 .extracting(PluginContributions.StepDep::artifact)
                 .containsExactly("manifest-merger");
-        assertThat(tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "android-res-deps"))
+        assertThat(tools.forConsumer(build, tmp, NO_LOCK, "android-res-deps"))
                 .as("compiling the AAR resources reads no platform jar, so compile-sdk is not in its key")
                 .extracting(PluginContributions.StepDep::artifact)
                 .containsExactly("aapt2");
-        assertThat(tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "android-res"))
+        assertThat(tools.forConsumer(build, tmp, NO_LOCK, "android-res"))
                 .extracting(PluginContributions.StepDep::artifact)
                 .containsExactly("aapt2", "android-jar");
-        assertThat(tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "android-dex"))
+        assertThat(tools.forConsumer(build, tmp, NO_LOCK, "android-dex"))
                 .extracting(PluginContributions.StepDep::artifact)
                 .containsExactly("r8", "android-jar");
-        assertThat(tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), "android-test-config"))
+        assertThat(tools.forConsumer(build, tmp, NO_LOCK, "android-test-config"))
                 .extracting(PluginContributions.StepDep::artifact)
                 .containsExactly("aapt2", "manifest-merger", "android-jar");
         assertThat(tools.named(
                         build,
                         tmp,
-                        tmp.resolve("jk-lock.toml"),
+                        NO_LOCK,
                         PluginContributions.providedClasspath(build, tmp).stream()
                                 .map(PluginContributions.Provided::dependency)
                                 .toList()))

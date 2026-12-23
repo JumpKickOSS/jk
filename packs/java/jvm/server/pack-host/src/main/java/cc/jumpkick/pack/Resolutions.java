@@ -17,9 +17,8 @@ import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.PhaseTrace;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -58,6 +57,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -69,8 +69,8 @@ import org.jspecify.annotations.Nullable;
  * deps/resolve through jk's resolver: {@link LockOrchestrator} (PubGrub per scope, the JUnit
  * launcher injected into the test graph) over Maven Central and this machine's installs, for each
  * member's effective manifest (its siblings' non-optional dependencies folded in by {@link
- * WorkspaceMerge}), then the lock rows of each classpath in order. The pack's lock section is the
- * rendered {@code jk-lock.toml} of each member, which jkd stores without reading.
+ * WorkspaceMerge}), then the lock rows of each classpath in order. The pack's lock section
+ * ({@link LockSection}) holds every member's rows, which jkd stores without reading.
  *
  * <p>Modes, as the pack contract defines them: {@code frozen} answers from the lock alone and
  * refuses a member it does not cover; {@code lock} keeps the lock's versions as preferences
@@ -106,7 +106,6 @@ final class Resolutions {
      */
     record Resolved(
             Lockfile lock,
-            String lockText,
             List<Pkg> compileMain,
             List<Pkg> compileTest,
             List<Pkg> testRuntime,
@@ -157,19 +156,29 @@ final class Resolutions {
     Map<String, Object> resolve(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
         String mode = J.str(p, "mode", "frozen");
         boolean offline = J.bool(p, "offline") || offlineByEnv();
-        Map<String, Object> lockIn = J.map(J.map(p, "lock"), "members");
         List<String> ids = J.strs(p, "members");
-        // Members this request does not resolve keep their rows: the section is the workspace's.
-        Map<String, Object> lockOut = new LinkedHashMap<>(lockIn);
-        Map<String, Map<String, Object>> packages = new LinkedHashMap<>();
         List<Object> diags = new ArrayList<>();
+        Map<String, Lockfile> lockIn;
+        try {
+            lockIn = LockSection.members(J.map(p, "lock"));
+        } catch (LockSection.Malformed unreadable) {
+            // Edited by hand, or a merge left it broken: a frozen build has no pins to answer from.
+            boolean frozen = "frozen".equals(mode);
+            diags.add(unreadable(unreadable, frozen));
+            if (frozen) return J.obj("packages", J.list(), "diagnostics", diags, "reads", reads(ids));
+            lockIn = Map.of();
+        }
+        // Members this request does not resolve keep their rows: the section is the workspace's.
+        Map<String, Lockfile> lockOut = new TreeMap<>(lockIn);
+        Map<String, Map<String, Object>> packages = new LinkedHashMap<>();
         List<Object> changes = new ArrayList<>();
         ev.emit("label", J.obj("text", "resolving " + ids.size() + (ids.size() == 1 ? " member" : " members")));
         // Early resolutions, when jkd asks: only a lock-mode resolve online (the others download
         // nothing a compile could start ahead of, or move versions as they go).
         early.clear();
         EarlyResolutions.Keep keep = J.bool(p, "early") && "lock".equals(mode) && !offline
-                ? (m, eff, rows) -> early.keep(m, eff, () -> rows(JkStores.storeCas(), rows, eff, m), ev)
+                ? (m, eff, rows) ->
+                        early.keep(m, eff, () -> rows(JkStores.storeCas(), LockSection.canonical(rows), eff, m), ev)
                 : null;
         try {
             return resolveAll(p, ev, mode, offline, lockIn, ids, lockOut, packages, diags, changes, keep);
@@ -178,14 +187,25 @@ final class Resolutions {
         }
     }
 
+    private static Map<String, Object> unreadable(LockSection.Malformed why, boolean frozen) {
+        String what = "the Java section of jk-lock.toml cannot be read: " + why.getMessage();
+        return J.obj(
+                "severity",
+                frozen ? "error" : "warning",
+                "code",
+                "java:lock",
+                "message",
+                what + (frozen ? "; run `jk lock` to write it again" : "; its members were resolved without it"));
+    }
+
     private Map<String, Object> resolveAll(
             Map<String, Object> p,
             PackHostMain.Events ev,
             String mode,
             boolean offline,
-            Map<String, Object> lockIn,
+            Map<String, Lockfile> lockIn,
             List<String> ids,
-            Map<String, Object> lockOut,
+            Map<String, Lockfile> lockOut,
             Map<String, Map<String, Object>> packages,
             List<Object> diags,
             List<Object> changes,
@@ -210,16 +230,16 @@ final class Resolutions {
                     jobs.add(new MemberSolves.Job<>(0, () -> new MemberTurn(id, null, null, null, List.of())));
                     continue;
                 }
-                String lockText = lockIn.get(id) instanceof String s ? s : null;
+                Lockfile prior = lockIn.get(id);
                 jobs.add(new MemberSolves.Job<>(
                         MemberTurn.charge(m),
                         () -> MemberTurn.of(
                                 id,
                                 m,
-                                lockText,
+                                prior,
                                 mode,
                                 warn -> resolveMember(
-                                        m, lockText, mode, offline, J.strs(p, "update"), warm, keep, warn))));
+                                        m, prior, mode, offline, J.strs(p, "update"), warm, keep, warn))));
             }
             MemberSolves solves =
                     "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
@@ -237,24 +257,23 @@ final class Resolutions {
                     return;
                 }
                 byMember.put(id, r);
-                // A lock nothing changed but the writer's version keeps its text: jk lock after jk self
-                // update is no diff in the user's repository.
-                String original = lockIn.get(id) instanceof String t ? t : null;
-                lockOut.put(id, MemberLockText.sameButWriter(original, r.lockText()) ? original : r.lockText());
+                lockOut.put(id, r.lock());
                 MemberTurn.list(packages, id, listed(m, r));
                 ev.emit("progress", J.obj("done", ++done[0], "total", ids.size()));
             });
         }
         List<Object> guards = guardLocks.rows(J.map(p, "lock"), ids, mode, offline, diags);
+        // A frozen resolve moves nothing: the section goes back as it came, its rows in the order a merge
+        // left them.
+        Map<String, Object> section = "frozen".equals(mode) ? J.map(p, "lock") : LockSection.of(lockOut);
+        if (!"frozen".equals(mode) && !guards.isEmpty()) section.put("guards", guards);
         return J.obj(
                 "packages",
                 new ArrayList<Object>(packages.values()),
                 "changes",
                 changes.isEmpty() ? null : changes,
                 "lock",
-                lockOut.isEmpty() && guards.isEmpty()
-                        ? null
-                        : J.obj("members", lockOut.isEmpty() ? null : lockOut, "guards", guards),
+                section.isEmpty() ? null : section,
                 "diagnostics",
                 diags,
                 "reads",
@@ -266,14 +285,14 @@ final class Resolutions {
      * resolved as its own pinning would (the same repositories, prior lock and tool versions as
      * its solve), one after another. A member this cannot read ahead is left to its turn.
      */
-    private void warmCompilers(List<String> ids, Map<String, Object> lockIn, String mode, CompilerWarm warm)
+    private void warmCompilers(List<String> ids, Map<String, Lockfile> lockIn, String mode, CompilerWarm warm)
             throws InterruptedException {
         Cas cas = JkStores.storeCas();
         for (String id : ids) {
             Members.Member m = members.get(id);
             if (m == null) continue;
             try {
-                Lockfile previous = lockIn.get(id) instanceof String t ? LockfileReader.parse(t) : null;
+                Lockfile previous = lockIn.get(id);
                 JkBuild eff = MemberSolve.repositories(members, m, applied(m).manifest());
                 RepoGroup repos = repositories(eff, cas);
                 LanguageRuntimeInject.ToolVersions tools = LockPipeline.toolVersions(
@@ -290,6 +309,21 @@ final class Resolutions {
             } catch (RuntimeException e) {
                 Log.debug("compilers not started ahead for " + id, e);
             }
+        }
+    }
+
+    /**
+     * Each member's lock in the section request {@code p} brings ({@code lock}); one that cannot be
+     * read is the request's failure, saying what to run.
+     */
+    static Map<String, Lockfile> locks(Map<String, Object> p) {
+        try {
+            return LockSection.members(J.map(p, "lock"));
+        } catch (LockSection.Malformed e) {
+            throw new Rpc.Failure(
+                    Rpc.REQUEST_FAILED,
+                    "the Java section of jk-lock.toml cannot be read: " + e.getMessage()
+                            + "; run `jk lock` to write it again");
         }
     }
 
@@ -348,36 +382,36 @@ final class Resolutions {
         return WorkspaceMerge.applyToModuleCarrying(root, m.build(), siblings);
     }
 
-    /** The member's resolution: from the lock text alone (frozen), else solved now. */
-    Resolved resolveMember(Members.Member m, @Nullable String lockText, String mode, boolean offline) throws Exception {
-        return resolveMember(m, lockText, mode, offline, List.of());
+    /** The member's resolution: from its lock alone (frozen), else solved now. */
+    Resolved resolveMember(Members.Member m, @Nullable Lockfile locked, String mode, boolean offline) throws Exception {
+        return resolveMember(m, locked, mode, offline, List.of());
     }
 
     /**
-     * {@link #resolveMember(Members.Member, String, String, boolean)}; in {@code update} mode with
+     * {@link #resolveMember(Members.Member, Lockfile, String, boolean)}; in {@code update} mode with
      * {@code update} named (maven:g:a, g:a or an artifact), only those packages move: their rows
      * leave the prior lock, which seeds the solve as preferences for everything else.
      */
     Resolved resolveMember(
-            Members.Member m, @Nullable String lockText, String mode, boolean offline, List<String> update)
+            Members.Member m, @Nullable Lockfile locked, String mode, boolean offline, List<String> update)
             throws Exception {
         if (planningEarly()) {
             // An early plan uses the early resolutions or refuses: never a second solve of a member.
             throw new IllegalStateException("no early resolution of " + m.name());
         }
         return resolveMember(
-                m, lockText, mode, offline, update, CompilerWarm.OFF, null, line -> Log.info("pack-host: " + line));
+                m, locked, mode, offline, update, CompilerWarm.OFF, null, line -> Log.info("pack-host: " + line));
     }
 
     /**
-     * {@link #resolveMember(Members.Member, String, String, boolean, List)}; its compilers' closures
+     * {@link #resolveMember(Members.Member, Lockfile, String, boolean, List)}; its compilers' closures
      * are {@code warm}'s when that walker started them ({@link CompilerWarm}), and {@code warn} is
      * told what the person should know of the lock it pinned (a floating tool that passed over a
      * release no repository serves yet).
      */
     private Resolved resolveMember(
             Members.Member m,
-            @Nullable String lockText,
+            @Nullable Lockfile locked,
             String mode,
             boolean offline,
             List<String> update,
@@ -391,20 +425,20 @@ final class Resolutions {
             Session s = SessionContext.current();
             return SessionContext.where(
                     s.withConfig(s.config().withOffline(true)),
-                    () -> resolveMember(m, lockText, mode, true, update, warm, null, warn));
+                    () -> resolveMember(m, locked, mode, true, update, warm, null, warn));
         }
         Cas cas = JkStores.storeCas();
         WorkspaceMerge.Applied applied = applied(m);
         JkBuild eff = MemberSolve.repositories(members, m, applied.manifest());
         Lockfile lock;
-        if (lockText != null && "frozen".equals(mode)) {
-            lock = LockfileReader.parse(lockText);
+        if (locked != null && "frozen".equals(mode)) {
+            lock = locked;
             String gap = FrozenCoverage.gap(lock, eff, m.dir(), served(m));
             if (gap != null) throw new IllegalStateException(FrozenCoverage.refusal(m.name(), gap));
         } else {
             RepoGroup repos = repositories(eff, cas);
             // The lock a lock-mode solve keeps (its compiler and metadata pins included); none on update.
-            Lockfile pins = lockText == null || "update".equals(mode) ? null : LockfileReader.parse(lockText);
+            Lockfile pins = "update".equals(mode) ? null : locked;
             long started = PhaseTrace.start();
             LanguageRuntimeInject.ToolVersions tools = MemberSolve.tools(eff, pins, repos);
             PhaseTrace.mark("pack/resolve-tools", started, "member", m.id());
@@ -416,8 +450,8 @@ final class Resolutions {
                 lo.withMainDecided(rows -> keep.kept(m, solved, rows));
             }
             boolean some = "update".equals(mode) && !update.isEmpty();
-            if (lockText != null && ("lock".equals(mode) || some)) {
-                Lockfile prior = LockfileReader.parse(lockText);
+            if (locked != null && ("lock".equals(mode) || some)) {
+                Lockfile prior = locked;
                 if (some) {
                     List<Lockfile.Artifact> kept = new ArrayList<>();
                     for (Lockfile.Artifact a : prior.artifacts()) {
@@ -426,38 +460,26 @@ final class Resolutions {
                     prior = prior.withArtifacts(kept);
                 }
                 lock = lo.lockConservative(
-                        Variants.unionDependencies(eff),
-                        prior,
-                        PackHostMain.VERSION,
-                        List.of(),
-                        true,
-                        ResolveObserver.NOOP);
-            } else if (lockText != null && "update".equals(mode)) {
+                        Variants.unionDependencies(eff), prior, List.of(), true, ResolveObserver.NOOP);
+            } else if (locked != null && "update".equals(mode)) {
                 // jk update moves forward: the lock it replaces is a floor, never a preference, and
                 // the repositories' version lists are asked afresh, as jk update's were.
-                Lockfile floors = LockfileReader.parse(lockText);
                 lock = MavenMetadataCache.withForceRevalidate(() -> lo.lockFloating(
-                        Variants.unionDependencies(eff),
-                        floors,
-                        PackHostMain.VERSION,
-                        List.of(),
-                        true,
-                        ResolveObserver.NOOP));
+                        Variants.unionDependencies(eff), locked, List.of(), true, ResolveObserver.NOOP));
             } else {
                 // Every variant value's dependencies at once: one lock serves each selection.
-                lock = lo.lock(Variants.unionDependencies(eff), PackHostMain.VERSION);
+                lock = lo.lock(Variants.unionDependencies(eff));
             }
             PhaseTrace.mark("pack/resolve-solve", started, "member", m.id());
             lock = MemberSolve.stamped(lock, tools);
-            // The member's declared plugins: a [[plugin]] row per pinned jar with the closure it
+            // The member's declared plugins: a plugin row per pinned jar with the closure it
             // forks with, each jar by its digest (data only: nothing of a plugin runs to lock it).
             // A pin the lock holds keeps its bytes; only jk update (all, or the plugin named) moves them.
             if (!eff.plugins().isEmpty()) {
-                Lockfile previous = lockText == null ? null : LockfileReader.parse(lockText);
                 boolean updating = "update".equals(mode);
                 lock = ThirdPartyPlugins.pin(
                         lock,
-                        previous,
+                        locked,
                         d -> updating && (update.isEmpty() || update.stream().anyMatch(q -> names(d, q))),
                         m.dir(),
                         eff,
@@ -465,12 +487,11 @@ final class Resolutions {
                         note -> Log.info("pack-host: " + note));
             }
             // The tools the member's plugin steps run (protoc, the ANTLR tool, …), pinned by
-            // digest as jk lock pins them ([[tool]] rows), so a step fetches what the lock names.
+            // digest as jk lock pins them (tool rows), so a step fetches what the lock names.
             if (Plugins.anyActive(eff, m.dir()) || Bundles.minifiedActive(eff, m.dir())) {
-                Lockfile previous = lockText == null ? null : LockfileReader.parse(lockText);
                 lock = ToolPins.pin(
                         lock,
-                        previous,
+                        locked,
                         m.dir(),
                         Map.of(m.dir(), eff),
                         (build, dir) -> repositories(build, cas),
@@ -490,7 +511,7 @@ final class Resolutions {
                     try {
                         lock = LockClosures.pin(
                                 lock,
-                                previous,
+                                locked,
                                 m.dir(),
                                 Map.of(m.dir(), eff),
                                 (build, dir) -> repositories(build, cas),
@@ -505,7 +526,7 @@ final class Resolutions {
             }
             // What the member's compilers load, by digest (after the plugin tools, which replace the rows).
             started = PhaseTrace.start();
-            lock = CompilerPins.pinAll(lock, lockText == null ? null : LockfileReader.parse(lockText), m, repos, warm);
+            lock = CompilerPins.pinAll(lock, locked, m, repos, warm);
             PhaseTrace.mark("pack/resolve-compilers", started, "member", m.id());
             // The [java.native] metadata-repository pin (GraalVM's reachability metadata release), as
             // jk lock pins it for a member that builds a native image; none when it builds none.
@@ -519,13 +540,17 @@ final class Resolutions {
             } catch (RuntimeException e) {
                 Log.debug("no [java.native] metadata-repository pin for " + m.name(), e);
             }
+            // As the next build reads it back: a solve's own lock orders its rows and edges as the
+            // solve met them, and a plan over that order (the POM's managed closure) would change its
+            // keys once the written lock is read.
+            lock = LockSection.canonical(lock);
         }
         List<List<SourceDeps.Provider>> reached = reached(m, lock);
         if (!reached.get(0).isEmpty() || !reached.get(1).isEmpty()) {
             // The graph reaches an included member through a published artifact: the member takes
             // it as a sibling (classes, dependencies) and resolves again with it.
             Members.Member with = members.reach(m.id(), reached.get(0), reached.get(1));
-            return resolveMember(with, lockText, mode, offline, update, warm, keep, warn);
+            return resolveMember(with, locked, mode, offline, update, warm, keep, warn);
         }
         return rows(cas, lock, eff, m);
     }
@@ -695,12 +720,7 @@ final class Resolutions {
     }
 
     /** The member's classpaths of {@code lock}, for its model {@code eff}. */
-    private Resolved rows(Cas cas, Lockfile solved, JkBuild eff, Members.Member m) throws IOException {
-        // The lock as the next build reads it back from the text jkd writes: a solve's own lock
-        // orders its rows and edges as the solve met them, and a plan over that order (the POM's
-        // managed closure) would change its keys once the written lock is read.
-        String text = LockfileWriter.render(solved);
-        Lockfile lock = LockfileReader.parse(text);
+    private Resolved rows(Cas cas, Lockfile lock, JkBuild eff, Members.Member m) throws IOException {
         // A row a sibling serves (a lock written before siblings were substituted, kept frozen) is
         // the sibling's classes on these classpaths, never a published jar beside them; the
         // processor path runs published tools apart from the workspace and keeps it.
@@ -724,7 +744,7 @@ final class Resolutions {
                 : List.of();
         List<Pkg> runtime =
                 pkgs(cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
-        return new Resolved(lock, text, main, test, run, runner, proc, proc, runtime, declared);
+        return new Resolved(lock, main, test, run, runner, proc, proc, runtime, declared);
     }
 
     /**

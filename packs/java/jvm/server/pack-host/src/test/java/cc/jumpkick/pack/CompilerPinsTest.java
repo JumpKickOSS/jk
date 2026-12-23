@@ -10,7 +10,6 @@ import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
@@ -36,8 +35,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A Kotlin compiler plugin's jar is code the compiler runs: the lock pins it by digest ({@code
- * [[plugin]]}), a relock keeps the pin it holds, and a compile fetches only the bytes the pin
+ * A Kotlin compiler plugin's jar is code the compiler runs: the lock pins it by digest (a
+ * plugin row), a relock keeps the pin it holds, and a compile fetches only the bytes the pin
  * names, refusing a jar no row pins.
  */
 class CompilerPinsTest {
@@ -53,7 +52,7 @@ class CompilerPinsTest {
         byte[] jar = "the plugin's bytes".getBytes(StandardCharsets.UTF_8);
         publish(repo, jar);
         Members.Member m = member(dir);
-        Lockfile empty = lock("");
+        Lockfile empty = Lockfile.EMPTY;
         RepoGroup repos = repos(repo, dir.resolve("cas"));
 
         Lockfile pinned = CompilerPins.pin(empty, null, m, repos);
@@ -66,13 +65,8 @@ class CompilerPinsTest {
 
         // A relock keeps the pin it holds: the previous row stands, the jar is not read again.
         String other = "0".repeat(64);
-        Lockfile previous = lock("""
-                [[plugin]]
-                coordinate = "%s:%s"
-                version    = "%s"
-                source     = "central+https://repo.maven.apache.org/maven2/"
-                checksum   = "sha256:%s"
-                """.formatted(G, A, V, other));
+        Lockfile previous = Lockfile.EMPTY.withPlugins(
+                List.of(Lockfile.PluginEntry.fetched(G + ":" + A, V, "sha256:" + other, LockRows.CENTRAL)));
         assertThat(CompilerPins.pinned(CompilerPins.pin(empty, previous, m, repos), c))
                 .isEqualTo(other);
 
@@ -92,13 +86,13 @@ class CompilerPinsTest {
     void a_member_that_compiles_no_kotlin_pins_nothing(@TempDir Path dir) throws Exception {
         Members.Member m = member(dir);
         Files.delete(dir.resolve("m/src/main/kotlin/Main.kt"));
-        Lockfile empty = lock("");
+        Lockfile empty = Lockfile.EMPTY;
         assertThat(CompilerPins.pin(empty, null, m, repos(dir.resolve("repo"), dir.resolve("cas"))))
                 .isSameAs(empty);
     }
 
     /**
-     * A compiler's closure (Groovy's, here) is pinned as a [[tool]] closure row with a row per jar,
+     * A compiler's closure (Groovy's, here) is pinned as a tool closure row with a row per jar,
      * and a compile's closure is held to it: the pinned bytes pass, other bytes are refused naming
      * the jar, and a lock with no closure row for the compiler is said, the compile going on.
      */
@@ -135,13 +129,14 @@ class CompilerPinsTest {
                 List.of(J.obj("member", "g", "name", "g", "packs", List.of("java")))));
         Members.Member m = members.get("g");
 
-        Lockfile pinned = CompilerPins.pinCompilers(lock(""), null, m, repos(repo, dir.resolve("cas")));
+        Lockfile pinned = CompilerPins.pinCompilers(Lockfile.EMPTY, null, m, repos(repo, dir.resolve("cas")));
         assertThat(pinned.tools()).hasSize(2);
         assertThat(pinned.tools().getFirst().isClosure()).isTrue();
         String sha = Hashing.sha256Hex(bytes);
         assertThat(pinned.tools().get(1).sha256Hex(null)).isEqualTo(sha);
         // A relock keeps the closure it holds.
-        assertThat(CompilerPins.pinCompilers(lock(""), pinned, m, repos(dir.resolve("empty"), dir.resolve("cas2")))
+        assertThat(CompilerPins.pinCompilers(
+                                Lockfile.EMPTY, pinned, m, repos(dir.resolve("empty"), dir.resolve("cas2")))
                         .tools())
                 .isEqualTo(pinned.tools());
 
@@ -152,7 +147,7 @@ class CompilerPinsTest {
         assertThatThrownBy(() -> CompilerPins.check(m, pinned, Map.of("Groovy", other)))
                 .hasMessageContaining("groovy-" + v + ".jar")
                 .hasMessageContaining("is not a jar jk-lock.toml pins");
-        assertThat(CompilerPins.check(m, lock(""), Map.of("Groovy", good)))
+        assertThat(CompilerPins.check(m, Lockfile.EMPTY, Map.of("Groovy", good)))
                 .singleElement()
                 .asString()
                 .contains("does not pin the Groovy compiler " + v + " by digest");
@@ -208,7 +203,7 @@ class CompilerPinsTest {
                     RepoCredential.ANONYMOUS,
                     false));
 
-            Lockfile pinned = CompilerPins.pinCompilers(lock(""), null, m, repos);
+            Lockfile pinned = CompilerPins.pinCompilers(Lockfile.EMPTY, null, m, repos);
 
             assertThat(pinned.tools()).hasSize(4);
             assertThat(pinned.tools().getFirst().closure())
@@ -320,18 +315,8 @@ class CompilerPinsTest {
         return members.get("ser");
     }
 
-    private static Lockfile lock(String rows) {
-        return LockfileReader.parse("""
-                version = 1
-                generated-by = "jk 0.70.0"
-                resolution-algorithm = "pubgrub-v1"
-                jk-min = "0.52.0"
-
-                """ + rows);
-    }
-
     private static Resolutions.Resolved resolved(Lockfile lock) {
         return new Resolutions.Resolved(
-                lock, "", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
     }
 }

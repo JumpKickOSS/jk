@@ -37,31 +37,20 @@ class InstallPlansLockClosureTest {
 
     /** lib 1.0 asks for leaf 1.0; the lock resolved leaf to 3.0 (another root raised it). */
     private static Lockfile lock() {
-        return new Lockfile(
-                1,
-                "jk test",
-                "pubgrub-v1",
-                List.of(
-                        new Lockfile.Artifact(
-                                "com.acme:lib:jar:",
-                                "1.0",
-                                CENTRAL,
-                                null,
-                                null,
-                                List.of(Scope.MAIN),
-                                List.of("com.acme:leaf:jar:@3.0")),
-                        new Lockfile.Artifact(
-                                "com.acme:leaf:jar:", "3.0", CENTRAL, null, null, List.of(Scope.MAIN), List.of()),
-                        new Lockfile.Artifact(
-                                "org.junit:junit:jar:", "5.0", CENTRAL, null, null, List.of(Scope.TEST), List.of()),
-                        new Lockfile.Artifact(
-                                "com.acme:unrelated:jar:",
-                                "9.0",
-                                CENTRAL,
-                                null,
-                                null,
-                                List.of(Scope.MAIN),
-                                List.of())));
+        return new Lockfile(List.of(
+                new Lockfile.Artifact(
+                        "com.acme:lib:jar:",
+                        "1.0",
+                        CENTRAL,
+                        null,
+                        null,
+                        List.of(Scope.MAIN),
+                        List.of("com.acme:leaf:jar:@3.0")),
+                new Lockfile.Artifact("com.acme:leaf:jar:", "3.0", CENTRAL, null, null, List.of(Scope.MAIN), List.of()),
+                new Lockfile.Artifact(
+                        "org.junit:junit:jar:", "5.0", CENTRAL, null, null, List.of(Scope.TEST), List.of()),
+                new Lockfile.Artifact(
+                        "com.acme:unrelated:jar:", "9.0", CENTRAL, null, null, List.of(Scope.MAIN), List.of())));
     }
 
     @Test

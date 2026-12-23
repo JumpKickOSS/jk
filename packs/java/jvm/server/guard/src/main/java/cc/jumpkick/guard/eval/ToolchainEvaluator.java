@@ -5,8 +5,8 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceResolve;
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.rules.Rule;
+import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginDeclaration;
@@ -86,10 +86,7 @@ final class ToolchainEvaluator implements Evaluator {
             if (Files.isRegularFile(f) && !f.equals(rootManifest))
                 manifests.add(Manifest.member(ctx.root(), m, JkBuildParser.parseLocal(f)));
         }
-        Path lockFile = ctx.root().resolve(ManifestPaths.LOCK);
-        Lockfile lock =
-                DependEvaluator.readsLock(rule) && Files.isRegularFile(lockFile) ? LockfileReader.read(lockFile) : null;
-        return judge(rule, manifests, lock);
+        return judge(rule, manifests, DependEvaluator.readsLock(rule) ? HeldLock.get() : null);
     }
 
     /**

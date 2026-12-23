@@ -44,16 +44,13 @@ public final class ArtifactLocator {
     }
 
     /**
-     * The row's {@code -sources.jar}: verified against the lock's {@code sources} pin when the row
-     * carries one, else wherever a sync or the Maven local repository left it. An editor reads a
-     * sources jar and a build never does, so an unpinned one is answered without a digest.
+     * The row's {@code -sources.jar}, wherever a sync or the Maven local repository left it. An editor
+     * reads a sources jar and a build never does, so the lock pins none.
      */
     public Optional<Path> locateSources(Lockfile.Artifact pkg) {
         if (pkg.checksum() == null || pkg.name().indexOf(':') < 0) return Optional.empty();
         Coordinate sources = new Coordinate(pkg.moduleGroup(), pkg.moduleArtifact(), pkg.version(), "sources", "jar");
         String rel = MavenLayout.artifactPath(sources);
-        String hex = pkg.sourcesChecksumHex();
-        if (hex != null) return locate(pkg.source(), rel, hex);
         if (!RepoArtifactResolver.isNamedRemote(RepoArtifactResolver.repoName(pkg.source()))) return Optional.empty();
         return RepoArtifactStore.forSource(storeRoot, pkg.source(), m2integration)
                 .locate(rel)

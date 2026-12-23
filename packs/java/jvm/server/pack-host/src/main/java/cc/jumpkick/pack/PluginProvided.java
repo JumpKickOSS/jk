@@ -76,9 +76,8 @@ final class PluginProvided {
         Set<String> names = new LinkedHashSet<>();
         for (PluginContributions.Provided p : entries) names.add(p.dependency());
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
-        Path lock = Plugins.materializedLock(r);
         Map<String, Path> fetched =
-                tools.fetch(tools.named(b, m.dir(), lock, names), b, JkStores.storeCas(), lock, repos);
+                tools.fetch(tools.named(b, m.dir(), r.lock(), names), b, JkStores.storeCas(), r.lock(), repos);
         return split(entries, fetched, m.name());
     }
 

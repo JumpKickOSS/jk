@@ -252,7 +252,7 @@ class ProvenanceTest {
     }
 
     private static Lockfile lockOf(Lockfile.Artifact... packages) {
-        return new Lockfile(Lockfile.CURRENT_VERSION, "jk test", Lockfile.RESOLUTION_ALGORITHM, List.of(packages));
+        return new Lockfile(List.of(packages));
     }
 
     private static Lockfile.Artifact pkg(String module, String version, List<String> deps) {

@@ -75,7 +75,7 @@ final class IdeModels {
             if (!J.str(t, "role", "").isEmpty()) continue; // a role's JDK (the tests'), not the member's
             if (!home.isEmpty()) homes.putIfAbsent(J.str(t, "member", ""), Path.of(home));
         }
-        Map<String, Object> lockIn = J.map(J.map(p, "lock"), "members");
+        Map<String, Lockfile> lockIn = Resolutions.locks(p);
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
         Map<Path, Members.Member> byDir = new LinkedHashMap<>();
         Map<Path, Resolutions.Resolved> resolved = new LinkedHashMap<>();
@@ -85,9 +85,8 @@ final class IdeModels {
             if (m == null) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "member " + id + " was not read");
             Resolutions.Resolved r = resolutions.get(id);
             if (r == null) {
-                Object text = lockIn.get(id);
-                r = resolutions.resolveMember(
-                        m, text instanceof String s ? s : null, text instanceof String ? "frozen" : "lock", offline);
+                Lockfile locked = lockIn.get(id);
+                r = resolutions.resolveMember(m, locked, locked == null ? "lock" : "frozen", offline);
             }
             modules.put(m.dir(), m.build());
             byDir.put(m.dir(), m);

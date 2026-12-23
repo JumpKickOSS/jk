@@ -30,7 +30,7 @@ import (
 // overwritten by a build; a missing one and jkd's own are written, and jk lock (replace) writes
 // over a foreign one, as its error says to.
 func TestLockStateLeavesForeignLockAlone(t *testing.T) {
-	plan := &pack.Plan{Locks: map[string]json.RawMessage{"java": json.RawMessage(`{"members":{"a":"x"}}`)}}
+	plan := &pack.Plan{Locks: map[string]json.RawMessage{"java": json.RawMessage(`{"members":{"a":{}}}`)}}
 	const foreign = "version = 1\n\n[[artifact]]\nname = \"a:b:jar:\"\n"
 	cases := []struct {
 		name    string
@@ -166,7 +166,7 @@ func TestReadLockCached(t *testing.T) {
 // A plan of every member records the digest; a fresh whole lock keeps it through a partial plan.
 func TestLockStatePartialPlanIsNotFrozen(t *testing.T) {
 	const digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	sec := json.RawMessage(`{"members":{"a":"x"}}`)
+	sec := json.RawMessage(`{"members":{"a":{}}}`)
 	planOf := func(ids ...string) *pack.Plan {
 		p := &pack.Plan{Locks: map[string]json.RawMessage{"java": sec}, Members: map[string]pack.PlannedMember{}}
 		for _, id := range ids {

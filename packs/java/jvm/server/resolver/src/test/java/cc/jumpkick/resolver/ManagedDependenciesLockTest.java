@@ -79,7 +79,7 @@ class ManagedDependenciesLockTest {
                 Scope.MAIN, List.of(new Dependency("com.foo:middle", VersionSelector.parse("=1.0"))),
                 Scope.MANAGED, List.of(Dependency.of("leaf", "com.foo:leaf", VersionSelector.parse("1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         Lockfile.Artifact leaf = row(lock, LEAF);
         assertThat(leaf.version()).isEqualTo("1.0");
@@ -99,8 +99,7 @@ class ManagedDependenciesLockTest {
                         List.of(Dependency.of("the-bom", "org.example:the-bom", VersionSelector.parse("=1.0")))));
         List<String> overrides = new ArrayList<>();
 
-        Lockfile lock =
-                new LockOrchestrator(repoGroup(tempDir)).lock(project, "test", List.of(), true, recording(overrides));
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, List.of(), true, recording(overrides));
 
         assertThat(row(lock, LEAF).version()).isEqualTo("1.0");
         assertThat(row(lock, LEAF).pinnedBy()).isEqualTo("jk.toml:leaf");
@@ -119,7 +118,7 @@ class ManagedDependenciesLockTest {
                                 Dependency.of("leaf", "com.foo:leaf", VersionSelector.parse("2.0"))),
                 Scope.MANAGED, List.of(Dependency.of("leaf", "com.foo:leaf", VersionSelector.parse("1.0")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         assertThat(row(lock, LEAF).version()).isEqualTo("2.0");
         assertThat(row(lock, LEAF).pinnedBy()).isNull();
@@ -139,7 +138,7 @@ class ManagedDependenciesLockTest {
         JkBuild app = new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(appDeps));
         JkBuild merged = WorkspaceMerge.merge(root, List.of(app));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(merged, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(merged);
 
         assertThat(row(lock, LEAF).version()).isEqualTo("1.0");
         assertThat(row(lock, LEAF).pinnedBy()).isEqualTo("jk.toml:leaf");
@@ -223,9 +222,7 @@ class ManagedDependenciesLockTest {
             members.add(new LockOrchestrator.Member(
                     module.project().name(), WorkspaceMerge.applyToModule(root, module, modules)));
         }
-        return new LockOrchestrator(repoGroup(tempDir))
-                .withMembers(members)
-                .lock(WorkspaceMerge.merge(root, modules), "test");
+        return new LockOrchestrator(repoGroup(tempDir)).withMembers(members).lock(WorkspaceMerge.merge(root, modules));
     }
 
     private static JkBuild member(String name, Map<Scope, List<Dependency>> byScope) {
@@ -266,7 +263,7 @@ class ManagedDependenciesLockTest {
                         List.of(Dependency.of("leaf", "com.foo:leaf", VersionSelector.parse("1.0"))
                                 .withExclusions(List.of("*:*")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         assertThat(lock.artifacts())
                 .extracting(Lockfile.Artifact::packageKey)
@@ -288,7 +285,7 @@ class ManagedDependenciesLockTest {
                         List.of(Dependency.of("leaf", "com.foo:leaf", VersionSelector.parse("1.0"))
                                 .withExclusions(List.of("com.foo:deep")))));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         assertThat(lock.artifacts()).extracting(Lockfile.Artifact::packageKey).doesNotContain("com.foo:deep:jar:");
         assertThat(row(lock, LEAF).excludedBy()).containsExactly("com.foo:deep <- jk.toml:leaf");

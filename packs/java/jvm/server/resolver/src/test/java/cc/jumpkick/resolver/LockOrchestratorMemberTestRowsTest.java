@@ -76,7 +76,7 @@ class LockOrchestratorMemberTestRowsTest {
                 .withMembers(List.of(
                         new LockOrchestrator.Member("fixtures", fixtures),
                         new LockOrchestrator.Member("current", current)))
-                .lock(merged, "test");
+                .lock(merged);
 
         assertThat(rows(lock, "com.foo:widget:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::members)

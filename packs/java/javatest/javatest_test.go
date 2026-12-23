@@ -251,12 +251,10 @@ func TestSeedLock(t *testing.T) {
 	}
 	lock := filepath.Join(t.TempDir(), "jk-lock.toml")
 	row := func(name, version, sum string) string {
-		return "[[artifact]]\nname = \"" + name + "\"\nversion = \"" + version + "\"\nchecksum = \"sha256:" + sum + "\"\n\n"
+		return "[[pack.java.artifact]]\nname = \"" + name + "\"\nversion = \"" + version + "\"\nchecksum = \"sha256:" + sum + "\"\n\n[pack.java.artifact.members]\napp = [\"main\"]\n\n"
 	}
-	// Two members, as a lock's Java section holds them: a TOML document each.
 	lockOf := func(second string) string {
-		return "form = 1\n\n[pack.java.members]\n\"app\" = '''\nversion = 1\n" + row("org.example:lib:jar:", "1.0", strings.Repeat("cd", 32)) +
-			"'''\n\"lib\" = '''\nversion = 1\n" + second + "'''\n"
+		return "form = 2\n\n[pack.java]\n\n" + row("org.example:lib:jar:", "1.0", strings.Repeat("cd", 32)) + second + "[pack.java.members.app]\n"
 	}
 	text := lockOf(row("com.google:only-fetched:jar:", "2.0", blob))
 	if err := os.WriteFile(lock, []byte(text), 0o644); err != nil {

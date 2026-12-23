@@ -78,7 +78,7 @@ class PlatformManagedExclusionsLockTest {
     @Test
     void a_versionless_root_the_bom_manages_prunes_what_the_bom_excludes(@TempDir Path tempDir) throws Exception {
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
-                .lock(project(Dependency.platformManaged("parent", "com.foo:parent")), "test");
+                .lock(project(Dependency.platformManaged("parent", "com.foo:parent")));
 
         assertThat(keys(lock)).contains("com.foo:parent:jar:", "com.foo:child:jar:");
         assertThat(keys(lock)).doesNotContain("com.foo:leaf:jar:", "com.foo:deep:jar:");
@@ -88,7 +88,7 @@ class PlatformManagedExclusionsLockTest {
     void a_root_with_a_written_version_the_bom_manages_prunes_what_the_bom_excludes(@TempDir Path tempDir)
             throws Exception {
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
-                .lock(project(Dependency.of("parent", "com.foo:parent", VersionSelector.parse("=1.0"))), "test");
+                .lock(project(Dependency.of("parent", "com.foo:parent", VersionSelector.parse("=1.0"))));
 
         assertThat(keys(lock)).contains("com.foo:parent:jar:", "com.foo:child:jar:");
         assertThat(keys(lock)).doesNotContain("com.foo:leaf:jar:", "com.foo:deep:jar:");
@@ -97,10 +97,8 @@ class PlatformManagedExclusionsLockTest {
     @Test
     void a_roots_own_exclude_list_replaces_the_boms(@TempDir Path tempDir) throws Exception {
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
-                .lock(
-                        project(Dependency.platformManaged("parent", "com.foo:parent")
-                                .withExclusions(List.of("com.foo:deep"))),
-                        "test");
+                .lock(project(Dependency.platformManaged("parent", "com.foo:parent")
+                        .withExclusions(List.of("com.foo:deep"))));
 
         assertThat(keys(lock)).contains("com.foo:parent:jar:", "com.foo:child:jar:", "com.foo:leaf:jar:");
         assertThat(keys(lock)).doesNotContain("com.foo:deep:jar:");

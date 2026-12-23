@@ -64,7 +64,7 @@ class LockTestEnginesTest {
     void the_declared_junit4_pin_wins_over_the_engines_own_edge(@TempDir Path tempDir) throws Exception {
         JkBuild project = junit4Project("=4.12");
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         Map<String, Lockfile.Artifact> byKey = new HashMap<>();
         for (Lockfile.Artifact a : lock.artifacts()) byKey.put(a.packageKey(), a);
@@ -97,7 +97,7 @@ class LockTestEnginesTest {
         byScope.put(Scope.TEST, List.of(new Dependency("org.testng:testng", VersionSelector.parse("=7.12.0"))));
         JkBuild project = new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         Map<String, Lockfile.Artifact> byKey = new HashMap<>();
         for (Lockfile.Artifact a : lock.artifacts()) byKey.put(a.packageKey(), a);
@@ -117,7 +117,7 @@ class LockTestEnginesTest {
         byScope.put(Scope.TEST, List.of(new Dependency("org.testng:testng", VersionSelector.parse("=6.9.10"))));
         JkBuild project = new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
 
-        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(project, "test"))
+        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(project))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("org.junit.support:testng-engine")
                 .hasMessageContaining("raise it to 7.12.0");
@@ -125,7 +125,7 @@ class LockTestEnginesTest {
 
     @Test
     void a_junit4_pin_the_engine_cannot_run_is_refused_before_any_solve(@TempDir Path tempDir) {
-        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(junit4Project("=3.8.2"), "test"))
+        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(junit4Project("=3.8.2")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("raise it to 4.13.2");
     }
@@ -135,7 +135,7 @@ class LockTestEnginesTest {
         upstream.pom(
                 "org.example", "bom", "1.0", MavenStub.bom("org.example", "bom", "1.0", List.of("junit:junit:4.13.2")));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(managedJunit4Project(), "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(managedJunit4Project());
 
         Map<String, Lockfile.Artifact> byKey = new HashMap<>();
         for (Lockfile.Artifact a : lock.artifacts()) byKey.put(a.packageKey(), a);
@@ -151,7 +151,7 @@ class LockTestEnginesTest {
         upstream.pom(
                 "org.example", "bom", "1.0", MavenStub.bom("org.example", "bom", "1.0", List.of("junit:junit:3.8.2")));
 
-        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(managedJunit4Project(), "test"))
+        assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(managedJunit4Project()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("[java.test-dependencies] junit:junit 3.8.2 from the BOM is too old for"
                         + " org.junit.vintage:junit-vintage-engine; declare junit:junit 4.13.2");

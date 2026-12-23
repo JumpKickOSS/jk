@@ -19,6 +19,8 @@ import cc.jumpkick.guard.rules.LoadResult;
 import cc.jumpkick.guard.rules.Rule;
 import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.lock.HeldLock;
+import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.GuardsConfig;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -29,9 +31,11 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassWriter;
@@ -256,33 +260,26 @@ class ApiEvaluatorTest {
                 .resolve(hex.substring(4));
         Files.createDirectories(cas.getParent());
         Files.write(cas, bytes);
-        Files.writeString(root.resolve("jk-lock.toml"), """
-                version = 1
-                generated-by = "jk 0.13.0"
-                resolution-algorithm = "pubgrub-v1"
-                jk-min = "0.12.0"
-                manifests-sha256 = "09e94877e51398d55aeb5a7f68653ab539aca1c32611be167f0de18de8c1c15c"
-                project-id = "a66f86e5f1e675e17a67c9c36474f968"
-
-                [[artifact]]
-                name     = "cc.jumpkick:m:jar:"
-                version  = "1.0"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:%s"
-                """.formatted(hex));
-        assertThat(ApiEvaluator.locate("cc.jumpkick:m:1.0", root, store)).isEqualTo(cas);
-        assertThat(ApiEvaluator.locate("cc.jumpkick:m:1.1", root, store)).isNull();
-        assertThat(ApiEvaluator.locate("cc.jumpkick:other:1.0", root, store)).isNull();
+        Lockfile lock = new Lockfile(List.of(new Lockfile.Artifact(
+                "cc.jumpkick:m:jar:",
+                "1.0",
+                "central+https://repo.maven.apache.org/maven2/",
+                "sha256:" + hex,
+                null,
+                List.of())));
+        assertThat(locate(lock, "cc.jumpkick:m:1.0", root, store)).isEqualTo(cas);
+        assertThat(locate(lock, "cc.jumpkick:m:1.1", root, store)).isNull();
+        assertThat(locate(lock, "cc.jumpkick:other:1.0", root, store)).isNull();
         // the repos layout is the fallback when the object is not in the content store
         Files.delete(cas);
-        assertThat(ApiEvaluator.locate("cc.jumpkick:m:1.0", root, store)).isNull();
+        assertThat(locate(lock, "cc.jumpkick:m:1.0", root, store)).isNull();
         Path repo = store.resolve("repos/central/cc/jumpkick/m/1.0/m-1.0.jar");
         Files.createDirectories(repo.getParent());
         Files.write(repo, bytes);
-        assertThat(ApiEvaluator.locate("cc.jumpkick:m:1.0", root, store)).isEqualTo(repo);
+        assertThat(locate(lock, "cc.jumpkick:m:1.0", root, store)).isEqualTo(repo);
         // a jar that is not a coordinate must be on disk
-        assertThat(ApiEvaluator.locate("tmp/m-1.0.jar", root, store)).isEqualTo(root.resolve("tmp/m-1.0.jar"));
-        assertThat(ApiEvaluator.locate("tmp/missing.jar", root, store)).isNull();
+        assertThat(locate(lock, "tmp/m-1.0.jar", root, store)).isEqualTo(root.resolve("tmp/m-1.0.jar"));
+        assertThat(locate(lock, "tmp/missing.jar", root, store)).isNull();
 
         assertThat(Evaluators.acceptsBaseline(rule(root, "against = \"tmp/m-1.0.jar\"\n")))
                 .isFalse();
@@ -290,6 +287,11 @@ class ApiEvaluatorTest {
                 .isFalse();
         assertThat(Evaluators.acceptsBaseline(rule(root, "against = \"tmp/m-1.0.jar\"\nbreaking = \"baseline\"\n")))
                 .isTrue();
+    }
+
+    private static @Nullable Path locate(Lockfile lock, String against, Path root, Path store) throws Exception {
+        return HeldLock.holding(lock, () -> Optional.ofNullable(ApiEvaluator.locate(against, root, store)))
+                .orElse(null);
     }
 
     @Test

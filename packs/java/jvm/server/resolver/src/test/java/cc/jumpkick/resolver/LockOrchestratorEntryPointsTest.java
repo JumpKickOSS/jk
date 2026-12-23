@@ -65,23 +65,19 @@ class LockOrchestratorEntryPointsTest {
                 .pom("com.foo", "lib", "1.1", MavenStub.emptyPom("com.foo", "lib", "1.1"));
         JkBuild project =
                 project(Map.of(Scope.MAIN, List.of(new Dependency("com.foo:lib", VersionSelector.parse("^1.0")))));
-        Lockfile existing = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(new Lockfile.Artifact(
-                        "com.foo:lib:jar:",
-                        "1.0",
-                        "maven-stub+" + http.base() + "/",
-                        "sha256:0",
-                        null,
-                        List.of(Scope.MAIN),
-                        List.of(),
-                        null)));
+        Lockfile existing = new Lockfile(List.of(new Lockfile.Artifact(
+                "com.foo:lib:jar:",
+                "1.0",
+                "maven-stub+" + http.base() + "/",
+                "sha256:0",
+                null,
+                List.of(Scope.MAIN),
+                List.of(),
+                null)));
 
-        Lockfile floated = new LockOrchestrator(repos(dir.resolve("floated"))).lock(project, "test");
+        Lockfile floated = new LockOrchestrator(repos(dir.resolve("floated"))).lock(project);
         Lockfile kept = new LockOrchestrator(repos(dir.resolve("kept")))
-                .lockConservative(project, existing, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockConservative(project, existing, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(version(floated, "com.foo:lib:jar:")).isEqualTo("1.1");
         assertThat(version(kept, "com.foo:lib:jar:")).isEqualTo("1.0");
@@ -116,40 +112,22 @@ class LockOrchestratorEntryPointsTest {
         Dependency zinc = new Dependency("com.foo:zinc", VersionSelector.parse("=2.0.4"));
         JkBuild project = project(Map.of(Scope.MAIN, List.of(zinc)));
         String source = "maven-stub+" + http.base() + "/";
-        Lockfile existing = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(
-                        new Lockfile.Artifact(
-                                "com.foo:util:jar:",
-                                "2.0.8",
-                                source,
-                                "sha256:0",
-                                null,
-                                List.of(Scope.MAIN),
-                                List.of(),
-                                null),
-                        new Lockfile.Artifact(
-                                "com.foo:zinc:jar:",
-                                "2.0.4",
-                                source,
-                                "sha256:0",
-                                null,
-                                List.of(Scope.MAIN),
-                                List.of(),
-                                null)));
+        Lockfile existing = new Lockfile(List.of(
+                new Lockfile.Artifact(
+                        "com.foo:util:jar:", "2.0.8", source, "sha256:0", null, List.of(Scope.MAIN), List.of(), null),
+                new Lockfile.Artifact(
+                        "com.foo:zinc:jar:", "2.0.4", source, "sha256:0", null, List.of(Scope.MAIN), List.of(), null)));
 
-        Lockfile fresh = new LockOrchestrator(repos(dir.resolve("fresh"))).lock(project, "test");
+        Lockfile fresh = new LockOrchestrator(repos(dir.resolve("fresh"))).lock(project);
         Lockfile floated = new LockOrchestrator(repos(dir.resolve("floated")))
-                .lockFloating(project, existing, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockFloating(project, existing, List.of(), true, ResolveObserver.NOOP);
         JkBuild managed = project(Map.of(
                 Scope.PLATFORM,
                 List.of(Dependency.of("bom", "org.example:bom", VersionSelector.parse("=1.0"))),
                 Scope.MAIN,
                 List.of(zinc)));
         Lockfile underBom = new LockOrchestrator(repos(dir.resolve("bom")))
-                .lockFloating(managed, existing, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockFloating(managed, existing, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(version(fresh, "com.foo:util:jar:")).isEqualTo("2.0.0");
         assertThat(version(floated, "com.foo:util:jar:")).isEqualTo("2.0.8");
@@ -199,7 +177,6 @@ class LockOrchestratorEntryPointsTest {
             Lockfile lock = new LockOrchestrator(repos(dir.resolve(label)))
                     .lock(
                             project(Map.of(Scope.PLATFORM, order, Scope.MAIN, List.of(widget))),
-                            "test",
                             List.of(),
                             true,
                             observer);
@@ -263,7 +240,6 @@ class LockOrchestratorEntryPointsTest {
                                 List.of(
                                         Dependency.platformManaged("widget", "com.foo:widget"),
                                         Dependency.platformManaged("gadget", "com.foo:gadget")))),
-                        "test",
                         List.of(),
                         true,
                         observer);
@@ -286,7 +262,7 @@ class LockOrchestratorEntryPointsTest {
 
         JkBuild plain =
                 project(Map.of(Scope.MAIN, List.of(new Dependency("com.foo:ghost", VersionSelector.parse("=1.0")))));
-        assertThatThrownBy(() -> new LockOrchestrator(repos(dir.resolve("plain"))).lock(plain, "test"))
+        assertThatThrownBy(() -> new LockOrchestrator(repos(dir.resolve("plain"))).lock(plain))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("artifact com.foo:ghost:1.0 not found at com/foo/ghost/1.0/ghost-1.0.jar (tried: "
                         + repo
@@ -296,7 +272,7 @@ class LockOrchestratorEntryPointsTest {
                 Scope.MAIN,
                 List.of(new Dependency("com.foo:ghost", VersionSelector.parse("=1.0"))
                         .withKind(DependencyKind.TESTS))));
-        assertThatThrownBy(() -> new LockOrchestrator(repos(dir.resolve("tests"))).lock(tests, "test"))
+        assertThatThrownBy(() -> new LockOrchestrator(repos(dir.resolve("tests"))).lock(tests))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage(
                         "artifact com.foo:ghost:1.0 classifier=tests"
@@ -340,7 +316,7 @@ class LockOrchestratorEntryPointsTest {
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         Thread locking = Thread.ofPlatform().name("locking").start(() -> {
             try {
-                new LockOrchestrator(repos(dir)).lock(project, "test");
+                new LockOrchestrator(repos(dir)).lock(project);
             } catch (Throwable t) {
                 thrown.set(t);
             }

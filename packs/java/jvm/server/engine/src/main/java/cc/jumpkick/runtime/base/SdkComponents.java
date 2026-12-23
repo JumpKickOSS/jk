@@ -16,7 +16,7 @@ public final class SdkComponents {
 
     private SdkComponents() {}
 
-    public static Path resolve(@Nullable String component, @Nullable String pathInside, @Nullable String pinnedRevision)
+    public static Path resolve(@Nullable String component, @Nullable String pathInside)
             throws IOException, InterruptedException {
         AndroidSdk sdk = AndroidSdk.resolve();
         Path base;
@@ -25,7 +25,7 @@ public final class SdkComponents {
         } else if (component == null) {
             throw new IllegalArgumentException("an Android SDK component name is required");
         } else {
-            base = new AndroidSdkInstaller(sdk).ensure(component, pinnedRevision);
+            base = new AndroidSdkInstaller(sdk).ensure(component);
         }
         if (pathInside == null || pathInside.isBlank()) return base;
         Path inside = base.resolve(pathInside).normalize();

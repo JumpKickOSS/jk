@@ -101,7 +101,7 @@ public final class LockOrchestrator {
     private final Map<String, Pom.Repository> declaredRepositories = new ConcurrentHashMap<>();
 
     /**
-     * One workspace member as the lock sees it: its {@code [[module]]} path and its manifest with
+     * One workspace member as the lock sees it: its path and its manifest with
      * workspace placeholders resolved, sibling externals and platform tables folded in. {@code
      * carried} names the {@code group:artifact}s it holds only through a sibling: a pin on one is
      * the sibling's, so the member's own solve reads it as a floor.
@@ -276,13 +276,13 @@ public final class LockOrchestrator {
     }
 
     /** Lock with the project's default feature selection. */
-    public Lockfile lock(JkBuild project, String jkVersion) throws IOException, InterruptedException {
-        return lock(project, jkVersion, List.of(), true, ResolveObserver.NOOP);
+    public Lockfile lock(JkBuild project) throws IOException, InterruptedException {
+        return lock(project, List.of(), true, ResolveObserver.NOOP);
     }
 
-    public Lockfile lock(JkBuild project, String jkVersion, Collection<String> featuresRequested, boolean withDefaults)
+    public Lockfile lock(JkBuild project, Collection<String> featuresRequested, boolean withDefaults)
             throws IOException, InterruptedException {
-        return lock(project, jkVersion, featuresRequested, withDefaults, ResolveObserver.NOOP);
+        return lock(project, featuresRequested, withDefaults, ResolveObserver.NOOP);
     }
 
     /**
@@ -291,14 +291,9 @@ public final class LockOrchestrator {
      * ResolveObserver#onPackage} fires once per package as each artifact is fetched and recorded.
      */
     public Lockfile lock(
-            JkBuild project,
-            String jkVersion,
-            Collection<String> featuresRequested,
-            boolean withDefaults,
-            ResolveObserver observer)
+            JkBuild project, Collection<String> featuresRequested, boolean withDefaults, ResolveObserver observer)
             throws IOException, InterruptedException {
-        return lock(
-                project, jkVersion, featuresRequested, withDefaults, observer, PriorVersions.NONE, PriorVersions.NONE);
+        return lock(project, featuresRequested, withDefaults, observer, PriorVersions.NONE, PriorVersions.NONE);
     }
 
     /**
@@ -312,14 +307,12 @@ public final class LockOrchestrator {
     public Lockfile lockConservative(
             JkBuild project,
             Lockfile existing,
-            String jkVersion,
             Collection<String> featuresRequested,
             boolean withDefaults,
             ResolveObserver observer)
             throws IOException, InterruptedException {
         return lock(
                 project,
-                jkVersion,
                 featuresRequested,
                 withDefaults,
                 observer,
@@ -336,14 +329,12 @@ public final class LockOrchestrator {
     public Lockfile lockFloating(
             JkBuild project,
             @Nullable Lockfile existing,
-            String jkVersion,
             Collection<String> featuresRequested,
             boolean withDefaults,
             ResolveObserver observer)
             throws IOException, InterruptedException {
         return lock(
                 project,
-                jkVersion,
                 featuresRequested,
                 withDefaults,
                 observer,
@@ -408,7 +399,6 @@ public final class LockOrchestrator {
 
     private Lockfile lock(
             JkBuild project,
-            String jkVersion,
             Collection<String> featuresRequested,
             boolean withDefaults,
             ResolveObserver observer,
@@ -422,16 +412,7 @@ public final class LockOrchestrator {
         // ... and one table per BOM, shared by the merged manifest's platform table and every member's.
         PlatformConstraints.BomTables bomTables = new PlatformConstraints.BomTables();
         Merged merged = solveMerged(
-                project,
-                jkVersion,
-                featuresRequested,
-                withDefaults,
-                observer,
-                prefs,
-                floors,
-                progress,
-                pomBuilder,
-                bomTables);
+                project, featuresRequested, withDefaults, observer, prefs, floors, progress, pomBuilder, bomTables);
         Solve union = merged.union();
         Lockfile lockfile = merged.lockfile();
         AtomicReference<GradleModuleMetadata.Levels> levels =
@@ -460,7 +441,7 @@ public final class LockOrchestrator {
                         ga -> pinsAsFloors || carried.contains(ga),
                         null);
                 silent.materializePhase(0);
-                Lockfile assembled = assemble(solve, manifest, jkVersion, silent, pomBuilder);
+                Lockfile assembled = assemble(solve, manifest, silent, pomBuilder);
                 GradleModuleMetadata.Levels held = solve.kmp().levels();
                 levels.accumulateAndGet(held, GradleModuleMetadata.Levels::and);
                 return new MemberPartitions.MemberSolve(assembled.withVariants(variants(held)), own);
@@ -643,7 +624,6 @@ public final class LockOrchestrator {
     /** The merged manifest solved under the workspace's platform table and its rows assembled. */
     private Merged solveMerged(
             JkBuild project,
-            String jkVersion,
             Collection<String> featuresRequested,
             boolean withDefaults,
             ResolveObserver observer,
@@ -668,9 +648,7 @@ public final class LockOrchestrator {
                 pomBuilder,
                 constraints,
                 unionFloorPins(),
-                members.isEmpty() && mainDecided != null
-                        ? main -> mainRows(main, project, jkVersion, pomBuilder)
-                        : null);
+                members.isEmpty() && mainDecided != null ? main -> mainRows(main, project, pomBuilder) : null);
         for (String line : repos.checksumNotes()) observer.onNote(line);
         for (String line : repos.mirrorNotes()) observer.onNote(line);
         // A launcher and a Jupiter engine on different Platform lines run nothing and report success.
@@ -681,7 +659,7 @@ public final class LockOrchestrator {
                 progress.graphPackages() + union.roots().fileDeps().size());
         Lockfile lockfile;
         try {
-            lockfile = assemble(union, project, jkVersion, progress, pomBuilder);
+            lockfile = assemble(union, project, progress, pomBuilder);
         } catch (IOException | RuntimeException e) {
             noteDeclaredRepositoriesNotUsed(union.source(), observer);
             throw e;
@@ -896,22 +874,20 @@ public final class LockOrchestrator {
     }
 
     /** {@code main}'s rows, assembled quietly and handed to {@link #mainDecided}. */
-    private void mainRows(Solve main, JkBuild project, String jkVersion, EffectivePomBuilder pomBuilder)
-            throws InterruptedException {
+    private void mainRows(Solve main, JkBuild project, EffectivePomBuilder pomBuilder) throws InterruptedException {
         MainRows then = mainDecided;
         if (then == null) return;
         try {
             LockProgress quiet = new LockProgress(ResolveObserver.NOOP);
             quiet.materializePhase(main.solved().main().modules().size());
-            then.accept(assemble(main, project, jkVersion, quiet, pomBuilder));
+            then.accept(assemble(main, project, quiet, pomBuilder));
         } catch (IOException | RuntimeException e) {
             // The lock goes on: it assembles these rows again, and says what went wrong then.
             Log.debug("the main rows were not handed on ahead of the lock", e);
         }
     }
 
-    private Lockfile assemble(
-            Solve solve, JkBuild project, String jkVersion, LockProgress progress, EffectivePomBuilder pomBuilder)
+    private Lockfile assemble(Solve solve, JkBuild project, LockProgress progress, EffectivePomBuilder pomBuilder)
             throws IOException, InterruptedException {
         Function<String, RepoGroup> reposFor = solve.source() != null ? solve.source()::reposFor : pkg -> repos;
         Function<String, EffectivePomBuilder> pomBuilderFor =
@@ -922,6 +898,6 @@ public final class LockOrchestrator {
             assembler.workspaceModules(solve.source().workspaceModules());
             assembler.platforms(solve.source()::platformsOf);
         }
-        return assembler.assemble(project, solve.solved(), solve.roots().fileDeps(), jkVersion, progress);
+        return assembler.assemble(project, solve.solved(), solve.roots().fileDeps(), progress);
     }
 }

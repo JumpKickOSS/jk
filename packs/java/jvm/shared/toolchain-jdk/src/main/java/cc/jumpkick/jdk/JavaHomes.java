@@ -9,14 +9,11 @@ import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ProcessEnv;
-import cc.jumpkick.lock.JdkPin;
-import cc.jumpkick.lock.LockPaths;
-import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.JdkTable;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
+import cc.jumpkick.model.ToolchainSpec;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -59,11 +56,9 @@ public final class JavaHomes {
      * both this walk and whatever the caller does next with the same registry.
      */
     public static Path resolveJavaHome(Path projectDir, JdkRegistry registry) {
-        JdkPin required = null;
+        ToolchainSpec required = null;
         try {
-            Lockfile lock = readLockSoft(projectDir);
-            required =
-                    LockPinMatch.withRequirement(lock == null ? null : lock.jdk(), JdkRequirementScan.of(projectDir));
+            required = JdkRequirementScan.of(projectDir);
             JkBuild build = readBuildSoft(projectDir);
             // The request's environment, not the daemon's.
             Function<String, @Nullable String> env = BuildEnv.forModule(projectDir);
@@ -86,25 +81,16 @@ public final class JavaHomes {
             Log.debug("resolveJavaHome: fall through to the running JVM", e);
         }
         Path running = runningJavaHome();
-        if (required != null && required.hasRequirement()) {
+        if (required != null) {
             // A requirement nothing installed meets is never settled by jk's own runtime.
-            Optional<JdkHit> own = LockPinMatch.hitFor(running, registry.listHits());
-            if (own.isEmpty() || !LockPinMatch.satisfies(own.get(), required)) {
-                throw new IllegalStateException("the project requires JDK " + LockPinMatch.requirementText(required)
+            Optional<JdkHit> own = JdkMatch.hitFor(running, registry.listHits());
+            if (own.isEmpty() || !JdkMatch.satisfies(own.get(), required)) {
+                throw new IllegalStateException("the project requires JDK " + JdkMatch.requirementText(required)
                         + " (jdk required = true) and no installed JDK meets it: jk jdk install "
-                        + LockPinMatch.installSpec(required));
+                        + JdkMatch.installSpec(required));
             }
         }
         return running;
-    }
-
-    private static @Nullable Lockfile readLockSoft(Path projectDir) {
-        try {
-            Path lock = LockPaths.lockFile(projectDir);
-            return Files.isRegularFile(lock) ? LockfileReader.read(lock) : null;
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     private static final String LEVEL = JavaTable.key(JavaTable.VERSION);

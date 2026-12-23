@@ -29,9 +29,9 @@ import org.jspecify.annotations.Nullable;
  * <p>What is checked costs a walk of the lock's rows: every artifact a row depends on has a row,
  * every edge whose classifier names the platform has a row for the platform this host builds for
  * (a lock covers the platforms its manifest names, every release platform by default), every
- * declared plugin has its {@code [[plugin]]} row at the bytes it declares with its closure, and
+ * declared plugin has its {@code plugin} row at the bytes it declares with its closure, and
  * every closure a carried plugin resolves for the lock (Quarkus's extensions' deployment
- * closure) has its {@code [[tool]]} row.
+ * closure) has its {@code tool} row.
  */
 final class FrozenCoverage {
 
@@ -56,7 +56,7 @@ final class FrozenCoverage {
 
     /**
      * The first of {@code eff}'s declared plugins {@code lock} does not pin, said, or null: no
-     * {@code [[plugin]]} row, a row for other bytes than the declaration names, or no closure for a
+     * {@code plugin} row, a row for other bytes than the declaration names, or no closure for a
      * plugin that forks ({@link ThirdPartyPlugins#covers}).
      */
     static @Nullable String missingPlugin(Lockfile lock, JkBuild eff, Path dir) {

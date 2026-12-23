@@ -105,7 +105,7 @@ public final class Main {
 	}
 	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
 	for platform, c := range platformClassifiers {
-		row := regexp.MustCompile(`(?s)name     = "org\.demo:tcnative:jar:` + regexp.QuoteMeta(c) + `"\n(?:[a-z-]+ *= [^\n]*\n)*?platforms = \["` + platform + `"\]`)
+		row := regexp.MustCompile(`(?s)name = "org\.demo:tcnative:jar:` + regexp.QuoteMeta(c) + `"\n(?:[a-z-]+ *= [^\n]*\n)*?platforms = \["` + platform + `"\]`)
 		if !row.MatchString(lock) {
 			t.Errorf("the lock has no %s row marked platforms = [%q]:\n%s", c, platform, lock)
 		}

@@ -32,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * The rule packs a guard root's {@code jk-guards.toml} extends ({@code [guards] extends}), pinned in
  * jkd's lock: the Java pack's section holds one {@code guards} row per pack and root ({@code
  * [[pack.java.guards]]}: {@code root}, {@code pack}, {@code version}, {@code sha256}, {@code source}),
- * which the guard is handed as jk's {@code [[plugin]]} rows ({@link Quality#guard}).
+ * which the guard is handed as jk's {@code plugin} rows ({@link Quality#guard}).
  *
  * <p>The starter packs ({@code cc.jumpkick.guards:<name>}, the ones {@code jk new}'s templates extend)
  * ship inside the pack ({@code guards/<name>/} beside {@code lib/}) at the pack's own version: each

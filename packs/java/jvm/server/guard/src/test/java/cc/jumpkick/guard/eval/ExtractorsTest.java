@@ -12,10 +12,9 @@ import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.guard.rules.LoadResult;
 import cc.jumpkick.guard.rules.Rule;
 import cc.jumpkick.guard.schema.Lane;
+import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.GuardsConfig;
-import cc.jumpkick.model.Scope;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -101,24 +100,17 @@ class ExtractorsTest {
     }
 
     @Test
-    void lock_artifacts_reads_the_lockfile(@TempDir Path root) throws Exception {
-        Lockfile lock = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                null,
-                null,
-                List.of(
-                        new Lockfile.Artifact(
-                                "org.x:core", "1.2", "central", null, null, List.of(Scope.MAIN), List.of(), null),
-                        new Lockfile.Artifact(
-                                "org.y:util", "3.0", "central", null, null, List.of(Scope.MAIN), List.of(), null)),
-                List.of(),
-                List.of());
-        Files.writeString(root.resolve("jk-lock.toml"), LockfileWriter.render(lock));
-        Extraction x = extract(root, "{ lock-artifacts = \"jk-lock.toml\" }");
+    void lock_artifacts_reads_the_runs_lock(@TempDir Path root) throws Exception {
+        Lockfile lock = new Lockfile(List.of(
+                new Lockfile.Artifact("org.x:core", "1.2", "central", null, null, List.of()),
+                new Lockfile.Artifact("org.y:util", "3.0", "central", null, null, List.of())));
+        Extraction x = HeldLock.holding(lock, () -> extract(root, "{ lock-artifacts = \"jk-lock.toml\" }"));
         assertThat(x.keys()).containsExactly("org.x:core", "org.y:util");
         assertThat(x.rows().get(0).column("version")).isEqualTo("1.2");
+        assertThatThrownBy(() -> extract(root, "{ lock-artifacts = \"jk-lock.toml\" }"))
+                .hasMessageContaining("jk-lock.toml does not exist");
+        assertThatThrownBy(() -> HeldLock.holding(lock, () -> extract(root, "{ lock-artifacts = \"old.toml\" }")))
+                .hasMessageContaining("jk-lock.toml, not old.toml");
     }
 
     @Test

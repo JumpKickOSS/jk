@@ -89,7 +89,7 @@ class OsvAuditorTest {
 
     @Test
     void empty_lockfile_yields_empty_report() throws Exception {
-        AuditReport report = new OsvAuditor(osvClient()).audit(Lockfile.empty("test"));
+        AuditReport report = new OsvAuditor(osvClient()).audit(Lockfile.EMPTY);
         assertThat(report.isEmpty()).isTrue();
     }
 
@@ -357,7 +357,7 @@ class OsvAuditorTest {
     }
 
     private static Lockfile lockOf(Lockfile.Artifact... artifacts) {
-        return new Lockfile(5, "jk test", "pubgrub-v1", List.of(artifacts));
+        return new Lockfile(List.of(artifacts));
     }
 
     private OsvClient osvClient() {

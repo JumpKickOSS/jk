@@ -68,27 +68,6 @@ class TomlFileTest {
     }
 
     @Test
-    void a_head_ends_at_the_first_array_of_tables(@TempDir Path tmp) throws Exception {
-        Path lock = tmp.resolve("jk-lock.toml");
-        Files.writeString(lock, """
-                version = 1
-
-                [jdk]
-                vendor = "temurin"
-                version = "25.0.1"
-
-                [[artifact]]
-                name = "a:b"
-                vendor = "decoy"
-                """);
-        TomlFile file = TomlFile.head(lock);
-        assertThat(file.get("jdk.vendor")).isEqualTo("temurin");
-        assertThat(file.get("graal.vendor")).isNull();
-        assertThat(file.hasKey("artifact")).isFalse();
-        assertThat(file.get("artifact.vendor")).isNull();
-    }
-
-    @Test
     void section_after_an_array_of_tables_still_reads(@TempDir Path tmp) throws Exception {
         Path toml = tmp.resolve("jk.toml");
         Files.writeString(toml, """
@@ -236,16 +215,5 @@ class TomlFileTest {
         Path toml = tmp.resolve("config.toml");
         Files.writeString(toml, "[engine]\njobs = 4\n\n[cache\ndir = 1\n");
         assertThat(TomlFile.read(toml).get("engine.jobs")).isEqualTo("4");
-    }
-
-    /** A project's lock holds texts of their own: a line of one that opens an array ends the head early. */
-    @Test
-    void a_head_cut_inside_a_string_keeps_the_scalars_above_it(@TempDir Path tmp) throws Exception {
-        Path lock = tmp.resolve("jk-lock.toml");
-        Files.writeString(
-                lock,
-                "form = 2\nproject-id = \"abc\"\n\n[pack.java.members]\n"
-                        + "app = '''\nversion = 1\n[[artifact]]\nname = \"a:b\"\n'''\n");
-        assertThat(TomlFile.head(lock).get("project-id")).isEqualTo("abc");
     }
 }

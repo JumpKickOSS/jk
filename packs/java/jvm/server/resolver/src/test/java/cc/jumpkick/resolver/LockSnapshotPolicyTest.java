@@ -59,8 +59,8 @@ class LockSnapshotPolicyTest {
     @Test
     void a_snapshot_no_repository_serves_is_refused_naming_the_repositories_and_their_policy(@TempDir Path dir) {
         RepoGroup repos = RepoGroup.of(centralRepo(dir));
-        assertThatThrownBy(() -> new LockOrchestrator(repos)
-                        .lock(project("org.questdb:questdb-client", "1.3.10-SNAPSHOT"), "test"))
+        assertThatThrownBy(() ->
+                        new LockOrchestrator(repos).lock(project("org.questdb:questdb-client", "1.3.10-SNAPSHOT")))
                 .hasMessageContaining("No versions of org.questdb:questdb-client match 1.3.10-SNAPSHOT")
                 .hasMessageContaining("1.3.10-SNAPSHOT is a snapshot and no repository for org.questdb:questdb-client"
                         + " serves snapshots: central (releases only); add one to [java.repositories]");
@@ -69,8 +69,7 @@ class LockSnapshotPolicyTest {
     @Test
     void a_snapshot_resolves_from_the_declared_repository_that_serves_snapshots(@TempDir Path dir) throws Exception {
         RepoGroup repos = new RepoGroup(List.of(centralRepo(dir), snapshotsRepo(dir, true)));
-        Lockfile lock =
-                new LockOrchestrator(repos).lock(project("org.questdb:questdb-client", "1.3.10-SNAPSHOT"), "test");
+        Lockfile lock = new LockOrchestrator(repos).lock(project("org.questdb:questdb-client", "1.3.10-SNAPSHOT"));
 
         Lockfile.Artifact client = lock.artifacts().stream()
                 .filter(a -> a.name().startsWith("org.questdb:questdb-client"))
@@ -87,8 +86,7 @@ class LockSnapshotPolicyTest {
     void the_injected_launcher_resolves_from_a_release_repository_past_a_snapshot_only_one(@TempDir Path dir)
             throws Exception {
         RepoGroup repos = new RepoGroup(List.of(snapshotsRepo(dir, false), centralRepo(dir)));
-        Lockfile lock =
-                new LockOrchestrator(repos).lock(testProject("org.junit.jupiter:junit-jupiter", "6.1.0"), "test");
+        Lockfile lock = new LockOrchestrator(repos).lock(testProject("org.junit.jupiter:junit-jupiter", "6.1.0"));
 
         Lockfile.Artifact launcher = lock.artifacts().stream()
                 .filter(a -> a.name().startsWith("org.junit.platform:junit-platform-launcher"))

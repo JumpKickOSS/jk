@@ -14,27 +14,23 @@ class BomExporterTest {
     @Test
     void renders_dependency_management_for_main_scope() {
         JkBuild project = JkBuild.of(new Project("com.example", "demo", "1.2.3", 25));
-        Lockfile lock = new Lockfile(
-                1,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(
-                        new Lockfile.Artifact(
-                                "com.foo:widget:jar:",
-                                "1.0",
-                                "central+",
-                                "sha256:aa",
-                                "widget-1.0.jar",
-                                List.of(Scope.MAIN),
-                                List.of()),
-                        new Lockfile.Artifact(
-                                "com.foo:testonly:jar:",
-                                "2.0",
-                                "central+",
-                                "sha256:bb",
-                                "testonly-2.0.jar",
-                                List.of(Scope.TEST),
-                                List.of())));
+        Lockfile lock = new Lockfile(List.of(
+                new Lockfile.Artifact(
+                        "com.foo:widget:jar:",
+                        "1.0",
+                        "central+",
+                        "sha256:aa",
+                        "widget-1.0.jar",
+                        List.of(Scope.MAIN),
+                        List.of()),
+                new Lockfile.Artifact(
+                        "com.foo:testonly:jar:",
+                        "2.0",
+                        "central+",
+                        "sha256:bb",
+                        "testonly-2.0.jar",
+                        List.of(Scope.TEST),
+                        List.of())));
         String xml = BomExporter.render(project, lock, BomExporter.MAIN_SCOPES);
         assertThat(xml).contains("<artifactId>demo-bom</artifactId>");
         assertThat(xml).contains("<groupId>com.example</groupId>");
@@ -47,18 +43,14 @@ class BomExporterTest {
     @Test
     void test_scope_includes_test_artifacts() {
         JkBuild project = JkBuild.of(new Project("com.example", "demo", "1.0.0", 25));
-        Lockfile lock = new Lockfile(
-                1,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(new Lockfile.Artifact(
-                        "org.junit.jupiter:junit-jupiter:jar:",
-                        "5.10.0",
-                        "central+",
-                        null,
-                        null,
-                        List.of(Scope.TEST),
-                        List.of())));
+        Lockfile lock = new Lockfile(List.of(new Lockfile.Artifact(
+                "org.junit.jupiter:junit-jupiter:jar:",
+                "5.10.0",
+                "central+",
+                null,
+                null,
+                List.of(Scope.TEST),
+                List.of())));
         String xml = BomExporter.render(project, lock, BomExporter.TEST_SCOPES);
         assertThat(xml).contains("junit-jupiter");
         assertThat(xml).contains("5.10.0");
@@ -71,27 +63,23 @@ class BomExporterTest {
     @Test
     void a_dual_keeps_the_higher_version_by_version_order() {
         JkBuild project = JkBuild.of(new Project("com.example", "demo", "1.2.3", 25));
-        Lockfile lock = new Lockfile(
-                1,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(
-                        new Lockfile.Artifact(
-                                "com.foo:widget:jar:",
-                                "1.10.0",
-                                "central+",
-                                "sha256:aa",
-                                "widget-1.10.0.jar",
-                                List.of(Scope.TEST),
-                                List.of()),
-                        new Lockfile.Artifact(
-                                "com.foo:widget:jar:",
-                                "1.9.0",
-                                "central+",
-                                "sha256:bb",
-                                "widget-1.9.0.jar",
-                                List.of(Scope.TEST),
-                                List.of())));
+        Lockfile lock = new Lockfile(List.of(
+                new Lockfile.Artifact(
+                        "com.foo:widget:jar:",
+                        "1.10.0",
+                        "central+",
+                        "sha256:aa",
+                        "widget-1.10.0.jar",
+                        List.of(Scope.TEST),
+                        List.of()),
+                new Lockfile.Artifact(
+                        "com.foo:widget:jar:",
+                        "1.9.0",
+                        "central+",
+                        "sha256:bb",
+                        "widget-1.9.0.jar",
+                        List.of(Scope.TEST),
+                        List.of())));
         String xml = BomExporter.render(project, lock, BomExporter.TEST_SCOPES);
         assertThat(xml).contains("<version>1.10.0</version>");
         assertThat(xml).doesNotContain("<version>1.9.0</version>");
@@ -121,7 +109,7 @@ class BomExporterTest {
                         List.of(Scope.MAIN),
                         List.of())
                 .withMembers(List.of("lib"));
-        Lockfile lock = new Lockfile(1, "jk test", Lockfile.RESOLUTION_ALGORITHM, List.of(workspace, partition));
+        Lockfile lock = new Lockfile(List.of(workspace, partition));
 
         String whole = BomExporter.render(project, lock, BomExporter.MAIN_SCOPES);
         assertThat(whole).contains("<version>1.0</version>").doesNotContain("<version>2.0</version>");

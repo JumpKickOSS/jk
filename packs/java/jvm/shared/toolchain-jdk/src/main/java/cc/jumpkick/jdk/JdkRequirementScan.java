@@ -41,7 +41,8 @@ public final class JdkRequirementScan {
             TomlFile scan = TomlFile.read(manifest);
             if (!EnvValues.parseBool(scan.get(REQUIRED)).orElse(false)) continue;
             try {
-                return JdkTable.spec(scan.get(VENDOR), scan.get(VERSION), true);
+                ToolchainSpec spec = JdkTable.spec(scan.get(VENDOR), scan.get(VERSION), true);
+                return spec.isEmpty() ? null : spec;
             } catch (IllegalArgumentException unreadable) {
                 return null; // the parser refuses it with the reason; nothing to hold a JDK to here
             }

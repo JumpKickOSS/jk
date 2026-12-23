@@ -170,7 +170,7 @@ final class Langs {
 
     /**
      * The Kotlin compiler plugins {@code m} compiles with ({@link #kotlinPluginUses}), each jar
-     * fetched through the member's repositories with the digest the lock's {@code [[plugin]]} row
+     * fetched through the member's repositories with the digest the lock's {@code plugin} row
      * pins ({@link CompilerPins}): a jar the compiler loads is code jk runs, so one the lock does not
      * pin is refused, never fetched by its version alone. The jar's digest keys the compile.
      */

@@ -7,8 +7,6 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
@@ -25,7 +23,6 @@ import cc.jumpkick.runtime.base.SdkComponents;
 import cc.jumpkick.task.TransferBoard;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -80,17 +77,16 @@ public final class PluginBuild {
     // ---- execution -----------------------------------------------------------------------------
 
     /**
-     * The packager's dependencies, fetched over {@code given} (null: the project's own
-     * repositories).
+     * The packager's dependencies as {@code lock}, the module's, pins them, fetched over {@code
+     * given} (null: the project's own repositories).
      */
     public static Map<String, Path> fetchPackagerDependencies(
-            JkBuild project, Path moduleDir, Cas cas, Path lockFile, @Nullable RepoGroup given)
+            JkBuild project, Path moduleDir, Cas cas, Lockfile lock, @Nullable RepoGroup given)
             throws IOException, InterruptedException {
         Map<String, Path> out = new LinkedHashMap<>();
         List<PluginContributions.PackagerDep> deps =
-                PluginContributions.packagerDependencies(project, moduleDir, platformPins(moduleDir, lockFile));
+                PluginContributions.packagerDependencies(project, moduleDir, lock.platformPins());
         if (deps.isEmpty()) return out;
-        Lockfile lock = lockOrNull(lockFile);
         RepoGroup repos = given != null ? given : RepoGroupBuilder.buildFor(project, null, cas);
         for (PluginContributions.PackagerDep dep : deps) {
             out.put(
@@ -102,7 +98,7 @@ public final class PluginBuild {
 
     /**
      * The module's step lane fetched as {@code lock} pins it — a lock still being written, whose
-     * {@code [[tool]]} rows are already in place — read with {@code view}'s platform pins: what a
+     * {@code tool} rows are already in place — read with {@code view}'s platform pins: what a
      * plugin answering a lock closure receives as a step would.
      */
     static Map<String, Path> stepTools(JkBuild project, Path moduleDir, Cas cas, Lockfile lock, Lockfile view)
@@ -129,11 +125,11 @@ public final class PluginBuild {
          * ({@link LockClosures.Repo}). Empty when the plugin declares none.
          */
         public List<LockClosures.Repo> lockClosures(
-                JkBuild project, Path moduleDir, Cas cas, Path lockFile, String pluginId, String consumer)
+                JkBuild project, Path moduleDir, Cas cas, Lockfile lock, String pluginId, String consumer)
                 throws IOException {
             List<LockClosures.Repo> all = closures.get(pluginId);
             if (all == null) {
-                all = planLockClosures(project, moduleDir, cas, lockFile, pluginId);
+                all = LockClosures.planned(project, moduleDir, moduleDir, pluginId, cas, lock);
                 List<LockClosures.Repo> raced = closures.putIfAbsent(pluginId, all);
                 if (raced != null) all = raced;
             }
@@ -144,10 +140,10 @@ public final class PluginBuild {
             return out;
         }
 
-        private synchronized List<PluginContributions.StepDep> lane(JkBuild project, Path moduleDir, Path lockFile) {
+        private synchronized List<PluginContributions.StepDep> lane(JkBuild project, Path moduleDir, Lockfile lock) {
             List<PluginContributions.StepDep> l = lane;
             if (l == null) {
-                l = PluginContributions.stepDependencies(project, moduleDir, platformPins(moduleDir, lockFile));
+                l = PluginContributions.stepDependencies(project, moduleDir, lock.platformPins());
                 lane = l;
             }
             return l;
@@ -158,9 +154,9 @@ public final class PluginBuild {
          * the ones whose {@code for-step} names it, in declaration order.
          */
         public List<PluginContributions.StepDep> forConsumer(
-                JkBuild project, Path moduleDir, Path lockFile, String consumer) {
+                JkBuild project, Path moduleDir, Lockfile lock, String consumer) {
             List<PluginContributions.StepDep> out = new ArrayList<>();
-            for (PluginContributions.StepDep dep : lane(project, moduleDir, lockFile)) {
+            for (PluginContributions.StepDep dep : lane(project, moduleDir, lock)) {
                 if (dep.reaches(consumer)) out.add(dep);
             }
             return out;
@@ -171,41 +167,40 @@ public final class PluginBuild {
          * tools itself ({@code [[contribute.provided-classpath]]}). Unknown names are left out.
          */
         public List<PluginContributions.StepDep> named(
-                JkBuild project, Path moduleDir, Path lockFile, Collection<String> names) {
+                JkBuild project, Path moduleDir, Lockfile lock, Collection<String> names) {
             List<PluginContributions.StepDep> out = new ArrayList<>();
-            for (PluginContributions.StepDep dep : lane(project, moduleDir, lockFile)) {
+            for (PluginContributions.StepDep dep : lane(project, moduleDir, lock)) {
                 if (names.contains(dep.artifact())) out.add(dep);
             }
             return out;
         }
 
         /**
-         * Fetch {@code deps} into the CAS, strictly, as the lock at {@code lockFile} pins them:
+         * Fetch {@code deps} into the CAS, strictly, as {@code lock} pins them:
          * artifact name to path, in {@code deps} order. A tool this build fetched earlier is handed
          * back without a second resolve.
          */
-        public Map<String, Path> fetch(List<PluginContributions.StepDep> deps, JkBuild project, Cas cas, Path lockFile)
+        public Map<String, Path> fetch(List<PluginContributions.StepDep> deps, JkBuild project, Cas cas, Lockfile lock)
                 throws IOException, InterruptedException {
-            return fetch(deps, project, cas, lockFile, null);
+            return fetch(deps, project, cas, lock, null);
         }
 
         /**
-         * As {@link #fetch(List, JkBuild, Cas, Path)} over {@code repos} instead of the project's
+         * As {@link #fetch(List, JkBuild, Cas, Lockfile)} over {@code repos} instead of the project's
          * own repositories (null: those): a caller that routes every request elsewhere hands its own.
          */
         public Map<String, Path> fetch(
                 List<PluginContributions.StepDep> deps,
                 JkBuild project,
                 Cas cas,
-                Path lockFile,
+                Lockfile lock,
                 @Nullable RepoGroup repos)
                 throws IOException, InterruptedException {
             List<PluginContributions.StepDep> missing = new ArrayList<>();
             for (PluginContributions.StepDep dep : deps) {
                 if (!fetched.containsKey(dep.artifact())) missing.add(dep);
             }
-            if (!missing.isEmpty())
-                fetched.putAll(fetchTools(missing, project, cas, lockOrNull(lockFile), false, true, repos));
+            if (!missing.isEmpty()) fetched.putAll(fetchTools(missing, project, cas, lock, false, true, repos));
             Map<String, Path> out = new LinkedHashMap<>();
             for (PluginContributions.StepDep dep : deps) {
                 out.put(dep.artifact(), Objects.requireNonNull(fetched.get(dep.artifact()), dep.artifact()));
@@ -215,8 +210,8 @@ public final class PluginBuild {
     }
 
     /**
-     * Provision {@code deps}: an SDK component at the lock's {@code [[sdk]]} revision, or a closure,
-     * a URL file or one Maven artifact fetched as the lock's {@code [[tool]]} rows pin it — a tool
+     * Provision {@code deps}: an SDK component as it is installed, or a closure,
+     * a URL file or one Maven artifact fetched as the lock's {@code tool} rows pin it — a tool
      * the lock has no row for is refused, and so are bytes other than the pinned ones.
      */
     private static Map<String, Path> fetchTools(
@@ -241,7 +236,6 @@ public final class PluginBuild {
             throws IOException, InterruptedException {
         Map<String, Path> out = new LinkedHashMap<>();
         if (deps.isEmpty()) return out;
-        Map<String, String> sdkPins = sdkPins(lock);
         RepoGroup repos = given;
         if (deps.stream().anyMatch(d -> d.sdkComponent() == null && d.url() == null)) {
             try {
@@ -254,9 +248,7 @@ public final class PluginBuild {
         for (PluginContributions.StepDep dep : deps) {
             try {
                 if (dep.sdkComponent() != null) {
-                    out.put(
-                            dep.artifact(),
-                            SdkComponents.resolve(dep.sdkComponent(), dep.sdkPath(), sdkPins.get(dep.sdkComponent())));
+                    out.put(dep.artifact(), SdkComponents.resolve(dep.sdkComponent(), dep.sdkPath()));
                     continue;
                 }
                 Path fetched;
@@ -323,7 +315,7 @@ public final class PluginBuild {
         }
     }
 
-    /** {@code coord}'s bytes as the lock's {@code [[tool]]} row pins them, fetched into the CAS. */
+    /** {@code coord}'s bytes as the lock's {@code tool} row pins them, fetched into the CAS. */
     static Path fetchPinned(RepoGroup repos, Coordinate coord, @Nullable Lockfile lock)
             throws IOException, InterruptedException {
         String sha256 = lockedSha256(coord, lock);
@@ -368,65 +360,7 @@ public final class PluginBuild {
     }
 
     private static IOException unpinned(String coordinate) {
-        return new IOException("jk-lock.toml has no [[tool]] row for " + coordinate + " on this platform; run jk lock");
-    }
-
-    private static Map<String, String> sdkPins(@Nullable Lockfile lock) {
-        if (lock == null) return Map.of();
-        Map<String, String> pins = new LinkedHashMap<>();
-        for (var e : lock.sdk()) {
-            pins.put(e.component(), e.revision());
-        }
-        return pins;
-    }
-
-    /**
-     * {@link Lockfile#platformPins()} of {@code lockFile} as the module at {@code moduleDir} reads
-     * it — a member's own partition rows before the workspace's — or empty (no lock / nothing
-     * managed).
-     */
-    public static Map<String, String> platformPins(Path moduleDir, Path lockFile) {
-        Lockfile lock = lockOrNull(lockFile);
-        return lock == null
-                ? Map.of()
-                : MemberRows.view(lock, lockFile, moduleDir).platformPins();
-    }
-
-    /** {@link LockClosures#planned} for the lock at {@code lockFile}; empty when the plugin declares no closure. */
-    private static List<LockClosures.Repo> planLockClosures(
-            JkBuild project, Path moduleDir, Cas cas, Path lockFile, String pluginId) throws IOException {
-        if (PluginContributions.lockClosures(project, moduleDir).isEmpty()) return List.of();
-        if (!Files.isRegularFile(lockFile)) {
-            throw new IOException("plugin " + pluginId + " needs a jk-lock.toml; run jk lock");
-        }
-        // Read, not lockOrNull: a lock that does not parse says why, rather than "run jk lock".
-        Lockfile lock = LockfileReader.read(lockFile);
-        return LockClosures.planned(
-                project, lockDir(lockFile), moduleDir, pluginId, cas, lock, memberLock(lockFile, moduleDir));
-    }
-
-    /** The directory of the lock at {@code lockFile}: the workspace root its module paths are under. */
-    private static Path lockDir(Path lockFile) {
-        return Objects.requireNonNull(lockFile.toAbsolutePath().normalize().getParent(), "lock directory");
-    }
-
-    /**
-     * The lock at {@code lockFile} as the module at {@code moduleDir} reads it: a workspace member's
-     * partition rows in place of the workspace's for the coordinates it disagrees on, so a step's
-     * classpaths carry the jars the member's compile does ({@link MemberRows#view}).
-     */
-    private static Lockfile memberLock(Path lockFile, Path moduleDir) throws IOException {
-        return MemberRows.view(LockfileReader.read(lockFile), lockFile, moduleDir);
-    }
-
-    /** The lock at {@code lockFile}, or null when there is none readable — a pin lookup before the first lock. */
-    private static @Nullable Lockfile lockOrNull(Path lockFile) {
-        if (!Files.isRegularFile(lockFile)) return null;
-        try {
-            return LockfileReader.read(lockFile);
-        } catch (Exception e) {
-            return null;
-        }
+        return new IOException("jk-lock.toml has no tool row for " + coordinate + " on this platform; run jk lock");
     }
 
     /**

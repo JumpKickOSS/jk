@@ -56,7 +56,7 @@ class LockOrchestratorCrossPackageFeaturesTest {
 
         Lockfile lock = new LockOrchestrator(repos, onlyTheLibrary)
                 .withActivatedFeatures(Map.of("path:widget", List.of("mysql")))
-                .lock(project, "test");
+                .lock(project);
 
         Lockfile.Artifact widget = lock.artifacts().stream()
                 .filter(a -> a.name().equals("path:widget"))

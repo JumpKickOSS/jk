@@ -17,6 +17,8 @@ import cc.jumpkick.guard.rules.LoadResult;
 import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.jsonl.Jsonl;
+import cc.jumpkick.lock.HeldLock;
+import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.GuardsConfig;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -192,13 +194,11 @@ class GuardExplainTest {
         Files.writeString(
                 root.resolve(GuardsPresence.RULES_FILE),
                 "[guards]\nextends = [\"cc.jumpkick.guards:library:0.72.0\"]\n");
-        Files.writeString(
-                root.resolve("jk-lock.toml"),
-                "version = 1\ngenerated-by = \"jk test\"\nresolution-algorithm = \"pubgrub-v1\"\n\n"
-                        + "[[plugin]]\ncoordinate = \"cc.jumpkick.guards:library\"\nversion = \"0.72.0\"\n"
-                        + "source = \"pack:java\"\nchecksum = \"sha256:" + sha + "\"\n");
+        Lockfile lock = Lockfile.EMPTY.withPlugins(List.of(
+                Lockfile.PluginEntry.fetched("cc.jumpkick.guards:library", "0.72.0", "sha256:" + sha, "pack:java")));
 
-        GuardExplain.Result r = GuardExplain.explain(root, GuardsConfig.ABSENT, null, store);
+        GuardExplain.Result r =
+                HeldLock.holding(lock, () -> GuardExplain.explain(root, GuardsConfig.ABSENT, null, store));
         assertThat(r.error()).isNull();
         assertThat(r.text()).contains("no-system-out").contains("1 rule");
     }

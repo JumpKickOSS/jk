@@ -451,7 +451,7 @@ class LockOrchestratorSiblingPinsTest {
         return new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(members)
                 .withWorkspaceVersions(workspaceVersions)
-                .lock(WorkspaceMerge.merge(root, modules), "test", List.of(), true, recording);
+                .lock(WorkspaceMerge.merge(root, modules), List.of(), true, recording);
     }
 
     private static String leafPom(String artifact, String version) {

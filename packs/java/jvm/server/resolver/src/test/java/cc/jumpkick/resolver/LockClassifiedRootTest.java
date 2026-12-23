@@ -54,7 +54,7 @@ class LockClassifiedRootTest {
                                 .withClassifier("natives-linux"))));
         JkBuild project = new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
 
-        Lockfile lock = new LockOrchestrator(repos).lock(project, "test", List.of(), true, ResolveObserver.NOOP);
+        Lockfile lock = new LockOrchestrator(repos).lock(project, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(lock.artifacts())
                 .extracting(Lockfile.Artifact::name)
@@ -97,7 +97,7 @@ class LockClassifiedRootTest {
                         .withClassifier("de")));
         JkBuild project = new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
 
-        Lockfile lock = new LockOrchestrator(repos).lock(project, "test", List.of(), true, ResolveObserver.NOOP);
+        Lockfile lock = new LockOrchestrator(repos).lock(project, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(lock.artifacts())
                 .extracting(Lockfile.Artifact::name)

@@ -236,7 +236,7 @@ class LockPlatformsTest {
         };
         return new LockOrchestrator(repos)
                 .withLockPlatforms(platforms)
-                .lock(project("org.demo:tcnative", "=" + v), "test", List.of(), true, observer);
+                .lock(project("org.demo:tcnative", "=" + v), List.of(), true, observer);
     }
 
     private static Lockfile.Artifact row(Lockfile lock, String name) {

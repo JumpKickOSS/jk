@@ -98,12 +98,7 @@ final class LockfileAssembler {
     }
 
     /** Rows in declaration order: Maven rows first, then the file dependencies. */
-    Lockfile assemble(
-            JkBuild project,
-            ScopeSolves.Solved solved,
-            List<Dependency> fileDeps,
-            String jkVersion,
-            LockProgress progress)
+    Lockfile assemble(JkBuild project, ScopeSolves.Solved solved, List<Dependency> fileDeps, LockProgress progress)
             throws IOException, InterruptedException {
         // The rule the classpath reader applies to the rows, here applied to the solve.
         List<String> injected = TestEngines.injectedKeys(
@@ -209,7 +204,7 @@ final class LockfileAssembler {
                     List.of(),
                     null));
         }
-        return new Lockfile(Lockfile.CURRENT_VERSION, "jk " + jkVersion, Lockfile.RESOLUTION_ALGORITHM, packages);
+        return new Lockfile(packages);
     }
 
     /**
@@ -383,8 +378,6 @@ final class LockfileAssembler {
                         new ArrayList<>(tags),
                         mod.deps(),
                         pinnedBy,
-                        null,
-                        null,
                         mod.excluded())
                 .withLicenses(licensesOf(coord, pomBuilder));
     }
@@ -433,8 +426,6 @@ final class LockfileAssembler {
                         new ArrayList<>(tags),
                         mod.deps(),
                         constraints.pinnedBy(coord.group() + ":" + coord.artifact(), mod.version()),
-                        null,
-                        null,
                         mod.excluded())
                 .withLicenses(licensesOf(coord, pomBuilderFor.apply(mod.module())))
                 .withPlatforms(platforms);

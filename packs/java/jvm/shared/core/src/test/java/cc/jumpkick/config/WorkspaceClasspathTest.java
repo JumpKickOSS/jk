@@ -4,7 +4,6 @@ package cc.jumpkick.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import java.io.IOException;
@@ -12,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -249,54 +247,6 @@ class WorkspaceClasspathTest {
                 .containsExactly("api");
         assertThat(siblings(root, "plugin", Set.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)))
                 .isEmpty();
-    }
-
-    /**
-     * A published coordinate in the lock names a workspace member. The member, with the manifest
-     * its own dependencies are read from, and the siblings it depends on join the consumer.
-     */
-    @Test
-    void a_lock_edge_onto_a_member_puts_that_member_and_its_siblings_in_the_closure(@TempDir Path root)
-            throws Exception {
-        workspace(root, "base", "lib", "app");
-        module(root, "base", "");
-        module(root, "lib", """
-                [java.dependencies]
-                base = { workspace = true }
-                leaf = "com.foo:leaf:1.0"
-                """);
-        module(root, "app", """
-                [java.dependencies]
-                middle = "com.foo:middle:1.0"
-                """);
-        assertThat(siblings(root, "app", Set.of(Scope.MAIN)))
-                .as("with no lock nothing says middle needs a member")
-                .isEmpty();
-        Files.writeString(root.resolve("jk-lock.toml"), """
-                version = 1
-                generated-by = "test"
-                resolution-algorithm = "pubgrub-v1"
-
-                [[artifact]]
-                name     = "com.foo:middle:jar:"
-                version  = "1.0"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:00"
-                scopes   = ["main"]
-                deps = [
-                  "com.ex:lib:jar:@0.1.0",
-                ]
-                """);
-
-        JkBuild app = JkBuildParser.parse(root.resolve("app/jk.toml"));
-        var closure = WorkspaceClasspath.closureSiblings(root.resolve("app"), app, Set.of(Scope.MAIN));
-
-        assertThat(closure.keySet()).containsExactly(root.resolve("lib"), root.resolve("base"));
-        assertThat(Objects.requireNonNull(closure.get(root.resolve("lib")))
-                        .dependencies()
-                        .of(Scope.MAIN))
-                .extracting(Dependency::module)
-                .contains("com.foo:leaf");
     }
 
     /** The names of the siblings {@code module} reaches over {@code scopes}, in the closure's order. */

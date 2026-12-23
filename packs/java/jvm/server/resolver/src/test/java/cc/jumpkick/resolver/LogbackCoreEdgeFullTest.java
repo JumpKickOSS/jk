@@ -54,7 +54,7 @@ class LogbackCoreEdgeFullTest {
         Cas cas = new Cas(TestCaches.dir("logback-core-edge-store"));
         MavenRepo central =
                 new MavenRepo("central", URI.create("https://repo.maven.apache.org/maven2/"), new Http(), cas);
-        Lockfile lock = new LockOrchestrator(RepoGroup.of(central)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(RepoGroup.of(central)).lock(project);
         var classic = lock.artifacts().stream()
                 .filter(a -> a.name().contains("logback-classic"))
                 .findFirst()

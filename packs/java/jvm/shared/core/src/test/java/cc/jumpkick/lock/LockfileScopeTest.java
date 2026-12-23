@@ -11,28 +11,7 @@ import org.junit.jupiter.api.Test;
 class LockfileScopeTest {
 
     @Test
-    void scopes_round_trip() {
-        Lockfile original = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(new Lockfile.Artifact(
-                        "com.example:widget",
-                        "1.2.3",
-                        "central+https://repo.maven.apache.org/maven2/",
-                        "sha256:0123abcd",
-                        null,
-                        List.of(Scope.MAIN, Scope.TEST),
-                        List.of())));
-
-        String rendered = LockfileWriter.render(original);
-        Lockfile parsed = LockfileReader.parse(rendered);
-
-        assertThat(parsed.artifacts().getFirst().scopes()).containsExactlyInAnyOrder(Scope.MAIN, Scope.TEST);
-    }
-
-    @Test
-    void scopes_render_in_canonical_order() {
+    void scopes_are_held_in_canonical_order() {
         // Constructor canonicalizes (de-duped, declaration-order via EnumSet).
         Lockfile.Artifact pkg = new Lockfile.Artifact(
                 "com.example:widget",
@@ -44,23 +23,6 @@ class LockfileScopeTest {
                 List.of());
         // EnumSet returns elements in enum declaration order: MAIN comes first.
         assertThat(pkg.scopes()).containsExactly(Scope.MAIN, Scope.TEST);
-    }
-
-    @Test
-    void package_without_scopes_field_defaults_to_main() {
-        String content = """
-                version = 1
-                generated-by = "jk 0.1.0"
-                resolution-algorithm = "pubgrub-v1"
-
-                [[artifact]]
-                name = "com.foo:bar"
-                version = "1.0"
-                source = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:dead"
-                """;
-        Lockfile parsed = LockfileReader.parse(content);
-        assertThat(parsed.artifacts().getFirst().scopes()).containsExactly(Scope.MAIN);
     }
 
     @Test

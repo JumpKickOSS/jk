@@ -1231,10 +1231,6 @@ in     = "shared/core/src/main/java/cc/jumpkick/library/LibraryCatalog.java"
 reason = "walks up to the written jk.toml beside the catalog"
 
 [[guards.manifest-reader-owner.allow]]
-in     = "shared/core/src/main/java/cc/jumpkick/lock/LockPaths.java"
-reason = "decides which directory owns the lock by the jk.toml it holds"
-
-[[guards.manifest-reader-owner.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/lock/ManifestPaths.java"
 reason = "the owner: manifestIn is written here"
 

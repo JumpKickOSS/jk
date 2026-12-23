@@ -6,8 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
@@ -81,7 +81,7 @@ class LockConditionalDependenciesTest {
             throws Exception {
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withConditionalDependencies(List.of(RULE))
-                .lock(main(dep("rest"), dep("kotlin")), "test");
+                .lock(main(dep("rest"), dep("kotlin")));
 
         assertThat(row(lock, "rest-kotlin")).hasValueSatisfying(r -> {
             assertThat(r.version()).isEqualTo("1.0");
@@ -101,16 +101,16 @@ class LockConditionalDependenciesTest {
         assertThat(row(lock, "kotlin").orElseThrow().deps()).contains("com.acme:vertx-kotlin:jar:@1.0");
         assertThat(row(lock, "rest").orElseThrow().addedBy()).isEmpty();
 
-        String text = LockfileWriter.render(lock);
-        assertThat(text.substring(text.indexOf("[[artifact]]")))
-                .contains("added-by = [\n  \"com.acme:rest when com.acme:kotlin\",\n]");
+        assertThat(row(LockSection.canonical(lock), "rest-kotlin").orElseThrow().addedBy())
+                .as("the reason survives the round trip through jk-lock.toml")
+                .containsExactly("com.acme:rest when com.acme:kotlin");
     }
 
     @Test
     void no_condition_met_adds_nothing(@TempDir Path tempDir) throws Exception {
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withConditionalDependencies(List.of(RULE))
-                .lock(main(dep("rest")), "test");
+                .lock(main(dep("rest")));
 
         assertThat(row(lock, "rest-kotlin")).isEmpty();
         assertThat(row(lock, "rest-scala")).isEmpty();
@@ -119,7 +119,7 @@ class LockConditionalDependenciesTest {
 
     @Test
     void without_a_rule_the_descriptors_are_not_read(@TempDir Path tempDir) throws Exception {
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(main(dep("rest"), dep("kotlin")), "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(main(dep("rest"), dep("kotlin")));
 
         assertThat(row(lock, "rest-kotlin")).isEmpty();
         assertThat(row(lock, "vertx-kotlin")).isEmpty();
@@ -143,7 +143,7 @@ class LockConditionalDependenciesTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withConditionalDependencies(List.of(RULE))
-                .lock(build(deps), "test");
+                .lock(build(deps));
 
         assertThat(row(lock, "rest-kotlin").orElseThrow().version()).isEqualTo("1.1");
     }
@@ -158,7 +158,7 @@ class LockConditionalDependenciesTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withConditionalDependencies(List.of(RULE))
-                .lock(build(deps), "test");
+                .lock(build(deps));
 
         assertThat(row(lock, "junit-kotlin")).hasValueSatisfying(r -> {
             assertThat(r.scopes()).containsExactly(Scope.TEST);
@@ -181,7 +181,7 @@ class LockConditionalDependenciesTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withConditionalDependencies(List.of(RULE))
-                .lock(project, "test");
+                .lock(project);
 
         assertThat(row(lock, "rest-kotlin")).hasValueSatisfying(r -> {
             assertThat(r.scopes()).containsExactly(Scope.TEST);
@@ -213,7 +213,7 @@ class LockConditionalDependenciesTest {
                 .withConditionalDependencies(List.of(RULE))
                 .withMembers(
                         List.of(new LockOrchestrator.Member("kt", kt), new LockOrchestrator.Member("plain", plain)))
-                .lock(merged, "test");
+                .lock(merged);
 
         List<String> kotlinConditionals =
                 List.of("com.acme:rest-kotlin:jar:", "com.acme:chain:jar:", "com.acme:vertx-kotlin:jar:");

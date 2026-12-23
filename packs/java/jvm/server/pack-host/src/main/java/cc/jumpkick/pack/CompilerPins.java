@@ -35,9 +35,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The lock rows of the code a member's compile runs beside the JDK, each jar pinned by the sha256 of
  * its bytes. Its Kotlin compiler plugins (Spring's all-open, kotlinx.serialization) are {@code
- * [[plugin]]} rows, as jk lock pinned them, and a compile fetches each jar with the digest its row
+ * plugin} rows, as jk lock pinned them, and a compile fetches each jar with the digest its row
  * names ({@link Langs#kotlinPlugins}). The compilers themselves (Kotlin's build-tools closure,
- * Groovy, Scala's compiler and bridge) are {@code [[tool]]} closure rows, each jar a row of its own,
+ * Groovy, Scala's compiler and bridge) are {@code tool} closure rows, each jar a row of its own,
  * and the closure a compile loads is held to them before it is planned ({@link #check}). A row the
  * previous lock holds for the same coordinate and version is kept as it is.
  */
@@ -52,10 +52,10 @@ final class CompilerPins {
         return pinCompilers(pin(lock, previous, m, repos), previous, m, repos, warm);
     }
 
-    /** The digest (hex) {@code lock}'s {@code [[plugin]]} row pins for {@code c}, or null when none does. */
+    /** The digest (hex) {@code lock}'s {@code plugin} row pins for {@code c}, or null when none does. */
     static @Nullable String pinned(Lockfile lock, Coordinate c) {
         for (Lockfile.PluginEntry row : lock.plugins()) {
-            if (row.coordinate().equals(c.module()) && row.version().equals(c.version()) && row.checksum() != null) {
+            if (row.coordinate().equals(c.module()) && row.version().equals(c.version())) {
                 return row.sha256Hex();
             }
         }
@@ -63,7 +63,7 @@ final class CompilerPins {
     }
 
     /**
-     * {@code lock} with a {@code [[plugin]]} row for every Kotlin compiler plugin {@code m} compiles
+     * {@code lock} with a {@code plugin} row for every Kotlin compiler plugin {@code m} compiles
      * with (none when it compiles no Kotlin): the {@code previous} lock's row for the same jar, else
      * the jar fetched through {@code repos} and pinned by its bytes.
      */
@@ -205,7 +205,7 @@ final class CompilerPins {
      * graph, so it is not among them.
      */
     static List<Compiler> beforeSolve(Members.Member m, LanguageRuntimeInject.ToolVersions tools) {
-        Lockfile stamped = MemberSolve.stamped(Lockfile.empty(PackHostMain.VERSION), tools);
+        Lockfile stamped = MemberSolve.stamped(Lockfile.EMPTY, tools);
         List<Compiler> out = new ArrayList<>();
         for (Compiler c : compilers(m, stamped)) {
             if (c.name().equals("Kotlin") && tools.kotlin() != null) out.add(c);
@@ -315,7 +315,7 @@ final class CompilerPins {
 
     private static Lockfile.@Nullable PluginEntry row(Lockfile lock, Coordinate c) {
         for (Lockfile.PluginEntry row : lock.plugins()) {
-            if (row.coordinate().equals(c.module()) && row.version().equals(c.version()) && row.checksum() != null) {
+            if (row.coordinate().equals(c.module()) && row.version().equals(c.version())) {
                 return row;
             }
         }

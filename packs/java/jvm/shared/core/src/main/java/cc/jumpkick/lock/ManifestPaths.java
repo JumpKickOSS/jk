@@ -8,11 +8,6 @@ import java.nio.file.Path;
 /**
  * Every file name jk itself owns on disk, spelled once.
  *
- * <p>This class answers <em>what a file is called</em>; {@link LockPaths} answers <em>which
- * directory owns it</em>. They are deliberately separate: the lock's home is a workspace policy
- * with two branches, while its name is a single word that a hundred call sites need and none of
- * them should re-type.
- *
  * <p>The names below are a user-visible contract — a project on disk, a plugin jar's root entry, a
  * dotenv file a CI job writes — so none of them can be changed on a whim. What can be changed is
  * where they are read, and that only stays true while there is exactly one place to look: the
@@ -41,7 +36,7 @@ public final class ManifestPaths {
     /** The build manifest that defines a project or a workspace member. */
     public static final String MANIFEST = ManifestNames.MANIFEST;
 
-    /** The resolved dependency lock; {@link LockPaths#lockFile(java.nio.file.Path)} places it. */
+    /** The resolved dependency lock, at the workspace root. */
     public static final String LOCK = ManifestNames.LOCK;
 
     /** Workspace-root catalog of library short names. Never valid in a member module. */

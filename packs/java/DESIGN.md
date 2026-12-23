@@ -85,7 +85,7 @@ cannot be stopped alone and runs on, and the next run of that action waits for i
 | Manifest model | `ProjectAlone` over `JkBuildParser` → `JkBuild` / `Project`: the member's own `jk.toml` as the project it declares, with the root's inherited identity from what jkd sends |
 | Source layout | `SourceLayout.isSimpleLayout` (`shared/core`) |
 | Workspace siblings | `WorkspaceMerge.applyToModule` over the members jkd read: a member's effective manifest with its siblings' non-optional dependencies folded in and sibling edges dropped |
-| Resolution + lock | `LockOrchestrator.lock` / `lockConservative` over `RepoGroup`/`MavenRepo` (`server/resolver`, `server/io`); `LockfileWriter.render` / `LockfileReader.parse`; offline via `SessionContext.installConfig(JkConfig…withOffline)` |
+| Resolution + lock | `LockOrchestrator.lock` / `lockConservative` over `RepoGroup`/`MavenRepo` (`server/resolver`, `server/io`); `LockSection` (`shared/core`), the section of `jk-lock.toml` as data; offline via `SessionContext.installConfig(JkConfig…withOffline)` |
 | Classpaths per scope | `ClasspathResolver.moduleRows(lock, COMPILE_MAIN / COMPILE_TEST / TEST / PROCESSOR_PATH, …)`: lock rows, which become package files jkd fetches |
 | Compile | `ZincJavaCompiler.compileJava(JavaCompileJob)` (`plugins/java-compiler`), in the `javac` worker; `ClasspathProcessors.discover` for processor discovery |
 | Interface digest | `ClasspathAbi.token(classesDir)` (`server/engine`): the JVM ABI of every class |
@@ -316,13 +316,46 @@ name as the credentials realm (none for Maven Central). jkd's package fetcher ta
 CAS by digest, else fetches it (retries, 429 handling) into the CAS, and lays it down under
 `<jk home>/cache/packages/<digest>/<name>`.
 
-**Lock**: the pack's section is `{"members": {<id>: <rendered jk-lock.toml text>}}`; jkd stores it in
-the workspace's `jk-lock.toml` without reading it (each member's text as a multi-line literal string under `[pack.java.members]`, so it reads and merges as the TOML it is). Modes: `frozen` answers from the lock alone and
+**Lock**: the pack's section (`LockSection`) is data, which jkd stores in the workspace's
+`jk-lock.toml` as tables under `[pack.java]` without reading it:
+
+```toml
+[[pack.java.artifact]]
+name = "com.diffplug.spotless:spotless-lib:jar:"
+version = "4.10.4"
+checksum = "sha256:efd4…"
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/formatter" = ["main"]
+"server/pack-host" = ["main", "test"]
+
+[pack.java.members."plugins/formatter"]
+kotlin = "2.4.21"
+```
+
+- `artifact`, `plugin` and `tool` rows: one per thing pinned, shared by the members that pin it
+  alike. An artifact's `members` gives each member's scopes; a plugin's and a tool's is a list.
+  Members whose rows differ in anything else (an edge, an exclusion, what pinned the version) have
+  a row each, so a member reads back exactly what it locked.
+- `members.<id>`: a table per locked member, an empty one included (a member the lock does not
+  cover has none): `kotlin`, `scala`, `native` and `variants`.
+- `guards`: below.
+
+Rows are sorted by name, version and then their own text, so two branches that each add one merge
+line by line; however a merge ordered them, the section reads as the same lock (`canonical`). A
+section it cannot read (`Malformed`) is one error naming `jk lock` when frozen, and otherwise a
+warning and a solve without it. What an action or a guard is keyed on is the section's digest
+(`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape
+(`Quality.lock`, `GuardLock`).
+
+Modes: `frozen` answers from the lock alone and
 refuses a member it does not cover; `lock` keeps the lock's versions as preferences
 (`lockConservative`) and solves what changed; `update` solves afresh. jkd asks `frozen` while the
 lock's recorded inputs match the manifests, `lock` otherwise, and writes the new section back. `jk
 lock` always asks `lock` (JK-XQ25N): the recorded inputs cover the manifests, not the lock, so a lock
-missing a row a build demands (a compiler plugin's `[[plugin]]` row, a compiler closure, a step's
+missing a row a build demands (a compiler plugin's row, a compiler closure, a step's
 tool, a guard pack) is completed by the same pinners a lock-mode resolve runs (`CompilerPins`,
 `ThirdPartyPlugins`, `ToolPins`, `LockClosures`, `GuardPins`, the `[native]` pin), every version and
 digest it holds kept.
@@ -361,7 +394,7 @@ each member's tool pinning alone beside the next members' solves was measured in
 root's `jk-guards.toml` extends (`[guards] extends`), written as `[[pack.java.guards]]` tables:
 `root` (the guard root relative to jkd's workspace root, `.`), `pack`
 (`group:artifact`), `version`, `sha256` (the jar's) and `source` (`pack:java` for a starter pack this
-pack ships, else `<repository>+<url>` as jk's `[[plugin]]` rows say it). `lock` and `update` pin
+pack ships, else `<repository>+<url>` as `plugin` rows say it). `lock` and `update` pin
 each root of the members they resolve again (`GuardPins`); `frozen` keeps the rows. The starter
 packs (`cc.jumpkick.guards:{library,spring,monorepo,quarkus,helidon,android}`, which `jk new`'s
 templates extend at the pack's version, `$jk_version$`) ship in `guards/<name>/` beside `lib/`, each
@@ -375,10 +408,10 @@ first-party shelf, each repository, user information left out) and what to do, a
 the resolve fails and the lock is not written, so a pin gone from its repository is never dropped
 (which left the guard saying "run jk lock" for ever).
 
-**Guard**: `jk guard` hands jk's guard engine the lock's facts in jk's `jk-lock.toml` format, never
-the file: the rows of every member under the root and a `[[plugin]]` row per pinned pack
-(`Quality.lockView`), held for the lock's path while the rules run (`HeldLock`), so the lock rules
-(`lock-artifacts`, `depend`, the pack loader) read jkd's lock. The pinned jars are staged in the
+**Guard**: `jk guard` hands jk's guard engine the lock's facts as data in its spec, never the file:
+the rows of every member under the root and a plugin row per pinned pack (`GuardLock`), held while
+the rules run (`HeldLock`), so the lock rules (`lock-artifacts`, `depend`, the pack loader) read
+jkd's lock. `lock-artifacts` names `jk-lock.toml` and no other file. The pinned jars are staged in the
 store's content-addressed tree, where the loader finds them by digest.
 
 **Toolchain**: actions name `toolchain:jdk:<identity>` (the bound one, else the JDK the host runs
@@ -401,5 +434,4 @@ and `jk image` as verbs, the native image's reachability metadata and heap retri
 `[java.intellij]` battery and jk's other batteries; `[java.test-processor-dependencies]` and
 `inherit = false`; `[workspace.java.dependencies]`; first-party worker jars handed to a module's tests;
 git, path and file dependencies; jk's other test suites by name; sibling test-jar and fixtures edges; credentials for a realm (jkd
-keeps no secrets yet: a realm's download goes anonymously); diagnostic end positions;
-`jk-lock.toml` written in jk's own format (jkd's lock carries the pack section as a string).
+keeps no secrets yet: a realm's download goes anonymously); diagnostic end positions.

@@ -208,12 +208,11 @@ class ArtifactLocatorTest {
     }
 
     /**
-     * A sources jar the lock did not pin is answered from wherever a sync left it, while a pinned
-     * one is still held to its digest. For Central that is the Maven local repository.
+     * A sources jar, which no lock pins, is answered from wherever a sync left it: for Central, the
+     * Maven local repository.
      */
     @Test
-    void an_unpinned_sources_jar_is_found_where_the_repository_keeps_it_and_a_pinned_one_is_verified()
-            throws Exception {
+    void a_sources_jar_is_found_where_the_repository_keeps_it() throws Exception {
         Path store = dir.resolve("store");
         Path m2 = dir.resolve("m2");
         Lockfile.Artifact pkg = new Lockfile.Artifact(
@@ -226,13 +225,6 @@ class ArtifactLocatorTest {
         Files.createDirectories(m2Sources.getParent());
         Files.writeString(m2Sources, "sources-in-m2");
         assertThat(locator.locateSources(pkg))
-                .contains(m2Sources.toAbsolutePath().normalize());
-
-        String hex = Hashing.sha256Hex(m2Sources);
-        assertThat(locator.locateSources(pkg.withSourcesChecksum("sha256:" + "0".repeat(64))))
-                .as("a pin that matches nothing on disk")
-                .isEmpty();
-        assertThat(locator.locateSources(pkg.withSourcesChecksum("sha256:" + hex)))
                 .contains(m2Sources.toAbsolutePath().normalize());
     }
 }

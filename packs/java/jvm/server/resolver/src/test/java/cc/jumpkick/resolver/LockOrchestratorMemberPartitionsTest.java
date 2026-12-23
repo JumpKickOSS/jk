@@ -67,7 +67,7 @@ class LockOrchestratorMemberPartitionsTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(new LockOrchestrator.Member("app", app), new LockOrchestrator.Member("lib", lib)))
-                .lock(merged, "test");
+                .lock(merged);
 
         List<Lockfile.Artifact> leaf = rows(lock, "com.foo:leaf:jar:");
         assertThat(leaf).extracting(Lockfile.Artifact::version).containsExactlyInAnyOrder("1.0", "2.0");
@@ -121,7 +121,7 @@ class LockOrchestratorMemberPartitionsTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(new LockOrchestrator.Member("app", app), new LockOrchestrator.Member("lib", lib)))
-                .lock(merged, "test");
+                .lock(merged);
 
         assertThat(rows(lock.forMember("app"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::pinnedBy)
@@ -151,7 +151,7 @@ class LockOrchestratorMemberPartitionsTest {
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(
                         List.of(new LockOrchestrator.Member("server", server), new LockOrchestrator.Member("lib", lib)))
-                .lock(merged, "test");
+                .lock(merged);
 
         assertThat(rows(lock.forMember("server"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::pinnedBy, Lockfile.Artifact::members)
@@ -186,7 +186,7 @@ class LockOrchestratorMemberPartitionsTest {
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(
                         List.of(new LockOrchestrator.Member("server", server), new LockOrchestrator.Member("lib", lib)))
-                .lock(merged, "test");
+                .lock(merged);
 
         assertThat(rows(lock.forMember("server"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version)
@@ -207,7 +207,7 @@ class LockOrchestratorMemberPartitionsTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(new LockOrchestrator.Member("app", app), new LockOrchestrator.Member("api", api)))
-                .lock(merged, "test");
+                .lock(merged);
 
         assertThat(lock.artifacts()).allMatch(r -> !r.isPartition());
         assertThat(rows(lock, "com.foo:leaf:jar:"))
@@ -421,7 +421,7 @@ class LockOrchestratorMemberPartitionsTest {
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(
                         new LockOrchestrator.Member("legacy", legacy), new LockOrchestrator.Member("current", current)))
-                .lock(merged, "test");
+                .lock(merged);
 
         List<Lockfile.Artifact> widget = rows(lock, "com.foo:widget:jar:");
         assertThat(widget).extracting(Lockfile.Artifact::version).containsExactlyInAnyOrder("1.0", "2.0");
@@ -473,7 +473,7 @@ class LockOrchestratorMemberPartitionsTest {
         new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(
                         new LockOrchestrator.Member("legacy", legacy), new LockOrchestrator.Member("current", current)))
-                .lock(merged, "test", List.of(), true, observer);
+                .lock(merged, List.of(), true, observer);
 
         // legacy's provided pin is the workspace's row already: one member is flagged, one solve is labelled.
         assertThat(phases)
@@ -547,7 +547,7 @@ class LockOrchestratorMemberPartitionsTest {
                         new LockOrchestrator.Member("domain", domain),
                         new LockOrchestrator.Member("service", service),
                         new LockOrchestrator.Member("web", web)))
-                .lock(merged, "test");
+                .lock(merged);
 
         assertThat(lock.artifacts()).allMatch(r -> !r.isPartition());
         assertThat(rows(lock, "org.junit.jupiter:junit-jupiter:jar:"))
@@ -586,7 +586,7 @@ class LockOrchestratorMemberPartitionsTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(new LockOrchestrator.Member("app", app), new LockOrchestrator.Member("lib", lib)))
-                .lock(merged, "test", List.of("extra"), true);
+                .lock(merged, List.of("extra"), true);
 
         assertThat(rows(lock, "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::members)
@@ -619,12 +619,12 @@ class LockOrchestratorMemberPartitionsTest {
 
         LockOrchestrator orchestrator =
                 new LockOrchestrator(repoGroup(tempDir)).withMembers(List.of(new LockOrchestrator.Member("app", app)));
-        Lockfile lock = orchestrator.lock(merged, "test", List.of("extra"), true);
+        Lockfile lock = orchestrator.lock(merged, List.of("extra"), true);
         assertThat(rows(lock.forMember("app"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version)
                 .containsExactly("2.0");
 
-        assertThatThrownBy(() -> orchestrator.lock(merged, "test", List.of("nowhere"), true))
+        assertThatThrownBy(() -> orchestrator.lock(merged, List.of("nowhere"), true))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("unknown feature: nowhere");
     }
@@ -657,7 +657,7 @@ class LockOrchestratorMemberPartitionsTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(new LockOrchestrator.Member("app", app), new LockOrchestrator.Member("lib", lib)))
-                .lock(merged, "test");
+                .lock(merged);
 
         assertThat(rows(lock, "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::scopes, Lockfile.Artifact::members)
@@ -931,7 +931,7 @@ class LockOrchestratorMemberPartitionsTest {
         };
         return new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(members)
-                .lock(WorkspaceMerge.merge(root, modules), "test", List.of(), true, recording);
+                .lock(WorkspaceMerge.merge(root, modules), List.of(), true, recording);
     }
 
     /** Every row without a {@code members} key as (package, version, scopes, pinned-by). */

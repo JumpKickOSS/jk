@@ -92,16 +92,16 @@ class LockKeepsNewestPinTest {
                     """.formatted(v));
         }
         JkBuild project = project();
-        Lockfile fresh = new LockOrchestrator(repos(dir.resolve("fresh"))).lock(project, "test");
+        Lockfile fresh = new LockOrchestrator(repos(dir.resolve("fresh"))).lock(project);
         assertThat(version(fresh))
                 .as("a fresh lock takes what the POM asks for")
                 .isEqualTo("4.1.2");
 
         // The lock being replaced held runtime higher, as an earlier manifest's own pin left it.
-        Lockfile old = new LockOrchestrator(repos(dir.resolve("old"))).lock(project("runtime", locked), "test");
+        Lockfile old = new LockOrchestrator(repos(dir.resolve("old"))).lock(project("runtime", locked));
         assertThat(version(old)).isEqualTo(locked);
         Lockfile kept = new LockOrchestrator(repos(dir.resolve("kept")))
-                .lockConservative(project, old, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockConservative(project, old, List.of(), true, ResolveObserver.NOOP);
         assertThat(version(kept)).as("keep-pins relock").isEqualTo(locked);
     }
 

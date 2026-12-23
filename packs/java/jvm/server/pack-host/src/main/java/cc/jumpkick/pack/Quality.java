@@ -7,8 +7,8 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DenyPolicy;
 import java.io.IOException;
@@ -71,7 +71,7 @@ final class Quality {
                         i.until() == null ? null : i.until().toString()));
             }
         }
-        String lockText = LockfileWriter.render(base.withArtifacts(new ArrayList<>(rows.values())));
+        Map<String, Object> lock = lockData(base.withArtifacts(new ArrayList<>(rows.values())));
         Map<String, Object> audit = J.map(request, "audit");
         String severity = J.str(audit, "severity", "low");
         String source = J.str(audit, "source");
@@ -93,7 +93,7 @@ final class Quality {
                 "outputs",
                 J.list(),
                 "key",
-                Planner.key(code, "op", "audit", "lock", Hashing.sha256Hex(lockText), "severity", severity),
+                Planner.key(code, "op", "audit", "lock", LockSection.digest(lock), "severity", severity),
                 "cacheable",
                 false,
                 "run",
@@ -101,7 +101,7 @@ final class Quality {
                         "op",
                         "audit",
                         "lock",
-                        lockText,
+                        lock,
                         "ignores",
                         ignores,
                         "severity",
@@ -122,7 +122,7 @@ final class Quality {
         for (Locked l : members) {
             Members.Member m = l.m();
             DenyPolicy p = JkBuildParser.denyPolicy(m.dir().resolve(ManifestNames.MANIFEST));
-            String lockText = LockfileWriter.render(l.lock());
+            Map<String, Object> lock = lockData(l.lock());
             out.add(J.obj(
                     "id",
                     Planner.prefix(m) + KIND_DENY,
@@ -144,7 +144,7 @@ final class Quality {
                             "op",
                             "deny",
                             "lock",
-                            Hashing.sha256Hex(lockText),
+                            LockSection.digest(lock),
                             "policy",
                             String.join("\u0000", p.deniedSources()) + "\u0001"
                                     + String.join("\u0000", p.deniedLicenses()) + "\u0001"
@@ -156,7 +156,7 @@ final class Quality {
                             "member",
                             m.name(),
                             "lock",
-                            lockText,
+                            lock,
                             "deniedSources",
                             p.deniedSources(),
                             "deniedLicenses",
@@ -178,8 +178,8 @@ final class Quality {
     /**
      * {@code jk guard}: one action for jkd's workspace root when it holds a {@code jk-guards.toml}, after every member's compile, run by {@link GuardRun}. Its
      * inputs are each member's classes and the classpath its compile read, by member; its spec holds
-     * the digest of every manifest under the root, and the lock as jk's {@code jk-lock.toml}
-     * ({@link #lockView}). A front-end member under the root (the node
+     * the digest of every manifest under the root, and the lock its rules read
+     * ({@link GuardLock}). A front-end member under the root (the node
      * pack's) is a module of the guard's model, as under jk's engine: its manifest and its edges, no
      * classes. {@code later} is this pack's members jkd plans in a later call (PlanParams.later): the
      * guard sees no part of them, and says so. Keyed on that spec (its digest), the inputs and the
@@ -270,7 +270,7 @@ final class Quality {
                     "manifests",
                     manifests,
                     "lock",
-                    lockView(root, relative(workspaceRoot, root), owner, all, resolutions, diags),
+                    GuardLock.data(root, relative(workspaceRoot, root), owner, all, resolutions, diags),
                     "guard",
                     ask);
             // CI decides who may take a local install's snapshot (DependEvaluator), so it is keyed.
@@ -338,64 +338,16 @@ final class Quality {
                         + " them later and the workspace rules do not see them"));
     }
 
-    /**
-     * The facts of jkd's lock for the guard root {@code root}, as the jk-format {@code jk-lock.toml}
-     * the guard's rules read ({@code HeldLock}, {@link GuardRun}): the
-     * rows of the members under the root ({@link #memberRows}), and a {@code [[plugin]]} row per
-     * rule pack the Java section pins for it.
-     */
-    static String lockView(
-            Path root,
-            String rel,
-            Members.Member owner,
-            Map<String, Members.Member> all,
-            Resolutions resolutions,
-            List<Object> diags)
-            throws Exception {
-        Lockfile base = null;
-        Map<String, Lockfile> byMember = new TreeMap<>();
-        Map<String, Lockfile.PluginEntry> plugins = new TreeMap<>();
-        for (Members.Member m : all.values()) {
-            Path dir = m.dir().toAbsolutePath().normalize();
-            if (!dir.startsWith(root)) continue;
-            Resolutions.Resolved r = resolutions.get(m.id());
-            if (r == null) continue;
-            if (base == null || m == owner) base = r.lock();
-            byMember.put(relative(root, dir), r.lock());
-            for (Lockfile.PluginEntry e : r.lock().plugins())
-                plugins.putIfAbsent(e.coordinate() + ":" + e.version(), e);
-        }
-        List<String> problems = new ArrayList<>();
-        for (GuardPins.Pin pin : resolutions.guardPins(root, rel, owner, problems)) {
-            plugins.put(pin.pack() + ":" + pin.version(), pin.plugin());
-        }
-        for (String problem : problems)
-            diags.add(J.obj("severity", "warning", "code", "java:guards", "message", problem));
-        Lockfile view = base != null
-                ? base
-                : new Lockfile(Lockfile.CURRENT_VERSION, "jkd", Lockfile.RESOLUTION_ALGORITHM, List.of());
-        return LockfileWriter.render(
-                view.withArtifacts(memberRows(byMember)).withPlugins(new ArrayList<>(plugins.values())));
+    /** One lock as a worker's spec holds it, which {@link #lock} reads back. */
+    private static Map<String, Object> lockData(Lockfile lock) {
+        return LockSection.of(Map.of("", lock));
     }
 
-    /**
-     * The members' rows (by member path under the root) as one jk-format lock holds a workspace's:
-     * a row every member has is a plain row; any other is a partition row naming the members that
-     * have it, so each member's classpath is judged as its own ({@code MemberRows}), as jk's engine
-     * locks a workspace whose members resolve apart, never as one classpath of every member's rows.
-     */
-    static List<Lockfile.Artifact> memberRows(Map<String, Lockfile> byMember) {
-        if (byMember.size() == 1) return byMember.values().iterator().next().artifacts();
-        Map<Lockfile.Artifact, List<String>> holders = new LinkedHashMap<>();
-        byMember.forEach((member, lock) -> {
-            for (Lockfile.Artifact a : lock.artifacts()) {
-                List<String> who = holders.computeIfAbsent(a.withMembers(List.of()), k -> new ArrayList<>());
-                if (!who.contains(member)) who.add(member);
-            }
-        });
-        List<Lockfile.Artifact> rows = new ArrayList<>();
-        holders.forEach((row, who) -> rows.add(who.size() == byMember.size() ? row : row.withMembers(who)));
-        return rows;
+    /** The lock of a worker's spec. */
+    static Lockfile lock(Map<String, Object> spec) {
+        Lockfile lock = LockSection.members(J.map(spec, "lock")).get("");
+        if (lock == null) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "the spec holds no lock");
+        return lock;
     }
 
     /** The date ignore entries are judged on: the request's (tests), else the host's today. */

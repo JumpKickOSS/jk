@@ -215,7 +215,7 @@ class AtomicWritesTest {
 
             assertThat(thrown).isInstanceOf(AccessDeniedException.class);
             // EACCES is permanent: waiting cannot turn it into a success, and every caller
-            // (JdkInventory, LockfileWriter, …) would pay the wait.
+            // (JdkInventory, …) would pay the wait.
             assertThat(backOffs).as("failed without backing off").isEmpty();
         } finally {
             Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwxr-xr-x"));

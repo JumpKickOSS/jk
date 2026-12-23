@@ -106,12 +106,8 @@ class OsvVulnCacheTest {
 
     private List<AuditReport.Finding> audit(Path cache) throws Exception {
         OsvClient client = new OsvClient(base.resolve("/v1/querybatch"), base.resolve("/v1/vulns/"), new Http(), cache);
-        Lockfile lock = new Lockfile(
-                5,
-                "jk test",
-                "pubgrub-v1",
-                List.of(new Lockfile.Artifact(
-                        "g:a:jar:", "1.0", "central+https://...", "sha256:abc", null, List.of(Scope.MAIN), List.of())));
+        Lockfile lock = new Lockfile(List.of(new Lockfile.Artifact(
+                "g:a:jar:", "1.0", "central+https://...", "sha256:abc", null, List.of(Scope.MAIN), List.of())));
         return new OsvAuditor(client).audit(lock).findings();
     }
 }

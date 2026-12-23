@@ -55,12 +55,8 @@ final class Deps {
     private Resolutions.Resolved resolved(Members.Member m, Map<String, Object> p) throws Exception {
         Resolutions.Resolved r = resolutions.get(m.id());
         if (r != null) return r;
-        Object text = J.map(J.map(p, "lock"), "members").get(m.id());
-        return resolutions.resolveMember(
-                m,
-                text instanceof String s ? s : null,
-                text instanceof String ? "frozen" : "lock",
-                J.bool(p, "offline"));
+        Lockfile locked = Resolutions.locks(p).get(m.id());
+        return resolutions.resolveMember(m, locked, locked == null ? "lock" : "frozen", J.bool(p, "offline"));
     }
 
     private Members.Member member(String id) {
@@ -205,7 +201,7 @@ final class Deps {
             List<Object> updates = new ArrayList<>();
             for (String root : new TreeSet<>(g.declaredRoots())) {
                 Lockfile.Artifact a = g.artifact(root);
-                if (a == null || a.git() != null) continue;
+                if (a == null) continue;
                 List<String> versions;
                 try {
                     versions = repos.availableVersions(Coordinate.of(a.moduleGroup(), a.moduleArtifact(), a.version()));

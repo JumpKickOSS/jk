@@ -405,10 +405,6 @@ population = { examined = 49 }
 population = { files = 1590 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 
-[lock-list-complete]
-population = { examined = 11 }
-scope-reason = "the cut of 2026-11-29 left its e2e/, bench/ and docs/ subjects in jk-java; the scan covers what came over"
-
 [manifest-names]
 population = { constants = 7, files = 1604, literals = 36739 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"

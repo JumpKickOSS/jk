@@ -130,12 +130,8 @@ class OsvAuditorFetchBoundTest {
     }
 
     private static Lockfile lockOf() {
-        return new Lockfile(
-                5,
-                "jk test",
-                "pubgrub-v1",
-                List.of(new Lockfile.Artifact(
-                        "g:a:jar:", "1.0", "central+https://...", "sha256:abc", null, List.of(Scope.MAIN), List.of())));
+        return new Lockfile(List.of(new Lockfile.Artifact(
+                "g:a:jar:", "1.0", "central+https://...", "sha256:abc", null, List.of(Scope.MAIN), List.of())));
     }
 
     private OsvClient client() {

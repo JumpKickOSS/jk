@@ -7,7 +7,6 @@ import static org.assertj.core.groups.Tuple.tuple;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
@@ -66,7 +65,7 @@ class LockOrchestratorParallelMembersTest {
         MemberSolves overlapping = new MemberSolves(4, Long.MAX_VALUE);
         Run parallel = lock(tempDir.resolve("parallel"), members, merged, overlapping);
 
-        assertThat(parallel.toml()).isEqualTo(serial.toml());
+        assertThat(parallel.rows()).isEqualTo(serial.rows());
         assertThat(parallel.phases()).isEqualTo(serial.phases());
         assertThat(serial.phases())
                 .filteredOn(p -> p.startsWith("Solving members"))
@@ -78,7 +77,7 @@ class LockOrchestratorParallelMembersTest {
         assertThat(overlapping.peak()).isBetween(1, 4);
     }
 
-    private record Run(Lockfile lock, String toml, List<String> phases) {}
+    private record Run(Lockfile lock, String rows, List<String> phases) {}
 
     private Run lock(Path dir, List<LockOrchestrator.Member> members, JkBuild merged, MemberSolves solves)
             throws Exception {
@@ -100,8 +99,8 @@ class LockOrchestratorParallelMembersTest {
         Lockfile lock = new LockOrchestrator(repoGroup(dir))
                 .withMembers(members)
                 .withMemberSolves(solves)
-                .lock(merged, "test", List.of(), true, observer);
-        return new Run(lock, LockfileWriter.render(lock), phases);
+                .lock(merged, List.of(), true, observer);
+        return new Run(lock, lock.toString(), phases);
     }
 
     private static LockOrchestrator.Member member(String name, String widget, String gadget) {

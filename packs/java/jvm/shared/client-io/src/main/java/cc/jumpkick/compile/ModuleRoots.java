@@ -6,7 +6,6 @@ import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
-import cc.jumpkick.model.GitSource;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PathSource;
 import cc.jumpkick.model.Scope;
@@ -23,7 +22,6 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -150,29 +148,17 @@ final class ModuleRoots {
 
     /**
      * The lock row names a declaration stands for. A coordinate is its package key; a local jar
-     * ({@code sha256 =}) is the row {@code jk lock} writes under the declaration's own name; a git
-     * dependency is the row stamped with its repository and ref; a path dependency is the
-     * coordinate its target publishes, read from the target's {@code jk.toml} with the path resolved
+     * ({@code sha256 =}) is the row {@code jk lock} writes under the declaration's own name; a path
+     * dependency is the coordinate its target publishes, read from the target's {@code jk.toml} with the path resolved
      * from {@code baseDir}, the declaring module's directory, or every row a path build published
-     * when the target is a Maven or Gradle project. A workspace edge is not a lock row.
+     * when the target is a Maven or Gradle project. A workspace edge is not a lock row, nor is a git
+     * dependency: its checkout is built as a member.
      */
     private static void addDeclared(
             Set<String> roots, Dependency dep, @Nullable Path baseDir, List<Lockfile.Artifact> rows) {
-        if (dep.isWorkspace()) return;
+        if (dep.isWorkspace() || dep.gitSource() != null) return;
         if (dep.isFile()) {
             roots.add(dep.module());
-            return;
-        }
-        GitSource git = dep.gitSource();
-        if (git != null) {
-            for (Lockfile.Artifact row : rows) {
-                Lockfile.Artifact.GitInfo info = row.git();
-                if (info != null
-                        && info.url().equals(git.canonicalUrl())
-                        && Objects.equals(info.ref(), git.ref().token())) {
-                    roots.add(row.name());
-                }
-            }
             return;
         }
         PathSource path = dep.pathSource();
@@ -182,7 +168,7 @@ final class ModuleRoots {
                 roots.add(coordinate);
             } else {
                 for (Lockfile.Artifact row : rows) {
-                    if (row.git() == null && row.source().startsWith(RepoArtifactResolver.GIT_SOURCE_PREFIX)) {
+                    if (row.source().startsWith(RepoArtifactResolver.GIT_SOURCE_PREFIX)) {
                         roots.add(row.name());
                     }
                 }

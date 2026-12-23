@@ -2,7 +2,6 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.runtime.base.GenerateOps;
 import cc.jumpkick.wire.protocol.GeneratedFiles;
 import java.nio.file.Path;
@@ -94,16 +93,15 @@ final class Exports {
         return Path.of(dirText).toAbsolutePath().normalize();
     }
 
-    /** Each member's lock by its directory: the resolution this host holds, else the text jkd sent. */
+    /** Each member's lock by its directory: the resolution this host holds, else its rows in the section jkd sent. */
     private Map<Path, Lockfile> locks(Map<String, Object> p) {
-        Map<String, Object> texts = J.map(J.map(p, "lock"), "members");
+        Map<String, Lockfile> locked = Resolutions.locks(p);
         Map<Path, Lockfile> out = new HashMap<>();
         for (String id : J.strs(p, "members")) {
             Members.Member m = members.get(id);
             if (m == null) continue;
             Lockfile lock = held(id);
-            if (lock == null && texts.get(id) instanceof String text && !text.isBlank())
-                lock = LockfileReader.parse(text);
+            if (lock == null) lock = locked.get(id);
             if (lock != null) out.put(m.dir().toAbsolutePath().normalize(), lock);
         }
         return out;

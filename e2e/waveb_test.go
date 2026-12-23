@@ -113,25 +113,13 @@ func TestJavaPlanCachePluginTableAndToolPins(t *testing.T) {
 
 	// The lock's tool rows: with them gone the step's tools are not pinned, which the plan says.
 	lock := filepath.Join(dir, "jk-lock.toml")
-	lb, err := os.ReadFile(lock)
-	if err != nil {
-		t.Fatal(err)
+	text := read(t, lock)
+	if !strings.Contains(text, "[[pack.java.tool]]") {
+		t.Fatalf("the lock pins no tool:\n%s", text)
 	}
-	if !strings.Contains(string(lb), "[[tool]]") {
-		t.Fatalf("the lock pins no tool:\n%s", lb)
-	}
-	var kept []string
-	skip := false
-	for _, line := range strings.Split(string(lb), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "[") || trimmed == "'''" {
-			skip = trimmed == "[[tool]]"
-		}
-		if !skip {
-			kept = append(kept, line)
-		}
-	}
-	write(t, lock, strings.Join(kept, "\n"))
+	write(t, lock, strings.Join(slices.DeleteFunc(lockTables(text), func(table string) bool {
+		return strings.HasPrefix(table, "[[pack.java.tool]]")
+	}), ""))
 	r = e.jk(dir, build...)
 	t.Logf("after the tool rows were dropped: exit %d, plan %q", r.code, planLabel(t, r.stdout))
 	if l := planLabel(t, r.stdout); strings.Contains(l, "from the plan cache") {
@@ -142,7 +130,7 @@ func TestJavaPlanCachePluginTableAndToolPins(t *testing.T) {
 	}
 	if r.code == 0 {
 		after, _ := os.ReadFile(lock)
-		if !strings.Contains(string(after), "tool") {
+		if !strings.Contains(string(after), "[[pack.java.tool]]") {
 			t.Errorf("the build passed with the tool pins gone and wrote none back:\n%s", after)
 		}
 	}

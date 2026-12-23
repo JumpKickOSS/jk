@@ -149,7 +149,7 @@ class LockOrchestratorWorkspaceSubstitutionTest {
         Dependency middle = new Dependency("com.foo:middle", VersionSelector.parse("=1.0"));
         JkBuild lib = manifest("lib", Map.of(Scope.MAIN, List.of(middle)));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(lib, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(lib);
 
         assertThat(lock.artifacts())
                 .extracting(Lockfile.Artifact::packageKey)
@@ -169,7 +169,7 @@ class LockOrchestratorWorkspaceSubstitutionTest {
         Dependency middle = new Dependency("com.foo:middle", VersionSelector.parse("=1.0"));
         JkBuild lib = manifest("lib", Map.of(Scope.MAIN, List.of(middle), Scope.PROCESSOR, List.of(middle)));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(lib, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(lib);
 
         assertThat(lock.artifacts())
                 .filteredOn(a -> a.packageKey().equals("com.example:lib:jar:"))
@@ -219,7 +219,7 @@ class LockOrchestratorWorkspaceSubstitutionTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withSiblingModules(Map.of("com.example:lib", "0.1.0"))
-                .lock(app, "test");
+                .lock(app);
 
         assertThat(lock.artifacts())
                 .extracting(Lockfile.Artifact::packageKey)
@@ -236,7 +236,7 @@ class LockOrchestratorWorkspaceSubstitutionTest {
         Dependency middle = new Dependency("com.foo:middle", VersionSelector.parse("=1.0"));
         JkBuild app = manifest("app", Map.of(Scope.TEST, List.of(middle)));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(app, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(app);
 
         assertThat(ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, app, tempDir))
                 .extracting(Lockfile.Artifact::packageKey)
@@ -252,7 +252,7 @@ class LockOrchestratorWorkspaceSubstitutionTest {
 
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withSiblingModules(Map.of("com.example:lib", "0.1.0"))
-                .lock(app, "test");
+                .lock(app);
 
         assertThat(lock.artifacts())
                 .filteredOn(a -> a.packageKey().equals("com.example:lib:jar:"))
@@ -285,7 +285,7 @@ class LockOrchestratorWorkspaceSubstitutionTest {
         };
         return new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(members)
-                .lock(WorkspaceMerge.merge(root, modules), "test", List.of(), true, recording);
+                .lock(WorkspaceMerge.merge(root, modules), List.of(), true, recording);
     }
 
     private RepoGroup repoGroup(Path tempDir) {

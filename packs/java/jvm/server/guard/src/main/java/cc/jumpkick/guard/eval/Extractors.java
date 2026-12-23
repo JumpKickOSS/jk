@@ -15,8 +15,8 @@ import cc.jumpkick.guard.schema.KeySpec;
 import cc.jumpkick.guard.schema.Kind;
 import cc.jumpkick.host.CodeText;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -83,7 +83,7 @@ final class Extractors {
         return switch (s.name()) {
             case "workspace-modules" -> workspaceModules(s, ctx);
             case "manifest-deps" -> manifestDeps(s, ctx);
-            case "lock-artifacts" -> lockArtifacts(s, ctx);
+            case "lock-artifacts" -> lockArtifacts(s);
             case "catalog-aliases" -> catalogAliases(s, ctx);
             case "toml-keys" -> tomlKeys(s, ctx);
             case "yaml-keys" -> yamlKeys(s, ctx);
@@ -137,9 +137,14 @@ final class Extractors {
         return new Extraction(s.label(), file, rows);
     }
 
-    private static Extraction lockArtifacts(Spec s, EvalContext ctx) throws IOException, ExtractorException {
+    private static Extraction lockArtifacts(Spec s) throws ExtractorException {
         String file = s.arg("file", ManifestPaths.LOCK);
-        Lockfile lock = LockfileReader.read(existing(ctx, file));
+        // The run's lock, the one the project builds with: no other file is one.
+        if (!file.equals(ManifestPaths.LOCK)) {
+            throw new ExtractorException("lock-artifacts reads the project's " + ManifestPaths.LOCK + ", not " + file);
+        }
+        Lockfile lock = HeldLock.get();
+        if (lock == null) throw new ExtractorException(file + " does not exist");
         List<Extraction.Row> rows = new ArrayList<>();
         for (Lockfile.Artifact a : lock.artifacts()) {
             Map<String, String> cols = new LinkedHashMap<>();

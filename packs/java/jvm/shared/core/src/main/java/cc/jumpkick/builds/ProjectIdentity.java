@@ -8,7 +8,6 @@ import cc.jumpkick.host.GitCommand;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.host.WorkingDirectory;
-import cc.jumpkick.lock.LockPaths;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.lock.ProjectIds;
 import java.io.IOException;
@@ -28,7 +27,6 @@ import org.jspecify.annotations.Nullable;
  *
  * <ol>
  *   <li>Explicit root-level {@code id} in {@code jk.toml} (rare override)
- *   <li>{@code project-id} in root {@code jk-lock.toml} (normal auto-id)
  *   <li>Git remote + path relative to worktree root
  *   <li>Absolute path (last resort)
  * </ol>
@@ -37,7 +35,7 @@ import org.jspecify.annotations.Nullable;
  * material — renaming a project must not split its identity.
  *
  * <p>{@link #path()} is the checkout this resolution ran in, not the identity: every worktree of a
- * repository shares the id its committed lock carries.
+ * repository shares the id its remote gives it.
  */
 public record ProjectIdentity(
         String id,
@@ -49,7 +47,6 @@ public record ProjectIdentity(
 
     public enum Source {
         EXPLICIT,
-        LOCK,
         GIT,
         PATH
     }
@@ -91,15 +88,10 @@ public record ProjectIdentity(
             return new ProjectIdentity(explicit.get(), coord, abs, Source.EXPLICIT, null, null);
         }
 
-        Optional<String> lockId = lockId(abs);
-        if (lockId.isPresent()) {
-            return new ProjectIdentity(lockId.get(), coord, abs, Source.LOCK, null, null);
-        }
-
         Optional<GitInfo> git = gitInfo(real);
 
         // Coord (group:name) is display metadata, NOT identity material: hashing it in
-        // would split a lockless project's identity on rename. The remote+relPath (GIT)
+        // would split a project's identity on rename. The remote+relPath (GIT)
         // or the absolute path (PATH) alone are the identity.
         if (git.isPresent()) {
             GitInfo g = git.get();
@@ -154,34 +146,6 @@ public record ProjectIdentity(
         String id = TomlFile.read(ManifestPaths.manifestIn(projectDir)).get("id");
         if (id == null || id.isBlank()) return Optional.empty();
         return Optional.of(ProjectIds.normalize(id));
-    }
-
-    /** {@code raw} as a normalized id; empty when blank or not an id at all. */
-    private static Optional<String> validId(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) return Optional.empty();
-        try {
-            return Optional.of(ProjectIds.normalize(raw));
-        } catch (RuntimeException notAnId) {
-            return Optional.empty();
-        }
-    }
-
-    /**
-     * The id the root lock records. Scanned from the lock's head, as {@link #coordOf} scans the
-     * manifest: the writer puts {@code project-id} among the top-level scalars before the first
-     * {@code [[artifact]]}, so routing a project's history reads a few lines, not a megabyte of
-     * rows — and a lock this jk cannot read as a whole, one a newer writer's schema moved on,
-     * still names its project.
-     */
-    private static Optional<String> lockId(Path projectDir) {
-        return recordedId(LockPaths.lockFile(projectDir)).flatMap(ProjectIdentity::validId);
-    }
-
-    /** The {@code project-id} scalar {@code lockFile} carries, verbatim; empty when absent or blank. */
-    public static Optional<String> recordedId(Path lockFile) {
-        if (!Files.isRegularFile(lockFile)) return Optional.empty();
-        String id = TomlFile.head(lockFile).get("project-id");
-        return id == null || id.isBlank() ? Optional.empty() : Optional.of(id);
     }
 
     private static String hashId(String material) {

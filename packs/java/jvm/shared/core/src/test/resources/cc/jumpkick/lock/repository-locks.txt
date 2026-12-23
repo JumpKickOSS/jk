@@ -1,5 +1,0 @@
-# Every jk-lock.toml this repository ships, one workspace-relative path per line: the locks
-# LockRowParserTest reads through both grammars. The guard lock-list-complete holds this list
-# to the tree, so a lock added or removed changes this file in the same commit.
-jk-lock.toml
-server/guard/fixtures/junit-pin-parity/jk-lock.toml

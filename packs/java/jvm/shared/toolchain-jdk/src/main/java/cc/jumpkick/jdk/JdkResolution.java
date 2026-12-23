@@ -2,12 +2,11 @@
 package cc.jumpkick.jdk;
 
 import cc.jumpkick.discovery.ToolHealth;
-import cc.jumpkick.lock.JdkPin;
+import cc.jumpkick.model.ToolchainSpec;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -25,7 +24,8 @@ public final class JdkResolution {
         SWITCH,
         JK_ENV,
         JDK_VERSION_FILE,
-        LOCKFILE,
+        /** What the manifest requires ({@code jdk.required = true}). */
+        REQUIRED,
         PROJECT_TOML,
         /** Nothing pinned: an installed JDK whose major is the module's level, else the nearest above it. */
         LEVEL,
@@ -42,7 +42,7 @@ public final class JdkResolution {
             @Nullable Path projectDir,
             @Nullable String switchSpec,
             @Nullable String envSpec,
-            @Nullable JdkPin lockJdk,
+            @Nullable ToolchainSpec requiredJdk,
             @Nullable String projectJdkSpec,
             int projectJavaRelease,
             /**
@@ -61,7 +61,7 @@ public final class JdkResolution {
                 @Nullable Path projectDir,
                 @Nullable String switchSpec,
                 @Nullable String envSpec,
-                @Nullable JdkPin lockJdk,
+                @Nullable ToolchainSpec requiredJdk,
                 @Nullable String projectJdkSpec,
                 int projectJavaRelease,
                 @Nullable Path javaHome,
@@ -69,7 +69,7 @@ public final class JdkResolution {
             this.projectDir = projectDir;
             this.switchSpec = switchSpec;
             this.envSpec = envSpec;
-            this.lockJdk = lockJdk;
+            this.requiredJdk = requiredJdk;
             this.projectJdkSpec = projectJdkSpec;
             this.projectJavaRelease = projectJavaRelease;
             this.javaHome = javaHome;
@@ -126,28 +126,15 @@ public final class JdkResolution {
             boolean canInstall,
             boolean envFallback) {
         Resolved r;
-        if ((r = named(req.switchSpec(), Tier.SWITCH, reg, canInstall, null)) != null) return r;
-        if ((r = named(req.envSpec(), Tier.JK_ENV, reg, canInstall, null)) != null) return r;
-        JdkPin lockJdk = req.lockJdk();
-        boolean lockRequires = lockJdk != null && lockJdk.hasRequirement();
+        if ((r = named(req.switchSpec(), Tier.SWITCH, reg, canInstall)) != null) return r;
+        if ((r = named(req.envSpec(), Tier.JK_ENV, reg, canInstall)) != null) return r;
         // A requirement binds every tier that chooses for the project: .jdk-version's JDK counts only
         // when it meets it (the --jdk switch and JK_JDK, one run's explicit choice, stay above it).
+        ToolchainSpec required = req.requiredJdk();
         if ((r = jdkVersionFile(req.projectDir(), reg, canInstall)) != null
-                && (lockJdk == null || !lockRequires || meets(r, lockJdk, reg))) return r;
-        if (lockJdk != null && lockRequires) {
-            if ((r = lockfile(lockJdk, reg, canInstall, 0)) != null) return r;
-            // Unmet and not installing (the shell hook): export nothing rather than a JDK the build refuses.
-            return Resolved.NONE;
-        }
-        // An unsatisfied lock suggestion is a floor, not a skip — on the build path as much as the
-        // hook. The tiers that choose for the user may only pick a JDK that still meets it.
-        String lockFloor = lockJdk == null || lockJdk.suggestedVersion().isEmpty() ? null : lockJdk.suggestedVersion();
-        // The manifest's jdk names the install the user chose; a suggestion only records what built
-        // the lock (a workspace's, for a member), so it neither outranks nor floors that choice.
-        if ((r = named(req.projectJdkSpec(), Tier.PROJECT_TOML, reg, canInstall, null)) != null) return r;
-        // A suggestion only records what built the lock, so it never picks a JDK too old to compile
-        // the manifest's java level: a lock written on 25 must not hold a [java] version = 26 build to 25.
-        if ((r = lockfile(lockJdk, reg, canInstall, req.projectJavaRelease())) != null) return r;
+                && (required == null || meets(r, required, reg))) return r;
+        if (required != null) return requirement(required, reg, canInstall);
+        if ((r = named(req.projectJdkSpec(), Tier.PROJECT_TOML, reg, canInstall)) != null) return r;
 
         // project.java floor: only when nothing is explicitly pinned and the
         // requested language level is newer than the latest LTS — then we need a
@@ -155,41 +142,38 @@ public final class JdkResolution {
         if ((req.projectJdkSpec() == null || req.projectJdkSpec().isBlank())
                 && latestLtsMajor > 0
                 && req.projectJavaRelease() > latestLtsMajor) {
-            if ((r = named(">=" + req.projectJavaRelease(), Tier.JAVA_RELEASE_FLOOR, reg, canInstall, lockFloor))
-                    != null) {
+            if ((r = named(">=" + req.projectJavaRelease(), Tier.JAVA_RELEASE_FLOOR, reg, canInstall)) != null)
                 return r;
-            }
         }
 
         List<JdkHit> hits = reg.listHits();
-        List<JdkHit> pool = lockFloor == null ? hits : meetingFloor(hits, lockFloor);
 
         // Nothing pinned and the module names a level: an installed JDK of exactly that major first,
         // what a CI runner on the level most likely used, so the cache's default match (same major)
         // lines up; else the nearest major above it. Never an install: the tiers below decide that.
         if ((req.projectJdkSpec() == null || req.projectJdkSpec().isBlank())
                 && req.projectJavaRelease() > 0
-                && (r = levelChoice(pool, req.projectJavaRelease())) != null) return r;
+                && (r = levelChoice(hits, req.projectJavaRelease())) != null) return r;
 
         // default: the exact recorded home wins (unambiguous when two installs
         // share a vendor-major identifier), then the recorded identifier, then
         // the de-facto policy.
         Optional<Path> defHome = defaults.defaultHome();
-        if (defHome.isPresent() && hasBin(defHome.get()) && inPool(defHome.get(), pool)) {
+        if (defHome.isPresent() && hasBin(defHome.get())) {
             return Resolved.found(installed(defHome.get()), Tier.DEFAULT, null);
         }
         Optional<String> defId = defaults.defaultId();
         if (defId.isPresent()) {
             try {
                 Optional<InstalledJdk> d = reg.find(defId.get());
-                if (d.isPresent() && inPool(d.get().home(), pool)) {
+                if (d.isPresent()) {
                     return Resolved.found(d.get(), Tier.DEFAULT, defId.get());
                 }
             } catch (IOException ignored) {
                 // unreadable registry — fall through to the de-facto policy
             }
         }
-        Optional<JdkHit> defacto = DefaultJdkPolicy.choose(pool, latestLtsMajor);
+        Optional<JdkHit> defacto = DefaultJdkPolicy.choose(hits, latestLtsMajor);
         if (defacto.isPresent()) {
             return Resolved.found(installed(defacto.get().home()), Tier.DEFAULT, null);
         }
@@ -197,32 +181,11 @@ public final class JdkResolution {
         // Ambient JAVA_HOME / GRAALVM_HOME / PATH — only for the build path; the
         // shell hook must not re-export the shell's own JDK as a jk activation.
         if (envFallback) {
-            if ((r = envHome(requestJavaHome(req), Tier.JAVA_HOME, lockFloor)) != null) return r;
-            if ((r = envHome(req.env().apply("GRAALVM_HOME"), Tier.GRAALVM_HOME, lockFloor)) != null) return r;
+            if ((r = envHome(requestJavaHome(req), Tier.JAVA_HOME)) != null) return r;
+            if ((r = envHome(req.env().apply("GRAALVM_HOME"), Tier.GRAALVM_HOME)) != null) return r;
             Optional<Path> onPath = ActiveJavac.home();
-            if (onPath.isPresent() && hasBin(onPath.get()) && meetsFloor(onPath.get(), lockFloor)) {
+            if (onPath.isPresent() && hasBin(onPath.get())) {
                 return Resolved.found(installed(onPath.get()), Tier.PATH, null);
-            }
-            // Nothing anywhere clears the lock's floor. A real vendor/major is an install;
-            // an unknown-vendor suggestion is poison from a dropped manifest pin — settle
-            // on whatever is already installed instead of `no JDK matches nosuchvendor-99`.
-            JdkPin lockPin = req.lockJdk();
-            if (canInstall && lockFloor != null && lockPin != null) {
-                if (LockPinMatch.suggestionIsInstallable(lockPin)) {
-                    return Resolved.install(Tier.LOCKFILE, LockPinMatch.installSpec(lockPin));
-                }
-                Optional<JdkHit> settled = DefaultJdkPolicy.choose(hits, latestLtsMajor);
-                if (settled.isPresent()) {
-                    return Resolved.found(installed(settled.get().home()), Tier.DEFAULT, null);
-                }
-                if ((r = envHome(requestJavaHome(req), Tier.JAVA_HOME, null)) != null) return r;
-                if ((r = envHome(req.env().apply("GRAALVM_HOME"), Tier.GRAALVM_HOME, null)) != null) {
-                    return r;
-                }
-                Optional<Path> pathHome = ActiveJavac.home();
-                if (pathHome.isPresent() && hasBin(pathHome.get())) {
-                    return Resolved.found(installed(pathHome.get()), Tier.PATH, null);
-                }
             }
             // Nothing on disk at all → bootstrap-install the latest LTS (which
             // then becomes the default).
@@ -257,8 +220,7 @@ public final class JdkResolution {
     }
 
     /** A named-spec tier: resolve on disk; else (build) signal install, else (hook) continue. */
-    private static @Nullable Resolved named(
-            @Nullable String spec, Tier tier, JdkRegistry reg, boolean canInstall, @Nullable String lockFloor) {
+    private static @Nullable Resolved named(@Nullable String spec, Tier tier, JdkRegistry reg, boolean canInstall) {
         if (spec == null || spec.isBlank()) return null;
         Path home = homeSpec(spec);
         if (home != null) {
@@ -267,9 +229,6 @@ public final class JdkResolution {
         }
         Optional<InstalledJdk> hit = reg.findBySpec(spec);
         if (hit.isPresent()) {
-            if (lockFloor != null && !inPool(hit.get().home(), meetingFloor(reg.listHits(), lockFloor))) {
-                return null;
-            }
             return Resolved.found(hit.get(), tier, spec);
         }
         return canInstall ? Resolved.install(tier, spec) : null;
@@ -300,60 +259,27 @@ public final class JdkResolution {
         } catch (IllegalArgumentException e) {
             return null; // malformed .jdk-version → skip this tier
         }
-        return named(spec, Tier.JDK_VERSION_FILE, reg, canInstall, null);
+        return named(spec, Tier.JDK_VERSION_FILE, reg, canInstall);
     }
 
     /**
-     * Lock {@code [jdk]} pin. A {@code required-*} field must be matched exactly; a suggestion is
-     * only a floor on the major. Build: unsatisfied → would install. Hook: unsatisfied → fall
-     * through with a major floor, unless the pin states a requirement, which a fall-through would
-     * quietly ignore. Only installs whose major is at least {@code javaRelease} are candidates; 0
-     * admits every one.
+     * What the manifest requires, which is not negotiable: an installed JDK that meets it, else
+     * (build) an install of it. The shell hook, which installs nothing, exports nothing rather than
+     * a JDK the build refuses.
      */
-    private static @Nullable Resolved lockfile(
-            @Nullable JdkPin pin, JdkRegistry reg, boolean canInstall, int javaRelease) {
-        if (pin == null) return null;
-        Optional<JdkHit> hit = LockPinMatch.choose(atRelease(reg.listHits(), javaRelease), pin);
-        if (hit.isPresent()) {
-            return Resolved.found(installed(hit.get().home()), Tier.LOCKFILE, LockPinMatch.installSpec(pin));
-        }
-        // A requirement is not negotiable: install it rather than settle for something installed.
-        // A suggestion is only a floor, so an unmet one falls through — later tiers are held to
-        // that floor and install only if nothing anywhere clears it.
-        if (canInstall && pin.hasRequirement()) {
-            return Resolved.install(Tier.LOCKFILE, LockPinMatch.installSpec(pin));
-        }
-        return null;
+    private static Resolved requirement(ToolchainSpec required, JdkRegistry reg, boolean canInstall) {
+        String spec = JdkMatch.installSpec(required);
+        Optional<JdkHit> hit = JdkMatch.choose(reg.listHits(), required);
+        if (hit.isPresent()) return Resolved.found(installed(hit.get().home()), Tier.REQUIRED, spec);
+        return canInstall ? Resolved.install(Tier.REQUIRED, spec) : Resolved.NONE;
     }
 
-    /** Whether {@code r} found a JDK that meets {@code pin}'s requirement. */
-    private static boolean meets(Resolved r, JdkPin pin, JdkRegistry reg) {
+    /** Whether {@code r} found a JDK that meets {@code required}. */
+    private static boolean meets(Resolved r, ToolchainSpec required, JdkRegistry reg) {
         Optional<InstalledJdk> jdk = r.jdkOpt();
         if (jdk.isEmpty()) return false;
-        Optional<JdkHit> hit = LockPinMatch.hitFor(jdk.get().home(), reg.listHits());
-        return hit.isPresent() && LockPinMatch.satisfies(hit.get(), pin);
-    }
-
-    private static List<JdkHit> atRelease(List<JdkHit> hits, int javaRelease) {
-        if (javaRelease <= 0) return hits;
-        List<JdkHit> out = new ArrayList<>();
-        for (JdkHit h : hits) {
-            Integer major = JdkKeywords.leadingMajor(h.version());
-            if (major != null && major >= javaRelease) out.add(h);
-        }
-        return out;
-    }
-
-    private static List<JdkHit> meetingFloor(List<JdkHit> hits, String lockedVersion) {
-        List<JdkHit> out = new ArrayList<>();
-        for (JdkHit h : hits) {
-            if (LockPinMatch.meetsFloor(h.version(), lockedVersion)) out.add(h);
-        }
-        return out;
-    }
-
-    private static boolean inPool(Path home, List<JdkHit> pool) {
-        return LockPinMatch.hitFor(home, pool).isPresent();
+        Optional<JdkHit> hit = JdkMatch.hitFor(jdk.get().home(), reg.listHits());
+        return hit.isPresent() && JdkMatch.satisfies(hit.get(), required);
     }
 
     /**
@@ -367,22 +293,11 @@ public final class JdkResolution {
         return home == null ? null : home.toString();
     }
 
-    private static @Nullable Resolved envHome(@Nullable String home, Tier tier, @Nullable String lockFloor) {
+    private static @Nullable Resolved envHome(@Nullable String home, Tier tier) {
         if (home == null || home.isBlank()) return null;
         Path p = Path.of(home);
-        if (!hasBin(p) || !meetsFloor(p, lockFloor)) return null;
+        if (!hasBin(p)) return null;
         return Resolved.found(installed(p), tier, null);
-    }
-
-    /**
-     * Whether an ambient home clears the lock's floor. No registry knows these homes, so the
-     * version comes off their release file; an unreadable one cannot be shown to clear a floor.
-     */
-    private static boolean meetsFloor(Path home, @Nullable String lockFloor) {
-        if (lockFloor == null) return true;
-        return ToolHealth.javaVersion(home)
-                .map(v -> LockPinMatch.meetsFloor(v, lockFloor))
-                .orElse(false);
     }
 
     /**

@@ -10,7 +10,6 @@ import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DenyPolicy;
 import cc.jumpkick.model.PackageId;
@@ -53,7 +52,7 @@ final class QualityOps {
     // ---- audit -----------------------------------------------------------------------------
 
     private static PackWorkerMain.Outcome audit(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
-        Lockfile lock = LockfileReader.parse(J.str(spec, "lock", ""));
+        Lockfile lock = Quality.lock(spec);
         AuditReport.Severity threshold = AuditReport.Severity.parse(J.str(spec, "severity", "low"));
         LocalDate today = LocalDate.parse(J.str(
                 spec,
@@ -195,7 +194,7 @@ final class QualityOps {
     // ---- deny ------------------------------------------------------------------------------
 
     private static PackWorkerMain.Outcome deny(PackWorkerMain.Exec x, Map<String, Object> spec) {
-        Lockfile lock = LockfileReader.parse(J.str(spec, "lock", ""));
+        Lockfile lock = Quality.lock(spec);
         DenyPolicy policy = new DenyPolicy(
                 J.strs(spec, "deniedSources"),
                 J.strs(spec, "deniedLicenses"),

@@ -7,9 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
@@ -93,15 +92,15 @@ class ToolPinsTest {
             assertThat(row.version()).as("4.2.0 is also published").isEqualTo("4.1.1");
             assertThat(row.checksum()).startsWith("sha256:");
         });
-        assertThat(packagerTools(tmp, build)).containsOnlyKeys(LOADERS);
+        assertThat(packagerTools(tmp, build, lock)).containsOnlyKeys(LOADERS);
     }
 
     @Test
     void an_exact_selector_never_reaches_a_repository(@TempDir Path tmp) throws Exception {
         JkBuild build = boot(tmp, "=4.1.1");
-        pin(tmp, build, bootLock(), null);
+        Lockfile lock = pin(tmp, build, bootLock(), null);
 
-        assertThat(packagerTools(tmp, build)).containsOnlyKeys(LOADERS);
+        assertThat(packagerTools(tmp, build, lock)).containsOnlyKeys(LOADERS);
         assertThat(http.requested())
                 .anySatisfy(path -> assertThat(path).contains("/spring-boot-loader/4.1.1/"))
                 .noneSatisfy(path -> assertThat(path).contains("=4.1.1"))
@@ -111,11 +110,10 @@ class ToolPinsTest {
     @Test
     void a_packager_tool_without_a_row_is_refused(@TempDir Path tmp) throws Exception {
         JkBuild build = boot(tmp, "^4.1");
-        Files.writeString(tmp.resolve("jk-lock.toml"), LockfileWriter.render(bootLock()));
 
-        assertThatThrownBy(() -> packagerTools(tmp, build))
+        assertThatThrownBy(() -> packagerTools(tmp, build, bootLock()))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("has no [[tool]] row for " + BOOT + ":spring-boot-loader:4.1.1");
+                .hasMessageContaining("has no tool row for " + BOOT + ":spring-boot-loader:4.1.1");
     }
 
     @Test
@@ -126,10 +124,9 @@ class ToolPinsTest {
         for (ToolEntry row : lock.tools()) {
             tampered.add(ToolEntry.single(Coordinate.parse(row.coordinate() + ":" + row.version()), "0".repeat(64)));
         }
-        Files.writeString(tmp.resolve("jk-lock.toml"), LockfileWriter.render(lock.withTools(tampered)));
         forgetFetches();
 
-        assertThatThrownBy(() -> packagerTools(tmp, build))
+        assertThatThrownBy(() -> packagerTools(tmp, build, lock.withTools(tampered)))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("jk-lock.toml pins sha256 " + "0".repeat(64));
     }
@@ -137,7 +134,7 @@ class ToolPinsTest {
     @Test
     void every_jar_of_a_closure_is_pinned_and_the_build_fetches_exactly_those(@TempDir Path tmp) throws Exception {
         JkBuild build = generator(tmp);
-        Lockfile lock = pin(tmp, build, Lockfile.empty("test"), null);
+        Lockfile lock = pin(tmp, build, Lockfile.EMPTY, null);
 
         ToolEntry closure =
                 Objects.requireNonNull(ToolEntry.closureIn(lock.tools(), GEN + ":gen-cli:1.0", List.of(), null));
@@ -146,8 +143,7 @@ class ToolPinsTest {
                 .isNotNull()
                 .extracting(ToolEntry::checksum)
                 .isEqualTo("sha256:" + Hashing.sha256Hex(bytes("core")));
-        assertThat(LockfileReader.read(tmp.resolve("jk-lock.toml")).tools())
-                .containsExactlyInAnyOrderElementsOf(lock.tools());
+        assertThat(LockSection.canonical(lock).tools()).containsExactlyInAnyOrderElementsOf(lock.tools());
 
         http.clearRequests();
         Path dir = Objects.requireNonNull(stepTools(tmp, build, lock).get("generator"));
@@ -162,11 +158,11 @@ class ToolPinsTest {
     @Test
     void a_relock_keeps_the_pinned_closure_without_asking_a_repository(@TempDir Path tmp) throws Exception {
         JkBuild build = generator(tmp);
-        Lockfile first = pin(tmp, build, Lockfile.empty("test"), null);
+        Lockfile first = pin(tmp, build, Lockfile.EMPTY, null);
         forgetFetches();
         http.clearRequests();
 
-        Lockfile again = pin(tmp, build, Lockfile.empty("test"), first);
+        Lockfile again = pin(tmp, build, Lockfile.EMPTY, first);
 
         assertThat(again.tools()).containsExactlyInAnyOrderElementsOf(first.tools());
         assertThat(http.requested()).isEmpty();
@@ -176,15 +172,15 @@ class ToolPinsTest {
     void a_closure_without_a_row_is_refused(@TempDir Path tmp) throws Exception {
         JkBuild build = generator(tmp);
 
-        assertThatThrownBy(() -> stepTools(tmp, build, Lockfile.empty("test")))
+        assertThatThrownBy(() -> stepTools(tmp, build, Lockfile.EMPTY))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("pins no [[tool]] closure for " + GEN + ":gen-cli:1.0");
+                .hasMessageContaining("pins no tool closure for " + GEN + ":gen-cli:1.0");
     }
 
     @Test
     void a_closure_jar_of_other_bytes_than_its_row_is_refused(@TempDir Path tmp) throws Exception {
         JkBuild build = generator(tmp);
-        Lockfile lock = pin(tmp, build, Lockfile.empty("test"), null);
+        Lockfile lock = pin(tmp, build, Lockfile.EMPTY, null);
         List<ToolEntry> tampered = new ArrayList<>();
         for (ToolEntry row : lock.tools()) {
             boolean core = "com.example.gen:gen-core".equals(row.coordinate()) && !row.isClosure();
@@ -207,7 +203,7 @@ class ToolPinsTest {
         upstream.pom(FAM, "fam-model", "1.0", MavenStub.emptyPom(FAM, "fam-model", "1.0"));
         upstream.pomWithoutJar(FAM, "fam-model", "1.1");
 
-        Lockfile lock = pin(tmp, family(tmp), Lockfile.empty("test"), null);
+        Lockfile lock = pin(tmp, family(tmp), Lockfile.EMPTY, null);
 
         ToolEntry closure = Objects.requireNonNull(ToolEntry.closureIn(
                 lock.tools(), FAM + ":fam-core:^1.0", List.of(FAM + ":fam-resolver:^1.0"), FAM + ":fam-bom:^1.0"));
@@ -223,7 +219,7 @@ class ToolPinsTest {
         upstream.pom(FAM, "fam-model", "1.0", MavenStub.emptyPom(FAM, "fam-model", "1.0"));
         upstream.pom(FAM, "fam-model", "1.1", MavenStub.emptyPom(FAM, "fam-model", "1.1"));
 
-        Lockfile lock = pin(tmp, family(tmp), Lockfile.empty("test"), null);
+        Lockfile lock = pin(tmp, family(tmp), Lockfile.EMPTY, null);
 
         assertThat(lock.tools()).anySatisfy(row -> assertThat(row.closure())
                 .containsExactlyInAnyOrder(FAM + ":fam-core:1.1", FAM + ":fam-resolver:1.1", FAM + ":fam-model:1.1"));
@@ -236,15 +232,15 @@ class ToolPinsTest {
         upstream.pomWithoutJar(FAM, "fam-model", "1.1");
         JkBuild build = family(tmp);
 
-        assertThatThrownBy(() -> pin(tmp, build, Lockfile.empty("test"), null))
+        assertThatThrownBy(() -> pin(tmp, build, Lockfile.EMPTY, null))
                 .hasMessageContaining("no release it admits has its whole closure served")
                 .hasMessageContaining("com.example.fam:fam-model:1.0");
     }
 
-    /** {@code lock} with the module's tool rows pinned, written beside its manifest. */
+    /** {@code lock} with the module's tool rows pinned. */
     private Lockfile pin(Path dir, JkBuild build, Lockfile lock, @Nullable Lockfile previous) throws IOException {
         Cas cas = new Cas(dir.resolve("cas"));
-        Lockfile pinned = ToolPins.pin(
+        return ToolPins.pin(
                 lock,
                 previous,
                 dir,
@@ -256,13 +252,10 @@ class ToolPinsTest {
                         warned.add(message);
                     }
                 });
-        Files.writeString(dir.resolve("jk-lock.toml"), LockfileWriter.render(pinned));
-        return pinned;
     }
 
-    private static Map<String, Path> packagerTools(Path dir, JkBuild build) throws Exception {
-        return PluginBuild.fetchPackagerDependencies(
-                build, dir, new Cas(dir.resolve("cas")), dir.resolve("jk-lock.toml"), null);
+    private static Map<String, Path> packagerTools(Path dir, JkBuild build, Lockfile lock) throws Exception {
+        return PluginBuild.fetchPackagerDependencies(build, dir, new Cas(dir.resolve("cas")), lock, null);
     }
 
     private static Map<String, Path> stepTools(Path dir, JkBuild build, Lockfile lock) throws Exception {
@@ -280,19 +273,15 @@ class ToolPinsTest {
     }
 
     private Lockfile bootLock() {
-        return new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(new Lockfile.Artifact(
-                        BOOT + ":spring-boot",
-                        "4.1.1",
-                        "central+" + http.base(),
-                        "sha256:abcd",
-                        null,
-                        List.of(Scope.MAIN),
-                        List.of(),
-                        BOOT + ":spring-boot-dependencies:4.1.1")));
+        return new Lockfile(List.of(new Lockfile.Artifact(
+                BOOT + ":spring-boot",
+                "4.1.1",
+                "central+" + http.base(),
+                "sha256:abcd",
+                null,
+                List.of(Scope.MAIN),
+                List.of(),
+                BOOT + ":spring-boot-dependencies:4.1.1")));
     }
 
     /** A module of a plugin whose one step tool is the closure of {@code gen-cli} over {@code gen-core}. */

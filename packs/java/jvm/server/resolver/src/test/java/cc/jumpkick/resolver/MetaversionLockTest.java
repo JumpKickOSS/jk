@@ -84,7 +84,7 @@ class MetaversionLockTest {
     /** A classified edge is otherwise exact on the version the POM wrote; the metaversion is never that version. */
     @Test
     void a_classified_edge_asking_for_release_lands_on_the_newest_release(@TempDir Path tempDir) throws Exception {
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project("asks-classified"), "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project("asks-classified"));
 
         Lockfile.Artifact natives = row(lock, "com.foo:leaf:jar:natives");
         assertThat(natives.version()).isEqualTo("2.0");
@@ -94,7 +94,7 @@ class MetaversionLockTest {
 
     @Test
     void release_lands_on_the_newest_release_and_never_a_snapshot(@TempDir Path tempDir) throws Exception {
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project("asks-release"), "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project("asks-release"));
 
         assertThat(row(lock, LEAF).version()).isEqualTo("2.0");
         assertThat(declared(tempDir, lock, "com.foo:asks-release:jar:", row(lock, LEAF)))
@@ -103,7 +103,7 @@ class MetaversionLockTest {
 
     @Test
     void latest_lands_on_the_newest_version_the_repository_serves(@TempDir Path tempDir) throws Exception {
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project("asks-latest"), "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project("asks-latest"));
 
         Lockfile.Artifact leaf = row(lock, LEAF);
         assertThat(leaf.version()).isEqualTo("3.0-SNAPSHOT");

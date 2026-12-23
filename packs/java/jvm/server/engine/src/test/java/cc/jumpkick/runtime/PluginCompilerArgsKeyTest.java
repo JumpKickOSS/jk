@@ -5,15 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.plugin.manifest.PluginDescriptorStore;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,13 +45,13 @@ class PluginCompilerArgsKeyTest {
         String hex = pin(project, "hello-a");
         Path toml = project.resolve("jk.toml");
 
-        // Declared, not yet locked: the table validates softly and contributes nothing.
+        // Declared, not yet materialized: the table validates softly and contributes nothing.
         JkBuild before = JkBuildParser.parse(toml);
         assertThat(before.pluginConfig("hello")).isEmpty();
         assertThat(PluginContributions.javacArgs(before, project, Set.of())).doesNotContain("-parameters");
 
-        // The lock pins the plugin and the engine extracts its manifest; jk.toml is untouched.
-        lockAndMaterialize(project, hex, WITH_PARAMETERS);
+        // The engine extracts the pinned plugin's manifest; jk.toml is untouched.
+        materialize(project, hex, WITH_PARAMETERS);
 
         JkBuild after = JkBuildParser.parse(toml);
         assertThat(after.pluginConfig("hello"))
@@ -84,18 +81,8 @@ class PluginCompilerArgsKeyTest {
         return hex;
     }
 
-    /** What `jk lock` leaves behind for a path pin: the lock row and the materialized manifest. */
-    private static void lockAndMaterialize(Path project, String hex, String manifest) throws Exception {
-        Files.writeString(
-                project.resolve("jk-lock.toml"),
-                LockfileWriter.render(new Lockfile(
-                        Lockfile.CURRENT_VERSION,
-                        "test",
-                        Lockfile.RESOLUTION_ALGORITHM,
-                        null,
-                        null,
-                        List.of(),
-                        List.of(new Lockfile.PluginEntry("path:hello", "local", "sha256:" + hex)))));
+    /** What `jk lock` leaves behind for a path pin: the materialized manifest. */
+    private static void materialize(Path project, String hex, String manifest) throws Exception {
         Files.createDirectories(PluginDescriptorStore.storeDir(project));
         Files.writeString(PluginDescriptorStore.fileFor(project, hex), manifest);
     }

@@ -73,22 +73,22 @@ class LockJavaLevelVariantTest {
 
     @Test
     void a_project_on_an_older_java_locks_the_variant_built_for_it(@TempDir Path tmp) throws Exception {
-        Lockfile lock = new LockOrchestrator(repos(tmp)).lock(manifest("app", 17), "test");
+        Lockfile lock = new LockOrchestrator(repos(tmp)).lock(manifest("app", 17));
 
         assertThat(modules(lock)).contains("widget-jdk11").doesNotContain("widget-jdk21");
     }
 
     @Test
     void a_project_on_the_newest_java_locks_the_newest_variant(@TempDir Path tmp) throws Exception {
-        Lockfile lock = new LockOrchestrator(repos(tmp)).lock(manifest("app", 25), "test");
+        Lockfile lock = new LockOrchestrator(repos(tmp)).lock(manifest("app", 25));
 
         assertThat(modules(lock)).contains("widget-jdk21").doesNotContain("widget-jdk11");
     }
 
     @Test
     void a_project_that_declares_no_java_locks_for_the_jdk_it_builds_on(@TempDir Path tmp) throws Exception {
-        Lockfile onOlder = new LockOrchestrator(repos(tmp)).withJdkLevel(17).lock(manifest("app", 0), "test");
-        Lockfile onNewer = new LockOrchestrator(repos(tmp)).withJdkLevel(25).lock(manifest("app", 0), "test");
+        Lockfile onOlder = new LockOrchestrator(repos(tmp)).withJdkLevel(17).lock(manifest("app", 0));
+        Lockfile onNewer = new LockOrchestrator(repos(tmp)).withJdkLevel(25).lock(manifest("app", 0));
 
         assertThat(modules(onOlder)).contains("widget-jdk11").doesNotContain("widget-jdk21");
         assertThat(modules(onNewer)).contains("widget-jdk21").doesNotContain("widget-jdk11");
@@ -100,8 +100,8 @@ class LockJavaLevelVariantTest {
      */
     @Test
     void a_lock_with_no_java_records_the_jdks_its_variants_hold_for(@TempDir Path tmp) throws Exception {
-        Lockfile onOlder = new LockOrchestrator(repos(tmp)).withJdkLevel(17).lock(manifest("app", 0), "test");
-        Lockfile onNewer = new LockOrchestrator(repos(tmp)).withJdkLevel(25).lock(manifest("app", 0), "test");
+        Lockfile onOlder = new LockOrchestrator(repos(tmp)).withJdkLevel(17).lock(manifest("app", 0));
+        Lockfile onNewer = new LockOrchestrator(repos(tmp)).withJdkLevel(25).lock(manifest("app", 0));
 
         assertThat(onOlder.variants()).isEqualTo(new Lockfile.VariantJdk(17, 11, 20));
         assertThat(onNewer.variants()).isEqualTo(new Lockfile.VariantJdk(25, 21, Integer.MAX_VALUE));
@@ -109,15 +109,14 @@ class LockJavaLevelVariantTest {
 
     @Test
     void a_lock_whose_java_is_declared_records_no_jdk(@TempDir Path tmp) throws Exception {
-        Lockfile lock = new LockOrchestrator(repos(tmp)).withJdkLevel(25).lock(manifest("app", 17), "test");
+        Lockfile lock = new LockOrchestrator(repos(tmp)).withJdkLevel(25).lock(manifest("app", 17));
 
         assertThat(lock.variants()).isNull();
     }
 
     @Test
     void a_lock_reaching_no_variant_per_jvm_records_no_jdk(@TempDir Path tmp) throws Exception {
-        Lockfile lock =
-                new LockOrchestrator(repos(tmp)).withJdkLevel(17).lock(pinning(manifest("app", 0), "2.0.0"), "test");
+        Lockfile lock = new LockOrchestrator(repos(tmp)).withJdkLevel(17).lock(pinning(manifest("app", 0), "2.0.0"));
 
         assertThat(lock.variants()).isNull();
     }
@@ -133,14 +132,14 @@ class LockJavaLevelVariantTest {
         Lockfile solved = new LockOrchestrator(repos(tmp))
                 .withJdkLevel(17)
                 .withMembers(members)
-                .lock(root, "test");
+                .lock(root);
 
         assertThat(solved.variants()).isEqualTo(new Lockfile.VariantJdk(17, 11, 20));
     }
 
     @Test
     void a_declared_java_outranks_the_jdk_the_project_builds_on(@TempDir Path tmp) throws Exception {
-        Lockfile lock = new LockOrchestrator(repos(tmp)).withJdkLevel(25).lock(manifest("app", 17), "test");
+        Lockfile lock = new LockOrchestrator(repos(tmp)).withJdkLevel(25).lock(manifest("app", 17));
 
         assertThat(modules(lock)).contains("widget-jdk11").doesNotContain("widget-jdk21");
     }
@@ -151,17 +150,17 @@ class LockJavaLevelVariantTest {
                 .withMembers(List.of(
                         new LockOrchestrator.Member("legacy", manifest("legacy", 17)),
                         new LockOrchestrator.Member("current", manifest("current", 25))))
-                .lock(manifest("root", 25), "test");
+                .lock(manifest("root", 25));
 
         assertThat(modules(lock)).contains("widget-jdk11").doesNotContain("widget-jdk21");
     }
 
     @Test
     void a_relock_after_java_is_lowered_keeps_no_variant_the_new_java_cannot_run(@TempDir Path tmp) throws Exception {
-        Lockfile atNewest = new LockOrchestrator(repos(tmp)).lock(manifest("app", 25), "test");
+        Lockfile atNewest = new LockOrchestrator(repos(tmp)).lock(manifest("app", 25));
 
         Lockfile lowered = new LockOrchestrator(repos(tmp))
-                .lockConservative(manifest("app", 17), atNewest, "test", List.of(), true, ResolveObserver.NOOP);
+                .lockConservative(manifest("app", 17), atNewest, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(modules(atNewest)).contains("widget-jdk21");
         assertThat(modules(lowered)).contains("widget-jdk11").doesNotContain("widget-jdk21");

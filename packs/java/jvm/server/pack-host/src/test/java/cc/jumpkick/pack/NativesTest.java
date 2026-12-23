@@ -7,7 +7,6 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.ActivePlugin;
@@ -312,16 +311,19 @@ class NativesTest {
         Files.writeString(graal.resolve("bin").resolve(GraalLauncher.filenames().getFirst()), "");
         Files.writeString(graal.resolve("release"), "JAVA_VERSION=\"" + java + "\"\n");
         Members.Member m = member(id);
-        Lockfile lock = LockfileReader.parse("""
-                version = 1
-                generated-by = "jk 0.74.0"
-                resolution-algorithm = "pubgrub-v1"
-                """);
         return new Shipping.Context(
                 m,
                 m.build(),
                 new Resolutions.Resolved(
-                        lock, "", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false),
+                        Lockfile.EMPTY,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        false),
                 "toolchain:jdk:x",
                 new Planner.Jdk("toolchain:jdk:x", graal.toString()),
                 "code",

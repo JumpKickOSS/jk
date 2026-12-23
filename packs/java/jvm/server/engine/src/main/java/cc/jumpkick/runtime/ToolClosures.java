@@ -52,7 +52,7 @@ import org.jspecify.annotations.Nullable;
  * <p>{@code jk lock} resolves the closure from the tool's POMs the way it resolves a module's —
  * PubGrub, under BOM pins when {@code managed-by} or {@code with} is set, a Kotlin-multiplatform
  * root redirected to its JVM target so the classpath carries classes and not a metadata jar — and
- * pins it as a closure row naming every jar, each jar a {@code [[tool]]} row of its own. A build
+ * pins it as a closure row naming every jar, each jar a {@code tool} row of its own. A build
  * resolves nothing: it fetches the jars the closure row names, each against its digest, into a
  * staging directory that is published atomically, so a closure is whole or absent. A closure that
  * fails to materialize names the tool, the directory and the cause.
@@ -221,7 +221,7 @@ final class ToolClosures {
         ToolEntry row =
                 lock == null ? null : ToolEntry.closureIn(lock.tools(), rootSpec, dep.with(), dep.managedBySpec());
         if (row == null) {
-            throw new IOException("jk-lock.toml pins no [[tool]] closure for " + rootSpec + "; run jk lock");
+            throw new IOException("jk-lock.toml pins no tool closure for " + rootSpec + "; run jk lock");
         }
         Map<Coordinate, String> pinned = new LinkedHashMap<>();
         for (String jar : row.closure()) {

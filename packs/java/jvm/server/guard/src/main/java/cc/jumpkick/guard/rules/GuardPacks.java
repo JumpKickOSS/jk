@@ -5,9 +5,8 @@ import cc.jumpkick.config.RulePackDeclarations;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.BuildLayout;
-import cc.jumpkick.lock.LockPaths;
+import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.RepoStoreDirs;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,7 +24,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Rule packs: {@code [guards] extends = ["g:a:v", …]} in the root rules file names jars whose entries
  * are a {@code jk-guards.toml} fragment and {@code guard-fixtures/**}. A pack is fetched and pinned
- * like any artifact: its {@code [[plugin]]} row in {@code jk-lock.toml} carries the coordinate, the
+ * like any artifact: its {@code plugin} row in {@code jk-lock.toml} carries the coordinate, the
  * version, the {@code source} it came from and its sha256, whoever publishes it. The loader locates
  * the jar offline through that pin, refuses bytes that are not the pinned ones, and unpacks it once
  * per sha under {@code
@@ -83,12 +82,12 @@ public final class GuardPacks {
      */
     public static @Nullable String unpackedOtherThanPinned(Path root, Coordinate c) {
         try {
-            if (!Files.isRegularFile(LockPaths.lockFile(root))) return null;
-            Lockfile.PluginEntry pin = pin(root, c);
+            if (HeldLock.get() == null) return null;
+            Lockfile.PluginEntry pin = pin(c);
             String hex = pin == null ? null : pin.sha256Hex();
             if (hex != null && unpackedAs(unpackedDir(root, c), hex)) return null;
         } catch (IOException | RuntimeException unreadable) {
-            return "pack " + c.gav() + ": jk-lock.toml is unreadable (" + unreadable.getMessage() + ")";
+            return "pack " + c.gav() + " cannot be read where it is unpacked (" + unreadable.getMessage() + ")";
         }
         return "pack " + c.gav() + " is not unpacked at the bytes jk-lock.toml pins for it; run jk build";
     }
@@ -105,11 +104,11 @@ public final class GuardPacks {
         return unpackedDir.resolve(FRAGMENT);
     }
 
-    /** The pin the lock carries for a pack, or {@code null}. */
-    public static Lockfile.@Nullable PluginEntry pin(Path root, Coordinate c) throws IOException {
-        Path lock = LockPaths.lockFile(root);
-        if (!Files.isRegularFile(lock)) return null;
-        for (Lockfile.PluginEntry e : LockfileReader.read(lock).plugins()) {
+    /** The pin the run's lock carries for a pack, or {@code null}. */
+    private static Lockfile.@Nullable PluginEntry pin(Coordinate c) {
+        Lockfile lock = HeldLock.get();
+        if (lock == null) return null;
+        for (Lockfile.PluginEntry e : lock.plugins()) {
             if (e.coordinate().equals(c.ga()) && e.version().equals(c.version())) return e;
         }
         return null;
@@ -122,7 +121,7 @@ public final class GuardPacks {
      */
     public static @Nullable Path locateJar(Coordinate c, Lockfile.PluginEntry pin, Path store) throws IOException {
         String hex = pin.sha256Hex();
-        if (hex != null && hex.length() > 4) {
+        if (hex.length() > 4) {
             Path cas = store.resolve("sha256")
                     .resolve(hex.substring(0, 2))
                     .resolve(hex.substring(2, 4))
@@ -193,7 +192,7 @@ public final class GuardPacks {
                 problems.add("[guards] extends: `" + text + "` is not group:artifact:version");
                 continue;
             }
-            Lockfile.PluginEntry pin = pin(root, c);
+            Lockfile.PluginEntry pin = pin(c);
             Path dir = unpackedDir(root, c);
             if (pin == null) {
                 // The unpacked directory is the artifact's, whatever version unpacked it: reading it
@@ -202,10 +201,6 @@ public final class GuardPacks {
                 continue;
             }
             String hex = pin.sha256Hex();
-            if (hex == null) {
-                problems.add("pack " + c.gav() + " is pinned without a checksum; run jk lock to pin its bytes");
-                continue;
-            }
             if (unpackedAs(dir, hex)) continue; // `jk lock` already unpacked these bytes
             Path jar = locateJar(c, pin, store);
             if (jar == null) {

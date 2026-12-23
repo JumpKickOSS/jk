@@ -13,9 +13,8 @@ import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.lock.LockClosureStamp;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
@@ -88,15 +87,15 @@ public final class LockClosures {
         Cas cas = JkStores.storeCas();
         Map<String, ToolEntry> answered = new LinkedHashMap<>();
         Map<Coordinate, String> known = null;
-        // Inputs are read off the lock as it will read back from disk, so the next jk lock, which
-        // reads the file as its previous lock, computes the same digest for the same rows.
+        // Inputs are read off the lock as it will read back, so the next jk lock, which has it as its
+        // previous one, computes the same digest for the same rows.
         Lockfile written = null;
         for (Map.Entry<Path, JkBuild> module : modules.entrySet()) {
             Path dir = module.getKey();
             JkBuild build = module.getValue();
             List<PluginContributions.LockClosureDep> closures = PluginContributions.lockClosures(build, dir);
             if (closures.isEmpty()) continue;
-            if (written == null) written = LockfileReader.parse(LockfileWriter.render(lock));
+            if (written == null) written = LockSection.canonical(lock);
             Lockfile view = view(written, lockDir, dir);
             String modulePath = LockClosureInputs.module(lockDir, dir);
             for (PluginContributions.LockClosureDep closure : closures) {
@@ -214,13 +213,7 @@ public final class LockClosures {
      * lock pins them, planned and not built. A closure the lock answers nothing for is a stale lock.
      */
     static List<Repo> planned(
-            JkBuild build,
-            Path lockDir,
-            Path moduleDir,
-            @Nullable String pluginId,
-            Cas cas,
-            Lockfile lock,
-            Lockfile view)
+            JkBuild build, Path lockDir, Path moduleDir, @Nullable String pluginId, Cas cas, Lockfile lock)
             throws IOException {
         List<Repo> out = new ArrayList<>();
         RepoGroup[] repos = {null};
@@ -234,7 +227,7 @@ public final class LockClosures {
         for (PluginContributions.LockClosureDep closure : PluginContributions.lockClosures(build, moduleDir)) {
             if (pluginId != null && !closure.manifest().id().equals(pluginId)) continue;
             out.add(new Repo(
-                    closure, requireRow(closure, lockDir, moduleDir, lock).files(), cas, group, m2(lock)));
+                    closure, requireRow(closure, lockDir, moduleDir, lock).files(), cas, group, m2()));
         }
         return out;
     }
@@ -337,12 +330,11 @@ public final class LockClosures {
     }
 
     /**
-     * Whether the Maven local repository holds {@code lock}'s repository artifacts, as the compile
-     * classpath reads them: integration on, and no locked module opted out.
+     * Whether the Maven local repository holds the repository artifacts, as the compile
+     * classpath reads them.
      */
-    private static boolean m2(Lockfile lock) {
-        return JkM2Config.resolve().integration()
-                && lock.modules().stream().noneMatch(m -> Boolean.FALSE.equals(m.m2integration()));
+    private static boolean m2() {
+        return JkM2Config.resolve().integration();
     }
 
     /**
@@ -374,7 +366,7 @@ public final class LockClosures {
             }
         }
         Path dir = Files.createTempDirectory(Files.createDirectories(ToolClosures.root(cas)), ".seed-");
-        link(bytes(known, cas, repos, false, m2(view)), dir);
+        link(bytes(known, cas, repos, false, m2()), dir);
         return dir;
     }
 
@@ -415,7 +407,7 @@ public final class LockClosures {
 
     /**
      * Every digest {@code lock} and {@code previous} already pin, by coordinate: the {@code
-     * [[artifact]]} rows' checksums, the tools' single-artifact rows and the files of every resolved
+     * artifact} rows' checksums, the tools' single-artifact rows and the files of every resolved
      * row. A closure file one of them names keeps that digest and is not downloaded to learn it.
      */
     private static Map<Coordinate, String> knownDigests(Lockfile lock, @Nullable Lockfile previous) {

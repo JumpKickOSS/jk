@@ -59,7 +59,7 @@ class LockRelocationStubTest {
         RepoGroup repos =
                 RepoGroup.of(new MavenRepo("maven-stub", http.base(), new Http(), new Cas(dir.resolve("cache"))));
 
-        Lockfile lock = new LockOrchestrator(repos).lock(project("com.foo:old", "=1.0"), "test");
+        Lockfile lock = new LockOrchestrator(repos).lock(project("com.foo:old", "=1.0"));
 
         Lockfile.Artifact stub = lock.artifacts().stream()
                 .filter(a -> a.name().startsWith("com.foo:old"))
@@ -96,9 +96,7 @@ class LockRelocationStubTest {
                 RepoGroup.of(new MavenRepo("maven-stub", http.base(), new Http(), new Cas(dir.resolve("cache"))));
 
         Lockfile lock = new LockOrchestrator(repos)
-                .lock(
-                        project(new Dependency("com.foo:old", VersionSelector.parse("=1.0")).withClassifier("natives")),
-                        "test");
+                .lock(project(new Dependency("com.foo:old", VersionSelector.parse("=1.0")).withClassifier("natives")));
 
         assertThat(lock.artifacts())
                 .extracting(Lockfile.Artifact::name)

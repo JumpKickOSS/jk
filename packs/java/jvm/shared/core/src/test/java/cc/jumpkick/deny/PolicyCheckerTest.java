@@ -33,25 +33,17 @@ class PolicyCheckerTest {
 
     @Test
     void no_policy_yields_no_violations() {
-        Lockfile lock = new Lockfile(
-                5,
-                "jk test",
-                "pubgrub-v1",
-                List.of(pkg("g:a", "1.0", "central+https://repo.maven.apache.org/maven2/")));
+        Lockfile lock = new Lockfile(List.of(pkg("g:a", "1.0", "central+https://repo.maven.apache.org/maven2/")));
         var violations = new PolicyChecker(DenyPolicy.permissive()).check(lock);
         assertThat(violations).isEmpty();
     }
 
     @Test
     void denied_source_host_flags_packages_from_that_host() {
-        Lockfile lock = new Lockfile(
-                5,
-                "jk test",
-                "pubgrub-v1",
-                List.of(
-                        pkg("g:a", "1.0", "central+https://repo.maven.apache.org/maven2/"),
-                        pkg("g:b", "1.0", "jcenter+https://jcenter.bintray.com/"),
-                        pkg("g:c", "1.0", "nexus+https://nexus.example.com/repository/maven-public/")));
+        Lockfile lock = new Lockfile(List.of(
+                pkg("g:a", "1.0", "central+https://repo.maven.apache.org/maven2/"),
+                pkg("g:b", "1.0", "jcenter+https://jcenter.bintray.com/"),
+                pkg("g:c", "1.0", "nexus+https://nexus.example.com/repository/maven-public/")));
 
         DenyPolicy policy =
                 new DenyPolicy(List.of("jcenter.bintray.com"), List.of(), List.of(), DenyPolicy.YankedPolicy.DENY);
@@ -63,8 +55,7 @@ class PolicyCheckerTest {
 
     @Test
     void suffix_match_flags_subdomain() {
-        Lockfile lock = new Lockfile(
-                5, "jk test", "pubgrub-v1", List.of(pkg("g:a", "1.0", "shady+https://artifacts.shady-corp.example/")));
+        Lockfile lock = new Lockfile(List.of(pkg("g:a", "1.0", "shady+https://artifacts.shady-corp.example/")));
         DenyPolicy policy =
                 new DenyPolicy(List.of("shady-corp.example"), List.of(), List.of(), DenyPolicy.YankedPolicy.DENY);
         var violations = new PolicyChecker(policy).check(lock);
@@ -75,16 +66,12 @@ class PolicyCheckerTest {
     @Test
     void a_denied_host_is_found_behind_user_info_and_a_trailing_dot() {
         DenyPolicy policy = new DenyPolicy(List.of("evil.com"), List.of(), List.of(), DenyPolicy.YankedPolicy.DENY);
-        Lockfile lock = new Lockfile(
-                5,
-                "jk test",
-                "pubgrub-v1",
-                List.of(
-                        pkg("g:a", "1.0", "r+https://user:pw@evil.com/repo/"),
-                        pkg("g:b", "1.0", "r+https://evil.com./repo/"),
-                        pkg("g:c", "1.0", "r+https://repo.evil.com.:8443/"),
-                        pkg("g:d", "1.0", "r+https://evil.com?x=@good.org"),
-                        pkg("g:e", "1.0", "r+https://good.org/evil.com")));
+        Lockfile lock = new Lockfile(List.of(
+                pkg("g:a", "1.0", "r+https://user:pw@evil.com/repo/"),
+                pkg("g:b", "1.0", "r+https://evil.com./repo/"),
+                pkg("g:c", "1.0", "r+https://repo.evil.com.:8443/"),
+                pkg("g:d", "1.0", "r+https://evil.com?x=@good.org"),
+                pkg("g:e", "1.0", "r+https://good.org/evil.com")));
         assertThat(new PolicyChecker(policy).check(lock))
                 .extracting(PolicyChecker.Violation::module)
                 .containsExactly("g:a", "g:b", "g:c", "g:d");
@@ -128,15 +115,11 @@ class PolicyCheckerTest {
                 [java.deny.licenses]
                 deny = ["GPL-*", "AGPL-*"]
                 """);
-        Lockfile lock = new Lockfile(
-                1,
-                "jk",
-                "pubgrub-v1",
-                List.of(
-                        row("com.acme:gpl:jar:").withLicenses(List.of("GPL-3.0-only")),
-                        row("com.acme:dual:jar:").withLicenses(List.of("GPL-2.0-only", "MIT")),
-                        row("com.acme:none:jar:").withLicenses(List.of()),
-                        row("com.acme:unrecorded:jar:")));
+        Lockfile lock = new Lockfile(List.of(
+                row("com.acme:gpl:jar:").withLicenses(List.of("GPL-3.0-only")),
+                row("com.acme:dual:jar:").withLicenses(List.of("GPL-2.0-only", "MIT")),
+                row("com.acme:none:jar:").withLicenses(List.of()),
+                row("com.acme:unrecorded:jar:")));
         assertThat(new PolicyChecker(policy).check(lock))
                 .extracting(PolicyChecker.Violation::module)
                 .containsExactly("com.acme:gpl:jar:");

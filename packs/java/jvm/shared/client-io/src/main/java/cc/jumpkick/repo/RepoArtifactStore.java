@@ -707,7 +707,7 @@ public final class RepoArtifactStore {
     /** This store's on-disk identity; {@code null} for {@link #NONE}. */
     /**
      * What a lock row records as the {@code source} of a file this store holds: {@code
-     * <name>+<url>/} for a repository's store, as an {@code [[artifact]]} row names the repository
+     * <name>+<url>/} for a repository's store, as an {@code artifact} row names the repository
      * that fetched it, and the bare {@code jk-local} for the first-party shelf; {@code null} for a
      * tree with no known origin.
      */

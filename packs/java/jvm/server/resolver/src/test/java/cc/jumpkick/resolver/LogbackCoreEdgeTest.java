@@ -36,7 +36,7 @@ class LogbackCoreEdgeTest {
                 List.of(Dependency.of(
                         "platform", "io.micronaut.platform:micronaut-platform", VersionSelector.parse("=5.1.0"))));
         JkBuild project = new JkBuild(new Project("com.example", "demo", "0.1.0", 25), new JkBuild.Dependencies(by));
-        Lockfile lock = new LockOrchestrator(RepoGroup.of(central)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(RepoGroup.of(central)).lock(project);
         Lockfile.Artifact classic = lock.artifacts().stream()
                 .filter(a -> a.packageKey().startsWith("ch.qos.logback:logback-classic"))
                 .findFirst()

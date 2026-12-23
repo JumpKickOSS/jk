@@ -115,7 +115,7 @@ class LockSnapshotRefreshTest {
         EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
         byScope.put(Scope.MAIN, List.of(new Dependency("com.foo:lib", VersionSelector.parse("=" + version))));
         JkBuild project = new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
-        return new LockOrchestrator(new RepoGroup(List.of(releases, snapshotRepo))).lock(project, "test");
+        return new LockOrchestrator(new RepoGroup(List.of(releases, snapshotRepo))).lock(project);
     }
 
     private static MavenRepo localRepo(Path local) {

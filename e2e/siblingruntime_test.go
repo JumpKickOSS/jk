@@ -4,8 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/pelletier/go-toml/v2"
 )
 
 // A member's runtime dependency reaches the members that depend on it: app depends on lib, lib
@@ -58,9 +56,8 @@ public final class Main {
 		t.Fatalf("jk run of app: lib's runtime dependency is not on app's class path\n%s", r)
 	}
 	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
-	app := lockSection(t, lock, "app")
-	if !strings.Contains(app, `name     = "org.apache.commons:commons-lang3:jar:"`) || !strings.Contains(app, `"runtime"`) {
-		t.Errorf("app's lock section does not pin lib's runtime dependency at runtime scope:\n%s", app)
+	if row := lockRow(lock, "[[pack.java.artifact]]", `name = "org.apache.commons:commons-lang3:jar:"`); !strings.Contains(row, `app = ["runtime"]`) {
+		t.Errorf("the lock does not pin lib's runtime dependency for app at runtime scope:\n%s", row)
 	}
 
 	// The runtime edge stops at app's compile: a direct use does not compile.
@@ -68,20 +65,4 @@ public final class Main {
 	if r := e.jk(dir, "build"); r.code == 0 {
 		t.Errorf("app compiled against lib's runtime dependency:\n%s", r)
 	}
-}
-
-// lockSection is member's section of a jk lock (its [pack.java.members] text).
-func lockSection(t *testing.T, text, member string) string {
-	t.Helper()
-	var doc struct {
-		Pack struct {
-			Java struct {
-				Members map[string]string `toml:"members"`
-			} `toml:"java"`
-		} `toml:"pack"`
-	}
-	if err := toml.Unmarshal([]byte(text), &doc); err != nil {
-		t.Fatal(err)
-	}
-	return doc.Pack.Java.Members[member]
 }

@@ -30,9 +30,8 @@ class ProjectIdCacheTest {
     void a_memoized_id_is_answered_from_the_memo_until_refreshed(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), "name = \"demo\"\n");
         String first = ProjectIdCache.idOf(dir.toString());
-        // A lock written behind the memo's back (no writer of ours) is invisible until a refresh.
-        Files.writeString(
-                dir.resolve("jk-lock.toml"), "version = 1\nproject-id = \"0123456789abcdef0123456789abcdef\"\n");
+        // An id written behind the memo's back is invisible until a refresh.
+        Files.writeString(dir.resolve("jk.toml"), "name = \"demo\"\nid = \"0123456789abcdef0123456789abcdef\"\n");
         assertThat(ProjectIdCache.idOf(dir.toString())).isEqualTo(first);
         assertThat(ProjectIdCache.refresh(dir.toString())).isEqualTo("0123456789abcdef0123456789abcdef");
         assertThat(ProjectIdCache.idOf(dir.toString())).isEqualTo("0123456789abcdef0123456789abcdef");

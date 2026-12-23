@@ -143,17 +143,7 @@ quarkus-kotlin = { group = "io.quarkus", name = "quarkus-kotlin" }
 		t.Fatalf("jk lock: %s", r)
 	}
 	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
-	row := func(name string) string {
-		i := strings.Index(lock, `name     = "`+name+`:jar:"`)
-		if i < 0 {
-			return ""
-		}
-		end := strings.Index(lock[i+1:], "[[")
-		if end < 0 {
-			return lock[i:]
-		}
-		return lock[i : i+1+end]
-	}
+	row := func(name string) string { return lockRow(lock, "[[pack.java.artifact]]", `name = "`+name+`:jar:"`) }
 	for _, c := range []struct{ name, declarer, by string }{
 		{"io.quarkus:quarkus-rest-kotlin", "io.quarkus:quarkus-rest", `"io.quarkus:quarkus-rest when io.quarkus:quarkus-kotlin"`},
 		{"io.quarkus:quarkus-vertx-kotlin", "io.quarkus:quarkus-kotlin", `"io.quarkus:quarkus-kotlin when io.quarkus:quarkus-vertx"`},

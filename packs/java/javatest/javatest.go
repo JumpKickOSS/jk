@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,8 +24,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/pelletier/go-toml/v2"
 )
 
 // FixturePackages are the package directories (Maven layout, relative to a repository root) the
@@ -409,7 +406,7 @@ func Mentions(value, p string) bool {
 	}
 }
 
-// LockRow is one [[artifact]] row of a lock's Java section: its package name
+// LockRow is one artifact row of a lock's Java section: its package name
 // (group:artifact:type:classifier), version and sha256 checksum (hex).
 type LockRow struct {
 	Name, Version, SHA256 string
@@ -424,37 +421,39 @@ func (r LockRow) MavenDir() string {
 	return strings.ReplaceAll(parts[0], ".", "/") + "/" + parts[1] + "/" + r.Version
 }
 
-// LockRows reads the artifact rows of a jk-lock.toml: the Java pack's section holds one TOML
-// document per member, so a package two members use has a row in each.
+// lockField is a line of a lock row that says which file it pins.
+var lockField = regexp.MustCompile(`^(name|version|checksum) *= *"([^"]*)"$`)
+
+// LockRows reads the packages a jk-lock.toml's Java section pins, by the lines of its artifact rows
+// alone: the Java tree's own lock is the released jk's that builds it, whose section is laid out as
+// that release lays it out, and what a store is seeded with is the same three facts in any.
 func LockRows(lockFile string) ([]LockRow, error) {
 	b, err := os.ReadFile(lockFile)
 	if err != nil {
 		return nil, err
 	}
-	var lock struct {
-		Pack struct {
-			Java struct {
-				Members map[string]string `toml:"members"`
-			} `toml:"java"`
-		} `toml:"pack"`
-	}
-	if err := toml.Unmarshal(b, &lock); err != nil {
-		return nil, fmt.Errorf("%s: %w", lockFile, err)
-	}
 	var out []LockRow
-	for _, member := range slices.Sorted(maps.Keys(lock.Pack.Java.Members)) {
-		var doc struct {
-			Artifact []struct {
-				Name     string `toml:"name"`
-				Version  string `toml:"version"`
-				Checksum string `toml:"checksum"`
-			} `toml:"artifact"`
+	var row LockRow
+	for line := range strings.Lines(string(b)) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			row = LockRow{} // another table: a row that pins no file ends here
 		}
-		if err := toml.Unmarshal([]byte(lock.Pack.Java.Members[member]), &doc); err != nil {
-			return nil, fmt.Errorf("%s: member %q: %w", lockFile, member, err)
+		m := lockField.FindStringSubmatch(line)
+		if m == nil {
+			continue
 		}
-		for _, a := range doc.Artifact {
-			out = append(out, LockRow{Name: a.Name, Version: a.Version, SHA256: strings.TrimPrefix(a.Checksum, "sha256:")})
+		switch m[1] {
+		case "name":
+			row = LockRow{Name: m[2]}
+		case "version":
+			row.Version = m[2]
+		case "checksum":
+			row.SHA256 = strings.TrimPrefix(m[2], "sha256:")
+			if row.Name != "" {
+				out = append(out, row)
+			}
+			row = LockRow{}
 		}
 	}
 	return out, nil

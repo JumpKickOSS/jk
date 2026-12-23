@@ -1197,7 +1197,7 @@ func TestFormJavaLockMovesByteForByte(t *testing.T) {
 	}
 	lock := filepath.Join(dir, workspace.LockName)
 	held, _ := os.ReadFile(lock)
-	if !strings.Contains(string(held), "[pack.java.members]") {
+	if !strings.Contains(string(held), "[[pack.java.artifact]]") {
 		t.Fatalf("the lock holds no Java section:\n%s", held)
 	}
 	commitAll(t, git, dir, "form 1")

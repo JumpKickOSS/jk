@@ -7,9 +7,8 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.guard.rules.GuardPacks;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import java.net.URI;
@@ -66,16 +65,14 @@ class GuardPinsTest {
     }
 
     @Test
-    void aPinIsALockSectionRowAndAPluginRowOfJksLock() {
+    void aPinIsALockSectionRowAndAPluginRowOfTheGuardsLock() {
         GuardPins.Pin pin = new GuardPins.Pin(
                 "svc", "cc.jumpkick.guards:spring", PackHostMain.VERSION, "ab".repeat(32), GuardPins.SHIPPED_SOURCE);
         assertThat(GuardPins.Pin.of(pin.row())).isEqualTo(pin);
         assertThat(GuardPins.Pin.of(Map.of("root", "."))).isNull();
 
-        Lockfile lock = new Lockfile(Lockfile.CURRENT_VERSION, "jkd", Lockfile.RESOLUTION_ALGORITHM, List.of())
-                .withPlugins(List.of(pin.plugin()));
-        Lockfile.PluginEntry read =
-                LockfileReader.parse(LockfileWriter.render(lock)).plugins().getFirst();
+        Lockfile lock = new Lockfile(List.of()).withPlugins(List.of(pin.plugin()));
+        Lockfile.PluginEntry read = LockSection.canonical(lock).plugins().getFirst();
         assertThat(read.coordinate()).isEqualTo("cc.jumpkick.guards:spring");
         assertThat(read.sha256Hex()).isEqualTo("ab".repeat(32));
         assertThat(read.source()).isEqualTo(GuardPins.SHIPPED_SOURCE);

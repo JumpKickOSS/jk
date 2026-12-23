@@ -78,25 +78,21 @@ class WorkspaceModuleClasspathTest {
         mockit = putJar("com/test/mockit/1.0/mockit-1.0.jar", "mockit");
         launcher = putJar(
                 "org/junit/platform/junit-platform-launcher/6.1.3/junit-platform-launcher-6.1.3.jar", "launcher");
-        lock = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(
-                        row("com.lib:boot", boot, List.of(Scope.MAIN, Scope.TEST), "com.lib:core:jar:@1.0"),
-                        row("com.lib:core", core, List.of(Scope.MAIN, Scope.TEST)),
-                        row("com.test:mockit", mockit, List.of(Scope.TEST)),
-                        row("com.test:testkit", testkit, List.of(Scope.TEST), "com.lib:core:jar:@1.0"),
-                        row("com.web:tomcat", tomcat, List.of(Scope.MAIN)),
-                        row("com.web:web", web, List.of(Scope.MAIN), "com.web:tomcat:jar:@1.0"),
-                        new Lockfile.Artifact(
-                                "org.junit.platform:junit-platform-launcher:jar:",
-                                "6.1.3",
-                                "central+https://repo.maven.apache.org/maven2/",
-                                "sha256:" + Hashing.sha256Hex(launcher),
-                                null,
-                                List.of(Scope.TEST),
-                                List.of())));
+        lock = new Lockfile(List.of(
+                row("com.lib:boot", boot, List.of(Scope.MAIN, Scope.TEST), "com.lib:core:jar:@1.0"),
+                row("com.lib:core", core, List.of(Scope.MAIN, Scope.TEST)),
+                row("com.test:mockit", mockit, List.of(Scope.TEST)),
+                row("com.test:testkit", testkit, List.of(Scope.TEST), "com.lib:core:jar:@1.0"),
+                row("com.web:tomcat", tomcat, List.of(Scope.MAIN)),
+                row("com.web:web", web, List.of(Scope.MAIN), "com.web:tomcat:jar:@1.0"),
+                new Lockfile.Artifact(
+                        "org.junit.platform:junit-platform-launcher:jar:",
+                        "6.1.3",
+                        "central+https://repo.maven.apache.org/maven2/",
+                        "sha256:" + Hashing.sha256Hex(launcher),
+                        null,
+                        List.of(Scope.TEST),
+                        List.of())));
     }
 
     @Test

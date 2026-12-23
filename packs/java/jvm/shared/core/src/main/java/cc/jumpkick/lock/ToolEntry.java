@@ -14,7 +14,7 @@ import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One {@code [[tool]]} row: a tool a plugin fetches, pinned by digest. A Maven artifact row names
+ * One {@code tool} row: a tool a plugin fetches, pinned by digest. A Maven artifact row names
  * its {@code group:artifact}, version and packaging {@code type}; one that is the same artifact on
  * every host carries its {@code classifier} (null for none) and a {@link #checksum} ({@code
  * sha256:<hex>}), and one whose classifier follows the host carries {@link #sha256}, classifier to
@@ -74,28 +74,28 @@ public record ToolEntry(
                     || !with.isEmpty()
                     || managedBy != null) {
                 throw new IllegalArgumentException(
-                        "[[tool]] " + resolvedBy + " names `resolved-by`, `inputs` and `files` alone");
+                        "tool " + resolvedBy + " names `resolved-by`, `inputs` and `files` alone");
             }
             if (!isDigest(inputs)) {
-                throw new IllegalArgumentException("[[tool]] " + resolvedBy + " inputs must be sha256:<hex>");
+                throw new IllegalArgumentException("tool " + resolvedBy + " inputs must be sha256:<hex>");
             }
             for (String file : closure) {
                 int at = file.indexOf(" sha256:");
                 if (at <= 0 || !isDigest(file.substring(at + 1))) {
                     throw new IllegalArgumentException(
-                            "[[tool]] " + resolvedBy + " file `" + file + "` must be `<coordinate> sha256:<hex>`");
+                            "tool " + resolvedBy + " file `" + file + "` must be `<coordinate> sha256:<hex>`");
                 }
             }
             if (plugin == null || plugin.isBlank()) {
-                throw new IllegalArgumentException("[[tool]] " + resolvedBy + " names no `plugin` that answered it");
+                throw new IllegalArgumentException("tool " + resolvedBy + " names no `plugin` that answered it");
             }
             if (module != null && (module.isBlank() || module.startsWith("/") || module.contains(".."))) {
                 throw new IllegalArgumentException(
-                        "[[tool]] " + resolvedBy + " module must be a path under the lock — got: " + module);
+                        "tool " + resolvedBy + " module must be a path under the lock — got: " + module);
             }
         } else if (inputs != null || module != null || plugin != null) {
             throw new IllegalArgumentException(
-                    "[[tool]] " + name + " names `inputs`, `module` or `plugin` without `resolved-by`");
+                    "tool " + name + " names `inputs`, `module` or `plugin` without `resolved-by`");
         } else if (url != null) {
             if (coordinate != null
                     || version != null
@@ -103,7 +103,7 @@ public record ToolEntry(
                     || !sha256.isEmpty()
                     || checksum == null
                     || !closure.isEmpty()) {
-                throw new IllegalArgumentException("[[tool]] " + url + " names a `url` and a `checksum` alone");
+                throw new IllegalArgumentException("tool " + url + " names a `url` and a `checksum` alone");
             }
         } else {
             Objects.requireNonNull(coordinate, "coordinate");
@@ -111,27 +111,27 @@ public record ToolEntry(
             if (!closure.isEmpty()) {
                 if (checksum != null || !sha256.isEmpty()) {
                     throw new IllegalArgumentException(
-                            "[[tool]] " + coordinate + ":" + version + " sets both `closure` and a digest; keep one");
+                            "tool " + coordinate + ":" + version + " sets both `closure` and a digest; keep one");
                 }
             } else if (!with.isEmpty() || managedBy != null) {
                 throw new IllegalArgumentException(
-                        "[[tool]] " + coordinate + " names `with` or `managed-by` without a `closure`");
+                        "tool " + coordinate + " names `with` or `managed-by` without a `closure`");
             } else if ((checksum == null) == sha256.isEmpty()) {
-                throw new IllegalArgumentException("[[tool]] " + coordinate + ":" + version
+                throw new IllegalArgumentException("tool " + coordinate + ":" + version
                         + " needs exactly one of `checksum` or per-platform `sha256`");
             }
             if (!sha256.isEmpty() && classifier != null) {
                 throw new IllegalArgumentException(
-                        "[[tool]] " + coordinate + " names a `classifier` beside per-platform `sha256`");
+                        "tool " + coordinate + " names a `classifier` beside per-platform `sha256`");
             }
         }
         if (checksum != null && !isDigest(checksum)) {
-            throw new IllegalArgumentException("[[tool]] " + name + " checksum must be sha256:<hex>");
+            throw new IllegalArgumentException("tool " + name + " checksum must be sha256:<hex>");
         }
         for (Map.Entry<String, String> platform : sha256.entrySet()) {
             if (!Hashing.isHex(platform.getValue(), 64)) {
                 throw new IllegalArgumentException(
-                        "[[tool]] " + name + " sha256." + platform.getKey() + " must be 64 hex digits");
+                        "tool " + name + " sha256." + platform.getKey() + " must be 64 hex digits");
             }
         }
     }

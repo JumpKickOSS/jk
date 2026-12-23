@@ -2,12 +2,10 @@
 package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.HeldOpen;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.ModuleEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.InstallDestination;
@@ -214,9 +212,6 @@ public final class InstallPlans {
                     && !a.version().isBlank()) {
                 out.put(a.name(), a.version());
             }
-        }
-        for (ModuleEntry m : lock.modules()) {
-            out.put(m.group() + ":" + m.name(), SnapshotQualifier.version(m.version()));
         }
         return out;
     }

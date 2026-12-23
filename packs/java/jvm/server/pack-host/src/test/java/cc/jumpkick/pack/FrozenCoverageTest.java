@@ -6,9 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -22,46 +23,24 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class FrozenCoverageTest {
 
-    private static final String HEAD = """
-            version = 1
-            generated-by = "jk 0.70.0"
-            resolution-algorithm = "pubgrub-v1"
-            jk-min = "0.52.0"
+    private static final Lockfile.Artifact APP = LockRows.jar(
+            "g:app",
+            "1.0",
+            "0addec670fedcd3f113c5c8091d783280d23f75e3acb841b61a9cdb079376a08",
+            Scope.MAIN,
+            "g:lib:jar:@2.0");
 
-            """;
-
-    private static final String APP = """
-            [[artifact]]
-            name     = "g:app:jar:"
-            version  = "1.0"
-            source   = "central+https://repo.maven.apache.org/maven2/"
-            checksum = "sha256:0addec670fedcd3f113c5c8091d783280d23f75e3acb841b61a9cdb079376a08"
-            scopes   = ["main"]
-            deps = [
-              "g:lib:jar:@2.0",
-            ]
-
-            """;
-
-    private static final String LIB = """
-            [[artifact]]
-            name     = "g:lib:jar:"
-            version  = "2.0"
-            source   = "central+https://repo.maven.apache.org/maven2/"
-            checksum = "sha256:deeac157c8de6822878d85d0c7bc8467a19cc8484d37788f7804f039dde280b1"
-            scopes   = ["main"]
-
-            """;
+    private static final Lockfile.Artifact LIB = LockRows.jar(
+            "g:lib", "2.0", "deeac157c8de6822878d85d0c7bc8467a19cc8484d37788f7804f039dde280b1", Scope.MAIN);
 
     @Test
     void a_lock_whose_rows_close_over_their_deps_covers() {
-        assertThat(FrozenCoverage.missingRow(LockfileReader.parse(HEAD + APP + LIB), Set.of()))
-                .isNull();
+        assertThat(FrozenCoverage.missingRow(LockRows.lock(APP, LIB), Set.of())).isNull();
     }
 
     @Test
     void a_dep_without_a_row_is_named_with_the_row_that_needs_it() {
-        Lockfile lock = LockfileReader.parse(HEAD + APP);
+        Lockfile lock = LockRows.lock(APP);
         assertThat(FrozenCoverage.missingRow(lock, Set.of()))
                 .isEqualTo("it has no row for g:lib, which g:app 1.0 depends on");
         assertThat(FrozenCoverage.refusal("app", FrozenCoverage.missingRow(lock, Set.of())))
@@ -71,32 +50,26 @@ class FrozenCoverageTest {
 
     /** {@code g:fx}'s jar, depending on its platform jars, and one row per {@code platforms} entry. */
     private static Lockfile platformLock(String... platforms) {
-        StringBuilder deps = new StringBuilder();
-        StringBuilder rows = new StringBuilder();
+        List<Lockfile.Artifact> rows = new ArrayList<>();
+        List<String> deps = new ArrayList<>();
         for (String p : platforms) {
-            deps.append("  \"g:fx:jar:").append(p).append("@1.0\",\n");
-            rows.append("""
-                    [[artifact]]
-                    name     = "g:fx:jar:%s"
-                    version  = "1.0"
-                    source   = "central+https://repo.maven.apache.org/maven2/"
-                    checksum = "sha256:0addec670fedcd3f113c5c8091d783280d23f75e3acb841b61a9cdb079376a08"
-                    scopes   = ["main"]
-                    platforms = ["%s"]
-
-                    """.formatted(p, p));
+            deps.add("g:fx:jar:" + p + "@1.0");
+            rows.add(new Lockfile.Artifact(
+                            "g:fx:jar:" + p,
+                            "1.0",
+                            LockRows.CENTRAL,
+                            "sha256:0addec670fedcd3f113c5c8091d783280d23f75e3acb841b61a9cdb079376a08",
+                            null,
+                            List.of())
+                    .withPlatforms(List.of(p)));
         }
-        return LockfileReader.parse(HEAD + """
-                [[artifact]]
-                name     = "g:fx:jar:"
-                version  = "1.0"
-                source   = "central+https://repo.maven.apache.org/maven2/"
-                checksum = "sha256:deeac157c8de6822878d85d0c7bc8467a19cc8484d37788f7804f039dde280b1"
-                scopes   = ["main"]
-                deps = [
-                %s]
-
-                """.formatted(deps) + rows);
+        rows.add(LockRows.jar(
+                "g:fx",
+                "1.0",
+                "deeac157c8de6822878d85d0c7bc8467a19cc8484d37788f7804f039dde280b1",
+                Scope.MAIN,
+                deps.toArray(String[]::new)));
+        return new Lockfile(rows);
     }
 
     @ParameterizedTest
@@ -120,7 +93,7 @@ class FrozenCoverageTest {
 
     @Test
     void a_lock_without_platform_rows_covers_every_host() {
-        Lockfile lock = LockfileReader.parse(HEAD + APP + LIB);
+        Lockfile lock = LockRows.lock(APP, LIB);
         assertThat(FrozenCoverage.missingPlatform(lock, Platform.parse("windows-arm64")))
                 .isNull();
         assertThat(FrozenCoverage.missingPlatform(lock, null)).isNull();
@@ -135,7 +108,7 @@ class FrozenCoverageTest {
     /** A workspace member serves its own coordinate: the lock holds no row for it. */
     @Test
     void a_dep_a_sibling_serves_needs_no_row() {
-        assertThat(FrozenCoverage.missingRow(LockfileReader.parse(HEAD + APP), Set.of("g:lib")))
+        assertThat(FrozenCoverage.missingRow(LockRows.lock(APP), Set.of("g:lib")))
                 .isNull();
     }
 
@@ -152,10 +125,10 @@ class FrozenCoverageTest {
                 version = "3.40.1"
                 """);
         List<PluginContributions.LockClosureDep> closures = PluginContributions.lockClosures(quarkus, dir);
-        assertThat(FrozenCoverage.missingClosure(LockfileReader.parse(HEAD + APP + LIB), closures))
+        assertThat(FrozenCoverage.missingClosure(LockRows.lock(APP, LIB), closures))
                 .isEqualTo("it has no quarkus/deployment entries (the closure the quarkus plugin resolves for the"
                         + " lock)");
-        assertThat(FrozenCoverage.missingClosure(LockfileReader.parse(HEAD + APP + LIB), List.of()))
+        assertThat(FrozenCoverage.missingClosure(LockRows.lock(APP, LIB), List.of()))
                 .isNull();
     }
 }

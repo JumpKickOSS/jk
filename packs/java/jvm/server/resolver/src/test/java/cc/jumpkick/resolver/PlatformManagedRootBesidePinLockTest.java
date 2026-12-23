@@ -69,7 +69,7 @@ class PlatformManagedRootBesidePinLockTest {
         JkBuild project = new JkBuild(
                 new Project("com.example", "test", "0.1.0", 25), new JkBuild.Dependencies(Map.copyOf(byScope)));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
 
         assertThat(lock.artifacts())
                 .filteredOn(a -> a.packageKey().equals("com.foo:thing:jar:"))

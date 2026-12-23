@@ -6,13 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.GlobalConfig;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.lock.RepoSource;
 import cc.jumpkick.model.RepositorySpec;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -28,7 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * <p>These cases walk the whole chain that a build walks: the user config file, the parsed {@link
  * RepositorySpec}, the {@link MavenRepo} built from it, the exact {@code source} expression the
- * resolver interpolates, and the rendered {@code jk-lock.toml} text.
+ * resolver interpolates, and what {@code jk-lock.toml} holds.
  */
 class UserConfigRepoLockSourceTest {
 
@@ -69,11 +70,9 @@ class UserConfigRepoLockSourceTest {
         assertThat(source).isEqualTo("internal+https://nexus.example.com/repo/");
         assertThat(source).doesNotContain(TOKEN).doesNotContain(USER).doesNotContain("@");
 
-        // …and through the writer, since the lockfile is the artifact that gets committed.
-        Path lock = tmp.resolve("jk-lock.toml");
-        Files.writeString(lock, LockfileWriter.render(lockfileWith(source)));
-        String rendered = Files.readString(lock);
-        assertThat(rendered).contains("source   = \"" + source + "\"");
+        // …and through the section, since the lockfile is the artifact that gets committed.
+        String rendered = LockSection.of(Map.of("app", lockfileWith(source))).toString();
+        assertThat(rendered).contains("source=" + source);
         assertThat(rendered).doesNotContain(TOKEN);
 
         // The round trip a consumer makes: source → repo URL.
@@ -106,16 +105,12 @@ class UserConfigRepoLockSourceTest {
     }
 
     private static Lockfile lockfileWith(String source) {
-        return new Lockfile(
-                1,
-                "jk-test",
-                "pubgrub",
-                List.of(new Lockfile.Artifact(
-                        "com.acme:lib:jar:",
-                        "1.0.0",
-                        source,
-                        "sha256:" + "0".repeat(64),
-                        "com/acme/lib/1.0.0/lib-1.0.0.jar",
-                        List.of())));
+        return new Lockfile(List.of(new Lockfile.Artifact(
+                "com.acme:lib:jar:",
+                "1.0.0",
+                source,
+                "sha256:" + "0".repeat(64),
+                "com/acme/lib/1.0.0/lib-1.0.0.jar",
+                List.of())));
     }
 }

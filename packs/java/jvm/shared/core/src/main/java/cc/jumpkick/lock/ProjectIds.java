@@ -27,13 +27,4 @@ public final class ProjectIds {
         }
         return s;
     }
-
-    public static boolean isValid(String raw) {
-        try {
-            normalize(raw);
-            return true;
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
 }

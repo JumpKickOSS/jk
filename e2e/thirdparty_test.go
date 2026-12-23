@@ -620,7 +620,7 @@ func TestJavaThirdPartyPluginByCoordinate(t *testing.T) {
 	}
 	lockFile := filepath.Join(consumer, "jk-lock.toml")
 	lock := read(t, lockFile)
-	for _, want := range []string{`coordinate = "com.example:hello-plugin"`, `checksum   = "sha256:` + sha + `"`, `"com.example:hello-extra:1.0 sha256:` + extraSha + `"`, `"cc.jumpkick:jk-plugin-sdk:` + sdkVersion + ` sha256:`} {
+	for _, want := range []string{`name = "com.example:hello-plugin"`, `checksum = "sha256:` + sha + `"`, `"com.example:hello-extra:1.0 sha256:` + extraSha + `"`, `"cc.jumpkick:jk-plugin-sdk:` + sdkVersion + ` sha256:`} {
 		if !strings.Contains(lock, want) {
 			t.Errorf("jk-lock.toml pins no %s:\n%s", want, lock)
 		}

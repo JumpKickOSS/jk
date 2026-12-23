@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.http.PhaseTrace;
+import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.resolver.MemberSolves;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -43,7 +44,7 @@ record MemberTurn(
      * {@code m}'s turn: refused when a frozen resolve's lock does not cover it, else {@code solve}'s
      * answer, a failure said as its diagnostic.
      */
-    static MemberTurn of(String id, Members.Member m, @Nullable String prior, String mode, Solve solve) {
+    static MemberTurn of(String id, Members.Member m, @Nullable Lockfile prior, String mode, Solve solve) {
         // A solve's parts run at once (each tool's closure on its own thread).
         List<Map<String, Object>> warnings = Collections.synchronizedList(new ArrayList<>());
         Consumer<String> warn = line -> {

@@ -4,7 +4,6 @@ package cc.jumpkick.androidsdk;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.http.Http;
@@ -63,21 +62,9 @@ public final class AndroidSdkInstaller {
      * component (Studio's copies count — the root may be a symlink into a Studio SDK).
      */
     public Path ensure(String componentPath) throws IOException, InterruptedException {
-        return ensure(componentPath, null);
-    }
-
-    /**
-     * As {@link #ensure(String)}, verifying the installed/downloaded revision against a
-     * {@code jk-lock.toml} pin when one exists. The feed only ever offers each channel's current
-     * revision, so a drifted component cannot be re-materialized at the pinned revision — jk
-     * reports the drift (stderr) instead of silently building against different tool bytes;
-     * {@code jk lock} refreshes the pin.
-     */
-    public Path ensure(String componentPath, @Nullable String pinnedRevision) throws IOException, InterruptedException {
         Path dir = sdk.componentDir(componentPath);
         if (sdk.installed(componentPath)) {
             PoolUse.touch(sdk.root(), dir);
-            warnOnDrift(componentPath, pinnedRevision);
             return dir;
         }
 
@@ -98,11 +85,6 @@ public final class AndroidSdkInstaller {
                     + "' license; run jk android licenses -y");
         }
 
-        if (pinnedRevision != null && !pinnedRevision.equals(component.revision())) {
-            Log.warn("jk: " + componentPath + ": jk-lock.toml pins revision " + pinnedRevision + ", installing "
-                    + component.revision() + "; run jk lock");
-        }
-
         Path archiveFile = download(archive, componentPath);
         try {
             extractZip(archiveFile, dir);
@@ -110,15 +92,6 @@ public final class AndroidSdkInstaller {
             Files.deleteIfExists(archiveFile);
         }
         return dir;
-    }
-
-    private void warnOnDrift(String componentPath, @Nullable String pinnedRevision) {
-        if (pinnedRevision == null) return;
-        String installed = sdk.installedRevision(componentPath);
-        if (installed != null && !installed.equals(pinnedRevision)) {
-            Log.warn("jk: " + componentPath + ": jk-lock.toml pins revision " + pinnedRevision + ", using installed "
-                    + installed + "; run jk lock");
-        }
     }
 
     /** The parsed feed (fetched once; {@code file:} fixture override for tests). */

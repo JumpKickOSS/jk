@@ -2,42 +2,25 @@
 package cc.jumpkick.lock;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.run.JkThreads;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-/** A held lock answers for its files on every thread, and only while it is held. */
+/** The lock a run holds is what every thread of it reads, and nothing reads it outside. */
 class HeldLockTest {
 
-    private static final String JKD_LOCK = """
-            # jk-lock.toml: written by jk. Edit jk.toml and run jk lock instead of editing this file.
-
-            [pack.java.members]
-            "." = '''
-            version = 1
-            '''
-            """;
-
     @Test
-    void aHeldLockIsReadInPlaceOfTheFile(@TempDir Path dir) throws Exception {
-        Path file = Files.writeString(dir.resolve("jk-lock.toml"), JKD_LOCK);
-        assertThatThrownBy(() -> LockfileReader.read(file)).hasMessageContaining("version");
-
-        Lockfile lock = new Lockfile(Lockfile.CURRENT_VERSION, "jkd", Lockfile.RESOLUTION_ALGORITHM, List.of());
-        Path relative = Path.of("").toAbsolutePath().relativize(file);
-        List<Lockfile> read = HeldLock.reading(
-                List.of(file, file),
+    void a_held_lock_is_read_on_every_thread_of_the_run_and_nowhere_else() throws Exception {
+        assertThat(HeldLock.get()).isNull();
+        Lockfile lock = new Lockfile(List.of());
+        List<Lockfile> read = HeldLock.holding(
                 lock,
-                () -> List.of(
-                        LockfileReader.read(file),
-                        LockfileReader.read(relative),
-                        JkThreads.io().submit(() -> LockfileReader.read(file)).get()));
-        assertThat(read).hasSize(3).allSatisfy(r -> assertThat(r).isSameAs(lock));
-        assertThatThrownBy(() -> LockfileReader.read(file)).hasMessageContaining("version");
+                () -> Arrays.asList(
+                        HeldLock.get(),
+                        JkThreads.io().submit(() -> HeldLock.get()).get()));
+        assertThat(read).hasSize(2).allSatisfy(r -> assertThat(r).isSameAs(lock));
+        assertThat(HeldLock.get()).isNull();
     }
 }

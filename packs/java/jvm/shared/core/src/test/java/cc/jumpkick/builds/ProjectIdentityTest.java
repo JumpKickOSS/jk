@@ -38,7 +38,7 @@ class ProjectIdentityTest {
             assertThat(a.id()).isEqualTo(b.id());
             assertThat(a.source()).isEqualTo(ProjectIdentity.Source.PATH);
             assertThat(a.coord()).isEqualTo("com.example:demo");
-            assertThat(ProjectIds.isValid(a.id())).isTrue();
+            assertThat(ProjectIds.normalize(a.id())).isEqualTo(a.id());
         } finally {
             try (var walk = Files.walk(dir)) {
                 walk.sorted(Comparator.reverseOrder()).forEach(p -> {
@@ -180,53 +180,17 @@ class ProjectIdentityTest {
         return FakePrograms.warmed(dir.resolve(name), body);
     }
 
-    /**
-     * The id is scanned from the lock's head, so a lock this jk cannot read as a whole — one a
-     * newer jk wrote in a schema this one refuses — still routes its history to the same project.
-     */
+    /** The manifest's own id before anything is hashed. */
     @Test
-    void lock_id_is_read_from_a_lock_this_jk_cannot_parse(@TempDir Path dir) throws Exception {
+    void an_explicit_id_wins_over_a_hash(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
+                id = "explicit-project-id-00112233"
                 name = "demo"
                 version = "0.1.0"
 
                 [java]
                 group = "com.example"
                 """);
-        Files.writeString(dir.resolve("jk-lock.toml"), """
-                version = 99
-                generated-by = "jk 9.0.0"
-                resolution-algorithm = "pubgrub-v1"
-                project-id = "ffeeddccbbaa99887766554433221100"
-
-                [[artifact]]
-                name = "g:a:jar:"
-                version = "1.0"
-                source = "central"
-                """);
-        ProjectIdentity id = ProjectIdentity.resolve(dir);
-        assertThat(id.source()).isEqualTo(ProjectIdentity.Source.LOCK);
-        assertThat(id.id()).isEqualTo("ffeeddccbbaa99887766554433221100");
-    }
-
-    /** The manifest's own id first, then the one the lock records, before anything is hashed. */
-    @Test
-    void an_explicit_id_wins_over_the_locks_and_the_locks_over_a_hash(@TempDir Path dir) throws Exception {
-        String manifest = """
-                name = "demo"
-                version = "0.1.0"
-
-                [java]
-                group = "com.example"
-                """;
-        Files.writeString(dir.resolve("jk.toml"), manifest);
-        Files.writeString(dir.resolve("jk-lock.toml"), "project-id = \"aabbccddeeff00112233445566778899\"\n");
-
-        ProjectIdentity locked = ProjectIdentity.resolve(dir);
-        assertThat(locked.source()).isEqualTo(ProjectIdentity.Source.LOCK);
-        assertThat(locked.id()).isEqualTo("aabbccddeeff00112233445566778899");
-
-        Files.writeString(dir.resolve("jk.toml"), "id = \"explicit-project-id-00112233\"\n" + manifest);
         ProjectIdentity explicit = ProjectIdentity.resolve(dir);
         assertThat(explicit.source()).isEqualTo(ProjectIdentity.Source.EXPLICIT);
         assertThat(explicit.id()).isEqualTo("explicit-project-id-00112233");

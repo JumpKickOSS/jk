@@ -278,7 +278,7 @@ class CycloneDxSbomTest {
     }
 
     private static Lockfile lock(Lockfile.Artifact... rows) {
-        return new Lockfile(Lockfile.CURRENT_VERSION, "jk test", Lockfile.RESOLUTION_ALGORITHM, List.of(rows));
+        return new Lockfile(List.of(rows));
     }
 
     private static Lockfile.Artifact row(String name, String version, String sha, List<String> deps, Scope scope) {

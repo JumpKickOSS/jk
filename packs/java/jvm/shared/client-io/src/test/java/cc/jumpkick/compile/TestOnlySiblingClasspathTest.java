@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.RepoArtifactStore;
@@ -31,7 +30,6 @@ class TestOnlySiblingClasspathTest {
     Path tmp;
 
     private Path store;
-    private Path lockFile;
     private Path app;
     private Path lib;
     private Lockfile lock;
@@ -53,7 +51,6 @@ class TestOnlySiblingClasspathTest {
                 [workspace]
                 members = ["fixtures", "app", "lib"]
                 """);
-        lockFile = root.resolve("jk-lock.toml");
         module(root, "fixtures", """
                 [java.dependencies]
                 tool = { group = "com.foo", version = "1.0" }
@@ -69,14 +66,10 @@ class TestOnlySiblingClasspathTest {
         tool = putJar("com/foo/tool/1.0/tool-1.0.jar", "tool");
         leaf1 = putJar("com/foo/leaf/1.0/leaf-1.0.jar", "leaf1");
         leaf2 = putJar("com/foo/leaf/2.0/leaf-2.0.jar", "leaf2");
-        lock = new Lockfile(
-                Lockfile.CURRENT_VERSION,
-                "jk test",
-                Lockfile.RESOLUTION_ALGORITHM,
-                List.of(
-                        row("com.foo:tool", "1.0", tool, List.of(Scope.MAIN), "com.foo:leaf:jar:@1.0"),
-                        row("com.foo:leaf", "1.0", leaf1, List.of(Scope.MAIN)),
-                        row("com.foo:leaf", "2.0", leaf2, List.of(Scope.TEST)).withMembers(List.of("app"))));
+        lock = new Lockfile(List.of(
+                row("com.foo:tool", "1.0", tool, List.of(Scope.MAIN), "com.foo:leaf:jar:@1.0"),
+                row("com.foo:leaf", "1.0", leaf1, List.of(Scope.MAIN)),
+                row("com.foo:leaf", "2.0", leaf2, List.of(Scope.TEST)).withMembers(List.of("app"))));
     }
 
     @Test
@@ -100,7 +93,7 @@ class TestOnlySiblingClasspathTest {
 
     private List<Path> classpath(Path moduleDir, Set<Scope> scopes) throws Exception {
         JkBuild build = JkBuildParser.parse(moduleDir.resolve("jk.toml"));
-        Lockfile view = MemberRows.view(lock, lockFile, moduleDir);
+        Lockfile view = lock.forMember(moduleDir.getFileName().toString());
         return new ClasspathResolver(store).classpathFor(view, scopes, false, build, moduleDir);
     }
 

@@ -97,7 +97,7 @@ class GmmConstraintResolveTest {
         byScope.put(Scope.MAIN, roots());
         JkBuild project = new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
 
-        Lockfile lock = new LockOrchestrator(repoGroup(tmp)).lock(project, "test");
+        Lockfile lock = new LockOrchestrator(repoGroup(tmp)).lock(project);
 
         assertThat(lock.artifacts())
                 .filteredOn(a -> a.packageKey().startsWith(GROUP + ":core"))

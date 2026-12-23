@@ -9,9 +9,9 @@ import cc.jumpkick.deny.PolicyChecker;
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.rules.Allow;
 import cc.jumpkick.guard.rules.Rule;
+import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.LocalInstallRows;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.model.Dependency;
@@ -76,9 +76,7 @@ final class DependEvaluator implements Evaluator {
             if (Files.isRegularFile(f))
                 manifests.add(manifest(WorkspaceModel.rel(ctx.root(), m), JkBuildParser.parse(f), Files.readString(f)));
         }
-        Path lockFile = ctx.root().resolve(ManifestPaths.LOCK);
-        Lockfile lock = readsLock(rule) && Files.isRegularFile(lockFile) ? LockfileReader.read(lockFile) : null;
-        return judge(rule, manifests, lock);
+        return judge(rule, manifests, readsLock(rule) ? HeldLock.get() : null);
     }
 
     /**

@@ -303,7 +303,7 @@ public final class PluginContributions {
 
     /**
      * One tool an active plugin fetches, as this host or a locked platform resolves it — a Maven
-     * coordinate or a URL: what a {@code [[tool]]} row pins. {@code host} marks this machine's.
+     * coordinate or a URL: what a {@code tool} row pins. {@code host} marks this machine's.
      */
     public record LockedTool(String id, boolean host) {}
 

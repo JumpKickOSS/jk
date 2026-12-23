@@ -64,7 +64,7 @@ class LockMainDecidedTest {
                     told.add(rows);
                     fetchedThen.addAll(http.requested());
                 })
-                .lock(project, "test");
+                .lock(project);
 
         assertThat(told).hasSize(1);
         assertThat(fetchedThen).anyMatch(p -> p.endsWith("/lib-main-1.0.jar"));
@@ -83,7 +83,7 @@ class LockMainDecidedTest {
         List<Lockfile> told = new ArrayList<>();
         LockOrchestrator lo = new LockOrchestrator(repoGroup(tempDir)).withMainDecided(told::add);
         try {
-            lo.lock(project, "test");
+            lo.lock(project);
         } catch (RuntimeException | IOException expected) {
             // the main graph has no solution: nothing was decided
         }

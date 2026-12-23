@@ -50,7 +50,7 @@ class LockDownloadsOnceTest {
 
         Lockfile lock = new LockOrchestrator(RepoGroup.of(
                         new MavenRepo("central", central.base(), new Http(), new Cas(dir.resolve("cache")))))
-                .lock(project, "test", List.of(), true, ResolveObserver.NOOP);
+                .lock(project, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(lock.artifacts()).anyMatch(a -> a.name().startsWith("com.foo:shared:"));
         List<String> requested = List.copyOf(central.requested());
