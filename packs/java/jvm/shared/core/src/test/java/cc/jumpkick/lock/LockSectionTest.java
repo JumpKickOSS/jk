@@ -429,6 +429,91 @@ class LockSectionTest {
                 }));
     }
 
+    /**
+     * What a section written again keeps: everything that reads. A holder whose table a merge dropped
+     * is a changed member with its rows, a part that does not read is left out alone, and only its
+     * own members are changed by it.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void what_reads_is_held(
+            String what, Consumer<Map<String, Object>> edit, List<String> changed, List<String> rows, String problem) {
+        Lockfile plain = new Lockfile(List.of(WIDGET));
+        Lockfile other = new Lockfile(List.of(new Lockfile.Artifact(
+                "org.example:other:jar:", "2.0", "central", null, null, List.of(Scope.MAIN), List.of(), null)));
+        Map<String, Object> section =
+                parse(MiniJson.write(LockSection.of(Map.of("app", plain, "lib", plain, "z", other))));
+        section.put("guards", new ArrayList<>(List.of(GUARD)));
+
+        edit.accept(section);
+        LockSection.Held held = LockSection.held(section);
+
+        assertThat(held.changed()).isEqualTo(changed);
+        List<String> kept = new ArrayList<>();
+        held.members().forEach((id, lock) -> lock.artifacts().forEach(a -> kept.add(id + " " + a.version())));
+        assertThat(kept).isEqualTo(rows);
+        if (problem.isEmpty()) assertThat(held.problems()).isEmpty();
+        else assertThat(held.problems()).singleElement().asString().contains(problem);
+        assertThat(held.guards()).isEqualTo(what.equals("a rule pack's row") ? List.of() : List.of(GUARD));
+        assertThat(held.lost()).isFalse();
+        assertRefused(section, "");
+    }
+
+    private static final Map<String, Object> GUARD =
+            Map.of("root", ".", "pack", "g:rules", "version", "1.0", "sha256", A);
+
+    static Stream<Arguments> what_reads_is_held() {
+        String v = WIDGET.version();
+        List<String> all = List.of("app " + v, "lib " + v, "z 2.0");
+        return Stream.of(
+                Arguments.of("a table a merge dropped", edit(s -> members(s).remove("lib")), List.of("lib"), all, ""),
+                Arguments.of(
+                        "a table that does not read",
+                        edit(s -> members(s).put("lib", "version = 1")),
+                        List.of("lib"),
+                        all,
+                        "members.lib is not a table"),
+                Arguments.of(
+                        "tables that are none",
+                        edit(s -> s.put("members", 1)),
+                        List.of("app", "lib", "z"),
+                        all,
+                        "members is not a table"),
+                Arguments.of(
+                        "a row that does not read",
+                        edit(s -> rows(s, "artifact")
+                                .get(rows(s, "artifact").size() - 1)
+                                .put("edges", 1)),
+                        List.of("z"),
+                        List.of("app " + v, "lib " + v),
+                        "has the unknown key edges"),
+                Arguments.of(
+                        "rows that are none",
+                        edit(s -> s.put("plugin", "x")),
+                        List.of(),
+                        all,
+                        "plugin is not a list"),
+                Arguments.of("a key that is none", edit(s -> s.put("rows", 1)), List.of(), all, "unknown key rows"),
+                Arguments.of(
+                        "a rule pack's row",
+                        edit(s -> s.put("guards", List.of(Map.of("pack", "g:rules")))),
+                        List.of(),
+                        all,
+                        "guards g:rules names no root"));
+    }
+
+    private static Consumer<Map<String, Object>> edit(Consumer<Map<String, Object>> edit) {
+        return edit;
+    }
+
+    /** Only a section of which nothing reads has no version left to prefer. */
+    @Test
+    void a_section_of_which_nothing_reads_is_lost() {
+        assertThat(LockSection.held(Map.of("members", Map.of("app", "version = 1"))).lost()).isTrue();
+        assertThat(LockSection.held(Map.of("artifact", "x")).lost()).isTrue();
+        assertThat(LockSection.held(Map.of()).lost()).isFalse();
+    }
+
     private static Arguments edited(String what, List<String> changed, Consumer<Map<String, Object>> edit) {
         return Arguments.of(what, edit, changed);
     }
@@ -441,8 +526,12 @@ class LockSectionTest {
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> table(Map<String, Object> section, String member) {
-        return (Map<String, Object>) Objects.requireNonNull(
-                ((Map<String, Object>) Objects.requireNonNull(section.get("members"))).get(member));
+        return (Map<String, Object>) Objects.requireNonNull(members(section).get(member));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> members(Map<String, Object> section) {
+        return (Map<String, Object>) Objects.requireNonNull(section.get("members"));
     }
 
     private static String digest(Lockfile lock) {

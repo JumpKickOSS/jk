@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -624,6 +625,24 @@ func TestJavaThirdPartyPluginByCoordinate(t *testing.T) {
 		if !strings.Contains(lock, want) {
 			t.Errorf("jk-lock.toml pins no %s:\n%s", want, lock)
 		}
+	}
+
+	// A lost line of the closure leaves a list that reads as a whole one, over which the plugin would
+	// fork without its jar: refused, and jk lock resolves the closure again.
+	line := `"com.example:hello-extra:1.0 sha256:` + extraSha + `"`
+	short := regexp.MustCompile(`(, )?\s*`+regexp.QuoteMeta(line)+`,?`).ReplaceAllString(lock, "")
+	if short == lock {
+		t.Fatalf("no closure line %s to lose", line)
+	}
+	write(t, lockFile, short)
+	if r := e.jk(consumer, "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "are not the ones jk wrote") {
+		t.Errorf("a build over a closure short of a jar: %s", r)
+	}
+	if r := e.jk(consumer, "lock"); r.code != 0 {
+		t.Fatalf("jk lock over a closure short of a jar: %s", r)
+	}
+	if got := read(t, lockFile); got != lock {
+		t.Fatalf("jk lock did not write the closure back whole:\n%s", got)
 	}
 
 	// Another machine, the committed lock: frozen (the lock is not rewritten), then offline.

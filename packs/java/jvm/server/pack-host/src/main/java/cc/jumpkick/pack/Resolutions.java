@@ -160,31 +160,29 @@ final class Resolutions {
         List<Object> diags = new ArrayList<>();
         Map<String, Object> section = J.map(p, "lock");
         Map<String, Lockfile> lockIn;
-        try {
-            if (J.bool(p, "repair")) {
-                LockSection.Held held = LockSection.held(section);
-                lockIn = held.members();
-                if (!held.changed().isEmpty()) diags.add(repaired(held.changed()));
-            } else {
+        Set<String> changed = Set.of();
+        if (J.bool(p, "repair")) {
+            LockSection.Held held = LockSection.held(section);
+            lockIn = held.members();
+            changed = Set.copyOf(held.changed());
+            section = held.guards().isEmpty() ? Map.of() : Map.of("guards", held.guards());
+            Object repaired = repaired(held, ids);
+            if (repaired != null) diags.add(repaired);
+        } else {
+            try {
                 lockIn = LockSection.members(section);
+            } catch (LockSection.Malformed unreadable) {
+                // Edited by hand, or a merge left it broken. Resolving on without it would move
+                // versions unasked, so only the verb that writes it again does (jk lock).
+                diags.add(J.obj(
+                        "severity", "error", "code", "java:lock", "message", refused(unreadable.getMessage()) + RELOCK));
+                return J.obj("packages", J.list(), "diagnostics", diags, "reads", reads(ids));
             }
-        } catch (LockSection.Malformed unreadable) {
-            // Edited by hand, or a merge left it broken. Resolving on without it would move every
-            // version unasked, so only the verb that writes it again does (jk lock).
-            boolean repair = J.bool(p, "repair");
-            diags.add(J.obj(
-                    "severity",
-                    repair ? "warning" : "error",
-                    "code",
-                    "java:lock",
-                    "message",
-                    refused(unreadable) + (repair ? "; every version was chosen anew" : RELOCK)));
-            if (!repair) return J.obj("packages", J.list(), "diagnostics", diags, "reads", reads(ids));
-            lockIn = Map.of();
-            section = Map.of();
         }
-        // Members this request does not resolve keep their rows: the section is the workspace's.
+        // Members this request does not resolve keep their rows: the section is the workspace's. A
+        // changed member's are only what its own solve prefers, and never written back as they are.
         Map<String, Lockfile> lockOut = new TreeMap<>(lockIn);
+        lockOut.keySet().removeAll(changed);
         Map<String, Map<String, Object>> packages = new LinkedHashMap<>();
         List<Object> changes = new ArrayList<>();
         ev.emit("label", J.obj("text", "resolving " + ids.size() + (ids.size() == 1 ? " member" : " members")));
@@ -196,7 +194,7 @@ final class Resolutions {
                         early.keep(m, eff, () -> rows(JkStores.storeCas(), LockSection.canonical(rows), eff, m), ev)
                 : null;
         try {
-            return resolveAll(p, ev, mode, offline, section, lockIn, ids, lockOut, packages, diags, changes, keep);
+            return resolveAll(p, ev, mode, offline, section, lockIn, changed, ids, lockOut, packages, diags, changes, keep);
         } finally {
             early.clear(); // an early plan from here on refuses: the answer is the truth
         }
@@ -204,21 +202,47 @@ final class Resolutions {
 
     private static final String RELOCK = "; run `jk lock` to write it again";
 
-    private static String refused(LockSection.Malformed why) {
-        return "the Java section of jk-lock.toml cannot be used: " + why.getMessage();
+    private static String refused(@Nullable String why) {
+        return "the Java section of jk-lock.toml cannot be used: " + why;
     }
 
-    /** The warning of a section written again whose rows changed under {@code members}. */
-    private static Map<String, Object> repaired(List<String> members) {
+    /**
+     * The warning of a section written again: the members of {@code ids} whose rows were not the ones
+     * jk wrote and what of it did not read, or null when there is neither. The message names a few;
+     * its data has them all.
+     */
+    private static @Nullable Map<String, Object> repaired(LockSection.Held held, List<String> ids) {
+        List<String> members = held.changed().stream().filter(ids::contains).toList();
+        List<String> problems = held.problems();
+        if (members.isEmpty() && problems.isEmpty()) return null;
+        String message;
+        if (held.lost()) {
+            message = refused(some(problems, 1)) + "; every version was chosen anew";
+        } else {
+            List<String> said = new ArrayList<>();
+            if (!members.isEmpty())
+                said.add("the rows of " + some(members, 3)
+                        + " in jk-lock.toml were not the ones jk wrote (a merge or an edit changed them):"
+                        + " resolved again, keeping the versions they name where those fit");
+            if (!problems.isEmpty())
+                said.add("what does not read in the Java section of jk-lock.toml was left out: " + some(problems, 1));
+            message = String.join("; ", said);
+        }
         return J.obj(
                 "severity",
                 "warning",
                 "code",
                 "java:lock",
                 "message",
-                "the rows of " + String.join(", ", members)
-                        + " in jk-lock.toml were not the ones jk wrote (a merge or an"
-                        + " edit changed them): resolved again, keeping the versions they name where those fit");
+                message,
+                "data",
+                J.obj("members", members, "problems", problems));
+    }
+
+    /** The first {@code most} of {@code all}, and how many more there are. */
+    private static String some(List<String> all, int most) {
+        String first = String.join(", ", all.subList(0, Math.min(most, all.size())));
+        return all.size() <= most ? first : first + " and " + (all.size() - most) + " more";
     }
 
     private Map<String, Object> resolveAll(
@@ -228,6 +252,7 @@ final class Resolutions {
             boolean offline,
             Map<String, Object> sectionIn,
             Map<String, Lockfile> lockIn,
+            Set<String> changed,
             List<String> ids,
             Map<String, Lockfile> lockOut,
             Map<String, Map<String, Object>> packages,
@@ -240,7 +265,7 @@ final class Resolutions {
         // their members' turns: never for a frozen or offline resolve, which pin nothing new.
         boolean warmable = !"frozen".equals(mode) && !offline;
         try (CompilerWarm warm =
-                warmable ? CompilerWarm.walking(w -> warmCompilers(ids, lockIn, mode, w)) : CompilerWarm.OFF) {
+                warmable ? CompilerWarm.walking(w -> warmCompilers(ids, lockIn, changed, mode, w)) : CompilerWarm.OFF) {
             // Each member's graph is its own solve, reading the others' manifests, never their
             // answers, so up to four run at once (MemberSolves, as the Java jk's workspace lock ran
             // them). Each answer is taken here, in member order, as soon as it and every one before
@@ -263,7 +288,7 @@ final class Resolutions {
                                 prior,
                                 mode,
                                 warn -> resolveMember(
-                                        m, prior, mode, offline, J.strs(p, "update"), warm, keep, warn))));
+                                        m, prior, changed.contains(id), mode, offline, J.strs(p, "update"), warm, keep, warn))));
             }
             MemberSolves solves =
                     "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
@@ -309,7 +334,8 @@ final class Resolutions {
      * resolved as its own pinning would (the same repositories, prior lock and tool versions as
      * its solve), one after another. A member this cannot read ahead is left to its turn.
      */
-    private void warmCompilers(List<String> ids, Map<String, Lockfile> lockIn, String mode, CompilerWarm warm)
+    private void warmCompilers(
+            List<String> ids, Map<String, Lockfile> lockIn, Set<String> changed, String mode, CompilerWarm warm)
             throws InterruptedException {
         Cas cas = JkStores.storeCas();
         for (String id : ids) {
@@ -326,7 +352,7 @@ final class Resolutions {
                         LockPipeline.Progress.SILENT,
                         ResolveObserver.NOOP);
                 for (CompilerPins.Compiler c : CompilerPins.beforeSolve(m, tools)) {
-                    warm.closure(m.id(), c, () -> CompilerPins.closure(c, previous, repos));
+                    warm.closure(m.id(), c, () -> CompilerPins.closure(c, changed.contains(id) ? null : previous, repos));
                 }
             } catch (UserConfigParseException unparsed) {
                 throw unparsed; // the walk ends; the member's own turn says it
@@ -344,7 +370,7 @@ final class Resolutions {
         try {
             return LockSection.members(J.map(p, "lock"));
         } catch (LockSection.Malformed e) {
-            throw new Rpc.Failure(Rpc.REQUEST_FAILED, refused(e) + RELOCK);
+            throw new Rpc.Failure(Rpc.REQUEST_FAILED, refused(e.getMessage()) + RELOCK);
         }
     }
 
@@ -421,18 +447,21 @@ final class Resolutions {
             throw new IllegalStateException("no early resolution of " + m.name());
         }
         return resolveMember(
-                m, locked, mode, offline, update, CompilerWarm.OFF, null, line -> Log.info("pack-host: " + line));
+                m, locked, false, mode, offline, update, CompilerWarm.OFF, null, line -> Log.info("pack-host: " + line));
     }
 
     /**
      * {@link #resolveMember(Members.Member, Lockfile, String, boolean, List)}; its compilers' closures
      * are {@code warm}'s when that walker started them ({@link CompilerWarm}), and {@code warn} is
      * told what the person should know of the lock it pinned (a floating tool that passed over a
-     * release no repository serves yet).
+     * release no repository serves yet). With {@code anew}, {@code locked}'s rows are not the ones jk
+     * wrote: its versions are preferences, and the closures its plugins, tools and compilers run on
+     * are resolved again, never copied, since a list that lost a line reads as a whole one.
      */
     private Resolved resolveMember(
             Members.Member m,
             @Nullable Lockfile locked,
+            boolean anew,
             String mode,
             boolean offline,
             List<String> update,
@@ -446,7 +475,7 @@ final class Resolutions {
             Session s = SessionContext.current();
             return SessionContext.where(
                     s.withConfig(s.config().withOffline(true)),
-                    () -> resolveMember(m, locked, mode, true, update, warm, null, warn));
+                    () -> resolveMember(m, locked, anew, mode, true, update, warm, null, warn));
         }
         Cas cas = JkStores.storeCas();
         WorkspaceMerge.Applied applied = applied(m);
@@ -501,7 +530,7 @@ final class Resolutions {
                 lock = ThirdPartyPlugins.pin(
                         lock,
                         locked,
-                        d -> updating && (update.isEmpty() || update.stream().anyMatch(q -> names(d, q))),
+                        d -> anew || updating && (update.isEmpty() || update.stream().anyMatch(q -> names(d, q))),
                         m.dir(),
                         eff,
                         repos,
@@ -513,6 +542,7 @@ final class Resolutions {
                 lock = ToolPins.pin(
                         lock,
                         locked,
+                        anew,
                         m.dir(),
                         Map.of(m.dir(), eff),
                         (build, dir) -> repositories(build, cas),
@@ -533,6 +563,7 @@ final class Resolutions {
                         lock = LockClosures.pin(
                                 lock,
                                 locked,
+                                anew,
                                 m.dir(),
                                 Map.of(m.dir(), eff),
                                 (build, dir) -> repositories(build, cas),
@@ -547,7 +578,7 @@ final class Resolutions {
             }
             // What the member's compilers load, by digest (after the plugin tools, which replace the rows).
             started = PhaseTrace.start();
-            lock = CompilerPins.pinAll(lock, locked, m, repos, warm);
+            lock = CompilerPins.pinAll(lock, anew ? null : locked, m, repos, warm);
             PhaseTrace.mark("pack/resolve-compilers", started, "member", m.id());
             // The [java.native] metadata-repository pin (GraalVM's reachability metadata release), as
             // jk lock pins it for a member that builds a native image; none when it builds none.
@@ -571,7 +602,7 @@ final class Resolutions {
             // The graph reaches an included member through a published artifact: the member takes
             // it as a sibling (classes, dependencies) and resolves again with it.
             Members.Member with = members.reach(m.id(), reached.get(0), reached.get(1));
-            return resolveMember(with, locked, mode, offline, update, warm, keep, warn);
+            return resolveMember(with, locked, anew, mode, offline, update, warm, keep, warn);
         }
         return rows(cas, lock, eff, m);
     }

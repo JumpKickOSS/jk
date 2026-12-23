@@ -14,6 +14,7 @@ import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PomRepositoriesPolicy;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.UnmappedPolicy;
 import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.repo.MavenRepo;
@@ -194,12 +195,58 @@ class ResolutionsTest {
             assertThat(J.maps(repaired, "diagnostics"))
                     .filteredOn(d -> String.valueOf(d.get("message")).contains("jk-lock.toml"))
                     .singleElement()
-                    .satisfies(d -> assertThat(d).containsEntry("severity", "warning"));
+                    .satisfies(d -> {
+                        assertThat(d).containsEntry("severity", "warning");
+                        assertThat(String.valueOf(d.get("message")))
+                                .contains(
+                                        bad.getKey() == merged
+                                                ? "the rows of b in jk-lock.toml were not the ones jk wrote"
+                                                : "; every version was chosen anew");
+                    });
             assertThat(J.maps(repaired, "diagnostics"))
                     .extracting(d -> String.valueOf(d.get("message")))
                     .anyMatch(d -> d.startsWith("resolving a: "))
                     .anyMatch(d -> d.startsWith("resolving b: "));
         }
+    }
+
+    /** The warning of a lock written again names a few members and counts the rest; its data has all. */
+    @Test
+    void a_repair_names_a_few_members_and_keeps_them_all_in_its_data(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        List<String> ids = List.of("a", "b", "c", "d", "e");
+        List<Object> workspace = new ArrayList<>();
+        for (String id : ids) workspace.add(ws(id));
+        for (String id : ids) read(members, dir, workspace, id, "");
+        Map<String, Lockfile> locks = new LinkedHashMap<>();
+        for (String id : List.of("a", "b", "c", "d", "e", "gone"))
+            locks.put(id, LockRows.lock(LockRows.jar("g:x", "1", "5".repeat(64), Scope.MAIN)));
+        Map<String, Object> section = LockSection.of(locks);
+        section.remove("members"); // every table lost, every row held
+        section.put("guards", J.list(J.obj("pack", "g:rules")));
+
+        Map<String, Object> answer = new Resolutions(members)
+                .resolve(
+                        J.obj(
+                                "mode",
+                                "lock",
+                                "offline",
+                                true,
+                                "repair",
+                                true,
+                                "members",
+                                ids,
+                                "lock",
+                                section),
+                        (type, fields) -> {});
+
+        assertThat(J.maps(answer, "diagnostics")).first().satisfies(d -> {
+            assertThat(String.valueOf(d.get("message")))
+                    .startsWith("the rows of a, b, c and 2 more in jk-lock.toml were not the ones jk wrote")
+                    .endsWith("was left out: guards g:rules names no root");
+            assertThat(J.strs(J.map(d, "data"), "members")).isEqualTo(ids);
+            assertThat(J.strs(J.map(d, "data"), "problems")).hasSize(1);
+        });
     }
 
     /**

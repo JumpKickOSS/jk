@@ -468,7 +468,7 @@ final class ThirdPartyPlugins {
      * that checks out (its coordinate, or {@code path:<alias>}; its jar's sha256; the repository a
      * coordinate pin came from) carrying its closure ({@link #closureOf}). A row {@code previous}
      * holds for the same pin is kept as it is, closure and all, unless {@code refresh} names the
-     * plugin ({@code jk update}): a lock never takes other bytes for a plugin's jars on its own. A
+     * plugin ({@code jk update}, or a row jk did not write): a lock never takes other bytes for a plugin's jars on its own. A
      * declaration that does not check out is left out (the plan refuses it with the reason).
      */
     static Lockfile pin(

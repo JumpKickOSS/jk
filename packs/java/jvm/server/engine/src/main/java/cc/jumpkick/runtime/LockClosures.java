@@ -72,11 +72,13 @@ public final class LockClosures {
      * Pins the closures each module's plugins contribute, over the repositories {@code
      * repositories} gives a module, asking each closure's plugin through {@code asker}, its forks
      * on {@code javaHome} (null: the module's JDK), told whether they may reach the network ({@code
-     * offline}).
+     * offline}). With {@code anew} no row of {@code previous} answers: its rows are not the ones jk
+     * wrote, and a file one lost would be missed only by the step that reads it.
      */
     public static Lockfile pin(
             Lockfile lock,
             @Nullable Lockfile previous,
+            boolean anew,
             Path lockDir,
             Map<Path, JkBuild> modules,
             BiFunction<JkBuild, Path, RepoGroup> repositories,
@@ -103,7 +105,7 @@ public final class LockClosures {
                 if (answered.containsKey(key)) continue;
                 String stamp = LockClosureStamp.of(closure.manifest());
                 String inputs = LockClosureInputs.of(closure, build, lockDir, dir, view);
-                ToolEntry row = previous == null
+                ToolEntry row = previous == null || anew
                         ? null
                         : ToolEntry.resolvedIn(previous.tools(), closure.resolvedBy(), modulePath);
                 if (row != null && (!row.inputsHex().equals(inputs) || !stamp.equals(row.plugin()))) row = null;

@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -71,32 +72,44 @@ public final class LockSection {
     }
 
     /**
-     * What a section holds: each member's lock, by id, in id order, and {@code changed}, the members
-     * whose rows or settings are not the ones jk wrote for them.
+     * What of a section reads: each member's lock, by id, in id order; {@code changed}, the members
+     * whose rows or settings are not the ones jk wrote for them, whose locks are versions to prefer
+     * and nothing to trust; {@code guards}, the rule packs' rows; and {@code problems}, why each part
+     * left out did not read.
      */
-    public record Held(Map<String, Lockfile> members, List<String> changed) {}
+    public record Held(
+            Map<String, Lockfile> members, List<String> changed, List<Object> guards, List<String> problems) {
+        /** Whether nothing of a section that held something reads: no version is left to prefer. */
+        public boolean lost() {
+            return !problems.isEmpty()
+                    && guards.isEmpty()
+                    && members.values().stream()
+                            .allMatch(l -> l.artifacts().isEmpty()
+                                    && l.plugins().isEmpty()
+                                    && l.tools().isEmpty());
+        }
+    }
 
     /** Each member's lock in {@code section}, by id, in id order; empty for an empty section. */
     public static Map<String, Lockfile> members(Map<String, Object> section) {
-        Held held = held(section);
-        if (!held.changed().isEmpty()) {
-            throw new Malformed("the rows of " + String.join(", ", held.changed())
+        Rows rows = Rows.read(section, null);
+        List<String> changed = rows.changed();
+        if (!changed.isEmpty()) {
+            throw new Malformed("the rows of " + String.join(", ", changed)
                     + " are not the ones jk wrote: a merge or an edit changed them");
         }
-        return held.members();
+        return rows.members();
     }
 
-    /** {@link #members}, saying which members' rows changed instead of refusing them: to write it again. */
+    /**
+     * What {@code section} holds, to write it again: every table and row that reads, whatever else
+     * does not. A row's holder without a table of its own (a merge that kept one side of the member
+     * tables) is a changed member, as is one a part left out was about.
+     */
     public static Held held(Map<String, Object> section) {
-        try {
-            Rows rows = Rows.read(section);
-            return new Held(rows.members(), rows.changed());
-        } catch (Malformed e) {
-            throw e;
-        } catch (RuntimeException refused) {
-            // A row's own checks (a digest that is none, a coordinate that does not parse).
-            throw new Malformed(String.valueOf(refused.getMessage()));
-        }
+        List<String> problems = new ArrayList<>();
+        Rows rows = Rows.read(section, problems);
+        return new Held(rows.members(), rows.changed(), rows.guards, List.copyOf(problems));
     }
 
     /**
@@ -142,6 +155,10 @@ public final class LockSection {
         private final Map<String, Lockfile> facts = new TreeMap<>();
         /** The digest each member's table names, where a section was read. */
         private final Map<String, String> stated = new HashMap<>();
+        /** The rule packs' rows as they read, where a section was read. */
+        private final List<Object> guards = new ArrayList<>();
+        /** Where a section is read to be written again: why each part left out did not read. */
+        private @Nullable List<String> problems;
 
         private final Map<Key, Shared<Lockfile.Artifact, Map<String, EnumSet<Scope>>>> artifacts = new TreeMap<>();
         private final Map<Key, Shared<Lockfile.PluginEntry, Set<String>>> plugins = new TreeMap<>();
@@ -158,59 +175,102 @@ public final class LockSection {
             return out;
         }
 
-        static Rows read(Map<String, Object> section) {
+        /** The rows of {@code section}: all of them, or with {@code problems} those that read. */
+        static Rows read(Map<String, Object> section, @Nullable List<String> problems) {
             Rows out = new Rows();
+            out.problems = problems;
             out.read(new Table("pack.java", section));
             return out;
         }
 
         private void read(Table top) {
-            for (Map.Entry<String, Table> m : top.tables(MEMBERS).entrySet()) {
-                String digest = m.getValue().string(DIGEST);
-                if (digest != null) stated.put(m.getKey(), digest);
-                facts.put(m.getKey(), facts(m.getValue()));
-            }
-            for (Table t : top.rows(ARTIFACT)) {
-                Table holders = t.table(MEMBERS);
-                if (holders == null || holders.keys().isEmpty()) throw new Malformed(t.where + " names no members");
-                Map<String, EnumSet<Scope>> row = shared(artifact(t));
-                for (String id : holders.keys()) {
-                    List<Scope> scopes = new ArrayList<>();
-                    for (String s : holders.strings(id)) scopes.add(Scope.fromCanonical(s));
-                    if (scopes.isEmpty()) throw new Malformed(holders.where + "." + id + " names no scope");
-                    take(row, locked(id, t), scopes);
-                }
+            part(() -> {
+                Table members = top.table(MEMBERS);
+                if (members == null) return;
+                for (String id : members.keys()) part(() -> member(id, Objects.requireNonNull(members.table(id))));
+            });
+            rows(top, ARTIFACT, this::artifactRow);
+            rows(top, PLUGIN, t -> {
+                Lockfile.PluginEntry row = plugin(t);
+                List<String> holders = holders(t);
                 t.done();
-            }
-            for (Table t : top.rows(PLUGIN)) {
-                Set<String> row = shared(plugin(t));
-                for (String id : holders(t)) row.add(locked(id, t));
+                shared(row).addAll(holders);
+            });
+            rows(top, TOOL, t -> {
+                ToolEntry row = tool(t);
+                List<String> holders = holders(t);
                 t.done();
-            }
-            for (Table t : top.rows(TOOL)) {
-                Set<String> row = shared(tool(t));
-                for (String id : holders(t)) row.add(locked(id, t));
-                t.done();
-            }
-            for (Table t : top.rows(GUARDS)) {
+                shared(row).addAll(holders);
+            });
+            rows(top, GUARDS, t -> {
                 for (String key : List.of("root", "pack", "version")) t.required(key);
                 if (!SHA256.matcher(t.required("sha256")).matches())
                     throw new Malformed(t.where + "'s sha256 is no digest");
                 t.string("source");
                 t.done();
-            }
-            top.done();
+                guards.add(t.values);
+            });
+            part(top::done);
         }
 
-        private static List<String> holders(Table row) {
+        private void rows(Table top, String key, Consumer<Table> read) {
+            part(() -> {
+                for (Object row : top.list(key)) part(() -> read.accept(top.row(key, row)));
+            });
+        }
+
+        /**
+         * Reads one part, which adds what it holds only once all of it reads. One that does not is
+         * refused, or left out where the section is written again ({@link #problems}).
+         */
+        private void part(Runnable read) {
+            try {
+                read.run();
+            } catch (RuntimeException refused) {
+                // Beside Malformed, a row's own checks (a digest that is none, a coordinate that does
+                // not parse).
+                String why = String.valueOf(refused.getMessage());
+                if (problems == null) throw refused instanceof Malformed m ? m : new Malformed(why);
+                problems.add(why);
+            }
+        }
+
+        private void member(String id, Table t) {
+            String digest = t.string(DIGEST);
+            facts.put(id, facts(t));
+            if (digest != null) stated.put(id, digest);
+        }
+
+        private void artifactRow(Table t) {
+            Table holders = t.table(MEMBERS);
+            if (holders == null || holders.keys().isEmpty()) throw new Malformed(t.where + " names no members");
+            Lockfile.Artifact row = artifact(t);
+            Map<String, List<Scope>> taken = new TreeMap<>();
+            for (String id : holders.keys()) {
+                List<Scope> scopes = new ArrayList<>();
+                for (String s : holders.strings(id)) scopes.add(Scope.fromCanonical(s));
+                if (scopes.isEmpty()) throw new Malformed(holders.where + "." + id + " names no scope");
+                taken.put(locked(id, t), scopes);
+            }
+            t.done();
+            Map<String, EnumSet<Scope>> shared = shared(row);
+            taken.forEach((id, scopes) -> take(shared, id, scopes));
+        }
+
+        private List<String> holders(Table row) {
             List<String> ids = row.strings(MEMBERS);
             if (ids.isEmpty()) throw new Malformed(row.where + " names no members");
+            for (String id : ids) locked(id, row);
             return ids;
         }
 
+        /** {@code id}, which has a table; or is given an empty one, no digest over it: a changed member. */
         private String locked(String id, Table row) {
-            if (!facts.containsKey(id))
-                throw new Malformed(row.where + " names the member " + id + ", which is not locked");
+            if (!facts.containsKey(id)) {
+                if (problems == null)
+                    throw new Malformed(row.where + " names the member " + id + ", which is not locked");
+                facts.put(id, Lockfile.EMPTY);
+            }
             return id;
         }
 
@@ -591,24 +651,11 @@ public final class LockSection {
             return value(key, "a table", v -> v instanceof Map<?, ?> m ? new Table(where + "." + key, m) : null);
         }
 
-        /** The tables under {@code key}, by their own keys. */
-        Map<String, Table> tables(String key) {
-            Table parent = table(key);
-            Map<String, Table> out = new TreeMap<>();
-            if (parent == null) return out;
-            for (String k : parent.keys()) out.put(k, Objects.requireNonNull(parent.table(k)));
-            return out;
-        }
-
-        List<Table> rows(String key) {
-            List<?> list = list(key);
-            List<Table> out = new ArrayList<>(list.size());
-            for (Object o : list) {
-                if (!(o instanceof Map<?, ?> m)) throw new Malformed(where + "." + key + " is not rows");
-                Object name = m.get(GUARDS.equals(key) ? "pack" : "name");
-                out.add(new Table(name == null ? "a row of " + key : key + " " + name, m));
-            }
-            return out;
+        /** {@code row}, one of {@code key}'s, as a table. */
+        Table row(String key, Object row) {
+            if (!(row instanceof Map<?, ?> m)) throw new Malformed(where + "." + key + " is not rows");
+            Object name = m.get(GUARDS.equals(key) ? "pack" : "name");
+            return new Table(name == null ? "a row of " + key : key + " " + name, m);
         }
 
         List<String> strings(String key) {

@@ -168,6 +168,51 @@ class ToolPinsTest {
         assertThat(http.requested()).isEmpty();
     }
 
+    /**
+     * A closure row that lost a line reads as a whole one, so over rows jk did not write it is
+     * resolved again, at the versions it names: 1.1 of the floating family is out by then.
+     */
+    @Test
+    void a_changed_closure_is_resolved_again_at_its_versions(@TempDir Path tmp) throws Exception {
+        JkBuild build = family(tmp);
+        upstream.pom(FAM, "fam-model", "1.0", MavenStub.emptyPom(FAM, "fam-model", "1.0"));
+        upstream.pom(FAM, "fam-model", "1.1", MavenStub.emptyPom(FAM, "fam-model", "1.1"));
+        for (String module : List.of("fam-core", "fam-resolver", "fam-model")) {
+            upstream.bytes(MavenStub.path(FAM, module, "1.0", ".jar"), bytes(module));
+            upstream.metadata(FAM, module, "1.0");
+        }
+        upstream.metadata(FAM, "fam-bom", "1.0");
+        Lockfile whole = pin(tmp, build, Lockfile.EMPTY, null);
+        List<ToolEntry> shortened = new ArrayList<>();
+        for (ToolEntry row : whole.tools()) {
+            shortened.add(
+                    row.isClosure()
+                            ? ToolEntry.closureOf(
+                                    row.root(),
+                                    row.with().stream().map(Coordinate::parse).toList(),
+                                    row.managedBy(),
+                                    row.closure().stream()
+                                            .filter(jar -> !jar.contains("fam-model"))
+                                            .map(Coordinate::parse)
+                                            .toList())
+                            : row);
+        }
+        Lockfile broken = Lockfile.EMPTY.withTools(shortened);
+        for (String module : List.of("fam-core", "fam-resolver", "fam-model")) {
+            upstream.bytes(MavenStub.path(FAM, module, "1.1", ".jar"), bytes(module + "1.1"));
+            upstream.metadata(FAM, module, "1.0", "1.1");
+        }
+        upstream.metadata(FAM, "fam-bom", "1.0", "1.1");
+        forgetFetches();
+
+        assertThat(pin(tmp, build, Lockfile.EMPTY, broken).tools())
+                .as("a row jk wrote is kept as it is")
+                .containsExactlyInAnyOrderElementsOf(
+                        shortened.stream().filter(row -> !row.pins(Coordinate.parse(FAM + ":fam-model:1.0"))).toList());
+        assertThat(pin(tmp, build, Lockfile.EMPTY, broken, true).tools())
+                .containsExactlyInAnyOrderElementsOf(whole.tools());
+    }
+
     @Test
     void a_closure_without_a_row_is_refused(@TempDir Path tmp) throws Exception {
         JkBuild build = generator(tmp);
@@ -239,10 +284,16 @@ class ToolPinsTest {
 
     /** {@code lock} with the module's tool rows pinned. */
     private Lockfile pin(Path dir, JkBuild build, Lockfile lock, @Nullable Lockfile previous) throws IOException {
+        return pin(dir, build, lock, previous, false);
+    }
+
+    private Lockfile pin(Path dir, JkBuild build, Lockfile lock, @Nullable Lockfile previous, boolean anew)
+            throws IOException {
         Cas cas = new Cas(dir.resolve("cas"));
         return ToolPins.pin(
                 lock,
                 previous,
+                anew,
                 dir,
                 Map.of(dir, build),
                 (b, d) -> RepoGroupBuilder.buildFor(b, null, cas),

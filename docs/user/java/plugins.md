@@ -65,7 +65,8 @@ source = "acme+https://repo.example.com/maven/"
   stops a frozen build: `jk-lock.toml does not cover greeter's jk.toml: …; run jk lock`.
 - `jk lock` keeps a row that still pins the declared jar, closure and all; `jk update` (every plugin)
   or `jk update com.example:hello-plugin` (that one) resolves the closure again and pins what the
-  repositories serve now.
+  repositories serve now. Over a member's rows that a merge or an edit changed, `jk lock` resolves the
+  closure again too, at the versions it names.
 
 ## Trusting it
 

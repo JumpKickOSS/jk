@@ -212,6 +212,7 @@ final class Bundles {
             Lockfile lock = ToolPins.pin(
                     c.r().lock(),
                     c.r().lock(),
+                    false,
                     m.dir(),
                     Map.of(m.dir(), b),
                     (build, d) -> seams.repos(),

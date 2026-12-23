@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -95,6 +96,19 @@ func TestJavaLockRestoresMissingPins(t *testing.T) {
 		if r := e.jk(dir, "build", "-S"); r.code != 0 {
 			t.Fatalf("%s: jk build after jk %s: %s", c.name, strings.Join(c.args, " "), r)
 		}
+	}
+
+	// One line lost from the closure: the row reads as a whole one, so jk lock never copies it.
+	short := regexp.MustCompile(`(?m)^ +"org\.jetbrains\.kotlin:kotlin-script-runtime:[^\n]*\n`).ReplaceAllString(complete, "")
+	if short == complete {
+		t.Fatalf("the compiler's closure lists no kotlin-script-runtime:\n%s", complete)
+	}
+	write(t, lock, short)
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock over a closure short of a line: %s", r)
+	}
+	if got := read(t, lock); got != complete {
+		t.Fatalf("jk lock did not write the closure back whole:\n%s", got)
 	}
 
 	// A complete lock is up to date, from the plan cache; -F asks the pack again.

@@ -3,6 +3,7 @@ package cc.jumpkick.plugin.manifest;
 
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.WorkspaceLoader;
+import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
@@ -480,6 +481,23 @@ public final class PluginContributions {
         /** {@code managedBy}, or null when it names no BOM. */
         public @Nullable String managedBySpec() {
             return managedBy == null || managedBy.isBlank() ? null : managedBy;
+        }
+
+        /** This tool at the versions {@code closure}, a closure row of it, names. */
+        public StepDep at(ToolEntry closure) {
+            return new StepDep(
+                    artifact,
+                    closure.root().toString(),
+                    transitive,
+                    sdkComponent,
+                    sdkPath,
+                    closure.managedBy(),
+                    closure.with(),
+                    forSteps,
+                    url,
+                    unpack,
+                    unpackInclude,
+                    hostVariants);
         }
 
         /** Every coordinate this tool takes on a locked platform or this host: what the lock pins. */

@@ -34,11 +34,14 @@ public final class ToolPins {
 
     /**
      * Pins each module's tools over the repositories {@code repositories} gives it (its build and
-     * directory); their requests go through jkd.
+     * directory); their requests go through jkd. What {@code previous} pins for a tool is kept;
+     * with {@code anew} (its rows are not the ones jk wrote) a closure is resolved again at the
+     * versions its row names, never copied: a jar its list lost would be a jar the tool runs without.
      */
     public static Lockfile pin(
             Lockfile lock,
             @Nullable Lockfile previous,
+            boolean anew,
             Path lockDir,
             Map<Path, JkBuild> modules,
             BiFunction<JkBuild, Path, RepoGroup> repositories,
@@ -79,7 +82,7 @@ public final class ToolPins {
         // Every tool's closure at once, each its own solve from its POMs, taken in the order asked.
         List<Supplier<ToolEntry>> closureWork = new ArrayList<>(closureAsks.size());
         for (ClosureAsk ask : closureAsks) {
-            closureWork.add(() -> closureRow(ask.tool(), previous, ask.repos(), progress));
+            closureWork.add(() -> closureRow(ask.tool(), previous, anew, ask.repos(), progress));
         }
         Set<ToolEntry> closures = new LinkedHashSet<>();
         Map<Coordinate, RepoGroup> closureJars = new LinkedHashMap<>();
@@ -201,21 +204,23 @@ public final class ToolPins {
 
     /**
      * The closure row for {@code tool}: the previous lock's when a plain {@code jk lock} keeps one
-     * for the same roots, else the closure resolved from the tool's POMs.
+     * for the same roots, else the closure resolved from the tool's POMs ({@code anew}: at the
+     * versions that row names).
      */
     private static ToolEntry closureRow(
             PluginContributions.StepDep tool,
             @Nullable Lockfile previous,
+            boolean anew,
             RepoGroup repos,
             LockPipeline.Progress progress) {
         String spec = Objects.requireNonNull(tool.coordinateSpec());
         ToolEntry kept = previous == null
                 ? null
                 : ToolEntry.closureIn(previous.tools(), spec, tool.with(), tool.managedBySpec());
-        if (kept != null) return kept;
+        if (kept != null && !anew) return kept;
         progress.label("lock " + spec);
         try {
-            ToolClosures.Resolved closure = ToolClosures.resolve(tool, repos, line -> progress.warn(UNSERVED, line));
+            ToolClosures.Resolved closure = ToolClosures.resolve(kept == null ? tool : tool.at(kept), repos, line -> progress.warn(UNSERVED, line));
             return ToolEntry.closureOf(closure.root(), closure.with(), closure.managedBy(), closure.jars());
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();

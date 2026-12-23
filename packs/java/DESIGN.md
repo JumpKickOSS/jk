@@ -353,8 +353,12 @@ moves a row's version, the other adds a member to that row. `digest` catches it,
 of a row: a member whose rows do not give the digest its table names makes the section unusable, as
 a row that does not read does (`Malformed`). Either is one error naming the member or the row and
 `jk lock`, in every mode, since a solve in its place would move versions nobody asked to move. `jk
-lock` itself (`repair` in the request) warns and writes the section again: from the rows, kept as
-preferences, where they read, else without them.
+lock` itself (`repair` in the request) warns and writes the section again. It keeps every row that
+reads (`LockSection.held`): a member that locks as jk wrote it stays so, and a changed one, or a
+holder without a table, is solved again with its rows as preferences. Only a section of which nothing
+reads loses every version, and the warning then says so. A plugin's, a tool's or a compiler's
+closure that a changed member holds is resolved again and never copied, at its pinned versions: one
+that lost a line reads like a whole one.
 
 What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape

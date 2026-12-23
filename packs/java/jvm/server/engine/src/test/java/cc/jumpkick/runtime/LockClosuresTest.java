@@ -347,6 +347,16 @@ class LockClosuresTest {
         assertThat(relock(inMemory, previous, tmp, build).tools()).containsExactlyElementsOf(previous.tools());
     }
 
+    /** A row jk did not write may have lost a file, whatever its inputs say: the plugin is asked. */
+    @Test
+    void a_changed_members_row_is_never_kept(@TempDir Path tmp) throws Exception {
+        JkBuild build = project(tmp);
+        Lockfile previous = lockWithRow(build, tmp);
+
+        assertThatThrownBy(() -> relock(Lockfile.EMPTY, previous, true, tmp, build))
+                .isInstanceOf(AssertionError.class);
+    }
+
     @Test
     void a_module_without_the_plugin_is_left_as_it_was(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), "name = \"n\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
@@ -358,9 +368,15 @@ class LockClosuresTest {
 
     /** {@code lock} pinned over {@code previous} by a plugin that must not be asked. */
     private static Lockfile relock(Lockfile lock, @Nullable Lockfile previous, Path dir, JkBuild build) {
+        return relock(lock, previous, false, dir, build);
+    }
+
+    private static Lockfile relock(
+            Lockfile lock, @Nullable Lockfile previous, boolean anew, Path dir, JkBuild build) {
         return LockClosures.pin(
                 lock,
                 previous,
+                anew,
                 dir,
                 Map.of(dir, build),
                 (b, d) -> {

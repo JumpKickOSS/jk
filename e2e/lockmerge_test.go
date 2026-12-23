@@ -1,7 +1,9 @@
 package e2e
 
 import (
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -122,4 +124,89 @@ func TestJavaLockMergedOrEditedIsRefused(t *testing.T) {
 			t.Errorf("%s: jk lock did not write the lock back as it was:\n%s", c.what, got)
 		}
 	}
+}
+
+// Two branches each add a member. git puts their two member tables in one conflict, of which the
+// person keeps one side, while the rows end up naming both: a holder without a table. jk lock names
+// that member and keeps every other member's versions, and those the rows name for it, though newer
+// ones are out.
+func TestJavaLockMergedWithOneSideKept(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo, dir := filepath.Join(root, "repo"), filepath.Join(root, "ws")
+	const g = "com.example.g"
+	fixtureModule(t, repo, g, "guava", "1.0.0", nil, nil)
+	fixtureModule(t, repo, g, "other", "1.0.0", nil, nil)
+	manifest := func(members string) {
+		writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = ["+members+
+			"]\n\n[java.repositories.local]\nurl = \""+fileURL(repo)+"/\"\ngroups = [\""+g+"\"]\n")
+	}
+	member := func(name, dep string) {
+		writeAll(t, filepath.Join(dir, name, "jk.toml"), "name = \""+name+"\"\n\n[java.dependencies]\n"+dep+" = \""+g+":"+dep+":^1.0.0\"\n")
+		writeAll(t, filepath.Join(dir, name, "src/main/java", name, "Use.java"), "package "+name+";\n\npublic final class Use {}\n")
+	}
+	jk := func(args ...string) result {
+		t.Helper()
+		r := e.jk(dir, args...)
+		if r.code != 0 {
+			t.Fatalf("jk %v: %s", args, r)
+		}
+		return r
+	}
+	manifest(`"app"`)
+	member("app", "guava")
+	writeAll(t, filepath.Join(dir, ".gitignore"), "target/\n")
+	jk("lock")
+	_, git := gitRepo(t, e, dir, "base")
+	lock := filepath.Join(dir, "jk-lock.toml")
+	add := func(name string) {
+		t.Helper()
+		manifest(`"app", "` + name + `"`)
+		member(name, "other")
+		jk("lock")
+		git("add", ".")
+		git("commit", "-q", "-m", name+" is new")
+	}
+	git("checkout", "-q", "-b", "theirs")
+	add("yeta")
+	git("checkout", "-q", "main")
+	add("zeta")
+
+	if r := e.run(dir, []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}, "git", "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "theirs"); r.code == 0 {
+		t.Fatalf("the merge had no conflict: %s", r)
+	}
+	conflict := regexp.MustCompile(`(?s)<<<<<<<[^\n]*\n(.*?)=======\n(.*?)>>>>>>>[^\n]*\n`)
+	tables := 0
+	merged := conflict.ReplaceAllStringFunc(read(t, lock), func(hunk string) string {
+		m := conflict.FindStringSubmatch(hunk)
+		if strings.Contains(hunk, "yeta = [") { // the holders of a row: both lines stay
+			return m[1] + m[2]
+		}
+		if strings.Contains(hunk, "[pack.java.members.") {
+			tables++
+		}
+		return m[1]
+	})
+	if tables != 1 || strings.Contains(merged, "[pack.java.members.yeta]") || !strings.Contains(merged, "yeta = [") {
+		t.Fatalf("the merge is not the one this test is about (%d conflicts of member tables):\n%s", tables, merged)
+	}
+	write(t, lock, merged)
+	manifest(`"app", "yeta", "zeta"`)
+	fixtureModule(t, repo, g, "guava", "1.1.0", nil, nil)
+	fixtureModule(t, repo, g, "other", "1.1.0", nil, nil)
+
+	if r := e.jk(dir, "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "names the member yeta, which is not locked; run `jk lock`") {
+		t.Errorf("a build over the merged lock: %s", r)
+	}
+	r := jk("lock")
+	if out := r.stdout + r.stderr; !strings.Contains(out, "the rows of yeta in jk-lock.toml were not the ones jk wrote") || strings.Contains(out, "chosen anew") {
+		t.Errorf("jk lock over the merged lock: %s", r)
+	}
+	whole := read(t, lock)
+	for name, dep := range map[string]string{"app": "guava", "yeta": "other", "zeta": "other"} {
+		if v := lockedVersions(lockSection(t, whole, name), g+":"+dep); !slices.Equal(v, []string{"1.0.0"}) {
+			t.Errorf("jk lock moved %s's %s to %v", name, dep, v)
+		}
+	}
+	jk("build")
 }
