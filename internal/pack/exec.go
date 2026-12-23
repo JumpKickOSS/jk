@@ -1002,7 +1002,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 			abs := filepath.Join(dir, filepath.FromSlash(in.Path))
 			d, _, err := digestPath(abs)
 			if err != nil {
-				return nil, fmt.Errorf("%s: input %s%s: %w", pa.ID, prefix, in.Path, err)
+				return nil, inputError(pa.ID, prefix+in.Path, err)
 			}
 			if err := add(in.Role, prefix+in.Path, d); err != nil {
 				return nil, err
@@ -1013,7 +1013,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 			dir, prefix := pa.inputBase(in.Base)
 			rels, err := globFiles(dir, in.Glob, in.Exclude, pa.skip)
 			if err != nil {
-				return nil, fmt.Errorf("%s: input %s%s: %w", pa.ID, prefix, in.Glob, err)
+				return nil, inputError(pa.ID, prefix+in.Glob, err)
 			}
 			p.globs = append(p.globs, globCheck{dir: dir, pattern: in.Glob, exclude: in.Exclude, matched: strings.Join(rels, "\x00")})
 			for _, rel := range rels {

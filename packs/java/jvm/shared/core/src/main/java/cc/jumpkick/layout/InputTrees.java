@@ -85,7 +85,9 @@ public final class InputTrees {
     /**
      * The names of the directories directly in {@code dir}, a link to one included, in listing
      * order. Inside a job the directory is listed once and every later ask is answered from that
-     * listing, as the trees below it are. A directory that cannot be listed has none.
+     * listing, as the trees below it are. An absent directory has none.
+     *
+     * @throws UnreadableDirectory when {@code dir} is there and cannot be listed
      */
     public static List<String> childDirectoryNames(Path dir) {
         Path abs = dir.toAbsolutePath().normalize();
@@ -100,8 +102,9 @@ public final class InputTrees {
             for (Path child : PathUtil.childDirectories(dir))
                 names.add(child.getFileName().toString());
         } catch (IOException e) {
-            return List.of();
+            throw UnreadableDirectory.of(dir, e);
         }
+        if (names.isEmpty()) UnreadableDirectory.requireKnown(dir);
         return List.copyOf(names);
     }
 
@@ -114,6 +117,11 @@ public final class InputTrees {
 
     public sealed interface Snapshot {
 
+        /**
+         * The files whose name ends in {@code ext}; none when the root does not exist.
+         *
+         * @throws UnreadableDirectory when a directory of the tree is there and cannot be listed
+         */
         List<Path> withExtension(String ext);
     }
 
@@ -336,10 +344,12 @@ public final class InputTrees {
         } catch (IOException unreadable) {
             // A tree that failed to list is unknown, not empty: an authoritative empty Listing
             // would cover every nested query with "no files" and give the module fingerprint a
-            // stable digest of nothing — a build skipped as fresh. Stream instead; the job may
-            // still retain other roots (this is not a budget event).
+            // stable digest of nothing — a build skipped as fresh. The live walk each question makes
+            // says which directory refused (UnreadableDirectory).
             return new Overflow(root, skipId);
         }
+        // The walk of an absent root sees nothing, and so does that of one behind a directory that refuses.
+        if (dirs.isEmpty()) return new Overflow(root, skipId);
         if (!tryCharge(used[0])) {
             table.streamOnly = true;
             return live(root, skipId);
@@ -405,9 +415,10 @@ public final class InputTrees {
             PathUtil.forEachRegularFile(root, skipPred(skipId), (file, attrs) -> {
                 if (pred.test(file)) out.add(file);
             });
-        } catch (IOException ignored) {
-            return List.of();
+        } catch (IOException unreadable) {
+            throw UnreadableDirectory.of(root, unreadable);
         }
+        if (out.isEmpty()) UnreadableDirectory.requireKnown(root);
         return List.copyOf(out);
     }
 }

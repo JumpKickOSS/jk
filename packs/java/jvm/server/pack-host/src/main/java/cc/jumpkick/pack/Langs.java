@@ -7,6 +7,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.kotlin.KotlinResolver;
+import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
@@ -113,7 +114,7 @@ final class Langs {
                     else if (n.endsWith(".scala")) seen[2] = true;
                 });
             } catch (IOException e) {
-                // an unreadable tree holds nothing this compile can name
+                throw UnreadableDirectory.of(root, e);
             }
         }
         return new Mix(seen[0], seen[1], seen[2]);

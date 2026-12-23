@@ -55,7 +55,6 @@ public record Languages(boolean java, boolean kotlin, boolean groovy, boolean sc
      * not compile sources.
      */
     public static boolean anySourceUnder(Path root, String ext) {
-        if (!Files.isDirectory(root)) return false;
         for (Path file : InputTrees.of(root).withExtension(ext)) {
             if (!underResourceTree(root, file)) return true;
         }

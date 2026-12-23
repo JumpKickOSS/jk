@@ -10,6 +10,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.JavacConfig;
@@ -189,6 +190,19 @@ final class Planner {
     }
 
     Map<String, Object> plan(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
+        try {
+            return planned(p, ev);
+        } catch (UnreadableDirectory e) {
+            // What it holds is unknown, so no plan is right: the project's error, not this host's.
+            return J.obj(
+                    "actions",
+                    List.of(),
+                    "diagnostics",
+                    List.of(J.obj("severity", "error", "code", "java:unreadable", "message", e.getMessage())));
+        }
+    }
+
+    private Map<String, Object> planned(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
         if (!J.bool(p, "early")) return planAll(p, ev);
         // PlanParams.early: planned from the members' early resolutions alone (a member without one
         // is refused: Resolutions never solves for it), answering only what may run early.
@@ -876,12 +890,14 @@ final class Planner {
     }
 
     static boolean hasFiles(Path dir, String rel, String suffix) {
+        Path root = dir.resolve(rel);
         try {
-            return PathUtil.anyRegularFile(
-                    dir.resolve(rel), d -> false, f -> f.toString().endsWith(suffix));
+            if (PathUtil.anyRegularFile(root, d -> false, f -> f.toString().endsWith(suffix))) return true;
         } catch (IOException e) {
-            return false;
+            throw UnreadableDirectory.of(root, e);
         }
+        UnreadableDirectory.requireKnown(root);
+        return false;
     }
 
     /** Where a member's sources and resources are, as member-relative globs. */

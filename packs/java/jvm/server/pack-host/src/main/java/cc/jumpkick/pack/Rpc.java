@@ -9,6 +9,7 @@ import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.run.ContextPropagator;
 import cc.jumpkick.run.JkThreads;
@@ -332,6 +333,8 @@ final class Rpc {
             if (TIMINGS) log.println("pack-host: " + name + " took " + ms + " ms");
         } catch (Failure f) {
             writeError(call.id, f.code, f.getMessage(), f.data);
+        } catch (UnreadableDirectory e) {
+            writeError(call.id, REQUEST_FAILED, e.getMessage(), null);
         } catch (Throwable t) {
             if (call.cancelled) {
                 writeError(call.id, CANCELLED, "cancelled", null);

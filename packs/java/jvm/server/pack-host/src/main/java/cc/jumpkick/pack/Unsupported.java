@@ -6,6 +6,7 @@ import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -275,7 +276,7 @@ final class Unsupported {
                                 && d.getFileName().toString().equals("resources"),
                         f -> f.toString().endsWith(ext))) return true;
             } catch (IOException e) {
-                // an unreadable tree has no sources this check can name
+                throw UnreadableDirectory.of(root, e);
             }
         }
         return false;

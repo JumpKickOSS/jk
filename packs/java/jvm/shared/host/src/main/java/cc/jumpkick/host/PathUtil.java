@@ -243,11 +243,13 @@ public final class PathUtil {
      * The one failure a walk may not paper over: a directory that still exists but could not be
      * opened. {@code walkFileTree} reports it here and continues, so a caller that swallowed it
      * would finish with a complete-looking listing missing the whole subtree — no sources, a stable
-     * fingerprint of nothing, a build skipped as fresh. A file that vanished mid-walk, or one this
-     * process cannot stat, is skipped: it is not a hole in the tree.
+     * fingerprint of nothing, a build skipped as fresh. An entry POSIX permissions refuse to stat is
+     * the same hole: its directory lists names and lets nothing through. A file that vanished mid-walk,
+     * or one Windows holds open or is deleting, is skipped: it is not a hole in the tree.
      */
     private static FileVisitResult unopenedDirectory(Path file, IOException failure) throws IOException {
-        if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)) throw failure;
+        if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)
+                || failure instanceof AccessDeniedException && !Os.isWindows()) throw failure;
         return FileVisitResult.CONTINUE;
     }
 
@@ -399,8 +401,8 @@ public final class PathUtil {
             }
 
             @Override
-            public FileVisitResult visitFileFailed(Path file, IOException failure) {
-                return FileVisitResult.CONTINUE;
+            public FileVisitResult visitFileFailed(Path file, IOException failure) throws IOException {
+                return unopenedDirectory(file, failure);
             }
         });
         return hit[0];

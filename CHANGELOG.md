@@ -96,6 +96,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   or a test has, their JVM still took the account's: `mavenLocal()` in a build jk ran through Gradle
   (`jk gradle`, `jk import`, a Gradle project built with Gradle), and all of Maven's `~/.m2` in a
   project built with Maven.
+- **Java: a source or test directory jk cannot read fails the build.** Where its Kotlin, Groovy or
+  Scala sources, or its tests, could not be listed, the build could pass with them left out. The
+  error names the directory. One that does not exist is still fine.
 - **Java: a JVM that dies without a word is no longer blamed on `JAVA_TOOL_OPTIONS`.** The line a JVM
   prints about that variable, `_JAVA_OPTIONS` or `JDK_JAVA_OPTIONS` stood as the reason a test JVM,
   a build script or a Gradle import failed; it is left out.

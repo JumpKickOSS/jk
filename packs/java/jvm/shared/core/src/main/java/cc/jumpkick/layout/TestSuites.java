@@ -6,6 +6,7 @@ import cc.jumpkick.config.WorkspaceModules;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.model.DeclaredSuite;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -362,7 +363,7 @@ public final class TestSuites {
                 if (!collectExt(r, ".scala").isEmpty()) return true;
             }
         } catch (IOException e) {
-            return false;
+            throw new UncheckedIOException(e);
         }
         return false;
     }

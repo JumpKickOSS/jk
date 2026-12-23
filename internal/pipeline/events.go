@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -39,6 +40,7 @@ type run struct {
 	memberBad  map[string]string // member -> failed / cancelled
 	membersOut int
 	errors     int
+	unreadable map[string]bool // directories no step could list, each said once
 	errorSteps map[string]bool // actions an error diagnostic was reported for
 	// sourceErrs are the actions that reported an error located in a source file and attached to
 	// no test: a compile error, which fails a test step as a build, not as failing tests.
@@ -59,7 +61,7 @@ type stepRef struct {
 
 func newRun(p *Pipeline, job *daemon.Job, w *workspace.Workspace, emit func(protocol.JobEvent)) *run {
 	return &run{p: p, job: job, w: w, emit: emit, steps: map[string]stepRef{}, memberLeft: map[string]int{},
-		memberSeen: map[string]time.Time{}, memberBad: map[string]string{}, errorSteps: map[string]bool{}, sourceErrs: map[string]bool{},
+		memberSeen: map[string]time.Time{}, memberBad: map[string]string{}, errorSteps: map[string]bool{}, unreadable: map[string]bool{}, sourceErrs: map[string]bool{},
 		testFails: map[string]int{}, started: time.Now()}
 }
 
@@ -158,6 +160,13 @@ func (r *run) schedEvent(e sched.Event) {
 		r.mu.Lock()
 		r.ran++
 		reported := r.errorSteps[e.Node.ID] || r.testFails[e.Node.ID] > 0
+		// A directory nobody can list is one error, however many steps read it: the project's.
+		var closed *pack.UnreadableDir
+		if errors.As(e.Err, &closed) {
+			ref.member, ref.step = "", ""
+			reported = r.unreadable[closed.Dir]
+			r.unreadable[closed.Dir] = true
+		}
 		r.mu.Unlock()
 		msg := ""
 		if e.Err != nil {
@@ -168,7 +177,7 @@ func (r *run) schedEvent(e sched.Event) {
 		}
 		r.emit(&protocol.StepFinished{StepRef: sr, Status: "failed", Key: r.x.Key(e.Node.ID),
 			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds(), Label: firstLine(msg)})
-		r.settled(ref.member, "failed")
+		r.settled(sr.Member, "failed")
 	case sched.Cancelled:
 		r.memberStarted(ref.member)
 		r.emit(&protocol.StepFinished{StepRef: sr, Status: "cancelled", DurationMs: e.Elapsed.Milliseconds(), Label: e.Cause})

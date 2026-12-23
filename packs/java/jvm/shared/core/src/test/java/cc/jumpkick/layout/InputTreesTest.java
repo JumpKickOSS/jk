@@ -2,6 +2,7 @@
 package cc.jumpkick.layout;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cc.jumpkick.config.IoLedger;
@@ -21,6 +22,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** A request's snapshot of its input trees: what is walked once, what is asked live, and what is unknown. */
 class InputTreesTest {
@@ -78,19 +81,79 @@ class InputTreesTest {
     }
 
     /**
-     * A subdirectory this process cannot open makes the tree unknown, not empty: a retained listing
-     * would answer "no files" for the whole request.
+     * A directory this process cannot list makes the tree unknown, not empty: every question about it
+     * fails naming the directory, in a request (whose retained listing would otherwise answer for it)
+     * and outside one, asked at the directory or above it.
      */
-    @Test
-    void an_unopenable_subdirectory_is_never_a_covering_listing_with_a_hole() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"---------", "r--r--r--", "-wx-wx-wx"})
+    void an_unreadable_directory_is_an_error_naming_it(String mode) throws Exception {
         assumeTrue(!Os.isWindows(), "POSIX permissions");
-        Files.setPosixFilePermissions(src, PosixFilePermissions.fromString("---------"));
+        Path closed = Files.createDirectories(src.resolve("a/closed"));
+        Files.writeString(closed.resolve("B.java"), "class B {}");
+        Files.createDirectories(closed.resolve("deeper"));
+        Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString(mode));
         try {
-            assumeTrue(!Files.isReadable(src), "not running as root");
-            inRequest(() -> assertThat(InputTrees.of(dir.resolve("src"))).isInstanceOf(InputTrees.Overflow.class));
+            assumeTrue(!Files.isReadable(closed) || !Files.isExecutable(closed), "not running as root");
+            Request.Action<Exception> asks = () -> {
+                for (Path root : List.of(dir.resolve("src"), src, closed)) {
+                    assertThatThrownBy(() -> InputTrees.of(root).withExtension(".java"))
+                            .as("asked at " + root)
+                            .isInstanceOf(UnreadableDirectory.class)
+                            .hasMessage("cannot read the directory " + closed + ": permission denied");
+                }
+            };
+            inRequest(asks);
+            asks.run();
         } finally {
-            Files.setPosixFilePermissions(src, PosixFilePermissions.fromString("rwxr-xr-x"));
+            Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("rwxr-xr-x"));
         }
+    }
+
+    /** A suite whose sources cannot be listed is not one the module does not have. */
+    @ParameterizedTest
+    @ValueSource(strings = {"src/test", "src/test/java", "src/integration/java"})
+    void a_test_suite_that_cannot_be_listed_is_not_an_absent_one(String closedRoot) throws Exception {
+        assumeTrue(!Os.isWindows(), "POSIX permissions");
+        Path closed = dir.resolve(closedRoot);
+        Path tests =
+                Files.createDirectories(closedRoot.endsWith("java") ? closed.resolve("a") : closed.resolve("java/a"));
+        Files.writeString(tests.resolve("ATest.java"), "class ATest {}");
+        assertThat(TestSuites.discover(dir, false)).hasSize(1);
+        Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("---------"));
+        try {
+            assumeTrue(!Files.isReadable(closed), "not running as root");
+            assertThatThrownBy(() -> TestSuites.discover(dir, false))
+                    .hasMessage("cannot read the directory " + closed + ": permission denied");
+        } finally {
+            Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+    }
+
+    /** Behind a directory that refuses, a root cannot be told from one that is not there. */
+    @Test
+    void a_root_behind_a_directory_that_refuses_is_not_an_absent_one() throws Exception {
+        assumeTrue(!Os.isWindows(), "POSIX permissions");
+        Path outer = dir.resolve("src");
+        Files.setPosixFilePermissions(outer, PosixFilePermissions.fromString("---------"));
+        try {
+            assumeTrue(!Files.isReadable(outer), "not running as root");
+            inRequest(() -> {
+                assertThatThrownBy(() -> InputTrees.of(src).withExtension(".java"))
+                        .hasMessage("cannot read the directory " + outer + ": permission denied");
+                assertThatThrownBy(() -> InputTrees.childDirectoryNames(outer))
+                        .hasMessage("cannot read the directory " + outer + ": permission denied");
+            });
+        } finally {
+            Files.setPosixFilePermissions(outer, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+    }
+
+    @Test
+    void a_root_that_does_not_exist_holds_nothing() throws Exception {
+        inRequest(() -> assertThat(InputTrees.of(dir.resolve("src/main/kotlin")).withExtension(".kt"))
+                .isEmpty());
+        assertThat(InputTrees.of(dir.resolve("no/such")).withExtension(".kt")).isEmpty();
     }
 
     /** Build output is the request's own writing: a root under {@code target/} is walked at every ask. */
