@@ -170,7 +170,7 @@ class LockSectionTest {
         Lockfile one = with(FULL, List.of(base, WIDGET), FULL.plugins(), FULL.tools());
         Lockfile other = with(FULL, List.of(shuffled, base), FULL.plugins(), tools);
 
-        assertThat(LockSection.digest(other)).isEqualTo(LockSection.digest(one));
+        assertThat(digest(other)).isEqualTo(digest(one));
         assertThat(LockSection.canonical(other)).isEqualTo(LockSection.canonical(one));
 
         Map<String, Lockfile> forwards = new LinkedHashMap<>();
@@ -195,7 +195,7 @@ class LockSectionTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource
     void a_changed_fact_changes_the_digest(String what, Lockfile changed) {
-        assertThat(LockSection.digest(changed)).isNotEqualTo(LockSection.digest(FULL));
+        assertThat(digest(changed)).isNotEqualTo(digest(FULL));
         assertThat(LockSection.canonical(changed)).isNotEqualTo(LockSection.canonical(FULL));
     }
 
@@ -351,6 +351,10 @@ class LockSectionTest {
         Map<String, Object> section = new TreeMap<>(LockSection.of(Map.of("app", FULL)));
         section.put("guards", List.of(Map.of("pack", "a:b")));
         assertThat(LockSection.members(section)).isEqualTo(read(Map.of("app", FULL)));
+    }
+
+    private static String digest(Lockfile lock) {
+        return LockSection.digest(LockSection.of(Map.of("app", lock)));
     }
 
     /** The locks as they read back through the JSON jkd holds the section in. */

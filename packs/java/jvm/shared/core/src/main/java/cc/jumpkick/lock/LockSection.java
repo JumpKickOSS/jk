@@ -83,12 +83,7 @@ public final class LockSection {
         return Objects.requireNonNull(Rows.held(Map.of("", lock)).members().get(""));
     }
 
-    /** The digest of what {@code lock} pins: equal for locks that say the same thing, however ordered. */
-    public static String digest(Lockfile lock) {
-        return digest(of(Map.of("", lock)));
-    }
-
-    /** The digest of a section {@link #of} made. */
+    /** The digest of a section {@link #of} made: equal for locks that say the same thing, however ordered. */
     public static String digest(Map<String, Object> section) {
         return Hashing.sha256Hex(MiniJson.write(section));
     }

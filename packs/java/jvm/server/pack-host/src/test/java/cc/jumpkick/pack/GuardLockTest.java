@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.jsonl.MiniJson;
-import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Scope;
 import java.util.LinkedHashMap;
@@ -100,8 +99,5 @@ class GuardLockTest {
                 .extracting(MiniJson::write)
                 .doesNotContain(was)
                 .doesNotHaveDuplicates();
-        // A compiler's jar under another digest is another lock.
-        assertThat(LockSection.digest(locks.get("a").withKotlin("2.4.21")))
-                .isNotEqualTo(LockSection.digest(locks.get("a").withKotlin("2.4.10")));
     }
 }
