@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
-import cc.jumpkick.cache.FetchTimings;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
-import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.HostRateLimiter;
 import cc.jumpkick.http.SafeUri;
@@ -199,12 +197,10 @@ final class DownloadLeg {
             BooleanSupplier abort)
             throws IOException, InterruptedException {
         checkAbort(abort, coord);
-        long t0 = Clock.SYSTEM.nanos();
         Files.createDirectories(shard);
         Path tmp = Files.createTempFile(shard, ".put-", ".tmp");
         Streamed streamed = null;
         ChecksumSidecars.@Nullable Published kept = null;
-        long ms;
         try {
             for (int attempt = 1; ; attempt++) {
                 try {
@@ -218,7 +214,6 @@ final class DownloadLeg {
                     Log.debug("download of " + uri + " cut short; asking again", cut);
                 }
             }
-            ms = (Clock.SYSTEM.nanos() - t0) / 1_000_000L;
             verifyPin(coord, relativePath, streamed, expectedSha256);
             if (streamed.sidecars() != null && vouch != null) {
                 try {
@@ -242,16 +237,6 @@ final class DownloadLeg {
         } finally {
             // Rejected bytes leave as they came: streamed, never counted as landed.
             if (streamed != null) streamed.transfer().close();
-        }
-        // Successful VERIFIED fetch only — a download that fails its upstream checksum must not
-        // train the host fetch-duration prior.
-        if (ms > 0) {
-            try {
-                FetchTimings.record(ms);
-            } catch (RuntimeException e) {
-                // advisory
-                Log.debug("run: advisory", e);
-            }
         }
         Downloaded stored = streamed.stored();
         return new Downloaded(stored.path(), stored.sha256(), stored.size(), kept);
@@ -581,11 +566,6 @@ final class DownloadLeg {
                     + " allow-unverified = true on repository `" + name + "` to lock it anyway");
         }
         if (leg == MavenRepo.Leg.ARTIFACT) unverifiedAllowed.incrementAndGet();
-    }
-
-    /** Count an artifact the repository's checksum vouched for without a download (a Maven-local adoption). */
-    void countVerified() {
-        verifiedUpstream.incrementAndGet();
     }
 
     /** Artifacts this run confirmed by the checksum this repository publishes (downloads and adoptions). */

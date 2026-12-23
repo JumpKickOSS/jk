@@ -226,21 +226,7 @@ record GradleModel(
             List<String> classes,
             List<OutputDir> outputs,
             List<String> includes,
-            List<String> excludes) {
-        SourceSet(String name, List<String> java, List<String> resources, List<String> kotlin) {
-            this(name, java, resources, kotlin, List.of(), List.of());
-        }
-
-        SourceSet(
-                String name,
-                List<String> java,
-                List<String> resources,
-                List<String> kotlin,
-                List<String> classes,
-                List<OutputDir> outputs) {
-            this(name, java, resources, kotlin, classes, outputs, List.of(), List.of());
-        }
-    }
+            List<String> excludes) {}
 
     /** A source set's registered output directory: the Copy tasks writing into it, and any other task. */
     record OutputDir(String dir, List<Copy> copies, List<Task> tasks) {}
@@ -429,11 +415,7 @@ record GradleModel(
              * Whether the task's classpath holds the project's own jar and not its main classes
              * (the {@code java-test-fixtures} plugin's test runtime classpath).
              */
-            boolean readsJar) {
-        TestTask(Map<String, String> systemProperties, List<String> jvmArgs, int forkEvery) {
-            this(systemProperties, jvmArgs, forkEvery, List.of(), List.of(), List.of(), false);
-        }
-    }
+            boolean readsJar) {}
 
     /** A {@code MavenPublication}: its coordinates and the POM metadata it sets. */
     record Publication(

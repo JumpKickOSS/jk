@@ -94,11 +94,6 @@ final class GradleProperties {
         return new GradleProperties(script, new LinkedHashMap<>(fileProperties), catalog);
     }
 
-    /** Script-only properties: no {@code gradle.properties}, no catalog. */
-    static GradleProperties of(String strippedScript) {
-        return of(strippedScript, Map.of(), null);
-    }
-
     /**
      * The {@code gradle.properties} of {@code projectDir}, over the build root's when the project is
      * a subproject (no settings file of its own, one in the parent directory).

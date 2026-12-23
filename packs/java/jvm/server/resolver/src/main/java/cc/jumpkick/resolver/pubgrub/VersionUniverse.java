@@ -77,11 +77,6 @@ public final class VersionUniverse {
         return all;
     }
 
-    /** No advertised version is allowed. */
-    public AllowedSet none() {
-        return none;
-    }
-
     /**
      * True when index 0 is a soft-prefer pin rather than the natural highest version: some later
      * advertised version compares greater under Maven order. Decided once per universe.

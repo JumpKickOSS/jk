@@ -12,7 +12,6 @@ import cc.jumpkick.model.UnmappedPolicy;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.EffectivePom;
 import cc.jumpkick.repo.EffectivePomBuilder;
-import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.Pom;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.pubgrub.Diagnostics;
@@ -53,10 +52,6 @@ public final class PubGrubResolver implements Resolver {
     private @Nullable BiConsumer<String, String> onDecision;
 
     private Map<String, String> pinFloors = Map.of();
-
-    public PubGrubResolver(MavenRepo repo) {
-        this(RepoGroup.of(repo));
-    }
 
     public PubGrubResolver(RepoGroup repos) {
         this(repos, Map.of());

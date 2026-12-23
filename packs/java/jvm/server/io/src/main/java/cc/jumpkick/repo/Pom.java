@@ -35,34 +35,6 @@ public record Pom(
     /** One {@code <license>}: its {@code <name>} and {@code <url>}, either of which may be absent. */
     public record License(@Nullable String name, @Nullable String url) {}
 
-    /**
-     * A POM with no {@code <distributionManagement>} redirect and no {@code <repositories>}, whose
-     * managed table spells no implicit property.
-     */
-    public Pom(
-            String groupId,
-            String artifactId,
-            String version,
-            String packaging,
-            @Nullable Parent parent,
-            Map<String, String> properties,
-            List<Dep> dependencies,
-            List<Dep> managedDependencies) {
-        this(
-                groupId,
-                artifactId,
-                version,
-                packaging,
-                parent,
-                properties,
-                dependencies,
-                managedDependencies,
-                null,
-                List.of(),
-                managedDependencies,
-                List.of());
-    }
-
     public Pom {
         Objects.requireNonNull(artifactId, "artifactId");
         Objects.requireNonNull(properties, "properties");
@@ -95,11 +67,6 @@ public record Pom(
         public Repository(String id, String url, String declaredBy) {
             this(id, url, declaredBy, true, true);
         }
-    }
-
-    /** True when groupId or version was inherited from {@code <parent>}. */
-    public boolean inheritsCoordsFromParent() {
-        return parent != null && (groupId == null || version == null);
     }
 
     /**

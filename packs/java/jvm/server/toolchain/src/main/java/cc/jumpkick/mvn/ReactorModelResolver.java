@@ -256,11 +256,6 @@ final class ReactorModelResolver implements WorkspaceModelResolver {
         return null;
     }
 
-    /** The version as Maven would spell it: placeholders filled from this POM and its reactor parents. */
-    String interpolatedVersion(Model raw) {
-        return interpolated(versionOf(raw), raw, 0);
-    }
-
     private String interpolated(@Nullable String text, Model raw, int depth) {
         return text == null ? "" : CiFriendlyVersions.interpolate(text, name -> expression(raw, name, depth + 1));
     }

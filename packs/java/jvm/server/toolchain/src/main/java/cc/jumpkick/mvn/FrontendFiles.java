@@ -23,10 +23,6 @@ public record FrontendFiles(List<Move> moves, Map<Path, String> rewrites) {
         rewrites = Map.copyOf(rewrites);
     }
 
-    public boolean isEmpty() {
-        return moves.isEmpty() && rewrites.isEmpty();
-    }
-
     FrontendFiles plus(FrontendFiles other) {
         List<Move> m = new ArrayList<>(moves);
         m.addAll(other.moves);

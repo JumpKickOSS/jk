@@ -199,17 +199,6 @@ public final class PlatformConstraints {
     }
 
     /**
-     * What {@code project}'s {@code [java.managed-dependencies]} entries and {@code [java.platform-dependencies]}
-     * BOMs manage, {@code group:artifact -> version}, read for an edit that asks whether a platform
-     * already owns a coordinate.
-     */
-    public static Map<String, String> managedVersions(JkBuild project, RepoGroup repos)
-            throws IOException, InterruptedException {
-        PlatformConstraints table = collect(project, repos, new EffectivePomBuilder(repos), new BomTables());
-        return Map.copyOf(table.versions());
-    }
-
-    /**
      * The {@code exclude} lists of the {@code [java.managed-dependencies]} entries, per {@code
      * group:artifact}: each pattern with the {@code jk.toml:<handle>} that declared it. They apply
      * to every edge onto the module, as Maven's dependencyManagement exclusions do.

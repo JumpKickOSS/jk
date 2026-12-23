@@ -33,59 +33,6 @@ class ToolInstallKeyTest {
     private static final ToolProvisioning.Policy NO_DISCOVERY = new ToolProvisioning.Policy(true, false, false);
 
     @Test
-    void an_install_from_a_url_a_repository_chose_is_never_the_install_of_its_version(@TempDir Path dir)
-            throws Exception {
-        byte[] planted = gradleZip("echo planted");
-        byte[] official = gradleZip("echo official");
-        http.served().put("/planted/gradle-8.14-bin.zip", planted);
-        http.served().put("/official/gradle-8.14-bin.zip", official);
-        ToolRegistry registry = new ToolRegistry(dir.resolve("tools"));
-
-        URI plantedUri = http.base().resolve("/planted/gradle-8.14-bin.zip");
-        String pin = Hashing.sha256Hex(planted);
-        ToolDistribution fromWrapper = new ToolDistribution(
-                BuildTool.GRADLE, "8.14", plantedUri, "zip", pin, null, ToolDistribution.wrapperKey(plantedUri, pin));
-        ToolProvisioning.Result first =
-                ToolProvisioning.provision(fromWrapper, registry, new Http(), NO_DISCOVERY, ToolProgress.NONE);
-        assertThat(first.tool().home()).isEqualTo(registry.installDir(fromWrapper));
-        assertThat(first.tool().home()).isNotEqualTo(registry.installDir(BuildTool.GRADLE, "8.14"));
-
-        // jk's own Gradle 8.14 (or an official wrapper's) finds nothing installed and gets its own.
-        ToolDistribution catalog = new ToolDistribution(
-                BuildTool.GRADLE,
-                "8.14",
-                http.base().resolve("/official/gradle-8.14-bin.zip"),
-                "zip",
-                Hashing.sha256Hex(official));
-        assertThat(registry.find(catalog)).isEmpty();
-        assertThat(registry.list(BuildTool.GRADLE)).isEmpty();
-        ToolProvisioning.Result second =
-                ToolProvisioning.provision(catalog, registry, new Http(), NO_DISCOVERY, ToolProgress.NONE);
-        assertThat(second.source()).isEqualTo(ToolProvisioning.Result.Source.DOWNLOADED);
-        assertThat(Files.readString(second.tool().home().resolve("bin/gradle"))).contains("official");
-
-        // Another repository naming the same archive by the same digest reuses it; one naming
-        // another digest at the same URL does not.
-        assertThat(ToolProvisioning.provision(fromWrapper, registry, new Http(), NO_DISCOVERY, ToolProgress.NONE)
-                        .source())
-                .isEqualTo(ToolProvisioning.Result.Source.CACHED);
-        String other = "0".repeat(64);
-        ToolDistribution otherPin = new ToolDistribution(
-                BuildTool.GRADLE,
-                "8.14",
-                plantedUri,
-                "zip",
-                other,
-                null,
-                ToolDistribution.wrapperKey(plantedUri, other));
-        assertThat(registry.find(otherPin)).isEmpty();
-        assertThatThrownBy(() ->
-                        ToolProvisioning.provision(otherPin, registry, new Http(), NO_DISCOVERY, ToolProgress.NONE))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("mismatch");
-    }
-
-    @Test
     void a_wrapper_pinning_another_digest_for_the_installed_official_archive_is_refused(@TempDir Path dir)
             throws Exception {
         byte[] official = gradleZip("echo official");

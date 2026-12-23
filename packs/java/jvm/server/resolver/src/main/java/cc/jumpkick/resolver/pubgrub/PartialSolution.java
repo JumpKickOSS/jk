@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver.pubgrub;
 
-import cc.jumpkick.host.time.Clock;
-import cc.jumpkick.resolve.ResolveProfile;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -585,31 +583,24 @@ public final class PartialSolution {
      * </ul>
      */
     public Relation relationTo(Incompatibility inco) {
-        long t0 = ResolveProfile.on() ? Clock.SYSTEM.nanos() : 0L;
-        try {
-            Term unsatisfied = null;
-            int unsatisfiedCount = 0;
-            for (Term term : inco.terms()) {
-                if (contradicts(term)) {
+        Term unsatisfied = null;
+        int unsatisfiedCount = 0;
+        for (Term term : inco.terms()) {
+            if (contradicts(term)) {
+                return Relation.INCONCLUSIVE;
+            }
+            if (!satisfies(term)) {
+                unsatisfied = term;
+                unsatisfiedCount++;
+                if (unsatisfiedCount > 1) {
                     return Relation.INCONCLUSIVE;
                 }
-                if (!satisfies(term)) {
-                    unsatisfied = term;
-                    unsatisfiedCount++;
-                    if (unsatisfiedCount > 1) {
-                        return Relation.INCONCLUSIVE;
-                    }
-                }
-            }
-            if (unsatisfied == null) {
-                return Relation.SATISFIED;
-            }
-            return new Relation(IncompatibilityRelation.ALMOST_SATISFIED, unsatisfied);
-        } finally {
-            if (ResolveProfile.on()) {
-                ResolveProfile.relation(Clock.SYSTEM.nanos() - t0);
             }
         }
+        if (unsatisfied == null) {
+            return Relation.SATISFIED;
+        }
+        return new Relation(IncompatibilityRelation.ALMOST_SATISFIED, unsatisfied);
     }
 
     public enum IncompatibilityRelation {

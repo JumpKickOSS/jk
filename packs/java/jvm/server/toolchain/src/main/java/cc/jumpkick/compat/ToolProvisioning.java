@@ -90,17 +90,6 @@ public final class ToolProvisioning {
             Http http,
             Policy policy,
             ToolProgress progress,
-            ToolProvisioner provisioner)
-            throws IOException, InterruptedException {
-        return provision(distribution, registry, http, policy, progress, provisioner, Fetcher.DIRECT);
-    }
-
-    static Result provision(
-            ToolDistribution distribution,
-            ToolRegistry registry,
-            Http http,
-            Policy policy,
-            ToolProgress progress,
             ToolProvisioner provisioner,
             Fetcher fetcher)
             throws IOException, InterruptedException {

@@ -73,10 +73,6 @@ public record Incompatibility(List<Term> terms, Cause cause) {
             public NoVersions(String pkg, VersionSet requested) {
                 this(pkg, requested, false, List.of());
             }
-
-            public NoVersions(String pkg, VersionSet requested, boolean unknownPackage) {
-                this(pkg, requested, unknownPackage, List.of());
-            }
         }
 
         /**
@@ -85,12 +81,7 @@ public record Incompatibility(List<Term> terms, Cause cause) {
          * excluded it and retreated to the next candidate.
          */
         record Unavailable(
-                String pkg, String version, @Nullable String reason, boolean declaredOnly) implements Cause {
-            /** A version the repository advertised. */
-            public Unavailable(String pkg, String version, @Nullable String reason) {
-                this(pkg, version, reason, false);
-            }
-        }
+                String pkg, String version, @Nullable String reason, boolean declaredOnly) implements Cause {}
 
         /**
          * Conflict-resolution derived this from two prior incompatibilities. Used by the diagnostic

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
-import cc.jumpkick.cache.LockTimings;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.http.CentralMirror;
@@ -16,10 +15,8 @@ import cc.jumpkick.model.UnmappedPolicy;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.GradleModuleMetadata;
-import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.Pom;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.resolve.ResolveProfile;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,8 +30,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -49,13 +44,9 @@ public final class LockOrchestrator {
 
     private final RepoGroup repos;
     private final @Nullable Resolver resolverOverride;
-    private LockProgress.Timings timings = LockTimings::record;
 
-    /**
-     * {@code org.gradle.jvm.environment} for KMP variant selection ({@code "android"} for Android
-     * projects, else standard-jvm). Set via {@link #withJvmEnvironment}.
-     */
-    private String jvmEnvironment = "standard-jvm";
+    /** {@code org.gradle.jvm.environment} for KMP variant selection. */
+    private static final String JVM_ENVIRONMENT = "standard-jvm";
 
     /** Consuming project directory — language-runtime inference reads its source trees. */
     private @Nullable Path projectDir;
@@ -102,9 +93,6 @@ public final class LockOrchestrator {
 
     /** How a lock's member solves overlap; {@code null} sizes them from this JVM when the pass starts. */
     private @Nullable MemberSolves memberSolves;
-
-    /** What the previous solve of a series left for this one to reuse; {@code null} for a lone lock. */
-    private @Nullable Rounds rounds;
 
     /** The feature version of the JDK the modules build and run on, for a lock no module declares a {@code java} for. */
     private int jdkLevel = Runtime.version().feature();
@@ -192,126 +180,6 @@ public final class LockOrchestrator {
     }
 
     /** The features the consumer activated on each path library, keyed by the module its row carries. */
-    /**
-     * Solve as one of a series over the same workspace: a member whose solve inputs equal the
-     * previous solve's reuses that answer, and the merged solve is reused when {@code rounds} says so.
-     */
-    public LockOrchestrator withRounds(Rounds rounds) {
-        this.rounds = rounds;
-        return this;
-    }
-
-    /**
-     * What one series of solves over a workspace carries from a solve to the next: each member's
-     * answer with the inputs it was solved from, and the merged solve. The solver is deterministic
-     * and a series reads one repository state, so equal inputs give the answer a re-solve would.
-     * The import's probe rounds are such a series; a lock is a series of one.
-     */
-    public static final class Rounds {
-        private final boolean reuse;
-        private final Map<String, Remembered> members = new ConcurrentHashMap<>();
-        private @Nullable Merged merged;
-        private boolean reuseMerged;
-        private final AtomicInteger memberSolves = new AtomicInteger();
-        private final AtomicInteger memberReuses = new AtomicInteger();
-        private final AtomicInteger mergedSolves = new AtomicInteger();
-        private final AtomicLong reads = new AtomicLong();
-
-        private record Remembered(MemberInputs inputs, MemberPartitions.MemberSolve solve) {}
-
-        public Rounds() {
-            this(true);
-        }
-
-        private Rounds(boolean reuse) {
-            this.reuse = reuse;
-        }
-
-        /** A series that counts its solves but reuses nothing: every solve runs in full. */
-        public static Rounds solvingEverything() {
-            return new Rounds(false);
-        }
-
-        /**
-         * Whether the next solve reuses this one's merged solve: true only when the caller knows the
-         * merged manifest's changes cannot move its graph.
-         */
-        public void reuseMergedNext(boolean reuse) {
-            this.reuseMerged = reuse;
-        }
-
-        /** Member solves run since the last {@link #resetCounts}; a reused answer is not one. */
-        public int memberSolves() {
-            return memberSolves.get();
-        }
-
-        /** Member answers reused since the last {@link #resetCounts}. */
-        public int memberReuses() {
-            return memberReuses.get();
-        }
-
-        /** Merged solves run since the last {@link #resetCounts}. */
-        public int mergedSolves() {
-            return mergedSolves.get();
-        }
-
-        /** Catalog and POM reads the solves completed since the last {@link #resetCounts}, speculative ones included. */
-        public long reads() {
-            return reads.get();
-        }
-
-        public void resetCounts() {
-            memberSolves.set(0);
-            memberReuses.set(0);
-            mergedSolves.set(0);
-            reads.set(0);
-        }
-
-        void read(long count) {
-            reads.addAndGet(count);
-        }
-
-        @Nullable
-        Merged merged() {
-            return reuse && reuseMerged ? merged : null;
-        }
-
-        void solvedMerged(Merged solved) {
-            merged = solved;
-            mergedSolves.incrementAndGet();
-        }
-
-        MemberPartitions.@Nullable MemberSolve prior(String member, MemberInputs inputs) {
-            Remembered r = reuse ? members.get(member) : null;
-            if (r == null || !r.inputs().equals(inputs)) return null;
-            memberReuses.incrementAndGet();
-            return r.solve();
-        }
-
-        void solvedMember(String member, MemberInputs inputs, MemberPartitions.MemberSolve solve) {
-            members.put(member, new Remembered(inputs, solve));
-            memberSolves.incrementAndGet();
-        }
-    }
-
-    /** Everything one member's own solve reads besides the repositories and the merged answer. */
-    record MemberInputs(
-            JkBuild manifest,
-            List<String> features,
-            Map<String, String> prefs,
-            Map<String, String> floors,
-            Set<String> unshared,
-            Set<String> carried,
-            int javaLevel) {
-        MemberInputs {
-            features = List.copyOf(features);
-            prefs = Map.copyOf(prefs);
-            floors = Map.copyOf(floors);
-            unshared = Set.copyOf(unshared);
-            carried = Set.copyOf(carried);
-        }
-    }
-
     /** The merged manifest's solve and the rows assembled from it. */
     record Merged(Solve union, Lockfile lockfile) {}
 
@@ -376,14 +244,6 @@ public final class LockOrchestrator {
         return this;
     }
 
-    public PlatformPolicy platformPolicy() {
-        return platformPolicy;
-    }
-
-    public LockOrchestrator(MavenRepo repo) {
-        this(RepoGroup.of(repo));
-    }
-
     public LockOrchestrator(RepoGroup repos) {
         this.repos = Objects.requireNonNull(repos, "repos");
         this.resolverOverride = null;
@@ -393,18 +253,6 @@ public final class LockOrchestrator {
     LockOrchestrator(RepoGroup repos, Resolver resolver) {
         this.repos = Objects.requireNonNull(repos, "repos");
         this.resolverOverride = Objects.requireNonNull(resolver, "resolver");
-    }
-
-    /** Test seam: where phase timings go instead of the user's state directory. */
-    LockOrchestrator withTimings(LockProgress.Timings timings) {
-        this.timings = Objects.requireNonNull(timings, "timings");
-        return this;
-    }
-
-    /** Select KMP platform variants for {@code env} ({@code "android"} / {@code "standard-jvm"}). */
-    public LockOrchestrator withJvmEnvironment(String env) {
-        if (env != null && !env.isBlank()) this.jvmEnvironment = env;
-        return this;
     }
 
     /** Told a solve's main rows ahead of its lock ({@link #withMainDecided}). */
@@ -430,17 +278,6 @@ public final class LockOrchestrator {
     /** Lock with the project's default feature selection. */
     public Lockfile lock(JkBuild project, String jkVersion) throws IOException, InterruptedException {
         return lock(project, jkVersion, List.of(), true, ResolveObserver.NOOP);
-    }
-
-    /**
-     * Resolve the {@code -sources.jar} for every Maven package in {@code lock} and return a copy
-     * with {@link Lockfile.Artifact#sourcesChecksum} populated where sources exist. Sources that
-     * return 404 are silently skipped — not all packages publish sources. A row's repository outside
-     * the project's set is rebuilt with the policy the POM that declared it wrote during this
-     * orchestrator's {@link #lock}.
-     */
-    public Lockfile attachSources(Lockfile lock) throws InterruptedException {
-        return new SourcesAttacher(repos, Map.copyOf(declaredRepositories)).attach(lock);
     }
 
     public Lockfile lock(JkBuild project, String jkVersion, Collection<String> featuresRequested, boolean withDefaults)
@@ -578,27 +415,23 @@ public final class LockOrchestrator {
             PriorVersions prefs,
             PriorVersions floors)
             throws IOException, InterruptedException {
-        LockProgress progress = new LockProgress(observer, timings);
+        LockProgress progress = new LockProgress(observer);
         workspaceModules = workspaceModules(project);
         // one POM builder for BOM load + all scope solves + toArtifact packaging probes.
         EffectivePomBuilder pomBuilder = new EffectivePomBuilder(repos);
         // ... and one table per BOM, shared by the merged manifest's platform table and every member's.
         PlatformConstraints.BomTables bomTables = new PlatformConstraints.BomTables();
-        Merged merged = rounds != null ? rounds.merged() : null;
-        if (merged == null) {
-            merged = solveMerged(
-                    project,
-                    jkVersion,
-                    featuresRequested,
-                    withDefaults,
-                    observer,
-                    prefs,
-                    floors,
-                    progress,
-                    pomBuilder,
-                    bomTables);
-            if (rounds != null) rounds.solvedMerged(merged);
-        }
+        Merged merged = solveMerged(
+                project,
+                jkVersion,
+                featuresRequested,
+                withDefaults,
+                observer,
+                prefs,
+                floors,
+                progress,
+                pomBuilder,
+                bomTables);
         Solve union = merged.union();
         Lockfile lockfile = merged.lockfile();
         AtomicReference<GradleModuleMetadata.Levels> levels =
@@ -610,57 +443,27 @@ public final class LockOrchestrator {
                 // A pin the member holds only through a sibling is the sibling's: a floor here.
                 Set<String> carried = carriedBy.getOrDefault(member, Set.of());
                 Map<String, String> memberFloors = without(floors.forMember(member), unshared);
-                MemberInputs inputs = new MemberInputs(
+                // A member solved on its own: its rows, assembled against its own platform table.
+                LockProgress silent = new LockProgress(ResolveObserver.NOOP);
+                // The member's own source trees say which language runtimes its graph carries.
+                Solve solve = solveManifest(
+                        projectDir == null ? null : projectDir.resolve(member),
                         manifest,
-                        List.copyOf(features),
+                        features,
+                        withDefaults,
                         memberPrefs,
                         memberFloors,
-                        unshared,
-                        carried,
-                        javaLevel(manifest));
-                if (rounds != null) {
-                    MemberPartitions.MemberSolve prior = rounds.prior(member, inputs);
-                    if (prior != null) {
-                        Lockfile.VariantJdk held = prior.lockfile().variants();
-                        if (held != null) {
-                            levels.accumulateAndGet(
-                                    new GradleModuleMetadata.Levels(held.lowest(), held.highest()),
-                                    GradleModuleMetadata.Levels::and);
-                        }
-                        return prior;
-                    }
-                }
-                // A member solved on its own: its rows, assembled against its own platform table.
-                LockProgress silent = new LockProgress(ResolveObserver.NOOP, (a, b, c, d, e) -> {});
-                ResolveProfile.Phases steps = ResolveProfile.phases();
-                steps.begin(ResolveProfile::memberSolve);
-                try {
-                    // The member's own source trees say which language runtimes its graph carries.
-                    Solve solve = solveManifest(
-                            projectDir == null ? null : projectDir.resolve(member),
-                            manifest,
-                            features,
-                            withDefaults,
-                            memberPrefs,
-                            memberFloors,
-                            silent,
-                            ResolveObserver.NOOP,
-                            pomBuilder,
-                            own,
-                            ga -> pinsAsFloors || carried.contains(ga),
-                            null);
-                    steps.begin(ResolveProfile::memberAssemble);
-                    silent.materializePhase(0);
-                    Lockfile assembled = assemble(solve, manifest, jkVersion, silent, pomBuilder);
-                    GradleModuleMetadata.Levels held = solve.kmp().levels();
-                    levels.accumulateAndGet(held, GradleModuleMetadata.Levels::and);
-                    MemberPartitions.MemberSolve solved =
-                            new MemberPartitions.MemberSolve(assembled.withVariants(variants(held)), own);
-                    if (rounds != null) rounds.solvedMember(member, inputs, solved);
-                    return solved;
-                } finally {
-                    steps.end();
-                }
+                        silent,
+                        ResolveObserver.NOOP,
+                        pomBuilder,
+                        own,
+                        ga -> pinsAsFloors || carried.contains(ga),
+                        null);
+                silent.materializePhase(0);
+                Lockfile assembled = assemble(solve, manifest, jkVersion, silent, pomBuilder);
+                GradleModuleMetadata.Levels held = solve.kmp().levels();
+                levels.accumulateAndGet(held, GradleModuleMetadata.Levels::and);
+                return new MemberPartitions.MemberSolve(assembled.withVariants(variants(held)), own);
             };
             MemberPartitions partitions = new MemberPartitions(
                     union,
@@ -671,20 +474,14 @@ public final class LockOrchestrator {
                     withDefaults,
                     workspaceVersions,
                     memberSolves != null ? memberSolves : MemberSolves.forRuntime());
-            ResolveProfile.Phases pass = ResolveProfile.phases();
-            pass.begin(ResolveProfile::phasePartition);
-            try {
-                lockfile = partitions.apply(lockfile, members, prefs.members(), solver, observer);
-                for (Member member : members) {
-                    if (JupiterLine.declaredJupiter(member.manifest()) == null
-                            && !TestEngines.declaredTestKeys(member.manifest())
-                                    .contains(TestEngines.LAUNCHER.packageKey())) {
-                        continue;
-                    }
-                    JupiterAlignment.check(lockfile.forMember(member.path()), member.path());
+            lockfile = partitions.apply(lockfile, members, prefs.members(), solver, observer);
+            for (Member member : members) {
+                if (JupiterLine.declaredJupiter(member.manifest()) == null
+                        && !TestEngines.declaredTestKeys(member.manifest())
+                                .contains(TestEngines.LAUNCHER.packageKey())) {
+                    continue;
                 }
-            } finally {
-                pass.end();
+                JupiterAlignment.check(lockfile.forMember(member.path()), member.path());
             }
             // Said on the rows each member reads once the partitions are in: a family a member's
             // own platform table would have aligned, mixed on the plain rows it has instead.
@@ -693,7 +490,6 @@ public final class LockOrchestrator {
         // Said after every leg has run: a refusal Central gives during materialize opens the window
         // as much as one during the solve, and the results name it either way.
         CentralMirror.standard().note().ifPresent(observer::onNote);
-        progress.finished(lockfile.artifacts().size());
         return lockfile.withVariants(declaresJava(project) ? null : variants(levels.get()));
     }
 
@@ -985,7 +781,7 @@ public final class LockOrchestrator {
             floors = JupiterLine.onTrain(floors, jupiterTrain);
         }
 
-        KmpRedirects kmp = new KmpRedirects(repos, jvmEnvironment, javaLevel(project));
+        KmpRedirects kmp = new KmpRedirects(repos, JVM_ENVIRONMENT, javaLevel(project));
         // Shared package source across main/test/processor so version/deps caches survive scope splits.
         MavenPackageSource sharedSource = resolverOverride != null
                 ? null
@@ -1023,7 +819,6 @@ public final class LockOrchestrator {
             noteDeclaredRepositoriesNotUsed(sharedSource, observer);
             throw e;
         }
-        if (rounds != null && sharedSource != null) rounds.read(sharedSource.readsCompleted());
         for (String line : scopeSolves.overrides()) observer.onOverride(line);
         if (sharedSource != null) {
             for (String line : sharedSource.governingOverrides()) observer.onOverride(line);
@@ -1106,7 +901,7 @@ public final class LockOrchestrator {
         MainRows then = mainDecided;
         if (then == null) return;
         try {
-            LockProgress quiet = new LockProgress(ResolveObserver.NOOP, (a, b, c, d, e) -> {});
+            LockProgress quiet = new LockProgress(ResolveObserver.NOOP);
             quiet.materializePhase(main.solved().main().modules().size());
             then.accept(assemble(main, project, jkVersion, quiet, pomBuilder));
         } catch (IOException | RuntimeException e) {

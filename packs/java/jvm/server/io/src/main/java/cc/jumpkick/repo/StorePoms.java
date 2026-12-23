@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
-import cc.jumpkick.host.time.Clock;
-import cc.jumpkick.resolve.ResolveProfile;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -28,10 +26,7 @@ public final class StorePoms {
     }
 
     private static Pom read(Path pom) throws IOException {
-        long t0 = Clock.SYSTEM.nanos();
-        Pom parsed = PomParser.parse(Files.readAllBytes(pom));
-        ResolveProfile.pomParse(Clock.SYSTEM.nanos() - t0);
-        return parsed;
+        return PomParser.parse(Files.readAllBytes(pom));
     }
 
     /** Drop the parsed POMs and return how many went; force, tests and the idle engine. */

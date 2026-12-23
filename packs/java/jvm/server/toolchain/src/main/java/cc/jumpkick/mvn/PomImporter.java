@@ -991,9 +991,9 @@ public final class PomImporter {
     }
 
     /**
-     * The Kotlin compiler version when {@code kotlin-maven-plugin} is declared anywhere in the chain;
-     * a floating {@link KotlinResolver#DEFAULT_VERSION} (pinned by {@code jk lock}) when nothing
-     * pins it. {@code null} for a Java project.
+     * The Kotlin compiler version when {@code kotlin-maven-plugin} is declared anywhere in the
+     * chain; a floating default (pinned by {@code jk lock}) when nothing pins it. {@code null} for
+     * a Java project.
      */
     private static @Nullable VersionSelector kotlinFrom(Model model, ImportReport.Builder report) {
         Optional<PluginFacts.Kotlin> kotlin = PluginFacts.kotlin(model);

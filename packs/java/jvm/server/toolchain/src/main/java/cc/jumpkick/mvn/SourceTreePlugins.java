@@ -43,9 +43,6 @@ final class SourceTreePlugins {
             JavadocMode javadoc,
             BuildBlock.Resources resources) {}
 
-    private static final String MAIN_RESOURCES = "src/main/resources";
-    private static final String TEST_RESOURCES = "src/test/resources";
-
     private SourceTreePlugins() {}
 
     /**

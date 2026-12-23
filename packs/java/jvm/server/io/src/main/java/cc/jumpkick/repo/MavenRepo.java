@@ -1315,10 +1315,6 @@ public final class MavenRepo {
             super(message);
             this.coordinate = coordinate;
         }
-
-        public @Nullable Coordinate coordinate() {
-            return coordinate;
-        }
     }
 
     /**

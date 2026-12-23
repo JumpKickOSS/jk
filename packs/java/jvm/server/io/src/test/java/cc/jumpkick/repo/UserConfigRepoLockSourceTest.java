@@ -71,7 +71,7 @@ class UserConfigRepoLockSourceTest {
 
         // …and through the writer, since the lockfile is the artifact that gets committed.
         Path lock = tmp.resolve("jk-lock.toml");
-        LockfileWriter.write(lockfileWith(source), lock);
+        Files.writeString(lock, LockfileWriter.render(lockfileWith(source)));
         String rendered = Files.readString(lock);
         assertThat(rendered).contains("source   = \"" + source + "\"");
         assertThat(rendered).doesNotContain(TOKEN);

@@ -44,10 +44,6 @@ public final class AllowedSet {
         return new AllowedSet(universe, bits);
     }
 
-    public VersionUniverse universe() {
-        return universe;
-    }
-
     public boolean isEmpty() {
         return bits.isEmpty();
     }

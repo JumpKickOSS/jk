@@ -9,6 +9,7 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.MavenRepo;
+import cc.jumpkick.resolve.testing.ResolveProcessCacheGlobal;
 import cc.jumpkick.testing.LoopbackHttp;
 import cc.jumpkick.testing.MavenStub;
 import java.nio.file.Path;
@@ -39,7 +40,7 @@ class MavenPackageSourceCandidateReadsTest {
 
     @BeforeEach
     void clear() {
-        ResolveProcessCacheControl.clearAll();
+        new ResolveProcessCacheGlobal().restore(null);
         SessionContext.reset();
         new MavenStub(http).metadata("com.foo", "lib", "1.0", "2.0");
     }

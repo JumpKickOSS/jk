@@ -3,7 +3,6 @@ package cc.jumpkick.resolver.pubgrub;
 
 import cc.jumpkick.model.PackageId;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -12,7 +11,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.jspecify.annotations.Nullable;
 
 /**
  * English explanation of an {@link UnsatisfiableException} incompatibility DAG (post-order leaves
@@ -136,32 +134,6 @@ public final class Diagnostics {
     }
 
     /**
-     * The {@code group:artifact} of every dependency the project itself declares that the failure
-     * {@code rootCause} derives from, in pre-order over the DAG, each once: the declarations the
-     * user can relax or remove, and where an editor points the failure.
-     */
-    public static List<String> rootConstraints(Incompatibility rootCause) {
-        LinkedHashSet<String> out = new LinkedHashSet<>();
-        Set<Incompatibility> visited = identitySet();
-        Deque<Incompatibility> stack = new ArrayDeque<>();
-        stack.push(rootCause);
-        while (!stack.isEmpty()) {
-            Incompatibility inco = stack.pop();
-            if (!visited.add(inco)) continue;
-            switch (inco.cause()) {
-                case Incompatibility.Cause.Derived d -> {
-                    stack.push(d.b());
-                    stack.push(d.a());
-                }
-                case Incompatibility.Cause.Dependency dep
-                when isRoot(dep) && !isRoot(dep.to()) -> out.add(gaOf(dep.to().pkg()));
-                default -> {}
-            }
-        }
-        return List.copyOf(out);
-    }
-
-    /**
      * The selector the project wrote for each of its own edges that has one ({@code ^1.5}), by the
      * term it stands for: a set equal to one of these terms prints as the user wrote it.
      */
@@ -186,71 +158,6 @@ public final class Diagnostics {
         return written;
     }
 
-    /** {@link Conflict#of}: the facts in pre-order over the DAG, each node once. */
-    static Conflict conflict(Incompatibility rootCause) {
-        Map<Term, String> written = writtenSelectors(rootCause);
-        List<Conflict.Fact> facts = new ArrayList<>();
-        Set<Incompatibility> visited = identitySet();
-        Deque<Incompatibility> stack = new ArrayDeque<>();
-        stack.push(rootCause);
-        while (!stack.isEmpty()) {
-            Incompatibility inco = stack.pop();
-            if (!visited.add(inco)) continue;
-            if (inco.cause() instanceof Incompatibility.Cause.Derived d) {
-                stack.push(d.b());
-                stack.push(d.a());
-                continue;
-            }
-            Conflict.Fact fact = fact(inco.cause(), written);
-            if (fact != null) facts.add(fact);
-        }
-        LinkedHashSet<String> packages = new LinkedHashSet<>();
-        for (Term t : rootCause.terms()) {
-            if (!isRoot(t)) packages.add(gaOf(t.pkg()));
-        }
-        return new Conflict(
-                describeConclusion(rootCause, Palette.PLAIN, written),
-                List.copyOf(packages),
-                facts,
-                rootConstraints(rootCause));
-    }
-
-    private static Conflict.@Nullable Fact fact(Incompatibility.Cause cause, Map<Term, String> written) {
-        return switch (cause) {
-            case Incompatibility.Cause.Dependency dep -> {
-                boolean constraint = !dep.to().positive();
-                boolean project = isRoot(dep.from());
-                yield new Conflict.Fact(
-                        constraint ? "constraint" : "dependency",
-                        gaOf(dep.to().pkg()),
-                        project && dep.written() != null
-                                ? dep.written()
-                                : versionsOf(dep.to().effectiveVersions()),
-                        project ? null : gaOf(dep.from().pkg()),
-                        project ? null : versionsOf(dep.from().effectiveVersions()),
-                        dep.pinnedBy(),
-                        List.of(),
-                        List.of());
-            }
-            case Incompatibility.Cause.NoVersions nv ->
-                new Conflict.Fact(
-                        nv.unknownPackage() ? "not-found" : "no-versions",
-                        gaOf(nv.pkg()),
-                        spelled(nv.pkg(), nv.requested(), written),
-                        null,
-                        null,
-                        null,
-                        nv.available(),
-                        nv.notes());
-            case Incompatibility.Cause.Unavailable u ->
-                new Conflict.Fact("unavailable", gaOf(u.pkg()), u.version(), null, null, null, List.of(), List.of());
-            case Incompatibility.Cause.BudgetExceeded b ->
-                new Conflict.Fact("budget", "", "", null, null, null, List.of(), List.of(b.reason()));
-            case Incompatibility.Cause.Root r -> null;
-            case Incompatibility.Cause.Derived d -> null;
-        };
-    }
-
     private static String versionsOf(VersionSet versions) {
         return stripBraces(versions.toString());
     }
@@ -259,15 +166,6 @@ public final class Diagnostics {
     private static String spelled(String pkg, VersionSet versions, Map<Term, String> written) {
         String selector = written.get(Term.positive(pkg, versions));
         return selector != null ? selector : versionsOf(versions);
-    }
-
-    private static String gaOf(String pkg) {
-        if (!PackageId.isMavenPackageKey(pkg)) return pkg;
-        try {
-            return PackageId.parse(pkg).ga();
-        } catch (RuntimeException e) {
-            return pkg;
-        }
     }
 
     private static void suggest(Incompatibility inco, LinkedHashSet<String> lines) {

@@ -5,7 +5,6 @@ import cc.jumpkick.host.Interned;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.model.Coordinate;
-import cc.jumpkick.resolve.ResolveProfile;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -137,28 +136,11 @@ public final class EffectivePomBuilder {
     }
 
     /**
-     * Effective model of an already-parsed POM: parent chain, BOM imports, and
-     * {@code dependencyManagement} applied through this builder's repositories. Used when the POM
-     * is in hand (sibling of a worker jar) rather than fetched by GAV.
-     */
-    public EffectivePom build(Pom raw) throws IOException, InterruptedException {
-        Objects.requireNonNull(raw, "raw");
-        return merge(raw, null, new HashSet<>(), 0).pom();
-    }
-
-    /**
      * Build (or return cached) effective POM. Concurrent-safe via {@link ConcurrentHashMap} cache;
      * each call uses its own cycle-detection set so sibling BOM imports can expand in parallel.
      */
     public EffectivePom build(Coordinate coord) throws IOException, InterruptedException {
-        boolean profile = ResolveProfile.on();
-        long t0 = profile ? Clock.SYSTEM.nanos() : 0L;
-        boolean known = cache.containsKey(coord.toGav());
-        EffectivePom built = buildInternal(coord, new HashSet<>(), 0).pom();
-        if (profile) {
-            ResolveProfile.pomBuild(known ? 0L : Clock.SYSTEM.nanos() - t0, known);
-        }
-        return built;
+        return buildInternal(coord, new HashSet<>(), 0).pom();
     }
 
     /** The POM file a group served and its digest: what an effective model is built from. */

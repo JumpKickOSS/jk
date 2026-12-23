@@ -92,9 +92,6 @@ final class ScopeSolves {
      */
     interface TestRoots {
         List<Dependency> derive(Resolution main, Resolution test);
-
-        /** Adds nothing: the test graph is solved once, with the roots it was given. */
-        TestRoots NONE = (main, test) -> List.of();
     }
 
     /** How many times the test graph may be solved before its derived roots are taken as they stand. */

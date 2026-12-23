@@ -41,17 +41,15 @@ class ArtifactMaterializerTest {
             return row(mod);
         };
         List<String> ticked = new CopyOnWriteArrayList<>();
-        LockProgress progress = new LockProgress(
-                new ResolveObserver() {
-                    @Override
-                    public void onTotal(int total) {}
+        LockProgress progress = new LockProgress(new ResolveObserver() {
+            @Override
+            public void onTotal(int total) {}
 
-                    @Override
-                    public void onPackage(String module, String version) {
-                        ticked.add(module);
-                    }
-                },
-                (graphMs, graphPackages, materializeMs, materialized, totalMs) -> {});
+            @Override
+            public void onPackage(String module, String version) {
+                ticked.add(module);
+            }
+        });
 
         List<Map.Entry<String, Resolution.ResolvedModule>> ordered = new ArrayList<>();
         Map<String, EnumSet<Scope>> tags = new HashMap<>();
@@ -93,15 +91,13 @@ class ArtifactMaterializerTest {
             Thread.sleep(10);
             return row(mod);
         };
-        LockProgress progress = new LockProgress(
-                new ResolveObserver() {
-                    @Override
-                    public void onTotal(int total) {}
+        LockProgress progress = new LockProgress(new ResolveObserver() {
+            @Override
+            public void onTotal(int total) {}
 
-                    @Override
-                    public void onPackage(String module, String version) {}
-                },
-                (graphMs, graphPackages, materializeMs, materialized, totalMs) -> {});
+            @Override
+            public void onPackage(String module, String version) {}
+        });
         List<Map.Entry<String, Resolution.ResolvedModule>> ordered = new ArrayList<>();
         Map<String, EnumSet<Scope>> tags = new HashMap<>();
         for (int i = 0; i < rows; i++) {

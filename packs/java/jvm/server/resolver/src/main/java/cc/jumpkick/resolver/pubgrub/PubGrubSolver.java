@@ -3,7 +3,6 @@ package cc.jumpkick.resolver.pubgrub;
 
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
-import cc.jumpkick.resolve.ResolveProfile;
 import cc.jumpkick.resolver.stall.StallWatch;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
@@ -264,7 +263,6 @@ public class PubGrubSolver {
      */
     public Map<String, String> solve(String rootPkg, String rootVersion, List<Term> rootDeps)
             throws IOException, InterruptedException {
-        long solveT0 = ResolveProfile.on() ? Clock.SYSTEM.nanos() : 0L;
         this.rootPkg = rootPkg;
         this.decisionCount = 0;
         this.stepCount = 0;
@@ -333,9 +331,6 @@ public class PubGrubSolver {
         } finally {
             stalls.stop();
             this.watch = null;
-        }
-        if (ResolveProfile.on()) {
-            ResolveProfile.solve(Clock.SYSTEM.nanos() - solveT0);
         }
         return solution.decisions();
     }

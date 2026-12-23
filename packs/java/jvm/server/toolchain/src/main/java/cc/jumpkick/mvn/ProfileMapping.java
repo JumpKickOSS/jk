@@ -82,11 +82,6 @@ final class ProfileMapping {
         this.boms = boms;
     }
 
-    /** As {@link #map(EffectiveModel, ImportReport.Builder, BomTables)} with no repository to read a profile's BOM from. */
-    static Mapped map(EffectiveModel em, ImportReport.Builder report) {
-        return map(em, report, (g, a, v) -> null);
-    }
-
     static Mapped map(EffectiveModel em, ImportReport.Builder report, BomTables boms) {
         ProfileMapping mapping = new ProfileMapping(em, report, boms);
         for (Profile profile : em.raw().getProfiles()) {

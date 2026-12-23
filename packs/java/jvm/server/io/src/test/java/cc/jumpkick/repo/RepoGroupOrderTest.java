@@ -28,7 +28,6 @@ import org.junit.jupiter.api.io.TempDir;
 class RepoGroupOrderTest {
 
     private static final Coordinate LIB = Coordinate.of("com.foo", "lib", "1.0");
-    private static final String LIB_POM = MavenStub.path("com.foo", "lib", "1.0", ".pom");
     private static final String LIB_JAR = MavenStub.path("com.foo", "lib", "1.0", ".jar");
     private static final String LIB_META = MavenStub.metadataPath("com.foo", "lib");
 

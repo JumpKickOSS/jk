@@ -125,7 +125,6 @@ class LockJavaLevelVariantTest {
     /** A variant only a member's own solve reaches counts, whether that solve ran or was reused. */
     @Test
     void a_workspace_with_no_java_records_the_jdks_of_a_member_solved_alone(@TempDir Path tmp) throws Exception {
-        LockOrchestrator.Rounds series = new LockOrchestrator.Rounds();
         List<LockOrchestrator.Member> members = List.of(
                 new LockOrchestrator.Member("legacy", pinning(manifest("legacy", 0), "2.0.0")),
                 new LockOrchestrator.Member("current", pinning(manifest("current", 0), "1.0.0")));
@@ -133,19 +132,10 @@ class LockJavaLevelVariantTest {
 
         Lockfile solved = new LockOrchestrator(repos(tmp))
                 .withJdkLevel(17)
-                .withRounds(series)
-                .withMembers(members)
-                .lock(root, "test");
-        series.resetCounts();
-        Lockfile reused = new LockOrchestrator(repos(tmp))
-                .withJdkLevel(17)
-                .withRounds(series)
                 .withMembers(members)
                 .lock(root, "test");
 
         assertThat(solved.variants()).isEqualTo(new Lockfile.VariantJdk(17, 11, 20));
-        assertThat(series.memberReuses()).isEqualTo(1);
-        assertThat(reused.variants()).isEqualTo(new Lockfile.VariantJdk(17, 11, 20));
     }
 
     @Test
@@ -153,56 +143,6 @@ class LockJavaLevelVariantTest {
         Lockfile lock = new LockOrchestrator(repos(tmp)).withJdkLevel(25).lock(manifest("app", 17), "test");
 
         assertThat(modules(lock)).contains("widget-jdk11").doesNotContain("widget-jdk21");
-    }
-
-    /**
-     * A later solve of a series reuses a member's answer only when its inputs are equal, and the
-     * level the workspace's variants are chosen for is one: a sibling lowering its java moves it,
-     * even where the merged solve reaches no module with variants.
-     */
-    @Test
-    void a_series_re_solves_a_member_whose_sibling_lowered_the_workspace_java(@TempDir Path tmp) throws Exception {
-        LockOrchestrator.Rounds series = new LockOrchestrator.Rounds();
-        JkBuild current = pinning(manifest("current", 25), "1.0.0");
-        JkBuild root = pinning(manifest("root", 25), "2.0.0");
-
-        Lockfile first = new LockOrchestrator(repos(tmp))
-                .withRounds(series)
-                .withMembers(List.of(
-                        new LockOrchestrator.Member("legacy", pinning(manifest("legacy", 25), "2.0.0")),
-                        new LockOrchestrator.Member("current", current)))
-                .lock(root, "test");
-        int solvedFirst = series.memberSolves();
-        series.resetCounts();
-        Lockfile lowered = new LockOrchestrator(repos(tmp))
-                .withRounds(series)
-                .withMembers(List.of(
-                        new LockOrchestrator.Member("legacy", pinning(manifest("legacy", 17), "2.0.0")),
-                        new LockOrchestrator.Member("current", current)))
-                .lock(root, "test");
-
-        assertThat(solvedFirst).isEqualTo(1);
-        assertThat(modules(first.forMember("current"))).contains("widget-jdk21");
-        assertThat(series.memberReuses()).isZero();
-        assertThat(modules(lowered.forMember("current")))
-                .contains("widget-jdk11")
-                .doesNotContain("widget-jdk21");
-    }
-
-    @Test
-    void a_series_reuses_a_member_whose_workspace_java_held(@TempDir Path tmp) throws Exception {
-        LockOrchestrator.Rounds series = new LockOrchestrator.Rounds();
-        List<LockOrchestrator.Member> members = List.of(
-                new LockOrchestrator.Member("legacy", pinning(manifest("legacy", 25), "2.0.0")),
-                new LockOrchestrator.Member("current", pinning(manifest("current", 25), "1.0.0")));
-        JkBuild root = pinning(manifest("root", 25), "2.0.0");
-
-        new LockOrchestrator(repos(tmp)).withRounds(series).withMembers(members).lock(root, "test");
-        series.resetCounts();
-        new LockOrchestrator(repos(tmp)).withRounds(series).withMembers(members).lock(root, "test");
-
-        assertThat(series.memberReuses()).isEqualTo(1);
-        assertThat(series.memberSolves()).isZero();
     }
 
     @Test

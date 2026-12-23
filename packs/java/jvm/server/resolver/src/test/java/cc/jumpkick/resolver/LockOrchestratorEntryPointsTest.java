@@ -15,7 +15,6 @@ import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.MavenRepo;
-import cc.jumpkick.repo.RepoArtifactResolver;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.testing.Await;
 import cc.jumpkick.testing.LoopbackHttp;
@@ -155,39 +154,6 @@ class LockOrchestratorEntryPointsTest {
         assertThat(version(fresh, "com.foo:util:jar:")).isEqualTo("2.0.0");
         assertThat(version(floated, "com.foo:util:jar:")).isEqualTo("2.0.8");
         assertThat(version(underBom, "com.foo:util:jar:")).isEqualTo("2.0.0");
-    }
-
-    /**
-     * The sources pass adds a {@code sourcesChecksum} to the Maven rows whose {@code -sources.jar}
-     * exists and leaves every other row untouched: a package without sources, and a file dependency
-     * that no repository serves at all.
-     */
-    @Test
-    void lock_with_sources_records_a_checksum_only_for_rows_whose_sources_exist(@TempDir Path dir) throws Exception {
-        upstream.leaf("com.foo", "documented", "1.0")
-                .sourcesJar("com.foo", "documented", "1.0")
-                .leaf("com.foo", "bare", "1.0");
-        Dependency local = Dependency.file("thing", "com.local:thing", "1.0", "ab".repeat(32));
-        JkBuild project = project(Map.of(
-                Scope.MAIN,
-                List.of(
-                        new Dependency("com.foo:documented", VersionSelector.parse("=1.0")),
-                        new Dependency("com.foo:bare", VersionSelector.parse("=1.0")),
-                        local)));
-
-        LockOrchestrator orchestrator = new LockOrchestrator(repos(dir));
-        Lockfile lock =
-                orchestrator.attachSources(orchestrator.lock(project, "test", List.of(), true, ResolveObserver.NOOP));
-
-        assertThat(row(lock, "com.foo:documented:jar:").sourcesChecksum()).startsWith("sha256:");
-        assertThat(row(lock, "com.foo:bare:jar:").sourcesChecksum()).isNull();
-        assertThat(http.requestsFor(MavenStub.path("com.foo", "bare", "1.0", "-sources.jar")))
-                .as("the pass asked, and a 404 is a quiet no")
-                .isEqualTo(1);
-        Lockfile.Artifact file = row(lock, "com.local:thing");
-        assertThat(file.source()).isEqualTo(RepoArtifactResolver.JK_LOCAL);
-        assertThat(file.checksum()).isEqualTo("sha256:" + "ab".repeat(32));
-        assertThat(file.sourcesChecksum()).isNull();
     }
 
     /**

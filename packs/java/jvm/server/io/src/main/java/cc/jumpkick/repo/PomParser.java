@@ -10,7 +10,6 @@ import cc.jumpkick.host.DomXml;
 import cc.jumpkick.host.Interned;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
@@ -32,14 +31,6 @@ public final class PomParser {
 
     public static Pom parse(byte[] xml) {
         return parse(parseXml(xml));
-    }
-
-    public static Pom parse(InputStream xml) {
-        try {
-            return parse(DomXml.parse(xml));
-        } catch (IOException e) {
-            throw unreadable(e);
-        }
     }
 
     public static Pom parse(String xml) {
@@ -134,19 +125,6 @@ public final class PomParser {
                     name == null ? null : substitute(name, ctx), url == null ? null : substitute(url, ctx)));
         }
         return out;
-    }
-
-    /**
-     * The implicit properties Maven interpolates a model with: {@code project.groupId}, {@code
-     * project.artifactId}, {@code project.version} and {@code project.packaging}, plus {@code
-     * project.parent.groupId}, {@code project.parent.artifactId} and {@code project.parent.version}
-     * under a {@code <parent>}. The {@code pom.} and {@code parent.} spellings value the same way.
-     * A null groupId or version leaves its keys unset, so the reference stays visible to the
-     * resolver's diagnostics.
-     */
-    /** True for the keys {@link #putImplicitProperties} writes: {@code project.*}, {@code pom.*} and {@code parent.*}. */
-    static boolean isImplicitProperty(String key) {
-        return key.startsWith("project.") || key.startsWith("pom.") || key.startsWith("parent.");
     }
 
     static void putImplicitProperties(

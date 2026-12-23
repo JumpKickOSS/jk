@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver.pubgrub;
 
-import cc.jumpkick.jsonl.MiniJson;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
@@ -32,11 +31,6 @@ public final class UnsatisfiableException extends RuntimeException {
         return rootCause;
     }
 
-    /** The failure as data: the facts it derives from and the declarations behind it. */
-    public Conflict conflict() {
-        return Conflict.of(rootCause);
-    }
-
     /**
      * A version the failure rests on that metadata lists but no repository serves ({@link
      * Incompatibility.Cause.Unavailable}), as {@code package@version}, or empty when the failure
@@ -61,10 +55,5 @@ public final class UnsatisfiableException extends RuntimeException {
             }
         }
         return Optional.empty();
-    }
-
-    /** {@link #conflict()} as one JSON object, the form a diagnostic carries it in. */
-    public String conflictJson() {
-        return MiniJson.write(conflict().toMap());
     }
 }

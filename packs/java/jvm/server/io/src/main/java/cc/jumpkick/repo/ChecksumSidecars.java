@@ -99,19 +99,6 @@ final class ChecksumSidecars {
         return new ChecksumSidecars(transport, credential, artifact, null, false);
     }
 
-    /**
-     * Start reading the {@code .sha1} alone beside {@code artifact}: one request, for a repository
-     * that publishes one for every file. Maven Central requires {@code .sha1} and {@code .md5} of
-     * every upload and leaves {@code .sha256} optional, so asking for both there spends a request on
-     * a file that is often absent. SHA-1 is strong enough for what the read is for: bytes that match
-     * a digest someone else published need a second preimage, and the known SHA-1 attacks are
-     * collisions, which need the attacker to make both files. The {@code .sha256}, then the {@code
-     * .md5}, are asked for only when no {@code .sha1} is published.
-     */
-    static ChecksumSidecars startSha1First(RepoTransport transport, RepoCredential credential, URI artifact) {
-        return startSha1First(transport, credential, artifact, null);
-    }
-
     /** {@link #startSha1First}, each sidecar asked at {@code first} (the mirror's copy) before beside {@code artifact}. */
     static ChecksumSidecars startSha1First(
             RepoTransport transport, RepoCredential credential, URI artifact, @Nullable URI first) {

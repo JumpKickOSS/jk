@@ -2,7 +2,10 @@
 package cc.jumpkick.repo.testing;
 
 import cc.jumpkick.config.testing.BoundedGlobal;
-import cc.jumpkick.repo.RepoProcessMemos;
+import cc.jumpkick.repo.EffectivePomBuilder;
+import cc.jumpkick.repo.GradleModuleMetadata;
+import cc.jumpkick.repo.MavenMetadataCache;
+import cc.jumpkick.repo.RepoGroup;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -26,6 +29,10 @@ public final class RepoProcessMemosGlobal implements BoundedGlobal {
 
     @Override
     public void restore(@Nullable Object captured) {
-        RepoProcessMemos.clear();
+        EffectivePomBuilder.clearProcessCache();
+        GradleModuleMetadata.clearParseCache();
+        RepoGroup.clearProcessFetchCache();
+        RepoGroup.clearProcessVersionsCache();
+        MavenMetadataCache.dropBodyMemo();
     }
 }

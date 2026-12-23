@@ -291,14 +291,6 @@ final class EffectiveModel {
         return model;
     }
 
-    /**
-     * The inherited and interpolated {@code dependencyManagement} with {@code import}-scope BOMs still
-     * listed: the phase-one table, the one piece of that model the import reads.
-     */
-    List<Dependency> assembledManagement() {
-        return assembledManagement;
-    }
-
     /** The build's {@code -D} option {@code name} ({@link MavenConfig}), or null when none sets it. */
     @Nullable
     String userProperty(String name) {

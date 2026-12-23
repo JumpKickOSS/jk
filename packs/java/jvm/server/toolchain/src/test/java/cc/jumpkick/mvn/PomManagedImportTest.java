@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
  * does under Maven: the pins no declared dependency uses are written to {@code
  * [java.managed-dependencies]}, a reactor parent's once on the workspace root, an entry's {@code
  * <exclusions>} ride the row as {@code exclude} whether or not a declared dependency uses its
- * version, and the shadow manifest rendered from the same model reads back with the table.
+ * version, and the manifest rendered from the same model reads back with the table.
  */
 class PomManagedImportTest {
 
@@ -88,7 +88,7 @@ class PomManagedImportTest {
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("[java.managed-dependencies]\ncommons-io = ");
         assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MANAGED))
-                .as("the shadow manifest is this rendering, so it reads back")
+                .as("the rendering reads back")
                 .extracting(Dependency::module)
                 .containsExactly("commons-io:commons-io");
     }

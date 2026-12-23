@@ -2,7 +2,11 @@
 package cc.jumpkick.resolve.testing;
 
 import cc.jumpkick.config.testing.BoundedGlobal;
-import cc.jumpkick.resolver.ResolveProcessCacheControl;
+import cc.jumpkick.repo.EffectivePomBuilder;
+import cc.jumpkick.repo.GradleModuleMetadata;
+import cc.jumpkick.repo.MavenMetadataCache;
+import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.resolver.KmpRedirects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -24,6 +28,11 @@ public final class ResolveProcessCacheGlobal implements BoundedGlobal {
 
     @Override
     public void restore(@Nullable Object captured) {
-        ResolveProcessCacheControl.clearAll();
+        EffectivePomBuilder.clearProcessCache();
+        GradleModuleMetadata.clearParseCache();
+        RepoGroup.clearProcessFetchCache();
+        RepoGroup.clearProcessVersionsCache();
+        MavenMetadataCache.dropBodyMemo();
+        KmpRedirects.clearProcessCache();
     }
 }

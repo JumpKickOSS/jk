@@ -29,8 +29,8 @@ final class SiblingEdges {
     private SiblingEdges() {}
 
     /**
-     * Map {@code group:artifact} → sibling {@link Project#name()} for every unit in the
-     * workspace (root + members) so inter-module deps become {@code workspace = true}.
+     * Map {@code group:artifact} → sibling project name for every unit in the workspace (root +
+     * members) so inter-module deps become {@code workspace = true}.
      */
     static Map<String, String> siblingGaIndex(JkBuild root, Collection<JkBuild> modules) {
         Map<String, String> ga = new LinkedHashMap<>();

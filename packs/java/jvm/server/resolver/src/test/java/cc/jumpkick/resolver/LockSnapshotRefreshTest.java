@@ -14,7 +14,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.repo.RepoProcessMemos;
+import cc.jumpkick.resolve.testing.ResolveProcessCacheGlobal;
 import cc.jumpkick.testing.LoopbackHttp;
 import cc.jumpkick.testing.MavenStub;
 import java.io.ByteArrayOutputStream;
@@ -57,7 +57,7 @@ class LockSnapshotRefreshTest {
 
     @BeforeEach
     void publish() {
-        RepoProcessMemos.clear();
+        new ResolveProcessCacheGlobal().restore(null);
         new MavenStub(central)
                 .leaf("org.junit.jupiter", "junit-jupiter", "6.1.0")
                 .leaf("org.junit.platform", "junit-platform-launcher", "6.1.0")

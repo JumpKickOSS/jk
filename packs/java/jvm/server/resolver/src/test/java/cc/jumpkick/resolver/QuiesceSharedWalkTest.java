@@ -9,6 +9,7 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.MavenRepo;
+import cc.jumpkick.resolve.testing.ResolveProcessCacheGlobal;
 import cc.jumpkick.resolver.pubgrub.Term;
 import cc.jumpkick.resolver.pubgrub.VersionSet;
 import cc.jumpkick.testing.LoopbackHttp;
@@ -40,7 +41,7 @@ class QuiesceSharedWalkTest {
 
     @BeforeEach
     void clear() {
-        ResolveProcessCacheControl.clearAll();
+        new ResolveProcessCacheGlobal().restore(null);
         SessionContext.reset();
     }
 

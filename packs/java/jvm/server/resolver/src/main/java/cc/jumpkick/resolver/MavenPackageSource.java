@@ -4,7 +4,6 @@ package cc.jumpkick.resolver;
 import cc.jumpkick.host.Interned;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Platform;
-import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.InFlightRequests;
 import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.lock.Lockfile;
@@ -21,7 +20,6 @@ import cc.jumpkick.repo.GradleModuleMetadata;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.Pom;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.resolve.ResolveProfile;
 import cc.jumpkick.resolver.pubgrub.PackageSource;
 import cc.jumpkick.resolver.pubgrub.Term;
 import cc.jumpkick.resolver.pubgrub.VersionSet;
@@ -289,10 +287,6 @@ public final class MavenPackageSource implements PackageSource {
     /** Every repository a dependency POM declared during the solves, by URL, with its releases/snapshots policy. */
     public Map<String, Pom.Repository> declaredRepositoriesByUrl() {
         return declared.byUrl();
-    }
-
-    public PlatformPolicy platformPolicy() {
-        return platformPolicy;
     }
 
     /**
@@ -675,7 +669,6 @@ public final class MavenPackageSource implements PackageSource {
         if (memberVersion != null) return List.of(memberVersion);
         Set<String> wanted = wantedVersions(pkg);
         return cachedCandidates(versionCache, pkg, wanted, () -> {
-            long t0 = ResolveProfile.on() ? Clock.SYSTEM.nanos() : 0L;
             // The pick is the soft-prefer pin, a version an edge declared, or one of the newest
             // releases when only a range is in play, so a short window suffices.
             // Full maven-metadata histories (80+ versions) made PubGrub thrash on Quarkus test graphs.
@@ -684,9 +677,6 @@ public final class MavenPackageSource implements PackageSource {
             List<String> result = List.copyOf(
                     isSnapshotPackage(pkg) ? CandidateWindow.highest(ordered) : CandidateWindow.of(ordered));
             readsCompleted.incrementAndGet();
-            if (ResolveProfile.on()) {
-                ResolveProfile.versions(Clock.SYSTEM.nanos() - t0);
-            }
             return result;
         });
     }
@@ -775,7 +765,6 @@ public final class MavenPackageSource implements PackageSource {
     @Override
     public List<Term> dependencies(String pkg, String version) throws IOException, InterruptedException {
         if (substituted().containsKey(PackageId.parse(pkg).ga())) return List.of();
-        long t0 = ResolveProfile.on() ? Clock.SYSTEM.nanos() : 0L;
         Map<String, Set<String>> view = exclusions.viewFor(pkg);
         Set<String> excl = view.keySet();
         List<RawEdge> raw = rawEdges(pkg, version);
@@ -821,9 +810,6 @@ public final class MavenPackageSource implements PackageSource {
         exclusions.recordExpansion(pkg, version, kept, filtered);
         List<Term> immutable = List.copyOf(out);
         prefetchTransitiveAsync(immutable);
-        if (ResolveProfile.on()) {
-            ResolveProfile.deps(Clock.SYSTEM.nanos() - t0);
-        }
         return immutable;
     }
 

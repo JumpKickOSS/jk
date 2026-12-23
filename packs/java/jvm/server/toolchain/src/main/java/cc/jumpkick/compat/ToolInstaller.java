@@ -31,7 +31,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -56,23 +55,6 @@ public final class ToolInstaller {
 
     /** An install and how its archive was verified, in the words the {@code downloaded} line prints. */
     public record Installed(InstalledTool tool, String verification) {}
-
-    /** The archive being streamed and the tree being staged, unlinked by {@link #reapInFlight}. */
-    private static final Set<Path> IN_FLIGHT = ConcurrentHashMap.newKeySet();
-
-    /**
-     * Unlink this process's in-flight scratch: a cancel that halts the process runs no {@code
-     * finally}. Never throws; returns how many entries it removed.
-     */
-    public static int reapInFlight() {
-        int removed = 0;
-        for (Path p : IN_FLIGHT) {
-            IN_FLIGHT.remove(p);
-            PathUtil.deleteRecursively(p);
-            removed++;
-        }
-        return removed;
-    }
 
     private final Http http;
     private final ToolRegistry registry;
@@ -109,7 +91,6 @@ public final class ToolInstaller {
         // prefix, so the sweep below reclaims an archive a killed install left as it does a tree.
         StaleScratch.sweep(target.getParent(), ToolRegistry.STAGE_PREFIX);
         Path archive = Files.createTempFile(target.getParent(), ToolRegistry.STAGE_PREFIX, "." + dist.archiveType());
-        IN_FLIGHT.add(archive);
         try {
             String name = dist.tool().displayName() + " " + dist.version();
             fetch(dist, archive, name, progress);
@@ -138,7 +119,6 @@ public final class ToolInstaller {
             // (Files.move of a non-empty dir across filesystems always throws).
             progress.installing(name);
             Path stagingDir = Files.createTempDirectory(target.getParent(), ToolRegistry.STAGE_PREFIX);
-            IN_FLIGHT.add(stagingDir);
             try {
                 ArchiveExtractor.extract(archive, stagingDir, dist.archiveType());
                 Path effectiveRoot = ArchiveExtractor.root(stagingDir);
@@ -164,11 +144,9 @@ public final class ToolInstaller {
                 }
             } finally {
                 deleteRecursively(stagingDir); // leftover shell when the root was nested, or on failure
-                IN_FLIGHT.remove(stagingDir);
             }
         } finally {
             Files.deleteIfExists(archive);
-            IN_FLIGHT.remove(archive);
         }
         ChangeJournal.note(
                 dist.tool().displayName() + " " + dist.version(),

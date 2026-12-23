@@ -45,23 +45,7 @@ public final class PlatformBomVersions {
     }
 
     /**
-     * As {@link #resolve}, but a floating selector settles on the newest version whose POM some
-     * repository serves: a version the list names that every repository answers "not found" for is
-     * passed over, as the solver passes over one ({@code PackageSource.VersionUnavailableException}).
-     * That is a release hours old that Maven Central lists while its mirror does not have it yet
-     * and Central refuses this network, or a half-published one. A transport failure stays a
-     * failure: retreating on a flake would pin an older version for nothing. An exact version is
-     * that version, asked of nothing. At most {@value #MAX_UNSERVED} versions are passed over; past
-     * that the selector fails, naming them.
-     */
-    public static Served resolveServed(RepoGroup repos, String group, String artifact, VersionSelector selector)
-            throws IOException, InterruptedException {
-        return resolveServed(repos, group, artifact, selector, v -> repos.tryFetchPom(Coordinate.of(group, artifact, v))
-                .isPresent());
-    }
-
-    /**
-     * As {@link #resolveServed(RepoGroup, String, String, VersionSelector)}, with {@code probe}
+     * The newest listed version the selector takes that a repository serves, with {@code probe}
      * saying whether a listed version is served: a caller that knows more than the POM (a tool's
      * whole closure, a version an earlier attempt found short of a file) passes over what it knows.
      */

@@ -106,12 +106,7 @@ public final class DeclaredPins {
         return base.withReposPrepended(declared);
     }
 
-    /** {@link #check(JkBuild, Map, ImportReport, PomImporter)} over exactly {@code repos}, under the standard budget. */
-    static ImportReport check(JkBuild root, Map<String, JkBuild> modules, ImportReport report, RepoGroup repos) {
-        return check(root, modules, report, repos, Clock.SYSTEM, BUDGET);
-    }
-
-    /** {@link #check(JkBuild, Map, ImportReport, RepoGroup)} with the sweep's budget read off {@code clock}. */
+    /** Checks the declared pins against the served POMs, the sweep's budget read off {@code clock}. */
     static ImportReport check(
             JkBuild root,
             Map<String, JkBuild> modules,
