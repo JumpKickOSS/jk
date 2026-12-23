@@ -33,6 +33,8 @@ options = [
 ]
 
 [java.test]
+# They compile at the tree's own level, 25, in the test's JVM: a machine's JDK 17 cannot.
+jdk = 25
 # IndexedJavac: other modules' tests compile with the reference index the compile writes.
 fixtures = true
 # A test plugin drives javac's own Log through reflection to fail a compile without a diagnostic.
