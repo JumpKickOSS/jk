@@ -41,12 +41,18 @@ import os
 import re
 import statistics
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+import agents  # noqa: E402 - the current models and their prices
 
 # Per million tokens: fresh input, cache read, cache write, output. Fitted on the rows' own
 # `cost_usd` (every row of both models matches to the rounding of the cost); `check_prices` reports
-# a row that does not. Both models price cache reads at 0.05 and cache writes at 2 times fresh
-# input, output at 5 times.
+# a row that does not. The current models' are agents.py's, from their price pages; every model here
+# prices output at 5 times fresh input.
 PRICES = {
+    **agents.PRICES,
     "claude-sonnet-5-5": (2.0, 0.1, 4.0, 10.0),
     "claude-opus-5-5": (4.0, 0.2, 8.0, 20.0),
 }

@@ -11683,6 +11683,20 @@ section says how a series is read from 2026-12-20 on. The entries before that da
 words; "Re-score under the 2026-12-20 definition", at the end of this file, reads their rows again
 under this one. `e2e/agentbench/ts/score.py` computes everything below from a series' rows.
 
+**The models (from 2026-12-22).** Four, each in its vendor's own CLI at medium effort, and no
+others: Opus 5.6 and Sonnet 5.6 in Claude Code, Gemini 4 Neon in agy, Astra 6.3 in Codex. They are
+what most users run; `e2e/agentbench/ts/agents.py` (`MATRIX`) is the list and says how each CLI is
+started without the owner's settings. A row of an earlier model stays as history and is never
+compared with one of these as if one series. Prices per million tokens of fresh input, cache read,
+cache write and output: Astra 8, 0.4, 10 and 40; Neon 3, 0.15, 3 and 15; Opus 5.6 and Sonnet 5.6 as
+their 5.5 models below. Claude Code reports its own cost; Codex's and agy's is their reported tokens
+at these prices, and Codex reports no per-request usage, so its rows have no `first_request`.
+
+**Upfront and deferred tools.** A Claude Code session has ToolSearch and defers every MCP tool
+behind it unless the tool asks to load upfront (`_meta` `anthropic/alwaysLoad`). Every row up to r83
+ran without ToolSearch among `--tools`, which loads all of jk's tools upfront: a setup a user of
+`jk agents` did not get. From r84 on the bench has ToolSearch, as a user's session does.
+
 **A cell** is one task on one model in one series. Every arm in it is scored against plain in the
 same series.
 
@@ -16800,3 +16814,115 @@ lad-cl moved by chance with unchanged answers.
   commons-lang runs 1 and 7 built and tested (104 and 108 s).
 - **The read-only count is a rule over shell text** (`score.py`'s, and `rereads.py` beside the
   bench): every counted request above was read by hand.
+
+## Series r84: the four models, and jk's tools upfront or behind the tool search (2026-12-22)
+
+Two questions. What does jk save on the models most people run now (JK-KVXZN)? And should jk ask
+Claude Code to load its MCP tools upfront, since a user's session defers them behind ToolSearch and
+no series before this one had ToolSearch (JK-GADN8, JK-DGQXQ)?
+
+**Setup.** jk at 2b0ab509 in every jk arm. Three tasks (smoke-rename-field, lad-ts500-rename,
+lad-java500-signature), five runs a cell, 210 runs, each task under the host's gate lock. Claude Code
+2.1.355 ran plain and four jk arms; agy 1.6.2 and Codex 0.179.0 ran plain and jk-full. The arms differ
+only in what `mcpshim.py` changes between Claude Code and `jk mcp`:
+
+- **jk-full**: jk as `jk agents` wires it. All six tools are deferred.
+- **jk-core**: build, usages, rename and signature ask to load upfront; skill and call are deferred.
+- **jk-all**: all six ask to load upfront.
+- **jk-instr**: all six deferred, and the server sends 322 bytes of instructions that name the four
+  tools and ask for them to be loaded before the first search (`arms/instructions.md`).
+
+Rows: `e2e/agentbench/ts/results/r84-{opus,sonnet,neon,astra}.rows.jsonl`, the owner's home and user
+name replaced in them. Every one of the 210 runs passed.
+
+| model | cell | series | arm | passed | wall s | USD billed | USD uncached 1:5 | verdict (correct/wall/USD) |
+|---|---|---|---|---|---|---|---|---|
+| opus-5-6 | lad-java500-signature | r84-opus | plain | 5/5 | 41 [36-44] | 0.268 [0.212-0.295] | 0.570 [0.440-0.649] |  |
+| opus-5-6 | lad-java500-signature | r84-opus | jk-all | 5/5 | 24 [20-25] (-42%) | 0.176 [0.148-0.187] (-34%) | 0.404 [0.354-0.454] (-29%) | **win** (=/+/+) |
+| opus-5-6 | lad-java500-signature | r84-opus | jk-core | 5/5 | 28 [21-43] (-33%) | 0.197 [0.168-0.339] (-27%) | 0.464 [0.371-1.013] (-19%) | **win** (=/+/+) |
+| opus-5-6 | lad-java500-signature | r84-opus | jk-full | 5/5 | 24 [22-29] (-42%) | 0.187 [0.171-0.208] (-30%) | 0.459 [0.421-0.503] (-19%) | **win** (=/+/+) |
+| opus-5-6 | lad-java500-signature | r84-opus | jk-instr | 5/5 | 28 [18.2-31] (-33%) | 0.221 [0.153-0.249] (-18%) | 0.575 [0.361-0.806] (+1%) | **win** (=/+/=) |
+| opus-5-6 | lad-ts500-rename | r84-opus | plain | 5/5 | 19.3 [17.6-22] | 0.184 [0.181-0.218] | 0.396 [0.313-0.409] |  |
+| opus-5-6 | lad-ts500-rename | r84-opus | jk-all | 5/5 | 10.2 [7.9-11.9] (-47%) | 0.055 [0.051-0.089] (-70%) | 0.226 [0.181-0.323] (-43%) | **win** (=/+/+) |
+| opus-5-6 | lad-ts500-rename | r84-opus | jk-core | 5/5 | 10.1 [8.5-10.9] (-48%) | 0.060 [0.055-0.090] (-67%) | 0.241 [0.233-0.334] (-39%) | **win** (=/+/+) |
+| opus-5-6 | lad-ts500-rename | r84-opus | jk-full | 5/5 | 9.5 [7.5-10.7] (-51%) | 0.067 [0.055-0.068] (-64%) | 0.227 [0.179-0.264] (-43%) | **win** (=/+/+) |
+| opus-5-6 | lad-ts500-rename | r84-opus | jk-instr | 5/5 | 10.4 [9.0-15.4] (-46%) | 0.077 [0.060-0.089] (-58%) | 0.250 [0.214-0.341] (-37%) | **win** (=/+/+) |
+| opus-5-6 | smoke-rename-field | r84-opus | plain | 5/5 | 7.8 [7.4-8.9] | 0.054 [0.052-0.070] | 0.157 [0.156-0.165] |  |
+| opus-5-6 | smoke-rename-field | r84-opus | jk-all | 5/5 | 8.6 [8.0-11.3] (+10%) | 0.062 [0.053-0.111] (+16%) | 0.195 [0.141-0.248] (+24%) | **even** (=/=/=); at 1:5 loss |
+| opus-5-6 | smoke-rename-field | r84-opus | jk-core | 5/5 | 7.9 [7.2-9.2] (+1%) | 0.061 [0.055-0.115] (+13%) | 0.195 [0.146-0.200] (+24%) | **even** (=/=/=); at 1:5 loss |
+| opus-5-6 | smoke-rename-field | r84-opus | jk-full | 5/5 | 4.9 [4.9-5.9] (-37%) | 0.054 [0.047-0.062] (+1%) | 0.134 [0.128-0.139] (-15%) | **win** (=/+/=) |
+| opus-5-6 | smoke-rename-field | r84-opus | jk-instr | 5/5 | 5.6 [4.9-8.5] (-28%) | 0.059 [0.056-0.070] (+10%) | 0.182 [0.178-0.234] (+16%) | **win** (=/+/=); at 1:5 loss |
+| sonnet-5-6 | lad-java500-signature | r84-sonnet | plain | 5/5 | 30 [29-32] | 0.103 [0.096-0.115] | 0.198 [0.165-0.225] |  |
+| sonnet-5-6 | lad-java500-signature | r84-sonnet | jk-all | 5/5 | 26 [15.7-36] (-13%) | 0.121 [0.059-0.151] (+17%) | 0.288 [0.147-0.375] (+45%) | **even** (=/=/=); at 1:5 loss |
+| sonnet-5-6 | lad-java500-signature | r84-sonnet | jk-core | 5/5 | 16.0 [13.9-16.7] (-46%) | 0.061 [0.058-0.069] (-41%) | 0.166 [0.137-0.214] (-16%) | **win** (=/+/+) |
+| sonnet-5-6 | lad-java500-signature | r84-sonnet | jk-full | 5/5 | 16.2 [15.1-30] (-45%) | 0.074 [0.071-0.105] (-28%) | 0.171 [0.142-0.339] (-14%) | **win** (=/+/+) |
+| sonnet-5-6 | lad-java500-signature | r84-sonnet | jk-instr | 5/5 | 16.0 [13.1-18.8] (-46%) | 0.065 [0.045-0.079] (-38%) | 0.148 [0.110-0.178] (-25%) | **win** (=/+/+) |
+| sonnet-5-6 | lad-ts500-rename | r84-sonnet | plain | 5/5 | 14.1 [13.1-35] | 0.092 [0.078-0.183] | 0.165 [0.152-0.344] |  |
+| sonnet-5-6 | lad-ts500-rename | r84-sonnet | jk-all | 5/5 | 9.5 [9.1-13.9] (-33%) | 0.046 [0.030-0.067] (-51%) | 0.172 [0.117-0.228] (+5%) | **win** (=/+/+) |
+| sonnet-5-6 | lad-ts500-rename | r84-sonnet | jk-core | 5/5 | 11.4 [10.6-12.3] (-19%) | 0.048 [0.039-0.066] (-48%) | 0.174 [0.153-0.250] (+5%) | **win** (=/+/+) |
+| sonnet-5-6 | lad-ts500-rename | r84-sonnet | jk-full | 5/5 | 9.5 [5.0-10.0] (-33%) | 0.033 [0.025-0.038] (-65%) | 0.117 [0.066-0.147] (-29%) | **win** (=/+/+) |
+| sonnet-5-6 | lad-ts500-rename | r84-sonnet | jk-instr | 5/5 | 6.3 [5.6-12.5] (-55%) | 0.026 [0.022-0.042] (-72%) | 0.086 [0.084-0.164] (-48%) | **win** (=/+/+) |
+| sonnet-5-6 | smoke-rename-field | r84-sonnet | plain | 5/5 | 7.9 [6.8-8.4] | 0.028 [0.028-0.029] | 0.083 [0.083-0.084] |  |
+| sonnet-5-6 | smoke-rename-field | r84-sonnet | jk-all | 5/5 | 5.3 [4.7-6.1] (-33%) | 0.024 [0.022-0.053] (-16%) | 0.090 [0.069-0.094] (+8%) | **win** (=/+/=) |
+| sonnet-5-6 | smoke-rename-field | r84-sonnet | jk-core | 5/5 | 6.0 [5.4-7.4] (-24%) | 0.027 [0.023-0.057] (-4%) | 0.096 [0.095-0.122] (+15%) | **win** (=/+/=); at 1:5 loss |
+| sonnet-5-6 | smoke-rename-field | r84-sonnet | jk-full | 5/5 | 6.3 [5.6-7.2] (-20%) | 0.031 [0.027-0.034] (+8%) | 0.094 [0.090-0.099] (+13%) | **win** (=/+/=); at 1:5 loss |
+| sonnet-5-6 | smoke-rename-field | r84-sonnet | jk-instr | 5/5 | 5.6 [5.5-6.9] (-29%) | 0.031 [0.028-0.033] (+10%) | 0.096 [0.093-0.099] (+15%) | **win** (=/+/=); at 1:5 loss |
+| gemini-4-neon-medium | lad-java500-signature | r84-neon | plain | 5/5 | 196 [162-338] | 0.453 [0.393-0.557] | 1.960 [1.243-2.345] |  |
+| gemini-4-neon-medium | lad-java500-signature | r84-neon | jk-full | 5/5 | 78 [68-86] (-60%) | 0.208 [0.177-0.276] (-54%) | 0.623 [0.481-0.650] (-68%) | **win** (=/+/+) |
+| gemini-4-neon-medium | lad-ts500-rename | r84-neon | plain | 5/5 | 81 [77-90] | 0.207 [0.182-0.230] | 0.607 [0.504-0.660] |  |
+| gemini-4-neon-medium | lad-ts500-rename | r84-neon | jk-full | 5/5 | 25 [23-27] (-69%) | 0.079 [0.076-0.080] (-62%) | 0.143 [0.139-0.144] (-76%) | **win** (=/+/+) |
+| gemini-4-neon-medium | smoke-rename-field | r84-neon | plain | 5/5 | 54 [52-64] | 0.142 [0.141-0.147] | 0.348 [0.342-0.353] |  |
+| gemini-4-neon-medium | smoke-rename-field | r84-neon | jk-full | 5/5 | 34 [21-40] (-36%) | 0.088 [0.076-0.098] (-38%) | 0.156 [0.141-0.163] (-55%) | **win** (=/+/+) |
+| gpt-6.3-astra | lad-java500-signature | r84-astra | plain | 5/5 | 51 [48-59] | 0.198 [0.164-0.217] | 1.347 [1.026-1.537] |  |
+| gpt-6.3-astra | lad-java500-signature | r84-astra | jk-full | 5/5 | 30 [29-39] (-40%) | 0.120 [0.107-0.128] (-40%) | 0.867 [0.724-1.026] (-36%) | **win** (=/+/+) |
+| gpt-6.3-astra | lad-ts500-rename | r84-astra | plain | 5/5 | 22 [18.3-29] | 0.079 [0.074-0.105] | 0.435 [0.419-0.557] |  |
+| gpt-6.3-astra | lad-ts500-rename | r84-astra | jk-full | 5/5 | 16.2 [15.3-17.8] (-27%) | 0.062 [0.058-0.069] (-21%) | 0.509 [0.491-0.597] (+17%) | **win** (=/+/+) |
+| gpt-6.3-astra | smoke-rename-field | r84-astra | plain | 5/5 | 22 [15.2-24] | 0.083 [0.063-0.089] | 0.522 [0.401-0.529] |  |
+| gpt-6.3-astra | smoke-rename-field | r84-astra | jk-full | 5/5 | 10.5 [8.0-11.6] (-52%) | 0.053 [0.048-0.056] (-36%) | 0.399 [0.302-0.411] (-24%) | **win** (=/+/+) |
+
+### Against plain
+
+jk-full wins all twelve cells. On the two 500-file tasks it is 27% to 69% faster and 21% to 65%
+cheaper on every model. On the small project it is 20% to 52% faster on all four; its cost falls on
+Neon and Astra (-38%, -36%) and does not on Opus and Sonnet (+1%, +8%). At uncached prices jk-full
+costs more than plain in two cells: Astra's rename (+17%, five requests to four) and Sonnet's small
+rename (+13%).
+
+### Upfront against deferred
+
+Each arm against jk-full at the median. **Bold** where the two arms' ranges do not touch:
+
+| model | cell | jk-core wall, cost | jk-all wall, cost | jk-instr wall, cost |
+|---|---|---|---|---|
+| opus-5-6 | smoke-rename-field | **+61%**, +12% | **+76%**, +15% | +14%, +9% |
+| opus-5-6 | lad-ts500-rename | +6%, -10% | +7%, -18% | +9%, +15% |
+| opus-5-6 | lad-java500-signature | +16%, +5% | -0%, -6% | +16%, +18% |
+| sonnet-5-6 | smoke-rename-field | -5%, -11% | -16%, -22% | -11%, +2% |
+| sonnet-5-6 | lad-ts500-rename | **+20%**, **+47%** | +0%, +40% | -34%, -20% |
+| sonnet-5-6 | lad-java500-signature | -1%, **-18%** | +59%, +62% | -1%, -13% |
+
+**The tools stay deferred, and `initialize` still sends no instructions.** No arm is better than
+jk-full on both models. Of the five differences whose ranges do not touch, four are against loading
+upfront. What the calls show:
+
+- **Deferred, the model often needs no search.** `AGENTS.md` gives each verb's shell form beside its
+  tool. Sonnet renamed by `jk code rename` in the shell in all five ts500 runs, with no ToolSearch
+  call, and Opus did in 7 of its 10 rename runs. On the signature task both searched once a run.
+- **The first request grows** by about 1.2k tokens with four tools upfront and 0.7k with six.
+- **Upfront, more builds and tests follow a rename**: on the small project Opus ran 6 (jk-core) and 7
+  (jk-all) in five runs, and none under jk-full. With `skill` upfront, Opus called it in every
+  signature run.
+- **The instructions do what they ask**: one ToolSearch in every run. That is a request Opus did not
+  need. Sonnet's medians improved on the two large tasks, inside the ranges.
+
+### What the data cannot say
+
+- **Five runs a cell.** Most differences between the jk arms are inside the ranges. The series finds no
+  case for loading upfront; it does not show that deferring is better everywhere.
+- **Three tasks**, two of them renames. A task whose verb `AGENTS.md` does not name was not run.
+- **Load.** 4 of 210 runs started above load 3. Three are Astra's signature cell (jk-full 4 and 5 at 12.4
+  and 12.7, plain 5 at 9.2), where the load rose after the task had started on a quiet host; the other is
+  Opus jk-core at 3.1. jk-full's slowest run there is one of them.
+- **Not one series with r83**: other models, and ToolSearch in the session.
+- **The Java pack's jars** were built on 2026-12-19, before the pack source of 2b0ab509.
+- **Costs of Neon and Astra** are their reported tokens at list prices, not a bill.

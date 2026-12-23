@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""The TypeScript agent bench: Claude Code on TypeScript tasks with three tool sets, one command.
+"""The live agent bench: Claude Code, Codex and agy on real tasks with and without jk, one command.
 
     ts/tsbench setup --jk jk-old=REV --jk jk-new=REV   # the projects, the two jk builds, the language
                                           # servers (needs the network once)
     ts/tsbench selfcheck                  # no model: every task's check fails on the baseline and
                                           # passes on a reference solution
     ts/tsbench run --series S --runs 3    # run 1 of every cell, then 2, then 3 (--task, --arm narrow it)
-    ts/tsbench run --series S --runs 3 --matrix structure --model claude-sonnet-5-5 --effort medium
+                                          # on each of the four models (agents.py's MATRIX), one series
+                                          # each: S-opus, S-sonnet, S-neon, S-astra
+    ts/tsbench run --series S --runs 3 --matrix structure --model sonnet
                                           # the structure matrix (plain, jk-full, jk-full-quiet,
-                                          # jk-mcp-min, jk-cli) on another model: one series per model
+                                          # jk-mcp-min, jk-cli) on one model
     ts/tsbench prep --task T [--arm A]    # no model: each arm prepared on T and held to its definition
     ts/tsbench run --series S --runs 3    # again: the cells that have a row are skipped
     ts/tsbench regrade --series S --task T --arm A --run N   # a kept sandbox graded again
@@ -16,7 +18,9 @@
     ts/tsbench setup --javago             # also the Java and Go tasks (javago.toml, javago.py: their terms)
     ts/tsbench warm --arm jk-new --task T # a jk arm's home warmed on T's project (built, indexed, dropped)
 
-The arms (the same model, prompt, project copy and base tools: Read, Edit, Write, Glob, Grep, Bash):
+The arms (the same model, prompt, project copy and base tools; Claude Code's are Read, Edit, Write,
+Glob, Grep, Bash and ToolSearch, as in a user's session. Series up to r83 left ToolSearch out, which
+makes Claude Code load every MCP tool upfront):
 
   plain  nothing more: the agent greps, reads, edits and runs the project's own commands (`npm run
          typecheck`, `npx tsc`, `go test`, `node --test`) in its shell
@@ -34,14 +38,18 @@ The arms (the same model, prompt, project copy and base tools: Read, Edit, Write
          "The arms of the structure matrix"): no hook and a descriptive AGENTS.md text
          (arms/agents-mcp.md); then two MCP tools (`jk mcp --tools build,code`); then no MCP at all,
          jk on PATH and arms/agents-cli.md.
+  jk-core, jk-all, jk-instr
+         jk-full with one change in what Claude Code reads from the MCP server (mcpshim.py):
+         build, usages, rename and signature ask to load upfront; all six do; none does, as in
+         jk-full, and the server sends instructions (arms/instructions.md). Claude Code only.
   lsp    tsserver as Claude Code itself offers it: the official `typescript-lsp` plugin
          (claude-plugins-official, its `lspServers` entry verbatim: typescript-language-server, which
          runs the project's own tsserver) and, for the Go half of the shop fixture, `gopls-lsp`,
          loaded with --plugin-dir, and Claude Code's LSP tool (ENABLE_LSP_TOOL=1)
 
-The agent: `claude -p` (the CLI's own login; nothing of the owner's settings: --setting-sources
-project, --strict-mcp-config, no session persistence), claude-opus-5-5 at effort medium, 80 turns,
-25 minutes. Every jk process runs on a private home under the base, with JK_FORGE_CLI=0; the agent's
+The agent: the model's own CLI on the CLI's own login with nothing of the owner's settings
+(agents.py), at effort medium, 80 turns, 25 minutes. For Claude Code: `claude -p`, --setting-sources
+project, --strict-mcp-config, no session persistence. Every jk process runs on a private home under the base, with JK_FORGE_CLI=0; the agent's
 shell gets a private npm cache (offline), Go caches and no ~/.jk/bin on PATH.
 
 Per run: pass/fail and the check's detail, the host's load as it starts and ends (`host_start`, `host_end`: /proc/loadavg and, on WSL, the Windows side's CPU use), turns, tokens in (input + cache read + cache write, and
@@ -77,6 +85,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import datetime as dt
 import json
 import os
@@ -93,13 +102,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True  # no __pycache__ in the tree
+import agents  # noqa: E402 - the agents and the four models (MATRIX)
 import javago  # noqa: E402 - the earlier Java and Go tasks on these terms (javago.toml)
 import ladder  # noqa: E402 - the size ladder's tasks (ladder.py, ladder/gen.py)
 TREE = HERE.parents[2]
 BASE = Path(os.environ.get("TSBENCH_BASE", "/var/tmp/orch/tk-ts-agent-bench"))
 TSREFS = HERE / "tsrefs.mjs"
-MODEL = os.environ.get("TSBENCH_MODEL", "claude-opus-5-5")
-EFFORT = os.environ.get("TSBENCH_EFFORT", "medium")
 MAX_TURNS = 80
 MAX_SECONDS = 25 * 60
 # A hand-rolled wait (an `until`/`while … sleep` loop, `sleep N`, `wait`, `tail -f`) in flight this
@@ -133,6 +141,7 @@ BUILDS = ("jk-old", "jk-new")
 #               shell, as cli, the verdict over MCP). Against cli: the build's channel.
 #   quiet-text  the default tools, no hook, arms/agents-full-text.md (jk-cli's shape with the
 #               MCP call forms). Against full: the text alone.
+# The tool-search arms, each full with jk's MCP server behind mcpshim.py (SHIMMED).
 ARM_SPECS = {
     "plain": (None, None),
     "lsp": (None, None),
@@ -143,6 +152,9 @@ ARM_SPECS = {
     "jk-cli": ("jk-new", "cli"),
     "jk-cli-build": ("jk-new", "cli-build"),
     "jk-quiet-text": ("jk-new", "quiet-text"),
+    "jk-core": ("jk-new", "full"),
+    "jk-all": ("jk-new", "full"),
+    "jk-instr": ("jk-new", "full"),
 }
 ARMS = list(ARM_SPECS)
 JK_ARMS = tuple(a for a, (b, _) in ARM_SPECS.items() if b)
@@ -150,7 +162,8 @@ JK_ARMS = tuple(a for a, (b, _) in ARM_SPECS.items() if b)
 STRUCTURE = ["plain", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli"]
 # The report's order; `jk` is series t1's one jk arm and `jk-new` the jk arm of t2 to wp3, whose
 # wiring jk-full keeps.
-ORDER = ["plain", "jk", "jk-old", "jk-new", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli", "jk-cli-build", "jk-quiet-text", "lsp"]
+ORDER = ["plain", "jk", "jk-old", "jk-new", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli", "jk-cli-build", "jk-quiet-text",
+         "jk-core", "jk-all", "jk-instr", "lsp"]
 # The default tool list (internal/mcp/tools.Default): jk-full-quiet names it, to keep the cards
 # and drop the instructions. signature is listed where the project's pack changes parameters, as
 # in every project the bench runs.
@@ -164,6 +177,14 @@ WIRED = {
     "quiet-text": ("agents-full-text.md", DEFAULT_TOOLS),
 }
 ARMS_DIR = HERE / "arms"
+# mcpshim.py's options for each tool-search arm.
+SHIMMED = {
+    "jk-core": ["--upfront", "core"],
+    "jk-all": ["--upfront", "all"],
+    "jk-instr": ["--upfront", "none", "--instructions", (ARMS_DIR / "instructions.md").read_text().strip()],
+}
+# The arms that change something only Claude Code has.
+CLAUDE_ONLY = {"lsp", *SHIMMED}
 
 
 def build_of(arm: str) -> str | None:
@@ -172,7 +193,7 @@ def build_of(arm: str) -> str | None:
 
 def wiring_of(arm: str) -> str | None:
     return ARM_SPECS.get(arm, (None, None))[1]
-TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
+TOOLS = "Read,Edit,Write,Glob,Grep,Bash,ToolSearch"
 # Pinned language servers (setup installs them under <base>/tools).
 TS_LANGSERVER = "typescript-language-server@6.1.0"
 GOPLS = "golang.org/x/tools/gopls@v0.25.0"
@@ -227,7 +248,7 @@ RUN_TMP: Path | None = None
 def private_env(arm: str = "") -> dict:
     """The variables every process the bench starts gets: jk on a private home (each jk arm its
     own), the shell's caches and temporary files private, the owner's jk off PATH."""
-    env = dict(os.environ)
+    env = agents.clean(dict(os.environ))
     tmp = RUN_TMP or BASE / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
     env.update({"TMPDIR": str(tmp),
@@ -244,7 +265,7 @@ def private_env(arm: str = "") -> dict:
                     prefix + "state_dir": str(BASE / "pnpm-state"), prefix + "offline": "true",
                     prefix + "manage_package_manager_versions": "false"})
     env["PNPM_HOME"] = str(BASE / "pnpm-home")
-    for k in ("JK_STORE_DIR", "JK_PACKS", "CLAUDECODE"):
+    for k in ("JK_STORE_DIR", "JK_PACKS"):
         env.pop(k, None)
     if arm in JK_ARMS and (BASE / f"packs-{build_of(arm)}" / "java" / "lib").is_dir():
         env["JK_PACKS"] = str(BASE / f"packs-{build_of(arm)}")  # the Java pack built from the arm's own commit
@@ -534,12 +555,37 @@ def add_guide(sandbox: Path, text: str) -> None:
 
 # -------------------------------------------------------------------------------------- the agent
 
-def claude_cmd(arm: str, prompt: str, sandbox: Path, model: str = MODEL, effort: str = EFFORT) -> list[str]:
-    servers = {}
-    if arm in JK_ARMS and (sandbox / ".mcp.json").exists():
-        servers = {k: {"type": "stdio", **v} for k, v in json.loads((sandbox / ".mcp.json").read_text())["mcpServers"].items()}
+def servers_of(arm: str, sandbox: Path) -> dict:
+    """The MCP servers the arm's agent gets: those of the project's .mcp.json, jk's behind
+    mcpshim.py in a tool-search arm."""
+    if arm not in JK_ARMS or not (sandbox / ".mcp.json").exists():
+        return {}
+    servers = {k: {"type": "stdio", **v} for k, v in json.loads((sandbox / ".mcp.json").read_text())["mcpServers"].items()}
+    if arm in SHIMMED:
+        jk = servers["jk"]
+        jk["args"] = [str(HERE / "mcpshim.py"), *SHIMMED[arm], "--", jk["command"], *jk.get("args", [])]
+        jk["command"] = sys.executable
+    return servers
+
+
+def agent_cmd(arm: str, prompt: str, sandbox: Path, model: str, env: dict) -> tuple[list[str], dict]:
+    """The command line that runs the model's agent, and its environment."""
+    agent, servers = agents.AGENT_OF[model], servers_of(arm, sandbox)
+    if agent == "claude":
+        return claude_cmd(arm, prompt, servers, model), env
+    # Codex starts a server with a few variables of its own choice, agy's child gets a throwaway
+    # HOME: name jk's program in full and give it the arm's environment.
+    own = {k: v for k, v in env.items() if os.environ.get(k) != v}
+    servers = {k: {"command": shutil.which(s["command"], path=env["PATH"]) or s["command"], "args": s.get("args", []), "env": own}
+               for k, s in servers.items()}
+    if agent == "codex":
+        return agents.codex_cmd(prompt, sandbox, model, servers), env
+    return agents.agy_cmd(prompt, model, MAX_SECONDS), agents.agy_env(env, RUN_TMP / "agy-home", servers)
+
+
+def claude_cmd(arm: str, prompt: str, servers: dict, model: str) -> list[str]:
     cmd = ["claude", "-p", prompt, "--setting-sources", "project", "--output-format", "stream-json", "--verbose",
-           "--model", model, "--effort", effort, "--max-turns", str(MAX_TURNS),
+           "--model", model, "--effort", agents.EFFORT, "--max-turns", str(MAX_TURNS),
            "--mcp-config", json.dumps({"mcpServers": servers}), "--strict-mcp-config",
            "--tools", TOOLS + (",LSP" if arm == "lsp" else ""),
            "--permission-mode", "bypassPermissions", "--dangerously-skip-permissions", "--no-session-persistence",
@@ -590,12 +636,14 @@ def in_flight(ev: dict, calls: dict, t: float = 0.0) -> None:
             calls.pop(c.get("tool_use_id"), None)
 
 
-def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[float, dict]], str, str, str]:
+def run_agent(cmd, cwd: Path, env: dict, transcript: Path, tr: agents.Translator) -> tuple[list[tuple[float, dict]], str, str, str]:
     """The stream's events with their arrival times (seconds from the start), stderr, why it
-    stopped ("exit", "wall" or "wait-cap"), and for a wait-cap the wait's command."""
+    stopped ("exit", "wall", "turns" or "wait-cap"), and for a wait-cap the wait's command. The
+    transcript holds the events as Claude Code's (tr); another agent's own lines are in raw.jsonl."""
     events: list[tuple[float, dict]] = []
     start = time.monotonic()
-    with transcript.open("w") as tf, (transcript.parent / "stderr.txt").open("w") as ef:
+    raw = None if isinstance(tr, agents.Claude) else (transcript.parent / "raw.jsonl").open("w")
+    with raw or contextlib.nullcontext(), transcript.open("w") as tf, (transcript.parent / "stderr.txt").open("w") as ef:
         p = subprocess.Popen(confined(cmd, RUN_TMP), cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=ef,
                              stdin=subprocess.DEVNULL, text=True, start_new_session=True)
         stop, capped_on = "exit", ""
@@ -625,16 +673,24 @@ def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[f
             if not line:
                 break
             t = time.monotonic() - start
-            tf.write(json.dumps({"t": round(t, 3)}) [:-1] + ", \"ev\": " + line.rstrip("\n") + "}\n")
+            if raw:
+                raw.write(line)
             try:
-                ev = json.loads(line)
+                own = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            events.append((t, ev))
-            if isinstance(ev, dict):
-                if ev.get("type") != "tool_progress":  # Claude Code's 30 s heartbeat of a running call
-                    last = t
+            if not isinstance(own, dict):
+                continue
+            if own.get("type") != "tool_progress":  # Claude Code's 30 s heartbeat of a running call
+                last = t
+            for ev in tr.feed(own):
+                tf.write(json.dumps({"t": round(t, 3), "ev": ev}) + "\n")
+                events.append((t, ev))
                 in_flight(ev, calls, t)
+            if tr.calls >= MAX_TURNS:  # Claude Code stops itself (--max-turns); the others have no such flag
+                stop = "turns"
+                os.killpg(p.pid, signal.SIGTERM)
+                break
         try:
             p.wait(timeout=30)
         except subprocess.TimeoutExpired:
@@ -1247,14 +1303,14 @@ def grade(task: dict, sb: Path, run_dir: Path) -> dict:
 
 # ------------------------------------------------------------------------------------------- runs
 
-def run_one(task: dict, arm: str, n: int, series: str, model: str = MODEL, effort: str = EFFORT) -> dict:
+def run_one(task: dict, arm: str, n: int, series: str, model: str) -> dict:
     global RUN_TMP
     run_dir = BASE / "runs" / series / arm / f"{task['name']}.{n}"
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     RUN_TMP = run_dir / "tmp"
     try:
-        return run_in(task, arm, n, series, model, effort, run_dir)
+        return run_in(task, arm, n, series, model, run_dir)
     finally:
         RUN_TMP = None
         shutil.rmtree(run_dir / "tmp", ignore_errors=True)
@@ -1278,10 +1334,10 @@ def host_load() -> dict:
     return out
 
 
-def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, run_dir: Path) -> dict:
+def run_in(task: dict, arm: str, n: int, series: str, model: str, run_dir: Path) -> dict:
     sb = run_dir / "sandbox"
     row = {"series": series, "task": task["name"], "arm": arm, "run": n, "project": task["project"],
-           "model_asked": model, "effort": effort,
+           "agent": agents.AGENT_OF[model], "model_asked": model, "effort": agents.EFFORT,
            "date": dt.datetime.now().isoformat(timespec="seconds"), "load": os.getloadavg()[0], "host_start": host_load()}
     if ladder.is_mine(task):
         row.update({k: task.get(k) for k in ("lang", "rung", "op", "files", "lines", "uses", "use_files", "touched")})
@@ -1294,11 +1350,12 @@ def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, r
         # The project's instruction files as the agent starts: first_request holds them inside Claude
         # Code's own wrapper, so the report can say how much of an arm's excess is their text.
         row["context_bytes"] = {f: (sb / f).stat().st_size for f in ("CLAUDE.md", "AGENTS.md") if (sb / f).is_file()}
-        t0 = time.monotonic()
         mem = javago.MemPeak()
         mem.start()
-        events, stderr, stop, capped_on = run_agent(claude_cmd(arm, prompt, sb, model, effort), sb,
-                                                    agent_env(arm, task), run_dir / "transcript.jsonl")
+        cmd, env = agent_cmd(arm, prompt, sb, model, agent_env(arm, task))
+        cli = sh([cmd[0], "--version"], env=env).stdout.strip()
+        t0 = time.monotonic()
+        events, stderr, stop, capped_on = run_agent(cmd, sb, env, run_dir / "transcript.jsonl", agents.translator(model, cli))
         row["wall_s"] = round(time.monotonic() - t0, 1)
         row["host_end"] = host_load()
         row.update(mem.stop())
@@ -1404,18 +1461,27 @@ def regrade(ns) -> int:
 
 
 def run(ns) -> int:
+    """The series on each model asked for: <series>-<model's key>, one series per model."""
+    for key in ns.model or agents.MATRIX:
+        run_series(ns, f"{ns.series}-{key}", agents.MATRIX[key][1])
+    return 0
+
+
+def run_series(ns, series: str, model: str) -> None:
     all_tasks = tasks()
     names = ns.task or sorted(n for n, t in all_tasks.items() if not ladder.is_mine(t))  # the ladder by --task (ladder.py tasks)
     arms = ns.arm or (STRUCTURE if ns.matrix == "structure" else ["plain", "jk-old", "jk-full", "lsp"])
-    out = BASE / "results" / ns.series
+    if agents.AGENT_OF[model] != "claude":
+        arms = [a for a in arms if a not in CLAUDE_ONLY]
+    out = BASE / "results" / series
     out.mkdir(parents=True, exist_ok=True)
     done = set()
     if (out / "rows.jsonl").exists():
         rows = [json.loads(line) for line in (out / "rows.jsonl").read_text().splitlines() if line.strip()]
-        # One series is one model at one effort: a cell's runs are comparable only so.
-        other = {(r.get("model_asked", MODEL), r.get("effort", EFFORT)) for r in rows} - {(ns.model, ns.effort)}
+        # One series is one model: a cell's runs are comparable only so.
+        other = {r["model_asked"] for r in rows} - {model}
         if other:
-            raise SystemExit(f"series {ns.series} ran {sorted(other)}; start another series for {ns.model} at {ns.effort}")
+            raise SystemExit(f"series {series} ran {sorted(other)}; start another series for {model}")
         done = {(r["task"], r["arm"], r["run"]) for r in rows}
     for n in range(ns.first_run, ns.first_run + ns.runs):
         for name in names:
@@ -1425,14 +1491,13 @@ def run(ns) -> int:
                 if (name, arm, n) in done:
                     continue
                 hl = host_load()
-                log(f"{ns.series} {name} {arm} #{n} (load {os.getloadavg()[0]:.2f}"
+                log(f"{series} {name} {arm} #{n} (load {os.getloadavg()[0]:.2f}"
                     + (f", Windows CPU {hl['win_cpu']:.0f}%" if hl.get("win_cpu") is not None else "") + ")")
-                row = run_one(all_tasks[name], arm, n, ns.series, ns.model, ns.effort)
+                row = run_one(all_tasks[name], arm, n, series, model)
                 with (out / "rows.jsonl").open("a") as f:
                     f.write(json.dumps(row) + "\n")
                 log(f"  -> {row['outcome']}: {row.get('detail', '')[:160]} | turns {row.get('turns')} "
                     f"wall {row.get('wall_s')} s tools {row.get('tool_s')} calls {row.get('calls')}")
-    return 0
 
 
 # ----------------------------------------------------------------------------------------- report
@@ -1662,7 +1727,8 @@ def mcp_listing(cmd: list[str], cwd: Path, env: dict) -> dict:
         p.kill()
     init, listing = got.get(1, {}).get("result") or {}, got.get(2, {}).get("result") or {}
     compact = lambda v: len(json.dumps(v, separators=(",", ":"), ensure_ascii=False).encode())  # noqa: E731
-    return {"instructions_bytes": len((init.get("instructions") or "").encode()), "tools": [t["name"] for t in listing.get("tools", [])],
+    upfront = [t["name"] for t in listing.get("tools", []) if (t.get("_meta") or {}).get("anthropic/alwaysLoad")]
+    return {"upfront": upfront, "instructions_bytes": len((init.get("instructions") or "").encode()), "tools": [t["name"] for t in listing.get("tools", [])],
             "tools_list_bytes": compact(listing) if listing else 0, "errors": [m.get("error") for m in got.values() if m.get("error")]}
 
 
@@ -1690,7 +1756,7 @@ def inspect_arm(arm: str, task: dict, sb: Path) -> dict:
     out["mcp_json"] = (sb / ".mcp.json").exists()
     out["jk_on_path"] = shutil.which("jk", path=env["PATH"])
     if out["mcp_json"]:
-        server = json.loads((sb / ".mcp.json").read_text())["mcpServers"]["jk"]
+        server = servers_of(arm, sb)["jk"]
         out["mcp_args"] = server.get("args")
         out.update(mcp_listing([server["command"], *server.get("args", [])], sb, env))
     if arm in JK_ARMS:
@@ -1734,7 +1800,11 @@ def expect(info: dict) -> list[str]:
         want("hook", True)
         want("jk_section", True)
         want("tools", DEFAULT_TOOLS.split(","))
-        if ARM_SPECS[info["arm"]][0] == "jk-new":
+        if info["arm"] in SHIMMED:
+            want("upfront", {"jk-core": DEFAULT_TOOLS.split(",")[:4], "jk-all": DEFAULT_TOOLS.split(",")}.get(info["arm"], []))
+        if info["arm"] == "jk-instr":
+            want("instructions_bytes", len(SHIMMED["jk-instr"][-1].encode()))
+        elif ARM_SPECS[info["arm"]][0] == "jk-new":
             want("instructions_bytes", 0)  # jk sends none (JK-SW4M0); jk-old's still does
         return bad
     want("hook", False)
@@ -1834,8 +1904,7 @@ def main() -> int:
     p.add_argument("--task", action="append")
     p.add_argument("--arm", action="append", choices=ARMS)
     p.add_argument("--matrix", choices=["structure"], help="the arms of the structure matrix (STRUCTURE) unless --arm")
-    p.add_argument("--model", default=MODEL, help=f"the agent's model (default {MODEL}; one series per model)")
-    p.add_argument("--effort", default=EFFORT, help=f"the agent's effort (default {EFFORT})")
+    p.add_argument("--model", action="append", choices=list(agents.MATRIX), help="only this model of the four (repeatable)")
     p = sub.add_parser("prep", help="prepare each arm on each task and check its wiring; no model is called")
     p.add_argument("--task", action="append", required=True)
     p.add_argument("--arm", action="append", choices=ARMS, help="default: the structure matrix's")

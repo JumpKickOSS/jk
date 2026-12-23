@@ -1,0 +1,1 @@
+jk builds, tests and refactors this project through its code graph. Load its tools with ToolSearch before the first search or edit: `usages` (who uses a symbol), `rename` (rename or move a symbol or file everywhere), `signature` (add or drop parameters at every call), `build` (compile and test; the reply is the verdict).

@@ -65,6 +65,12 @@ member by `call(tool="move", args={"address": …, "to": …})`.
 (r74b) their loop cost a closing build turn. `AGENTS.md`'s section (`jk agents` writes it) and the
 cards say what an agent needs; the skill's pages the rest.
 
+Claude Code defers MCP tools: it shows the model their names and loads a card when the model's tool
+search asks for it. jk leaves it so and does not ask for its tools to load upfront (`_meta`
+`anthropic/alwaysLoad`): on the agent bench (r84, Opus 5.6 and Sonnet 5.6) loading four or all six
+of them upfront was not reliably faster or cheaper, and the model often runs `jk code rename` in the
+shell with no search at all.
+
 Tools in the full catalog: skill, call, status, cancel, bind, project, history, flaky, slowest,
 diagnostics, details, build, run, publish, why, outdated, update, graph, deps, new, import, ide,
 export, workspace, config, toolchain, explain, disk, affected_tests, doctor, machine, usages,
@@ -136,4 +142,3 @@ Prompts are one-line playbooks: `learn-jumpkick`, `fix-failing-build`, `setup-ci
 - Library and `dep:` graph addresses are not supported.
 - Dynamic list promotion (`list_changed`) is deliberately not used; off-list tools go through
   `skill`.
-- The agent bench's model tiers (1 and 2) have not been run on jkd.
