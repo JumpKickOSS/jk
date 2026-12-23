@@ -57,7 +57,7 @@ dependencies {
 		}
 	}
 	if top := topLevel(manifest); strings.Contains(top, "java") || strings.Contains(top, "group") {
-		t.Errorf("the imported jk.toml is in jk's flat format:\n%s", manifest)
+		t.Errorf("the imported jk.toml holds the Java table's keys at the top level:\n%s", manifest)
 	}
 	r = firstJavaBuild(t, e, dir, "-O", "jsonl", "test")
 	if r.code != 0 {
@@ -150,7 +150,7 @@ func TestJavaImportGradleBuild(t *testing.T) {
 		t.Errorf("the import did not report the argument naming a path: %s", r)
 	}
 	if top := topLevel(app); strings.Contains(top, "group") {
-		t.Errorf("app/jk.toml is in jk's flat format:\n%s", app)
+		t.Errorf("app/jk.toml holds the Java table's keys at the top level:\n%s", app)
 	}
 	// Gradle's user home is the private home's (the pack's user.home), not the account's.
 	if _, err := os.Stat(filepath.Join(e.user, ".gradle", "daemon", version)); err != nil {

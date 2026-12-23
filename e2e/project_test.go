@@ -36,7 +36,7 @@ func TestJavaNew(t *testing.T) {
 		}
 	}
 	if top := topLevel(manifest); strings.Contains(top, "group") || strings.Contains(top, "java") || strings.Contains(manifest, "\n[nullness]") {
-		t.Errorf("jk.toml is in jk's flat format:\n%s", manifest)
+		t.Errorf("jk.toml holds the Java table's keys at the top level:\n%s", manifest)
 	}
 	for _, f := range []string{".gitignore", "AGENTS.md", "src/main/java/com/acme/Greeter.java", "src/test/java/com/acme/GreeterTest.java"} {
 		if _, err := os.Stat(filepath.Join(demo, f)); err != nil {
@@ -366,7 +366,7 @@ func TestJavaImport(t *testing.T) {
 		}
 	}
 	if top := topLevel(manifest); strings.Contains("\n"+manifest, "\n[dependencies]") || strings.Contains(top, "java") || strings.Contains(top, "group") {
-		t.Errorf("the imported jk.toml is in jk's flat format:\n%s", manifest)
+		t.Errorf("the imported jk.toml holds the Java table's keys at the top level:\n%s", manifest)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err != nil {
 		t.Errorf("jk import did not wire agents: %v", err)

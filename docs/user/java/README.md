@@ -178,8 +178,7 @@ member, the code graph and the IDE model read the classes as javac wrote them.
 ## JavaFX
 
 `[java.javafx]` puts the OpenJFX modules on the module path of the test JVMs and of `jk run`, as
-`javafx-maven-plugin` and the `org.openjfx.javafxplugin` Gradle plugin do (jk 0.60.0's flat
-`[javafx]` table is the same table):
+`javafx-maven-plugin` and the `org.openjfx.javafxplugin` Gradle plugin do:
 
 ```toml
 [java.javafx]
@@ -192,7 +191,7 @@ javafx-fxml     = { group = "org.openjfx", version = "27.0.1" }
 
 The OpenJFX jars are ordinary dependencies. OpenJFX publishes a native jar per platform, and the
 lock pins the jar of the machine that locked (`linux`, `linux-aarch64`, `mac`, `mac-aarch64` or
-`win`). A lock is therefore per platform, as under jk 0.60.0; keep it out of version control. Every
+`win`). A lock is therefore per platform; keep it out of version control. Every
 runtime jar that declares a `javafx.*` module joins the module path. `jk run` starts the program
 with the launch layout's `target/launch/modules/` as its module path. Tests that touch the UI need
 a display or a headless toolkit of the project's own. Refused: `jk image` and `jk native` of a
@@ -224,13 +223,12 @@ and javac compile with parameter names kept (`--parameters`, `-parameters`), whi
 binding reads. `jk build` writes Spring Boot's executable jar (`target/<name>-<version>.jar`,
 `java -jar` starts it) with `Grails-Version` in its manifest; `jk run` starts that jar with
 `-Dgrails.project.target.dir=target`, as Grails' Gradle plugin does. Views are packaged as written
-(GSP files, compiled by Grails when first rendered), as under jk 0.60.0; Grails' Gradle-time GSP
+(GSP files, compiled by Grails when first rendered); Grails' Gradle-time GSP
 precompilation is not done. No dev mode.
 
 ## IntelliJ Platform plugins
 
-`[java.intellij]` builds a plugin for IntelliJ IDEA and the IDEs on its platform (jk 0.60.0's flat
-`[intellij]` table is the same table):
+`[java.intellij]` builds a plugin for IntelliJ IDEA and the IDEs on its platform:
 
 ```toml
 [java.intellij]
@@ -270,7 +268,7 @@ junit = "junit:junit:4.13.2"        # the platform's test bases are JUnit 3 Test
   `<name>-<version>.jar`, its `META-INF/plugin.xml` stamped with the version and
   `<idea-version since-build … until-build …>`, and the module's runtime dependencies.
 
-Not done, as under jk 0.60.0: running a sandbox IDE, the plugin verifier, Marketplace publishing.
+Not done: running a sandbox IDE, the plugin verifier, Marketplace publishing.
 Kotlin and Groovy sources compile against the provided platform jars as Java does. The bundled
 plugins `plugins` names join the test JVMs, not the compile: code that uses a bundled plugin's
 classes names that plugin's modules in `libraries` too.
