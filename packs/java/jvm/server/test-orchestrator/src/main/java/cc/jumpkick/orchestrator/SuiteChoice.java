@@ -2,15 +2,12 @@
 package cc.jumpkick.orchestrator;
 
 import cc.jumpkick.config.TestSelection;
-import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Which suites a module's run runs, whether another run's green result already covers them, and
@@ -31,31 +28,6 @@ public final class SuiteChoice {
     public static TestSelection.Resolved resolve(
             TestSelection selection, Path moduleDir, boolean compact, Map<String, DeclaredSuite> declared) {
         return TestSuites.resolve(selection, moduleDir, compact, DeclaredSuite.withConvention(declared));
-    }
-
-    /**
-     * The selection {@code jk test -g} runs in the workspace of {@code dir}, when its run covers
-     * {@code selection}'s: a plain selection (no tags, classes, scripts or {@code --all}) whose suites
-     * are all guard suites; null otherwise, and for the guard's own selection.
-     */
-    public static @Nullable TestSelection guardCovering(TestSelection selection, Path dir) {
-        if (selection.guard()
-                || selection.allSuites()
-                || selection.scriptsOnly()
-                || !selection.includeTags().isEmpty()
-                || !selection.excludeTags().isEmpty()
-                || !selection.classes().isEmpty()) return null;
-        TestSelection guard;
-        try {
-            Path root = WorkspaceScan.owningRoot(dir).orElse(dir);
-            guard = TestSelection.of(TestSelection.guardSuites(root), false, List.of(), List.of(), true, false, false);
-        } catch (RuntimeException unreadable) {
-            return null;
-        }
-        if (guard.identityToken().equals(selection.identityToken())) return null;
-        return guard.wantedSuites().containsAll(selection.wantedSuites())
-                ? guard.withOnlyModules(selection.onlyModules())
-                : null;
     }
 
     /**

@@ -115,7 +115,7 @@ class ExtractorsTest {
                                 "org.y:util", "3.0", "central", null, null, List.of(Scope.MAIN), List.of(), null)),
                 List.of(),
                 List.of());
-        LockfileWriter.write(lock, root.resolve("jk-lock.toml"));
+        Files.writeString(root.resolve("jk-lock.toml"), LockfileWriter.render(lock));
         Extraction x = extract(root, "{ lock-artifacts = \"jk-lock.toml\" }");
         assertThat(x.keys()).containsExactly("org.x:core", "org.y:util");
         assertThat(x.rows().get(0).column("version")).isEqualTo("1.2");

@@ -39,9 +39,7 @@ import org.tomlj.TomlTable;
 
 /**
  * {@code depend}: policy over what the manifests declare and what the lock resolved. Model
- * substrate, so it runs at plan time in microseconds — and it is the one kind that also runs at
- * mutation time: {@link #evaluateProposed} takes the manifest text {@code jk add} is about to write
- * and judges it before the write.
+ * substrate, so it runs at plan time in microseconds.
  *
  * <p>Arms: {@code ban} (declared or resolved coordinates that may not appear), {@code coordinate}
  * with {@code only-in} / {@code never-in} (scope placement), {@code require} (version floors over
@@ -81,16 +79,6 @@ final class DependEvaluator implements Evaluator {
         Path lockFile = ctx.root().resolve(ManifestPaths.LOCK);
         Lockfile lock = readsLock(rule) && Files.isRegularFile(lockFile) ? LockfileReader.read(lockFile) : null;
         return judge(rule, manifests, lock);
-    }
-
-    /**
-     * The mutation-time entry: {@code proposed} is the manifest text about to be written for {@code
-     * module}, whose {@code jk.toml} is {@code file}. It is read as {@code jk guard} reads that file,
-     * with what it inherits, and judged through {@link #judge}: a test-scope add is judged in its
-     * own table, and a scoped rule never reads the workspace lock's rows.
-     */
-    static Evaluation evaluateProposed(Rule rule, String module, Path file, String proposed, @Nullable Lockfile lock) {
-        return judge(rule, List.of(manifest(module, JkBuildParser.parse(proposed, file), proposed)), lock);
     }
 
     /**

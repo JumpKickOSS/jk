@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The workspace as the model kinds read it: every member's manifest (memoised by the parser, so
@@ -56,11 +55,6 @@ public final class WorkspaceModel {
 
     public Set<String> modules() {
         return byModule.keySet();
-    }
-
-    /** The workspace-relative path of the module whose manifest {@code name} is this, or {@code null}. */
-    public @Nullable String moduleNamed(String name) {
-        return byName.get(name);
     }
 
     /** Sibling modules {@code module} depends on in {@code scopes}, as workspace-relative paths. */

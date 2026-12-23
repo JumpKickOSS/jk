@@ -95,35 +95,6 @@ class PartialClassesViewTest {
     }
 
     @Test
-    void a_view_missing_one_class_reports_without_dropping_the_banked_cycle(@TempDir Path root) throws IOException {
-        Path module = module(root);
-        // C is not in the view: the a → b → c → a cycle reads as a → b, and the banked entry as stale
-        FactsIndex partial = index(cls("p/a/A", "p/b/B"), cls("p/b/B", "p/c/C"));
-
-        LaneRun.Result result = run(root, module, partial);
-
-        assertThat(result.reports()).singleElement().satisfies(r -> assertThat(r.red())
-                .isFalse());
-        assertThat(result.tightened()).isZero();
-        assertThat(result.baseline().of("r").entries("m"))
-                .as("the banked cycle survives a view that lacks one of its classes")
-                .extracting(Entry::key)
-                .containsExactly("m:a");
-        assertThat(result.unseen())
-                .as("the source file the view has no class for, and not the package-info that compiles to nothing")
-                .containsExactly("m/src/main/java/p/c/C.java");
-        assertThat(GuardMessages.withheld(Lane.MODULE, result.unseen()))
-                .isEqualTo("baseline not tightened: 1 source file not compiled yet (m/src/main/java/p/c/C.java)");
-        assertThat(result.unseenModules()).isEqualTo(1);
-        String notice = GuardMessages.withheldNotice(Lane.MODULE, result.unseen(), result.unseenModules());
-        assertThat(notice)
-                .startsWith(
-                        "guard baseline not tightened: 1 module not built by this run; build every module to tighten it"
-                                + "\n  baseline not tightened: 1 source file");
-        assertThat(GuardMessages.withheldModules(notice)).isEqualTo(1);
-    }
-
-    @Test
     void a_view_that_covers_every_source_file_tightens_the_cycle_away(@TempDir Path root) throws IOException {
         Path module = module(root);
         FactsIndex full = index(cls("p/a/A", "p/b/B"), cls("p/b/B", "p/c/C"), cls("p/c/C"));

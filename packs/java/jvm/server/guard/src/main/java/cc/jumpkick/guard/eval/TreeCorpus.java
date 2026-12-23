@@ -18,17 +18,6 @@ public final class TreeCorpus {
 
     private TreeCorpus() {}
 
-    /** One corpus file. */
-    @FunctionalInterface
-    public interface Visit {
-        void visit(String rel, Path file, BasicFileAttributes attrs) throws IOException;
-    }
-
-    /** Visit every corpus file under {@code root} with its {@code /}-separated relative path. */
-    public static void walk(Path root, Visit visit) throws IOException {
-        TextFiles.walk(root, visit::visit);
-    }
-
     /**
      * One walk of the corpus: every regular file in the directories it entered (absolute, with the
      * attributes the walk read: the corpus, and beside it the binaries and oversized files a text

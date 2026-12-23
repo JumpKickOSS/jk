@@ -39,9 +39,6 @@ import java.util.TreeMap;
  */
 public final class FactsIndexing {
 
-    public static final String MAIN_INDEX = "main-guard.idx";
-    public static final String TEST_INDEX = "test-guard.idx";
-
     /**
      * One writer per index file at a time; the lock exists only while someone holds or waits for it.
      */
@@ -78,22 +75,6 @@ public final class FactsIndexing {
      */
     public static Ensured ensure(Path classesDir, Path indexFile) throws IOException {
         return ensure(classesDir, indexFile, FactsExtractor.identity());
-    }
-
-    /**
-     * {@code indexFile} when it is an index this extractor wrote, rebuilt from {@code classesDir}
-     * first when another one wrote it (an older jk, another format); empty when there are no
-     * classes to index. One header read for an index that is current: whether its classes moved is
-     * the module's own lane's question, not a reader's.
-     */
-    public static Optional<Path> readable(Path classesDir, Path indexFile) throws IOException {
-        Optional<FactsFormat.Header> header = FactsFormat.readHeader(indexFile);
-        if (header.isPresent()
-                && FactsExtractor.identity().equals(header.get().stamps().get(EXTRACTOR_STAMP))) {
-            return Optional.of(indexFile);
-        }
-        if (!Files.isDirectory(classesDir)) return Optional.empty();
-        return ensure(classesDir, indexFile).tier() == Ensured.Tier.ABSENT ? Optional.empty() : Optional.of(indexFile);
     }
 
     static Ensured ensure(Path classesDir, Path indexFile, String extractor) throws IOException {
@@ -138,24 +119,6 @@ public final class FactsIndexing {
                             + " bytes); a compile may still be writing it",
                     notAClassFile);
         }
-    }
-
-    /**
-     * The body digest when the index at {@code indexFile} is current for {@code classesDir} —
-     * every stamp matches — without writing anything. Empty when the index is missing or stale
-     * (the lane would re-extract) or the classes directory does not exist. The forecast's probe.
-     */
-    public static Optional<String> freshDigest(Path classesDir, Path indexFile) throws IOException {
-        return freshDigest(classesDir, indexFile, FactsExtractor.identity());
-    }
-
-    static Optional<String> freshDigest(Path classesDir, Path indexFile, String extractor) throws IOException {
-        if (!Files.isDirectory(classesDir)) return Optional.empty();
-        Optional<FactsFormat.Header> header = FactsFormat.readHeader(indexFile);
-        if (header.isEmpty()) return Optional.empty();
-        return header.get().stamps().equals(withExtractor(stamps(classesDir), extractor))
-                ? Optional.of(header.get().bodyDigest())
-                : Optional.empty();
     }
 
     /** Load the class table; callers hold the {@link Ensured} so the file is known current. */

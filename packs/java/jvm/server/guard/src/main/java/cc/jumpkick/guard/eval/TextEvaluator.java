@@ -187,30 +187,6 @@ final class TextEvaluator implements BatchEvaluator {
     }
 
     /**
-     * How many times the rule's patterns match one snippet through the rule's own view — what a
-     * fixture asks: {@code Bad} must yield at least one, {@code Ok} none. {@code -1} when the rule
-     * does not compile.
-     */
-    static int snippetHits(Rule rule, String text, String fileName) {
-        Prepared p = new Prepared(rule);
-        if (compileAndBite(p) != null) return -1;
-        Object view = project(text, p.view, TextFiles.languageOf(fileName));
-        CharSequence chars = viewText(view);
-        int n = 0;
-        for (Pattern pattern : p.patterns) {
-            Matcher m = pattern.matcher(chars);
-            while (m.find()) {
-                if (m.end() == m.start()) {
-                    if (m.end() >= chars.length()) break;
-                    continue;
-                }
-                n++;
-            }
-        }
-        return n;
-    }
-
-    /**
      * Whether {@code p} reads {@code f}: its module is in scope, or it is an {@code owner} file, which
      * the rule reads wherever it lives; and {@code languages} and {@code files} take it.
      */

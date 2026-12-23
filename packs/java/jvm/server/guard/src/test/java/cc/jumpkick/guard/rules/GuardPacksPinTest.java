@@ -106,20 +106,6 @@ class GuardPacksPinTest {
         assertThat(load.rules().ids()).doesNotContain("no-system-out");
     }
 
-    @Test
-    void an_unresolvable_first_party_pack_names_the_version_this_jk_ships() {
-        assertThat(GuardPacks.unresolvable(coordinate("cc.jumpkick.guards:library:0.50.2"), "0.51.1"))
-                .contains(
-                        "cc.jumpkick.guards:library:0.50.2",
-                        "older ones are removed",
-                        "This jk is 0.51.1",
-                        "pin cc.jumpkick.guards:library:0.51.1",
-                        "jk update");
-        assertThat(GuardPacks.unresolvable(coordinate("com.acme:house:1.0.0"), "0.51.1"))
-                .contains("com.acme:house:1.0.0", "add the repository")
-                .doesNotContain("0.51.1");
-    }
-
     /** A project extending {@code c}, whose lock pins {@code version} with {@code sha256} (none when null). */
     private static Path project(Path tmp, GuardPacks.Coordinate c, String version, @Nullable String sha256)
             throws IOException {

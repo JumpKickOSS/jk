@@ -11,7 +11,6 @@ import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.facts.MethodFacts;
 import cc.jumpkick.guard.rules.Allow;
 import cc.jumpkick.guard.rules.Rule;
-import cc.jumpkick.guard.rules.RuleSet;
 import cc.jumpkick.guard.rules.RuleSource;
 import cc.jumpkick.guard.schema.Kind;
 import cc.jumpkick.host.CodeText;
@@ -118,31 +117,6 @@ public final class GuardSuites {
         return out;
     }
 
-    /**
-     * Load errors for a suite against the TOML rules: an id already taken, an id that is not a rule
-     * id, a guard without {@code why}. Empty means the suite may run.
-     */
-    public static List<String> loadErrors(List<Declared> declared, RuleSet toml) {
-        List<String> errors = new ArrayList<>();
-        Map<String, String> seen = new TreeMap<>();
-        for (Declared d : declared) {
-            if (d.id().isBlank() || !d.id().matches("[a-z0-9][a-z0-9-]*")) {
-                errors.add(d.source() + ": @Guard id `" + d.id() + "` must be lower-case letters, digits and hyphens");
-                continue;
-            }
-            if (toml.rules().containsKey(d.id())) {
-                errors.add(d.source() + ": @Guard id `" + d.id() + "` is already [guards." + d.id()
-                        + "] in jk-guards.toml; one id, one owner");
-            }
-            String other = seen.put(d.id(), d.source());
-            if (other != null) errors.add(d.source() + ": @Guard id `" + d.id() + "` is also declared by " + other);
-            if (d.why().isBlank())
-                errors.add(d.source() + ": @Guard `" + d.id()
-                        + "` needs why (one sentence: the defect this rule prevents)");
-        }
-        return errors;
-    }
-
     /** The synthetic rule for a declared guard: kind {@code test}, source = the suite's file and line. */
     public static Rule rule(Declared d, Path root, String module) {
         Path file = root.resolve(module.isEmpty() ? "" : module)
@@ -180,31 +154,6 @@ public final class GuardSuites {
             for (Declared d : declared(FactsFormat.read(idx))) out.putIfAbsent(d.id(), new Located(d, rel));
         }
         return out;
-    }
-
-    /** A suite guard's {@code @Fixture("<root-relative dir>")}, as written in its source. */
-    private static final Pattern FIXTURE_ATTR = Pattern.compile("@Fixture\\s*\\(\\s*(?:value\\s*=\\s*)?\"([^\"]+)\"");
-
-    /**
-     * Every fixture directory a guard suite names with {@code @Fixture}, from source: what a proof of
-     * a suite guard reads, known without its compiled index.
-     */
-    public static Set<Path> fixturesInSource(Path root) throws IOException {
-        Set<Path> dirs = new TreeSet<>();
-        Set<Path> modules = new LinkedHashSet<>();
-        modules.add(root);
-        modules.addAll(WorkspaceModules.of(root));
-        for (Path m : modules) {
-            if (!Files.isDirectory(m)) continue;
-            for (boolean compact : List.of(false, true)) {
-                for (Path src : TestSuites.guardSources(m, compact)) {
-                    Matcher fixture = FIXTURE_ATTR.matcher(Files.readString(src));
-                    while (fixture.find())
-                        dirs.add(root.resolve(fixture.group(1)).normalize());
-                }
-            }
-        }
-        return dirs;
     }
 
     /**
@@ -467,30 +416,5 @@ public final class GuardSuites {
     private static String first(AnnotationFacts a, String key) {
         List<String> v = a.values().get(key);
         return v == null || v.isEmpty() ? "" : v.get(0);
-    }
-
-    /** Whether any declared guard reads {@code Model}: the lane then keys on the manifests and the lock too. */
-    public static boolean anyReadsModel(List<Declared> declared) {
-        for (Declared d : declared) if (d.readsModel()) return true;
-        return false;
-    }
-
-    /** Whether any declared guard reads {@code Text}: the lane then keys on the tree's inputs too. */
-    public static boolean anyReadsText(List<Declared> declared) {
-        for (Declared d : declared) if (d.readsText()) return true;
-        return false;
-    }
-
-    /** Whether any declared guard needs every module's facts. */
-    public static boolean anyWorkspace(List<Declared> declared) {
-        for (Declared d : declared) if (d.workspace()) return true;
-        return false;
-    }
-
-    /** Ids a suite declares. */
-    public static Set<String> ids(List<Declared> declared) {
-        Set<String> out = new TreeSet<>();
-        for (Declared d : declared) out.add(d.id());
-        return out;
     }
 }

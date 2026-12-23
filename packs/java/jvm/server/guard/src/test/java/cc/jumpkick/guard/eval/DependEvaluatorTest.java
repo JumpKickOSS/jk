@@ -97,7 +97,7 @@ class DependEvaluatorTest {
                 List.of(),
                 List.of(),
                 null);
-        LockfileWriter.write(lock, root.resolve(ManifestPaths.LOCK));
+        Files.writeString(root.resolve(ManifestPaths.LOCK), LockfileWriter.render(lock));
     }
 
     private static Lockfile.Artifact artifact(String name, String version, Scope scope) {
@@ -109,7 +109,8 @@ class DependEvaluatorTest {
     private static void workspace(Path root, Lockfile.Artifact... artifacts) throws IOException {
         workspace(root);
         Lockfile lock = LockfileReader.read(root.resolve(ManifestPaths.LOCK));
-        LockfileWriter.write(lock.withArtifacts(List.of(artifacts)), root.resolve(ManifestPaths.LOCK));
+        Files.writeString(
+                root.resolve(ManifestPaths.LOCK), LockfileWriter.render(lock.withArtifacts(List.of(artifacts))));
     }
 
     private static Map<String, Evaluation> run(Path root, String rules) throws Exception {
@@ -317,28 +318,6 @@ class DependEvaluatorTest {
         assertThat(VersionRanges.satisfies("2.14.1", ">=2.17.1")).isFalse();
         assertThat(VersionRanges.satisfies("3.0.0", ">=2.17, <3")).isFalse();
         assertThat(VersionRanges.valid(">=")).isFalse();
-    }
-
-    @Test
-    void proposed_manifest_text_is_judged_before_a_write(@TempDir Path root) throws Exception {
-        workspace(root);
-        Files.writeString(root.resolve(GuardsPresence.RULES_FILE), """
-                [guards.no-junit4]
-                kind = "depend"
-                ban = ["junit:junit"]
-                instead = "junit-jupiter"
-                why = "w"
-                """);
-        LoadResult load = GuardRules.load(root, GuardsConfig.ABSENT);
-        String proposed = "name = \"m\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n\n[java.dependencies]\n"
-                + "junit = { group = \"junit\", name = \"junit\", version = \"=4.13.2\" }\n";
-        Evaluation e = DependEvaluator.evaluateProposed(
-                load.rules().rule("no-junit4").orElseThrow(), "m", root.resolve("m/jk.toml"), proposed, null);
-        assertThat(e.outcome()).isEqualTo(Outcome.VIOLATIONS);
-        assertThat(e.observations())
-                .singleElement()
-                .extracting(Observation::key)
-                .isEqualTo("m [java.dependencies] junit:junit");
     }
 
     /**

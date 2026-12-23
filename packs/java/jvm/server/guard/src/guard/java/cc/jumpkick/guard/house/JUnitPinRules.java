@@ -21,8 +21,7 @@ import java.util.regex.Pattern;
  * One JUnit version across every fixture manifest, and it is the one jk itself resolved.
  *
  * <p>Test fixtures that scaffold a project pin the JUnit train exactly — {@code version = "6.1.3"}
- * rather than {@code latest} — and that pin is deliberate: {@code KotlinSerializationTest} records
- * why, and a dozen fixtures point at it. Owning {@code [test-dependencies]} keeps the injected
+ * rather than {@code latest} — and that pin is deliberate. Owning {@code [test-dependencies]} keeps the injected
  * {@code junit-jupiter} {@code latest} out of the graph, so the lock a test writes is deterministic;
  * a half-published release (metadata advertising a version whose POM still 404s, seen live with
  * 6.1.2) cannot then decide what a fixture resolves.

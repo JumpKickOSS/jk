@@ -593,13 +593,6 @@ final class HouseRules {
                     "put `catch (UserConfigParseException unparsed) { throw unparsed; }` ahead of the broad catch, or render the caught exception's message (Errors.text(e), e.getMessage(), requestFailedLine(dir, e)): it carries file:line:col")
     @Fixture("server/guard/fixtures/config-error-through-broad-catch")
     @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/runtime/HardwareProbe.java",
-            reason =
-                    "a probe that stays off the network when the repositories cannot be read; the resolve names the file")
-    @Allow(
-            in = "server/engine/src/main/java/cc/jumpkick/runtime/LockFlow.java",
-            reason = "a hint built after a failed resolve; it must never replace the resolve's own error")
-    @Allow(
             in = "shared/core/src/main/java/cc/jumpkick/templates/OfficialTemplatesFreshen.java",
             reason = "a background freshen that never throws; its log line carries the message and the position")
     void configErrorThroughBroadCatch(Text text, Violations v) {

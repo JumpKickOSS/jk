@@ -15,7 +15,6 @@ import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.rules.GuardRules;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.guard.rules.Rule;
-import cc.jumpkick.guard.rules.RuleSet;
 import cc.jumpkick.guard.schema.Kind;
 import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.jsonl.MiniJson;
@@ -89,82 +88,6 @@ class GuardSuitesTest {
     }
 
     private static final String FACTS_V = "(Lcc/jumpkick/guard/api/Facts;Lcc/jumpkick/guard/api/Violations;)V";
-    private static final String TEXT_V =
-            "(Lcc/jumpkick/guard/api/Facts;Lcc/jumpkick/guard/api/Text;Lcc/jumpkick/guard/api/Violations;)V";
-
-    @Test
-    void declared_guards_carry_their_annotation_fields_and_become_rules(@TempDir Path root) throws Exception {
-        FactsIndex idx = index(suite(
-                "rules/HouseRules",
-                "WORKSPACE",
-                "one-json-codec|two escapers|Jsonl.quote|" + TEXT_V
-                        + "|allow=cc.jumpkick.jsonl.*;the codec itself|fixture=guard-fixtures/one-json-codec",
-                "tier-partition|a tag no tier runs||" + FACTS_V));
-        List<GuardSuites.Declared> declared = GuardSuites.declared(idx);
-        assertThat(declared).hasSize(2);
-        GuardSuites.Declared first = declared.get(0);
-        assertThat(first.id()).isEqualTo("one-json-codec");
-        assertThat(first.why()).isEqualTo("two escapers");
-        assertThat(first.instead()).isEqualTo("Jsonl.quote");
-        assertThat(first.source()).isEqualTo("rules.HouseRules#one_json_codec");
-        assertThat(first.workspace()).isTrue();
-        assertThat(first.readsText()).isTrue();
-        assertThat(first.line()).isEqualTo(15);
-        assertThat(first.allows()).singleElement().satisfies(a -> {
-            assertThat(a.in()).isEqualTo("cc.jumpkick.jsonl.*");
-            assertThat(a.reason()).isEqualTo("the codec itself");
-        });
-        assertThat(first.fixture()).isEqualTo("guard-fixtures/one-json-codec");
-        assertThat(declared.get(1).readsText()).isFalse();
-        assertThat(declared.get(1).instead()).isEmpty();
-        Rule r = GuardSuites.rule(first, root, "lib");
-        assertThat(r.kind()).isEqualTo(Kind.TEST);
-        assertThat(r.id()).isEqualTo("one-json-codec");
-        assertThat(r.instead()).isEqualTo("Jsonl.quote");
-        assertThat(r.baseline()).isTrue();
-        assertThat(r.source().file()).isEqualTo(root.resolve("lib/src/guard/java/rules/HouseRules.java"));
-        assertThat(r.source().line()).isEqualTo(15);
-        assertThat(Evaluators.laneOf(r)).isEqualTo(Lane.WORKSPACE);
-        Rule second = GuardSuites.rule(declared.get(1), root, "lib");
-        assertThat(Evaluators.laneOf(second)).isEqualTo(Lane.WORKSPACE);
-        assertThat(second.instead()).isNull();
-        assertThat(GuardSuites.anyWorkspace(declared)).isTrue();
-        assertThat(GuardSuites.ids(declared)).containsExactly("one-json-codec", "tier-partition");
-    }
-
-    @Test
-    void load_errors_name_duplicate_ids_bad_ids_and_text_in_a_module_suite(@TempDir Path root) throws Exception {
-        Files.writeString(
-                root.resolve(GuardsPresence.RULES_FILE),
-                "[guards.taken]\nkind = \"text\"\npattern = \"x\"\ninstead = \"y\"\nwhy = \"w\"\n");
-        RuleSet toml = GuardRules.load(root, GuardsConfig.ABSENT).rules();
-        FactsIndex idx = index(
-                suite(
-                        "a/A",
-                        "MODULE",
-                        "taken|w||" + FACTS_V,
-                        "reads-text|w||" + TEXT_V,
-                        "Bad_Id|w||" + FACTS_V,
-                        "twice|w||" + FACTS_V),
-                suite("b/B", "MODULE", "twice|w||" + FACTS_V, "no-why|||" + FACTS_V));
-        List<String> errors = GuardSuites.loadErrors(GuardSuites.declared(idx), toml);
-        assertThat(errors).hasSize(4);
-        assertThat(errors.get(0)).contains("`taken` is already [guards.taken]");
-        assertThat(errors.get(1)).contains("`Bad_Id`").contains("lower-case");
-        assertThat(errors.get(2)).contains("`twice` is also declared by a.A#twice");
-        assertThat(errors.get(3)).contains("no-why").contains("needs why");
-        // Text in a MODULE suite is allowed: the lane keys on the tree's inputs when a guard reads it
-        List<GuardSuites.Declared> textReaders =
-                GuardSuites.declared(index(suite("c/C", "MODULE", "fine|w||" + TEXT_V)));
-        assertThat(GuardSuites.loadErrors(textReaders, toml)).isEmpty();
-        assertThat(GuardSuites.anyReadsText(textReaders)).isTrue();
-        List<GuardSuites.Declared> modelReaders = GuardSuites.declared(index(
-                suite("e/E", "MODULE", "fine|w||(Lcc/jumpkick/guard/api/Model;Lcc/jumpkick/guard/api/Violations;)V")));
-        assertThat(GuardSuites.anyReadsModel(modelReaders)).isTrue();
-        assertThat(GuardSuites.anyReadsModel(textReaders)).isFalse();
-        assertThat(GuardSuites.anyReadsText(GuardSuites.declared(index(suite("d/D", "MODULE", "fine|w||" + FACTS_V)))))
-                .isFalse();
-    }
 
     @Test
     void a_report_line_is_an_evaluation_with_allows_applied(@TempDir Path root) throws Exception {

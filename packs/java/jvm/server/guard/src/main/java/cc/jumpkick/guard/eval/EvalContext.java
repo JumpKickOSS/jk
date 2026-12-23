@@ -140,17 +140,6 @@ public record EvalContext(
         if (memos != null && memos.get(TEST_HIERARCHY) instanceof TypeHierarchy test) test.close();
     }
 
-    /** Contexts holding a hierarchy or memos that {@link #closeHierarchy} has not released. Test seam. */
-    static int heldContexts() {
-        int held;
-        synchronized (HIERARCHIES) {
-            held = HIERARCHIES.size();
-        }
-        synchronized (MEMOS) {
-            return held + MEMOS.size();
-        }
-    }
-
     /** This module's main-source-set facts; loaded on first use. */
     public FactsIndex facts() {
         return factsSupplier.get();
@@ -184,11 +173,5 @@ public record EvalContext(
 
     public interface IoSupplier<T> {
         T get() throws IOException;
-    }
-
-    /** A step that may fail with I/O. */
-    @FunctionalInterface
-    public interface IoRunnable {
-        void run() throws IOException;
     }
 }

@@ -93,7 +93,7 @@ class ToolchainEvaluatorTest {
                 List.of(),
                 List.of(),
                 null);
-        LockfileWriter.write(lock, root.resolve(ManifestPaths.LOCK));
+        Files.writeString(root.resolve(ManifestPaths.LOCK), LockfileWriter.render(lock));
     }
 
     private static Lockfile.Artifact artifact(String name, String version, String source) {

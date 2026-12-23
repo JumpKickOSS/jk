@@ -9,10 +9,6 @@ import org.jspecify.annotations.Nullable;
 /** Policy around the file: who may write it and when. */
 public final class Baselines {
 
-    /** What a red CI build says instead of writing. */
-    public static final String CI_MESSAGE =
-            "the baseline would tighten but this is a CI build; run `jk build` locally and commit jk-guards-baseline.toml";
-
     private Baselines() {}
 
     /**

@@ -3,7 +3,6 @@ package cc.jumpkick.guard.eval;
 
 import cc.jumpkick.guard.extract.FactsExtractor;
 import cc.jumpkick.guard.facts.ClassFacts;
-import cc.jumpkick.guard.facts.Descriptors;
 import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.facts.TestClassFacts;
 import java.io.IOException;
@@ -303,19 +302,6 @@ public final class TypeHierarchy {
         return found;
     }
 
-    /**
-     * Whether {@code internalName} was compiled from the workspace's sources: the module's own facts or
-     * a class directory on the classpath (its own or a sibling module's classes), not a jar or the JDK.
-     */
-    public synchronized boolean fromSources(String internalName) {
-        if (facts.classNamed(internalName).isPresent()) return true;
-        if (inJdkPackage(internalName)) return false;
-        openClasspath();
-        String entry = internalName + ".class";
-        for (Path dir : dirs) if (Files.isRegularFile(dir.resolve(entry))) return true;
-        return false;
-    }
-
     /** Which of the module's classes are test classes, supertypes and annotations beyond it read by {@link #classFacts}. */
     public synchronized TestClassFacts testClasses() {
         TestClassFacts built = testClasses;
@@ -336,10 +322,5 @@ public final class TypeHierarchy {
             }
             jars = List.of();
         }
-    }
-
-    /** {@code a.b.C} spelled as the source would, for messages. */
-    public static String display(String internalName) {
-        return Descriptors.binaryName(internalName);
     }
 }

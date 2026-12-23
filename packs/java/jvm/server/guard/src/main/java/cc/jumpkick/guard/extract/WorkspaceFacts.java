@@ -206,19 +206,9 @@ public final class WorkspaceFacts {
     }
 
     /**
-     * Per module, the packages of its main sources that the workspace lane's indexes do not show:
-     * every one for a module no index gives a package ({@link #packageModuleDirs}), else those of
-     * compilable sources its last compile's stamps do not name, added or moved in since. A module
-     * with stamps that name nothing new, or with no source, is absent. The split-package kind reads
-     * these before it calls an allow stale.
+     * The packages the sources declare that no index holds, {@code known} being the modules an
+     * index gives a package.
      */
-    public static Map<Path, Set<String>> unseenPackages(Path root, List<Path> modules) {
-        Set<Path> indexed = new HashSet<>();
-        for (Set<Path> dirs : packageModuleDirs(root, modules).values()) indexed.addAll(dirs);
-        return unseenPackages(modules, indexed);
-    }
-
-    /** {@link #unseenPackages(Path, List)} with the modules an index gives a package already known. */
     public static Map<Path, Set<String>> unseenPackages(List<Path> modules, Set<Path> indexed) {
         Map<Path, Set<String>> out = new LinkedHashMap<>();
         for (Path module : modules) {

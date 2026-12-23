@@ -2,11 +2,10 @@ package fixture;
 
 import java.util.List;
 
-/** The same value sealed, and a constant of the manifest by digest through the literal helper. */
+/** The variable named for jkd to seal its value, and a digest of something that is no value. */
 final class Ok {
-    void token(List<String> out, String name, String value, EnvKeyText.Sealer sealer) {
-        out.add("plugin-env:" + name + "=" + sealer.seal(value, EnvKeyText.credential(name)));
-        out.add("profile-env:" + name + "=" + EnvKeyText.literal(value));
+    void token(List<Object> inputs, String name) {
+        inputs.add(J.obj("env", name));
         String jar = "env-probe-2-" + Hashing.sha256Hex(name);
     }
 }

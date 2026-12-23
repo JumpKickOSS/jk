@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.guard.rules;
 
-import cc.jumpkick.config.FileContentStamp;
 import cc.jumpkick.guard.rules.LoadError.Severity;
 import cc.jumpkick.guard.schema.ExtractorVocabulary;
 import cc.jumpkick.guard.schema.GeneratedMarkers;
@@ -13,7 +12,6 @@ import cc.jumpkick.guard.schema.Kind.KeyGroup;
 import cc.jumpkick.guard.schema.SchemaText;
 import cc.jumpkick.guard.validate.EngineValidations;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.lock.LockPaths;
 import cc.jumpkick.model.GuardsConfig;
 import cc.jumpkick.model.JkVersion;
 import cc.jumpkick.version.Versions;
@@ -181,40 +179,6 @@ public final class GuardRules {
     }
 
     /**
-     * A stamp over every file the load reads — the root file, the lock (pack pins), each member's
-     * rule file and each pack's unpack marker — so a memo can tell whether a load is still current
-     * without reading any of them.
-     */
-    public static String stamp(Path root) {
-        StringBuilder sb = new StringBuilder();
-        stamp(sb, GuardsPresence.rulesFile(root));
-        stamp(sb, LockPaths.lockFile(root));
-        try {
-            for (String declared : GuardPacks.declared(root)) {
-                GuardPacks.Coordinate c = GuardPacks.Coordinate.parse(declared);
-                if (c != null) stamp(sb, GuardPacks.unpackedDir(root, c).resolve(GuardPacks.STAMP));
-            }
-            for (Path m : WorkspaceMembers.of(root)) stamp(sb, m.resolve(GuardsPresence.RULES_FILE));
-        } catch (IOException e) {
-            sb.append("?");
-        }
-        return sb.toString();
-    }
-
-    private static void stamp(StringBuilder sb, Path file) {
-        sb.append(file.getFileName()).append(':');
-        if (!Files.isRegularFile(file)) {
-            sb.append("absent");
-        } else {
-            // Content, not size and mtime: a same-length edit has to move the stamp. Memoized on
-            // stat identity, so this is one stat per file once the file has settled.
-            String hash = FileContentStamp.of(file);
-            sb.append(hash == null ? "?" : hash);
-        }
-        sb.append(';');
-    }
-
-    /**
      * A {@code tiers} rule's {@code tag}/{@code tagged} must be tags the manifests declare (in {@code
      * [test]} or a profile): a tag no tier owns is a test no build runs, so naming one is a load error.
      */
@@ -273,11 +237,6 @@ public final class GuardRules {
                         new LoadError(Severity.ERROR, file, r.source().line(), r.id(), into + ": " + e.getMessage()));
             }
         }
-    }
-
-    /** Parse one file's text as a layer with no inherited rules. Package-private so tests reach it. */
-    static Map<String, Rule> loadText(Path file, String text, RuleSource.Layer layer, List<LoadError> problems) {
-        return loadText(file, text, layer, problems, "", Map.of());
     }
 
     /** The keys a root file may write under an inherited pack rule's id: an amendment, not a redefinition. */

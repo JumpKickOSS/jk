@@ -66,10 +66,6 @@ public final class Evaluators {
         return (rule, ctx) -> Evaluation.unsupported("kind " + kind.id() + " has no evaluator yet");
     }
 
-    public static synchronized boolean supported(Kind kind) {
-        return BY_KIND.containsKey(kind);
-    }
-
     /** The lane a rule runs in; the kind's default unless one of its keys moves it. */
     /**
      * Whether a rule's baseline entries apply to it at all. Every ratcheting kind's do; an {@code api}

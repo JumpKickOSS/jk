@@ -41,10 +41,9 @@ import org.tomlj.TomlParseResult;
 import org.tomlj.TomlTable;
 
 /**
- * The closed extractors of {@code parity} and {@code generated} (PRD §4.2). A spec is an inline table
- * with exactly one key, the extractor's name; its value is the primary argument (a string) or a table
- * of named arguments. {@link #problem} judges a spec at load time so an unknown extractor is a load
- * error listing the set; {@link #extract} reads at evaluation time and throws {@link
+ * The closed extractors of {@code parity} and {@code generated} (PRD §4.2). A spec is an inline
+ * table with exactly one key, the extractor's name; its value is the primary argument (a string) or
+ * a table of named arguments. {@link #extract} reads at evaluation time and throws {@link
  * ExtractorException} for a source it cannot read.
  */
 final class Extractors {
@@ -60,11 +59,6 @@ final class Extractors {
             return v == null ? fallback : v;
         }
 
-        @Nullable
-        String arg(String key) {
-            return args.get(key);
-        }
-
         String label() {
             if (name.equals("guard-ids")) return name;
             StringBuilder sb = new StringBuilder(name).append('(');
@@ -77,7 +71,7 @@ final class Extractors {
         }
     }
 
-    /** Parse a spec table; {@code null} with {@link #problem} naming what is wrong. */
+    /** Parse a spec table; {@code null} when it names no known extractor. */
     static @Nullable Spec parse(@Nullable TomlTable spec) {
         if (spec == null || spec.keySet().size() != 1) return null;
         String name = spec.keySet().iterator().next();

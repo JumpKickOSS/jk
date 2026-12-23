@@ -3,7 +3,6 @@ package cc.jumpkick.guard.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.guard.eval.FixtureCheck;
 import cc.jumpkick.model.GuardsConfig;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -11,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -110,9 +108,6 @@ class GuardLayersTest {
         assertThat(r.rules().rule("one-owner").orElseThrow().source().layer()).isEqualTo(RuleSource.Layer.ROOT);
         assertThat(r.rules().sourceDigests().keySet())
                 .containsExactlyInAnyOrder("jk-guards.toml", "pack:com.acme:house-rules:2.0.0", "core/jk-guards.toml");
-        // the pack's fixture resolves beside its fragment
-        Path fixture = FixtureCheck.cases(root, r.rules(), Map.of()).get(0).dir();
-        assertThat(fixture).isEqualTo(GuardPacks.unpackedDir(root, PACK).resolve("guard-fixtures/no-system-out"));
     }
 
     @Test

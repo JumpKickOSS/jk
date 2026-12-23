@@ -67,12 +67,4 @@ class SuiteChoiceTest {
         assertThat(resolved.ok()).isTrue();
         assertThat(resolved.suites()).containsExactly("integration");
     }
-
-    @Test
-    void a_selection_that_names_classes_or_tags_is_never_covered_by_the_guards_run(@TempDir Path dir) {
-        assertThat(SuiteChoice.guardCovering(TestSelection.DEFAULT.withClasses(List.of("OrdersTest")), dir))
-                .isNull();
-        assertThat(SuiteChoice.guardCovering(TestSelection.of(List.of(), false, List.of("smoke"), List.of()), dir))
-                .isNull();
-    }
 }

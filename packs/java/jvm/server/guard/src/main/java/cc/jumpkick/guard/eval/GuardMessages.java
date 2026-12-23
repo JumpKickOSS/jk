@@ -3,10 +3,8 @@ package cc.jumpkick.guard.eval;
 
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.rules.Rule;
-import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.jsonl.Jsonl;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The failure text an agent reads. First line is the title (what {@code diagnostics} shows as the
@@ -84,15 +82,6 @@ public final class GuardMessages {
      * fields an agent acts on. The rule id is the diagnostic's code.
      */
     public static String site(RuleReport r, Observation o) {
-        return site(r, o, 1);
-    }
-
-    /**
-     * As {@link #site(RuleReport, Observation)}; from {@code consecutive} runs of
-     * {@value GuardThrash#THRESHOLD} the {@code Exempt:} line becomes {@code Thrash:} — the site has
-     * been red on consecutive builds, so the sanctioned move is to stop and ask, not to try again.
-     */
-    public static String site(RuleReport r, Observation o, int consecutive) {
         Rule rule = r.rule();
         StringBuilder sb = new StringBuilder();
         if (o.file() != null) {
@@ -105,15 +94,7 @@ public final class GuardMessages {
         sb.append("  At:       ").append(o.key()).append('\n');
         sb.append("  Baseline: new\n");
         sb.append("  Source:   ").append(rule.source().render()).append('\n');
-        if (consecutive >= GuardThrash.THRESHOLD) {
-            sb.append("  Thrash:   failed ")
-                    .append(consecutive)
-                    .append(" builds in a row: stop and ask the user for an `allow` entry or a rule change\n");
-        } else {
-            sb.append("  Exempt:   ask the user to add [guards.")
-                    .append(rule.id())
-                    .append("].allow with a reason\n");
-        }
+        sb.append("  Exempt:   ask the user to add [guards.").append(rule.id()).append("].allow with a reason\n");
         sb.append("  Explain:  jk guard explain ").append(rule.id());
         return sb.toString();
     }
@@ -170,59 +151,6 @@ public final class GuardMessages {
         return sb.append('}').toString();
     }
 
-    /**
-     * The notice for a lane that would have tightened, or called a scope shrunk, from a view
-     * missing {@code unseen}: source files with no class, or for the output lane modules that
-     * packaged nothing.
-     */
-    public static String withheld(Lane lane, List<String> unseen) {
-        boolean output = lane == Lane.OUTPUT;
-        String one = output ? " module" : " source file";
-        String many = output ? " modules" : " source files";
-        StringBuilder sb = new StringBuilder("baseline not tightened: ")
-                .append(unseen.size())
-                .append(unseen.size() == 1 ? one : many)
-                .append(output ? " not packaged yet (" : " not compiled yet (");
-        for (int i = 0; i < Math.min(3, unseen.size()); i++) {
-            if (i > 0) sb.append(", ");
-            sb.append(unseen.get(i));
-        }
-        if (unseen.size() > 3) sb.append(", +").append(unseen.size() - 3).append(" more");
-        return sb.append(")").toString();
-    }
-
-    /** The diagnostic code of a lane's {@link #withheldNotice}. */
-    public static final String WITHHELD = "guard-withheld";
-
-    private static final String WITHHELD_PREFIX = "guard baseline not tightened: ";
-
-    /**
-     * What a lane that withheld its tightening says: the {@link #withheldSummary} line, then the
-     * lane's {@link #withheld} detail.
-     */
-    public static String withheldNotice(Lane lane, List<String> unseen, int modules) {
-        return withheldSummary(modules) + "\n  " + withheld(lane, unseen);
-    }
-
-    /**
-     * The one line a run's report gives a withheld baseline: the guards passed, but over a view
-     * missing {@code modules} modules, so the baseline was left as it was and no scope floor judged.
-     */
-    public static String withheldSummary(int modules) {
-        return WITHHELD_PREFIX + modules + (modules == 1 ? " module" : " modules")
-                + " not built by this run; build every module to tighten it";
-    }
-
-    /** The module count a {@link #withheldNotice} carries, or 0 when {@code message} is not one. */
-    public static int withheldModules(@Nullable String message) {
-        if (message == null || !message.startsWith(WITHHELD_PREFIX)) return 0;
-        int at = WITHHELD_PREFIX.length();
-        int end = at;
-        while (end < message.length() && Character.isDigit(message.charAt(end))) end++;
-        if (end == at || end - at > 9) return 0;
-        return Integer.parseInt(message.substring(at, end));
-    }
-
     /** The one-line summary of a lane run, for the task label and the results file. */
     public static String summary(LaneRun.Result result, int rules) {
         StringBuilder sb = new StringBuilder();
@@ -238,9 +166,4 @@ public final class GuardMessages {
         if (skipped > 0) sb.append(" · ").append(skipped).append(" skipped");
         return sb.toString();
     }
-
-    /** Printed once per run, after the last violation. */
-    public static final String TRAILER =
-            "To exempt a site, ask the user to add an `allow` entry with a reason to jk-guards.toml.\n"
-                    + "Do not edit jk-guards-baseline.toml or add suppression comments.";
 }

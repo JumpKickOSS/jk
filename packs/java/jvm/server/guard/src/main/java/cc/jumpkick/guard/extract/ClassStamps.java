@@ -33,11 +33,6 @@ final class ClassStamps {
         private final ConcurrentHashMap<Path, Walked> trees = new ConcurrentHashMap<>();
         private final AtomicLong bytes = new AtomicLong();
         private final AtomicInteger walks = new AtomicInteger();
-
-        /** How many trees this request has walked. */
-        int walks() {
-            return walks.get();
-        }
     }
 
     private record Key() {}

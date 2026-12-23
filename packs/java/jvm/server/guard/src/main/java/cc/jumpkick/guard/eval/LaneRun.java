@@ -97,12 +97,6 @@ public final class LaneRun {
             for (RuleReport r : reports) n += r.fresh().size();
             return n;
         }
-
-        public int baselinedCount() {
-            int n = 0;
-            for (RuleReport r : reports) n += r.baselined().size();
-            return n;
-        }
     }
 
     /**

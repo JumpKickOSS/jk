@@ -76,19 +76,6 @@ public final class GuardPacks {
     }
 
     /**
-     * The refusal for a pack no repository serves. A first-party pack is published with each jk
-     * release and older releases are removed from the official repository, so the message names
-     * the version this jk ships with and the command that moves the pin.
-     */
-    public static String unresolvable(Coordinate c, String clientVersion) {
-        String base = "rule pack " + c.gav() + " is not in any repository the project reads";
-        if (!c.isFirstParty()) return base + "; check the version, or add the repository that publishes it";
-        if (c.version().equals(clientVersion)) return base + "; this jk (" + clientVersion + ") publishes it";
-        return base + "; JumpKick's packs are published with each release and older ones are removed. This jk is "
-                + clientVersion + ": pin " + c.ga() + ":" + clientVersion + " (jk update moves it)";
-    }
-
-    /**
      * For a load that does not consult the store: the problem when the lock exists and what is
      * unpacked for {@code c} is not the bytes it pins at that version (the unpacked directory is the
      * artifact's, whichever version a build last unpacked into it), else {@code null}. A project
