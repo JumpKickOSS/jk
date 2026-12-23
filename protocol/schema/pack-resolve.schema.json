@@ -451,6 +451,10 @@
           "type": "object",
           "description": "The pack's current section of jk's lock, as it last returned it."
         },
+        "repair": {
+          "type": "boolean",
+          "description": "The request writes the lock itself (jk lock): a section the pack cannot use (a merge or an edit broke it) is resolved and written again, with a warning. Without it such a section is an error diagnostic in every mode, naming jk lock, and nothing is resolved in its place."
+        },
         "offline": {
           "type": "boolean"
         },

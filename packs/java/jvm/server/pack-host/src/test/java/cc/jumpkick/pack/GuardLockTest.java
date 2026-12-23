@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.jsonl.MiniJson;
@@ -64,16 +65,31 @@ class GuardLockTest {
         assertThat(sent(GuardLock.data(Map.of(), null, List.of(PIN))).plugins()).containsExactly(PIN.plugin());
     }
 
-    /** The guard's action and its kept verdicts are keyed on this data: what a rule could read moves it. */
     @Test
-    void aRulePackRowWithNoDigestPinsNothing() {
+    void aRulePackRowWithNoDigestIsRefused() {
         Map<String, Object> row = new LinkedHashMap<>(PIN.row());
         row.remove("sha256");
-        assertThat(sent(Map.of("owner", ".", "rows", Map.of("guards", List.of(row))))
-                        .plugins())
-                .isEmpty();
+        assertThatThrownBy(() -> sent(Map.of("owner", ".", "rows", Map.of("guards", List.of(row)))))
+                .hasMessageContaining("names no sha256");
     }
 
+    /** One order for one lock, by name and version, not by which member holds a row (a generated block). */
+    @Test
+    void theRowsOfMembersComeInOneOrder() {
+        Lockfile.Artifact first = test("a:first", "1");
+        Lockfile.Artifact last = test("z:last", "1");
+        Map<String, Lockfile> byMember =
+                Map.of("client", LockRows.lock(last, NEW), "server", LockRows.lock(first, OLD));
+        assertThat(sent(GuardLock.data(byMember, "client", List.of())).artifacts())
+                .extracting(Lockfile.Artifact::name, Lockfile.Artifact::version)
+                .containsExactly(
+                        tuple(first.name(), "1"),
+                        tuple(OLD.name(), "6.0.3"),
+                        tuple(NEW.name(), "6.1.3"),
+                        tuple(last.name(), "1"));
+    }
+
+    /** The guard's action and its kept verdicts are keyed on this data: what a rule could read moves it. */
     @Test
     void theDataSaysTheSameForTheSameLockAndAnotherForEachFactThatMoves() {
         Map<String, Lockfile> locks = new LinkedHashMap<>();

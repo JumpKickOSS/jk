@@ -20,11 +20,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Whether a lock a member resolves frozen from covers what its manifest asks for. jkd resolves
- * frozen while the manifests' digest matches the one the lock was written for, so a lock that
- * lacks a row it should hold (written by a resolve that failed part-way, or edited by hand) is
- * otherwise found late and named wrongly: a class missing at compile, a step the plan never made.
- * The plan refuses it at once instead, naming what the lock lacks and {@code jk lock}, which
- * completes it.
+ * frozen while the manifests' digest matches the one the lock was written for, so a lock jk wrote
+ * without a row it should hold (by a resolve that failed part-way, or for other platforms; one
+ * changed since is refused where it is read, {@code LockSection}) is otherwise found late and named
+ * wrongly: a class missing at compile, a step the plan never made. The plan refuses it at once
+ * instead, naming what the lock lacks and {@code jk lock}, which completes it.
  *
  * <p>What is checked costs a walk of the lock's rows: every artifact a row depends on has a row,
  * every edge whose classifier names the platform has a row for the platform this host builds for

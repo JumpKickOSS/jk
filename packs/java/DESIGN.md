@@ -332,6 +332,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "server/pack-host" = ["main", "test"]
 
 [pack.java.members."plugins/formatter"]
+digest = "sha256:…"
 kotlin = "2.4.21"
 ```
 
@@ -339,14 +340,23 @@ kotlin = "2.4.21"
   alike. An artifact's `members` gives each member's scopes; a plugin's and a tool's is a list.
   Members whose rows differ in anything else (an edge, an exclusion, what pinned the version) have
   a row each, so a member reads back exactly what it locked.
-- `members.<id>`: a table per locked member, an empty one included (a member the lock does not
-  cover has none): `kotlin`, `scala`, `native` and `variants`.
+- `members.<id>`: a table per locked member (one the lock does not cover has none): `kotlin`,
+  `scala`, `native`, `variants`, and `digest`, over those and every row that names the member, with
+  its scopes.
 - `guards`: below.
 
 Rows are sorted by name, version and then their own text, so two branches that each add one merge
-line by line; however a merge ordered them, the section reads as the same lock (`canonical`). A
-section it cannot read (`Malformed`) is one error naming `jk lock` when frozen, and otherwise a
-warning and a solve without it. What an action or a guard is keyed on is the section's digest
+line by line; however a merge ordered them, the section reads as the same lock (`canonical`).
+
+Rows are shared, so a clean merge can hand a member a version its solve never chose: one branch
+moves a row's version, the other adds a member to that row. `digest` catches it, and every hand edit
+of a row: a member whose rows do not give the digest its table names makes the section unusable, as
+a row that does not read does (`Malformed`). Either is one error naming the member or the row and
+`jk lock`, in every mode, since a solve in its place would move versions nobody asked to move. `jk
+lock` itself (`repair` in the request) warns and writes the section again: from the rows, kept as
+preferences, where they read, else without them.
+
+What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape
 (`Quality.lock`, `GuardLock`).
 

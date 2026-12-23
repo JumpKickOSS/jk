@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,9 +30,15 @@ import org.jspecify.annotations.Nullable;
  *       in anything else (an edge, an exclusion, what pinned the version) have a row each, so what a
  *       member reads back is exactly what it locked.
  *   <li>{@code plugin} and {@code tool}: likewise, {@code members} being the list of ids.
- *   <li>{@code members}: a table per locked member, its compilers' versions and its other pins; an
- *       empty one is a member that needs none.
+ *   <li>{@code members}: a table per locked member, its compilers' versions and its other pins, and
+ *       {@code digest}: over all of that and every row that names the member, with its scopes.
+ *   <li>{@code guards}: the rule packs a guard root extends, which are the workspace's and no member's.
  * </ul>
+ *
+ * <p>The digest is what makes a shared row safe. A git merge takes one branch's edit of a row and the
+ * other's new member of it without a conflict, and so hands the member a version its solve never
+ * chose; a hand edit can drop a member or a scope and leave rows that still read. What such a member
+ * reads no longer has the digest jk wrote for it, and the section is refused ({@link #members}).
  *
  * <p>Both ways are canonical: rows sorted by name, version and then their own text, sets sorted. Two
  * sections that say the same thing read as equal locks however their rows are ordered (a git merge
@@ -53,8 +60,8 @@ public final class LockSection {
     private static final String PLUGIN = "plugin";
     private static final String TOOL = "tool";
     private static final String MEMBERS = "members";
-    /** The rule pack pins beside the members' rows, which are the workspace's: the pack host's to read. */
     private static final String GUARDS = "guards";
+    private static final String DIGEST = "digest";
 
     private LockSection() {}
 
@@ -63,10 +70,27 @@ public final class LockSection {
         return Rows.held(members).section();
     }
 
+    /**
+     * What a section holds: each member's lock, by id, in id order, and {@code changed}, the members
+     * whose rows or settings are not the ones jk wrote for them.
+     */
+    public record Held(Map<String, Lockfile> members, List<String> changed) {}
+
     /** Each member's lock in {@code section}, by id, in id order; empty for an empty section. */
     public static Map<String, Lockfile> members(Map<String, Object> section) {
+        Held held = held(section);
+        if (!held.changed().isEmpty()) {
+            throw new Malformed("the rows of " + String.join(", ", held.changed())
+                    + " are not the ones jk wrote: a merge or an edit changed them");
+        }
+        return held.members();
+    }
+
+    /** {@link #members}, saying which members' rows changed instead of refusing them: to write it again. */
+    public static Held held(Map<String, Object> section) {
         try {
-            return Rows.read(section).members();
+            Rows rows = Rows.read(section);
+            return new Held(rows.members(), rows.changed());
         } catch (Malformed e) {
             throw e;
         } catch (RuntimeException refused) {
@@ -103,12 +127,22 @@ public final class LockSection {
         }
     }
 
-    /** One row and who holds it: {@code M} is the holders' ids, with their scopes for an artifact. */
-    private record Shared<T, M>(T row, Map<String, Object> data, M holders) {}
+    /**
+     * One row and who holds it: {@code M} is the holders' ids, with their scopes for an artifact;
+     * {@code digest} is over {@code data}.
+     */
+    private record Shared<T, M>(T row, Map<String, Object> data, String digest, M holders) {
+        static <T, M> Shared<T, M> of(Key key, T row, Map<String, Object> data, M holders) {
+            return new Shared<>(row, data, Hashing.sha256Hex(key.text()), holders);
+        }
+    }
 
     /** The members' rows, each distinct one once. */
     private static final class Rows {
         private final Map<String, Lockfile> facts = new TreeMap<>();
+        /** The digest each member's table names, where a section was read. */
+        private final Map<String, String> stated = new HashMap<>();
+
         private final Map<Key, Shared<Lockfile.Artifact, Map<String, EnumSet<Scope>>>> artifacts = new TreeMap<>();
         private final Map<Key, Shared<Lockfile.PluginEntry, Set<String>>> plugins = new TreeMap<>();
         private final Map<Key, Shared<ToolEntry, Set<String>>> tools = new TreeMap<>();
@@ -117,9 +151,9 @@ public final class LockSection {
             Rows out = new Rows();
             members.forEach((id, lock) -> {
                 out.facts.put(id, lock);
-                for (Lockfile.Artifact a : lock.artifacts()) out.add(a, id, a.scopes());
-                for (Lockfile.PluginEntry p : lock.plugins()) out.add(p, id);
-                for (ToolEntry t : lock.tools()) out.add(t, id);
+                for (Lockfile.Artifact a : lock.artifacts()) take(out.shared(a), id, a.scopes());
+                for (Lockfile.PluginEntry p : lock.plugins()) out.shared(p).add(id);
+                for (ToolEntry t : lock.tools()) out.shared(t).add(id);
             });
             return out;
         }
@@ -131,31 +165,40 @@ public final class LockSection {
         }
 
         private void read(Table top) {
-            for (Map.Entry<String, Table> m : top.tables(MEMBERS).entrySet())
+            for (Map.Entry<String, Table> m : top.tables(MEMBERS).entrySet()) {
+                String digest = m.getValue().string(DIGEST);
+                if (digest != null) stated.put(m.getKey(), digest);
                 facts.put(m.getKey(), facts(m.getValue()));
+            }
             for (Table t : top.rows(ARTIFACT)) {
                 Table holders = t.table(MEMBERS);
                 if (holders == null || holders.keys().isEmpty()) throw new Malformed(t.where + " names no members");
-                Lockfile.Artifact row = artifact(t);
+                Map<String, EnumSet<Scope>> row = shared(artifact(t));
                 for (String id : holders.keys()) {
                     List<Scope> scopes = new ArrayList<>();
                     for (String s : holders.strings(id)) scopes.add(Scope.fromCanonical(s));
                     if (scopes.isEmpty()) throw new Malformed(holders.where + "." + id + " names no scope");
-                    add(row, locked(id, t), scopes);
+                    take(row, locked(id, t), scopes);
                 }
                 t.done();
             }
             for (Table t : top.rows(PLUGIN)) {
-                Lockfile.PluginEntry row = plugin(t);
-                for (String id : holders(t)) add(row, locked(id, t));
+                Set<String> row = shared(plugin(t));
+                for (String id : holders(t)) row.add(locked(id, t));
                 t.done();
             }
             for (Table t : top.rows(TOOL)) {
-                ToolEntry row = tool(t);
-                for (String id : holders(t)) add(row, locked(id, t));
+                Set<String> row = shared(tool(t));
+                for (String id : holders(t)) row.add(locked(id, t));
                 t.done();
             }
-            top.known(GUARDS);
+            for (Table t : top.rows(GUARDS)) {
+                for (String key : List.of("root", "pack", "version")) t.required(key);
+                if (!SHA256.matcher(t.required("sha256")).matches())
+                    throw new Malformed(t.where + "'s sha256 is no digest");
+                t.string("source");
+                t.done();
+            }
             top.done();
         }
 
@@ -171,34 +214,71 @@ public final class LockSection {
             return id;
         }
 
-        private void add(Lockfile.Artifact a, String member, Collection<Scope> scopes) {
+        /** The members that hold {@code a} and their scopes, to add to. */
+        private Map<String, EnumSet<Scope>> shared(Lockfile.Artifact a) {
             if (a.isPartition()) {
                 throw new IllegalArgumentException(a.name() + " is a workspace's partition row, not a member's");
             }
             Map<String, Object> data = data(a);
-            artifacts
-                    .computeIfAbsent(Key.of(a.name(), a.version(), data), k -> new Shared<>(a, data, new TreeMap<>()))
-                    .holders()
-                    .computeIfAbsent(member, k -> EnumSet.noneOf(Scope.class))
+            return artifacts
+                    .computeIfAbsent(Key.of(a.name(), a.version(), data), k -> Shared.of(k, a, data, new TreeMap<>()))
+                    .holders();
+        }
+
+        private static void take(Map<String, EnumSet<Scope>> row, String member, Collection<Scope> scopes) {
+            row.computeIfAbsent(member, k -> EnumSet.noneOf(Scope.class))
                     .addAll(scopes.isEmpty() ? List.of(Scope.MAIN) : scopes);
         }
 
-        private void add(Lockfile.PluginEntry p, String member) {
+        private Set<String> shared(Lockfile.PluginEntry p) {
             Map<String, Object> data = data(p);
-            plugins.computeIfAbsent(
-                            Key.of(p.coordinate(), p.version(), data), k -> new Shared<>(p, data, new TreeSet<>()))
-                    .holders()
-                    .add(member);
+            return plugins.computeIfAbsent(
+                            Key.of(p.coordinate(), p.version(), data), k -> Shared.of(k, p, data, new TreeSet<>()))
+                    .holders();
         }
 
-        private void add(ToolEntry t, String member) {
+        private Set<String> shared(ToolEntry t) {
             Map<String, Object> data = data(t);
             String name = t.url() != null ? t.url() : t.resolvedBy() != null ? t.resolvedBy() : t.coordinate();
-            tools.computeIfAbsent(
+            return tools.computeIfAbsent(
                             Key.of(Objects.requireNonNull(name), t.version(), data),
-                            k -> new Shared<>(t, data, new TreeSet<>()))
-                    .holders()
-                    .add(member);
+                            k -> Shared.of(k, t, data, new TreeSet<>()))
+                    .holders();
+        }
+
+        /** Each member's digest: over its settings, and its rows' own digests with its scopes, in order. */
+        private Map<String, String> digests() {
+            Map<String, StringBuilder> views = new HashMap<>();
+            facts.forEach((id, lock) -> views.put(id, new StringBuilder(MiniJson.write(data(lock)))));
+            for (var shared : artifacts.values()) {
+                shared.holders().forEach((id, scopes) -> view(views, id, ARTIFACT, shared.digest())
+                        .append(scopes));
+            }
+            for (var shared : plugins.values()) {
+                for (String id : shared.holders()) view(views, id, PLUGIN, shared.digest());
+            }
+            for (var shared : tools.values()) {
+                for (String id : shared.holders()) view(views, id, TOOL, shared.digest());
+            }
+            Map<String, String> out = new HashMap<>();
+            views.forEach((id, view) -> out.put(id, "sha256:" + Hashing.sha256Hex(view.toString())));
+            return out;
+        }
+
+        private static StringBuilder view(Map<String, StringBuilder> views, String id, String kind, String digest) {
+            return Objects.requireNonNull(views.get(id))
+                    .append('\n')
+                    .append(kind)
+                    .append(' ')
+                    .append(digest);
+        }
+
+        /** The members whose digest is not the one their table names, in id order. */
+        List<String> changed() {
+            Map<String, String> digests = digests();
+            return facts.keySet().stream()
+                    .filter(id -> !Objects.equals(digests.get(id), stated.get(id)))
+                    .toList();
         }
 
         Map<String, Object> section() {
@@ -220,7 +300,12 @@ public final class LockSection {
             if (!toolRows.isEmpty()) out.put(TOOL, toolRows);
             if (!facts.isEmpty()) {
                 Map<String, Object> members = new TreeMap<>();
-                facts.forEach((id, lock) -> members.put(id, data(lock)));
+                Map<String, String> digests = digests();
+                facts.forEach((id, lock) -> {
+                    Map<String, Object> table = data(lock);
+                    table.put(DIGEST, digests.get(id));
+                    members.put(id, table);
+                });
                 out.put(MEMBERS, members);
             }
             return out;
@@ -364,6 +449,7 @@ public final class LockSection {
     }
 
     private static final String JAR = "jar";
+    private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
     private static ToolEntry tool(Table t) {
         String url = t.string("url");
@@ -469,10 +555,6 @@ public final class LockSection {
             return values.get(key) != null;
         }
 
-        void known(String key) {
-            read.add(key);
-        }
-
         List<String> keys() {
             List<String> out = new ArrayList<>();
             for (Object k : values.keySet()) out.add(String.valueOf(k));
@@ -523,7 +605,7 @@ public final class LockSection {
             List<Table> out = new ArrayList<>(list.size());
             for (Object o : list) {
                 if (!(o instanceof Map<?, ?> m)) throw new Malformed(where + "." + key + " is not rows");
-                Object name = m.get("name");
+                Object name = m.get(GUARDS.equals(key) ? "pack" : "name");
                 out.add(new Table(name == null ? "a row of " + key : key + " " + name, m));
             }
             return out;

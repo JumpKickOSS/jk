@@ -915,8 +915,12 @@ type ResolveParams struct {
 	Members []string `json:"members,omitempty"`
 	Update  []string `json:"update,omitempty"`
 	// Lock is the pack's own section of the lock, handed back unread.
-	Lock    json.RawMessage `json:"lock,omitempty"`
-	Offline bool            `json:"offline"`
+	Lock json.RawMessage `json:"lock,omitempty"`
+	// Repair is that the request writes the lock itself (jk lock): a section the pack cannot use, a
+	// merge or an edit having broken it, is resolved and written again with a warning. Without it
+	// such a section is an error diagnostic in every mode, and nothing is resolved in its place.
+	Repair  bool `json:"repair,omitempty"`
+	Offline bool `json:"offline"`
 	// Early asks the pack to keep, per member, the resolution of what the member's early actions
 	// read (StepKindDecl.Early) as soon as it is decided, fetch and verify those packages first,
 	// and say so with a PackEventEarly event. jkd asks only in lock mode, online; a pack may send

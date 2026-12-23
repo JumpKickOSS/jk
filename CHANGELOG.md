@@ -6,10 +6,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## 0.74.1 (unreleased)
 
-Commit the files the first build in each project rewrites (`jk-lock.toml`, `AGENTS.md`,
-`.claude/settings.json`): run `jk lock` once per project to rewrite them all at once. They are of project form 2, which 0.74.0 does not read: update jk
-wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once;
-`~/.jk` is kept.
+Run `jk lock` once per project, read what it changed, and commit it: `jk-lock.toml`, `AGENTS.md` and
+`.claude/settings.json`, which the first build rewrites otherwise. **The lock is resolved anew, not
+converted:** versions of indirect dependencies may move, git dependencies are pinned at what their
+reference names now, and a toolchain pinned with `jk toolchain pin` must be pinned again. The files
+are of project form 2, which 0.74.0 does not read: update jk wherever the project is built. With
+Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 
 - **jk no longer decides what an agent may do.** That is the agent host's job: its permissions, its
   sandbox. jk runs an agent's call as it runs yours, over the command line, MCP and HTTP. Removed:
@@ -31,7 +33,16 @@ wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `sco
 - **`jk-lock.toml` holds the Java rows as TOML tables:** one `[[pack.java.artifact]]` per artifact,
   naming the members that use it and in which scopes, where each member had a text of its own in the
   old lock's format. A workspace of 46 members went from 23,778 lines to about 6,500. A lock an
-  earlier jk wrote is not read: run `jk lock` once per project.
+  earlier jk wrote is not read: run `jk lock` once per project, and read the diff before you commit
+  it, as every version is chosen anew. The verb that writes the new lock warns of it.
+- **A Java lock that a merge or an edit changed is refused.** Git can merge two branches' locks
+  without a conflict and give a member a version it never resolved. Each member's table now holds a
+  digest over its rows: when they do not fit, or a row does not parse, every verb fails naming it and
+  `jk lock`, which warns and writes it again. Before, a build resolved everything anew in its place.
+- **A lock jk cannot read is never passed over in silence.** `jk deps`, `jk why`, `jk outdated`,
+  `jk export` and `jk sync` warn that they resolved without it and name `jk lock`, and `jk toolchain
+  list` that its pins do not bind. `jk lock` that cannot write the lock fails, naming the file in the
+  way (a `.mcp.json` with a comment, say), where it said the lock was up to date.
 - **Java: a message about `jk.toml` points at the file.** Its line, column and key are the ones you
   wrote (`[java.test.suites.db]`, `java.dependencies.lib.version`); several pointed at the wrong line
   and named keys without `java.`. More misplaced or misspelled keys are named with the table or the

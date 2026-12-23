@@ -8,6 +8,7 @@ import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.repo.RepoArtifactStore;
@@ -58,14 +59,16 @@ final class GuardPins {
             return J.obj("root", root, "pack", pack, "version", version, "sha256", sha256, "source", source);
         }
 
-        static @Nullable Pin of(Map<String, Object> row) {
-            String root = J.str(row, "root");
-            String pack = J.str(row, "pack");
-            String version = J.str(row, "version");
-            String sha = J.str(row, "sha256");
-            String source = J.str(row, "source", "");
-            if (root == null || pack == null || version == null || sha == null) return null;
-            return new Pin(root, pack, version, sha, source);
+        /** The pins of a section's {@code guards} rows, which {@link LockSection} read and found whole. */
+        static List<Pin> of(Map<String, Object> section) {
+            return J.maps(section, "guards").stream()
+                    .map(row -> new Pin(
+                            J.str(row, "root", ""),
+                            J.str(row, "pack", ""),
+                            J.str(row, "version", ""),
+                            J.str(row, "sha256", ""),
+                            J.str(row, "source", "")))
+                    .toList();
         }
 
         Lockfile.PluginEntry plugin() {

@@ -5,6 +5,7 @@ import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,10 @@ import org.jspecify.annotations.Nullable;
  * and tools are the workspace's.
  */
 final class GuardLock {
+
+    private static final Comparator<Lockfile.Artifact> ORDER = Comparator.comparing(Lockfile.Artifact::name)
+            .thenComparing(Lockfile.Artifact::version)
+            .thenComparing(Lockfile.Artifact::source);
 
     private GuardLock() {}
 
@@ -65,9 +70,8 @@ final class GuardLock {
         for (Lockfile lock : byMember.values()) {
             for (Lockfile.PluginEntry e : lock.plugins()) plugins.putIfAbsent(e.coordinate() + ":" + e.version(), e);
         }
-        for (Map<String, Object> row : J.maps(rows, "guards")) {
-            GuardPins.Pin pin = GuardPins.Pin.of(row);
-            if (pin != null) plugins.put(pin.pack() + ":" + pin.version(), pin.plugin());
+        for (GuardPins.Pin pin : GuardPins.Pin.of(rows)) {
+            plugins.put(pin.pack() + ":" + pin.version(), pin.plugin());
         }
         Lockfile view = byMember.getOrDefault(J.str(data, "owner", ""), Lockfile.EMPTY);
         return view.withArtifacts(memberRows(byMember)).withPlugins(new ArrayList<>(plugins.values()));
@@ -77,6 +81,8 @@ final class GuardLock {
      * The members' rows (by member path under the root) as one lock of the workspace:
      * a row every member has is a plain row; any other is a partition row naming the members that
      * have it, so each member's classpath is judged as its own ({@code MemberRows}), never as one classpath of every member's rows.
+     * They come in the order one lock's rows do, by name and version, whichever members hold them: a
+     * rule that writes them into a file ({@code lock-artifacts} in a generated block) writes that order.
      */
     static List<Lockfile.Artifact> memberRows(Map<String, Lockfile> byMember) {
         if (byMember.size() == 1) return byMember.values().iterator().next().artifacts();
@@ -89,6 +95,7 @@ final class GuardLock {
         });
         List<Lockfile.Artifact> rows = new ArrayList<>();
         holders.forEach((row, who) -> rows.add(who.size() == byMember.size() ? row : row.withMembers(who)));
+        rows.sort(ORDER);
         return rows;
     }
 }

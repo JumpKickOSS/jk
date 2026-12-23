@@ -4,6 +4,7 @@ package cc.jumpkick.lock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Scope;
@@ -104,8 +105,8 @@ class LockSectionTest {
                 "excluded-by":["com.example:gone by com.example:widget"],"licenses":["Apache-2.0"],
                 "members":{"app":["main","test"]},"name":"com.example:widget:jar:","pinned-by":"com.example:bom:3.0",
                 "platforms":["darwin-arm64"],"source":"central+https://repo.maven.apache.org/maven2/","version":"1.2.3"}],
-                "members":{"app":{"kotlin":"2.4.10","native":{"checksum":"sha256:B","metadata-repository":"0.3.33"},
-                "scala":"3.7.1","variants":{"jdk":17,"jdk-highest":20,"jdk-lowest":11}},"lib":{}},
+                "members":{"app":{"digest":"sha256:f15f49f408d78b7a3ada5a2ca16cfc48edb54ecbabd8e73ec0681652b785dff7","kotlin":"2.4.10","native":{"checksum":"sha256:B","metadata-repository":"0.3.33"},
+                "scala":"3.7.1","variants":{"jdk":17,"jdk-highest":20,"jdk-lowest":11}},"lib":{"digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}},
                 "plugin":[{"checksum":"sha256:A","closure":["com.example:lib:1.0 sha256:B"],"members":["app"],
                 "name":"cc.jumpkick:asyncapi","source":"central+https://repo.maven.apache.org/maven2/","version":"1.0"}],
                 "tool":[{"checksum":"sha256:A","members":["app"],"name":"org.example:tool","version":"1.0"}]}
@@ -116,7 +117,8 @@ class LockSectionTest {
 
     @Test
     void a_member_with_nothing_to_lock_is_still_a_locked_member() {
-        assertThat(LockSection.of(Map.of("app", Lockfile.EMPTY))).isEqualTo(Map.of("members", Map.of("app", Map.of())));
+        assertThat(LockSection.of(Map.of("app", Lockfile.EMPTY)))
+                .isEqualTo(Map.of("members", Map.of("app", Map.of("digest", "sha256:" + Hashing.sha256Hex("{}")))));
         assertThat(read(Map.of("app", Lockfile.EMPTY))).containsExactly(Map.entry("app", Lockfile.EMPTY));
         assertThat(LockSection.members(Map.of())).isEmpty();
     }
@@ -345,12 +347,102 @@ class LockSectionTest {
                         "checksum must be sha256:<hex>"));
     }
 
-    /** The guard's pins are the pack host's to read; no member's lock holds them. */
+    /**
+     * The guard's pins are the workspace's: no member's lock holds them. One of them misspelled or
+     * short of its digest would be pinned anew to whatever a repository serves, so it is refused.
+     */
     @Test
-    void the_guards_pins_beside_the_members_are_left_alone() {
+    void the_guards_pins_beside_the_members_are_read_as_strictly() {
+        Map<String, Object> pin = Map.of("root", ".", "pack", "g:rules", "version", "1.0", "sha256", A, "source", "x");
+        assertThat(LockSection.members(withGuard(pin))).isEqualTo(read(Map.of("app", FULL)));
+        for (var bad : Map.of(
+                        "sha256", "guards g:rules names no sha256",
+                        "version", "guards g:rules names no version",
+                        "root", "guards g:rules names no root",
+                        "pack", "a row of guards names no pack")
+                .entrySet()) {
+            Map<String, Object> row = new TreeMap<>(pin);
+            row.remove(bad.getKey());
+            assertRefused(withGuard(row), bad.getValue());
+        }
+        Map<String, Object> misspelled = new TreeMap<>(pin);
+        misspelled.put("sha265", A);
+        assertRefused(withGuard(misspelled), "guards g:rules has the unknown key sha265");
+        Map<String, Object> noDigest = new TreeMap<>(pin);
+        noDigest.put("sha256", "latest");
+        assertRefused(withGuard(noDigest), "guards g:rules's sha256 is no digest");
+    }
+
+    private static Map<String, Object> withGuard(Map<String, Object> row) {
         Map<String, Object> section = new TreeMap<>(LockSection.of(Map.of("app", FULL)));
-        section.put("guards", List.of(Map.of("pack", "a:b")));
-        assertThat(LockSection.members(section)).isEqualTo(read(Map.of("app", FULL)));
+        section.put("guards", List.of(row));
+        return section;
+    }
+
+    private static void assertRefused(Map<String, Object> section, String message) {
+        assertThatThrownBy(() -> LockSection.members(section))
+                .isInstanceOf(LockSection.Malformed.class)
+                .hasMessageContaining(message);
+    }
+
+    /**
+     * Rows that all read, but are not the ones a member locked: what a clean merge of two branches'
+     * edits, or a hand, leaves. Each such member is named, and no other; {@code held} gives the rows
+     * to the verb that writes the section again.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void a_members_rows_are_the_ones_it_locked(String what, Consumer<Map<String, Object>> edit, List<String> changed) {
+        Lockfile plain = new Lockfile(List.of(WIDGET));
+        Map<String, Object> section =
+                parse(MiniJson.write(LockSection.of(Map.of("app", FULL, "lib", plain, "z", plain))));
+
+        edit.accept(section);
+
+        assertThat(LockSection.held(section).changed()).isEqualTo(changed);
+        assertThat(LockSection.held(section).members()).containsOnlyKeys("app", "lib", "z");
+        assertRefused(section, "the rows of " + String.join(", ", changed) + " are not the ones jk wrote");
+    }
+
+    static Stream<Arguments> a_members_rows_are_the_ones_it_locked() {
+        return Stream.of(
+                edited("a shared row moved", List.of("app", "lib", "z"), s -> rows(s, "artifact")
+                        .getFirst()
+                        .put("version", "1.2.4")),
+                edited("a member dropped from a row", List.of("lib"), s -> holders(s)
+                        .remove("lib")),
+                edited("a scope changed", List.of("lib"), s -> holders(s).put("lib", List.of("runtime"))),
+                edited("a scope dropped", List.of("lib"), s -> holders(s).put("lib", List.of("main"))),
+                edited("a member added to a plugin's row", List.of("z"), s -> rows(s, "plugin")
+                        .getFirst()
+                        .put("members", List.of("app", "z"))),
+                edited("a tool's row gone", List.of("app"), s -> rows(s, "tool").removeFirst()),
+                edited("a compiler moved", List.of("app"), s -> table(s, "app").put("kotlin", "2.4.21")),
+                edited("a digest of another's", List.of("z"), s -> table(s, "z").put("digest", "sha256:" + A)),
+                edited("no digest", List.of("z"), s -> table(s, "z").remove("digest")),
+                edited("two versions of one artifact in a scope", List.of("lib"), s -> {
+                    Map<String, Object> other =
+                            new TreeMap<>(rows(s, "artifact").getFirst());
+                    other.put("version", "1.3.0");
+                    other.put("members", Map.of("lib", List.of("main")));
+                    rows(s, "artifact").add(other);
+                }));
+    }
+
+    private static Arguments edited(String what, List<String> changed, Consumer<Map<String, Object>> edit) {
+        return Arguments.of(what, edit, changed);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> holders(Map<String, Object> section) {
+        return (Map<String, Object>)
+                Objects.requireNonNull(rows(section, "artifact").getFirst().get("members"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> table(Map<String, Object> section, String member) {
+        return (Map<String, Object>) Objects.requireNonNull(
+                ((Map<String, Object>) Objects.requireNonNull(section.get("members"))).get(member));
     }
 
     private static String digest(Lockfile lock) {
@@ -378,7 +470,7 @@ class LockSectionTest {
         Map<String, Object> row = new TreeMap<>(rows(section, "artifact").getFirst());
         edit.accept(row);
         section.put("artifact", List.of(row));
-        return Objects.requireNonNull(LockSection.members(section).get(""))
+        return Objects.requireNonNull(LockSection.held(section).members().get(""))
                 .artifacts()
                 .getFirst();
     }

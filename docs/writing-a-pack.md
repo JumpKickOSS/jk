@@ -311,6 +311,10 @@ id). jkd fetches, verifies and lays them down; the pack never sees a secret. Log
 delegate depth whose tool downloads for itself (npm, pnpm) declares `resolution: none` or reads
 the lock and lets the tool fetch: jkd then hands it no credential.
 
+Your lock section comes back as you answered it, unless a merge or a hand changed it in
+`jk-lock.toml`. Make a changed one detectable (the Java pack records a digest per member) and refuse
+it with an error naming `jk lock`; resolve in its place only when the request says `repair`, and warn.
+
 ## 6. One pack per member
 
 Only a member's primary pack plans it. A member with another ecosystem inside it (an ASP.NET

@@ -38,10 +38,8 @@ final class GuardLocks {
     List<Object> rows(Map<String, Object> lockIn, List<String> ids, String mode, boolean offline, List<Object> diags)
             throws Exception {
         Map<String, List<GuardPins.Pin>> byRel = new TreeMap<>();
-        for (Map<String, Object> row : J.maps(lockIn, "guards")) {
-            GuardPins.Pin pin = GuardPins.Pin.of(row);
-            if (pin != null)
-                byRel.computeIfAbsent(pin.root(), k -> new ArrayList<>()).add(pin);
+        for (GuardPins.Pin pin : GuardPins.Pin.of(lockIn)) {
+            byRel.computeIfAbsent(pin.root(), k -> new ArrayList<>()).add(pin);
         }
         Map<String, Members.Member> owners = new TreeMap<>();
         Map<String, Path> roots = new TreeMap<>();

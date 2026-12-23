@@ -158,15 +158,30 @@ final class Resolutions {
         boolean offline = J.bool(p, "offline") || offlineByEnv();
         List<String> ids = J.strs(p, "members");
         List<Object> diags = new ArrayList<>();
+        Map<String, Object> section = J.map(p, "lock");
         Map<String, Lockfile> lockIn;
         try {
-            lockIn = LockSection.members(J.map(p, "lock"));
+            if (J.bool(p, "repair")) {
+                LockSection.Held held = LockSection.held(section);
+                lockIn = held.members();
+                if (!held.changed().isEmpty()) diags.add(repaired(held.changed()));
+            } else {
+                lockIn = LockSection.members(section);
+            }
         } catch (LockSection.Malformed unreadable) {
-            // Edited by hand, or a merge left it broken: a frozen build has no pins to answer from.
-            boolean frozen = "frozen".equals(mode);
-            diags.add(unreadable(unreadable, frozen));
-            if (frozen) return J.obj("packages", J.list(), "diagnostics", diags, "reads", reads(ids));
+            // Edited by hand, or a merge left it broken. Resolving on without it would move every
+            // version unasked, so only the verb that writes it again does (jk lock).
+            boolean repair = J.bool(p, "repair");
+            diags.add(J.obj(
+                    "severity",
+                    repair ? "warning" : "error",
+                    "code",
+                    "java:lock",
+                    "message",
+                    refused(unreadable) + (repair ? "; every version was chosen anew" : RELOCK)));
+            if (!repair) return J.obj("packages", J.list(), "diagnostics", diags, "reads", reads(ids));
             lockIn = Map.of();
+            section = Map.of();
         }
         // Members this request does not resolve keep their rows: the section is the workspace's.
         Map<String, Lockfile> lockOut = new TreeMap<>(lockIn);
@@ -181,21 +196,29 @@ final class Resolutions {
                         early.keep(m, eff, () -> rows(JkStores.storeCas(), LockSection.canonical(rows), eff, m), ev)
                 : null;
         try {
-            return resolveAll(p, ev, mode, offline, lockIn, ids, lockOut, packages, diags, changes, keep);
+            return resolveAll(p, ev, mode, offline, section, lockIn, ids, lockOut, packages, diags, changes, keep);
         } finally {
             early.clear(); // an early plan from here on refuses: the answer is the truth
         }
     }
 
-    private static Map<String, Object> unreadable(LockSection.Malformed why, boolean frozen) {
-        String what = "the Java section of jk-lock.toml cannot be read: " + why.getMessage();
+    private static final String RELOCK = "; run `jk lock` to write it again";
+
+    private static String refused(LockSection.Malformed why) {
+        return "the Java section of jk-lock.toml cannot be used: " + why.getMessage();
+    }
+
+    /** The warning of a section written again whose rows changed under {@code members}. */
+    private static Map<String, Object> repaired(List<String> members) {
         return J.obj(
                 "severity",
-                frozen ? "error" : "warning",
+                "warning",
                 "code",
                 "java:lock",
                 "message",
-                what + (frozen ? "; run `jk lock` to write it again" : "; its members were resolved without it"));
+                "the rows of " + String.join(", ", members)
+                        + " in jk-lock.toml were not the ones jk wrote (a merge or an"
+                        + " edit changed them): resolved again, keeping the versions they name where those fit");
     }
 
     private Map<String, Object> resolveAll(
@@ -203,6 +226,7 @@ final class Resolutions {
             PackHostMain.Events ev,
             String mode,
             boolean offline,
+            Map<String, Object> sectionIn,
             Map<String, Lockfile> lockIn,
             List<String> ids,
             Map<String, Lockfile> lockOut,
@@ -262,10 +286,10 @@ final class Resolutions {
                 ev.emit("progress", J.obj("done", ++done[0], "total", ids.size()));
             });
         }
-        List<Object> guards = guardLocks.rows(J.map(p, "lock"), ids, mode, offline, diags);
+        List<Object> guards = guardLocks.rows(sectionIn, ids, mode, offline, diags);
         // A frozen resolve moves nothing: the section goes back as it came, its rows in the order a merge
         // left them.
-        Map<String, Object> section = "frozen".equals(mode) ? J.map(p, "lock") : LockSection.of(lockOut);
+        Map<String, Object> section = "frozen".equals(mode) ? sectionIn : LockSection.of(lockOut);
         if (!"frozen".equals(mode) && !guards.isEmpty()) section.put("guards", guards);
         return J.obj(
                 "packages",
@@ -320,10 +344,7 @@ final class Resolutions {
         try {
             return LockSection.members(J.map(p, "lock"));
         } catch (LockSection.Malformed e) {
-            throw new Rpc.Failure(
-                    Rpc.REQUEST_FAILED,
-                    "the Java section of jk-lock.toml cannot be read: " + e.getMessage()
-                            + "; run `jk lock` to write it again");
+            throw new Rpc.Failure(Rpc.REQUEST_FAILED, refused(e) + RELOCK);
         }
     }
 

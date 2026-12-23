@@ -65,9 +65,9 @@ func TestJavaLockRestoresMissingPins(t *testing.T) {
 		t.Fatalf("jk build over the complete lock: %s", r)
 	}
 
-	// The demand: without the plugin's row the build refuses, naming jk lock.
+	// Without the plugin's row the member's rows are not the ones jk wrote: the build refuses, naming jk lock.
 	dropLockRow(t, lock, "[[pack.java.plugin]]", "kotlin-serialization-compiler-plugin-embeddable")
-	if r := e.jk(dir, "build", "-S"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "not pinned by digest") ||
+	if r := e.jk(dir, "build", "-S"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "are not the ones jk wrote") ||
 		!strings.Contains(r.stdout+r.stderr, "jk lock") {
 		t.Fatalf("jk build without the plugin's pin: want a failure naming jk lock, got %s", r)
 	}
@@ -119,8 +119,8 @@ func TestJavaLockRestoresMissingPins(t *testing.T) {
 }
 
 // TestJavaFrozenLockMissingRow: a lock whose manifests have not moved is read frozen, so a row
-// missing from it (an artifact another row depends on) is not solved again. The plan refuses it at
-// once, naming the artifact and jk lock, instead of the compile failing on a class it cannot find;
+// missing from it (an artifact another row depends on) is not solved again. The resolve refuses it at
+// once, naming the member and jk lock, instead of the compile failing on a class it cannot find;
 // jk lock completes it and the build passes.
 func TestJavaFrozenLockMissingRow(t *testing.T) {
 	e := langEnv(t)
@@ -131,7 +131,7 @@ func TestJavaFrozenLockMissingRow(t *testing.T) {
 	}
 	complete := read(t, lock)
 	// An artifact some other row depends on: its name is in another row's deps.
-	var name, ga string
+	var name string
 	for _, row := range lockTables(complete) {
 		if !strings.HasPrefix(row, "[[pack.java.artifact]]") {
 			continue
@@ -145,15 +145,12 @@ func TestJavaFrozenLockMissingRow(t *testing.T) {
 	if name == "" {
 		t.Fatalf("no artifact row of the lock is another's dependency:\n%s", complete)
 	}
-	parts := strings.Split(name, ":")
-	ga = parts[0] + ":" + parts[1]
 	dropLockRow(t, lock, "[[pack.java.artifact]]", `name = "`+name+`"`)
 
 	r := e.jk(dir, "build", "-S")
 	out := r.stdout + r.stderr
-	if r.code == 0 || !strings.Contains(out, "jk-lock.toml does not cover") || !strings.Contains(out, "has no row for "+ga) ||
-		!strings.Contains(out, "run `jk lock` to complete it") {
-		t.Fatalf("jk build over a lock without %s: want the plan to name it and jk lock, got %s", ga, r)
+	if r.code == 0 || !strings.Contains(out, "are not the ones jk wrote") || !strings.Contains(out, "run `jk lock` to write it again") {
+		t.Fatalf("jk build over a lock without %s: want a refusal naming jk lock, got %s", name, r)
 	}
 	if strings.Contains(out, "cannot find symbol") || strings.Contains(out, "unresolved reference") {
 		t.Errorf("the compile ran over the incomplete lock: %s", r)

@@ -120,38 +120,82 @@ class ResolutionsTest {
     }
 
     /**
-     * A section this jk cannot read (edited by hand, a merge gone wrong, another jk's): a frozen
-     * resolve answers one plain error saying what to run, and jk lock solves every member without it.
+     * A section this pack cannot use, broken by a merge or a hand: every resolve answers one plain
+     * error naming the row or the member and jk lock, and none in its place, which would move every
+     * version unasked. The one that writes the lock itself ({@code repair}) says so in a warning and
+     * solves: without a section that does not read, from the rows of one that does.
      */
     @Test
-    void an_unreadable_section_is_said_once_and_a_lock_solves_without_it(@TempDir Path dir) throws Exception {
+    void a_section_that_cannot_be_used_is_refused_but_by_the_lock_that_repairs_it(@TempDir Path dir) throws Exception {
         Members members = new Members(() -> "s");
         List<Object> workspace = List.of(ws("a"), ws("b"));
         read(members, dir, workspace, "a", "");
         read(members, dir, workspace, "b", "");
-        for (Map<String, Object> bad : List.of(
+        Map<String, Object> merged = LockSection.of(Map.of("a", LockRows.lock(), "b", LockRows.lock()));
+        merged.put(
+                "artifact",
+                J.list(J.obj(
+                        "name",
+                        "g:x:jar:",
+                        "version",
+                        "1",
+                        "source",
+                        "central",
+                        "members",
+                        J.obj("b", J.list("main")))));
+        Map<Map<String, Object>, String> broken = Map.of(
                 J.obj("members", J.obj("a", "version = 1\n", "b", "version = 1\n")),
-                J.obj("members", J.obj("a", J.obj()), "artifact", J.list(J.obj("name", "g:a:jar:"))))) {
-            Map<String, Object> frozen = new Resolutions(members)
-                    .resolve(J.obj("mode", "frozen", "members", List.of("a", "b"), "lock", bad), (type, fields) -> {});
-            assertThat(J.maps(frozen, "diagnostics")).singleElement().satisfies(d -> {
-                assertThat(d).containsEntry("severity", "error");
-                assertThat(String.valueOf(d.get("message")))
-                        .startsWith("the Java section of jk-lock.toml cannot be read: ")
-                        .endsWith("; run `jk lock` to write it again");
-            });
-            assertThat(frozen).doesNotContainKey("lock");
+                "pack.java.members.a is not a table",
+                J.obj("members", J.obj("a", J.obj()), "artifact", J.list(J.obj("name", "g:a:jar:"))),
+                "artifact g:a:jar: names no members",
+                merged,
+                "the rows of b are not the ones jk wrote: a merge or an edit changed them");
+        for (var bad : broken.entrySet()) {
+            for (String mode : List.of("frozen", "lock", "update")) {
+                Map<String, Object> answer = new Resolutions(members)
+                        .resolve(
+                                J.obj(
+                                        "mode",
+                                        mode,
+                                        "offline",
+                                        true,
+                                        "members",
+                                        List.of("a", "b"),
+                                        "lock",
+                                        bad.getKey()),
+                                (type, fields) -> {});
+                assertThat(J.maps(answer, "diagnostics"))
+                        .as(mode)
+                        .singleElement()
+                        .satisfies(d -> {
+                            assertThat(d).containsEntry("severity", "error");
+                            assertThat(String.valueOf(d.get("message")))
+                                    .isEqualTo("the Java section of jk-lock.toml cannot be used: " + bad.getValue()
+                                            + "; run `jk lock` to write it again");
+                        });
+                assertThat(answer).doesNotContainKey("lock");
+            }
 
-            Map<String, Object> locked = new Resolutions(members)
+            Map<String, Object> repaired = new Resolutions(members)
                     .resolve(
-                            J.obj("mode", "lock", "offline", true, "members", List.of("a", "b"), "lock", bad),
+                            J.obj(
+                                    "mode",
+                                    "lock",
+                                    "offline",
+                                    true,
+                                    "repair",
+                                    true,
+                                    "members",
+                                    List.of("a", "b"),
+                                    "lock",
+                                    bad.getKey()),
                             (type, fields) -> {});
-            // Said once and passed over: what follows is each member's own solve (offline here).
-            assertThat(J.maps(locked, "diagnostics"))
-                    .filteredOn(d -> String.valueOf(d.get("message")).contains("jk-lock.toml cannot be read"))
+            // Said once; what follows is each member's own solve (offline here).
+            assertThat(J.maps(repaired, "diagnostics"))
+                    .filteredOn(d -> String.valueOf(d.get("message")).contains("jk-lock.toml"))
                     .singleElement()
                     .satisfies(d -> assertThat(d).containsEntry("severity", "warning"));
-            assertThat(J.maps(locked, "diagnostics"))
+            assertThat(J.maps(repaired, "diagnostics"))
                     .extracting(d -> String.valueOf(d.get("message")))
                     .anyMatch(d -> d.startsWith("resolving a: "))
                     .anyMatch(d -> d.startsWith("resolving b: "));

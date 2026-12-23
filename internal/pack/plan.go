@@ -53,6 +53,8 @@ type PlanRequest struct {
 	ResolveMode  string
 	ResolveModes map[string]string
 	Update       []string
+	// Repair lets a pack write a lock section it cannot use again (protocol.ResolveParams.Repair).
+	Repair bool
 	// Locks are each pack's stored lock section, handed back to it unread.
 	Locks map[string]json.RawMessage
 	// ReadOnly stops after member/read: the plan holds the members as their packs read them.
@@ -402,7 +404,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			mode = protocol.ResolveFrozen
 		}
 		params := protocol.ResolveParams{
-			Mode: mode, Members: byPack[p], Update: req.Update, Lock: req.Locks[p], Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
+			Mode: mode, Members: byPack[p], Update: req.Update, Lock: req.Locks[p], Repair: req.Repair, Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
 		}
 		var r protocol.ResolveResult
 		onEvent := packEvents(req.OnEvent, p)

@@ -218,6 +218,13 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if err != nil {
 		return configFailure(emit, err), nil
 	}
+	freshen := req.FreshenLock || len(req.Update) > 0
+	// jk lock with no -m is about the workspace's one lock, wherever it is run: every member's rows
+	// are in it, and one written over a lock that cannot be used must hold them all.
+	wholeLock := verb == "lock" && !freshen && len(req.Members) == 0
+	if wholeLock {
+		picked = w.IDs()
+	}
 	ids := withIncluded(w, w.Graph().Closure(picked))
 	var want []string // the members whose actions the plan keeps, with what they consume
 	if req.MembersOnly && len(req.Members) > 0 {
@@ -260,7 +267,6 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	planStart := time.Now()
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }, jobEnv: job.Request.Env}
 	frozen := p.FormFrozen(job.Request.Env)
-	freshen := req.FreshenLock || len(req.Update) > 0
 	// Git is asked once a job, and only by one at a release's checkout, whatever the rounds of its
 	// plan (lockState.fault).
 	atHead := sync.OnceValue(func() error {
@@ -327,6 +333,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		// jk lock -F asks every pack again: no resolution is answered from the plan cache.
 		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
 			Locks: locks, ResolveModes: modes, Update: req.Update, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
+			Repair:  wholeLock,
 			NoCache: verb == "lock" && req.Force, Early: early, Want: wanted()})
 		if err == nil && round <= 8 && bind.fetchStaged(plan) {
 			// The plan runs a stage whose toolchain role nothing installed satisfied (the

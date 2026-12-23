@@ -68,8 +68,8 @@ class GuardPinsTest {
     void aPinIsALockSectionRowAndAPluginRowOfTheGuardsLock() {
         GuardPins.Pin pin = new GuardPins.Pin(
                 "svc", "cc.jumpkick.guards:spring", PackHostMain.VERSION, "ab".repeat(32), GuardPins.SHIPPED_SOURCE);
-        assertThat(GuardPins.Pin.of(pin.row())).isEqualTo(pin);
-        assertThat(GuardPins.Pin.of(Map.of("root", "."))).isNull();
+        assertThat(GuardPins.Pin.of(Map.of("guards", List.of(pin.row())))).containsExactly(pin);
+        assertThat(GuardPins.Pin.of(Map.of())).isEmpty();
 
         Lockfile lock = new Lockfile(List.of()).withPlugins(List.of(pin.plugin()));
         Lockfile.PluginEntry read = LockSection.canonical(lock).plugins().getFirst();
