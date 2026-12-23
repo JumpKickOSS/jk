@@ -32,6 +32,9 @@ class ProjectAloneTest {
             assertThat(ProjectAlone.reading(() -> JkBuildParser.parseLocal(root))
                             .isWorkspaceRoot())
                     .isFalse();
+            assertThat(ProjectAlone.reading(() -> WorkspaceModules.members(dir)))
+                    .as("another project's directory stays one")
+                    .accepts("app");
         }
     }
 }

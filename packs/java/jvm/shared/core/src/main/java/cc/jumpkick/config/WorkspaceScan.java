@@ -25,9 +25,12 @@ public final class WorkspaceScan {
      * absent, unreadable or lists none, or while each project is read alone ({@link ProjectAlone}).
      */
     public static List<String> membersListed(Path jkToml) {
-        return ProjectAlone.active()
-                ? List.of()
-                : TomlFile.read(WorkingDirectory.resolve(jkToml)).strings(MEMBERS);
+        return ProjectAlone.active() ? List.of() : membersWritten(jkToml);
+    }
+
+    /** As {@link #membersListed}, however the projects are read. */
+    static List<String> membersWritten(Path jkToml) {
+        return TomlFile.read(WorkingDirectory.resolve(jkToml)).strings(MEMBERS);
     }
 
     /**

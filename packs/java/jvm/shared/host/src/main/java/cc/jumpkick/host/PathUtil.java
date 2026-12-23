@@ -409,6 +409,37 @@ public final class PathUtil {
     }
 
     /**
+     * Whether what can be read of {@code root} holds a regular file {@code pred} takes: a directory
+     * that refuses is passed over. For a tree whose refusal is already known.
+     */
+    public static boolean anyReadableFile(Path root, Predicate<Path> pred) {
+        WALKS.incrementAndGet();
+        boolean[] hit = {false};
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    hit[0] = attrs.isRegularFile() && pred.test(file);
+                    return hit[0] ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException refused) {
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path dir, @Nullable IOException refused) {
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            Log.debug("anyReadableFile: the walk stopped", e);
+        }
+        return hit[0];
+    }
+
+    /**
      * Delete every entry under {@code root} that is not a directory and that {@code keep} rejects,
      * then every directory below {@code root} left empty, in one walk: each directory is listed
      * once and no entry is stat'ed again. Links are entries, never followed. A directory the walk

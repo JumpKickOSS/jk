@@ -9,13 +9,19 @@ import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.Request;
 import cc.jumpkick.config.RequestScope;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StatIdentity;
+import cc.jumpkick.model.DeclaredSuite;
+import cc.jumpkick.testing.Symlinks;
+import java.nio.file.FileSystemException;
+import java.nio.file.FileSystemLoopException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
@@ -128,6 +134,104 @@ class InputTreesTest {
         } finally {
             Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("rwxr-xr-x"));
         }
+    }
+
+    /**
+     * In the simple layout every sibling directory may be a suite. One that refuses and that nobody
+     * named is none; one the selection or the manifest names, the built-in integration suite, and
+     * one that shows a source are suites that cannot be read.
+     */
+    @Test
+    void a_sibling_that_refuses_is_a_suite_only_when_something_says_so() throws Exception {
+        assumeTrue(!Os.isWindows(), "POSIX permissions");
+        Path module = dir.resolve("simple");
+        for (String root : List.of("pgdata/src", "integration/src", "e2e/src/closed", "guard/src"))
+            Files.writeString(Files.createDirectories(module.resolve(root)).resolve("ATest.java"), "class ATest {}");
+        assertThat(TestSuites.discover(module, true)).containsExactly("e2e", "integration", "pgdata");
+        assertThat(TestSuites.hasGuardSuite(module, true)).isTrue();
+
+        closed(module.resolve("pgdata"), () -> {
+            assertThat(TestSuites.discover(module, true)).containsExactly("e2e", "integration");
+            assertThat(resolved(module, Map.of()).suites()).containsExactly("e2e", "integration");
+            String refused = "cannot read the directory " + module.resolve("pgdata") + ": permission denied";
+            assertThatThrownBy(() -> resolved(module, Map.of(), "pgdata")).hasMessage(refused);
+            assertThatThrownBy(() -> resolved(module, Map.of("pgdata", DeclaredSuite.ofClasses(List.of("*DbTest")))))
+                    .hasMessage(refused);
+        });
+        closed(module.resolve("pgdata/src"), () -> assertThat(TestSuites.discover(module, true))
+                .containsExactly("e2e", "integration"));
+        closed(module.resolve("integration"), () -> assertThatThrownBy(() -> TestSuites.discover(module, true))
+                .hasMessage("cannot read the directory " + module.resolve("integration") + ": permission denied"));
+        closed(module.resolve("guard"), () -> assertThat(TestSuites.hasGuardSuite(module, true))
+                .isFalse());
+
+        Path within = module.resolve("e2e/src/closed");
+        closed(within, () -> assertThat(TestSuites.discover(module, true)).containsExactly("integration", "pgdata"));
+        Files.writeString(module.resolve("e2e/src/BTest.java"), "class BTest {}");
+        closed(within, () -> assertThatThrownBy(() -> TestSuites.discover(module, true))
+                .hasMessage("cannot read the directory " + within + ": permission denied"));
+    }
+
+    /** A workspace member named guard under a simple-layout root is a member, not the root's guard tests. */
+    @Test
+    void a_member_named_guard_is_no_guard_suite() throws Exception {
+        Path root = dir.resolve("ws");
+        Files.writeString(Files.createDirectories(root.resolve("guard/src")).resolve("A.java"), "class A {}");
+        Files.writeString(root.resolve("guard/jk.toml"), "name = \"guard\"\n");
+        Files.writeString(root.resolve("jk.toml"), "name = \"ws\"\n\n[workspace]\nmembers = [\".\", \"guard\"]\n");
+        assertThat(TestSuites.hasGuardSuite(root, true)).isFalse();
+        Files.writeString(root.resolve("jk.toml"), "name = \"ws\"\n");
+        assertThat(TestSuites.hasGuardSuite(root, true)).isTrue();
+    }
+
+    private static TestSelection.Resolved resolved(Path module, Map<String, DeclaredSuite> declared, String... suites) {
+        return TestSuites.resolve(
+                TestSelection.of(List.of(suites), suites.length == 0, List.of(), List.of()), module, true, declared);
+    }
+
+    /** Runs {@code body} with {@code dir} closed to everyone. */
+    private static void closed(Path dir, ThrowingRunnable body) throws Exception {
+        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("---------"));
+        try {
+            assumeTrue(!Files.isReadable(dir), "not running as root");
+            body.run();
+        } finally {
+            Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+    }
+
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    /** A link to itself is there and names nothing: the error says so, of the link. */
+    @Test
+    void a_loop_of_links_is_not_a_refusal() throws Exception {
+        Path loop = dir.resolve("src/main/kotlin");
+        Symlinks.create(loop, loop.getFileName());
+        assertThatThrownBy(() -> InputTrees.of(loop).withExtension(".kt"))
+                .isInstanceOf(UnreadableDirectory.class)
+                .hasMessageStartingWith("cannot read the directory " + loop + ": ")
+                .hasMessageNotContaining("permission denied");
+        assertThat(UnreadableDirectory.of(dir, new FileSystemLoopException(loop.toString())))
+                .hasMessage("cannot read the directory " + loop + ": a loop of symbolic links");
+    }
+
+    /** macOS refuses some directories with EPERM, which is no AccessDeniedException. */
+    @Test
+    void what_the_system_said_is_told_without_the_path_again() {
+        assertThat(UnreadableDirectory.of(
+                        dir, new FileSystemException(src.toString(), null, "Operation not permitted")))
+                .hasMessage("cannot read the directory " + src + ": Operation not permitted");
+    }
+
+    /** Nothing is below a file: a script named {@code test} is no test suite that refuses. */
+    @Test
+    void a_root_below_a_file_is_absent() throws Exception {
+        Files.writeString(dir.resolve("test"), "#!/bin/sh\n");
+        assertThat(InputTrees.of(dir.resolve("test/src")).withExtension(".java"))
+                .isEmpty();
+        assertThat(TestSuites.discover(dir, true)).isEmpty();
     }
 
     /** Behind a directory that refuses, a root cannot be told from one that is not there. */

@@ -4,6 +4,7 @@ package cc.jumpkick.layout;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.config.WorkspaceModules;
 import cc.jumpkick.config.WorkspaceScan;
+import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.DeclaredSuite;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Mill-shaped test suite roots for a module.
@@ -89,6 +91,15 @@ public final class TestSuites {
      * suite has sources; always lists {@link #DEFAULT} first when present).
      */
     public static List<String> discover(Path projectDir, boolean compact) {
+        return discover(projectDir, compact, Set.of());
+    }
+
+    /**
+     * As {@link #discover(Path, boolean)}, where {@code known} are the suites the user or the
+     * manifest names. In the simple layout any other sibling directory is only a candidate (a
+     * database's data directory beside the sources): one that cannot be read is no suite.
+     */
+    private static List<String> discover(Path projectDir, boolean compact, Set<String> known) {
         LinkedHashSet<String> names = new LinkedHashSet<>();
         if (hasSources(
                 javaRoots(projectDir, compact, DEFAULT),
@@ -98,15 +109,12 @@ public final class TestSuites {
             names.add(DEFAULT);
         }
         if (compact) {
-            // Under a workspace root a sibling holding src/ is a member, not a suite of the root.
-            Set<Path> members = Set.copyOf(WorkspaceModules.memberDirs(projectDir));
-            InputTrees.childDirectoryNames(projectDir).stream()
-                    .filter(n -> !members.contains(projectDir.resolve(n).normalize()))
-                    .filter(TestSuites::maySimpleSuite)
-                    .sorted()
-                    .forEach(n -> {
-                        if (holdsSources(projectDir, true, n)) names.add(n);
-                    });
+            simpleCandidates(projectDir).forEach(n -> {
+                boolean suite = known.contains(n) || INTEGRATION.equals(n)
+                        ? holdsSources(projectDir, true, n)
+                        : showsSources(simpleSuiteSrc(projectDir, n));
+                if (suite) names.add(n);
+            });
         } else {
             InputTrees.childDirectoryNames(projectDir.resolve("src")).stream()
                     .filter(n -> !"main".equals(n) && !"test".equals(n))
@@ -133,6 +141,39 @@ public final class TestSuites {
         return List.copyOf(names);
     }
 
+    /**
+     * The sibling directories of a simple-layout module's {@code src} that are suites when they
+     * hold sources under their own {@code src}, sorted. Under a workspace root a sibling the
+     * workspace lists is a member, not a suite of the root.
+     */
+    public static List<String> simpleCandidates(Path projectDir) {
+        Predicate<String> member = WorkspaceModules.members(projectDir);
+        return InputTrees.childDirectoryNames(projectDir).stream()
+                .filter(TestSuites::maySimpleSuite)
+                .filter(n -> !member.test(n))
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Whether {@code root}, which nobody named as a suite's, holds a source. One that cannot be
+     * read holds none, unless a source shows in the part that can be: then it is a suite, and the
+     * part that refused is an error.
+     */
+    private static boolean showsSources(Path root) {
+        try {
+            return hasSources(List.of(root));
+        } catch (UnreadableDirectory refused) {
+            if (PathUtil.anyReadableFile(root, TestSuites::isSource)) throw refused;
+            return false;
+        }
+    }
+
+    private static boolean isSource(Path file) {
+        String name = file.toString();
+        return name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".groovy") || name.endsWith(".scala");
+    }
+
     private static boolean maySimpleSuite(String name) {
         return !name.startsWith(".")
                 && !SIMPLE_RESERVED.contains(name.toLowerCase(Locale.ROOT))
@@ -156,11 +197,22 @@ public final class TestSuites {
      * suite is always present: it claims tests of the sources the module already has.
      */
     public static List<String> available(Path projectDir, boolean compact, Map<String, DeclaredSuite> declared) {
-        List<String> found = discover(projectDir, compact);
+        return available(projectDir, compact, declared, List.of());
+    }
+
+    private static List<String> available(
+            Path projectDir, boolean compact, Map<String, DeclaredSuite> declared, List<String> named) {
+        List<String> found = discover(projectDir, compact, union(declared.keySet(), named));
         if (declared.isEmpty()) return found;
         LinkedHashSet<String> names = new LinkedHashSet<>(found);
         names.addAll(declared.keySet());
         return List.copyOf(names);
+    }
+
+    private static Set<String> union(Set<String> a, List<String> b) {
+        Set<String> out = new LinkedHashSet<>(a);
+        out.addAll(b);
+        return out;
     }
 
     /**
@@ -173,7 +225,7 @@ public final class TestSuites {
         declared.forEach((name, suite) -> {
             if (suite.explicit()) explicit.add(name);
         });
-        return selection.resolve(available(projectDir, compact, declared), explicit);
+        return selection.resolve(available(projectDir, compact, declared, selection.suites()), explicit);
     }
 
     /**
@@ -206,7 +258,9 @@ public final class TestSuites {
             TestSelection gate =
                     TestSelection.of(TestSelection.guardSuites(root), false, List.of(), List.of(), true, false, false);
             guard = resolve(gate, projectDir, compact, declared).suites();
-        } catch (RuntimeException unreadable) {
+        } catch (UnreadableDirectory refused) {
+            throw refused; // a suite of the guard that is there and cannot be read
+        } catch (RuntimeException refused) {
             // A guard list jk test -g itself refuses widens nothing.
             return selected;
         }
@@ -224,7 +278,7 @@ public final class TestSuites {
         boolean everySource = selected.stream()
                 .map(declared::get)
                 .anyMatch(suite -> suite != null && !suite.tags().isEmpty());
-        if (everySource) out.addAll(discover(projectDir, compact));
+        if (everySource) out.addAll(discover(projectDir, compact, union(declared.keySet(), selected)));
         for (String suite : selected) {
             if (!declared.containsKey(suite) || hasSuiteSources(projectDir, compact, suite)) out.add(suite);
         }
@@ -239,8 +293,17 @@ public final class TestSuites {
                 scalaRoots(projectDir, compact, suite));
     }
 
-    /** Whether the module carries a guard suite: Java sources under its {@link #GUARD} root. */
+    /**
+     * Whether the module carries a guard suite: Java sources under its {@link #GUARD} root. In the
+     * simple layout a sibling named {@code guard} may be anything: a workspace member is none, nor
+     * is a directory that cannot be read.
+     */
     public static boolean hasGuardSuite(Path projectDir, boolean compact) {
+        if (compact) {
+            return Files.isDirectory(projectDir.resolve(GUARD))
+                    && !WorkspaceModules.members(projectDir).test(GUARD)
+                    && showsSources(simpleSuiteSrc(projectDir, GUARD));
+        }
         return hasSources(javaRoots(projectDir, compact, GUARD), List.of(), List.of(), List.of());
     }
 

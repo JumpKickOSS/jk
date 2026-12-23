@@ -11,6 +11,8 @@ import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.TestSuites;
+import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
@@ -138,6 +140,14 @@ final class MemberActions {
         // The suite directories beside the default suite's that the selection compiles (jk's
         // TestSuites.compiled); none for the default suite alone.
         List<String> suiteRoots = want.tests() ? seams.picked().pick().extraSuiteRoots(m) : List.of();
+        if (want.tests() && m.simpleLayout()) {
+            // Which siblings are suites is read from the disk, outside the trees the descriptor names.
+            for (String n : TestSuites.simpleCandidates(m.dir()))
+                seams.picked()
+                        .readTrees
+                        .add(TestSuites.simpleSuiteSrc(m.dir().toAbsolutePath().normalize(), n)
+                                .toString());
+        }
         boolean testsHere = want.tests() && compilesTests(m, suiteRoots);
         boolean fixtures = want.tests() && hasFixtures(m);
         // A module without main sources still compiles (to an empty tree) when a sibling or its
@@ -704,11 +714,16 @@ final class MemberActions {
             if (Files.isRegularFile(p)) {
                 files.add(p);
             } else if (Files.isDirectory(p)) {
-                PathUtil.forEachRegularFile(p, (f, a) -> {
-                    if (f.toString().endsWith(".java")
-                            && filter.takes(p.relativize(f).toString().replace('\\', '/'))) files.add(f);
-                });
+                try {
+                    PathUtil.forEachRegularFile(p, (f, a) -> {
+                        if (f.toString().endsWith(".java")
+                                && filter.takes(p.relativize(f).toString().replace('\\', '/'))) files.add(f);
+                    });
+                } catch (IOException e) {
+                    throw UnreadableDirectory.of(p, e);
+                }
             }
+            if (files.isEmpty()) UnreadableDirectory.requireKnown(p);
             files.sort(null);
             for (Path f : files) {
                 ins.add(J.obj(

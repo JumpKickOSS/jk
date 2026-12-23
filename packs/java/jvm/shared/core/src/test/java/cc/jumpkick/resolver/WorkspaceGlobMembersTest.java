@@ -64,7 +64,12 @@ class WorkspaceGlobMembersTest {
         List<Path> build =
                 List.copyOf(WorkspaceLoader.loadModules(root, rootBuild).keySet());
         assertThat(build).containsExactly(root.resolve("libs/one"), root.resolve("libs/two"), root.resolve("app"));
-        assertThat(WorkspaceModules.memberDirs(root)).containsExactlyElementsOf(build);
+        for (String rel : List.of("libs/one", "libs/two", "app"))
+            assertThat(WorkspaceModules.members(root)).as(rel).accepts(rel);
+        assertThat(WorkspaceModules.members(root)).rejects("libs", "libs/notes", "libs/absent");
+        assertThat(WorkspaceModules.members(root.resolve("app"))).rejects("libs/one");
+        workspace(dir, "[\"./libs/one/\"]");
+        assertThat(WorkspaceModules.members(root)).accepts("libs/one").rejects("app");
         assertThat(WorkspaceModules.memberDirs(root, rootBuild)).containsExactlyElementsOf(build);
         assertThat(DeclaredRoots.loadModules(rootBuild, root, FeatureSelection.DEFAULTS).stream()
                         .map(m -> m.project().name()))
@@ -86,7 +91,6 @@ class WorkspaceGlobMembersTest {
                         throw new AssertionError(e);
                     }
                 },
-                () -> WorkspaceModules.memberDirs(root),
                 () -> WorkspaceModules.memberDirs(root, rootBuild),
                 () -> DeclaredRoots.loadModules(rootBuild, root, FeatureSelection.DEFAULTS));
         for (Supplier<Object> reader : readers) {

@@ -77,3 +77,103 @@ func TestJavaUnreadableDirectoryFailsTheBuild(t *testing.T) {
 	write("src/integration/java/i/BrokenIT.java", "package i;\n\nclass BrokenIT {\n")
 	refused("src/integration/java/i", "test", "-A")
 }
+
+// TestJavaUnreadableOutsideTheSourceTree: a source root outside src, test and resources (a simple
+// layout's suite, an extra-src inside the module and one outside it) is an error while it cannot be
+// read, whether a plan that read it was kept or not, and the error is not kept: readable again, the
+// same command reads it. A directory beside them that nothing says is a suite's, such as a
+// database's data, is not jk's to read.
+func TestJavaUnreadableOutsideTheSourceTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permissions")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	e := javaEnv(t)
+	top := t.TempDir()
+	dir := filepath.Join(top, "app")
+	write := func(rel, body string) { writeFile(t, filepath.Join(dir, rel), body) }
+	write("jk.toml", "name = \"app\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\nlayout = \"simple\"\n\n[java.test]\nextra-src = [\"qa/src\", \"../shared-tests\"]\n")
+	write("src/A.java", "/** A. */\npublic final class A {\n    private A() {}\n}\n")
+	// They compile and hold no test, so nothing is fetched.
+	for rel, class := range map[string]string{"test/src": "T", "integration/src": "I", "qa/src": "Q", "../shared-tests": "S"} {
+		write(rel+"/"+class+".java", "/** Helper. */\nfinal class "+class+" {\n    private "+class+"() {}\n}\n")
+	}
+	write("pgdata/base/1", "x\n")
+	chmod := func(rel string, mode os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(filepath.Join(dir, rel), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := firstJavaBuild(t, e, dir, "test", "-A")
+	if strings.Contains(first.stdout+first.stderr, "cannot read") {
+		t.Fatalf("all readable: %s", first)
+	}
+	for _, c := range []struct {
+		rel  string
+		args []string
+	}{
+		{"integration/src", []string{"test", "-A"}},
+		{"integration", []string{"test", "-A"}},
+		{"integration/src", []string{"test", "-s", "integration"}},
+		{"qa/src", []string{"test", "-A"}},
+		{"qa", []string{"test", "-A"}},
+		{"../shared-tests", []string{"test", "-A"}},
+	} {
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, c.rel), 0o755) })
+		chmod(c.rel, 0)
+		for _, when := range []string{"closed", "still closed"} {
+			r := e.jk(dir, c.args...)
+			if out := r.stdout + r.stderr; r.code == 0 || strings.Count(out, "permission denied") != 1 ||
+				!strings.Contains(filepath.ToSlash(out), filepath.Base(c.rel)+": permission denied") || strings.Contains(out, "rpc error") {
+				t.Errorf("jk %v, %s %s: want one error naming it: %s", c.args, c.rel, when, r)
+			}
+		}
+		chmod(c.rel, 0o755)
+		r := e.jk(dir, c.args...)
+		if strings.Contains(r.stdout+r.stderr, "permission denied") || r.code != first.code {
+			t.Errorf("jk %v, %s readable again: want what the first run said (rc %d): %s", c.args, c.rel, first.code, r)
+		}
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "pgdata"), 0o755) })
+	chmod("pgdata", 0)
+	for _, args := range [][]string{{"test", "-A"}, {"test", "-s", "test"}, {"test", "-g"}, {"build"}} {
+		if r := e.jk(dir, args...); strings.Contains(r.stdout+r.stderr, "permission denied") {
+			t.Errorf("jk %v beside a data directory nobody named: %s", args, r)
+		}
+	}
+	if r := e.jk(dir, "test", "-s", "pgdata"); r.code == 0 {
+		t.Errorf("jk test -s pgdata, which cannot be read: %s", r)
+	}
+	// A workspace member beside the root's sources is no suite of the root: read as one, it was
+	// compiled with the root's tests.
+	manifest, err := os.ReadFile(filepath.Join(dir, "jk.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("tools/jk.toml", "name = \"tools\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\nlayout = \"simple\"\n")
+	write("tools/src/Broken.java", "class Broken {\n")
+	write("jk.toml", string(manifest)+"\n[workspace]\nmembers = [\".\", \"tools\"]\n")
+	if r := e.jk(dir, "test", "-A", "-m", "app"); r.code != first.code || strings.Contains(r.stdout+r.stderr, "Broken") {
+		t.Errorf("jk test -A at a root compiled its member's sources: %s", r)
+	}
+	write("jk.toml", string(manifest))
+	if err := os.RemoveAll(filepath.Join(dir, "tools")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Readable and holding sources, it is a suite: that it was none was not kept.
+	chmod("pgdata", 0o755)
+	write("pgdata/src/Broken.java", "class Broken {\n")
+	chmod("pgdata", 0)
+	if r := e.jk(dir, "test", "-A"); strings.Contains(r.stdout+r.stderr, "Broken") {
+		t.Errorf("closed: %s", r)
+	}
+	chmod("pgdata", 0o755)
+	if r := e.jk(dir, "test", "-A"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Broken") {
+		t.Errorf("jk test -A with a suite that became readable did not compile it: %s", r)
+	}
+}
