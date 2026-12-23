@@ -120,9 +120,13 @@ class PubGrubSolverPropertyTest {
                 v.map(min -> VersionSet.atLeast(min, true)),
                 v.map(max -> VersionSet.lessThan(max, false)),
                 Arbitraries.just(VersionSet.ALL),
-                Arbitraries.integers().between(0, POOL.size() - 2).flatMap(i -> Arbitraries.integers()
-                        .between(i + 1, POOL.size() - 1)
-                        .map(j -> VersionSet.between(POOL.get(i), true, POOL.get(j), false))));
+                Arbitraries.integers().between(0, POOL.size() - 2).flatMap(PubGrubSolverPropertyTest::rangesFrom));
+    }
+
+    /** Every half-open range from pool version {@code lo} to a later one. */
+    private static Arbitrary<VersionSet> rangesFrom(int lo) {
+        Arbitrary<Integer> later = Arbitraries.integers().between(lo + 1, POOL.size() - 1);
+        return later.map(hi -> VersionSet.between(POOL.get(lo), true, POOL.get(hi), false));
     }
 
     @Provide
@@ -131,39 +135,42 @@ class PubGrubSolverPropertyTest {
         return width.flatMap(n -> {
             List<String> names = new ArrayList<>();
             for (int i = 0; i < n; i++) names.add("p" + i);
-            // A version's dependencies name other packages only: nothing depends on itself.
-            Arbitrary<Map<String, Map<String, Map<String, VersionSet>>>> table = Arbitraries.just(names)
-                    .flatMap(all -> {
-                        Arbitrary<Map<String, Map<String, Map<String, VersionSet>>>> acc =
-                                Arbitraries.just(new LinkedHashMap<>());
-                        for (String pkg : all) {
-                            List<String> others =
-                                    all.stream().filter(o -> !o.equals(pkg)).toList();
-                            Arbitrary<Map<String, VersionSet>> depsOf = others.isEmpty()
-                                    ? Arbitraries.just(Map.of())
-                                    : Arbitraries.maps(Arbitraries.of(others), constraints())
-                                            .ofMinSize(0)
-                                            .ofMaxSize(2);
-                            Arbitrary<Map<String, Map<String, VersionSet>>> versionsOf = Arbitraries.maps(
-                                            Arbitraries.of(POOL), depsOf)
-                                    .ofMinSize(1)
-                                    .ofMaxSize(4);
-                            acc = acc.flatMap(m -> versionsOf.map(vs -> {
-                                var copy = new LinkedHashMap<>(m);
-                                copy.put(pkg, vs);
-                                return copy;
-                            }));
-                        }
-                        return acc;
-                    });
             Arbitrary<List<Term>> roots = Arbitraries.maps(Arbitraries.of(names), constraints())
                     .ofMinSize(1)
                     .ofMaxSize(3)
                     .map(m -> m.entrySet().stream()
                             .map(e -> Term.positive(e.getKey(), e.getValue()))
                             .toList());
-            return table.flatMap(t -> roots.map(r -> new Universe(t, r)));
+            return tables(names).flatMap(t -> roots.map(r -> new Universe(t, r)));
         });
+    }
+
+    /** A few versions of each of {@code names}, each version with constraints on the others. */
+    private Arbitrary<Map<String, Map<String, Map<String, VersionSet>>>> tables(List<String> names) {
+        Arbitrary<Map<String, Map<String, Map<String, VersionSet>>>> table = Arbitraries.just(new LinkedHashMap<>());
+        for (String pkg : names) {
+            Arbitrary<Map<String, Map<String, VersionSet>>> versions = versionsOf(pkg, names);
+            table = table.flatMap(m -> versions.map(vs -> with(m, pkg, vs)));
+        }
+        return table;
+    }
+
+    /** Versions of {@code pkg}. Their dependencies name other packages only: nothing depends on itself. */
+    private Arbitrary<Map<String, Map<String, VersionSet>>> versionsOf(String pkg, List<String> names) {
+        List<String> others = names.stream().filter(o -> !o.equals(pkg)).toList();
+        Arbitrary<Map<String, VersionSet>> deps = Arbitraries.just(Map.of());
+        if (!others.isEmpty()) {
+            deps = Arbitraries.maps(Arbitraries.of(others), constraints())
+                    .ofMinSize(0)
+                    .ofMaxSize(2);
+        }
+        return Arbitraries.maps(Arbitraries.of(POOL), deps).ofMinSize(1).ofMaxSize(4);
+    }
+
+    private static <V> Map<String, V> with(Map<String, V> map, String key, V value) {
+        Map<String, V> copy = new LinkedHashMap<>(map);
+        copy.put(key, value);
+        return copy;
     }
 
     /**

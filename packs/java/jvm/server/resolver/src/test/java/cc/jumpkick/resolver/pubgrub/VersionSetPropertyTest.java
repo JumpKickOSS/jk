@@ -26,10 +26,7 @@ class VersionSetPropertyTest {
                 v.map(VersionSet::exact),
                 v.flatMap(x -> bit.map(inc -> VersionSet.atLeast(x, inc))),
                 v.flatMap(x -> bit.map(inc -> VersionSet.lessThan(x, inc))),
-                Arbitraries.integers().between(0, POOL.size() - 2).flatMap(i -> Arbitraries.integers()
-                        .between(i + 1, POOL.size() - 1)
-                        .flatMap(j -> bit.flatMap(loInc ->
-                                bit.map(hiInc -> VersionSet.between(POOL.get(i), loInc, POOL.get(j), hiInc))))));
+                Arbitraries.integers().between(0, POOL.size() - 2).flatMap(i -> intervalsFrom(i, bit)));
         return Arbitraries.recursive(
                 () -> simple,
                 s -> Arbitraries.oneOf(
@@ -38,6 +35,16 @@ class VersionSetPropertyTest {
                         s.map(VersionSet::complement)),
                 0,
                 3);
+    }
+
+    /** Every interval from pool version {@code lo} to a later one, each end open or closed. */
+    private static Arbitrary<VersionSet> intervalsFrom(int lo, Arbitrary<Boolean> bit) {
+        Arbitrary<Integer> later = Arbitraries.integers().between(lo + 1, POOL.size() - 1);
+        return later.flatMap(hi -> bit.flatMap(loInc -> bit.map(hiInc -> between(lo, loInc, hi, hiInc))));
+    }
+
+    private static VersionSet between(int lo, boolean loInc, int hi, boolean hiInc) {
+        return VersionSet.between(POOL.get(lo), loInc, POOL.get(hi), hiInc);
     }
 
     @Property(tries = 500)
