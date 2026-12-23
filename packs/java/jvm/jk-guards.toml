@@ -1876,8 +1876,9 @@ in     = "plugins/asyncapi/src/main/java/cc/jumpkick/asyncapi/Protoc.java"
 reason = "runs inside a generator step's forked JVM, which carries nothing of jk's; protoc's merged output is read to its end and waited for without a deadline"
 
 # jk reads a boolean in one way, EnvValues.parseBool: 1/true/yes/on against 0/false/no/off, trimmed,
-# whatever the case. A comparison with one of the words is a second truth set. A reader of someone
-# else's format is an allow entry that says whose.
+# whatever the case. A comparison with one of the words is a second truth set. The readers of
+# someone else's format (a giter8 template, a POM, the JDK catalog, a version's leading 0) are
+# baseline entries, one per comparison, so one more in the same file is a violation.
 [guards.single-truth-set]
 kind     = "text"
 files    = ["**/src/main/java/**/*.java"]
@@ -1888,24 +1889,9 @@ patterns = [
 ]
 hit      = 'return "true".equals(raw) || raw.equalsIgnoreCase("yes");'
 miss     = 'return EnvValues.parseBool(raw);'
+baseline = true
 instead  = "cc.jumpkick.config.EnvValues.parseBool(raw), or .bool(env, name) for a JK_* variable"
 why      = "two truth sets read one value two ways"
-
-[[guards.single-truth-set.allow]]
-in     = "server/engine/src/main/java/cc/jumpkick/giter8/Giter8Value.java"
-reason = "Giter8's own truth set: a template's `truthy` conditional is y, yes or true"
-
-[[guards.single-truth-set.allow]]
-in     = "server/io/src/main/java/cc/jumpkick/repo/PomParser.java"
-reason = "a POM's <optional>, which Maven reads as true or anything else"
-
-[[guards.single-truth-set.allow]]
-in     = "server/resolver/src/main/java/cc/jumpkick/resolver/VersionSelectors.java"
-reason = "a version's leading \"0\" component, not a boolean"
-
-[[guards.single-truth-set.allow]]
-in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/jdk/JdkCatalogClient.java"
-reason = "the JDK catalog's own flags, written true or false by its publisher"
 
 # jk escapes and parses JSON in Jsonl and MiniJson. A second codec shows by its alphabet: a writer
 # holds the \u%04x fallback, a case for the quote and an object literal; a reader has cases for the

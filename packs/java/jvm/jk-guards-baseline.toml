@@ -823,6 +823,27 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 population = { files = 3165 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 
+[single-truth-set]
+population = { files = 1568 }
+[[single-truth-set.entries]]
+at     = "server/engine/src/main/java/cc/jumpkick/giter8/Giter8Value.java | 185db5655798f3cd | 1"
+reason = "readers of someone else's format compare against its own words: a giter8 template's truthy conditional, a POM's optional, the JDK catalog's flags, a version's leading 0; the ratchet only shrinks"
+[[single-truth-set.entries]]
+at     = "server/engine/src/main/java/cc/jumpkick/giter8/Giter8Value.java | a24ba285778e7686 | 1"
+reason = "readers of someone else's format compare against its own words: a giter8 template's truthy conditional, a POM's optional, the JDK catalog's flags, a version's leading 0; the ratchet only shrinks"
+[[single-truth-set.entries]]
+at     = "server/io/src/main/java/cc/jumpkick/repo/PomParser.java | 6f65fcf4fe320274 | 1"
+reason = "readers of someone else's format compare against its own words: a giter8 template's truthy conditional, a POM's optional, the JDK catalog's flags, a version's leading 0; the ratchet only shrinks"
+[[single-truth-set.entries]]
+at     = "server/resolver/src/main/java/cc/jumpkick/resolver/VersionSelectors.java | 364c25aabfef3465 | 1"
+reason = "readers of someone else's format compare against its own words: a giter8 template's truthy conditional, a POM's optional, the JDK catalog's flags, a version's leading 0; the ratchet only shrinks"
+[[single-truth-set.entries]]
+at     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/jdk/JdkCatalogClient.java | 6390c727e99e0ddf | 1"
+reason = "readers of someone else's format compare against its own words: a giter8 template's truthy conditional, a POM's optional, the JDK catalog's flags, a version's leading 0; the ratchet only shrinks"
+[[single-truth-set.entries]]
+at     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/jdk/JdkCatalogClient.java | 6390c727e99e0ddf | 2"
+reason = "readers of someone else's format compare against its own words: a giter8 template's truthy conditional, a POM's optional, the JDK catalog's flags, a version's leading 0; the ratchet only shrinks"
+
 [swallowed-broad-catch]
 population = { files = 1586 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
