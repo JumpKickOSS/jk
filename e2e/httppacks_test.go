@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"jumpkick.build/jk/protocol"
 )
 
 // httpJobPackSections: a job's build.packs is each pack's own section, opaque to the core, and
@@ -24,13 +25,17 @@ func httpJobPackSections(t *testing.T, e *env) {
 	if resp.StatusCode != 202 {
 		t.Fatalf("test with testFlags: %d %s", resp.StatusCode, body)
 	}
-	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(100 * time.Millisecond) {
-		if _, err := os.Stat(profile); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no profile at %s", profile)
-		}
+	// The stream ends once the job has: until then its processes run in the project, which goes
+	// with this test.
+	var out protocol.JobOutcome
+	if err := json.Unmarshal(body, &out); err != nil || out.Job == 0 {
+		t.Fatalf("no job in %s (%v)", body, err)
+	}
+	if _, events := h.do("GET", "/api/jobs/"+itoa(out.Job)+"/events", nil, true); !strings.Contains(string(events), "event: job-finished") {
+		t.Fatalf("job %d did not finish: %s", out.Job, events)
+	}
+	if _, err := os.Stat(profile); err != nil {
+		t.Fatalf("no profile: %v", err)
 	}
 }
 
