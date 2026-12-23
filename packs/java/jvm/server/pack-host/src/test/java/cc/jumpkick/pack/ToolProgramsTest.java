@@ -19,6 +19,8 @@ class ToolProgramsTest {
                 .containsExactlyEntriesOf(Map.of("GRADLE_USER_HOME", "${HOME}/.gradle"));
         assertThat(ToolPrograms.envDefault(false))
                 .containsExactlyEntriesOf(Map.of("MAVEN_OPTS", "-Duser.home=${HOME}"));
+        assertThat(ToolPrograms.argvDefault(true)).containsExactly("-Duser.home=${HOME}");
+        assertThat(ToolPrograms.argvDefault(false)).isEmpty();
     }
 
     /** jk import takes a build root's settings file as the Java-only jk did. */

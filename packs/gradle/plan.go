@@ -174,6 +174,12 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		// Not keyed: an offline run builds what an online one does, or fails.
 		argv = append(argv[:len(tool.Argv())], append([]string{"--offline"}, args...)...)
 	}
+	if home := jvmtool.MovedHome(env, plat); home != "" {
+		// The build's home is the person's HOME, not the account's its JVM would find (mavenLocal()
+		// reads and writes it; GRADLE_OPTS does not reach the build). Not keyed: the settings under
+		// it are.
+		argv = slices.Insert(argv, len(tool.Argv()), "-Duser.home="+home)
+	}
 
 	kind, label, stage := KindBuild, "gradle "+strings.Join(tasks, " "), "compile"
 	if tests {

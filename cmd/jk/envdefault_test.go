@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"slices"
 	"testing"
 )
 
@@ -43,5 +44,17 @@ func TestWithEnvDefaults(t *testing.T) {
 		return map[string]string{"HOME": "/h"}[k], k == "HOME"
 	}); got["MAVEN_OPTS"] != "-Duser.home=/h" {
 		t.Errorf("MAVEN_OPTS: %v", got)
+	}
+}
+
+func TestWithArgvDefaults(t *testing.T) {
+	argv := []string{"/dist/bin/tool"}
+	defaults := []string{"--home=${HOME}", "--other=${OTHER}", "--plain"}
+	lookup := func(k string) (string, bool) { return "/h h", k == "HOME" }
+	if got := withArgvDefaults(argv, defaults, lookup); !slices.Equal(got, []string{"/dist/bin/tool", "--home=/h h", "--plain"}) {
+		t.Errorf("argv %q", got)
+	}
+	if len(argv) != 1 {
+		t.Errorf("the resolved argv changed: %q", argv)
 	}
 }

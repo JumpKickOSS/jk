@@ -59,6 +59,14 @@ final class ToolPrograms {
         return gradle ? Map.of("GRADLE_USER_HOME", "${HOME}/.gradle") : Map.of("MAVEN_OPTS", "-Duser.home=${HOME}");
     }
 
+    /**
+     * The same for Gradle's {@code user.home}, where {@code mavenLocal()} is: only its command line
+     * carries it into the build ({@code GRADLE_OPTS} sets the launcher's alone).
+     */
+    static List<String> argvDefault(boolean gradle) {
+        return gradle ? List.of("-Duser.home=${HOME}") : List.of();
+    }
+
     /** The program {@code p}'s spec names, or null when it names none of {@link #NAMES}. */
     static @Nullable Map<String, Object> resolve(Map<String, Object> p, JkdFetch.@Nullable Caller through)
             throws InterruptedException {
@@ -106,7 +114,9 @@ final class ToolPrograms {
                     "env",
                     Map.of("JAVA_HOME", javaHome.toString()),
                     "envDefault",
-                    envDefault(gradle));
+                    envDefault(gradle),
+                    "argvDefault",
+                    argvDefault(gradle));
         } catch (IOException | RuntimeException e) {
             return J.obj(
                     "diagnostics",

@@ -10,10 +10,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
@@ -170,6 +174,36 @@ func UserHome(env map[string]string, plat protocol.Platform) string {
 	}
 	return env["HOME"]
 }
+
+// MovedHome is UserHome when it is not the account's home, and "" when it is: a JVM takes user.home
+// from the account (the password database, the account's profile on Windows) and never from HOME,
+// so a tool under a private HOME would read and write the account's ~/.m2 unless it is told.
+// An account that cannot be looked up counts as another home: telling the JVM is harmless.
+func MovedHome(env map[string]string, plat protocol.Platform) string {
+	return movedHome(UserHome(env, plat), accountHome())
+}
+
+func movedHome(home, account string) string {
+	if !filepath.IsAbs(home) || account != "" && osfile.RealPath(home) == osfile.RealPath(account) {
+		return ""
+	}
+	return home
+}
+
+var accountHome = sync.OnceValue(func() string {
+	var u *user.User
+	var err error
+	if runtime.GOOS == "windows" {
+		u, err = user.Current()
+	} else {
+		// Not Current: without the account's record it answers with HOME.
+		u, err = user.LookupId(strconv.Itoa(os.Getuid()))
+	}
+	if err != nil {
+		return ""
+	}
+	return u.HomeDir
+})
 
 // newest is the directories matching pattern, the highest version first.
 func newest(pattern string) []string {

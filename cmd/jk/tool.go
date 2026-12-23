@@ -132,7 +132,8 @@ func (c *client) cmdToolRun(ctx context.Context, inv *args.Invocation) int {
 		}
 		return tui.ExitFailure
 	}
-	return c.runProgramEnv(&protocol.RunCommand{Program: r.Name, Argv: r.Argv}, pos[1:], withEnvDefaults(r.Env, r.EnvDefault, os.LookupEnv))
+	argv := withArgvDefaults(r.Argv, r.ArgvDefault, os.LookupEnv)
+	return c.runProgramEnv(&protocol.RunCommand{Program: r.Name, Argv: argv}, pos[1:], withEnvDefaults(r.Env, r.EnvDefault, os.LookupEnv))
 }
 
 func (c *client) cmdToolInstall(ctx context.Context, inv *args.Invocation) int {

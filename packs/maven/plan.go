@@ -167,6 +167,12 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: argv, Problems: problems}},
 		Cost: &protocol.Cost{Locks: []string{PackName + ":reactor:" + filepath.Clean(m.dir)}},
 	}
+	// Maven's home is the person's HOME, as settingsFiles reads it, not the account's its JVM would
+	// find. Not keyed: the settings under it are. A MAVEN_OPTS of the caller's stands as it is, and
+	// mvn splits the variable at white space, so a home with some cannot be named in it.
+	if home := jvmtool.MovedHome(env, plat); home != "" && !strings.ContainsAny(home, " \t") {
+		a.Run.Exec.Env = map[string]string{"MAVEN_OPTS": "-Duser.home=" + home}
+	}
 	for _, e := range []string{"MAVEN_OPTS", "MAVEN_ARGS"} {
 		a.Inputs = append(a.Inputs, protocol.Input{Role: "env", Env: e})
 	}

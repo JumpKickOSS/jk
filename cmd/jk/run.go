@@ -93,19 +93,36 @@ func withEnvDefaults(env, defaults map[string]string, lookup func(string) (strin
 		if have, ok := lookup(k); ok && have != "" {
 			continue
 		}
-		missing := false
-		val := os.Expand(v, func(name string) string {
-			got, ok := lookup(name)
-			if !ok || got == "" {
-				missing = true
-			}
-			return got
-		})
-		if !missing {
+		if val, ok := expandDefault(v, lookup); ok {
 			out[k] = val
 		}
 	}
 	return out
+}
+
+// withArgvDefaults is argv with those of defaults that name only variables the caller has set, the
+// user's arguments still to come (protocol.ToolResolveResult.ArgvDefault).
+func withArgvDefaults(argv, defaults []string, lookup func(string) (string, bool)) []string {
+	out := slices.Clone(argv)
+	for _, d := range defaults {
+		if val, ok := expandDefault(d, lookup); ok {
+			out = append(out, val)
+		}
+	}
+	return out
+}
+
+// expandDefault is v with "${NAME}" the caller's NAME; ok is false when one is unset or empty.
+func expandDefault(v string, lookup func(string) (string, bool)) (val string, ok bool) {
+	ok = true
+	val = os.Expand(v, func(name string) string {
+		got, set := lookup(name)
+		if !set || got == "" {
+			ok = false
+		}
+		return got
+	})
+	return val, ok
 }
 
 // stdinFile is the program's standard input: jk's own.

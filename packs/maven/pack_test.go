@@ -228,7 +228,8 @@ func TestMemberAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	mvn := mavenHome(t, t.TempDir(), "3.9.15")
-	env := map[string]string{"PATH": filepath.Join(mvn, "bin"), "HOME": t.TempDir()}
+	user := t.TempDir()
+	env := map[string]string{"PATH": filepath.Join(mvn, "bin"), "HOME": user}
 	plat := protocol.Platform{OS: "linux", Arch: "amd64"}
 	tok := "toolchain:jdk:temurin-21.0.5"
 	cases := []struct {
@@ -261,6 +262,10 @@ func TestMemberAction(t *testing.T) {
 			}
 			if a.ID != c.id {
 				t.Errorf("id %q, want %q", a.ID, c.id)
+			}
+			// The test's HOME is not the account's, so Maven's JVM is told it.
+			if got := a.Run.Exec.Env["MAVEN_OPTS"]; got != "-Duser.home="+user {
+				t.Errorf("Maven's home: MAVEN_OPTS %q, want %s", got, user)
 			}
 			if got := strings.Join(a.Run.Exec.Argv[1:], " "); got != c.args {
 				t.Errorf("argv %q, want %q", got, c.args)

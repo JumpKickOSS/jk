@@ -100,8 +100,8 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
     /**
      * As above, the distribution's download through {@code fetcher} (a daemon that holds the
      * network), and Gradle's user home at {@code gradleUserHome} when it is not null ({@code
-     * --gradle-user-home}): a host whose {@code user.home} is not the account's keeps Gradle's
-     * caches and daemon logs there too.
+     * --gradle-user-home}) with this process's {@code user.home}: a host whose {@code user.home} is
+     * not the account's keeps Gradle's caches and daemon logs there too.
      */
     public static GradleModelQuery provisioning(
             Path toolsRoot,
@@ -147,7 +147,13 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
                     major -> installJdk(major, dist.version(), progress));
             List<String> command =
                     new ArrayList<>(List.of(result.tool().binary().toString()));
-            if (gradleUserHome != null) command.addAll(List.of("--gradle-user-home", gradleUserHome.toString()));
+            if (gradleUserHome != null) {
+                command.addAll(List.of(
+                        "--gradle-user-home",
+                        gradleUserHome.toString(),
+                        // mavenLocal() reads the settings.xml of the build's own user.home.
+                        "-Duser.home=" + System.getProperty("user.home")));
+            }
             return new Launch(
                     List.copyOf(command), jdk.javaHome(), "Gradle " + dist.version() + " on JDK " + jdk.major());
         };

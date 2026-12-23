@@ -110,7 +110,8 @@ final class SourceProjectBuilder {
         String tool = resolveTool(projectDir, "gradlew", "gradle");
 
         // GAV: `gradle properties` prints `group: <g>` and `version: <v>`.
-        RunResult props = run(projectDir, javaHome, List.of(tool, "properties", "-q", "--console=plain"), true);
+        RunResult props =
+                run(projectDir, javaHome, List.of(tool, userHomeArg(), "properties", "-q", "--console=plain"), true);
         if (props.exitCode() != 0) {
             throw new IOException("gradle properties failed (exit " + props.exitCode() + ") in " + projectDir);
         }
@@ -120,8 +121,11 @@ final class SourceProjectBuilder {
         requireGav(version, "version", projectDir);
 
         // Build (tests never run): `assemble` compiles + jars main; `-x test` is belt-and-braces.
-        RunResult build =
-                run(projectDir, javaHome, List.of(tool, "assemble", "-x", "test", "-q", "--console=plain"), false);
+        RunResult build = run(
+                projectDir,
+                javaHome,
+                List.of(tool, userHomeArg(), "assemble", "-x", "test", "-q", "--console=plain"),
+                false);
         if (build.exitCode() != 0) {
             throw new IOException("gradle assemble failed (exit " + build.exitCode() + ") in " + projectDir);
         }
@@ -129,6 +133,11 @@ final class SourceProjectBuilder {
         Path jar = selectMainJar(projectDir.resolve("build/libs"), projectDir);
         String artifact = artifactFromJar(jar.getFileName().toString(), version);
         return new Built(group, artifact, version, jar, leafPom(group, artifact, version));
+    }
+
+    /** Gradle's {@code user.home}, which it takes from its command line alone (see {@link #toolHomes}). */
+    private static String userHomeArg() {
+        return "-Duser.home=" + System.getProperty("user.home");
     }
 
     /** Parse a `key: value` line from `gradle properties` output; null if absent/blank/unspecified. */

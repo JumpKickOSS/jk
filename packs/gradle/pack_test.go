@@ -379,7 +379,11 @@ func TestMemberAction(t *testing.T) {
 			if a.Run.Exec.Argv[0] != filepath.Join(g, "bin", "gradle") {
 				t.Errorf("runs %s", a.Run.Exec.Argv[0])
 			}
-			if got := strings.Join(a.Run.Exec.Argv[1:], " "); got != c.args {
+			// The test's HOME is not the account's, so Gradle's JVM is told it.
+			if got := a.Run.Exec.Argv[1]; got != "-Duser.home="+user {
+				t.Errorf("the build's home: %q, want %s", got, user)
+			}
+			if got := strings.Join(a.Run.Exec.Argv[2:], " "); got != c.args {
 				t.Errorf("argv %q, want %q", got, c.args)
 			}
 			var outs []string

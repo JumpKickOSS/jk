@@ -80,13 +80,22 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	// No local Gradle may stand in for the download (jk's discovery probes, PATH among them).
 	e.vars = append(e.vars, "JK_JDK_PROBES=jk")
 
+	// The home a JVM finds for itself is another one, as the account's is to a private HOME (the last
+	// -Duser.home counts, and one on a command line over both).
+	decoy := t.TempDir()
+	for i, kv := range e.vars {
+		if strings.HasPrefix(kv, "JAVA_TOOL_OPTIONS=") {
+			e.vars[i] = kv + " -Duser.home=" + decoy
+		}
+	}
+
 	srvURL, requests := serveGradle(t, gradleHome, version)
 
 	dir := t.TempDir()
 	writeAll(t, filepath.Join(dir, "gradle/wrapper/gradle-wrapper.properties"),
 		"distributionUrl="+strings.ReplaceAll(srvURL, ":", "\\:")+"/gradle-"+version+"-bin.zip\n")
 	writeAll(t, filepath.Join(dir, "settings.gradle.kts"), "rootProject.name = \"shop\"\ninclude(\"lib\", \"app\")\n")
-	writeAll(t, filepath.Join(dir, "build.gradle.kts"), "allprojects {\n    group = \"com.acme\"\n    version = \"1.0.0\"\n}\n")
+	writeAll(t, filepath.Join(dir, "build.gradle.kts"), "allprojects {\n    group = \"com.acme\"\n    version = \"1.0.0\"\n}\nfile(\"home.txt\").writeText(System.getProperty(\"user.home\"))\n")
 	// forkEvery: a fresh test JVM per class, [java.test] classes-per-jvm (JK-W7MW2). An argument
 	// provider's --add-exports is a test JVM argument as jvmArgs are (mockito-errorprone's,
 	// JK-H8AW4); one naming a path on this machine is reported, not written.
@@ -146,6 +155,10 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	// Gradle's user home is the private home's (the pack's user.home), not the account's.
 	if _, err := os.Stat(filepath.Join(e.user, ".gradle", "daemon", version)); err != nil {
 		t.Errorf("Gradle did not run under the private home: %v", err)
+	}
+	// So is the build's own home, where mavenLocal() reads and publishes.
+	if got := read(t, filepath.Join(dir, "home.txt")); got != e.user {
+		t.Errorf("the Gradle build's user.home is %s, want %s", got, e.user)
 	}
 	r = firstJavaBuild(t, e, dir, "build")
 	if r.code != 0 {

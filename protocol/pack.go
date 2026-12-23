@@ -802,8 +802,11 @@ type ToolResolveResult struct {
 	// EnvDefault are variables the program gets only where the caller's environment leaves them
 	// unset (the tool's user home under the caller's HOME). "${NAME}" in a value is the caller's
 	// NAME; a default naming a variable the caller has not set is left out. Env wins over it.
-	EnvDefault  map[string]string `json:"envDefault,omitempty"`
-	Diagnostics []Diagnostic      `json:"diagnostics,omitempty"`
+	EnvDefault map[string]string `json:"envDefault,omitempty"`
+	// ArgvDefault are arguments put between Argv and the user's, for what the program takes by no
+	// variable; "${NAME}" in one is EnvDefault's, and so is the rule for a NAME that is not set.
+	ArgvDefault []string     `json:"argvDefault,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
 }
 
 // MemberReadResult is a member's neutral facts as the pack reads them.

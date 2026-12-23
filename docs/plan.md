@@ -928,7 +928,7 @@ Branch `impfix`: `jk import` takes a build root's
 `settings.gradle*` again (the Java pack's descriptor gives it the role `import`); converting an old
 lock whose every member is refused (an Android project) replaces it, so every verb gives the
 refusal (`protocol.IsRefusal`: an error of kind `unsupported`); `jk gradle` and `jk mvn` follow the caller's `HOME` (`tool/resolve`'s
-`envDefault`: `GRADLE_USER_HOME`, Maven's `user.home`), as do source dependencies' Gradle and Maven
+`envDefault`: `GRADLE_USER_HOME`, Maven's `user.home`; `argvDefault`: Gradle's `user.home`), as do source dependencies' Gradle and Maven
 builds.
 
 What this repository holds against each phase. "Done" means code with tests that pass here
@@ -1033,7 +1033,7 @@ projects; an import's pins are not raised against a solve (a Gradle import runs 
 download through jkd's fetch since branch `solid`); `repo login <id>` needs `--url` unless the id is a host; no device-flow `jk
 auth` (tokens on stdin are stored since branch `zero`), `mvn`/`gradle` passthrough, `jshell`, `node`/`npm`,
 `library`, `repo search|refresh` (git and path dependencies since branch `tk-source-deps`). The pack host and
-its workers now take `user.home` from `HOME` (the JVM read the account's password-database home, so
+its workers now take `user.home` from the `HOME` jkd always gives them, and end without one (the JVM read the account's password-database home, so
 a jkd under a private `HOME`, as in every test, still read the account's `settings.xml` and git
 config).
 

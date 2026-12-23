@@ -129,8 +129,11 @@ outside the tree. Maven reads those and jk does not; that limit belongs to this 
 ## 4. Homes and daemons
 
 The tool's own repository is the person's. Maven runs in the client's environment, so it uses
-`~/.m2` as `mvn` would, and jk copies nothing into its store. Tests give every home a private
-directory under the test's temporary root, and `user.home` too, through `JAVA_TOOL_OPTIONS`.
+`~/.m2` as `mvn` would, and jk copies nothing into its store. One thing differs: when the client's
+`HOME` is not the account's home, the tool's JVM is told it (`MAVEN_OPTS=-Duser.home=…` unless the
+client sets `MAVEN_OPTS`; `-Duser.home=…` on Gradle's command line), so `~/.m2` is one directory for
+the build's key, the tool and `mavenLocal()`. Tests give every home a private directory under the
+test's temporary root.
 Maven has no daemon, and jk starts none. Gradle's daemon is Gradle's own: jk starts builds through
 the wrapper and never manages the daemon. Orchestrating Gradle's internals is an anti-goal.
 

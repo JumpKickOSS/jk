@@ -266,6 +266,14 @@
           },
           "description": "Variables the program gets only where the caller's environment leaves them unset (the tool's user home under the caller's HOME). ${NAME} in a value is the caller's NAME; a default naming a variable the caller has not set is left out. env wins over it."
         },
+        "argvDefault": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Arguments put between argv and the user's, for what the program takes by no variable. ${NAME} in one is the caller's NAME; one naming a variable the caller has not set is left out."
+        },
         "diagnostics": {
           "type": "array",
           "items": {
