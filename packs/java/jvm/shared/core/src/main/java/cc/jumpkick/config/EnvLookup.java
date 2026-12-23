@@ -70,9 +70,8 @@ public final class EnvLookup {
             StampedMemo.bounded(256);
 
     /**
-     * {@link DotEnv#read} behind a freshness memo. Redaction resolves the lookup for every output
-     * line that leaves the engine, so an uncached read here is two file reads per line of
-     * build output. A missing file costs one stat and is never cached.
+     * {@link DotEnv#read} behind a freshness memo: a build resolves the lookup many times per module,
+     * and an uncached read is two file reads each time. A missing file costs one stat and is never cached.
      */
     private static @Nullable Map<String, String> readCached(Path file) {
         Path key = file.toAbsolutePath().normalize();
@@ -117,11 +116,10 @@ public final class EnvLookup {
     }
 
     /**
-     * The enclosing workspace root for {@code moduleDir}, remembered for the request. Redaction
-     * resolves the lookup for every output line, and the walk is an ancestor scan with a {@code
-     * jk.toml} read per level. Scoped to the request rather than the process: a directory looked up
+     * The enclosing workspace root for {@code moduleDir}, remembered for the request:
+     * the walk is an ancestor scan with a {@code jk.toml} read per level. Scoped to the request rather than the process: a directory looked up
      * before it was a member (a standalone project later added, a branch switch) must see its root's
-     * {@code .env}, and that root's secrets masked, on the next request.
+     * {@code .env} on the next request.
      */
     private static Optional<Path> workspaceRoot(Path moduleDir) {
         return RequestScope.current().get(new RootKey(moduleDir.toAbsolutePath().normalize()), key -> {

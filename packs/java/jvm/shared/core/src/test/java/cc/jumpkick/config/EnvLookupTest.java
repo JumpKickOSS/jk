@@ -48,8 +48,7 @@ class EnvLookupTest {
         Files.writeString(module.resolve(".env"), "TOKEN=first\n");
         assertThat(EnvLookup.forModule(module, name -> null).get("TOKEN")).isEqualTo("first");
 
-        // Redaction resolves per output line, so reads are memoizedbut an edit
-        // (new size/mtime) must invalidate.
+        // Reads are memoized, but an edit (new size/mtime) must invalidate.
         Files.writeString(module.resolve(".env"), "TOKEN=second-longer\n");
         Files.setLastModifiedTime(module.resolve(".env"), FileTime.fromMillis(System.currentTimeMillis() + 2_000));
 

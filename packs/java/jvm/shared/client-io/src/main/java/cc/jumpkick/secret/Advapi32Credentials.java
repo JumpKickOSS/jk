@@ -21,9 +21,7 @@ import org.jspecify.annotations.Nullable;
  * advapi32}, called through the foreign-function API. Every call answers its Win32 error, captured
  * with the call ({@code GetLastError}), so nothing between the call and the read can overwrite it.
  *
- * <p>The handles are bound on first use, never while a native image is built: an image that
- * initialized a class holding downcall handles at build time does not link. The four downcall
- * shapes are registered in this module's {@code reachability-metadata.json}.
+ * <p>The handles are bound on first use.
  */
 final class Advapi32Credentials implements WindowsCredentialBackend.Calls {
 

@@ -14,7 +14,8 @@ reservation).
 
 ## 1. The Java-only jk, rule by rule
 
-Paths are in `~/src/oss/jk-java`; `E/` is `server/engine/src/main/java/cc/jumpkick/`, `O/` is
+Paths are in the frozen Java-only jk, `~/src/oss/jk-java`, and many of the classes named here exist
+only there (`packs/java/jvm` keeps what the pack host reaches); `E/` is `server/engine/src/main/java/cc/jumpkick/`, `O/` is
 `server/test-orchestrator/src/main/java/cc/jumpkick/orchestrator/`.
 
 **Default heap from free memory and concurrency (`E/engine/plugin/HeapPlan.java`).**
@@ -829,8 +830,8 @@ Status: built (2026-12-02, worker S86). Section 11 left every test JVM whose hea
 on the first heap (a quarter of jkd's budget, at most 2 GiB) on every run; section 14 left a suite
 of a fresh JVM per class (`[java.test] classes-per-jvm`) at half the cores at once.
 
-**What the Java-only jk did** (section 1, read again in `LearnedHeaps`, `JUnitLauncher`,
-`WorkerGc`): per (project, module, kind, JDK feature) the last ten heap peaks, a peak being the
+**What the Java-only jk did** (section 1, read again in jk-java's `LearnedHeaps`,
+`JUnitLauncher`, `WorkerGc`): per (project, module, kind, JDK feature) the last ten heap peaks, a peak being the
 largest occupancy before a collection in the JVM's `-Xlog:gc` file (or resident less 96 MiB); the
 next heap `max(peaks) × 1.3` (× 1.5 on CI), whole 64 MiB, at least 256 MiB, at most a quarter of RAM;
 the first heap `min(budget / 4, 2 GiB)`; a run that ran out wrote the heap that ran out as a peak;

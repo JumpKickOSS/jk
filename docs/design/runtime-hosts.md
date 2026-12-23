@@ -219,8 +219,8 @@ the process count have a measured path to closing; the CPU gap and the client st
 
 ## 1. The Java jk engine, as its source says
 
-Paths are in the frozen Java-only jk, `~/src/oss/jk-java` (`E` = `server/engine/src/main/java/cc/jumpkick`; the same
-file is in `packs/java/jvm` here, as cut on 2026-11-29).
+Paths are in the frozen Java-only jk, `~/src/oss/jk-java` (`E` = `server/engine/src/main/java/cc/jumpkick`). Many of
+the classes named here exist only there: `packs/java/jvm` keeps what the pack host reaches.
 
 **Topology.** The native client spawns one engine JVM per (state directory, artifact store), so
 one per user home, serving every workspace on the machine (`docs/contributors/architecture.md`
@@ -348,7 +348,7 @@ multiplex worker pages and flag reference, `startup_options.cc`. sbt `Defaults.s
 the `sbt` launcher script (6f97eda). Bleep `MachineResources.scala`, `JvmPool.scala` (8d15714).
 
 What jk takes: per-module or per-suite forks with a claim queue inside one run (Surefire, Mill,
-jk's own `PullWorkerPool`), never reuse across runs by default (everyone but Bleep and sbt's new
+the Java-only jk's `PullWorkerPool`), never reuse across runs by default (everyone but Bleep and sbt's new
 opt-in); a heap for every test fork rather than the JVM's 25 % of RAM each (Gradle, Bleep);
 health-based expiry and a low-memory stop for its own resident JVMs (Gradle); reuse keyed on the
 exact runtime and flags (Gradle, Bazel); a JVM per toolchain, not per workspace (Mill's Zinc
@@ -465,7 +465,7 @@ The rest of this section calls either a runtime host where the rule is the same.
 
 There is one runtime host per (pack, toolchain identity, launch) per jkd, not per workspace. The
 key is what the engine's compiler key was: the runtime it runs on, the pack's own jars, the
-environment, the launch flags (`JavaCompilerHost.residentKey`). Classpaths, processor paths and
+environment, the launch flags (jk-java's `JavaCompilerHost.residentKey`). Classpaths, processor paths and
 workspaces are not in it; the host keeps what depends on them in its own caches (processor class
 loaders are already shared this way, `ZincJavaCompiler.ProcessorLoad`).
 

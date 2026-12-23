@@ -23,10 +23,9 @@ import org.jspecify.annotations.Nullable;
  * The one logger a jk process writes through: a facade over {@link System.Logger} with the four
  * levels jk uses ({@code debug}, {@code info}, {@code warn}, {@code error}), a {@code key=value}
  * suffix for structured detail, and {@link #install}, which binds the JDK logging backend to one
- * stream, one line format and one redaction. There is no framework underneath — the CLI never
- * calls this class, a worker binds its own stderr, and the engine binds the stream its
- * size-capped log sink owns, so the cap and the redaction cover every line. A JVM nothing
- * installs (a test JVM) binds {@code System.err} at the level {@value #LEVEL_PROPERTY} names, when set.
+ * stream, one line format and one redaction. There is no framework underneath: a forked plugin
+ * worker installs it on its own stderr, and a JVM nothing installs (the pack host, a test JVM) binds
+ * {@code System.err} at the level {@value #LEVEL_PROPERTY} names, when set.
  */
 public final class Log {
 
@@ -127,8 +126,7 @@ public final class Log {
      * written as one {@code HH:mm:ss.SSS LEVEL message} line (a cause follows as its stack), and
      * the whole text passes through {@code redact} first. The level is jk's alone on purpose: at
      * DEBUG the JDK's HTTP server and TLS internals would otherwise drown jk's lines. Replaces
-     * whatever handlers the backend had; calling it again re-binds — the engine does so once its
-     * log sink has taken over {@code System.err}.
+     * whatever handlers the backend had; calling it again re-binds.
      */
     public static void install(PrintStream out, System.Logger.Level level, UnaryOperator<String> redact) {
         Logger root = Logger.getLogger("");

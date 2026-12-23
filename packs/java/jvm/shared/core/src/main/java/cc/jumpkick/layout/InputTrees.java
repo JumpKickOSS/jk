@@ -40,10 +40,9 @@ public final class InputTrees {
 
     public static Snapshot of(Path root, String skipId) {
         Path abs = root.toAbsolutePath().normalize();
-        // Off a request there is no finishJob to release retained bytes, so never retain or
-        // charge — live-walk, which is what every pre-VFS caller did anyway.
+        // Off a request nothing releases retained bytes, so never retain or charge: walk live.
         if (!RequestScope.hasRequest()) return live(abs, skipId);
-        // Build output is never in the VFS (vfs.md): this job writes it, so a listing memoized at
+        // Build output is never memoized: this job writes it, so a listing memoized at
         // one step is stale by the next. A generated-source root reached through the request
         // collectors (the groovyc compile set walks KSP and plugin-contributed roots under target/)
         // is answered live on every ask — never retained, never charged, never memoized.
