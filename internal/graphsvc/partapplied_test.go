@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -135,6 +136,33 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestUnansweredFileWrittenInTheFuture: a file the pack never answers for, written "in the future"
+// (a clock set back, an archive), asks for one more pass at most, not one with every question.
+func TestUnansweredFileWrittenInTheFuture(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, fixture)
+	writeFile(t, root, "gen/odd.go", "package gen\n")
+	src := &fakeSource{root: root, exact: true, silent: []string{"gen/odd.go", "odd.go"}}
+	writeFile(t, root, "odd.go", "package m\n")
+	later := time.Now().Add(48 * time.Hour)
+	if err := os.Chtimes(filepath.Join(root, "odd.go"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	s := newService(t, t.TempDir(), src, nil)
+	for range 4 {
+		v, err := s.Settled(context.Background(), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !v.Exact {
+			t.Errorf("not exact: %s", v.Note)
+		}
+	}
+	if n := src.callCount(); n > 2 {
+		t.Errorf("%d passes for four questions with nothing changed", n)
 	}
 }
 

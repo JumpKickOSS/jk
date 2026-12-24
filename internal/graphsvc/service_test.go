@@ -72,6 +72,8 @@ type fakeSource struct {
 	whole bool
 	// also are files the pack reads whether or not the call names them, once they exist.
 	also []string
+	// silent are the files no answer covers, whatever the call names.
+	silent []string
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -188,6 +190,9 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 		}
 		if p.Quick && slices.Contains(later, path) || p.Background && slices.Contains(f.cold, path) {
 			partial = true
+			continue
+		}
+		if slices.Contains(f.silent, path) {
 			continue
 		}
 		if f.alwaysPartial {

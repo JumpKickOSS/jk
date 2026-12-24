@@ -54,6 +54,9 @@ type fileRec struct {
 	// routes are declared on (mounts.go).
 	Mounts []graph.MountFact `json:"mounts,omitempty"`
 	Scopes []string          `json:"scopes,omitempty"`
+	// seen is the file's folded stamp when a refresh of this daemon last read it, Mod's value
+	// before the racy rule zeroes it; 0 when none did (Mod then says).
+	seen int64
 }
 
 // partialRetry is how long a refresh waits before parsing a partially read file again.
@@ -829,7 +832,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 			rec = &fileRec{Path: r.path}
 			st.files[r.path] = rec
 		}
-		rec.Size, rec.Mod = r.e.size, r.e.mod
+		rec.Size, rec.Mod, rec.seen = r.e.size, r.e.mod, r.e.mod
 		if now.Sub(time.Unix(0, r.e.write)) < racyWindow {
 			rec.Mod = 0
 		}

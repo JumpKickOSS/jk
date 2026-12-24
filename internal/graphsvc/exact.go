@@ -1,6 +1,7 @@
 package graphsvc
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -458,7 +459,6 @@ func (st *wsState) currentFacts(paths []string, pack string) bool {
 // content; a file the answer does not cover loses that pack's facts. A pack that failed keeps
 // its previous facts. Caller holds st.mu.
 func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) {
-	started := st.started[j.dir]
 	delete(st.running, j.dir)
 	delete(st.started, j.dir)
 	delete(st.runKeys, j.dir)
@@ -598,14 +598,20 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			kinds[path.Ext(p)] = true
 		}
 		// gone reports whether p, which the pack did not answer for, may be a file it reads that was
-		// not there when it looked: written since the pass started, the content being the one on
-		// record (else the next refresh sees the change).
-		gone := func(p string) bool {
-			if len(kinds) > 0 && !kinds[path.Ext(p)] {
+		// not there when it looked: its stamp is not the one the refresh before the pass recorded.
+		// The next refresh records the new stamp, so a stamp says it once.
+		gone := func(p string, rec *fileRec) bool {
+			was := cmp.Or(rec.seen, rec.Mod)
+			if was == 0 || len(kinds) > 0 && !kinds[path.Ext(p)] {
 				return false
 			}
 			s, _, err := fstamp.Stat(filepath.Join(st.root, filepath.FromSlash(p)))
-			return err != nil || max(s.Mtime, s.Ctime) >= started.Add(-clockTick).UnixNano()
+			if err != nil {
+				return true
+			}
+			now := s.Fold()
+			rec.seen = now
+			return now != was
 		}
 		for _, p := range j.files {
 			rec := st.files[p]
@@ -630,7 +636,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				}
 				// Facts it had and has no more: read again once, for the file may be back. A partial
 				// answer leaves files out by itself, and a whole one follows.
-				m.Behind = m.Behind || !pr.partial && (idx >= 0 || gone(p))
+				m.Behind = m.Behind || !pr.partial && (idx >= 0 || gone(p, rec))
 				continue
 			}
 			if d := part.Files[0].Digest; d != "" && d != rec.Digest {
@@ -702,10 +708,6 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 	}
 	st.persistLater()
 }
-
-// clockTick is how far a file's times may lie behind the clock they are compared with (a file
-// system stamps with the system's timer tick).
-const clockTick = 20 * time.Millisecond
 
 // setEnvKey records that m's facts from pack are of the environment with identity key.
 func setEnvKey(m *memberRec, pack, key string) {
