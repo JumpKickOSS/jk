@@ -413,7 +413,7 @@ func goldenGoVerbs(t *testing.T, e *env) {
 				t.Errorf("TestAdd: %v", res)
 			}
 		case "TestSlow":
-			if loc := jobj(res["location"]); res["outcome"] != "skipped" || res["message"] != "JK_E2E_SLOW not set" || loc["file"] != "calc_test.go" || jnum(loc["line"]) < 1 {
+			if loc := jobj(res["location"]); res["outcome"] != "skipped" || res["message"] != "JK_E2E_SLOW not set" || loc["file"] != "calc/calc_test.go" || jnum(loc["line"]) < 1 {
 				t.Errorf("TestSlow: %v", res)
 			}
 		}
