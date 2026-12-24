@@ -168,6 +168,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   recorded, unless `CI_VALUE` was in a `.env` or named in `[env]`. Such a test's result also no longer
   goes to a remote cache, and its cache record holds a digest where it held the value: delete
   `~/.jk/cache` and `~/.jk/journal` to be rid of older ones.
+- **Java: resolving no longer leaves files in the store.** Each version list read from a repository
+  left a `.put-*.tmp` file in `~/.jk/store/repos` for good. Downloads now also delete those older
+  than six hours, as a killed jk leaves.
 
 ## 0.74.0
 

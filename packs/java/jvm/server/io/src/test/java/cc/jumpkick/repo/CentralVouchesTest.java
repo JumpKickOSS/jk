@@ -137,9 +137,9 @@ class CentralVouchesTest {
                 "<metadata><versioning><latest>1.0</latest></versioning></metadata>".getBytes(StandardCharsets.UTF_8));
         transport.publish(CENTRAL + METADATA, fresh);
 
-        MavenRepo.Fetched fetched = repo(tmp, true).fetchMetadata(WIDGET);
+        byte[] fetched = repo(tmp, true).fetchMetadata(WIDGET);
 
-        assertThat(Files.readAllBytes(fetched.cachePath())).isEqualTo(fresh);
+        assertThat(fetched).isEqualTo(fresh);
         assertThat(transport.requests).containsExactly(CENTRAL + METADATA);
     }
 

@@ -5,6 +5,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.HostRateLimiter;
 import cc.jumpkick.http.SafeUri;
@@ -26,6 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
@@ -82,6 +84,12 @@ final class DownloadLeg {
     private final AtomicInteger bodiesServed = new AtomicInteger();
 
     private final AtomicInteger bodiesMissed = new AtomicInteger();
+
+    /** What a download's temp in {@link #shard} is called; no artifact's directory starts with it. */
+    static final String TEMP_PREFIX = ".put-";
+
+    /** Whether this leg has swept {@link #shard} of the temps a killed process left. */
+    private final AtomicBoolean swept = new AtomicBoolean();
 
     DownloadLeg(
             String name,
@@ -198,7 +206,9 @@ final class DownloadLeg {
             throws IOException, InterruptedException {
         checkAbort(abort, coord);
         Files.createDirectories(shard);
-        Path tmp = Files.createTempFile(shard, ".put-", ".tmp");
+        // A host killed mid-download ran no clean-up: its temps go before this repository's first.
+        if (swept.compareAndSet(false, true)) StaleScratch.sweep(shard, TEMP_PREFIX);
+        Path tmp = Files.createTempFile(shard, TEMP_PREFIX, ".tmp");
         Streamed streamed = null;
         ChecksumSidecars.@Nullable Published kept = null;
         try {

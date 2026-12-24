@@ -165,3 +165,50 @@ func TestJavaRateLimitEveryRepository(t *testing.T) {
 		}
 	}
 }
+
+// TestJavaLockAndBuildLeaveNoTempInTheStore: a fresh home's jk lock, then a build, read version
+// lists, POMs and jars over HTTP, and no file of a download under way (.put-*.tmp) stays in the
+// store: each version list read left one for good.
+func TestJavaLockAndBuildLeaveNoTempInTheStore(t *testing.T) {
+	e, dir, central, backup := failoverEnv(t, nil)
+	var lists atomic.Int64
+	for _, m := range []*earlyMirror{central, backup} {
+		inner := m.srv.Config.Handler
+		m.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			if strings.HasSuffix(q.URL.Path, "/maven-metadata.xml") {
+				lists.Add(1)
+			}
+			inner.ServeHTTP(w, q)
+		})
+	}
+	// A version range: the resolve reads what versions there are.
+	manifest := read(t, filepath.Join(dir, "jk.toml"))
+	write(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "com.fake:extra:1.0", "com.fake:extra:[1.0,2.0)", 1))
+	for _, args := range [][]string{{"lock"}, {"build", "-S"}} {
+		if r := e.jk(dir, args...); r.code != 0 {
+			t.Fatalf("jk %s: %s", strings.Join(args, " "), r)
+		}
+	}
+	if lists.Load() == 0 {
+		t.Fatal("no version list was read over HTTP: the test proves nothing")
+	}
+	store := ""
+	for _, kv := range e.vars {
+		if v, ok := strings.CutPrefix(kv, "JK_STORE_DIR="); ok {
+			store = v
+		}
+	}
+	if !dirExists(filepath.Join(store, "repos")) {
+		t.Fatalf("the store %q holds no repository's files: the test proves nothing", store)
+	}
+	var left []string
+	_ = filepath.WalkDir(store, func(p string, d os.DirEntry, err error) error {
+		if err == nil && strings.HasPrefix(d.Name(), ".put-") {
+			left = append(left, p)
+		}
+		return nil
+	})
+	if len(left) > 0 {
+		t.Errorf("%d version lists read, %d temporary files left:\n  %s", lists.Load(), len(left), strings.Join(left, "\n  "))
+	}
+}

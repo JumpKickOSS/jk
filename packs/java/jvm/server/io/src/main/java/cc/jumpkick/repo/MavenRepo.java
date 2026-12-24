@@ -65,6 +65,10 @@ public final class MavenRepo {
     /** As {@link #FLIGHTS}, for a published checksum: the members of a workspace want the same ones at once. */
     private static final SingleFlight<Optional<RepoTransport.Answer>> CHECKSUMS = new SingleFlight<>(failure -> false);
 
+    /** {@link #FLIGHTS} for version lists, which are read as bytes and never stored as files. */
+    private static final SingleFlight<byte[]> METADATA_FLIGHTS =
+            new SingleFlight<>(failure -> failure instanceof FetchAbortedException);
+
     private final String name;
     private final URI baseUrl;
 
@@ -612,7 +616,7 @@ public final class MavenRepo {
     }
 
     public Fetched fetchPom(Coordinate coord) throws IOException, InterruptedException {
-        return fetch(coord, MavenLayout.pomPath(coord), true, Leg.RESOLVE);
+        return fetch(coord, MavenLayout.pomPath(coord), Leg.RESOLVE);
     }
 
     /**
@@ -620,7 +624,7 @@ public final class MavenRepo {
      * input, which no lock row pins, so a copy jk stored answers as stored, with no checksum read.
      */
     public Fetched fetchModuleMetadata(Coordinate coord) throws IOException, InterruptedException {
-        return fetch(coord, MavenLayout.artifactPath(coord), true, Leg.RESOLVE);
+        return fetch(coord, MavenLayout.artifactPath(coord), Leg.RESOLVE);
     }
 
     public Fetched fetchArtifact(Coordinate coord) throws IOException, InterruptedException {
@@ -634,7 +638,7 @@ public final class MavenRepo {
      * network leg starts and right after the host permit is granted, never mid-download.
      */
     public Fetched fetchArtifact(Coordinate coord, BooleanSupplier abort) throws IOException, InterruptedException {
-        return fetch(coord, MavenLayout.artifactPath(coord), true, Leg.ARTIFACT, abort, null);
+        return fetch(coord, MavenLayout.artifactPath(coord), Leg.ARTIFACT, abort, null);
     }
 
     /**
@@ -645,7 +649,7 @@ public final class MavenRepo {
      */
     public Fetched fetchArtifact(Coordinate coord, @Nullable String expectedSha256, BooleanSupplier abort)
             throws IOException, InterruptedException {
-        return fetch(coord, MavenLayout.artifactPath(coord), true, Leg.ARTIFACT, abort, expectedSha256);
+        return fetch(coord, MavenLayout.artifactPath(coord), Leg.ARTIFACT, abort, expectedSha256);
     }
 
     /**
@@ -706,10 +710,29 @@ public final class MavenRepo {
         return repoStore.locate(MavenLayout.pomPath(coord)).isPresent();
     }
 
-    public Fetched fetchMetadata(Coordinate coord) throws IOException, InterruptedException {
+    /** The {@code maven-metadata.xml} this repository serves for {@code coord}, read from it now. */
+    public byte[] fetchMetadata(Coordinate coord) throws IOException, InterruptedException {
         // maven-metadata.xml has no version key and is stale offline, so it's
         // never mirrored; offline version enumeration uses availableVersions.
-        return fetch(coord, MavenLayout.metadataPath(coord), false, Leg.RESOLVE);
+        String relativePath = MavenLayout.metadataPath(coord);
+        if (offlineRemote()) {
+            return Files.readAllBytes(
+                    localMirror.offline(coord, relativePath, null).cachePath());
+        }
+        reachability.refuseIfUnreachable();
+        URI uri = fetchBase.resolve(sourcePath(relativePath));
+        boolean force = SessionContext.current().config().forceOr(false);
+        // Read inside the flight: every caller that joined it gets the bytes, and the temp they
+        // landed in has no reader once it ends. Metadata publishes no checksum worth reading.
+        return METADATA_FLIGHTS.run(
+                Arrays.asList(repoStore.root(), uri, force, credential),
+                () -> fetchRemote(coord, relativePath, uri, uri, null, Leg.RESOLVE, NO_ABORT, null, force, stored -> {
+                    try {
+                        return Files.readAllBytes(stored.path());
+                    } finally {
+                        deleteTemp(stored.path());
+                    }
+                }));
     }
 
     /**
@@ -739,9 +762,7 @@ public final class MavenRepo {
         URI uri = fetchBase.resolve(MavenLayout.metadataPath(coord));
         byte[] xml;
         try {
-            xml = metadataCache != null
-                    ? cachedMetadata(uri)
-                    : Files.readAllBytes(fetchMetadata(coord).cachePath());
+            xml = metadataCache != null ? cachedMetadata(uri) : fetchMetadata(coord);
         } catch (ArtifactNotFoundException notFound) {
             return local() ? VersionDirectories.of(fetchBase, coord) : List.of();
         } catch (IOException transport) {
@@ -792,22 +813,15 @@ public final class MavenRepo {
     /** Abort supplier for callers with no abort semantics (POM / metadata legs). */
     private static final BooleanSupplier NO_ABORT = () -> false;
 
-    private Fetched fetch(Coordinate coord, String relativePath, boolean mirror, Leg leg)
-            throws IOException, InterruptedException {
-        return fetch(coord, relativePath, mirror, leg, NO_ABORT, null);
+    private Fetched fetch(Coordinate coord, String relativePath, Leg leg) throws IOException, InterruptedException {
+        return fetch(coord, relativePath, leg, NO_ABORT, null);
     }
 
     private Fetched fetch(
-            Coordinate coord,
-            String relativePath,
-            boolean mirror,
-            Leg leg,
-            BooleanSupplier abort,
-            @Nullable String expectedSha256)
+            Coordinate coord, String relativePath, Leg leg, BooleanSupplier abort, @Nullable String expectedSha256)
             throws IOException, InterruptedException {
         // A non-unique snapshot's stored file is looked at and replaced under one lock (MovingSnapshots).
-        try (KeyedLocks.Held held =
-                mirror ? MovingSnapshots.hold(coord, repoStore.root(), relativePath) : MovingSnapshots.NONE) {
+        try (KeyedLocks.Held held = MovingSnapshots.hold(coord, repoStore.root(), relativePath)) {
             if (offlineRemote()) {
                 return localMirror.offline(coord, relativePath, expectedSha256);
             }
@@ -817,7 +831,7 @@ public final class MavenRepo {
             // A copy this look finds and declines (unconfirmed, disowned, evicted) goes to the network;
             // only a miss lets the flight take a copy that appears meanwhile.
             boolean missed = false;
-            if (mirror && !force) {
+            if (!force) {
                 missed = repoStore.locate(relativePath).isEmpty();
                 if (!missed) {
                     Optional<Fetched> local = mirrored(coord, relativePath, leg, expectedSha256, abort);
@@ -829,14 +843,30 @@ public final class MavenRepo {
             storeMissed.run();
             // The same file into the same store under the same pin and credential: one download,
             // whoever asks. Two repositories at one URL with different credentials never share one.
-            List<Object> flight = Arrays.asList(repoStore.root(), uri, mirror, leg, expectedSha256, force, credential);
+            List<Object> flight = Arrays.asList(repoStore.root(), uri, leg, expectedSha256, force, credential);
             boolean lookAgain = missed;
             return FLIGHTS.run(flight, () -> {
                 if (lookAgain) {
                     Optional<Fetched> placed = localMirror.placedSinceMiss(relativePath, expectedSha256);
                     if (placed.isPresent()) return placed.get();
                 }
-                return fetchRemote(coord, relativePath, uri, mirror, leg, abort, expectedSha256, force);
+                // Immutable release files prefer the mirror; metadata stays on Central (see CentralMirror).
+                URI primary = centralMirror.routeForDownload(uri);
+                // The sidecars of a Central file are asked of the mirror first and of Central only for
+                // what the mirror lacks (Central alone under JK_CENTRAL_MIRROR=bytes). A pinned file
+                // reads none: the pin is the authority.
+                DownloadLeg.Vouch vouch = expectedSha256 == null ? vouchFor(uri) : null;
+                return fetchRemote(
+                        coord,
+                        relativePath,
+                        primary,
+                        uri,
+                        vouch,
+                        leg,
+                        abort,
+                        expectedSha256,
+                        force,
+                        stored -> placeDownload(coord, relativePath, uri, stored));
             });
         }
     }
@@ -854,16 +884,45 @@ public final class MavenRepo {
      */
     static volatile Runnable storeMissed = () -> {};
 
-    /** {@link #fetch}'s network leg, once the store has missed. */
-    private Fetched fetchRemote(
+    /** What becomes of a verified download: it owns the temp the bytes landed in, and leaves none behind. */
+    @FunctionalInterface
+    private interface Landing<T> {
+        T land(DownloadLeg.Downloaded stored) throws IOException, InterruptedException;
+    }
+
+    /** {@link #fetch}'s landing: the download placed in the store, its temp gone. */
+    private Fetched placeDownload(Coordinate coord, String relativePath, URI uri, DownloadLeg.Downloaded stored)
+            throws IOException, InterruptedException {
+        // The download temp goes whether the placement copies it or refuses it (a slot in
+        // the local repository holding bytes JumpKick did not write).
+        Path placed;
+        try {
+            placed = placeArtifact(coord, relativePath, stored.path(), stored.sha256());
+        } catch (IOException | RuntimeException refused) {
+            deleteTemp(stored.path());
+            throw refused;
+        }
+        if (!placed.equals(stored.path())) deleteTemp(stored.path());
+        keep(relativePath, stored.sha256(), stored.kept());
+        verified.put(relativePath, stored.sha256());
+        return new Fetched(uri, placed, stored.sha256(), stored.size());
+    }
+
+    /**
+     * The network leg of a fetch, once the store has missed: {@code uri} downloaded, from {@code
+     * primary} first when that is Central's mirror, then handed to {@code landing}.
+     */
+    private <T> T fetchRemote(
             Coordinate coord,
             String relativePath,
+            URI primary,
             URI uri,
-            boolean mirror,
+            DownloadLeg.@Nullable Vouch vouch,
             Leg leg,
             BooleanSupplier abort,
             @Nullable String expectedSha256,
-            boolean force)
+            boolean force,
+            Landing<T> landing)
             throws IOException, InterruptedException {
         // A miss this repository already answered is answered again without a request; a catalog's
         // for an hour, a POM's or artifact's for the metadata cache's day.
@@ -871,12 +930,6 @@ public final class MavenRepo {
         if (!force && misses.known(uri)) {
             throw new ArtifactNotFoundException("not found in " + name + ": " + uri, coord);
         }
-        // Immutable release files prefer the mirror; metadata stays on Central (see CentralMirror).
-        URI primary = mirror ? centralMirror.routeForDownload(uri) : uri;
-        // The sidecars of a Central file are asked of the mirror first and of Central only for
-        // what the mirror lacks (Central alone under JK_CENTRAL_MIRROR=bytes). A pinned file reads
-        // none: the pin is the authority. Metadata publishes none worth reading.
-        DownloadLeg.Vouch vouch = mirror && expectedSha256 == null ? vouchFor(uri) : null;
         // The network leg runs under the host's permit (DownloadLeg). Warm mirror hits short-circuit
         // above, so re-locks stay uncapped, but a cold lock's fan-out is bounded to what the host
         // tolerates.
@@ -900,21 +953,7 @@ public final class MavenRepo {
             }
             SessionContext.current().io().remoteDown(stored.size());
             misses.forget(uri);
-            Path placed = stored.path();
-            if (mirror) {
-                // The download temp goes whether the placement copies it or refuses it (a slot in
-                // the local repository holding bytes JumpKick did not write).
-                try {
-                    placed = placeArtifact(coord, relativePath, stored.path(), stored.sha256());
-                } catch (IOException | RuntimeException refused) {
-                    deleteTemp(stored.path());
-                    throw refused;
-                }
-                if (!placed.equals(stored.path())) deleteTemp(stored.path());
-                keep(relativePath, stored.sha256(), stored.kept());
-                verified.put(relativePath, stored.sha256());
-            }
-            return new Fetched(uri, placed, stored.sha256(), stored.size());
+            return landing.land(stored);
         } catch (ArtifactNotFoundException missing) {
             // A non-unique snapshot missing now is there after the next install or deploy.
             if (misses == RepoMisses.CATALOGS || !MovingSnapshots.moving(coord)) misses.record(uri);
