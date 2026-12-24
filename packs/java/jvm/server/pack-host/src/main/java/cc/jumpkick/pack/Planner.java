@@ -595,6 +595,12 @@ final class Planner {
         /** Directories searched for their own directories that hold a {@code src} (PlanReads.holders). */
         final Set<String> searchedForSrc = new TreeSet<>();
 
+        /** Reports a source root a manifest names, a directory or one file, whether it is there or not. */
+        void readRoot(Path member, String root) {
+            Path p = SiblingGraph.norm(member.resolve(root));
+            (Files.isRegularFile(p) ? readFiles : readTrees).add(p.toString());
+        }
+
         /** The members {@code jk image} builds an image of ({@link Images#choose}). */
         final Set<String> images = new TreeSet<>();
 

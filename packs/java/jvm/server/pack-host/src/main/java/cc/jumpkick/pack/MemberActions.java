@@ -630,9 +630,11 @@ final class MemberActions {
     /**
      * Whether {@code s} has tests to compile (its test compile is planned when tests are wanted):
      * Java under its test root or the selection's suite roots ({@code suiteRoots}), or Kotlin,
-     * Groovy or Scala test sources.
+     * Groovy or Scala test sources. Its {@code [java.test] extra-src} roots are reported as read,
+     * empty and absent ones too: the first source there is a test to compile.
      */
-    static boolean compilesTests(Members.Member s, List<String> suiteRoots) {
+    private boolean compilesTests(Members.Member s, List<String> suiteRoots) {
+        for (String root : s.build().build().testExtraSrc()) seams.picked().readRoot(s.dir(), root);
         if (Planner.hasFiles(s.dir(), Planner.Layout.of(s).testRoot(), ".java")) return true;
         for (String root : suiteRoots) {
             if (Planner.hasFiles(s.dir(), root, ".java")) return true;
@@ -663,10 +665,15 @@ final class MemberActions {
         return out;
     }
 
-    /** Whether {@code s} has test fixtures to compile ({@code [java.test] fixtures} holding Java). */
-    static boolean hasFixtures(Members.Member s) {
-        return s.build().build().fixtures() != null
-                && Planner.hasFiles(s.dir(), s.build().build().fixtures(), ".java");
+    /**
+     * Whether {@code s} has test fixtures to compile ({@code [java.test] fixtures} holding Java);
+     * their root is reported as read.
+     */
+    private boolean hasFixtures(Members.Member s) {
+        String root = s.build().build().fixtures();
+        if (root == null) return false;
+        seams.picked().readRoot(s.dir(), root);
+        return Planner.hasFiles(s.dir(), root, ".java");
     }
 
     /**
@@ -717,8 +724,7 @@ final class MemberActions {
             List<Path> files = new ArrayList<>();
             // Read here, by digest: jkd's plan cache keeps this plan only while they are as read
             // (the tree for a file added or removed, each file below for its content).
-            if (Files.isDirectory(p)) seams.picked().readTrees.add(p.toString());
-            else seams.picked().readFiles.add(p.toString());
+            seams.picked().readRoot(dir, extra);
             if (Files.isRegularFile(p)) {
                 files.add(p);
             } else if (Files.isDirectory(p)) {
