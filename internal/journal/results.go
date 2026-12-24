@@ -1399,8 +1399,8 @@ func (v *view) testStepFailed() (string, bool) {
 }
 
 type rollup struct {
-	fail, skip, pass, total, unrun, reruns int
-	ms                                     int64
+	fail, skip, pass, total, unrun, reruns, down int
+	ms                                           int64
 }
 
 func (v *view) rollup() rollup {
@@ -1412,6 +1412,7 @@ func (v *view) rollup() rollup {
 		r.total += c.total
 		r.unrun += c.replayed
 		r.reruns += c.reruns
+		r.down += c.down
 		if c.cases {
 			r.ms += c.ms
 		}
@@ -1449,7 +1450,7 @@ func (v *view) testsCount(sb *strings.Builder) bool {
 		step, stepFailed := v.testStepFailed()
 		sb.WriteString("Tests: ")
 		switch {
-		case v.succeeded && roll.fail == 0 && !stepFailed:
+		case v.succeeded && roll.fail == 0 && roll.down == 0 && !stepFailed:
 			sb.WriteString("**100%** pass · ")
 		case roll.fail > 0:
 			fmt.Fprintf(sb, "**%d failed** · ", roll.fail)
@@ -1463,6 +1464,9 @@ func (v *view) testsCount(sb *strings.Builder) bool {
 			fmt.Fprintf(sb, "; %d %s", roll.unrun, agentProven)
 		}
 		sb.WriteByte(')')
+		if roll.down > 0 {
+			sb.WriteString(" · **" + containersDown(roll.down) + "**")
+		}
 		if roll.reruns > 0 {
 			fmt.Fprintf(sb, " · %d passed on a rerun", roll.reruns)
 		}
@@ -1476,7 +1480,7 @@ func (v *view) testsCount(sb *strings.Builder) bool {
 		sb.WriteByte('\n')
 		return true
 	}
-	if t != nil && t.Total > 0 {
+	if t != nil && t.Total+t.FailedContainers > 0 {
 		sb.WriteString("Tests: ")
 		failed := t.Failed + t.Aborted
 		if failed > 0 {
@@ -1491,6 +1495,9 @@ func (v *view) testsCount(sb *strings.Builder) bool {
 			fmt.Fprintf(sb, "; %d %s", t.Replayed, agentProven)
 		}
 		sb.WriteByte(')')
+		if t.FailedContainers > 0 {
+			sb.WriteString(" · **" + containersDown(t.FailedContainers) + "**")
+		}
 		if v.succeeded && failed > 0 {
 			sb.WriteString(" · " + v.failingNote())
 		}
@@ -1546,6 +1553,9 @@ func (v *view) testsSection(limit int) (string, int) {
 		}
 		fmt.Fprintf(&b.sb, "**%d%%** pass rate · **%d%s out of **%d** tests", passRate(roll), roll.fail, word, roll.total)
 	}
+	if roll.down > 0 {
+		b.sb.WriteString(" · **" + containersDown(roll.down) + "**")
+	}
 	v.took(&b.sb, roll)
 	b.sb.WriteString("\n\n")
 
@@ -1582,6 +1592,7 @@ func (v *view) testsSection(limit int) (string, int) {
 		n.skip += c.skip
 		n.pass += c.pass
 		n.total += c.total
+		n.down += c.down
 	}
 	shown := 0
 	for _, k := range order {
@@ -1591,6 +1602,9 @@ func (v *view) testsSection(limit int) (string, int) {
 			line = "| " + escCell(mem) + " | " + escCell(top)
 		} else {
 			line = "| " + escCell(k)
+		}
+		if n.down > 0 {
+			line += " (did not run)"
 		}
 		line += fmt.Sprintf(" | %d | %d | %d | %d |\n", n.fail, n.skip, n.pass, n.total)
 		if shown >= maxContainers || !b.fits(line) {

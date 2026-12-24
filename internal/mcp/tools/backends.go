@@ -206,6 +206,9 @@ type TestTotals struct {
 	Passed  int `json:"passed"`
 	Failed  int `json:"failed"`
 	Skipped int `json:"skipped"`
+	// FailedContainers failed before any test of theirs ran (a package that does not compile):
+	// in none of the other counts.
+	FailedContainers int `json:"failed_containers,omitempty"`
 }
 
 // Run ids a tool passes to [Journal.Find] beside build numbers.

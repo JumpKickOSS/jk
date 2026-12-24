@@ -313,7 +313,7 @@ func (m *mcpBackends) run(s journal.Summary) tools.Run {
 		Status: runStatus(s), ExitCode: s.ExitCode, DurationMs: s.DurationMs, BegunAt: s.BegunAt, Errors: s.Errors,
 		Session: s.Session, Noop: s.Noop, FailedMembers: []string{}}
 	if s.Tests != nil {
-		r.Tests = &tools.TestTotals{Total: s.Tests.Total, Passed: s.Tests.Passed, Failed: s.Tests.Failed, Skipped: s.Tests.Skipped}
+		r.Tests = &tools.TestTotals{Total: s.Tests.Total, Passed: s.Tests.Passed, Failed: s.Tests.Failed, Skipped: s.Tests.Skipped, FailedContainers: s.Tests.FailedContainers}
 	}
 	if s.FailedMembers > 0 {
 		if rec, err := m.j().Get(s.Workspace, s.BuildNumber); err == nil {

@@ -432,7 +432,7 @@ func (e *Engine) runTests(ctx context.Context, t trial, sel testSel) (tested, er
 	ts.ran, ts.passed, ts.run = true, test.Success(), test
 	if !ts.passed {
 		if test.Tests != nil {
-			ts.nFailed = test.Tests.Failed
+			ts.nFailed = test.Tests.Failed + test.Tests.FailedContainers
 		}
 		if ft, ok := e.cfg.Journal.(failedTests); ok {
 			ts.failed, _ = ft.FailedTests(ctx, test)

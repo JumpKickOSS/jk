@@ -73,15 +73,18 @@ type RunSummary struct {
 
 // TestTotals are a job's test counts.
 type TestTotals struct {
-	Total         int   `json:"total"`
-	Passed        int   `json:"passed"`
-	Failed        int   `json:"failed,omitempty"`
-	Skipped       int   `json:"skipped,omitempty"`
-	Aborted       int   `json:"aborted,omitempty"`
-	Replayed      int   `json:"replayed,omitempty"`
-	PassedOnRerun int   `json:"passedOnRerun,omitempty"`
-	Containers    int   `json:"containers,omitempty"`
-	DurationMs    int64 `json:"durationMs,omitempty"`
+	Total         int `json:"total"`
+	Passed        int `json:"passed"`
+	Failed        int `json:"failed,omitempty"`
+	Skipped       int `json:"skipped,omitempty"`
+	Aborted       int `json:"aborted,omitempty"`
+	Replayed      int `json:"replayed,omitempty"`
+	PassedOnRerun int `json:"passedOnRerun,omitempty"`
+	Containers    int `json:"containers,omitempty"`
+	// FailedContainers counts the containers that failed before any test of theirs ran (a package
+	// that does not compile); the other counts, all of tests, do not hold them.
+	FailedContainers int   `json:"failedContainers,omitempty"`
+	DurationMs       int64 `json:"durationMs,omitempty"`
 }
 
 // HistoryGetParams: history/get (client → jkd) names a run by Dir and Build, or by Job.

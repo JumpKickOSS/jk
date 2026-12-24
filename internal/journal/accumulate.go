@@ -398,6 +398,9 @@ type containerCount struct {
 	reruns    int
 	ms        int64
 	cases     bool // some of its cases were reported one by one
+	// down: it failed before any test of it ran (it does not compile, its set-up crashed). No
+	// test of it is known, so it is in none of the counts.
+	down int
 }
 
 // countTests counts a job's tests per container. Each case counts once, at its final attempt. A
@@ -405,6 +408,8 @@ type containerCount struct {
 // cases that failed, so tests it counts beyond its reported cases are added (as failed or skipped
 // up to its counts, the rest passed). A container reported by count alone (a pack that streams
 // containers only, or one whose outcome was replayed from an earlier run) counts by its result.
+// A container that says it failed and counts no test (a package that does not compile) is no test:
+// it is counted apart (down).
 // Durations are the cases' own time where cases were reported, else the container's (replayed
 // containers are not timed).
 //
@@ -487,6 +492,10 @@ func (t *counter) result() []*containerCount {
 		}
 		notRun := res.ReplayedFrom != 0 || res.FromCache
 		if !c.cases {
+			if res.Tests == 0 && res.Failed > 0 {
+				c.down = 1
+				continue
+			}
 			c.total, c.fail, c.skip = res.Tests, res.Failed, res.Skipped
 			c.pass = max(0, res.Tests-res.Failed-res.Skipped)
 			if notRun {
@@ -534,6 +543,7 @@ func (a *accumulator) totals() *TestTotals {
 		t.Passed += c.pass
 		t.Replayed += c.replayed
 		t.PassedOnRerun += c.reruns
+		t.FailedContainers += c.down
 		t.DurationMs += c.ms
 	}
 	return t
@@ -574,7 +584,7 @@ func exitCode(r *Record) int {
 	case protocol.JobCancelled:
 		return 130
 	}
-	if r.Tests != nil && r.Tests.Failed+r.Tests.Aborted > 0 {
+	if r.Tests != nil && r.Tests.Failed+r.Tests.Aborted+r.Tests.FailedContainers > 0 {
 		testsOnly := true
 		for _, d := range r.Diagnostics {
 			if d.Diagnostic.Severity == protocol.SeverityError && !isTestDiag(d) {

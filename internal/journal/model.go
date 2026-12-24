@@ -170,15 +170,18 @@ type DiagRecord struct {
 // earlier run under the same inputs rather than run, by jk or from the test tool's own cache
 // (TestContainerResult.FromCache); they are inside the other counts.
 type TestTotals struct {
-	Total         int   `json:"total"`
-	Passed        int   `json:"passed"`
-	Failed        int   `json:"failed,omitempty"`
-	Skipped       int   `json:"skipped,omitempty"`
-	Aborted       int   `json:"aborted,omitempty"`
-	Replayed      int   `json:"replayed,omitempty"`
-	PassedOnRerun int   `json:"passedOnRerun,omitempty"`
-	Containers    int   `json:"containers,omitempty"`
-	DurationMs    int64 `json:"durationMs,omitempty"`
+	Total         int `json:"total"`
+	Passed        int `json:"passed"`
+	Failed        int `json:"failed,omitempty"`
+	Skipped       int `json:"skipped,omitempty"`
+	Aborted       int `json:"aborted,omitempty"`
+	Replayed      int `json:"replayed,omitempty"`
+	PassedOnRerun int `json:"passedOnRerun,omitempty"`
+	Containers    int `json:"containers,omitempty"`
+	// FailedContainers counts the containers that failed before any test of theirs ran (a package
+	// that does not compile); the other counts, all of tests, do not hold them.
+	FailedContainers int   `json:"failedContainers,omitempty"`
+	DurationMs       int64 `json:"durationMs,omitempty"`
 }
 
 // CaseRecord is one test case's final result in a job. Rerun marks a case that failed and then

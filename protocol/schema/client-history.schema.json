@@ -258,6 +258,11 @@
           "type": "integer",
           "minimum": 0
         },
+        "failedContainers": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Containers that failed before any test of theirs ran (a package that does not compile); the other counts, all of tests, do not hold them."
+        },
         "durationMs": {
           "$ref": "common.schema.json#/$defs/Millis"
         }

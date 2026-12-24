@@ -276,20 +276,26 @@ func (v *agentView) counts() string {
 			errors++
 		}
 	}
-	skips := ""
+	skips, down := "", ""
 	if skipped > 0 {
 		skips = ", " + strconv.Itoa(skipped) + " skipped"
 	}
+	if t := v.r.Tests; t != nil && t.FailedContainers > 0 {
+		down = ", " + containersDown(t.FailedContainers)
+	}
 	switch {
 	case total > 0 && failed > 0:
-		return fmt.Sprintf("%d of %d failed%s", failed, total, skips)
+		return fmt.Sprintf("%d of %d failed%s", failed, total, skips) + down
 	case errors > 0:
-		return plural(errors, "error")
+		return plural(errors, "error") + down
 	case total > 0:
-		return plural(total, "test") + skips
+		return plural(total, "test") + skips + down
 	}
 	return ""
 }
+
+// containersDown says n test containers failed before any test of theirs ran.
+func containersDown(n int) string { return plural(n, "test container") + " did not run" }
 
 // holds is what a passing run says holds for the tree as it is: the checks that ran (from the
 // cache too: an agent that sees one does not ask for it) and the tests that pass, "type-check,

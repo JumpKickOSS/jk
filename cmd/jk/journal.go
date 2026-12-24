@@ -309,6 +309,9 @@ func (c *client) cmdHistoryShow(ctx context.Context, inv *args.Invocation) int {
 	}
 	if ts := rec.Tests; ts != nil {
 		line := fmt.Sprintf("  tests:    %d total, %d passed, %d failed, %d skipped", ts.Total, ts.Passed, ts.Failed, ts.Skipped)
+		if ts.FailedContainers > 0 {
+			line += ", containers that did not run: " + strconv.Itoa(ts.FailedContainers)
+		}
 		if ts.PassedOnRerun > 0 {
 			line += fmt.Sprintf(", %d passed on a rerun", ts.PassedOnRerun)
 		}
