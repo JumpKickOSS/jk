@@ -398,6 +398,8 @@ final class Plugins {
             PluginCode.Described described = PluginCode.described(a, b, r, repos, errors, problems);
             if (described == null) continue;
             PluginCode code = described.code();
+            // Beside the pack, jk's own are part of its identity; a declared plugin's lie in the store.
+            if (code.declared()) for (Path own : code.classpath()) picked.readTool(own);
             PluginDeclarations decls = described.decls();
             for (TaskDecl step : decls.steps()) {
                 // The step a native image needs (Spring's AOT) is Natives' to plan. A JVM program
@@ -533,7 +535,7 @@ final class Plugins {
         for (LockClosures.Repo closure :
                 tools.lockClosures(b, m.dir(), JkStores.storeCas(), lock, plugin, step.name())) {
             Path repo = closure.materialize();
-            picked.readListings.add(repo.toString());
+            picked.readToolDirectory(repo);
             extras.put(closure.extra(), repo.toString());
             keyed.add("tool:" + closure.token());
         }

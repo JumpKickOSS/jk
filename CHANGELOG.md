@@ -154,7 +154,7 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   something else changed, jk went on without the first Kotlin, Groovy or Scala source in a directory
   a build plugin adds, the war's `webapp` made after the first build, the sources of a new
   `extra-src` directory in the sources jar, and what a build script read there. A plugin's tool that
-  jk's store had lost failed the build until then too.
+  jk's store had lost failed the build until then too, as did a third-party plugin's own jars.
 - **Java: a front end's files with names outside ASCII are packaged where no locale is set.**
   `données.json` in a Node member's output failed the build of the member that ships it.
 - **Java: `jk ide --print-model` names the class directories the build writes,**

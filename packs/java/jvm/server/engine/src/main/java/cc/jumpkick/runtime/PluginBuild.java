@@ -23,6 +23,7 @@ import cc.jumpkick.runtime.base.SdkComponents;
 import cc.jumpkick.task.TransferBoard;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -207,6 +208,19 @@ public final class PluginBuild {
             }
             return out;
         }
+    }
+
+    /**
+     * The file whose being there says the tool directory {@code dir} is whole: a closure's listing, an
+     * unpacked archive's marker, an SDK component's {@code source.properties}; null for a directory
+     * with none of them. The directory's own time is no sign of it: each use stamps it.
+     */
+    public static @Nullable Path wholeMark(Path dir) {
+        for (String name : List.of(ToolClosures.LISTING, ToolArchives.COMPLETE, "source.properties")) {
+            Path mark = dir.resolve(name);
+            if (Files.isRegularFile(mark)) return mark;
+        }
+        return null;
     }
 
     /**

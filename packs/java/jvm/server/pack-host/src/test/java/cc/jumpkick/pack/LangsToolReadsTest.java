@@ -49,20 +49,30 @@ class LangsToolReadsTest {
                         Map.entry(library.toString(), "sha256:" + Hashing.sha256Hex(library)));
     }
 
-    /** A plugin's tool, named by its path in the store: a jar by its content, an unpacked one by its listing. */
+    /**
+     * A plugin's tool, named by its path in the store: a jar by its content, a closure or an unpacked
+     * archive by the file that says it is whole, never by its directory, which each use stamps.
+     */
     @Test
     void aToolThePlanNamesByItsPathIsReported() throws Exception {
         Path jar = Files.writeString(dir.resolve("tool.jar"), "tool");
+        Path closure = Files.createDirectories(dir.resolve("closure"));
+        Path listing = Files.writeString(closure.resolve(".closure"), "a.jar\n");
         Path unpacked = Files.createDirectories(dir.resolve("unpacked"));
-        Files.writeString(unpacked.resolve("a.txt"), "a");
+        Path mark = Files.writeString(unpacked.resolve(".jk-unpacked"), "a.zip\n");
+        Path unmarked = Files.createDirectories(dir.resolve("unmarked"));
         Planner.Picked picked = new Planner.Picked(TestPick.of(Map.of()), new ArrayList<>());
 
         assertThat(picked.readTool(jar)).isEqualTo(Hashing.sha256Hex(jar));
-        picked.readTool(unpacked);
+        for (Path tool : new Path[] {closure, unpacked, unmarked}) picked.readTool(tool);
 
-        assertThat(picked.readDigests).containsOnly(Map.entry(jar.toString(), "sha256:" + Hashing.sha256Hex(jar)));
-        assertThat(picked.readFiles).containsExactly(jar.toString());
-        assertThat(picked.readListings).containsExactly(unpacked.toString());
+        assertThat(picked.readDigests)
+                .containsOnly(
+                        Map.entry(jar.toString(), "sha256:" + Hashing.sha256Hex(jar)),
+                        Map.entry(listing.toString(), "sha256:" + Hashing.sha256Hex(listing)),
+                        Map.entry(mark.toString(), "sha256:" + Hashing.sha256Hex(mark)));
+        assertThat(picked.readFiles).isEqualTo(picked.readDigests.keySet());
+        assertThat(picked.readListings).containsExactly(unmarked.toString());
     }
 
     @Test

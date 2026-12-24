@@ -21,6 +21,7 @@ import cc.jumpkick.model.Profile;
 import cc.jumpkick.orchestrator.SuiteChoice;
 import cc.jumpkick.orchestrator.TestClassMatch;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.runtime.PluginBuild;
 import cc.jumpkick.test.ForkSpec;
 import cc.jumpkick.test.JUnitClassFilter;
 import java.io.IOException;
@@ -652,14 +653,24 @@ final class Planner {
 
         /**
          * Reports a tool the plan names by its path in jk's store, and answers its digest: once the
-         * store has lost it the plan is made again, and the tool with it. A directory is an archive
-         * or a closure unpacked under a name of its content, so its listing stands for it.
+         * store has lost it the plan is made again, and the tool with it.
          */
         String readTool(Path tool) throws IOException {
             String digest = Plugins.toolDigest(tool);
-            if (Files.isDirectory(tool)) readListings.add(tool.toString());
+            if (Files.isDirectory(tool)) readToolDirectory(tool);
             else read(tool, digest);
             return digest;
+        }
+
+        /**
+         * Reports a tool that is a directory of jk's store, a closure or an unpacked archive under a
+         * name of its content, by the file that says it is whole: the store drops one entire, and
+         * the directory itself is stamped by each use, this plan's among them.
+         */
+        void readToolDirectory(Path dir) throws IOException {
+            Path mark = PluginBuild.wholeMark(dir);
+            if (mark == null) readListings.add(dir.toString());
+            else read(mark, Plugins.toolDigest(mark));
         }
 
         /** The members {@code jk image} builds an image of ({@link Images#choose}). */

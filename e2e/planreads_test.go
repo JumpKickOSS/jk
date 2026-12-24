@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/fstamp"
 )
 
 const planReadsLib = `name = "lib"
@@ -85,6 +88,28 @@ func TestJavaPluginReadsThroughThePlanCache(t *testing.T) {
 	write(t, filepath.Join(greeting, "text"), "four")
 	says("a file of the directory was edited", "four")
 
+	// The jars the plugin forks with lie in jk's store: one gone from it is had again.
+	keptPlan(t, e, consumer, 0, "build")
+	e.stopDaemon() // a host that is up may hold them
+	forgotten := []string{sha}
+	_ = filepath.WalkDir(repo, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".jar") {
+			forgotten = append(forgotten, sha256File(t, p))
+		}
+		return nil
+	})
+	gone := 0
+	for _, h := range forgotten {
+		if os.Remove(filepath.Join(e.lookup("JK_STORE_DIR"), "sha256", h[:2], h[2:4], h[4:])) == nil {
+			gone++
+		}
+	}
+	if gone < 2 {
+		t.Fatalf("the store held %d of the plugin's jars and its SDK's", gone)
+	}
+	write(t, filepath.Join(greeting, "text"), "five")
+	says("the store lost the plugin's jars", "five")
+
 	keptPlan(t, e, consumer, 0, "build")
 	writeFile(t, filepath.Join(consumer, "more/code/Broken.groovy"), "class Broken {\n")
 	if r := e.jk(consumer, "build"); r.code == 0 || !strings.Contains(strings.ToLower(r.stdout+r.stderr), "groovy") {
@@ -114,6 +139,74 @@ func TestJavaPluginToolThroughThePlanCache(t *testing.T) {
 	write(t, g, strings.Replace(read(t, g), "('*'|'/')", "('*'|'/'|'%')", 1))
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Errorf("after the store lost the plugin's tool: %s", r)
+	}
+}
+
+// TestJavaPlanWithAToolIsKeptByTheFirstBuild: a plan that takes a plugin's tool from the store stamps
+// the tool as used; that is no change of what it read. With one build to a daemon the plan of the
+// first is the next one's, else every such build would plan anew.
+func TestJavaPlanWithAToolIsKeptByTheFirstBuild(t *testing.T) {
+	e := pluginEnv(t, "antlr", antlrPackages)
+	e.vars = append(e.vars, "JK_PLAN_CACHE_DEBUG=1")
+	dir := fixture(t, "javaantlr")
+	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	keptPlan(t, e, dir, 0, "build")
+	e.stopDaemon()
+	manifest := filepath.Join(dir, "jk.toml")
+	write(t, manifest, read(t, manifest)+"\n# planned anew\n")
+	time.Sleep(fstamp.DefaultRacyWindow + 200*time.Millisecond) // nothing but the tool is fresh
+	for i, cached := range []bool{false, true} {
+		r := e.jk(dir, "-O", "jsonl", "build")
+		if r.code != 0 {
+			t.Fatalf("build %d: %s", i+1, r)
+		}
+		if l := planLabel(t, r.stdout); strings.Contains(l, "from the plan cache") != cached {
+			t.Errorf("build %d after the edit: plan %q, from the plan cache want %v; jkd's plan cache said:\n%s", i+1, l, cached, planCacheLog(e))
+		}
+		e.stopDaemon()
+	}
+}
+
+// TestJavaPackageJarThroughThePlanCache: a kept resolution names a dependency's jar where it lies in
+// jk's store; once the store has lost it, the next compile has it from elsewhere.
+func TestJavaPackageJarThroughThePlanCache(t *testing.T) {
+	e := javaEnv(t)
+	dir := bundleApp(t, "")
+	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	keptPlan(t, e, dir, 0, "build")
+	e.stopDaemon()
+	const jar = "commons-lang3-3.21.0.jar"
+	h := ""
+	_ = filepath.WalkDir(e.lookup("JK_M2_LOCAL"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.Name() == jar {
+			h = sha256File(t, p)
+		}
+		return nil
+	})
+	if h == "" {
+		t.Fatalf("no %s in the local repository", jar)
+	}
+	// Every copy but the local repository's, jkd's own of it too.
+	gone := 0
+	for _, p := range []string{
+		filepath.Join(e.lookup("JK_STORE_DIR"), "sha256", h[:2], h[2:4], h[4:]),
+		filepath.Join(e.home, "cache", "packages", h[:2], h),
+	} {
+		if _, err := os.Stat(p); err == nil && os.RemoveAll(p) == nil {
+			gone++
+		}
+	}
+	if gone == 0 {
+		t.Fatalf("no copy of %s to lose", jar)
+	}
+	src := filepath.Join(dir, "src/main/java/hello/Main.java")
+	write(t, src, read(t, src)+"\n// edited\n")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Errorf("after the store lost %s (%d copies): %s", jar, gone, r)
 	}
 }
 
