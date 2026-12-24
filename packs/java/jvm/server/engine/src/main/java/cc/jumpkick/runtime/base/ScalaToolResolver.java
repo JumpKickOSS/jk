@@ -48,13 +48,14 @@ public final class ScalaToolResolver {
     public static List<Path> resolveClasspath(RepoGroup repos, Cas cas, String declaredVersion)
             throws IOException, InterruptedException {
         String scalaVersion = ScalaResolver.floored(declaredVersion);
-        Path cacheFile = cacheFile(cas, scalaVersion);
-        Path libDir = libDir(cas, scalaVersion);
+        String entry = ToolClosure.entry(scalaVersion, repos);
+        Path cacheFile = cacheFile(cas, entry);
+        Path libDir = libDir(cas, entry);
         boolean refresh = SessionContext.current().config().forceOr(false);
         if (!refresh) {
             List<Path> cached = readValidatedClosure(libDir, cacheFile);
             if (cached != null) {
-                ToolClosure.stamp(cas, "scala", scalaVersion);
+                ToolClosure.stamp(cas, "scala", entry);
                 return cached;
             }
         }
@@ -92,7 +93,7 @@ public final class ScalaToolResolver {
                     + " and its dependencies");
         }
         List<Path> jars = install(libDir, cacheFile, fetched);
-        ToolClosure.stamp(cas, "scala", scalaVersion);
+        ToolClosure.stamp(cas, "scala", entry);
         return jars;
     }
 
@@ -136,12 +137,23 @@ public final class ScalaToolResolver {
 
     /**
      * The compiler closure a build already fetched for {@code scalaVersion}, or empty: the IDE
-     * model reads what the store holds and never downloads a compiler.
+     * model reads what the store holds and never downloads a compiler. One resolved under claims
+     * answers when none was resolved without.
      */
     public static List<Path> cachedClasspath(Cas cas, String scalaVersion) {
         try {
-            List<Path> cached = readValidatedClosure(libDir(cas, scalaVersion), cacheFile(cas, scalaVersion));
-            return cached == null ? List.of() : cached;
+            List<String> entries = new ArrayList<>();
+            PathUtil.forEachChild(cas.root().resolve("tools").resolve("scala"), (dir, attrs) -> {
+                String name = String.valueOf(dir.getFileName());
+                if (name.equals(scalaVersion) || name.startsWith(scalaVersion + ToolClosure.CLAIMED)) entries.add(name);
+                return true;
+            });
+            entries.sort(null);
+            for (String entry : entries) {
+                List<Path> cached = readValidatedClosure(libDir(cas, entry), cacheFile(cas, entry));
+                if (cached != null) return cached;
+            }
+            return List.of();
         } catch (IOException | RuntimeException e) {
             return List.of();
         }

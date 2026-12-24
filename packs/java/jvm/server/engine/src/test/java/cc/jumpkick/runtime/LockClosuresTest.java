@@ -9,6 +9,7 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.lock.LockClosureStamp;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
@@ -27,6 +28,7 @@ import cc.jumpkick.testing.MavenStub;
 import cc.jumpkick.testing.RepoRoot;
 import cc.jumpkick.testing.Symlinks;
 import cc.jumpkick.util.ToolUse;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -331,11 +333,79 @@ class LockClosuresTest {
     /** A plain relock with the module's inputs unchanged keeps the row; the plugin is not asked. */
     @Test
     void a_relock_with_nothing_changed_keeps_the_row_without_asking(@TempDir Path tmp) throws Exception {
-        JkBuild build = project(tmp);
+        project(tmp);
+        Path manifest = tmp.resolve("jk.toml");
+        Files.writeString(manifest, Files.readString(manifest).replace("groups = [\"io.quarkus\"]", ""));
+        JkBuild build = JkBuildParser.parse(manifest);
         Lockfile previous = lockWithRow(build, tmp);
 
         assertThat(relock(Lockfile.EMPTY, previous, tmp, build).tools()).containsExactlyElementsOf(previous.tools());
         assertThat(http.requested()).isEmpty();
+    }
+
+    /**
+     * Files of a claimed group are the claimant's: a row that pins other bytes, locked from a public
+     * repository before the claim, is not kept, and the plugin is asked again.
+     */
+    @Test
+    void a_row_of_a_claimed_group_is_kept_only_while_the_claimant_serves_its_bytes(@TempDir Path tmp) throws Exception {
+        JkBuild build = project(tmp);
+        assertThat(relock(Lockfile.EMPTY, lockWithRow(build, tmp), tmp, build).tools())
+                .isNotEmpty();
+        assertThat(http.requested()).contains(path(DEPLOYMENT));
+
+        Map<Coordinate, String> publics = new LinkedHashMap<>(digests());
+        publics.put(PARENT_POM, "7".repeat(64));
+        assertThatThrownBy(() -> relock(Lockfile.EMPTY, lockWith(build, tmp, publics), tmp, build))
+                .as("asked: its step's own tools, which the stub does not serve, are looked for")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("quarkus");
+    }
+
+    /**
+     * What a public repository served of a claimed group before the claim stays in its tree of the
+     * store: the plugin's resolver is given that tree without the group, POMs and version lists too,
+     * beside the claimant's own as it is.
+     */
+    @Test
+    void a_claimed_groups_files_are_offered_only_from_the_claimants_tree(@TempDir Path tmp) throws Exception {
+        JkBuild build = project(tmp);
+        Cas cas = JkStores.storeCas();
+        RepoGroup repos = RepoGroupBuilder.buildFor(build, null, cas, BuildEnv.forModule(tmp));
+        repos.tryFetchArtifact(DEPLOYMENT).orElseThrow();
+        Path central = cas.root().resolve("repos").resolve("central");
+        Path metadata = central.resolve("io/quarkus/quarkus-parent/maven-metadata.xml");
+        Path open = central.resolve("org/x/lib/1/lib-1.pom");
+        for (Path file : List.of(
+                central.resolve(MavenLayout.artifactPath(DEPLOYMENT)),
+                central.resolve(MavenLayout.artifactPath(PARENT_POM)),
+                metadata,
+                central.resolve("io/quarkus/arc/arc/1/arc-1.jar"),
+                open)) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "public");
+        }
+
+        List<Path> held = LockClosures.held(cas, repos, tmp.resolve("views"));
+
+        assertThat(held).as("the public tree itself").doesNotContain(central);
+        List<String> offered = new ArrayList<>();
+        for (Path root : held) {
+            PathUtil.forEachRegularFile(root, (file, attrs) -> {
+                if (Files.readString(file).equals("public"))
+                    offered.add(root.relativize(file).toString());
+            });
+        }
+        assertThat(offered)
+                .as("io.quarkus alone is claimed, not io.quarkus.arc")
+                .containsExactlyInAnyOrder(
+                        "org/x/lib/1/lib-1.pom".replace('/', File.separatorChar),
+                        "io/quarkus/arc/arc/1/arc-1.jar".replace('/', File.separatorChar));
+        assertThat(held).anySatisfy(root -> assertThat(root.resolve(MavenLayout.artifactPath(DEPLOYMENT)))
+                .hasContent("deployment classes"));
+        // With no claim, every tree is offered as it is.
+        assertThat(LockClosures.held(cas, RepoGroup.of(repos.repos().getFirst()), tmp.resolve("none")))
+                .contains(central);
     }
 
     /**
@@ -367,7 +437,9 @@ class LockClosuresTest {
         Lockfile previous = lockWithRow(build, tmp);
 
         assertThatThrownBy(() -> relock(Lockfile.EMPTY, previous, true, tmp, build))
-                .isInstanceOf(AssertionError.class);
+                .as("asked: its step's own tools, which the stub does not serve, are looked for")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("quarkus");
     }
 
     @Test
@@ -391,9 +463,7 @@ class LockClosuresTest {
                 anew,
                 dir,
                 Map.of(dir, build),
-                (b, d) -> {
-                    throw new AssertionError("no repository is needed");
-                },
+                (b, d) -> RepoGroupBuilder.buildFor(b, null, JkStores.storeCas(), BuildEnv.forModule(d)),
                 (active, spec, onLabel, onDiagnostic) -> {
                     throw new AssertionError("the plugin is not asked again");
                 },

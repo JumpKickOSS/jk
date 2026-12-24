@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import cc.jumpkick.host.GroupClaims.Claim;
 import java.net.URI;
 import java.util.AbstractCollection;
 import java.util.Collection;
@@ -12,9 +13,64 @@ import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class WorkspaceMergeTest {
+
+    private static WorkspaceMerge.Declares at(String where, int rank, RepositorySpec... repositories) {
+        return new WorkspaceMerge.Declares(
+                where,
+                Stream.of(repositories)
+                        .map(r -> r.withClaims(Claim.of(r.groups(), rank)))
+                        .toList());
+    }
+
+    private static RepositorySpec corp(String url, String... groups) {
+        return new RepositorySpec("corp", URI.create(url)).withClaims(Claim.of(List.of(groups), 0));
+    }
+
+    /** One name at one URL is one repository: claims add up at their own ranks, and blocked stays. */
+    @Test
+    void a_repository_declared_twice_unites_its_claims_and_keeps_blocked() {
+        List<RepositorySpec> joined = WorkspaceMerge.joinRepositories(List.of(
+                at("com.example:app", 2, corp("https://corp.example/m2", "com.acme", "com.lib")),
+                at(
+                        "config.toml",
+                        0,
+                        corp("https://corp.example/m2/", "com.acme").withBlocked())));
+
+        assertThat(joined).singleElement().satisfies(r -> {
+            assertThat(r.blocked()).isTrue();
+            assertThat(r.claims()).contains(new Claim("com.acme", 0), new Claim("com.lib", 2));
+        });
+    }
+
+    /** One name at two URLs is refused naming both places, a login in a URL left out. */
+    @Test
+    void a_name_at_two_urls_is_refused_naming_both_places() {
+        assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(List.of(
+                        at("com.example:app", 0, corp("https://me:s3cret@one.example/m2")),
+                        at("config.toml", 0, corp("https://two.example/m2")))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("[java.repositories] corp is https://one.example/m2 in com.example:app and"
+                        + " https://two.example/m2 in config.toml; use one URL or two names");
+    }
+
+    /** Central spelled at its own address says no more than leaving it out: the user's replacement holds, either order. */
+    @Test
+    void a_built_in_at_its_own_address_yields_to_a_replacement() {
+        RepositorySpec own = RepositorySpec.MAVEN_CENTRAL.withClaims(Claim.of(List.of("org.x"), 0));
+        RepositorySpec replaced = new RepositorySpec("central", URI.create("https://proxy.example/central"));
+        for (List<WorkspaceMerge.Declares> order : List.of(
+                List.of(at("app", 0, own), at("config.toml", 0, replaced)),
+                List.of(at("config.toml", 0, replaced), at("app", 0, own)))) {
+            assertThat(WorkspaceMerge.joinRepositories(order)).singleElement().satisfies(r -> {
+                assertThat(r.url()).isEqualTo(replaced.url());
+                assertThat(r.groups()).containsExactly("org.x");
+            });
+        }
+    }
 
     @Test
     void merge_combines_module_deps_into_root() {

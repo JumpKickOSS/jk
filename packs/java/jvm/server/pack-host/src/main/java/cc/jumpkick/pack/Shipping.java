@@ -509,8 +509,7 @@ final class Shipping {
             throws IOException {
         Members.Member m = c.m();
         Map<String, Object> pub = J.map(request, "publish");
-        Target t = target(
-                m, c.resolutions().asks(m).repositories(), meta, J.str(pub, "repository"), J.bool(pub, "dryRun"));
+        Target t = target(m, publishTo(m), meta, J.str(pub, "repository"), J.bool(pub, "dryRun"));
         if (t.refusal() != null) {
             diags.add(J.obj(
                     "severity",
@@ -628,9 +627,26 @@ final class Shipping {
     }
 
     /**
+     * The repositories {@code m} publishes to by name: those of its own table, then its workspace
+     * root's; a sibling's are none. A name both declare is one repository, whose {@code publish-url}
+     * is the member's, else the root's.
+     */
+    static List<RepositorySpec> publishTo(Members.Member m) throws IOException {
+        Map<String, RepositorySpec> byName = new LinkedHashMap<>();
+        for (RepositorySpec r : m.build().repositories()) byName.put(r.name(), r);
+        JkBuild root = RootInheritance.shared(m.id(), m.dir());
+        if (root != null) {
+            for (RepositorySpec r : root.repositories()) {
+                byName.merge(r.name(), r, (own, roots) -> own.publishUrl() != null ? own : roots);
+            }
+        }
+        return List.copyOf(byName.values());
+    }
+
+    /**
      * jk's publish target ({@code PublishTarget.resolve}): {@code --repository}, else {@code
      * [java.publish] repository}: {@code central} (the Portal), a URL, or a {@code
-     * [java.repositories]} entry's ({@code repos}, the workspace root's among them) {@code
+     * [java.repositories]} entry's ({@code repos}: {@link #publishTo}) {@code
      * publish-url}, else its {@code url}. The realm jkd finds the
      * login by is the repository's name ({@code central} for the Portal). A dry run may name no
      * repository; Central needs every file signed.
@@ -661,8 +677,9 @@ final class Shipping {
                     if (r.name().equals(repository)) named = r;
                 }
                 if (named == null) {
-                    return Target.refused(source + " `" + repository
-                            + "` is not `central`, a URL or declared under [java.repositories]");
+                    return Target.refused(
+                            source + " `" + repository
+                                    + "` is not `central`, a URL or declared under [java.repositories] here or at the workspace root");
                 }
                 url = named.publishTarget();
                 realm = named.name();

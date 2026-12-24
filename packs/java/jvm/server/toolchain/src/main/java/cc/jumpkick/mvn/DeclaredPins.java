@@ -103,7 +103,7 @@ public final class DeclaredPins {
             declared.add(RepoMirrors.apply(
                     new MavenRepo(spec.name(), spec.url(), http, cas).withPolicy(spec.releases(), spec.snapshots())));
         }
-        return base.withReposPrepended(declared);
+        return base.withDeclaredAhead(declared);
     }
 
     /** Checks the declared pins against the served POMs, the sweep's budget read off {@code clock}. */

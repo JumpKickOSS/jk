@@ -6,6 +6,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.GroupClaims.Claim;
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.HeldOpen;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.time.Clock;
@@ -18,6 +19,7 @@ import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -152,13 +154,6 @@ public final class RepoGroup {
     /** Parallel to {@link #repos}: routed group patterns per repo (empty = no routing claim). */
     private final List<List<Claim>> routedGroups;
     /**
-     * The first {@code priorityCount} repos are workspace-local materializations (path/git):
-     * always eligible and always consulted first, even for exclusively-claimed groups — a
-     * locally-built artifact outranks any remote binding.
-     */
-    private final int priorityCount;
-
-    /**
      * The repositories the manifest declares {@code blocked = true}: known, never asked, named in
      * the failure of a package nothing here serves.
      */
@@ -167,8 +162,7 @@ public final class RepoGroup {
     /**
      * How many of the last repositories stand for this machine's installs ({@link
      * #withLocalInstalls}): asked for a version only when a resolve names it and no other
-     * repository lists it, and for a {@code -SNAPSHOT} ahead of every repository but the priority
-     * prefix.
+     * repository lists it, and for a {@code -SNAPSHOT} ahead of every repository.
      */
     private final int localInstalls;
 
@@ -195,13 +189,13 @@ public final class RepoGroup {
             List<MavenRepo> repos,
             @Nullable List<List<String>> exclusiveGroups,
             @Nullable List<List<String>> routedGroups) {
-        this(repos, claims(exclusiveGroups), claims(routedGroups), 0, List.of(), 0, Set.of());
+        this(repos, claims(exclusiveGroups), claims(routedGroups), List.of(), 0, Set.of());
     }
 
     /** As the constructor, each exclusive claim at the rank it was made at. */
     public static RepoGroup claiming(
             List<MavenRepo> repos, List<List<Claim>> exclusiveGroups, List<List<String>> routedGroups) {
-        return new RepoGroup(repos, exclusiveGroups, claims(routedGroups), 0, List.of(), 0, Set.of());
+        return new RepoGroup(repos, exclusiveGroups, claims(routedGroups), List.of(), 0, Set.of());
     }
 
     private static @Nullable List<List<Claim>> claims(@Nullable List<List<String>> patterns) {
@@ -215,7 +209,6 @@ public final class RepoGroup {
             List<MavenRepo> repos,
             @Nullable List<List<Claim>> exclusiveGroups,
             @Nullable List<List<Claim>> routedGroups,
-            int priorityCount,
             List<RepositorySpec> blocked,
             int localInstalls,
             Set<String> builtIns) {
@@ -226,11 +219,10 @@ public final class RepoGroup {
         this.repos = List.copyOf(repos);
         this.exclusiveGroups = normalizePatterns(this.repos.size(), exclusiveGroups);
         this.routedGroups = normalizePatterns(this.repos.size(), routedGroups);
-        this.priorityCount = priorityCount;
         this.blocked = List.copyOf(blocked);
         this.localInstalls = localInstalls;
         this.builtIns = Set.copyOf(builtIns);
-        // Bindings and the priority prefix change which repos are eligible for a coordinate, so
+        // Bindings change which repos are eligible for a coordinate, so
         // they are part of the question every memo answers — two groups with the same URLs but
         // different bindings must never share memo entries. Each repository is named by the URL its
         // requests open, the mirror's when one answers for it: a settings.xml edit that routes it
@@ -242,7 +234,6 @@ public final class RepoGroup {
             for (Claim c : this.exclusiveGroups.get(i)) id.append('!').append(c.text());
             for (Claim c : this.routedGroups.get(i)) id.append('>').append(c.text());
         }
-        id.append("|p").append(priorityCount);
         if (localInstalls > 0) id.append("|l").append(localInstalls);
         for (RepositorySpec b : this.blocked)
             for (Claim c : b.claims()) id.append("|b").append(c.text());
@@ -256,12 +247,12 @@ public final class RepoGroup {
     /** This group with {@code blocked} as the repositories it knows of and never asks. */
     public RepoGroup withBlocked(List<RepositorySpec> blocked) {
         if (blocked.isEmpty()) return this;
-        return new RepoGroup(repos, exclusiveGroups, routedGroups, priorityCount, blocked, localInstalls, builtIns);
+        return new RepoGroup(repos, exclusiveGroups, routedGroups, blocked, localInstalls, builtIns);
     }
 
     /** Automatically supplied repositories, tried after configured repositories for pinned files. */
     public RepoGroup withBuiltIns(Set<String> names) {
-        return new RepoGroup(repos, exclusiveGroups, routedGroups, priorityCount, blocked, localInstalls, names);
+        return new RepoGroup(repos, exclusiveGroups, routedGroups, blocked, localInstalls, names);
     }
 
     /** The repositories declared {@code blocked = true}: never asked, named when nothing else serves a package. */
@@ -270,21 +261,17 @@ public final class RepoGroup {
     }
 
     /**
-     * Prepend {@code leading} repos ahead of this group, keeping this group's bindings aligned
-     * with the trailing repos. Used for path/git materialize repos: they answer before remotes —
-     * including for exclusively-claimed groups — without stripping JumpKick's exclusive groups
-     * (which would make every Central GAV HTTP-404 on jumpkick first).
+     * This group with {@code leading}, repositories a POM under import declares, asked ahead of its
+     * others and claiming nothing: a group a repository here claims is still asked of that one alone.
      */
-    public RepoGroup withReposPrepended(List<MavenRepo> leading) {
-        if (leading == null || leading.isEmpty()) return this;
-        List<MavenRepo> merged = new ArrayList<>(leading.size() + repos.size());
-        merged.addAll(leading);
+    public RepoGroup withDeclaredAhead(List<MavenRepo> leading) {
+        if (leading.isEmpty()) return this;
+        List<MavenRepo> merged = new ArrayList<>(leading);
         merged.addAll(repos);
         return new RepoGroup(
                 merged,
                 padded(leading.size(), exclusiveGroups, 0),
                 padded(leading.size(), routedGroups, 0),
-                leading.size() + priorityCount,
                 blocked,
                 localInstalls,
                 builtIns);
@@ -293,7 +280,7 @@ public final class RepoGroup {
     /**
      * This group followed by {@code trailing}, which answer only when every repository here has
      * missed: the repositories a dependency's POM declares for its own subtree. They carry no
-     * binding, and the priority prefix is unchanged. They go ahead of this machine's installs,
+     * binding. They go ahead of this machine's installs,
      * which stay last ({@link #withLocalInstalls}).
      */
     public RepoGroup withReposAppended(List<MavenRepo> trailing) {
@@ -307,7 +294,6 @@ public final class RepoGroup {
                 merged,
                 padded(0, exclusiveGroups.subList(0, declared), trailing.size() + localInstalls),
                 padded(0, routedGroups.subList(0, declared), trailing.size() + localInstalls),
-                priorityCount,
                 blocked,
                 localInstalls,
                 builtIns);
@@ -336,7 +322,6 @@ public final class RepoGroup {
                 merged,
                 padded(0, exclusiveGroups, added.size()),
                 padded(0, routedGroups, added.size()),
-                priorityCount,
                 blocked,
                 localInstalls + added.size(),
                 builtIns);
@@ -625,10 +610,106 @@ public final class RepoGroup {
      * last of {@link #repos}: its claim holds, so nobody is asked for what it alone may serve.
      */
     private List<Integer> claimants(Coordinate coord) {
-        if (blocked.isEmpty()) return GroupClaims.claimants(exclusiveGroups, coord.group());
+        return claimants(coord.group());
+    }
+
+    private List<Integer> claimants(String group) {
+        if (blocked.isEmpty()) return GroupClaims.claimants(exclusiveGroups, group);
         List<List<Claim>> all = new ArrayList<>(exclusiveGroups);
         for (RepositorySpec b : blocked) all.add(b.claims());
-        return GroupClaims.claimants(all, coord.group());
+        return GroupClaims.claimants(all, group);
+    }
+
+    /**
+     * Whether files of {@code group} under {@code tree}, a directory of the store's {@code repos/},
+     * may be taken for what a repository here serves: no repository claims the group, or the tree is
+     * a claimant's. What another repository served before the claim stays in the store beside it.
+     */
+    public boolean answersFrom(Path tree, String group) {
+        List<Integer> claimants = claimants(group);
+        if (claimants.isEmpty()) return true;
+        for (int i : claimants) if (i < repos.size() && repos.get(i).keepsIn(tree)) return true;
+        return false;
+    }
+
+    /**
+     * Whether a lock row of {@code coord} from {@code source} ({@code <name>+<url>}) is from a
+     * repository that may serve it: no repository claims the group, or a claimant has that URL.
+     */
+    public boolean answersFrom(String source, Coordinate coord) {
+        if (!claimed(coord)) return true;
+        String url = source.substring(source.indexOf('+') + 1);
+        for (MavenRepo repo : eligibleRepos(coord)) {
+            String own = repo.baseUrl().toString();
+            if (trimmed(own).equals(trimmed(url))) return true;
+        }
+        return false;
+    }
+
+    private static String trimmed(String url) {
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    /**
+     * Who claims what here, jk's own claims apart, as a short name for a directory: null when no
+     * manifest or configuration claims a group. What the store keeps of a resolve made under claims
+     * is kept by this name, so nothing another set of repositories answered stands in for it.
+     */
+    public @Nullable String claimsName() {
+        StringBuilder id = new StringBuilder();
+        for (int i = 0; i < repos.size(); i++) {
+            for (Claim c : exclusiveGroups.get(i)) {
+                if (c.rank() < GroupClaims.BUILT_IN)
+                    id.append(c.text())
+                            .append(' ')
+                            .append(repos.get(i).baseUrl())
+                            .append('\n');
+            }
+        }
+        for (Claim c : blockedClaims()) id.append(c.text()).append(" blocked\n");
+        if (id.isEmpty()) return null;
+        return Hashing.sha256Hex(id.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+    }
+
+    /**
+     * The repositories, by name, that claim {@code group} and are not asked for it, since a stronger
+     * claim gives it to {@link #claimantNames}: named when the group's packages are found nowhere.
+     */
+    public List<String> outranked(String group) {
+        List<Integer> asked = claimants(group);
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < repos.size(); i++) {
+            if (!asked.isEmpty() && !asked.contains(i) && claimsForPeople(exclusiveGroups.get(i), group))
+                out.add(repos.get(i).name());
+        }
+        return out;
+    }
+
+    private static boolean claimsForPeople(List<Claim> claims, String group) {
+        return claims.stream()
+                .anyMatch(c -> c.rank() < GroupClaims.BUILT_IN && GroupClaims.matches(c.pattern(), group));
+    }
+
+    /** The names of the repositories {@code group} is asked of by claim, blocked ones among them; empty when none claims it. */
+    public List<String> claimantNames(String group) {
+        return claimants(group).stream()
+                .map(i -> i < repos.size()
+                        ? repos.get(i).name()
+                        : blocked.get(i - repos.size()).name())
+                .toList();
+    }
+
+    /** The groups claimed here, by whichever repository, blocked ones' among them. */
+    public List<Claim> claims() {
+        List<Claim> out = new ArrayList<>();
+        for (List<Claim> own : exclusiveGroups) out.addAll(own);
+        out.addAll(blockedClaims());
+        return List.copyOf(out);
+    }
+
+    /** The claims of the repositories never asked: a group one of them holds is asked of nobody. */
+    public List<Claim> blockedClaims() {
+        return blocked.stream().flatMap(b -> b.claims().stream()).toList();
     }
 
     /** The groups {@code repo}, one of this group's, claims for itself. */
@@ -989,25 +1070,22 @@ public final class RepoGroup {
      * </ul>
      */
     List<MavenRepo> eligibleRepos(Coordinate coord) {
-        // Priority (path/git) repos always answer first — even for claimed groups
-        // the workspace build outranks whatever a remote binding would serve.
-        List<MavenRepo> out = new ArrayList<>(repos.subList(0, priorityCount));
+        List<MavenRepo> out = new ArrayList<>();
         List<Integer> claimants = claimants(coord);
         if (claimants.isEmpty()) claimants = GroupClaims.claimants(routedGroups, coord.group());
         if (!claimants.isEmpty()) {
             for (int i : claimants) {
-                if (i >= priorityCount && i < repos.size()) out.add(repos.get(i));
+                if (i < repos.size()) out.add(repos.get(i));
             }
             return out;
         }
-        int before = out.size();
-        for (int i = priorityCount; i < repos.size(); i++) {
+        for (int i = 0; i < repos.size(); i++) {
             if (unbound(i)) out.add(repos.get(i));
         }
-        // Safety: if every trailing repo is bound and none claimed this group, fall back to
+        // Safety: if every repo is bound and none claimed this group, fall back to
         // all of them (otherwise unbound coords would be unresolvable).
-        if (out.size() == before) {
-            out.addAll(repos.subList(priorityCount, repos.size()));
+        if (out.isEmpty()) {
+            out.addAll(repos);
         }
         return out;
     }
@@ -1032,11 +1110,11 @@ public final class RepoGroup {
             return List.of();
         }
         List<MavenRepo> out = new ArrayList<>();
-        for (int i = priorityCount; i < repos.size(); i++) {
+        for (int i = 0; i < repos.size(); i++) {
             MavenRepo r = repos.get(i);
             if (unbound(i) && !alreadyAsked.contains(r)) out.add(r);
         }
-        for (int i = priorityCount; i < repos.size(); i++) {
+        for (int i = 0; i < repos.size(); i++) {
             MavenRepo r = repos.get(i);
             if (!unbound(i) && !alreadyAsked.contains(r)) out.add(r);
         }
@@ -1074,11 +1152,11 @@ public final class RepoGroup {
         List<MavenRepo> lastResort = lastResortRepos(coord, eligible);
         if (localInstalls > 0 && Versions.isSnapshot(coord.version())) {
             // A snapshot this machine installed is the one its resolve means: asked ahead of every
-            // repository but the workspace's own (path and git) builds.
-            List<MavenRepo> first = new ArrayList<>(eligible.subList(0, priorityCount));
+            // repository.
+            List<MavenRepo> first = new ArrayList<>();
             for (MavenRepo repo : eligible) if (isLocalInstall(repo)) first.add(repo);
             for (MavenRepo repo : lastResort) if (isLocalInstall(repo)) first.add(repo);
-            for (MavenRepo repo : eligible.subList(priorityCount, eligible.size())) {
+            for (MavenRepo repo : eligible) {
                 if (!isLocalInstall(repo)) first.add(repo);
             }
             eligible = first;

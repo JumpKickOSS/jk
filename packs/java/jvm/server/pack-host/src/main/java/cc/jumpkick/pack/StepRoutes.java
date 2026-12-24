@@ -46,7 +46,9 @@ final class StepRoutes {
                     "proxy",
                     route.proxy() == null ? null : withoutUser(route.proxy()),
                     "claims",
-                    route.claimsText()));
+                    route.claimsText(),
+                    "blocked",
+                    RepositoryRoute.claimsText(route.blocked())));
         }
         return new Routes(rows, r.token());
     }

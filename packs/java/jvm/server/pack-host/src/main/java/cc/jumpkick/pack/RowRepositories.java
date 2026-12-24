@@ -43,6 +43,16 @@ final class RowRepositories {
         int colon = module.indexOf(':');
         Coordinate coord = Coordinate.of(module.substring(0, colon), module.substring(colon + 1), version);
         if (all.claimed(coord)) return claimant(all, coord, source);
+        if (source != null) {
+            // The repository of that name as it is asked now: the user's configuration may give Maven
+            // Central's another address.
+            for (MavenRepo r : all.repos()) {
+                if (!r.name().equals(name(source)) || r.name().equals(RepositorySpec.LOCAL_INSTALL)) continue;
+                boolean central = r.name().equals(RepositorySpec.CENTRAL)
+                        && RepositorySpec.isCentralHost(r.baseUrl().getHost());
+                return new From(slashed(r.fetchBase()), central ? null : r.name());
+            }
+        }
         RepositorySpec repo = declared(eff, source);
         URI base = RepoMirrors.urlFor(repo.name(), repo.url()).orElse(repo.url());
         return new From(slashed(base), repo.equals(RepositorySpec.MAVEN_CENTRAL) ? null : repo.name());

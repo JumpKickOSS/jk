@@ -343,8 +343,11 @@ final class CompilerPins {
             for (Path jar : tool.closure()) {
                 String sha = tool.shas().get(jar);
                 if (sha == null || !pinned.contains(sha)) {
-                    throw new Unpinned("the " + c.name() + " compiler's " + jar.getFileName() + " (sha256 " + sha
-                            + ") is not a jar jk-lock.toml pins for " + c.root().toGav() + "; run `jk lock`");
+                    throw new Unpinned(
+                            c.name(),
+                            "the " + c.name() + " compiler's " + jar.getFileName() + " (sha256 " + sha
+                                    + ") is not a jar jk-lock.toml pins for "
+                                    + c.root().toGav() + "; run `jk lock`");
                 }
             }
         }
@@ -353,8 +356,16 @@ final class CompilerPins {
 
     /** A compiler jar the lock pins other bytes for. */
     static final class Unpinned extends IOException {
-        Unpinned(String message) {
+        private final String compiler;
+
+        Unpinned(String compiler, String message) {
             super(message);
+            this.compiler = compiler;
+        }
+
+        /** The compiler's name ({@link Compiler#name}). */
+        String compiler() {
+            return compiler;
         }
     }
 

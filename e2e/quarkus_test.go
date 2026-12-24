@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -192,35 +193,7 @@ func TestJavaQuarkusRepositoryLogin(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		// Google's mirror of Central first (Central rate-limits shared addresses), Central for
-		// what it lacks.
-		path := strings.TrimPrefix(r.URL.Path, "/m2/")
-		var resp *http.Response
-		for _, base := range []string{"https://maven-central.storage-download.googleapis.com/maven2/", "https://repo.maven.apache.org/maven2/"} {
-			// A busy mirror's 429 or 5xx is waited out a little, at most three times.
-			for try := 0; try < 4; try++ {
-				up, err := http.NewRequestWithContext(r.Context(), r.Method, base+path, nil)
-				if err != nil {
-					break
-				}
-				if resp, err = client.Do(up); err != nil {
-					resp = nil
-				} else if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
-					break
-				} else {
-					resp.Body.Close()
-					resp = nil
-				}
-				time.Sleep(time.Duration(500*(try+1)) * time.Millisecond)
-			}
-			if resp != nil && resp.StatusCode != http.StatusNotFound {
-				break
-			}
-			if resp != nil {
-				resp.Body.Close()
-				resp = nil
-			}
-		}
+		resp := fromCentral(r.Context(), client, r.Method, strings.TrimPrefix(r.URL.Path, "/m2/"))
 		if resp == nil {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -295,4 +268,36 @@ public class HelloResource {
 	e.stopDaemon()
 	noSecretUnder(t, secret, e.home, filepath.Join(e.home, "creds"))
 	noSecretUnder(t, secret, dir, "")
+}
+
+// fromCentral is the answer to a request for path of Maven Central: Google's mirror of it first
+// (Central rate-limits shared addresses), Central for what that lacks; nil when neither has it.
+func fromCentral(ctx context.Context, client *http.Client, method, path string) *http.Response {
+	var resp *http.Response
+	for _, base := range []string{"https://maven-central.storage-download.googleapis.com/maven2/", "https://repo.maven.apache.org/maven2/"} {
+		// A busy mirror's 429 or 5xx is waited out a little, at most three times.
+		for try := 0; try < 4; try++ {
+			up, err := http.NewRequestWithContext(ctx, method, base+path, nil)
+			if err != nil {
+				break
+			}
+			if resp, err = client.Do(up); err != nil {
+				resp = nil
+			} else if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+				break
+			} else {
+				resp.Body.Close()
+				resp = nil
+			}
+			time.Sleep(time.Duration(500*(try+1)) * time.Millisecond)
+		}
+		if resp != nil && resp.StatusCode != http.StatusNotFound {
+			break
+		}
+		if resp != nil {
+			resp.Body.Close()
+			resp = nil
+		}
+	}
+	return resp
 }

@@ -191,6 +191,24 @@ final class Members {
         }
     }
 
+    /**
+     * The manifest of the root of the workspace a request for {@code id} is about, as jkd names it
+     * with every read; null when jkd named none, or it has none. An included project's member is read
+     * by it before this host may have read any member of the workspace itself.
+     */
+    @Nullable
+    JkBuild workspaceRoot(String id) {
+        Path root = workspaceDir(id);
+        return root == null ? null : shared(".", root);
+    }
+
+    /** The directory of {@link #workspaceRoot}. */
+    @Nullable
+    Path workspaceDir(String id) {
+        String root = J.str(paramsById.getOrDefault(id, Map.of()), "root");
+        return blank(root) ? null : Path.of(root);
+    }
+
     /** The repositories the members being read take their declared plugins from, for their logins. */
     private final Map<String, List<RepositorySpec>> reading = new ConcurrentHashMap<>();
 

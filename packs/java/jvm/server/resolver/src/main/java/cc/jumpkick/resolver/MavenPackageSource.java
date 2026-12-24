@@ -490,6 +490,12 @@ public final class MavenPackageSource implements PackageSource {
         for (RepositorySpec spec : group.blocked()) out.add(blockedNote(spec));
         for (MavenRepo repo : group.passedOver()) out.add(passedOverNote(repo));
         String display = PackageId.parse(pkg).display();
+        String groupId = PackageId.parse(pkg).group();
+        for (String outranked : group.outranked(groupId)) {
+            out.add("repository `" + outranked + "` claims " + groupId + " too and was not asked: the claim of `"
+                    + String.join("`, `", group.claimantNames(groupId)) + "` is stronger; have the workspace root"
+                    + " claim the group for `" + outranked + "` as well");
+        }
         for (String wanted : wantedVersions(pkg)) {
             String note = LocalInstallNotes.of(group, withVersion(pkg, wanted), display);
             if (note != null) out.add(note);

@@ -133,13 +133,35 @@ class GuardPinsTest {
         GuardPins.stage(store, List.of(staged));
         GuardPins.Pin prior =
                 new GuardPins.Pin(".", "com.acme:rules", "1.0.0", staged.sha256(), "acme+https://repo.acme.test/");
-        GuardPins.Repos never = () -> {
-            throw new AssertionError("a kept pin asks no repository");
-        };
+        GuardPins.Repos never = emptyRepository(tmp);
         List<String> problems = new ArrayList<>();
-        assertThat(GuardPins.pin(root, ".", never, store, List.of(prior), false, problems))
+        assertThat(GuardPins.pin(root, ".", never, store, List.of(prior), false, problems, new ArrayList<>()))
                 .containsExactly(prior);
         assertThat(problems).isEmpty();
+    }
+
+    /** A row locked before another repository claimed the pack's group is kept, and said, with the way out. */
+    @Test
+    void aKeptPinOfAnotherRepositoryThanTheClaimantIsAWarning(@TempDir Path tmp) throws Exception {
+        Path root = rules(tmp.resolve("proj"), "com.acme:rules:1.0.0");
+        byte[] jar = GuardPins.jar(pack(tmp.resolve("acme"), "[guards.no-x]\nkind = \"forbid\"\n"));
+        GuardPins.Shipped staged = new GuardPins.Shipped("rules", jar, Hashing.sha256Hex(jar));
+        Path store = tmp.resolve("store");
+        GuardPins.stage(store, List.of(staged));
+        MavenRepo corp = new MavenRepo("corp", tmp.resolve("m2").toUri(), new Http(), new Cas(tmp.resolve("cas")));
+        RepoGroup group = new RepoGroup(List.of(corp), List.of(List.of("com.acme")));
+        for (String source : List.of("central+https://repo.example/", "corp+" + corp.baseUrl())) {
+            GuardPins.Pin prior = new GuardPins.Pin(".", "com.acme:rules", "1.0.0", staged.sha256(), source);
+            List<String> warnings = new ArrayList<>();
+            assertThat(GuardPins.pin(root, ".", () -> group, store, List.of(prior), false, new ArrayList<>(), warnings))
+                    .containsExactly(prior);
+            if (source.startsWith("corp")) assertThat(warnings).isEmpty();
+            else
+                assertThat(warnings)
+                        .singleElement()
+                        .asString()
+                        .contains("rule pack com.acme:rules:1.0.0", "from central", "run `jk update`");
+        }
     }
 
     @Test
@@ -150,7 +172,8 @@ class GuardPinsTest {
         GuardPins.Repos none = emptyRepository(tmp);
         List<String> problems = new ArrayList<>();
         // The store does not hold its jar, and no repository serves it: the row stays, and the resolve fails.
-        assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(prior), false, problems))
+        assertThat(GuardPins.pin(
+                        root, ".", none, tmp.resolve("store"), List.of(prior), false, problems, new ArrayList<>()))
                 .containsExactly(prior);
         assertThat(problems)
                 .singleElement()
@@ -161,12 +184,13 @@ class GuardPinsTest {
                 .contains("move the pin in [guards] extends");
         // A resolve that moves pins (jk build --update-lock) fails the same way and keeps the row.
         problems.clear();
-        assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(prior), true, problems))
+        assertThat(GuardPins.pin(
+                        root, ".", none, tmp.resolve("store"), List.of(prior), true, problems, new ArrayList<>()))
                 .containsExactly(prior);
         assertThat(problems).hasSize(1);
         // With no row to keep there is none, and the same refusal.
         problems.clear();
-        assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(), false, problems))
+        assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(), false, problems, new ArrayList<>()))
                 .isEmpty();
         assertThat(problems)
                 .singleElement()
@@ -178,7 +202,8 @@ class GuardPinsTest {
         problems.clear();
         GuardPins.Pin other =
                 new GuardPins.Pin(".", "com.acme:rules", "0.9.0", "cd".repeat(32), "acme+https://repo.acme.test/");
-        assertThat(GuardPins.pin(root, ".", none, tmp.resolve("store"), List.of(other), false, problems))
+        assertThat(GuardPins.pin(
+                        root, ".", none, tmp.resolve("store"), List.of(other), false, problems, new ArrayList<>()))
                 .isEmpty();
     }
 

@@ -182,7 +182,7 @@ final class RepoModelResolver implements ModelResolver {
         try {
             URI uri = new URI(url.trim());
             if (repos.repos().stream().anyMatch(r -> r.baseUrl().equals(uri))) return;
-            repos = repos.withReposPrepended(List.of(RepoMirrors.apply(new MavenRepo(id, uri, http, cas))));
+            repos = repos.withDeclaredAhead(List.of(RepoMirrors.apply(new MavenRepo(id, uri, http, cas))));
         } catch (URISyntaxException | IllegalArgumentException e) {
             declared.remove(id);
         }

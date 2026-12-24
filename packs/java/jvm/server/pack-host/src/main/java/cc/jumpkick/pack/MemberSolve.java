@@ -2,11 +2,13 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PomRepositoriesPolicy;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.UnmappedPolicy;
 import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.plugin.manifest.PluginContributions;
@@ -17,6 +19,7 @@ import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.ResolveObserver;
 import cc.jumpkick.runtime.LockPipeline;
+import cc.jumpkick.runtime.RepoGroupBuilder;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -103,32 +106,44 @@ final class MemberSolve {
         others.remove(id);
         boolean included = id.startsWith("@");
         JkBuild own = members.shared(id, dir);
-        JkBuild workspace = included ? null : own;
+        JkBuild workspace = included ? members.workspaceRoot(id) : own;
+        Path ownRoot = RootInheritance.rootDir(id, dir);
+        Path workspaceDir = included ? members.workspaceDir(id) : ownRoot;
         Map<Path, JkBuild> includes = new TreeMap<>();
         for (Members.Member o : others.values()) {
             if (!o.id().startsWith("@")) {
-                if (workspace == null) workspace = members.shared(o.id(), o.dir());
+                if (workspace != null) continue;
+                workspace = members.shared(o.id(), o.dir());
+                workspaceDir = RootInheritance.rootDir(o.id(), o.dir());
             } else {
                 Path root = RootInheritance.rootDir(o.id(), o.dir());
                 if (!includes.containsKey(root)) includes.put(root, members.shared(o.id(), o.dir()));
             }
         }
         List<WorkspaceMerge.Declares> declaring = new ArrayList<>();
-        declare(declaring, workspace, 0);
+        declare(declaring, workspaceDir, workspace, 0);
         if (included) {
-            includes.remove(RootInheritance.rootDir(id, dir));
-            declare(declaring, own, 1);
+            includes.remove(ownRoot);
+            declare(declaring, ownRoot, own, 1);
         }
         // A lone project, or a root as a member, claims as its root does.
-        declare(declaring, eff, !SourceDeps.ownId(id).equals(".") ? 2 : included ? 1 : 0);
-        for (JkBuild root : includes.values()) declare(declaring, root, 1);
-        if (siblings) others.values().forEach(o -> declare(declaring, o.build(), 2));
+        declare(declaring, dir, eff, !SourceDeps.ownId(id).equals(".") ? 2 : included ? 1 : 0);
+        includes.forEach((at, root) -> declare(declaring, at, root, 1));
+        if (siblings) others.values().forEach(o -> declare(declaring, o.dir(), o.build(), 2));
         if (declaring.isEmpty()) return eff;
-        return eff.withRepositories(WorkspaceMerge.joinRepositories(declaring));
+        List<RepositorySpec> joined = WorkspaceMerge.joinRepositories(declaring);
+        // The user's configuration joins them where they are asked (RepoGroupBuilder); a name it gives
+        // another URL is refused here, where the manifest that declares the name is known.
+        declaring.add(RepoGroupBuilder.userRepositories());
+        WorkspaceMerge.joinRepositories(declaring);
+        return eff.withRepositories(joined);
     }
 
-    private static void declare(List<WorkspaceMerge.Declares> declaring, @Nullable JkBuild build, int rank) {
-        if (build != null && !build.repositories().isEmpty()) declaring.add(new WorkspaceMerge.Declares(build, rank));
+    /** Adds the repositories of {@code build}, the manifest in {@code dir}, to {@code declaring}. */
+    private static void declare(
+            List<WorkspaceMerge.Declares> declaring, @Nullable Path dir, @Nullable JkBuild build, int rank) {
+        if (build == null || dir == null || build.repositories().isEmpty()) return;
+        declaring.add(WorkspaceMerge.Declares.of(String.valueOf(dir.resolve(ManifestNames.MANIFEST)), build, rank));
     }
 
     /**

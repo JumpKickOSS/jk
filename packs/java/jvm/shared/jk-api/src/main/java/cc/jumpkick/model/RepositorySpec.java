@@ -6,6 +6,7 @@ import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.host.ProcessEnv;
 import java.net.InetAddress;
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -358,6 +359,59 @@ public record RepositorySpec(
                 blocked,
                 optional,
                 publishUrl);
+    }
+
+    /**
+     * This repository as it and {@code other}, a second declaration of it at the same URL, make it
+     * together: every claim, blocked when either says so, and each permission or policy only as far as
+     * both grant it ({@code allow-insecure}, {@code allow-unverified}, {@code optional}, {@code
+     * releases}, {@code snapshots}). The login and object-store settings are the first declared, and
+     * the publish URL this one's.
+     */
+    public RepositorySpec united(RepositorySpec other) {
+        boolean r = releases && other.releases;
+        boolean s = snapshots && other.snapshots;
+        if (!r && !s) {
+            throw new IllegalStateException("[java.repositories] " + name
+                    + " is declared twice at one URL, for releases alone and for snapshots alone; use two names");
+        }
+        return new RepositorySpec(
+                name,
+                url,
+                credential != null ? credential : other.credential,
+                objectStore != null ? objectStore : other.objectStore,
+                joinedClaims(other),
+                allowInsecure && other.allowInsecure,
+                allowUnverified && other.allowUnverified,
+                r,
+                s,
+                blocked || other.blocked,
+                optional && other.optional,
+                publishUrl);
+    }
+
+    /** This repository with {@code other}'s claims beside its own, and blocked when that is. */
+    RepositorySpec alsoClaiming(RepositorySpec other) {
+        RepositorySpec out = withClaims(joinedClaims(other));
+        return other.blocked ? out.withBlocked() : out;
+    }
+
+    private List<Claim> joinedClaims(RepositorySpec other) {
+        List<Claim> joined = new ArrayList<>(claims);
+        for (Claim c : other.claims) {
+            if (joined.stream().noneMatch(j -> j.pattern().equals(c.pattern()) && j.rank() <= c.rank())) joined.add(c);
+        }
+        return joined;
+    }
+
+    /** Whether this names one of jk's built-in repositories at that repository's own address. */
+    boolean isBuiltInAddress() {
+        return switch (name) {
+            case CENTRAL -> isCentralHost(url.getHost());
+            case GOOGLE -> sameRepository(GOOGLE_MAVEN) || "maven.google.com".equalsIgnoreCase(url.getHost());
+            case JUMPKICK_NAME -> sameRepository(JUMPKICK) || sameRepository(officialJumpKick());
+            default -> false;
+        };
     }
 
     /**

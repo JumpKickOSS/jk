@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.plugin.RepositoryRoute;
 import cc.jumpkick.plugin.build.In;
 import cc.jumpkick.repo.MavenRepo;
@@ -117,6 +119,24 @@ class PluginRepositoriesTest {
         assertThat(rotated).isEqualTo(direct);
         assertThat(added).isNotEqualTo(direct);
         assertThat(PluginRepositories.NONE.routes()).isEmpty();
+    }
+
+    /** A blocked repository is no route, but its claim is on each: its groups are asked of nobody. */
+    @Test
+    void a_blocked_repositorys_claim_is_carried_on_every_route(@TempDir Path tmp) {
+        RepoGroup open = RepoGroup.of(new MavenRepo("central", CENTRAL, new Http(), new Cas(tmp.resolve("cache"))));
+        List<Claim> claims = Claim.of(List.of("com.acme"), 0);
+        RepoGroup group = open.withBlocked(List.of(
+                new RepositorySpec("internal", INTERNAL).withClaims(claims).withBlocked()));
+
+        PluginRepositories routed = PluginRepositories.of(group, UnaryOperator.identity());
+
+        assertThat(routed.routes())
+                .containsExactly(RepositoryRoute.anonymous("central", CENTRAL).beside(claims));
+        assertThat(routed.token())
+                .as("what a step may ask for keys it")
+                .isNotEqualTo(
+                        PluginRepositories.of(open, UnaryOperator.identity()).token());
     }
 
     @Test

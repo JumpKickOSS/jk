@@ -94,6 +94,46 @@ class ResolutionsTest {
                         "com.google.guava:guava-testlib", "com.google.guava:guava", "com.google.guava:guava-tests");
     }
 
+    /** Which repositories a member is asked of does not depend on its dependencies: formatting needs the first alone. */
+    @Test
+    void a_reference_nothing_answers_is_no_matter_of_the_repositories(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), "name = \"ws\"\n[java]\n[workspace]\nmembers = [\"app\"]\n");
+        Path app = Files.createDirectories(dir.resolve("app"));
+        Files.writeString(app.resolve("jk.toml"), """
+                name = "app"
+                [java.dependencies]
+                nowhere.workspace = true
+                [java.repositories.corp]
+                url = "https://corp.example/m2"
+                """);
+        Members members = new Members(() -> "s");
+        assertThat(J.maps(
+                        members.read(J.obj("member", "app", "dir", app.toString(), "workspace", List.of(ws("app")))),
+                        "diagnostics"))
+                .as("the resolve says so")
+                .isNotEmpty();
+
+        assertThat(new Resolutions(members).asks(members.get("app")).repositories())
+                .extracting(RepositorySpec::name)
+                .containsExactly("corp");
+    }
+
+    /** One plan puts a member's repositories together once, on whatever thread it asks; the next plan anew. */
+    @Test
+    void a_plan_puts_a_members_repositories_together_once(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        read(members, dir, List.of(ws("app")), "app", "");
+        Members.Member app = members.get("app");
+        Resolutions resolutions = new Resolutions(members);
+
+        RepoGroup planned = Resolutions.planning(() -> {
+            RepoGroup first = resolutions.repositories(app);
+            assertThat(resolutions.repositories(app)).isSameAs(first);
+            return first;
+        });
+        assertThat(resolutions.repositories(app)).isNotSameAs(planned);
+    }
+
     /**
      * Members solve together, and what the resolve says comes out in member order as a
      * one-at-a-time pass says it: each member's diagnostic at its place, one progress event per solved member, counted in order.

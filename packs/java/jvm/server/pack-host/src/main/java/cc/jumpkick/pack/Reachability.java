@@ -86,7 +86,7 @@ final class Reachability {
         if (pin != null) {
             c.picked()
                     .readFiles
-                    .add(ReachabilityMetadata.repositoryRoot(JkStores.store(), pin.version())
+                    .add(ReachabilityMetadata.repositoryRoot(JkStores.store(), pin)
                             .resolve(".complete")
                             .toString());
         }

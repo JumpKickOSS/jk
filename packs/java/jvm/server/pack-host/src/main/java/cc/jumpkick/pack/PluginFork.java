@@ -578,7 +578,8 @@ final class PluginFork {
             String proxy = J.str(r, "proxy");
             w.repository(RepositoryRoute.anonymous(J.str(r, "id", ""), URI.create(J.str(r, "url", "")))
                     .through(proxy == null || proxy.isBlank() ? null : URI.create(proxy))
-                    .claiming(RepositoryRoute.parseClaims(J.str(r, "claims"))));
+                    .claiming(RepositoryRoute.parseClaims(J.str(r, "claims")))
+                    .beside(RepositoryRoute.parseClaims(J.str(r, "blocked"))));
         }
     }
 

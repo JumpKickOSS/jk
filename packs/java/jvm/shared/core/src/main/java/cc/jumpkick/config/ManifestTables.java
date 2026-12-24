@@ -546,13 +546,13 @@ public final class ManifestTables {
     /**
      * {@code [java.repositories]} — strict: a manifest that lies about a repository is a build error.
      * {@code ${VAR}} is left unexpanded on purpose, so a parsed manifest never carries a secret;
-     * the credential resolver expands it. One reader with {@link RepositoryToml.OnBad#REJECT};
-     * {@link GlobalConfig#repositories()} is the same reader with the other policy.
+     * the credential resolver expands it. {@link GlobalConfig#repositories()} is the same reader.
      */
     static List<RepositorySpec> parseRepositories(TomlTable java) {
         return RepositoryToml.repositories(
                 optionalTable(java, "repositories", "`java.repositories`"),
                 RepositoryToml.VarPolicy.DEFER,
+                null,
                 RepositoryToml.OnBad.REJECT);
     }
 

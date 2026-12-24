@@ -525,7 +525,8 @@ public final class BuildPluginHarness {
                     Jsonl.str(line, "username"),
                     Jsonl.str(line, "secret"),
                     proxy == null ? null : URI.create(proxy),
-                    RepositoryRoute.parseClaims(Jsonl.str(line, "claims"))));
+                    RepositoryRoute.parseClaims(Jsonl.str(line, "claims")),
+                    RepositoryRoute.parseClaims(Jsonl.str(line, "blocked"))));
         }
 
         /** A {@code sibling-files} line: one dependency sibling's directory under its config key. */

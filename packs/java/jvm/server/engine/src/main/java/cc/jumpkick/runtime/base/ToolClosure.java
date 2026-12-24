@@ -42,12 +42,13 @@ final class ToolClosure {
      */
     static List<Path> resolve(RepoGroup repos, Cas cas, String tool, String label, String module, String version)
             throws IOException, InterruptedException {
-        Path cacheFile = cacheFile(cas, tool, version);
+        String entry = entry(version, repos);
+        Path cacheFile = cacheFile(cas, tool, entry);
         boolean refresh = SessionContext.current().config().forceOr(false);
         if (!refresh) {
             List<Path> cached = readCachedClosure(cacheFile, cas);
             if (cached != null) {
-                stamp(cas, tool, version);
+                stamp(cas, tool, entry);
                 return cached;
             }
         }
@@ -72,9 +73,22 @@ final class ToolClosure {
                     + ":" + version);
         }
         writeCachedClosure(cacheFile, shas);
-        stamp(cas, tool, version);
+        stamp(cas, tool, entry);
         return jars;
     }
+
+    /**
+     * The directory under {@code tools/<tool>/} that keeps {@code version}'s closure as {@code repos}
+     * answer it: the version's, and under claims one for those claims ({@link RepoGroup#claimsName}),
+     * so a compiler another project took from a repository that may not serve it here is never run.
+     */
+    static String entry(String version, RepoGroup repos) {
+        String claims = repos.claimsName();
+        return claims == null ? version : version + CLAIMED + claims;
+    }
+
+    /** What parts a version from the name of the claims it was resolved under. */
+    static final String CLAIMED = "-claims-";
 
     /** Record a use of {@code tool}'s {@code version} so the tools collector can age it by use. */
     static void stamp(Cas cas, String tool, String version) {

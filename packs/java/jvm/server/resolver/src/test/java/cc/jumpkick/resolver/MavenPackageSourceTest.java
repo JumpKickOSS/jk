@@ -4,6 +4,7 @@ package cc.jumpkick.resolver;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.EffectivePomBuilder;
@@ -181,6 +182,24 @@ class MavenPackageSourceTest {
                 .startsWith("repository `corp` at http://nexus.corp/maven/?token=*** is blocked")
                 .doesNotContain("hunter2")
                 .doesNotContain("abc123");
+    }
+
+    /** A member's repository whose claim the root's outranks is named when nobody has the package. */
+    @Test
+    void a_claimant_passed_over_for_a_stronger_one_is_named(@TempDir Path tempDir) {
+        Cas cas = new Cas(tempDir.resolve("cache"));
+        MavenRepo root = new MavenRepo("releases", tempDir.resolve("r").toUri(), new Http(), cas);
+        MavenRepo member = new MavenRepo("snapshots", tempDir.resolve("s").toUri(), new Http(), cas);
+        RepoGroup repos = RepoGroup.claiming(
+                List.of(root, member),
+                List.of(Claim.of(List.of("com.acme"), 0), Claim.of(List.of("com.acme", "org.x"), 2)),
+                List.of());
+        MavenPackageSource src = sources.track(new MavenPackageSource(repos, new EffectivePomBuilder(repos)));
+
+        assertThat(src.refusalNotes("com.acme:widget:jar:"))
+                .containsExactly("repository `snapshots` claims com.acme too and was not asked: the claim of"
+                        + " `releases` is stronger; have the workspace root claim the group for `snapshots` as well");
+        assertThat(src.refusalNotes("org.x:lib:jar:")).isEmpty();
     }
 
     private MavenPackageSource newSource(Path tempDir) {

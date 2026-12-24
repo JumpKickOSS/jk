@@ -69,6 +69,49 @@ class RepoGroupExclusiveTest {
                 .hasValueSatisfying(f -> assertThat(f.fetched().sha256()).isEqualTo(own));
     }
 
+    /** A POM's own repositories come first for what nobody claims, and are never asked for a claimed group. */
+    @Test
+    void a_declared_repository_ahead_of_the_group_takes_no_claimed_group(@TempDir Path tmp) {
+        Cas cas = new Cas(tmp.resolve("cas"));
+        MavenRepo corp = new MavenRepo("corp", tmp.resolve("corp").toUri(), new Http(), cas);
+        MavenRepo pom = new MavenRepo("pom", tmp.resolve("pom").toUri(), new Http(), cas);
+        RepoGroup group = new RepoGroup(List.of(corp), List.of(List.of("com.acme"))).withDeclaredAhead(List.of(pom));
+
+        assertThat(group.repositoriesFor(Coordinate.of("com.acme", "secret", "1.0")))
+                .extracting(MavenRepo::name)
+                .containsExactly("corp");
+        assertThat(group.repositoriesFor(Coordinate.of("org.x", "lib", "1.0")))
+                .extracting(MavenRepo::name)
+                .containsExactly("pom", "corp");
+    }
+
+    /** What the store and the lock hold of a claimed group counts only when a claimant served it. */
+    @Test
+    void a_claimed_groups_files_and_rows_count_only_from_a_claimant(@TempDir Path tmp) {
+        Cas cas = new Cas(tmp.resolve("cas"));
+        URI at = URI.create("https://corp.example/m2/");
+        MavenRepo corp = new MavenRepo("corp", at, new Http(), cas);
+        MavenRepo pub = new MavenRepo("central", tmp.resolve("pub").toUri(), new Http(), cas);
+        RepoGroup group = new RepoGroup(List.of(corp, pub), List.of(List.of("com.acme", "com.acme.*"), List.of()));
+        Coordinate claimed = Coordinate.of("com.acme", "secret", "1.0");
+
+        assertThat(group.answersFrom("corp+https://corp.example/m2", claimed)).isTrue();
+        assertThat(group.answersFrom("central+https://repo.example/", claimed)).isFalse();
+        assertThat(group.answersFrom("corp+https://old.example/m2/", claimed)).isFalse();
+        assertThat(group.answersFrom("central+https://repo.example/", Coordinate.of("org.x", "lib", "1")))
+                .isTrue();
+        Path elsewhere = cas.root().resolve("repos").resolve("central");
+        assertThat(group.answersFrom(elsewhere, "com.acme.deep")).isFalse();
+        assertThat(group.answersFrom(elsewhere, "org.x")).isTrue();
+
+        assertThat(group.claimsName()).isNotNull();
+        assertThat(new RepoGroup(List.of(corp)).claimsName()).isNull();
+        assertThat(new RepoGroup(List.of(corp, pub), List.of(List.of(), List.of("com.acme", "com.acme.*")))
+                        .claimsName())
+                .as("another claimant is another name")
+                .isNotEqualTo(group.claimsName());
+    }
+
     @Test
     void a_blocked_repositorys_claim_leaves_nobody_to_ask(@TempDir Path tmp) throws Exception {
         MavenRepo pub = new MavenRepo("central", tmp.toUri(), new Http(), new Cas(tmp.resolve("cas")));
@@ -131,59 +174,6 @@ class RepoGroupExclusiveTest {
                 group.tryFetchPom(Coordinate.of("com.google.gms", "google-services", "4.4.2"));
         assertThat(hit).isPresent();
         assertThat(hit.get().repo().name()).isEqualTo("google");
-    }
-
-    @Test
-    void prepended_local_repos_preserve_exclusive_bindings(@TempDir Path tmp) throws Exception {
-        // Path/git materialize rebuilds RepoGroup; rebuilding it without exclusive groups would
-        // try jumpkick for every Central GAV. Prepend must keep exclusive specialists exclusive.
-        Path pathDir = tmp.resolve("path-repo");
-        Path centralDir = tmp.resolve("central-repo");
-        writePom(pathDir, "com.local", "pathlib", "1.0");
-        writePom(centralDir, "org.junit.jupiter", "junit-jupiter", "5.10.0");
-        writeMeta(centralDir, "org.junit.jupiter", "junit-jupiter", "5.10.0");
-        Cas cas = new Cas(tmp.resolve("cas"));
-        MavenRepo pathRepo = new MavenRepo("path", pathDir.toUri(), new Http(), cas);
-        MavenRepo jumpkick = new MavenRepo("jumpkick", tmp.resolve("empty-jk").toUri(), new Http(), cas);
-        MavenRepo central = new MavenRepo("central", centralDir.toUri(), new Http(), cas);
-        RepoGroup base = new RepoGroup(
-                List.of(jumpkick, central),
-                List.of(List.of("cc.jumpkick", "cc.jumpkick.*", "build.jumpkick", "build.jumpkick.*"), List.of()));
-        RepoGroup merged = base.withReposPrepended(List.of(pathRepo));
-
-        assertThat(merged.eligibleRepos(Coordinate.of("org.junit.jupiter", "junit-jupiter", "0")))
-                .extracting(MavenRepo::name)
-                .containsExactly("path", "central");
-        // the workspace-local path repo answers first even for claimed groups
-        // a locally-built artifact outranks the exclusive remote binding.
-        assertThat(merged.eligibleRepos(Coordinate.of("cc.jumpkick", "jk-test-runner", "0")))
-                .extracting(MavenRepo::name)
-                .containsExactly("path", "jumpkick");
-        assertThat(merged.tryFetchPom(Coordinate.of("com.local", "pathlib", "1.0")))
-                .isPresent()
-                .get()
-                .extracting(f -> f.repo().name())
-                .isEqualTo("path");
-    }
-
-    @Test
-    void prepended_path_repo_serves_a_claimed_group(@TempDir Path tmp) throws Exception {
-        // user binds com.acme exclusively to their internal repo AND adds a path dep
-        // in that namespace. The path repo must serve it — pre-fix the exclusive claim shadowed
-        // the prepended repo and the remote copy silently won (or the fetch 404'd).
-        Path internalDir = tmp.resolve("internal-repo");
-        Path pathDir = tmp.resolve("path-repo");
-        writePom(internalDir, "com.acme", "widget", "1.0"); // stale remote copy of the same GAV
-        writePom(pathDir, "com.acme", "widget", "1.0"); // workspace build
-        Cas cas = new Cas(tmp.resolve("cas"));
-        MavenRepo internal = new MavenRepo("internal", internalDir.toUri(), new Http(), cas);
-        MavenRepo pathRepo = new MavenRepo("path", pathDir.toUri(), new Http(), cas);
-        RepoGroup merged = new RepoGroup(List.of(internal), List.of(List.of("com.acme", "com.acme.*")))
-                .withReposPrepended(List.of(pathRepo));
-
-        Optional<RepoGroup.RepoFetched> hit = merged.tryFetchPom(Coordinate.of("com.acme", "widget", "1.0"));
-        assertThat(hit).isPresent();
-        assertThat(hit.get().repo().name()).isEqualTo("path");
     }
 
     @Test

@@ -86,7 +86,8 @@ starts the services of the project's `compose.yaml`; the others are without it. 
 `Package.getImplementationVersion()` is null there.
 
 Where `jk publish` sends: `--repository`, else `[java.publish] repository`: `central`, a URL, or a
-`[java.repositories]` entry's (the member's or the workspace root's) `publish-url`, else its `url`. A declared `-SNAPSHOT` version needs `--allow-snapshot`.
+`[java.repositories]` entry's `publish-url`, else its `url`. The entry is the member's or the workspace
+root's, never another member's; where both write the name, the member's `publish-url` wins. A declared `-SNAPSHOT` version needs `--allow-snapshot`.
 `[publish] skip = true` plans nothing. Central needs signing and a key.
 
 The POM declares each dependency in its own scope (export and main as compile) with its `optional`

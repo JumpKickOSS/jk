@@ -80,8 +80,10 @@ class ReachabilityMetadataTest {
         assertThat(configDirs(f.store, f.repos(), pinned, List.of(artifact("com.acme:widgets", "4.5.6")), l -> {}))
                 .hasSize(1);
 
+        Path matched = configDir(f, "1.2.3", "1");
+
         // A nuke: the whole cache root, exactly as CacheCommand.removeCacheRoot leaves it.
-        Path extracted = ReachabilityMetadata.repositoryRoot(f.store, "1.2.3");
+        Path extracted = ReachabilityMetadata.repositoryRoot(f.store, pinned);
         assertThat(CacheTree.cachedUnder(f.cache))
                 .as("no cache tier may contain the extracted repository")
                 .noneMatch(extracted::startsWith);
@@ -93,7 +95,7 @@ class ReachabilityMetadataTest {
 
         List<String> log = new ArrayList<>();
         assertThat(configDirs(f.store, f.repos(), pinned, List.of(artifact("com.acme:widgets", "4.5.6")), log::add))
-                .containsExactly(configDir(f, "1.2.3", "1"));
+                .containsExactly(matched);
         assertThat(log).noneMatch(l -> l.contains("unavailable"));
     }
 
@@ -148,7 +150,27 @@ class ReachabilityMetadataTest {
                         log::add))
                 .isEmpty();
         assertThat(log).anySatisfy(l -> assertThat(l).contains("checksum mismatch"));
-        assertThat(ReachabilityMetadata.repositoryRoot(f.store, "1.2.3")).doesNotExist();
+        assertThat(f.store.resolve("native")).doesNotExist();
+    }
+
+    /** A tree unpacked from other bytes of the release answers for no pin but its own, digest or none. */
+    @Test
+    void a_release_extracted_from_other_bytes_is_not_the_pinned_one(@TempDir Path tmp) throws Exception {
+        Fixture f = new Fixture(tmp);
+        List<Lockfile.Artifact> widgets = List.of(artifact("com.acme:widgets", "4.5.6"));
+        f.publish("1.2.3", "com.acme", "widgets", "public", "4.5.6");
+        Lockfile.NativeMetadata first = pin("1.2.3", f.sha("1.2.3"));
+        assertThat(configDirs(f.store, f.repos(), first, widgets, l -> {})).hasSize(1);
+
+        Fixture claimant = new Fixture(tmp.resolve("claimant"), f.store);
+        claimant.publish("1.2.3", "com.acme", "widgets", "private", "4.5.6");
+        for (Lockfile.NativeMetadata pinned :
+                List.of(pin("1.2.3", claimant.sha("1.2.3")), new Lockfile.NativeMetadata("1.2.3", null))) {
+            assertThat(configDirs(f.store, claimant.repos(), pinned, widgets, l -> {}))
+                    .containsExactly(configDir(claimant, "1.2.3", "private"));
+        }
+        assertThat(ReachabilityMetadata.extractedConfigs(f.store, pin("1.2.3", "0".repeat(64)), widgets))
+                .isEmpty();
     }
 
     /** GraalVM's order: a tested version, then the entry whose pattern takes the version, then the latest. */
@@ -197,8 +219,12 @@ class ReachabilityMetadataTest {
         private final Cas cas;
 
         Fixture(Path tmp) throws IOException {
+            this(tmp, tmp.resolve("store"));
+        }
+
+        Fixture(Path tmp, Path store) throws IOException {
             this.remote = Files.createDirectories(tmp.resolve("remote"));
-            this.store = Files.createDirectories(tmp.resolve("store"));
+            this.store = Files.createDirectories(store);
             this.cache = Files.createDirectories(tmp.resolve("cache"));
             this.cas = new Cas(tmp.resolve("cas"));
         }
@@ -267,13 +293,13 @@ class ReachabilityMetadataTest {
 
     /**
      * The directory {@code -H:ConfigurationFileDirectories} is handed for {@code com.acme:widgets}:
-     * store root, the entry this class owns, the locked release, then the repository's own
+     * store root, the entry this class owns, the locked release and its digest, then the repository's own
      * {@code <group>/<artifact>/<metadata-version>} layout.
      */
-    private static Path configDir(Fixture f, String release, String metadataVersion) {
+    private static Path configDir(Fixture f, String release, String metadataVersion) throws IOException {
         return f.store
                 .resolve("native/metadata-repository")
-                .resolve(release)
+                .resolve(release + "-" + f.sha(release))
                 .resolve("com.acme")
                 .resolve("widgets")
                 .resolve(metadataVersion);

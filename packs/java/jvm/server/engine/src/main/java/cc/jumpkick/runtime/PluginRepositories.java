@@ -57,13 +57,17 @@ record PluginRepositories(
             if (group.isLocalInstall(repo)) continue;
             refuseRefusedMirror(repo);
             URI url = centralRoute.apply(repo.fetchBase());
-            RepositoryRoute route =
-                    route(repo, url).through(proxyFor.apply(url)).claiming(group.claims(repo));
+            RepositoryRoute route = route(repo, url)
+                    .through(proxyFor.apply(url))
+                    .claiming(group.claims(repo))
+                    .beside(group.blockedClaims());
             routes.add(route);
             declared.append(repo.name()).append('|').append(repo.baseUrl());
             if (route.claimsText() != null) declared.append('|').append(route.claimsText());
             declared.append('\n');
         }
+        String blocked = RepositoryRoute.claimsText(group.blockedClaims());
+        if (blocked != null) declared.append("blocked|").append(blocked).append('\n');
         return new PluginRepositories(List.copyOf(routes), Hashing.sha256Hex(declared.toString()), null);
     }
 

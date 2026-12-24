@@ -100,6 +100,25 @@ class RepositoryRoutesTest {
                 .hasMessageContaining(claimed);
     }
 
+    /** A blocked repository claims com.acme: every route is refused it, as jk's own resolve refuses it. */
+    @Test
+    void a_blocked_claimants_group_is_asked_of_nobody(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("routes.jsonl");
+        List<Claim> blocked = Claim.of(List.of("com.acme"), 0);
+        RepositoryRoutes.write(
+                List.of(
+                        RepositoryRoute.anonymous("nexus", NEXUS)
+                                .claiming(Claim.of(List.of("com.acme"), 2))
+                                .beside(blocked),
+                        RepositoryRoute.anonymous("central", MIRROR).beside(blocked)),
+                file);
+        RepositoryRoutes routes = RepositoryRoutes.read(file);
+        for (String url : List.of(NEXUS.toString(), MIRROR.toString(), "https://pom.example.test/m2")) {
+            assertThat(routes.mayAsk(url, "com/acme/util/1.0/util-1.0.jar")).isFalse();
+            assertThat(routes.mayAsk(url, "org/acme/util/1.0/util-1.0.jar")).isTrue();
+        }
+    }
+
     /** The bootstrap's own resolver over two served repositories: what the one that claims nothing was asked. */
     @Test
     void the_resolver_never_sends_the_request(@TempDir Path tmp) throws Exception {
@@ -115,7 +134,7 @@ class RepositoryRoutesTest {
             RepositoryRoutes routes = RepositoryRoutes.of(List.of(
                     new RepositoryRoutes.Route("central", url(pub), null, null),
                     new RepositoryRoutes.Route(
-                            "internal", url(priv), null, null, null, Claim.of(List.of("com.acme"), 0))));
+                            "internal", url(priv), null, null, null, Claim.of(List.of("com.acme"), 0), List.of())));
             var mvn = QuarkusAugmentMain.resolver(tmp.resolve("m2"), List.of(), false, routes);
             var found = mvn.getSystem()
                     .readArtifactDescriptor(

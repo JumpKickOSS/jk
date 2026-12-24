@@ -11,6 +11,7 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.GroupClaims.Claim;
+import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.m2.MavenSettings;
@@ -18,6 +19,8 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.RepositoryMirror;
 import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.model.WorkspaceMerge;
+import cc.jumpkick.model.WorkspaceMerge.Declares;
 import cc.jumpkick.repo.M2Dirs;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoCredentialResolver;
@@ -35,12 +38,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Builds a {@link RepoGroup} from project/global repositories (project wins on name clash),
- * optional test {@code --repo-url} override, else the public baseline: JumpKick first-party
- * (exclusive {@code cc.jumpkick.*} / {@code build.jumpkick.*}), then Maven Central, then Google
+ * Builds a {@link RepoGroup} from the project's repositories joined with the user configuration's
+ * ({@link WorkspaceMerge#joinRepositories}: one name at one URL is one repository, whose claims and
+ * {@code blocked} count wherever they are written; one name at two URLs is refused), optional
+ * test {@code --repo-url} override, else the public baseline: JumpKick first-party (exclusive {@code cc.jumpkick.*} / {@code build.jumpkick.*}), then Maven Central, then Google
  * Maven. Shares one {@link Http} and {@link Cas} across the resulting repos.
  *
  * <p>Remote selection by groupId:
@@ -72,6 +77,18 @@ public final class RepoGroupBuilder {
     }
 
     private RepoGroupBuilder() {}
+
+    /**
+     * The user configuration's repositories as {@link WorkspaceMerge#joinRepositories} joins them
+     * with a project's: their claims are as strong as the workspace root's.
+     */
+    public static Declares userRepositories() {
+        return new Declares(String.valueOf(JkDirs.userConfigFile()), GlobalConfig.repositories());
+    }
+
+    private static Declares projectRepositories(JkBuild project) {
+        return new Declares(project.project().group() + ":" + project.project().name(), project.repositories());
+    }
 
     /**
      * The object-store settings {@code spec} contributes, with its {@code ${VAR}} references
@@ -167,7 +184,7 @@ public final class RepoGroupBuilder {
 
     /**
      * {@code project}'s repositories as {@link #buildFor(JkBuild, URI, Cas, Function)} merges them
-     * (the project's over the user's config over the public baseline, mirrors from the user's
+     * (the project's, the user's config's, the public baseline, mirrors from the user's
      * config and {@code settings.xml}, group bindings, blocked and optional repositories), for a
      * caller that holds no credentials: every repository and mirror is asked anonymously, over the
      * transport {@code over} gives it. Object-store and {@code file:} repositories keep jk's own.
@@ -175,7 +192,7 @@ public final class RepoGroupBuilder {
     public static RepoGroup buildWithoutCredentials(
             JkBuild project, Cas cas, Function<String, @Nullable String> env, TransportOver over) {
         boolean mirrorToM2 = project.project().m2integration();
-        return build(project.repositories(), mirrorToM2, cas, env, over)
+        return build(projectRepositories(project), mirrorToM2, cas, env, over)
                 .withLocalInstalls(localInstalls(cas, mirrorToM2));
     }
 
@@ -189,7 +206,7 @@ public final class RepoGroupBuilder {
             return new RepoGroup(List.of(new MavenRepo(
                     RepositorySpec.CENTRAL, overrideUrl, http, cas, RepoCredential.ANONYMOUS, mirrorToM2)));
         }
-        return build(project.repositories(), mirrorToM2, cas, env, null)
+        return build(projectRepositories(project), mirrorToM2, cas, env, null)
                 .withLocalInstalls(localInstalls(cas, mirrorToM2));
     }
 
@@ -223,7 +240,8 @@ public final class RepoGroupBuilder {
      * before the manifest exists.
      */
     public static RepoGroup buildDefault(Cas cas) {
-        return build(List.of(), false, cas, BuildEnv.ambient(), null).withLocalInstalls(localInstalls(cas, false));
+        return build(new Declares("the project", List.of()), false, cas, BuildEnv.ambient(), null)
+                .withLocalInstalls(localInstalls(cas, false));
     }
 
     /**
@@ -237,8 +255,8 @@ public final class RepoGroupBuilder {
     }
 
     /**
-     * Merge {@code projectRepos} > global repos > built-in public baseline (first declaration of a
-     * name wins) into one group, with credentials resolved against {@code env}.
+     * {@code project}'s repositories, the user configuration's and the built-in public baseline, in
+     * that order, as one group, with credentials resolved against {@code env}.
      *
      * <p>Inline {@code ${VAR}} credentials are expanded here rather than during the parse, so this
      * is where the request's environment has to arrive. Build-path callers pass
@@ -247,19 +265,19 @@ public final class RepoGroupBuilder {
      * directory in hand.
      */
     private static RepoGroup build(
-            List<RepositorySpec> projectRepos,
+            Declares project,
             boolean mirrorToM2,
             Cas cas,
             Function<String, @Nullable String> env,
             @Nullable TransportOver anonymousOver) {
         Http http = new Http();
         List<MavenRepo> repos = new ArrayList<>();
-        List<RepositorySpec> globalRepos = GlobalConfig.repositories();
-
         Map<String, RepositorySpec> byName = new LinkedHashMap<>();
-        for (RepositorySpec s : projectRepos) byName.put(s.name(), s);
-        Set<String> projectNames = Set.copyOf(byName.keySet());
-        for (RepositorySpec s : globalRepos) byName.putIfAbsent(s.name(), s);
+        for (RepositorySpec s : WorkspaceMerge.joinRepositories(List.of(project, userRepositories()))) {
+            byName.put(s.name(), s);
+        }
+        Set<String> projectNames =
+                project.repositories().stream().map(RepositorySpec::name).collect(Collectors.toSet());
 
         List<RepositorySpec> effective = effectiveRepos(byName);
 

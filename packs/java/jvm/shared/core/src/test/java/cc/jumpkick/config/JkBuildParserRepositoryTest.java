@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.RepositorySpec;
+import java.nio.file.Path;
 import java.util.List;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
@@ -434,7 +435,7 @@ class JkBuildParserRepositoryTest {
     }
 
     @Test
-    void a_user_config_drops_a_repository_whose_publish_url_is_refused() {
+    void a_login_lookup_drops_a_repository_whose_publish_url_is_refused() {
         var table = Toml.parse("""
                 [repositories.acme]
                 url = "https://maven.acme.dev/"
@@ -444,7 +445,8 @@ class JkBuildParserRepositoryTest {
                 url = "https://ok.example/"
                 publish-url = "https://upload.ok.example/"
                 """).getTable("repositories");
-        assertThat(RepositoryToml.repositories(table, RepositoryToml.VarPolicy.LENIENT, RepositoryToml.OnBad.SKIP))
+        assertThat(RepositoryToml.repositories(
+                        table, RepositoryToml.VarPolicy.LENIENT, Path.of("config.toml"), RepositoryToml.OnBad.SKIP))
                 .extracting(RepositorySpec::name, r -> String.valueOf(r.publishUrl()))
                 .containsExactly(Tuple.tuple("ok", "https://upload.ok.example/"));
     }

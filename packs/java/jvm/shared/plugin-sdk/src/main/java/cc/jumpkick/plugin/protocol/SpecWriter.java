@@ -378,6 +378,7 @@ public final class SpecWriter {
                 .optionalString(
                         "proxy", route.proxy() == null ? null : route.proxy().toString())
                 .optionalString("claims", route.claimsText())
+                .optionalString("blocked", RepositoryRoute.claimsText(route.blocked()))
                 .finish());
         return this;
     }

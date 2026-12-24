@@ -204,10 +204,19 @@ final class GuardPins {
      * <p>A pack that cannot be pinned is an error in {@code problems} naming the pack, where it was
      * looked for and what to do, and its prior row is kept: a pin that disappeared from a repository
      * is never dropped from the lock (the next guard would only say "run jk lock" again), and a
-     * prior row whose bytes a repository no longer serves is never replaced by other bytes.
+     * prior row whose bytes a repository no longer serves is never replaced by other bytes. A row kept
+     * from a repository that may not serve the pack's group, since another claims it, is one of {@code
+     * warnings}.
      */
     static List<Pin> pin(
-            Path root, String rel, Repos repos, Path store, List<Pin> prior, boolean refresh, List<String> problems)
+            Path root,
+            String rel,
+            Repos repos,
+            Path store,
+            List<Pin> prior,
+            boolean refresh,
+            List<String> problems,
+            List<String> warnings)
             throws IOException {
         List<Pin> out = new ArrayList<>();
         if (!Files.isRegularFile(GuardsPresence.rulesFile(root))) return out;
@@ -234,6 +243,8 @@ final class GuardPins {
                         && !p.sha256().isBlank()) kept = p;
             }
             if (kept != null && !refresh && inStore(c, kept, store)) {
+                String elsewhere = elsewhere(c, kept, repos);
+                if (elsewhere != null) warnings.add(elsewhere);
                 out.add(
                         kept.root().equals(rel)
                                 ? kept
@@ -269,6 +280,16 @@ final class GuardPins {
             problems.add(failure);
         }
         return out;
+    }
+
+    /** What to say of {@code kept}, a row from a repository that may not serve its group; null for any other. */
+    private static @Nullable String elsewhere(GuardPacks.Coordinate c, Pin kept, Repos repos) throws IOException {
+        // A first-party pack may come from this machine's shelf, which no claim keeps from it.
+        if (c.isFirstParty()) return null;
+        Coordinate coord = Coordinate.of(c.group(), c.artifact(), c.version());
+        if (repos.get().answersFrom(kept.source(), coord)) return null;
+        return "rule pack " + c.gav() + ": jk-lock.toml pins it from " + kept.source() + ", and another repository"
+                + " claims its group; run `jk update` to pin the claimant's";
     }
 
     /** A resolve diagnostic about the rule packs of the guard root {@code root}. */

@@ -107,7 +107,8 @@ Trust it first: jk trust plugin sha256:8799b0…
   variables, `JAVA_HOME` and Windows' system variables. No `JK_*` variable and no token from your
   shell.
 - No repository login. A step that declares the `repositories` input (`In.repositories()`) gets
-  each routed repository's id, URL, proxy and claimed groups, never its login: jk's own plugins (Quarkus) are
+  each routed repository's id, URL, proxy and claimed groups, and the groups of the repositories
+  the project blocks, never its login: jk's own plugins (Quarkus) are
   handed logins as they run, a trusted third-party plugin is not. When a repository its step is
   routed to has a login, the step stops before it runs: `plugin hello's step gen needs the login
   for corp; third-party plugins are not given logins`. Trust is for running the jar's code; a grant

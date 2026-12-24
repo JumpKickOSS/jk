@@ -3,6 +3,7 @@ package cc.jumpkick.model;
 
 import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.GroupClaims.Claim;
+import java.net.URI;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -376,8 +377,8 @@ public final class WorkspaceMerge {
                 mergedByScope.put(scope, new ArrayList<>(dedup.values()));
             }
         }
-        List<Declares> declaring = new ArrayList<>(List.of(new Declares(root, 0)));
-        for (JkBuild module : modules) declaring.add(new Declares(module, 1));
+        List<Declares> declaring = new ArrayList<>(List.of(Declares.of(root, 0)));
+        for (JkBuild module : modules) declaring.add(Declares.of(module, 1));
         // The root as written, with the folded dependencies and joined repositories: every other
         // table rides along unchanged.
         return root.withDependencyScopes(mergedByScope).withRepositories(joinRepositories(declaring));
@@ -411,19 +412,34 @@ public final class WorkspaceMerge {
         return out;
     }
 
-    /** A manifest whose repositories join a workspace's set, its claims at {@code rank}. */
-    public record Declares(JkBuild build, int rank) {}
+    /** The repositories one place declares, each claim at its rank; {@code where} names the place in a refusal. */
+    public record Declares(String where, List<RepositorySpec> repositories) {
+        /** {@code build}'s repositories, its claims at {@code rank}. */
+        public static Declares of(JkBuild build, int rank) {
+            return of(coordinate(build), build, rank);
+        }
+
+        /** As {@link #of(JkBuild, int)}, of the manifest {@code where}. */
+        public static Declares of(String where, JkBuild build, int rank) {
+            return new Declares(
+                    where,
+                    build.repositories().stream()
+                            .map(r -> r.withClaims(Claim.of(r.groups(), rank)))
+                            .toList());
+        }
+    }
 
     /**
-     * The workspace's one repository set: the entries of each of {@code declaring} in order (the
-     * root first), keyed by id — an id already declared adds nothing but its {@code groups}. One id
-     * at two URLs is refused naming both modules: the lock resolves every member against one set, so
-     * the two repositories need two ids or one URL. Two spellings of one origin are one URL —
-     * scheme or host case, an explicit default port, the trailing slash a Maven layout is asked with
-     * either way ({@link RepositorySpec#normalizedUrl}) — because a reactor's POMs spell the same
-     * repository several ways.
+     * The one repository set of {@code declaring}, in order (a workspace's root first, the user's
+     * configuration last), keyed by id. One id at one URL is one repository, united by {@link
+     * RepositorySpec#united}. One id at two URLs is refused naming both places: a request and the lock
+     * know a repository by its id, so the two need two ids or one URL. Two spellings of one origin are
+     * one URL — scheme or host case, an explicit default port, the trailing slash a Maven layout is
+     * asked with either way ({@link RepositorySpec#normalizedUrl}) — because a reactor's POMs spell
+     * the same repository several ways. A built-in's id at the built-in's own address says no more
+     * than leaving it out would, so it yields to a place that gives the id another URL.
      *
-     * <p>Every claim ({@code groups}) counts for the whole set at the rank of the manifest that
+     * <p>Every claim ({@code groups}) counts for the whole set at the rank of the place that
      * makes it ({@link GroupClaims}): a group the root claims is asked of the root's repository
      * alone, whatever a member claims it for.
      */
@@ -431,27 +447,31 @@ public final class WorkspaceMerge {
         Map<String, RepositorySpec> byId = new LinkedHashMap<>();
         Map<String, String> declaredIn = new HashMap<>();
         for (Declares d : declaring) {
-            String coord = coordinate(d.build());
-            for (RepositorySpec spec : d.build().repositories()) {
-                List<Claim> claims = Claim.of(spec.groups(), d.rank());
-                RepositorySpec first = byId.putIfAbsent(spec.name(), spec.withClaims(claims));
+            for (RepositorySpec spec : d.repositories()) {
+                RepositorySpec first = byId.putIfAbsent(spec.name(), spec);
                 if (first == null) {
-                    declaredIn.put(spec.name(), coord);
-                } else if (!first.sameRepository(spec)) {
-                    throw new IllegalStateException("[java.repositories] " + spec.name() + " is " + first.url() + " in "
-                            + declaredIn.get(spec.name()) + " and " + spec.url() + " in " + coord
-                            + "; use one URL or two names");
+                    declaredIn.put(spec.name(), d.where());
+                } else if (first.sameRepository(spec)) {
+                    byId.put(spec.name(), first.united(spec));
+                } else if (spec.isBuiltInAddress()) {
+                    byId.put(spec.name(), first.alsoClaiming(spec));
+                } else if (first.isBuiltInAddress()) {
+                    byId.put(spec.name(), spec.alsoClaiming(first));
+                    declaredIn.put(spec.name(), d.where());
                 } else {
-                    List<Claim> joined = new ArrayList<>(first.claims());
-                    for (Claim c : claims) {
-                        if (joined.stream().noneMatch(j -> j.pattern().equals(c.pattern()) && j.rank() <= c.rank()))
-                            joined.add(c);
-                    }
-                    byId.put(spec.name(), first.withClaims(joined));
+                    throw new IllegalStateException("[java.repositories] " + spec.name() + " is "
+                            + withoutUserInfo(first.url()) + " in " + declaredIn.get(spec.name()) + " and "
+                            + withoutUserInfo(spec.url()) + " in " + d.where() + "; use one URL or two names");
                 }
             }
         }
         return List.copyOf(byId.values());
+    }
+
+    /** {@code url} without its user information, which may be a credential. */
+    private static String withoutUserInfo(URI url) {
+        String userInfo = url.getRawUserInfo();
+        return userInfo == null ? url.toString() : url.toString().replace(userInfo + "@", "");
     }
 
     private static String coordinate(JkBuild build) {

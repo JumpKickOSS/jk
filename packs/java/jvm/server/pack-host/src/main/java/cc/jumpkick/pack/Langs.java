@@ -254,38 +254,48 @@ final class Langs {
         tool.shas().forEach(picked::read);
     }
 
+    /** {@code version} as the memo names it: under claims, with the name of those. */
+    private static String claimed(String version, RepoGroup repos) {
+        String claims = repos.claimsName();
+        return claims == null ? version : version + "/" + claims;
+    }
+
     static Tool kotlin(String version, RepoGroup repos) throws IOException, InterruptedException {
-        Tool t = held("kotlin@" + version);
+        String key = "kotlin@" + claimed(version, repos);
+        Tool t = held(key);
         if (t != null) return t;
         List<Path> closure = KotlinBtaResolver.resolveClasspath(repos, JkStores.storeCas(), version);
         Path stdlib = KotlinBtaResolver.resolveStdlib(repos, JkStores.storeCas(), version);
         t = tool(version, closure, List.of(stdlib), Map.of());
-        TOOLS.put("kotlin@" + version, t);
+        TOOLS.put(key, t);
         return t;
     }
 
     /** KSP's closure at {@code version} ({@link KspResolver#versionFor}). */
     static Tool ksp(String version, RepoGroup repos) throws IOException, InterruptedException {
-        Tool t = held("ksp@" + version);
+        String key = "ksp@" + claimed(version, repos);
+        Tool t = held(key);
         if (t != null) return t;
         t = tool(version, KspResolver.resolveClasspath(repos, JkStores.storeCas(), version), List.of(), Map.of());
-        TOOLS.put("ksp@" + version, t);
+        TOOLS.put(key, t);
         return t;
     }
 
     static Tool groovy(String version, RepoGroup repos) throws IOException, InterruptedException {
-        Tool t = held("groovy@" + version);
+        String key = "groovy@" + claimed(version, repos);
+        Tool t = held(key);
         if (t != null) return t;
         List<Path> closure = GroovyToolResolver.resolveClasspath(repos, JkStores.storeCas(), version);
         Path jar = GroovyToolResolver.resolveGroovyJar(repos, JkStores.storeCas(), version);
         t = tool(version, closure, List.of(jar), Map.of());
-        TOOLS.put("groovy@" + version, t);
+        TOOLS.put(key, t);
         return t;
     }
 
     static Tool scala(Members.Member m, Resolutions.Resolved r, RepoGroup repos) throws IOException {
         String version = ScalaCompile.version(m.build(), r.lock());
-        Tool t = held("scala@" + version);
+        String key = "scala@" + claimed(version, repos);
+        Tool t = held(key);
         if (t != null) return t;
         // The member's repositories as the pack routes them (through jkd's fetch, its offline
         // setting and logins), not jk's own: those asked the network directly.
@@ -294,7 +304,7 @@ final class Langs {
         named.put("bridge", s.bridgeJar());
         named.put("compiler", s.compilerJar());
         t = tool(s.version(), s.compilerClasspath(), s.libraryJars(), named);
-        TOOLS.put("scala@" + version, t);
+        TOOLS.put(key, t);
         return t;
     }
 

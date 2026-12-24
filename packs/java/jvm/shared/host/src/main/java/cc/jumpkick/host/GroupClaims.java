@@ -75,6 +75,22 @@ public final class GroupClaims {
     }
 
     /**
+     * The groups {@code resource}, a path of Maven's layout, may be of: {@code g/a/v/file} for an
+     * artifact's file, {@code g/a/maven-metadata.xml}, {@code g/a/v/maven-metadata.xml} or a plugin
+     * group's {@code g/maven-metadata.xml} for a version list, whose path does not say which it is.
+     */
+    public static List<String> groupsOf(String resource) {
+        String path = resource.startsWith("/") ? resource.substring(1) : resource;
+        String[] parts = path.split("/");
+        List<String> out = new ArrayList<>();
+        boolean list = parts[parts.length - 1].startsWith("maven-metadata");
+        for (int less = list ? 1 : 3; less <= 3; less++) {
+            if (parts.length > less) out.add(String.join(".", List.of(parts).subList(0, parts.length - less)));
+        }
+        return out;
+    }
+
+    /**
      * {@code true} if {@code pattern} claims {@code groupId}. {@code x.*} claims subgroups ONLY —
      * never the bare group {@code x}; claim both with the pair {@code ["x", "x.*"]} (as the
      * built-in lists do). The old bare-inclusive wildcard made it impossible to bind subgroups

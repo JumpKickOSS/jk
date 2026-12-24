@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -76,11 +77,18 @@ public final class ReachabilityMetadata {
     }
 
     /**
-     * Where release {@code version} unpacks: {@code <store>/native/metadata-repository/<version>}.
-     * The version is in the path so a lock bump lands beside the old tree instead of mixing with it.
+     * Where the release {@code pin} names unpacks: {@code
+     * <store>/native/metadata-repository/<version>-<sha256>}. The digest is in the path, so a tree
+     * unpacked from other bytes of the same version (another repository's) never answers for this
+     * pin. A pin without a digest names no tree here: its zip is asked for each time.
      */
-    public static Path repositoryRoot(Path storeRoot, String version) {
-        return storeRoot.resolve(STORE_ENTRY).resolve(REPOSITORY_DIR).resolve(version);
+    public static Path repositoryRoot(Path storeRoot, Lockfile.NativeMetadata pin) {
+        return repositoryRoot(storeRoot, pin.version(), pin.checksumHex());
+    }
+
+    private static Path repositoryRoot(Path storeRoot, String version, @Nullable String digest) {
+        String name = digest == null ? version : version + "-" + digest.toLowerCase(Locale.ROOT);
+        return storeRoot.resolve(STORE_ENTRY).resolve(REPOSITORY_DIR).resolve(name);
     }
 
     /**
@@ -122,8 +130,8 @@ public final class ReachabilityMetadata {
     public static Optional<List<Config>> extractedConfigs(
             Path storeRoot, Lockfile.@Nullable NativeMetadata pin, List<Lockfile.Artifact> artifacts) {
         if (pin == null) return Optional.of(List.of());
-        Path repoRoot = repositoryRoot(storeRoot, pin.version());
-        if (!Files.isRegularFile(repoRoot.resolve(".complete"))) return Optional.empty();
+        Path repoRoot = repositoryRoot(storeRoot, pin);
+        if (pin.checksumHex() == null || !Files.isRegularFile(repoRoot.resolve(".complete"))) return Optional.empty();
         return Optional.of(matched(repoRoot, artifacts, msg -> {}));
     }
 
@@ -194,27 +202,29 @@ public final class ReachabilityMetadata {
     public static Path ensureExtracted(Path storeRoot, RepoGroup repos, Lockfile.NativeMetadata pin)
             throws IOException, InterruptedException {
         String version = pin.version();
-        Path root = repositoryRoot(storeRoot, version);
-        Path marker = root.resolve(".complete");
-        if (Files.isRegularFile(marker)) return root;
+        String expected = pin.checksumHex();
+        if (expected != null) {
+            Path pinned = repositoryRoot(storeRoot, pin);
+            if (Files.isRegularFile(pinned.resolve(".complete"))) return pinned;
+        }
 
         Coordinate coord = coordinate(version);
-        String expected = pin.checksumHex();
         // The pinned fetch, so a stale local mirror is evicted rather than returned — the digest
         // check below would otherwise fail forever on a copy nothing ever replaces.
         Path zip = repos.tryFetchArtifact(coord, expected)
                 .orElseThrow(() -> new IOException("cannot fetch " + coord))
                 .fetched()
                 .cachePath();
-        if (expected != null) {
-            // Verified here and not off the fetch's own sha: a repository that serves different
-            // bytes than the lock pins passes its own sidecar check on the way in.
-            String actual = Hashing.sha256Hex(zip);
-            if (!expected.equalsIgnoreCase(actual)) {
-                throw new IOException("checksum mismatch for " + coord + ": jk-lock.toml pins sha256:" + expected
-                        + " but the fetched zip is sha256:" + actual);
-            }
+        // Verified here and not off the fetch's own sha: a repository that serves different
+        // bytes than the lock pins passes its own sidecar check on the way in.
+        String actual = Hashing.sha256Hex(zip);
+        if (expected != null && !expected.equalsIgnoreCase(actual)) {
+            throw new IOException("checksum mismatch for " + coord + ": jk-lock.toml pins sha256:" + expected
+                    + " but the fetched zip is sha256:" + actual);
         }
+        Path root = repositoryRoot(storeRoot, version, actual);
+        Path marker = root.resolve(".complete");
+        if (Files.isRegularFile(marker)) return root;
 
         Path tmp = Files.createTempDirectory(Files.createDirectories(root.getParent()), version + ".extract-");
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {

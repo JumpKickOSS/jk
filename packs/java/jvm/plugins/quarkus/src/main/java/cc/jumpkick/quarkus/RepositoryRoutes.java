@@ -47,10 +47,11 @@ final class RepositoryRoutes {
             @Nullable String username,
             @Nullable String secret,
             @Nullable String proxy,
-            List<Claim> claims) {
+            List<Claim> claims,
+            List<Claim> blocked) {
 
         Route(String id, String url, @Nullable String username, @Nullable String secret) {
-            this(id, url, username, secret, null, List.of());
+            this(id, url, username, secret, null, List.of(), List.of());
         }
     }
 
@@ -60,6 +61,7 @@ final class RepositoryRoutes {
     private static final String SECRET = "secret";
     private static final String PROXY = "proxy";
     private static final String CLAIMS = "claims";
+    private static final String BLOCKED = "blocked";
 
     private final List<Route> routes;
 
@@ -82,6 +84,7 @@ final class RepositoryRoutes {
                     .optionalString(SECRET, r.secret())
                     .optionalString(PROXY, r.proxy() == null ? null : r.proxy().toString())
                     .optionalString(CLAIMS, r.claimsText())
+                    .optionalString(BLOCKED, RepositoryRoute.claimsText(r.blocked()))
                     .finish());
         }
         Files.write(file, lines, StandardCharsets.UTF_8);
@@ -108,7 +111,8 @@ final class RepositoryRoutes {
                     Jsonl.str(line, USERNAME),
                     Jsonl.str(line, SECRET),
                     Jsonl.str(line, PROXY),
-                    RepositoryRoute.parseClaims(Jsonl.str(line, CLAIMS))));
+                    RepositoryRoute.parseClaims(Jsonl.str(line, CLAIMS)),
+                    RepositoryRoute.parseClaims(Jsonl.str(line, BLOCKED))));
         }
         return new RepositoryRoutes(out);
     }
@@ -245,42 +249,31 @@ final class RepositoryRoutes {
         }
     }
 
-    /** Whether a repository claims any group. */
+    /** Whether a repository, one the project blocks among them, claims any group. */
     boolean claim() {
-        return routes.stream().anyMatch(r -> !r.claims().isEmpty());
+        return routes.stream()
+                .anyMatch(r -> !r.claims().isEmpty() || !r.blocked().isEmpty());
     }
 
     /**
      * Whether the repository at {@code url} may be asked for {@code resource}, a path of Maven's
-     * layout: no repository claims the group it is of, or this one does.
+     * layout: no repository claims the group it is of, or this one does. A blocked repository's claim
+     * leaves its group to nobody.
      */
     boolean mayAsk(String url, String resource) {
         if (!claim()) return true;
-        List<List<Claim>> claims = routes.stream().map(Route::claims).toList();
+        List<List<Claim>> claims =
+                new ArrayList<>(routes.stream().map(Route::claims).toList());
+        claims.add(routes.getFirst().blocked());
         String at = trimSlash(url);
-        for (String group : groups(resource)) {
+        for (String group : GroupClaims.groupsOf(resource)) {
             List<Integer> claimants = GroupClaims.claimants(claims, group);
             if (!claimants.isEmpty()
                     && claimants.stream()
-                            .noneMatch(i -> trimSlash(routes.get(i).url()).equals(at))) return false;
+                            .noneMatch(i -> i < routes.size()
+                                    && trimSlash(routes.get(i).url()).equals(at))) return false;
         }
         return true;
-    }
-
-    /**
-     * The groups {@code resource} may be of: {@code g/a/v/file} for an artifact's file, {@code
-     * g/a/maven-metadata.xml}, {@code g/a/v/maven-metadata.xml} or a plugin group's {@code
-     * g/maven-metadata.xml} for a version list, whose path does not say which it is.
-     */
-    private static List<String> groups(String resource) {
-        String path = resource.startsWith("/") ? resource.substring(1) : resource;
-        String[] parts = path.split("/");
-        List<String> out = new ArrayList<>();
-        boolean list = parts[parts.length - 1].startsWith("maven-metadata");
-        for (int less = list ? 1 : 3; less <= 3; less++) {
-            if (parts.length > less) out.add(String.join(".", List.of(parts).subList(0, parts.length - less)));
-        }
-        return out;
     }
 
     /** Aether's per-repository header table key ({@code ConfigurationProperties.HTTP_HEADERS}). */

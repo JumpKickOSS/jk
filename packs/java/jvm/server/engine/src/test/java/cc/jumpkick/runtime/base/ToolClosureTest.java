@@ -3,8 +3,12 @@ package cc.jumpkick.runtime.base;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.http.Http;
+import cc.jumpkick.repo.MavenRepo;
+import cc.jumpkick.repo.RepoGroup;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -67,6 +71,44 @@ class ToolClosureTest {
 
         assertThat(ToolClosure.readCachedClosure(cacheFile, cas)).hasSize(1);
     }
+
+    /**
+     * The closure another project's repositories served is on disk; under a claim of its group it is
+     * nobody's answer, and the claimant, which serves nothing here, is asked: for every compiler.
+     */
+    @Test
+    void a_closure_kept_without_a_claim_is_not_the_claimants(@TempDir Path dir) throws Exception {
+        Cas cas = new Cas(dir.resolve("cache"));
+        List<String> shas = seedBlobs(cas, "public compiler");
+        MavenRepo corp = new MavenRepo("corp", dir.resolve("m2").toUri(), new Http(), cas);
+        RepoGroup open = RepoGroup.of(corp);
+        for (String group :
+                List.of("org.jetbrains.kotlin", "org.apache.groovy", "org.scala-lang", "com.google.devtools.ksp")) {
+            RepoGroup claimed = new RepoGroup(List.of(corp), List.of(List.of(group)));
+            for (Compiler c : List.of(
+                    new Compiler("org.jetbrains.kotlin", "kotlin-bta", KotlinBtaResolver::resolveClasspath),
+                    new Compiler("org.apache.groovy", "groovy", GroovyToolResolver::resolveClasspath),
+                    new Compiler("org.scala-lang", "scala", ScalaToolResolver::resolveClasspath),
+                    new Compiler("com.google.devtools.ksp", "ksp", KspResolver::resolveClasspath))) {
+                if (!c.group().equals(group)) continue;
+                Path entry = Files.createDirectories(
+                        cas.root().resolve("tools").resolve(c.tool()).resolve("99.0.0"));
+                ToolClosure.writeCachedClosure(entry.resolve("closure.shas"), shas);
+                Files.createDirectories(entry.resolve("lib"));
+                Files.writeString(entry.resolve("lib/compiler.jar"), "public compiler");
+                c.of().resolve(open, cas, "99.0.0");
+                assertThatThrownBy(() -> c.of().resolve(claimed, cas, "99.0.0"))
+                        .as(c.tool())
+                        .hasMessageContaining(group);
+            }
+        }
+    }
+
+    private interface Resolver {
+        Object resolve(RepoGroup repos, Cas cas, String version) throws Exception;
+    }
+
+    private record Compiler(String group, String tool, Resolver of) {}
 
     private static List<String> seedBlobs(Cas cas, String... bodies) throws IOException {
         List<String> shas = new ArrayList<>();

@@ -26,6 +26,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -788,19 +789,48 @@ final class MemberActions {
     private Map<String, Langs.Tool> compilers(Langs.Mix mix, boolean ksp, RepoGroup repos)
             throws IOException, InterruptedException {
         Map<String, Langs.Tool> tools = new LinkedHashMap<>();
-        if (mix.kotlin()) tools.put("Kotlin", Langs.kotlin(Langs.kotlinVersion(m, r), repos));
-        else if (mix.groovy()) tools.put("Groovy", Langs.groovy(Langs.groovyVersion(m, r), repos));
-        else if (mix.scala()) tools.put("Scala", Langs.scala(m, r, repos));
-        if (ksp) tools.put("KSP", Langs.ksp(KspResolver.versionFor(m.build()), repos));
+        String lang = mix.kotlin() ? "Kotlin" : mix.groovy() ? "Groovy" : "Scala";
+        tools.put(lang, compiler(lang, repos));
+        if (ksp) tools.put("KSP", compiler("KSP", repos));
         return tools;
     }
 
-    /** {@code tools} resolved past what the store and this host remember of their closures. */
-    private static Map<String, Langs.Tool> afresh(Callable<Map<String, Langs.Tool>> tools)
-            throws IOException, InterruptedException {
+    /** The compiler {@code name} ({@link CompilerPins.Compiler#name}) this member compiles with. */
+    private Langs.Tool compiler(String name, RepoGroup repos) throws IOException, InterruptedException {
+        return switch (name) {
+            case "Kotlin" -> Langs.kotlin(Langs.kotlinVersion(m, r), repos);
+            case "Groovy" -> Langs.groovy(Langs.groovyVersion(m, r), repos);
+            case "Scala" -> Langs.scala(m, r, repos);
+            case "KSP" -> Langs.ksp(KspResolver.versionFor(m.build()), repos);
+            default -> throw new IllegalArgumentException(name);
+        };
+    }
+
+    /**
+     * Holds {@code tools} to the lock ({@link CompilerPins#check}). The store and this host keep one
+     * closure per version, and another project's repositories may have served it: a compiler the lock
+     * pins other bytes for is resolved once past what they remember, from this member's, before it is
+     * refused. Offline there is nobody to ask, and the refusal stands.
+     */
+    private List<String> held(Map<String, Langs.Tool> tools, RepoGroup repos) throws IOException, InterruptedException {
+        Set<String> again = new HashSet<>();
+        while (true) {
+            try {
+                return CompilerPins.check(m, r.lock(), tools);
+            } catch (CompilerPins.Unpinned other) {
+                boolean offline = Resolutions.offlineByEnv()
+                        || SessionContext.current().config().offlineOr(false);
+                if (offline || !again.add(other.compiler())) throw other;
+                tools.put(other.compiler(), afresh(() -> compiler(other.compiler(), repos)));
+            }
+        }
+    }
+
+    /** A compiler resolved past what the store and this host remember of its closure. */
+    private static Langs.Tool afresh(Callable<Langs.Tool> tool) throws IOException, InterruptedException {
         Session s = SessionContext.current();
         try {
-            return SessionContext.where(s.withConfig(s.config().withForce(true)), tools::call);
+            return SessionContext.where(s.withConfig(s.config().withForce(true)), tool::call);
         } catch (IOException | InterruptedException | RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -828,16 +858,7 @@ final class MemberActions {
             // The compiler this compile loads, held to the jars the lock pins for it (CompilerPins).
             boolean ksp = mix.kotlin() && !r.processors().isEmpty();
             Map<String, Langs.Tool> tools = compilers(mix, ksp, repos);
-            List<String> unpinned;
-            try {
-                unpinned = CompilerPins.check(m, r.lock(), tools);
-            } catch (CompilerPins.Unpinned kept) {
-                // The store and this host keep one closure per version, and another project's
-                // repositories may have served it: this member's are asked before it is refused.
-                tools = afresh(() -> compilers(mix, ksp, repos));
-                unpinned = CompilerPins.check(m, r.lock(), tools);
-            }
-            for (String warning : unpinned) diags.add(diagnostic("warning", "java:lock", warning));
+            for (String warning : held(tools, repos)) diags.add(diagnostic("warning", "java:lock", warning));
             String lang = mix.kotlin() ? "kotlin" : "groovy";
             // The jars the member's plugins provide, as the javac compile after them gets them.
             PluginProvided.Lane providedHere = test ? provided.testCompile() : provided.compile();

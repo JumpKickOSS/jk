@@ -352,7 +352,6 @@ class CompilerPinsTest {
                         + "</version></versions></versioning></metadata>");
     }
 
-    /** A member that compiles Groovy, at jk's default Groovy. */
     /** KSP is a compiler of a Kotlin member with processors, held to the lock as the others are; of no other member. */
     @Test
     void ksp_is_pinned_for_a_kotlin_member_with_processors(@TempDir Path dir) throws Exception {
@@ -386,6 +385,7 @@ class CompilerPinsTest {
                 .hasMessageContaining("the KSP compiler's ksp.jar");
     }
 
+    /** A member that compiles Groovy, at jk's default Groovy. */
     private static Members.Member groovyMember(Path dir) throws Exception {
         Path m0 = Files.createDirectories(dir.resolve("g"));
         Files.createDirectories(m0.resolve("src/main/groovy"));

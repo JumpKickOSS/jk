@@ -208,10 +208,10 @@ final class Planner {
     }
 
     private Map<String, Object> planned(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
-        if (!J.bool(p, "early")) return planAll(p, ev);
+        if (!J.bool(p, "early")) return Resolutions.planning(() -> planAll(p, ev));
         // PlanParams.early: planned from the members' early resolutions alone (a member without one
         // is refused: Resolutions never solves for it), answering only what may run early.
-        return resolutions.early(() -> early(p, planAll(p, (type, fields) -> {})));
+        return resolutions.early(() -> early(p, Resolutions.planning(() -> planAll(p, (type, fields) -> {}))));
     }
 
     /**

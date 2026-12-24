@@ -107,7 +107,7 @@ final class GuardLocks {
         }
         try {
             return GuardPins.pin(
-                    root, rel, () -> resolutions.repositories(owner), JkDirs.store(), prior, refresh, errors);
+                    root, rel, () -> resolutions.repositories(owner), JkDirs.store(), prior, refresh, errors, warnings);
         } catch (IOException | RuntimeException unreadable) {
             // The guard loads the rules file and says what is wrong with it; a build goes on.
             warnings.add("rule packs of " + root.resolve(GuardPacks.FRAGMENT) + ": " + unreadable.getMessage());

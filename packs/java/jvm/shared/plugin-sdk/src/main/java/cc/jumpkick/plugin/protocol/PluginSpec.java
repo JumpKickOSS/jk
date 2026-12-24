@@ -149,7 +149,8 @@ public final class PluginSpec {
                             Jsonl.str(line, "username"),
                             Jsonl.str(line, "secret"),
                             optionalUri(Jsonl.str(line, "proxy")),
-                            RepositoryRoute.parseClaims(Jsonl.str(line, "claims")))));
+                            RepositoryRoute.parseClaims(Jsonl.str(line, "claims")),
+                            RepositoryRoute.parseClaims(Jsonl.str(line, "blocked")))));
                 case PluginProtocol.SECRET ->
                     s.secrets.put(requiredString(line, PluginProtocol.KEY), requiredString(line, PluginProtocol.VALUE));
                 case PluginProtocol.COMMAND_ARGS -> s.commandArgs.addAll(Jsonl.strArray(line, PluginProtocol.VALUES));

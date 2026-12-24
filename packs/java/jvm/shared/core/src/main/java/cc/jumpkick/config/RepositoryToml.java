@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
@@ -22,10 +23,10 @@ import org.tomlj.TomlTable;
  * The one reader of a {@code [repositories]} table, and the field parser under it ({@code ${ENV}}
  * interpolation, credentials, object-store, exclusive {@code groups}).
  *
- * <p>Two files declare repositories with the same vocabulary and two different temperaments: a
- * project {@code jk.toml} must fail loudly on a table that lies, while {@code
- * ~/.jk/config.toml} must never fail a build over a machine-local preference. Those are two
- * <em>policies</em>, {@link VarPolicy} and {@link OnBad} — not two readers.
+ * <p>A project's {@code jk.toml} and the user's {@code ~/.jk/config.toml} declare repositories with
+ * the same vocabulary, and a table that lies fails in both: a dropped one would take its claim of a
+ * group with it. They differ in what a {@code ${VAR}} means ({@link VarPolicy}) and in the tables
+ * only the user's may hold; a login's lookup skips what it cannot read ({@link OnBad#SKIP}).
  */
 public final class RepositoryToml {
 
@@ -59,19 +60,23 @@ public final class RepositoryToml {
      * Every {@code [repositories.<name>]} entry in {@code repos}, in declaration order. Empty when
      * the table is absent.
      *
+     * @param file the user's config when {@code repos} is its table: there a mirror, a credential-only
+     *     table and a reserved name are no repository and are left out; null for a project's manifest,
+     *     which may hold none of them
      * @param onBad {@link OnBad#REJECT} throws {@link JkBuildParseException} on the first bad entry;
      *     {@link OnBad#SKIP} drops it
      */
-    public static List<RepositorySpec> repositories(@Nullable TomlTable repos, VarPolicy vars, OnBad onBad) {
+    public static List<RepositorySpec> repositories(
+            @Nullable TomlTable repos, VarPolicy vars, @Nullable Path file, OnBad onBad) {
         if (repos == null) return List.of();
         List<RepositorySpec> result = new ArrayList<>(repos.size());
         for (String name : repos.keySet()) {
             if (RepositorySpec.JK_LOCAL.equals(name) || RepositorySpec.LOCAL_INSTALL.equals(name)) {
                 // The first-party install store (repos/jk-local) and this machine's installs, which
                 // every resolve already asks, are not a user's to redeclare.
-                if (onBad == OnBad.REJECT) {
+                if (file == null) {
                     throw new JkBuildParseException(
-                            path(name, onBad) + ": name reserved for JumpKick; pick another name");
+                            path(name, null) + ": name reserved for JumpKick; pick another name");
                 }
                 continue;
             }
@@ -79,28 +84,25 @@ public final class RepositoryToml {
             Object value = repos.get(List.of(name));
             if (isMirror(value)) {
                 // A mirror is this machine's network, read by mirrors() from the user's config alone.
-                if (onBad == OnBad.REJECT)
+                if (file == null)
                     throw new JkBuildParseException(
-                            path(name, onBad) + "." + MIRROR_OF + ": mirrors go in ~/.jk/config.toml, not jk.toml");
+                            path(name, null) + "." + MIRROR_OF + ": mirrors go in ~/.jk/config.toml, not jk.toml");
                 continue;
             }
             if (isCredentialOnly(value)) {
                 // A credential this machine lends a project's own repository, read by credentialOnly().
-                if (onBad == OnBad.REJECT) {
+                if (file == null) {
                     throw new JkBuildParseException(
-                            path(name, onBad) + "." + CREDENTIAL_ONLY + ": only in ~/.jk/config.toml");
+                            path(name, null) + "." + CREDENTIAL_ONLY + ": only in ~/.jk/config.toml");
                 }
                 continue;
             }
             try {
-                RepositorySpec spec = entry(name, value, vars, onBad);
-                if (spec != null) result.add(spec);
-            } catch (UserConfigParseException unparsed) {
-                throw unparsed; // config.toml's own error, with its position — never this site's fallback
-            } catch (JkBuildParseException e) {
-                if (onBad == OnBad.REJECT) throw e;
+                result.add(entry(name, value, vars, file));
             } catch (RuntimeException e) {
-                if (onBad == OnBad.REJECT) throw new JkBuildParseException(e.getMessage(), e);
+                if (onBad == OnBad.SKIP) continue;
+                if (file != null) throw new JkBuildParseException(e.getMessage() + " (" + file + ")", e);
+                throw e instanceof JkBuildParseException ? e : new JkBuildParseException(e.getMessage(), e);
             }
         }
         return result;
@@ -119,16 +121,19 @@ public final class RepositoryToml {
 
     /**
      * The {@code credential-only} tables of the user's config, in file order: a credential bound to an
-     * id and a URL, never a repository a resolve asks. Lenient like the user's repositories.
+     * id and a URL, never a repository a resolve asks. A malformed one is left out.
      */
-    public static List<RepositorySpec> credentialOnly(@Nullable TomlTable repos) {
+    public static List<RepositorySpec> credentialOnly(@Nullable TomlTable repos, Path file) {
         if (repos == null) return List.of();
         List<RepositorySpec> out = new ArrayList<>();
         for (String name : repos.keySet()) {
             Object value = repos.get(List.of(name));
             if (!isCredentialOnly(value)) continue;
-            RepositorySpec spec = entry(name, value, VarPolicy.LENIENT, OnBad.SKIP);
-            if (spec != null) out.add(spec);
+            try {
+                out.add(entry(name, value, VarPolicy.LENIENT, file));
+            } catch (RuntimeException malformed) {
+                // A login that cannot be read lends nothing; the request it was for says it had none.
+            }
         }
         return out;
     }
@@ -145,17 +150,17 @@ public final class RepositoryToml {
         return value instanceof TomlTable t && t.contains(List.of(MIRROR_OF));
     }
 
-    /** The table that declares {@code name}, as the layer {@code onBad} is the policy of writes it. */
-    private static String path(String name, OnBad onBad) {
+    /** The table that declares {@code name}: a manifest's, or without a prefix the user's {@code file}'s. */
+    private static String path(String name, @Nullable Path file) {
         String table = "repositories." + name;
-        return onBad == OnBad.REJECT ? JavaTable.key(table) : table;
+        return file == null ? JavaTable.key(table) : table;
     }
 
     /**
      * Every {@code [repositories.<name>]} table of the user's config that carries {@code
-     * mirror-of}, in declaration order: the mirrors {@code file} declares. Strict, unlike the
-     * repositories beside them — a mirror the parse dropped would send its repositories to their own
-     * URLs, which is the one thing a mirror exists to prevent — so a malformed mirror is a {@link
+     * mirror-of}, in declaration order: the mirrors {@code file} declares. Strict, as the
+     * repositories beside them are: a mirror the parse dropped would send its repositories to their own
+     * URLs, which is the one thing a mirror exists to prevent, so a malformed mirror is a {@link
      * JkBuildParseException} naming the table and the file.
      */
     public static List<RepositoryMirror> mirrors(@Nullable TomlTable repos, Path file) {
@@ -243,9 +248,9 @@ public final class RepositoryToml {
             "blocked",
             "optional");
 
-    /** One entry; {@code null} when it is malformed and the layer skips rather than rejects. */
-    private static @Nullable RepositorySpec entry(String name, @Nullable Object value, VarPolicy vars, OnBad onBad) {
-        String where = path(name, onBad);
+    /** One entry, as the project's manifest writes it, or {@code file}, the user's config. */
+    private static RepositorySpec entry(String name, @Nullable Object value, VarPolicy vars, @Nullable Path file) {
+        String where = path(name, file);
         String url;
         String publishUrl = null;
         Optional<RepoCredential> credential = Optional.empty();
@@ -263,19 +268,16 @@ public final class RepositoryToml {
             for (String key : t.keySet()) {
                 // credential-only reaches here only from the user's config; a project refuses it first.
                 if (!REPOSITORY_KEYS.contains(key) && !key.equals(CREDENTIAL_ONLY)) {
-                    if (onBad == OnBad.SKIP) return null;
                     throw new JkBuildParseException(where + " unknown key `" + key + "` — expected one of: "
                             + String.join(", ", REPOSITORY_KEYS));
                 }
             }
             url = t.getString("url");
             if (url == null) {
-                if (onBad == OnBad.SKIP) return null;
                 throw new JkBuildParseException(where + " requires a string `url` field");
             }
             Object rawPublish = t.get(PUBLISH_URL);
             if (rawPublish != null && !(rawPublish instanceof String)) {
-                if (onBad == OnBad.SKIP) return null;
                 throw new JkBuildParseException(where + "." + PUBLISH_URL + " must be a URL string");
             }
             publishUrl = (String) rawPublish;
@@ -291,25 +293,21 @@ public final class RepositoryToml {
                 blocked = flag(t, "blocked", where);
                 optional = flag(t, "optional", where);
             } catch (IllegalArgumentException e) {
-                if (onBad == OnBad.SKIP) return null;
                 throw new JkBuildParseException(e.getMessage(), e);
             }
         } else {
-            if (onBad == OnBad.SKIP) return null;
             throw new JkBuildParseException(where + " must be a URL string or an inline table with `url`");
         }
         if (homeRelative(url)) {
             // ~ is this machine's home: the user's config means it, a project's cannot.
-            if (onBad == OnBad.REJECT) throw new JkBuildParseException(homeInProject(where, url));
+            if (file == null) throw new JkBuildParseException(homeInProject(where, url));
             url = expandHome(url);
         }
         if (publishUrl != null && BUILT_INS.contains(name)) {
-            if (onBad == OnBad.SKIP) return null;
             throw new JkBuildParseException(
                     where + "." + PUBLISH_URL + ": not allowed on a built-in repository; declare your own");
         }
         if (RepositorySpec.CENTRAL.equals(name) && (allowInsecure || allowUnverified)) {
-            if (onBad == OnBad.SKIP) return null;
             throw new JkBuildParseException(
                     where + ": allow-insecure and allow-unverified are not allowed on Maven Central");
         }
@@ -317,19 +315,15 @@ public final class RepositoryToml {
         try {
             uri = URI.create(url);
         } catch (IllegalArgumentException e) {
-            if (onBad == OnBad.SKIP) return null;
             throw new JkBuildParseException(where + " has malformed URL: " + url, e);
         }
         if (blocked && allowInsecure) {
-            if (onBad == OnBad.SKIP) return null;
             throw new JkBuildParseException(where + " sets both blocked and allow-insecure; drop one");
         }
         if ("http".equalsIgnoreCase(uri.getScheme()) && !allowInsecure && !blocked && !loopback(uri.getHost())) {
-            if (onBad == OnBad.SKIP) return null;
             throw new JkBuildParseException(plaintextRefusal(where, url));
         }
         if (!releases && !snapshots) {
-            if (onBad == OnBad.SKIP) return null;
             throw new JkBuildParseException(
                     where + " serves neither releases nor snapshots: nothing would be asked of it");
         }
@@ -337,17 +331,15 @@ public final class RepositoryToml {
         if (publishUrl != null) {
             String pwhere = where + "." + PUBLISH_URL;
             if (homeRelative(publishUrl)) {
-                if (onBad == OnBad.REJECT) throw new JkBuildParseException(homeInProject(pwhere, publishUrl));
+                if (file == null) throw new JkBuildParseException(homeInProject(pwhere, publishUrl));
                 publishUrl = expandHome(publishUrl);
             }
             try {
                 publishUri = URI.create(publishUrl);
             } catch (IllegalArgumentException e) {
-                if (onBad == OnBad.SKIP) return null;
                 throw new JkBuildParseException(pwhere + " has malformed URL: " + publishUrl, e);
             }
             if ("http".equalsIgnoreCase(publishUri.getScheme()) && !allowInsecure && !loopback(publishUri.getHost())) {
-                if (onBad == OnBad.SKIP) return null;
                 throw new JkBuildParseException(plaintextRefusal(pwhere, publishUrl));
             }
         }
@@ -525,10 +517,35 @@ public final class RepositoryToml {
             if (!(el instanceof String s) || s.isBlank()) {
                 throw new IllegalArgumentException(pathForErrors + ".groups[" + i + "] must be a non-empty string");
             }
-            out.add(s.trim());
+            String pattern = s.trim();
+            String right = claimable(pattern);
+            if (!right.equals(pattern)) {
+                throw new IllegalArgumentException(
+                        pathForErrors + ".groups[" + i + "]: `" + pattern + "` matches no group; write " + right
+                                + " (a group, a group's subgroups as `group.*`, or `*`)");
+            }
+            out.add(pattern);
         }
         return List.copyOf(out);
     }
+
+    /** {@code pattern} when it can match a group, else what to write in its place. */
+    private static String claimable(String pattern) {
+        if (pattern.equals("*")) return pattern;
+        String group = pattern.endsWith(".*") ? pattern.substring(0, pattern.length() - 2) : pattern;
+        if (GROUP.matcher(group).matches()) return pattern;
+        int colon = group.indexOf(':');
+        if (colon >= 0) group = group.substring(0, colon);
+        boolean wild = group.indexOf('*') >= 0;
+        if (wild) group = group.substring(0, group.indexOf('*'));
+        while (group.endsWith(".")) group = group.substring(0, group.length() - 1);
+        if (!GROUP.matcher(group).matches()) return "`*` or a group such as `com.acme`";
+        return wild ? "`" + group + "`, `" + group + ".*` or both" : "`" + group + "`";
+    }
+
+    /** A Maven group id: dotted words, none of them empty. */
+    private static final Pattern GROUP = Pattern.compile("[^\\s.:*/\\\\]+(\\.[^\\s.:*/\\\\]+)*");
+
     /** See {@link RepositorySpec#loopback}. */
     static boolean loopback(@Nullable String host) {
         return RepositorySpec.loopback(host);

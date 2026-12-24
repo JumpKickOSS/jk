@@ -5,6 +5,7 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkM2Config;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
@@ -38,6 +39,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -107,10 +110,11 @@ public final class LockClosures {
                         ? null
                         : ToolEntry.resolvedIn(previous.tools(), closure.resolvedBy(), modulePath);
                 if (row != null && (!row.inputsHex().equals(inputs) || !stamp.equals(row.plugin()))) row = null;
+                RepoGroup repos = repositories.apply(build, dir);
+                if (row != null && !offline && !claimantsServe(row.files(), repos)) row = null;
                 if (row == null) {
                     progress.label("lock " + closure.resolvedBy());
                     if (known == null) known = knownDigests(lock, previous);
-                    RepoGroup repos = repositories.apply(build, dir);
                     row = ToolEntry.resolved(
                             closure.resolvedBy(),
                             modulePath,
@@ -131,6 +135,33 @@ public final class LockClosures {
         List<ToolEntry> rows = new ArrayList<>(lock.tools());
         rows.addAll(answered.values());
         return lock.withTools(rows);
+    }
+
+    /**
+     * Whether each of {@code files} whose group a repository claims is what a claimant serves: a row
+     * locked before the claim names another repository's bytes. The claimant is asked for the files the
+     * store does not hold of it; one it does not answer for is the plugin's to look for again.
+     */
+    private static boolean claimantsServe(Map<Coordinate, String> files, RepoGroup repos) {
+        List<Coordinate> claimed =
+                files.keySet().stream().filter(repos::claimed).toList();
+        if (claimed.isEmpty()) return true;
+        try {
+            List<Optional<RepoGroup.RepoFetched>> served = ArtifactFanOut.artifacts(repos, claimed);
+            for (int i = 0; i < claimed.size(); i++) {
+                String pinned = files.get(claimed.get(i));
+                if (served.get(i)
+                        .filter(hit -> hit.fetched().sha256().equalsIgnoreCase(pinned))
+                        .isEmpty()) return false;
+            }
+            return true;
+        } catch (IOException unanswered) {
+            Log.debug("lock closure: a claimed file is not served", unanswered);
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted reading a lock closure's files", e);
+        }
     }
 
     /** The extra a plugin's steps find a closure's repository under: {@code lock-closure.<name>}. */
@@ -298,16 +329,20 @@ public final class LockClosures {
             String rel = MavenLayout.artifactPath(file.getKey());
             Path target = MavenLayout.safeResolve(staging, rel);
             Files.createDirectories(Objects.requireNonNull(target.getParent()));
-            try {
-                Files.createLink(target, file.getValue());
-            } catch (IOException | UnsupportedOperationException e) {
-                Files.copy(file.getValue(), target);
-            }
+            linkOrCopy(target, file.getValue());
             listed.add(rel);
         }
         Collections.sort(listed);
         Files.writeString(
                 staging.resolve(ToolClosures.LISTING), String.join("\n", listed) + "\n", StandardCharsets.UTF_8);
+    }
+
+    private static void linkOrCopy(Path target, Path file) throws IOException {
+        try {
+            Files.createLink(target, file);
+        } catch (IOException | UnsupportedOperationException e) {
+            Files.copy(file, target);
+        }
     }
 
     /**
@@ -349,13 +384,12 @@ public final class LockClosures {
         for (Lockfile.Artifact a : view.artifacts()) {
             String checksum = a.checksum();
             if (checksum != null && !a.pomOnly()) {
-                known.putIfAbsent(
-                        a.coordinate(),
-                        checksum.startsWith("sha256:") ? checksum.substring("sha256:".length()) : checksum);
+                known.putIfAbsent(a.coordinate(), hex(checksum));
             }
             Coordinate pom = new Coordinate(a.moduleGroup(), a.moduleArtifact(), a.version(), null, "pom");
             if (known.containsKey(pom)) continue;
             for (Path mirror : mirrors) {
+                if (!repos.answersFrom(mirror, a.moduleGroup())) continue;
                 var memo = ArtifactMemo.read(ArtifactMemo.jkPath(mirror, MavenLayout.pomPath(pom)));
                 if (memo.isPresent()) {
                     known.put(pom, memo.get().sha256());
@@ -377,6 +411,78 @@ public final class LockClosures {
         });
         Collections.sort(mirrors);
         return mirrors;
+    }
+
+    /**
+     * The store's {@link #mirrors} as {@code repos} may read them: a mirror holding files of a group
+     * claimed by a repository other than its own is offered as a copy without them, linked under
+     * {@code work}, so the plugin's resolver asks the claimant for those, POMs included, and never
+     * finds what a public repository served before the claim.
+     */
+    static List<Path> held(Cas cas, RepoGroup repos, Path work) throws IOException {
+        List<Path> out = new ArrayList<>();
+        for (Path mirror : mirrors(cas)) {
+            if (!holdsAnothers(mirror, repos)) {
+                out.add(mirror);
+                continue;
+            }
+            Path own = Files.createDirectories(work.resolve(String.valueOf(mirror.getFileName())));
+            PathUtil.forEachRegularFile(mirror, (file, attrs) -> {
+                if (anothers(mirror, file, repos)) return;
+                Path target = own.resolve(mirror.relativize(file).toString());
+                Files.createDirectories(Objects.requireNonNull(target.getParent()));
+                linkOrCopy(target, file);
+            });
+            out.add(own);
+        }
+        return out;
+    }
+
+    /** Whether {@code mirror} holds a file {@link #anothers}: only the directories a claim names are walked. */
+    private static boolean holdsAnothers(Path mirror, RepoGroup repos) throws IOException {
+        Set<Path> roots = new TreeSet<>();
+        for (GroupClaims.Claim claim : repos.claims()) {
+            String group = claim.pattern().endsWith("*")
+                    ? claim.pattern().substring(0, Math.max(0, claim.pattern().length() - 2))
+                    : claim.pattern();
+            roots.add(group.isEmpty() ? mirror : mirror.resolve(group.replace('.', '/')));
+        }
+        boolean[] found = {false};
+        for (Path root : roots) {
+            if (found[0] || !Files.isDirectory(root)) continue;
+            PathUtil.forEachRegularFile(
+                    root, dir -> found[0], (file, attrs) -> found[0] |= anothers(mirror, file, repos));
+        }
+        return found[0];
+    }
+
+    /** Whether {@code file}, of {@code mirror}, is of a group claimed by a repository that is not the mirror's. */
+    private static boolean anothers(Path mirror, Path file, RepoGroup repos) {
+        for (String group :
+                GroupClaims.groupsOf(mirror.relativize(file).toString().replace('\\', '/'))) {
+            if (!repos.answersFrom(mirror, group)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * The digests of {@code known} a closure asked over {@code repos} may keep: those of a group a
+     * repository claims only from a row of {@code lock} a claimant served. A tool's row names no
+     * repository, and the previous lock's may be from before the claim.
+     */
+    private static Map<Coordinate, String> trusted(Map<Coordinate, String> known, Lockfile lock, RepoGroup repos) {
+        Map<Coordinate, String> out = new LinkedHashMap<>(known);
+        out.keySet().removeIf(repos::claimed);
+        for (Lockfile.Artifact a : lock.artifacts()) {
+            String checksum = a.checksum();
+            if (checksum == null || a.pomOnly() || !repos.claimed(a.coordinate())) continue;
+            if (repos.answersFrom(a.source(), a.coordinate())) out.put(a.coordinate(), hex(checksum));
+        }
+        return out;
+    }
+
+    private static String hex(String checksum) {
+        return checksum.startsWith("sha256:") ? checksum.substring("sha256:".length()) : checksum;
     }
 
     /**
@@ -414,9 +520,7 @@ public final class LockClosures {
             for (Lockfile.Artifact a : source.artifacts()) {
                 String checksum = a.checksum();
                 if (checksum == null || a.pomOnly()) continue;
-                out.putIfAbsent(
-                        a.coordinate(),
-                        checksum.startsWith("sha256:") ? checksum.substring("sha256:".length()) : checksum);
+                out.putIfAbsent(a.coordinate(), hex(checksum));
             }
             for (ToolEntry row : source.tools()) {
                 if (row.isResolved()) {
@@ -527,9 +631,11 @@ public final class LockClosures {
         Path scratch = null;
         Path spec = null;
         Path seed = null;
+        Path views = null;
+        Map<Coordinate, String> known = trusted(asking.known(), asking.lock(), repos);
         try {
             scratch = Files.createTempDirectory("jk-lock-closure-");
-            seed = seed(view, asking.known(), cas, repos);
+            seed = seed(view, known, cas, repos);
             Path classes = Files.createDirectories(scratch.resolve("classes"));
             SpecWriter writer = new SpecWriter()
                     .op(PluginProtocol.OP_LOCK_CLOSURE, closure.name(), plugin)
@@ -551,7 +657,8 @@ public final class LockClosures {
                 writer.extra(tool.getKey(), tool.getValue());
             }
             writer.extra(extraName(closure.name()), seed);
-            List<Path> mirrors = mirrors(cas);
+            views = Files.createTempDirectory(ToolClosures.root(cas), ".held-");
+            List<Path> mirrors = held(cas, repos, views);
             for (int i = 0; i < mirrors.size(); i++) writer.extra(HELD_EXTRA + "." + i, mirrors.get(i));
             for (var route : PluginRepositories.of(repos, CentralMirror.standard()::route)
                     .routes()) {
@@ -576,7 +683,9 @@ public final class LockClosures {
             // or read from the seed or the store's mirrors.
             List<Path> read = new ArrayList<>(List.of(scratch, seed));
             read.addAll(mirrors);
-            return digests(files, asking.known(), repos, cas, read);
+            Map<Coordinate, String> out = digests(files, known, repos, cas, read);
+            asking.known().putAll(out);
+            return out;
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new IllegalStateException(closure.resolvedBy() + ": " + e.getMessage(), e);
@@ -585,6 +694,7 @@ public final class LockClosures {
                 if (spec != null) Files.deleteIfExists(spec);
                 if (scratch != null) PathUtil.deleteRecursively(scratch);
                 if (seed != null) PathUtil.deleteRecursively(seed);
+                if (views != null) PathUtil.deleteRecursively(views);
             } catch (IOException cleanup) {
                 Log.debug("lock closure: scratch cleanup", cleanup);
             }

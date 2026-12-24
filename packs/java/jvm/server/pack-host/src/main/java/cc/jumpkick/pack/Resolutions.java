@@ -41,6 +41,7 @@ import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.MemberSolves;
 import cc.jumpkick.resolver.ResolveObserver;
+import cc.jumpkick.run.ContextPropagator;
 import cc.jumpkick.runtime.LockClosures;
 import cc.jumpkick.runtime.LockPipeline;
 import cc.jumpkick.runtime.RepoGroupBuilder;
@@ -55,6 +56,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -459,7 +461,7 @@ final class Resolutions {
             if (m == null) continue;
             try {
                 Lockfile previous = lockIn.get(id);
-                JkBuild eff = asks(m);
+                JkBuild eff = asks(m, effective(m));
                 RepoGroup repos = repositories(eff, cas, jkd, null);
                 LanguageRuntimeInject.ToolVersions tools = LockPipeline.toolVersions(
                         eff,
@@ -1126,11 +1128,12 @@ final class Resolutions {
     }
 
     /**
-     * {@code m}'s manifest ({@link #effective}) naming every repository a request for the member is
-     * asked of, the workspace root's first ({@link MemberSolve#repositories}).
+     * {@code m}'s manifest naming every repository a request for the member is asked of, the
+     * workspace root's first ({@link MemberSolve#repositories}). Its dependencies are as written: a
+     * workspace reference nothing answers is no matter of its repositories.
      */
     JkBuild asks(Members.Member m) {
-        return asks(m, effective(m));
+        return asks(m, m.build());
     }
 
     private JkBuild asks(Members.Member m, JkBuild eff) {
@@ -1150,7 +1153,25 @@ final class Resolutions {
      * jkd's fetch, requests go out anonymously.
      */
     RepoGroup repositories(Members.Member m) {
-        return repositories(m, null);
+        // A carried value reads as null, not unbound, on a pool thread no plan started.
+        Map<Members.Member, RepoGroup> planned = PLANNED.isBound() ? PLANNED.get() : null;
+        return planned == null ? repositories(m, null) : planned.computeIfAbsent(m, k -> repositories(k, null));
+    }
+
+    /**
+     * The repositories of the members a plan being made has asked about, put together once
+     * for all its actions; carried onto the pool threads the plan reaches.
+     */
+    private static final ScopedValue<Map<Members.Member, RepoGroup>> PLANNED = ScopedValue.newInstance();
+
+    static {
+        ContextPropagator.carry(PLANNED);
+    }
+
+    /** {@code plan}, with each member's {@link #repositories(Members.Member)} put together once. */
+    static <T> T planning(Callable<T> plan) throws Exception {
+        return ScopedValue.where(PLANNED, Collections.synchronizedMap(new IdentityHashMap<>()))
+                .call(plan::call);
     }
 
     /** {@link #repositories(Members.Member)}, telling {@code stale} of a version list its repository did not answer for. */

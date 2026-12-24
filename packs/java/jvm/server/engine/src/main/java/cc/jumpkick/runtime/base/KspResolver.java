@@ -47,12 +47,13 @@ public final class KspResolver {
      */
     public static List<Path> resolveClasspath(RepoGroup repos, Cas cas, String kspVersion)
             throws IOException, InterruptedException {
-        Path cacheFile = cacheFile(cas, kspVersion);
+        String entry = ToolClosure.entry(kspVersion, repos);
+        Path cacheFile = cacheFile(cas, entry);
         boolean refresh = SessionContext.current().config().forceOr(false);
         if (!refresh) {
             List<Path> cached = readCachedClosure(cacheFile, cas);
             if (cached != null) {
-                ToolClosure.stamp(cas, "ksp", kspVersion);
+                ToolClosure.stamp(cas, "ksp", entry);
                 return cached;
             }
         }
@@ -74,7 +75,7 @@ public final class KspResolver {
         }
         Files.createDirectories(cacheFile.getParent());
         Files.writeString(cacheFile, String.join("\n", shas), StandardCharsets.UTF_8);
-        ToolClosure.stamp(cas, "ksp", kspVersion);
+        ToolClosure.stamp(cas, "ksp", entry);
         return jars;
     }
 

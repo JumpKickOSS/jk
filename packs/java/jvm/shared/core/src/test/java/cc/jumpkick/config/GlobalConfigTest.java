@@ -150,12 +150,11 @@ class GlobalConfigTest {
     }
 
     /**
-     * Where they differ is the policy and nothing else: a manifest that lies fails the build; the
-     * machine-local file drops the entry and carries on.
+     * A table that lies fails in both files, the user's named with its path: a dropped entry would
+     * drop the claim it makes. Only a login's lookup reads past it.
      */
     @Test
-    void a_malformed_entry_is_rejected_by_the_manifest_and_skipped_by_the_user_config(@TempDir Path dir)
-            throws IOException {
+    void a_malformed_entry_is_rejected_by_the_manifest_and_by_the_user_config(@TempDir Path dir) throws IOException {
         String table = """
                 [repositories.good]
                 url = "https://ok.example.com/repo"
@@ -165,7 +164,10 @@ class GlobalConfigTest {
                 """;
         Path config = dir.resolve("config.toml");
         Files.writeString(config, table);
-        assertThat(GlobalConfig.repositories(config))
+        assertThatThrownBy(() -> GlobalConfig.repositories(config))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessage("repositories.bad requires a string `url` field (" + config + ")");
+        assertThat(GlobalConfig.readableRepositories(config))
                 .extracting(RepositorySpec::name)
                 .containsExactly("good");
 
@@ -174,9 +176,9 @@ class GlobalConfigTest {
                 .hasMessageContaining("repositories.bad");
     }
 
-    /** A plaintext repository without its opt-in is a malformed entry under both policies. */
+    /** A plaintext repository without its opt-in is a malformed entry in both files. */
     @Test
-    void a_plaintext_repository_without_allow_insecure_is_refused_or_skipped_like_any_bad_entry(@TempDir Path dir)
+    void a_plaintext_repository_without_allow_insecure_is_refused_like_any_bad_entry(@TempDir Path dir)
             throws IOException {
         String table = """
                 [repositories.mirror]
@@ -188,13 +190,46 @@ class GlobalConfigTest {
                 """;
         Path config = dir.resolve("config.toml");
         Files.writeString(config, table);
-        assertThat(GlobalConfig.repositories(config))
+        assertThatThrownBy(() -> GlobalConfig.repositories(config))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("is plain http; use https or set allow-insecure = true");
+        assertThat(GlobalConfig.readableRepositories(config))
                 .extracting(RepositorySpec::name)
                 .containsExactly("allowed");
 
         assertThatThrownBy(() -> JkBuildParser.parse(inProject(table)))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("is plain http; use https or set allow-insecure = true");
+    }
+
+    /** A pattern that can match no group is refused with what to write, in either file. */
+    @Test
+    void a_groups_pattern_that_matches_nothing_is_refused_with_the_right_form(@TempDir Path dir) throws IOException {
+        Map<String, String> right = Map.of(
+                "com.corp*", "write `com.corp`, `com.corp.*` or both",
+                "com.corp.**", "write `com.corp`, `com.corp.*` or both",
+                "com.corp:lib", "write `com.corp`",
+                "com.corp.", "write `com.corp`",
+                ".*", "write `*` or a group");
+        for (Map.Entry<String, String> bad : right.entrySet()) {
+            String table =
+                    "[repositories.corp]\nurl = \"https://corp.example.com/m2\"\ngroups = [\"" + bad.getKey() + "\"]\n";
+            Path config = dir.resolve("config.toml");
+            Files.writeString(config, table);
+            assertThatThrownBy(() -> GlobalConfig.repositories(config))
+                    .isInstanceOf(JkBuildParseException.class)
+                    .hasMessageContaining("`" + bad.getKey() + "` matches no group; " + bad.getValue());
+            assertThatThrownBy(() -> JkBuildParser.parse(inProject(table)))
+                    .isInstanceOf(JkBuildParseException.class)
+                    .hasMessageContaining(bad.getValue());
+        }
+        Path config = dir.resolve("config.toml");
+        Files.writeString(
+                config,
+                "[repositories.corp]\nurl = \"https://corp.example.com/m2\"\n"
+                        + "groups = [\"*\", \"com.corp\", \"com.corp.*\", \"corp-lib_2\"]\n");
+        assertThat(GlobalConfig.repositories(config).getFirst().groups())
+                .containsExactly("*", "com.corp", "com.corp.*", "corp-lib_2");
     }
 
     /** {@code jk-local} is the first-party install store: reserved in a manifest, ignored globally. */

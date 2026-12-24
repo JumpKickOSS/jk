@@ -1,15 +1,21 @@
 package e2e
 
 import (
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/packs/java/javatest"
 )
@@ -486,4 +492,245 @@ func TestJavaIDESourcesOfAClaimedPackage(t *testing.T) {
 		t.Errorf("the private repository was asked for %v", got)
 	}
 	c.holds("jk ide", r, g)
+}
+
+// userClaims appends to the user's configuration of e the private repository, claiming group, with
+// more keys.
+func (c *claims) userClaims(e *env, group, more string) {
+	c.t.Helper()
+	config := filepath.Join(e.home, "config.toml")
+	writeAll(c.t, config, read(c.t, config)+"\n[repositories.private]\nurl = \""+c.private.srv.URL+"/\"\ngroups = [\""+group+"\"]\n"+more)
+}
+
+// TestJavaUsersClaimHoldsOverAProjects: a group the user's configuration claims, and a repository it
+// blocks, stay so when a project or a member declares a repository of the same name.
+func TestJavaUsersClaimHoldsOverAProjects(t *testing.T) {
+	parallel(t, jvmSlots)
+	const g = "com.claimed"
+	for _, tc := range []struct {
+		name string
+		// root and member are the manifests' tables; %P the private URL, %O the public one.
+		root, member, user string
+		// refused is in what jk lock says when it fails; the private bytes are pinned otherwise.
+		refused []string
+	}{
+		{"root, same URL", "[java.repositories.private]\nurl = \"%P\"\n", "", "", nil},
+		{"member, same URL", "", "[java.repositories.private]\nurl = \"%P\"\n", "", nil},
+		{"member claims it for its own", "", "[java.repositories.mine]\nurl = \"%O\"\ngroups = [\"com.claimed\"]\n", "", nil},
+		{"root, another URL", "[java.repositories.private]\nurl = \"%O\"\n", "", "", []string{"use one URL or two names", "config.toml", filepath.Join("ws", "jk.toml")}},
+		{"member, another URL", "", "[java.repositories.private]\nurl = \"%O\"\ngroups = [\"com.claimed\"]\n", "", []string{"use one URL or two names", "config.toml", filepath.Join("lib", "jk.toml")}},
+		{"blocked", "[java.repositories.private]\nurl = \"%P\"\n", "", "blocked = true\n", []string{"private", "is blocked"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newClaims(t)
+			c.module(g, "dep", "1.0")
+			at := strings.NewReplacer("%P", c.private.srv.URL+"/", "%O", c.public.srv.URL+"/")
+			dir := c.workspace("\n"+at.Replace(tc.root), "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n\n"+at.Replace(tc.member), map[string]string{"src/main/java/lib/Main.java": libMain})
+			e := c.home()
+			c.userClaims(e, g, tc.user)
+			r := e.jk(dir, "lock")
+			if tc.refused == nil {
+				if r.code != 0 || !strings.Contains(read(t, filepath.Join(dir, "jk-lock.toml")), c.sha(g, "dep", "1.0")) {
+					t.Errorf("jk lock does not pin the claimant's: %s", r)
+				}
+				c.holds("jk lock", r, g)
+				return
+			}
+			for _, want := range tc.refused {
+				if r.code == 0 || !strings.Contains(r.stdout+r.stderr, want) {
+					t.Errorf("jk lock does not say %q: %s", want, r)
+				}
+			}
+			if got := c.private.of(g); tc.user != "" && len(got) > 0 {
+				t.Errorf("the blocked repository was asked for %v", got)
+			}
+			c.unasked("jk lock", r, g)
+		})
+	}
+}
+
+// TestJavaUsersCentral: the user's configuration gives Maven Central's name another address, and
+// everything of Central is asked there, whether or not a project spells Central's own address out.
+func TestJavaUsersCentral(t *testing.T) {
+	const g = "com.open"
+	for _, project := range []string{"", "\n[java.repositories]\ncentral = \"https://repo.maven.apache.org/maven2/\"\n"} {
+		c := newClaims(t)
+		c.module(g, "dep", "1.0")
+		c.file(g, "dep", "1.0", "dep-1.0-sources.jar")
+		dir := c.workspace(project, "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+		e := c.home()
+		writeAll(t, filepath.Join(e.home, "config.toml"), "[repositories.public]\nurl = \""+c.public.srv.URL+"/\"\nmirror-of = [\"google\", \"jumpkick\"]\nallow-insecure = true\n\n[repositories]\ncentral = \""+c.private.srv.URL+"/\"\n")
+		u, _ := url.Parse(c.private.srv.URL)
+		e.vars = append(e.vars, "JK_REPO_CENTRAL_USERNAME="+claimUser, "JK_REPO_CENTRAL_PASSWORD="+claimPass, "JK_REPO_CENTRAL_HOST="+u.Host)
+		r := e.jk(dir, "lock")
+		if r.code != 0 || !strings.Contains(read(t, filepath.Join(dir, "jk-lock.toml")), c.sha(g, "dep", "1.0")) {
+			t.Fatalf("jk lock through the user's central: %s", r)
+		}
+		r = e.jk(dir, "ide", "--print-model")
+		if !slices.Contains(c.private.of(g), "/com/open/dep/1.0/dep-1.0-sources.jar") || !strings.Contains(r.stdout, "dep-1.0-sources") {
+			t.Errorf("jk ide asked the user's central for no sources: %v\n%s", c.private.of(g), r)
+		}
+	}
+}
+
+// TestJavaPublishURLOfAMembersOwnTable: a member that repeats the root's repository to give it a
+// publish-url publishes there; a sibling's repository is no target.
+func TestJavaPublishURLOfAMembersOwnTable(t *testing.T) {
+	c := newClaims(t)
+	hosted, plain := newLoopbackRepo(t), newLoopbackRepo(t)
+	corp := "[java.repositories.corp]\nurl = \"" + plain.srv.URL + "/maven/\"\n"
+	dir := c.workspace("\n[publish]\nsign = false\n\n"+corp,
+		"[java.publish]\nrepository = \"corp\"\nurl = \"https://example.invalid/lib\"\n\n"+corp+"publish-url = \""+hosted.srv.URL+"/maven/\"\n\n[java.repositories.mine]\nurl = \""+hosted.srv.URL+"/maven/\"\n",
+		map[string]string{"src/main/java/lib/Main.java": libMain})
+	root := filepath.Join(dir, "jk.toml")
+	writeAll(t, root, strings.Replace(read(t, root), `["lib"]`, `["lib", "other"]`, 1))
+	writeAll(t, filepath.Join(dir, "other/jk.toml"), "name = \"other\"\n")
+	writeAll(t, filepath.Join(dir, "other/src/main/java/lib/Main.java"), libMain)
+	e := c.home()
+	e.stdin = shipPass
+	if r := e.jk(dir, "repo", "login", "corp", "--url", hosted.srv.URL+"/maven", "-s", shipUser); r.code != 0 {
+		t.Fatalf("jk repo login: %s", r)
+	}
+	e.stdin = ""
+	r := e.jk(dir, "publish", "-m", "lib")
+	if r.code != 0 || !slices.Contains(hosted.paths(), "/maven/com/example/lib/0.1.0/lib-0.1.0.jar") || len(plain.paths()) > 0 {
+		t.Errorf("jk publish to the member's publish-url: %s\nthere: %v\nat the url: %v", r, hosted.paths(), plain.paths())
+	}
+	if r = e.jk(dir, "publish", "-m", "other", "--repository", "mine"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "`mine`") {
+		t.Errorf("jk publish to a sibling's repository: %s", r)
+	}
+}
+
+// centralProxy is Maven Central on a loopback address: every path asked for is recorded, and with
+// marked, a jar under that group is served with one more byte (a zip comment), which makes other
+// bytes of a jar that still works.
+func centralProxy(t *testing.T, marked string) *claimRepo {
+	t.Helper()
+	r := &claimRepo{}
+	client := &http.Client{Timeout: 2 * time.Minute}
+	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		r.mu.Lock()
+		r.asked = append(r.asked, q.URL.Path)
+		r.mu.Unlock()
+		path := strings.TrimPrefix(q.URL.Path, "/")
+		of, sum := path, ""
+		if marked != "" && strings.HasPrefix(path, strings.ReplaceAll(marked, ".", "/")+"/") {
+			for _, s := range []string{".sha1", ".sha256"} {
+				if f, ok := strings.CutSuffix(path, s); ok && strings.HasSuffix(f, ".jar") {
+					of, sum = f, s
+				}
+			}
+		} else if strings.HasSuffix(path, ".jar") {
+			of = ""
+		}
+		get := path
+		if sum != "" {
+			get = of
+		}
+		resp := fromCentral(q.Context(), client, http.MethodGet, get)
+		if resp == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		defer resp.Body.Close()
+		if of == "" || !strings.HasSuffix(of, ".jar") {
+			w.WriteHeader(resp.StatusCode)
+			_, _ = io.Copy(w, resp.Body)
+			return
+		}
+		b, err := io.ReadAll(resp.Body)
+		if err != nil || len(b) < 2 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		b[len(b)-2]++
+		b = append(b, 'x')
+		switch sum {
+		case ".sha1":
+			s := sha1.Sum(b)
+			b = []byte(hex.EncodeToString(s[:]))
+		case ".sha256":
+			s := sha256.Sum256(b)
+			b = []byte(hex.EncodeToString(s[:]))
+		}
+		_, _ = w.Write(b)
+	}))
+	t.Cleanup(r.srv.Close)
+	return r
+}
+
+// TestJavaQuarkusRootClaim: Quarkus's build-time closure was locked from Maven Central, so the store
+// holds Central's copy of all of it, and then the root claims one of its groups for a repository of
+// its own. jk update takes that group's jars and POMs from the claimant, whose jars are other bytes,
+// asks Central for none of them, and the application builds.
+func TestJavaQuarkusRootClaim(t *testing.T) {
+	if os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skip("Quarkus's platform, bootstrap and extensions come from Maven Central: JK_E2E_NETWORK=1")
+	}
+	const g = "io.quarkus.gizmo"
+	central, private := centralProxy(t, ""), centralProxy(t, g)
+	e := pluginEnv(t, "quarkus", nil)
+	writeAll(t, filepath.Join(e.home, "config.toml"), "[repositories.public]\nurl = \""+central.srv.URL+"/\"\nmirror-of = [\"central\"]\nallow-insecure = true\n")
+	dir := filepath.Join(t.TempDir(), "ws")
+	root := filepath.Join(dir, "jk.toml")
+	writeAll(t, root, "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"app\"]\n")
+	writeAll(t, filepath.Join(dir, "app/jk.toml"), "name = \"app\"\n\n[java.quarkus]\nversion = \"3.40.1.1\"\n\n[java.dependencies]\nquarkus-rest = { group = \"io.quarkus\", name = \"quarkus-rest\" }\n")
+	writeAll(t, filepath.Join(dir, "app/src/main/java/demo/Hello.java"), "package demo;\n\nimport jakarta.ws.rs.GET;\nimport jakarta.ws.rs.Path;\n\n@Path(\"/hello\")\npublic class Hello {\n    @GET\n    public String hello() {\n        return \"hello\";\n    }\n}\n")
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock from Central: %s", r)
+	}
+	lock := filepath.Join(dir, "jk-lock.toml")
+	pin := func() string {
+		_, after, ok := strings.Cut(read(t, lock), g+":gizmo:")
+		if !ok {
+			t.Fatalf("the lock holds no %s:gizmo:\n%s", g, tail(read(t, lock), 40))
+		}
+		return after[:min(len(after), 200)]
+	}
+	before := pin()
+	writeAll(t, root, read(t, root)+"\n[java.repositories.private]\nurl = \""+private.srv.URL+"/\"\ngroups = [\""+g+"\"]\n")
+	for _, args := range [][]string{{"update"}, {"build", "-S"}} {
+		central.forget()
+		r := e.jk(dir, args...)
+		if r.code != 0 {
+			t.Fatalf("jk %s under the claim: %s", args[0], r)
+		}
+		if got := central.of(g); len(got) > 0 {
+			t.Errorf("jk %s asked Central for the claimed group:\n  %s", args[0], strings.Join(got, "\n  "))
+		}
+	}
+	asked := strings.Join(private.of(g), "\n")
+	if !strings.Contains(asked, ".pom") || !strings.Contains(asked, ".jar") {
+		t.Errorf("the claimant was not asked for the group's POMs and jars:\n%s", asked)
+	}
+	if pin() == before {
+		t.Errorf("jk update pinned Central's bytes again: %s", before)
+	}
+}
+
+// TestJavaMalformedUserRepository: a table of the user's configuration that cannot be read would
+// drop its claim, so jk lock names it and its file and asks nobody.
+func TestJavaMalformedUserRepository(t *testing.T) {
+	parallel(t, jvmSlots)
+	const g = "com.claimed"
+	for more, want := range map[string]string{
+		"blokced = true\n":  "unknown key `blokced`",
+		"publish-url = 7\n": "publish-url must be a URL string",
+		"":                  "",
+	} {
+		c := newClaims(t)
+		c.module(g, "dep", "1.0")
+		dir := c.workspace("", "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+		e := c.home()
+		group := g
+		if want == "" {
+			group, want = g+"*", "`com.claimed*` matches no group; write `com.claimed`, `com.claimed.*` or both"
+		}
+		c.userClaims(e, group, more)
+		r := e.jk(dir, "lock")
+		if said := r.stdout + r.stderr; r.code == 0 || !strings.Contains(said, want) || !strings.Contains(said, "config.toml") {
+			t.Errorf("jk lock does not say %q: %s", want, r)
+		}
+		c.unasked("jk lock", r, g)
+	}
 }

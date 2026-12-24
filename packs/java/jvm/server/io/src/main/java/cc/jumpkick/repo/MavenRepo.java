@@ -591,6 +591,12 @@ public final class MavenRepo {
         return name;
     }
 
+    /** Whether {@code tree}, a directory of {@code <store>/repos/}, keeps what this repository served. */
+    boolean keepsIn(Path tree) {
+        Path own = repoStore.root();
+        return own != null && own.equals(tree);
+    }
+
     /** This repository's tree under {@code <store>/repos/}, keyed by its origin. */
     Path storeDir() {
         return Objects.requireNonNull(repoStore.root(), "a remote's store has a root");

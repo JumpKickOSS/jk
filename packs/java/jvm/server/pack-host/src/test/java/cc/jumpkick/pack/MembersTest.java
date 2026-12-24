@@ -4,10 +4,13 @@ package cc.jumpkick.pack;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.repo.MavenRepo;
+import cc.jumpkick.repo.RepoGroup;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -590,6 +593,35 @@ class MembersTest {
         }
         assertThat(members.skippedSiblings(members.get("app"))).isEqualTo(Map.of("g:kit", "kit"));
         assertThat(members.skippedSiblings(members.get("kit"))).isEqualTo(Map.of("g:app", "app"));
+    }
+
+    /**
+     * An included project is read by a host that has read no member of the workspace yet: the
+     * workspace root's claims count for what its plugins are fetched through all the same.
+     */
+    @Test
+    void anIncludedProjectsPluginsAreAskedUnderTheWorkspacesClaims(@TempDir Path dir) throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws"));
+        root(ws, List.of("app"), """
+                [java.repositories.corp]
+                url = "https://corp.example/m2"
+                groups = ["com.claimed"]
+                """);
+        Path lib = Files.createDirectories(dir.resolve("lib"));
+        Files.writeString(lib.resolve("jk.toml"), """
+                name = "lib"
+                [java]
+                [java.repositories.theirs]
+                url = "https://theirs.example/m2"
+                groups = ["com.claimed"]
+                """);
+        Members members = new Members(() -> "s");
+        members.read(J.obj("member", "@lib", "dir", lib.toString(), "root", ws.toString()));
+        RepoGroup asked = Resolutions.whileReading(
+                members, "@lib", lib, members.get("@lib").build());
+        assertThat(asked.repositoriesFor(Coordinate.of("com.claimed", "plugin", "1.0")))
+                .extracting(MavenRepo::name)
+                .containsExactly("corp");
     }
 
     /** The workspace's root manifest: group {@code g}, its {@code members}, then {@code tables}. */

@@ -303,8 +303,10 @@ public final class GlobalConfig {
 
     /**
      * Repositories declared in the {@code [repositories]} table of {@code ~/.jk/config.toml}.
-     * Returns an empty list when the file is absent, the table is missing, or any entry is
-     * malformed (lenient about entries).
+     * Returns an empty list when the file is absent or the table is missing. Strict about entries: a
+     * dropped one would drop the claim it makes, and its groups would be asked of anyone.
+     *
+     * @throws JkBuildParseException when an entry is malformed, naming its table and the file
      *
      * @throws UserConfigParseException when the file exists and is not valid TOML
      */
@@ -316,21 +318,32 @@ public final class GlobalConfig {
     static List<RepositorySpec> repositories(Path configFile) {
         return parseConfig(configFile)
                 .map(toml -> RepositoryToml.repositories(
-                        REPOSITORIES.in(toml), RepositoryToml.VarPolicy.LENIENT, RepositoryToml.OnBad.SKIP))
+                        REPOSITORIES.in(toml),
+                        RepositoryToml.VarPolicy.LENIENT,
+                        configFile,
+                        RepositoryToml.OnBad.REJECT))
+                .orElse(List.of());
+    }
+
+    /** As {@link #repositories(Path)} for a login's lookup, which is not the place to refuse an entry. */
+    static List<RepositorySpec> readableRepositories(Path configFile) {
+        return parseConfig(configFile)
+                .map(toml -> RepositoryToml.repositories(
+                        REPOSITORIES.in(toml), RepositoryToml.VarPolicy.LENIENT, configFile, RepositoryToml.OnBad.SKIP))
                 .orElse(List.of());
     }
 
     /** The {@code credential-only} tables of {@code configFile}: credentials, never repositories. */
     static List<RepositorySpec> credentialOnly(Path configFile) {
         return parseConfig(configFile)
-                .map(toml -> RepositoryToml.credentialOnly(REPOSITORIES.in(toml)))
+                .map(toml -> RepositoryToml.credentialOnly(REPOSITORIES.in(toml), configFile))
                 .orElse(List.of());
     }
 
     /**
      * The {@code [repositories.<id>]} tables of {@code ~/.jk/config.toml} that carry {@code
      * mirror-of}, in file order: the routes this machine's requests take, which no project can
-     * declare. Strict where {@link #repositories()} is lenient — see {@link RepositoryToml#mirrors}.
+     * declare. Strict: see {@link RepositoryToml#mirrors}.
      *
      * @throws JkBuildParseException when a mirror table is malformed
      *
@@ -358,7 +371,7 @@ public final class GlobalConfig {
      */
     public static List<RepositorySpec> repositoryDeclarations() {
         Path file = JkDirs.userConfigFile();
-        List<RepositorySpec> out = new ArrayList<>(repositories(file));
+        List<RepositorySpec> out = new ArrayList<>(readableRepositories(file));
         out.addAll(credentialOnly(file));
         try {
             for (RepositoryMirror mirror : repositoryMirrors(file)) out.add(mirror.declaration());

@@ -190,8 +190,8 @@ user configuration, `mirror-of`, and `settings.xml` mirrors. `--offline` reaches
 of the root's `[java.repositories]`, then the member's own, then the other members', then the user
 configuration's, then the ones jk adds: dependencies, rule packs, compilers and KSP, processors,
 build plugins and their tools, the formatter, coverage, the native image's metadata, R8, the sources
-an IDE shows, the versions a template looks up for a new member. `jk publish` finds its repository
-there too. The root's logins and mirrors apply as a member's do.
+an IDE shows, the versions a template looks up for a new member. The root's logins and mirrors apply
+as a member's do. `jk publish` looks its repository up in the member's own table, then the root's.
 
 **`groups` keeps a group to a repository.** With
 
@@ -203,24 +203,38 @@ groups = ["com.corp", "com.corp.*"]
 
 `com.corp` and what is under it are asked of `corp` alone: no other repository sees the name, so
 none can answer for it. `com.corp` is that group, `com.corp.*` the groups under it, `*` every
-group. The rules, wherever the repositories are declared:
+group; anything else (`com.corp*`, `com.corp.**`, `com.corp:lib`) is an error that says what to
+write. The rules, wherever the repositories are declared:
 
 - The strongest claim on a group wins: the root's and your configuration's
   (`~/.jk/config.toml`), then that of the root of a project built from source, then a member's,
-  then jk's own on what JumpKick publishes. A weaker claim on the same group is not asked at all.
+  then jk's own on what JumpKick publishes: a `*` of yours takes that too, so its repository must
+  carry it. A weaker claim on the same group is not asked at all; a package then found nowhere names
+  the repository that was passed over.
 - Two repositories that claim a group at the same strength are both asked, in order.
-- One name at two URLs is an error that names both places; use one URL or two names. One name at one
-  URL is one repository, and the `groups` of each declaration count.
+- One name at two URLs is an error that names both places; use one URL or two names.
+- One name at one URL is one repository, your configuration's declaration included. The `groups` of
+  each count, `blocked = true` in one blocks it, and it has `allow-insecure`, `allow-unverified`,
+  `optional`, `releases` and `snapshots` only as far as every declaration grants them. A login or
+  object-store setting written in a table is the first one's that has it, in the order above.
+- `central`, `google` and `jumpkick` can be given another URL, in one place: a table that spells the
+  name's own address out gives way to it, and only its `groups` and `blocked` count.
 - A claim holds over the lock: a row that another repository served before the claim is asked of the
-  claimant, and other bytes than the row pins are refused. `blocked = true` on the claimant leaves
-  the group with no one to ask.
+  claimant, and other bytes than the row pins are refused. A rule pack pinned from elsewhere is a
+  warning until `jk update`. `blocked = true` on the claimant leaves the group with no one to ask.
+- It holds over the store too: Quarkus's build-time files, and a compiler the lock does not pin, are
+  not taken from what another repository served before.
+- A `[repositories.<name>]` table of `~/.jk/config.toml` that cannot be read is an error naming the
+  file, since its claim would be lost with it.
 - A mirror declared for the claimant is asked in its place.
 - A plugin step with a resolver of its own (Quarkus) is held to the same claims. A third-party
-  plugin gets them with its repositories (`RepositoryRoute.claims()`), and keeps them itself.
+  plugin gets them with its repositories (`RepositoryRoute.claims()`, and `blocked()` for the
+  groups nobody may be asked for), and keeps them itself.
 
 What has no project in hand (`jk tool`, a script, `jk import`, a template for a project of its own)
 asks your configuration's repositories and the public ones; put a claim that must always hold in
-`~/.jk/config.toml`.
+`~/.jk/config.toml`. `jk import` asks the repositories a POM declares before yours, but never for a
+group you claim.
 
 `jk repo login <id>` stores a login in jkd's credential store, owner-only, with the secret read on
 stdin. `jk repo logout`, `jk repo list` (never prints a secret).

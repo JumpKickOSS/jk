@@ -222,7 +222,22 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **A claimed group stays with the strongest claim.** The root's and your configuration's `groups`
   outrank a member's, which could claim the root's group for a repository of its own. A pinned file is
   no longer asked of the repository its row names when another one claims its group, and Quarkus's
-  own resolver keeps to the claims too.
+  own resolver keeps to the claims too. `groups = ["*"]` now takes what JumpKick publishes as well, so
+  that repository must carry it.
+- **Security. Java: a claim cannot be lost by reusing a repository's name.** A project or a member that
+  declared a repository your `~/.jk/config.toml` has too replaced it, with its `groups` and
+  `blocked`. One name at one URL is now one repository, with every declaration's `groups`; one name at
+  two URLs is an error. `allow-insecure`, `allow-unverified` and `optional` count only when every
+  declaration has them.
+- **Security. Java: a claim holds over what the store kept.** Quarkus's build-time files, a compiler
+  the lock does not pin and the native image's metadata were taken from an earlier download whoever
+  had served it; `jk update` pinned those Quarkus files again. A rule pack pinned from another
+  repository than its claimant is a warning; `jk update` pins the claimant's.
+- **Java: a claim that cannot work is an error.** `groups` takes `com.corp`, `com.corp.*` and `*`;
+  another pattern is refused with what to write. So is a repository table of `~/.jk/config.toml` that
+  cannot be read, which was skipped, its claim with it.
+- **Java: `jk publish` takes a repository from the member's own table or the workspace root's**, not
+  another member's.
 - **Java: `jk-lock.toml` pins KSP** by digest, as it does the other compilers. Until `jk lock` is run,
   a build of a member with Kotlin and processors warns that it is not pinned.
 - **`jk update -m` leaves the rule packs alone when no member of theirs moves**, and a project built

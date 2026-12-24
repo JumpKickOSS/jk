@@ -74,7 +74,7 @@ class RouteProxyTest {
     void a_routed_proxy_carries_the_resolvers_requests_and_its_credential(@TempDir Path tmp) throws Exception {
         String proxyUrl = "http://corp:p%40ss@127.0.0.1:" + port();
         RepositoryRoutes routes = RepositoryRoutes.of(
-                List.of(new RepositoryRoutes.Route("corp-nexus", REPO, null, null, proxyUrl, List.of())));
+                List.of(new RepositoryRoutes.Route("corp-nexus", REPO, null, null, proxyUrl, List.of(), List.of())));
 
         MavenArtifactResolver mvn = QuarkusAugmentMain.resolver(tmp.resolve("local"), List.of(), false, routes);
         Path jar = mvn.resolve(new DefaultArtifact("com.example:widget:jar:1.0"))

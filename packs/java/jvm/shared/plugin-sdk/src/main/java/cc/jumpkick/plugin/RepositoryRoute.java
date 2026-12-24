@@ -30,6 +30,8 @@ import org.jspecify.annotations.Nullable;
  *     step's resolver reaches the repository the way jk's own downloads do
  * @param claims the Maven groups the repository claims for itself: a resolver asks for a group a
  *     route claims only of its claimants ({@link cc.jumpkick.host.GroupClaims#claimants})
+ * @param blocked the claims of the repositories the project blocks, the same on every route: they
+ *     hold beside {@code claims}, and a group whose strongest claim is one of them is asked of nobody
  */
 public record RepositoryRoute(
         String id,
@@ -37,17 +39,19 @@ public record RepositoryRoute(
         @Nullable String username,
         @Nullable String secret,
         @Nullable URI proxy,
-        List<Claim> claims) {
+        List<Claim> claims,
+        List<Claim> blocked) {
 
     /** A route that goes direct and claims nothing. */
     public RepositoryRoute(String id, URI url, @Nullable String username, @Nullable String secret) {
-        this(id, url, username, secret, null, List.of());
+        this(id, url, username, secret, null, List.of(), List.of());
     }
 
     public RepositoryRoute {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(url, "url");
         claims = List.copyOf(claims);
+        blocked = List.copyOf(blocked);
         if (username != null && secret == null) {
             throw new IllegalArgumentException("repository `" + id + "` names a user without a password");
         }
@@ -60,12 +64,17 @@ public record RepositoryRoute(
 
     /** This route through {@code proxy}, or direct when it is null. */
     public RepositoryRoute through(@Nullable URI proxy) {
-        return new RepositoryRoute(id, url, username, secret, proxy, claims);
+        return new RepositoryRoute(id, url, username, secret, proxy, claims, blocked);
     }
 
     /** This route claiming {@code claims}. */
     public RepositoryRoute claiming(List<Claim> claims) {
-        return new RepositoryRoute(id, url, username, secret, proxy, claims);
+        return new RepositoryRoute(id, url, username, secret, proxy, claims, blocked);
+    }
+
+    /** This route beside {@code blocked}, the claims of the repositories never asked. */
+    public RepositoryRoute beside(List<Claim> blocked) {
+        return new RepositoryRoute(id, url, username, secret, proxy, claims, blocked);
     }
 
     /** {@link #claims} as one line of text, which {@link #parseClaims} reads back; null for none. */
