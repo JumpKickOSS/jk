@@ -111,6 +111,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   empty or did not exist yet. `jk test` that had just passed went on passing without compiling it, in
   a module with no other tests; `jk test -S` went on leaving out a module whose new test matched, and
   a first file in `fixtures` was missed too.
+- **Java: a simple-layout member that is a link builds where no locale is set.** A directory beside its
+  `src` with a name outside ASCII, `données`, failed every build there.
 - **Java: `jk test -A` at a simple-layout workspace root no longer compiles its members as test
   suites of the root.**
 - **Java: a JVM that dies without a word is no longer blamed on `JAVA_TOOL_OPTIONS`.** The line a JVM

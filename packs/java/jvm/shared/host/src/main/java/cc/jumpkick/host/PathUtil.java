@@ -322,8 +322,8 @@ public final class PathUtil {
             // arrive via visitFile carrying their attributes — so the default CONTINUE is right.
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                Path child =
-                        listed == dir ? file : dir.resolve(file.getFileName().toString());
+                // The name as a path, not as text: the locale may not be able to spell it.
+                Path child = listed == dir ? file : dir.resolve(file.getFileName());
                 return visit.accept(child, attrs) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
             }
 

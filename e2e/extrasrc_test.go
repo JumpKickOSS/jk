@@ -115,17 +115,35 @@ func TestJavaSimpleLayoutBesideNonASCII(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		locale []string
+		linked string // what is reached through a link: the project, or a member of it
 	}{
-		{"C", []string{"LC_ALL=C"}},
-		{"no locale", nil}, // a test's environment holds no LANG and no LC_
-		{"UTF-8", []string{"LC_ALL=C.UTF-8"}},
+		{"C", []string{"LC_ALL=C"}, ""},
+		{"no locale", nil, ""}, // a test's environment holds no LANG and no LC_
+		{"UTF-8", []string{"LC_ALL=C.UTF-8"}, ""},
+		{"through a link", nil, "project"},
+		{"a member through a link", nil, "member"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := javaEnv(t)
 			e.vars = append(e.vars, "JK_PLAN_CACHE_DEBUG=1")
 			e.vars = append(e.vars, c.locale...)
-			dir := t.TempDir()
-			write := func(rel, body string) { writeFile(t, filepath.Join(dir, rel), body) }
+			at := t.TempDir()
+			dir := at
+			write := func(rel, body string) { writeFile(t, filepath.Join(at, rel), body) }
+			link := func(from string) {
+				if err := os.Symlink(at, from); err != nil {
+					t.Skipf("no links here: %v", err)
+				}
+			}
+			switch c.linked {
+			case "project":
+				dir = filepath.Join(t.TempDir(), "link")
+				link(dir)
+			case "member":
+				dir = t.TempDir()
+				writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"app\"]\n")
+				link(filepath.Join(dir, "app"))
+			}
 			write("jk.toml", "name = \"app\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\nlayout = \"simple\"\n")
 			write("src/A.java", "/** A. */\npublic final class A {\n    private A() {}\n}\n")
 			write("donn\u00e9es/src/notes.txt", "x\n")
