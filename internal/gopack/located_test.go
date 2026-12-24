@@ -13,12 +13,15 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/gopack/testjson"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
 func locatedTree(t *testing.T) string {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "my work") // a space, as home directories have
+	// By its real path, as jkd names a workspace (go refuses a go.work spelled through a link, as
+	// macOS' temp directory is), and with a space, as home directories have.
+	root := filepath.Join(osfile.RealPath(t.TempDir()), "my work")
 	dep := filepath.Join(filepath.Dir(root), "dep")
 	if err := os.MkdirAll(dep, 0o755); err != nil {
 		t.Fatal(err)
