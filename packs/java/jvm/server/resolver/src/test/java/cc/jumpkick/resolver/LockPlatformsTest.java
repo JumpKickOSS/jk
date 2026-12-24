@@ -150,6 +150,7 @@ class LockPlatformsTest {
         try {
             Lockfile offline = orchestrator(dir, Platform.ALL)
                     .withHeldRows(online)
+                    .withReplaced(online)
                     .lockConservative(project("org.demo:tcnative", "=" + v), online, List.of(), true, NOOP);
             assertThat(offline.artifacts()).isEqualTo(online.artifacts());
 
@@ -184,6 +185,7 @@ class LockPlatformsTest {
         try {
             Lockfile offline = orchestrator(dir, Platform.ALL)
                     .withHeldRows(online)
+                    .withReplaced(online)
                     .lockConservative(project, online, List.of(), true, warned);
             assertThat(offline).isEqualTo(online);
             assertThat(offline.unpublished())
@@ -200,6 +202,7 @@ class LockPlatformsTest {
                     .toList());
             assertThatThrownBy(() -> orchestrator(dir, Platform.ALL)
                             .withHeldRows(another)
+                            .withReplaced(another)
                             .lockConservative(project, online, List.of(), true, warned))
                     .hasMessageContaining("org.demo:tcnative:" + v)
                     .hasMessageContaining("offline");
@@ -235,6 +238,7 @@ class LockPlatformsTest {
         try {
             Lockfile offline = orchestrator(dir, Platform.ALL)
                     .withHeldRows(online)
+                    .withReplaced(online)
                     .lockConservative(project, online, List.of(), true, warned);
             assertThat(offline).isEqualTo(online);
             assertThat(warnings).singleElement().asString().contains(" for " + missing + ":");
@@ -246,6 +250,7 @@ class LockPlatformsTest {
                     .toList());
             assertThatThrownBy(() -> orchestrator(dir, Platform.ALL)
                             .withHeldRows(plain)
+                            .withReplaced(plain)
                             .lockConservative(project, online, List.of(), true, warned))
                     .hasMessageContaining("-fedora")
                     .hasMessageContaining("offline");
@@ -271,6 +276,7 @@ class LockPlatformsTest {
         clean();
         Lockfile second = orchestrator(dir.resolve("another-machine"), Platform.ALL)
                 .withHeldRows(first)
+                .withReplaced(first)
                 .lockConservative(project("org.demo:tcnative", "=" + v), first, List.of(), true, warned);
 
         assertThat(second.artifacts()).noneMatch(r -> r.name().equals("org.demo:tcnative:jar:" + c));
@@ -367,6 +373,7 @@ class LockPlatformsTest {
         try {
             assertThatThrownBy(() -> orchestrator(dir, List.of(Platform.parse(host), Platform.parse(added)))
                             .withHeldRows(narrow)
+                            .withReplaced(narrow)
                             .lockConservative(project, narrow, List.of(), true, warned))
                     .hasMessageContaining(DETECTED.get(added))
                     .hasMessageContaining("offline");
@@ -446,6 +453,7 @@ class LockPlatformsTest {
         try {
             Lockfile offline = orchestrator(dir, Platform.ALL)
                     .withHeldRows(first)
+                    .withReplaced(first)
                     .lockConservative(project, first, List.of(), true, NOOP);
             assertThat(row(offline, "org.demo:tcnative:jar:" + c).checksum()).isEqualTo("sha256:" + sha256(jar(c)));
         } finally {
@@ -454,6 +462,7 @@ class LockPlatformsTest {
         clean();
         Lockfile online = orchestrator(dir, Platform.ALL)
                 .withHeldRows(first)
+                .withReplaced(first)
                 .lockConservative(project, first, List.of(), true, NOOP);
         assertThat(row(online, "org.demo:tcnative:jar:" + c).checksum())
                 .isEqualTo("sha256:" + sha256(jar("redeployed")));

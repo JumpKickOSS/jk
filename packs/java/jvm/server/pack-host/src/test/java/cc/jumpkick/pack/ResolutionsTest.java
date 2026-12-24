@@ -17,6 +17,9 @@ import cc.jumpkick.model.PomRepositoriesPolicy;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.UnmappedPolicy;
 import cc.jumpkick.model.WorkspaceMerge;
+import cc.jumpkick.plugin.manifest.PluginDescriptors;
+import cc.jumpkick.plugin.manifest.PluginTableRegistry;
+import cc.jumpkick.plugin.protocol.PluginReply;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.ConditionalDependencies;
@@ -31,6 +34,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -291,6 +295,42 @@ class ResolutionsTest {
                         "META-INF/quarkus-extension.properties", "conditional-dependencies", "dependency-condition"));
         Members.Member lib = members.get("lib");
         assertThat(MemberSolve.conditionalRules(lib.build(), lib.dir())).isEmpty();
+    }
+
+    /** What a plugin warns of while the lock asks it for a closure is the lock's warning, naming the closure. */
+    @Test
+    void a_plugins_warning_while_its_closure_is_locked_is_said(@TempDir Path dir) throws Exception {
+        PluginTableRegistry.putBuiltIn(PluginDescriptors.parse("""
+            [plugin]
+            id      = "closer"
+            table   = "closer"
+            version = "1.0.0"
+
+            [code]
+            worker          = "jk-closer"
+            protocol-prefix = "##CLOSER:"
+
+            [[contribute.lock-closure]]
+            name     = "runtime"
+            for-step = "package"
+            entries  = "runtime"
+            """, "closer"), null);
+        Members.Member app = solo(dir, "app", "[java.closer]\n");
+        List<String> said = Collections.synchronizedList(new ArrayList<>());
+        Lockfile lock = Resolutions.closures(
+                Lockfile.EMPTY,
+                null,
+                app.dir(),
+                app.build(),
+                build -> fixtureRepos(dir.resolve("repo").toUri(), dir.resolve("cas")),
+                (active, spec, onLabel, onDiagnostic) -> {
+                    onDiagnostic.accept(PluginReply.diagnostic("warning", null, 0, 0, "an extension is left out"));
+                    return List.of();
+                },
+                true,
+                said::add);
+        assertThat(lock.tools()).isNotEmpty();
+        assertThat(said).contains("lock closer/runtime: an extension is left out");
     }
 
     private static Map<String, Object> ws(String name) {

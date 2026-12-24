@@ -77,6 +77,9 @@ final class LockfileAssembler {
     /** The replaced lock's rows that pin a file, by {@code <package key>@<version>}. */
     private Map<String, Lockfile.Artifact> held = Map.of();
 
+    /** The platforms the replaced lock has a row for, by {@code <package key>@<version>}. */
+    private Map<String, List<String>> replacedRows = Map.of();
+
     /** The platforms the replaced lock says lack an artifact, by {@code <package key>@<version>}. */
     private Map<String, List<String>> heldGaps = Map.of();
 
@@ -122,7 +125,7 @@ final class LockfileAssembler {
      * The lock being replaced. Another platform's row, and one of a {@code pom}-packaged module that
      * holds a jar, keep the digest and source it has for the same package at the same version, as
      * long as that repository is still asked for it: the file is normally not on this machine, and
-     * offline nobody can say its digest again, nor whether one it lacks is published now.
+     * offline nobody can say its digest again.
      */
     void held(Lockfile lock) {
         Map<String, Lockfile.Artifact> rows = new HashMap<>();
@@ -130,6 +133,18 @@ final class LockfileAssembler {
             if (row.checksum() != null) rows.putIfAbsent(row.name() + "@" + row.version(), row);
         }
         this.held = rows;
+    }
+
+    /**
+     * The lock being replaced, whichever of its rows are {@link #held}: what it had for a platform and
+     * is published no more is said, and what it says is not published stands where nobody can be asked.
+     */
+    void replaced(Lockfile lock) {
+        Map<String, List<String>> rows = new HashMap<>();
+        for (Lockfile.Artifact row : lock.artifacts()) {
+            if (!row.platforms().isEmpty()) rows.putIfAbsent(row.name() + "@" + row.version(), row.platforms());
+        }
+        this.replacedRows = rows;
         Map<String, List<String>> gaps = new HashMap<>();
         for (Lockfile.Unpublished gap : lock.unpublished()) gaps.put(gap.name() + "@" + gap.version(), gap.platforms());
         this.heldGaps = gaps;
@@ -283,9 +298,9 @@ final class LockfileAssembler {
                 notAsked.computeIfAbsent(what, k -> new TreeSet<>()).addAll(gap.platforms());
                 continue;
             }
-            Lockfile.Artifact had = held.get(e.getKey());
+            List<String> had = replacedRows.getOrDefault(e.getKey(), List.of());
             for (String platform : gap.platforms()) {
-                if (had != null && had.platforms().contains(platform) && !platform.equals(here))
+                if (had.contains(platform) && !platform.equals(here))
                     gone.computeIfAbsent(what, k -> new TreeSet<>()).add(platform);
             }
             if (ours) {

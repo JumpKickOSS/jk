@@ -437,6 +437,140 @@ tcnative = "org.demo:tcnative:1.0"
 	return dir
 }
 
+// nativeRelease adds org.demo:tcnative:1.1 to repo, as 1.0 is but without the jar of the platform
+// lacking ("" for none).
+func nativeRelease(t *testing.T, repo, lacking string) {
+	t.Helper()
+	module := filepath.Join(repo, "org/demo/tcnative")
+	old, next := filepath.Join(module, "1.0"), filepath.Join(module, "1.1")
+	writeAll(t, filepath.Join(next, "tcnative-1.1.pom"), strings.ReplaceAll(read(t, filepath.Join(old, "tcnative-1.0.pom")), "<version>1.0<", "<version>1.1<"))
+	writeAll(t, filepath.Join(next, "tcnative-1.1.jar"), read(t, filepath.Join(old, "tcnative-1.0.jar")))
+	for platform, c := range platformClassifiers {
+		if platform != lacking {
+			writeZip(t, filepath.Join(next, "tcnative-1.1-"+c+".jar"), map[string]string{"tcnative/platform.txt": c})
+		}
+	}
+	metadata := filepath.Join(module, "maven-metadata.xml")
+	writeAll(t, metadata, strings.Replace(read(t, metadata), "<version>1.0</version>", "<version>1.0</version><version>1.1</version>", 1))
+}
+
+// A lock that lacks this machine's own jar is refused by every build, and jk update is the way out: it
+// moves the project to a version that has the jar, whether every dependency or that one is named.
+func TestJavaUpdateMovesOffAVersionWithoutThisPlatformsJar(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	host := hostPlatform()
+	repo := filepath.Join(root, "repo")
+	nativeModule(t, repo)
+	if err := os.Remove(filepath.Join(repo, "org/demo/tcnative/1.0", "tcnative-1.0-"+platformClassifiers[host]+".jar")); err != nil {
+		t.Fatal(err)
+	}
+	projects := map[string][]string{"every": {"update"}, "named": {"update", "org.demo:tcnative"}}
+	for name := range projects {
+		dir := nativeProject(t, root, name, repo, "")
+		if r := e.jk(dir, "lock"); r.code != 0 {
+			t.Fatalf("jk lock: %s", r)
+		}
+		if r := e.jk(dir, "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, unpublished("tcnative", "1.0", host)) {
+			t.Fatalf("jk build without this machine's jar: want a refusal, got %s", r)
+		}
+	}
+	nativeRelease(t, repo, "")
+	for name, args := range projects {
+		dir := filepath.Join(root, name)
+		if r := e.jk(dir, args...); r.code != 0 {
+			t.Errorf("jk %v off a version without this machine's jar: %s", args, r)
+			continue
+		}
+		lock := read(t, filepath.Join(dir, "jk-lock.toml"))
+		if v := lockedVersions(lock, "org.demo:tcnative"); len(v) != 1 || v[0] != "1.1" || strings.Contains(lock, "[[pack.java.unpublished]]") {
+			t.Errorf("jk %v left tcnative at %v:\n%s", args, v, lock)
+		}
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Errorf("jk build after jk %v: %s", args, r)
+		}
+	}
+}
+
+// jk update, of everything or of the package named, says that a platform's jar the lock held is
+// published no more, as jk lock on another machine does.
+func TestJavaUpdateSaysAPlatformsArtifactIsGone(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	nativeModule(t, repo)
+	gone := "darwin-arm64"
+	if hostPlatform() == gone {
+		gone = "linux-amd64"
+	}
+	// A remote repository, which publishes digests: no other platform's jar is ever on this machine.
+	e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=0")
+	remoteRepository(t, e, repo)
+	remote := func(name string) string {
+		dir := nativeProject(t, root, name, repo, "")
+		file := filepath.Join(dir, "jk.toml")
+		writeAll(t, file, strings.Replace(read(t, file), fmt.Sprintf("url = %q", fileURL(repo)), "url = \"http://repo.example.invalid/\"\nallow-insecure = true", 1))
+		return dir
+	}
+	projects := map[string][]string{"every": {"update"}, "named": {"update", "org.demo:tcnative"}}
+	for name := range projects {
+		if r := e.jk(remote(name), "lock"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "holds no row") {
+			t.Fatalf("jk lock with every platform published: %s", r)
+		}
+	}
+	jar := filepath.Join(repo, "org/demo/tcnative/1.0", "tcnative-1.0-"+platformClassifiers[gone]+".jar")
+	for _, f := range []string{jar, jar + ".sha256"} {
+		if err := os.Remove(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.stopDaemon()
+	want := "holds no row of org.demo:tcnative 1.0 for " + gone + ": the lock before this one held it, and no repository publishes it now"
+	for name, args := range projects {
+		if r := e.jk(filepath.Join(root, name), args...); r.code != 0 || strings.Count(r.stdout+r.stderr, want) != 1 {
+			t.Errorf("jk %v: want once %q, got %s", args, want, r)
+		}
+	}
+}
+
+// app reaches com.example.lib:lib only through the published x, and an include builds lib from source.
+// x takes a tcnative nobody publishes for this machine, lib's source a newer one that is whole. The
+// solve that finds the include out, without lib's dependencies, is no part of the lock: nothing is said
+// of the older version, nor recorded.
+func TestJavaIncludeRaisesAVersionThatLacksThisPlatform(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	nativeModule(t, repo)
+	if err := os.Remove(filepath.Join(repo, "org/demo/tcnative/1.0", "tcnative-1.0-"+platformClassifiers[hostPlatform()]+".jar")); err != nil {
+		t.Fatal(err)
+	}
+	mavenRepo(t, repo, map[string][]string{
+		"com.example.x:x:1.0.0":     {"com.example.lib:lib:1.0.0", "org.demo:tcnative:1.0"},
+		"com.example.lib:lib:1.0.0": nil,
+	})
+	nativeRelease(t, repo, "")
+	repos := fmt.Sprintf("\n[java.repositories.fixtures]\nurl = %q\ngroups = [\"org.demo\", \"com.example.x\", \"com.example.lib\"]\n", fileURL(repo))
+	plat, app := filepath.Join(root, "platform"), filepath.Join(root, "app")
+	writeAll(t, filepath.Join(plat, "jk.toml"), "name = \"platform\"\nversion = \"1.1.0\"\n\n[workspace]\nmembers = [\"lib\"]\n")
+	writeAll(t, filepath.Join(plat, "lib", "jk.toml"), "name = \"lib\"\n\n[java]\ngroup = \"com.example.lib\"\nversion = 25\n"+repos+"\n[java.dependencies]\ntcnative = \"org.demo:tcnative:1.1\"\n")
+	writeAll(t, filepath.Join(plat, "lib", "src/main/java/com/example/lib/Lib.java"), "package com.example.lib;\n\npublic final class Lib {}\n")
+	writeAll(t, filepath.Join(app, "jk.toml"), "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n"+
+		"[java.includes]\nplatform = \"../platform\"\n"+repos+"\n[java.dependencies]\nx = \"com.example.x:x:1.0.0\"\n")
+	writeAll(t, filepath.Join(app, "src/main/java/app/Use.java"), "package app;\n\npublic final class Use {\n    com.example.lib.Lib lib;\n}\n")
+	r := e.jk(app, "lock", "-O", "jsonl")
+	if r.code != 0 || strings.Contains(r.stdout+r.stderr, "holds no row") {
+		t.Errorf("jk lock warns of a version its lock does not hold: %s", r)
+	}
+	lock := read(t, filepath.Join(app, "jk-lock.toml"))
+	if v := lockedVersions(lock, "org.demo:tcnative"); len(v) != 1 || v[0] != "1.1" || strings.Contains(lock, "[[pack.java.unpublished]]") {
+		t.Errorf("tcnative at %v, want 1.1 alone with nothing unpublished:\n%s", v, lock)
+	}
+	if r := e.jk(app, "build"); r.code != 0 {
+		t.Errorf("jk build: %s", r)
+	}
+}
+
 // [java.resolve] lock-platforms is part of what a lock is made of: changed, the lock is out of date for
 // each verb that says so, a member's own narrower list too, and the next build that may writes it.
 func TestJavaLockPlatformsMakeTheLockStale(t *testing.T) {

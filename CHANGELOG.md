@@ -59,6 +59,10 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   before, some built without the jar and said nothing. `jk lock` warns when the jar is this machine's
   own, or when one the lock held is published no more; `-v` and `-O jsonl` tell of the others. A
   platform added to `[java.resolve] lock-platforms` offline fails like a new dependency.
+- **Java: `jk update` works over a lock whose builds are refused** for want of this machine's jar, so
+  that it can move the project to a version that has it.
+- **Java: a plugin's warning while the lock asks it for its dependencies is shown** (Quarkus); it was
+  dropped.
 - **A lock jk cannot read is never passed over in silence.** `jk deps`, `jk why`, `jk outdated`,
   `jk export` and `jk sync` warn that they resolved without it and name `jk lock`, and `jk toolchain
   list` that its pins do not bind. `jk lock` that cannot write the lock fails, naming the file in the

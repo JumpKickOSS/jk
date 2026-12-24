@@ -51,6 +51,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -561,6 +562,41 @@ final class Resolutions {
                     s.withConfig(s.config().withOffline(true)),
                     () -> resolveMember(m, locked, anew, mode, true, update, warm, null, warn));
         }
+        List<String> said = Collections.synchronizedList(new ArrayList<>());
+        Solved solved;
+        try {
+            solved = solve(m, locked, anew, mode, offline, update, warm, keep, said::add);
+        } catch (Exception e) {
+            said.forEach(warn);
+            throw e;
+        }
+        List<List<SourceDeps.Provider>> reached = reached(m, solved.lock());
+        if (!reached.get(0).isEmpty() || !reached.get(1).isEmpty()) {
+            // The graph reaches an included member through a published artifact: the member takes
+            // it as a sibling (classes, dependencies) and resolves again with it. What this solve
+            // warned of went with its lock.
+            Members.Member with = members.reach(m.id(), reached.get(0), reached.get(1));
+            return resolveMember(with, locked, anew, mode, offline, update, warm, keep, warn);
+        }
+        said.forEach(warn);
+        return rows(JkStores.storeCas(), solved.lock(), solved.manifest(), m);
+    }
+
+    /** A member's lock, and the manifest it was solved for. */
+    private record Solved(Lockfile lock, JkBuild manifest) {}
+
+    /** One solve of {@code m} as it stands, for {@link #resolveMember}, whose parameters these are. */
+    private Solved solve(
+            Members.Member m,
+            @Nullable Lockfile locked,
+            boolean anew,
+            String mode,
+            boolean offline,
+            List<String> update,
+            CompilerWarm warm,
+            EarlyResolutions.@Nullable Keep keep,
+            Consumer<String> warn)
+            throws Exception {
         Cas cas = JkStores.storeCas();
         WorkspaceMerge.Applied applied = applied(m);
         JkBuild eff = MemberSolve.repositories(members, m, applied.manifest());
@@ -585,6 +621,7 @@ final class Resolutions {
             }
             boolean some = "update".equals(mode) && !update.isEmpty();
             ResolveObserver warning = warning(warn);
+            if (locked != null && !anew) lo.withReplaced(locked);
             if (locked != null && ("lock".equals(mode) || some)) {
                 Lockfile prior = locked;
                 if (some) {
@@ -647,17 +684,15 @@ final class Resolutions {
                     // One member's plugin fork at a time: members solve together, and each fork is a JVM.
                     closureForks.lock();
                     try {
-                        lock = LockClosures.pin(
+                        lock = closures(
                                 lock,
-                                locked,
-                                anew,
+                                anew ? null : locked,
                                 m.dir(),
-                                Map.of(m.dir(), eff),
-                                (build, dir) -> repositories(build, cas),
+                                eff,
+                                build -> repositories(build, cas),
                                 PluginShapes.asker(this::login),
-                                Path.of(System.getProperty("java.home")),
                                 offline || offlineByEnv(),
-                                LockPipeline.Progress.SILENT);
+                                warn);
                     } finally {
                         closureForks.unlock();
                     }
@@ -684,14 +719,38 @@ final class Resolutions {
             // keys once the written lock is read.
             lock = LockSection.canonical(lock);
         }
-        List<List<SourceDeps.Provider>> reached = reached(m, lock);
-        if (!reached.get(0).isEmpty() || !reached.get(1).isEmpty()) {
-            // The graph reaches an included member through a published artifact: the member takes
-            // it as a sibling (classes, dependencies) and resolves again with it.
-            Members.Member with = members.reach(m.id(), reached.get(0), reached.get(1));
-            return resolveMember(with, locked, anew, mode, offline, update, warm, keep, warn);
-        }
-        return rows(cas, lock, eff, m);
+        return new Solved(lock, eff);
+    }
+
+    /**
+     * {@code lock} with the closures {@code eff}'s plugins resolve for it, each asked through {@code
+     * asker} unless {@code kept} answers it; what a plugin warns of meanwhile is said to {@code warn}.
+     */
+    static Lockfile closures(
+            Lockfile lock,
+            @Nullable Lockfile kept,
+            Path dir,
+            JkBuild eff,
+            Function<JkBuild, RepoGroup> repositories,
+            LockClosures.Asker asker,
+            boolean offline,
+            Consumer<String> warn) {
+        return LockClosures.pin(
+                lock,
+                kept,
+                false,
+                dir,
+                Map.of(dir, eff),
+                (build, at) -> repositories.apply(build),
+                asker,
+                Path.of(System.getProperty("java.home")),
+                offline,
+                new LockPipeline.Progress() {
+                    @Override
+                    public void warn(String code, String message) {
+                        warn.accept(code + ": " + message);
+                    }
+                });
     }
 
     /**

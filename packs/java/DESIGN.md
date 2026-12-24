@@ -388,8 +388,10 @@ build on the platform reaches is no gap. `FrozenCoverage` refuses from that reco
 `platforms`; it infers nothing from the rows. Offline, a gap the replaced lock records for every
 platform that needs it is recorded again, with a warning; any other artifact that could not be asked
 for, a platform added to `lock-platforms` included, fails the lock, and so does this host's own. `jk
-lock` warns of this host's own gap and of a platform's artifact the replaced lock had a row for;
-every other platform's gaps are one `info` diagnostic a job (`Resolutions.lacking`).
+lock` warns of this host's own gap and of a platform's artifact the replaced lock had a row for (`jk
+update` too); every other platform's gaps are one `info` diagnostic a job (`Resolutions.lacking`).
+A member solved again, since its graph reaches an included one, says and records what its last solve
+found alone.
 
 What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape
@@ -397,7 +399,8 @@ What an action or a guard is keyed on is the section's digest
 
 Modes: `frozen` answers from the lock alone and
 refuses a member it does not cover; `lock` keeps the lock's versions as preferences
-(`lockConservative`) and solves what changed; `update` solves afresh. jkd asks `frozen` while the
+(`lockConservative`) and solves what changed; `update` solves afresh. `jk update` lists what is newer (`deps/outdated`) in `lock` mode, never
+`frozen`: a lock whose builds are refused is one it must be able to move on from. jkd asks `frozen` while the
 lock's recorded inputs match the manifests, `lock` otherwise, and writes the new section back. `jk
 lock` always asks `lock` (JK-XQ25N): the recorded inputs cover the manifests, not the lock, so a lock
 missing a row a build demands (a compiler plugin's row, a compiler closure, a step's

@@ -41,6 +41,11 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 	if d := ls.unreadWarning(); d != nil && !in.Update { // jk update's lock job says what it replaced
 		out.Diagnostics = append(out.Diagnostics, *d)
 	}
+	if in.Update {
+		// jk update can move a project on from a lock whose builds are refused (an artifact this
+		// machine has no version of): the listing reads that lock as jk lock would, never frozen.
+		relock(modes)
+	}
 	req := pack.PlanRequest{Verb: "deps", Members: members, Locks: locks, ResolveModes: modes,
 		ResolveOnly: true, Request: &protocol.BuildRequest{Offline: in.Offline}}
 	// A git repository a member builds from is fetched at the lock's pin (or its reference's

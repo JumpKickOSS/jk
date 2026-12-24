@@ -79,6 +79,9 @@ public final class LockOrchestrator {
     /** The lock whose digests stand for the files this solve does not download. */
     private Lockfile heldRows = Lockfile.EMPTY;
 
+    /** See {@link #withReplaced}. */
+    private Lockfile replaced = Lockfile.EMPTY;
+
     /** The {@code group:artifact}s a standalone solve holds only through a sibling; see {@link #withCarriedFloors}. */
     private Set<String> carriedFloors = Set.of();
 
@@ -259,6 +262,15 @@ public final class LockOrchestrator {
      */
     public LockOrchestrator withHeldRows(Lockfile held) {
         this.heldRows = held;
+        return this;
+    }
+
+    /**
+     * The lock this one replaces, against which it says what is published no more ({@link
+     * LockfileAssembler#replaced}); a {@code jk update} replaces rows whose digests it asks for anew.
+     */
+    public LockOrchestrator withReplaced(Lockfile replaced) {
+        this.replaced = replaced;
         return this;
     }
 
@@ -918,6 +930,7 @@ public final class LockOrchestrator {
                 lockPlatforms.stream().map(Platform::word).toList(),
                 solve.source() != null ? solve.source()::platformsOf : pkg -> null);
         assembler.held(heldRows);
+        assembler.replaced(replaced);
         return assembler.assemble(project, solve.solved(), solve.roots().fileDeps(), progress);
     }
 }
