@@ -20,14 +20,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Download every resolved module on the io pool, {@link DownloadSlots#width()} of them at once, and
- * hand back lock rows in declaration order, while progress ticks in completion order. First failure
+ * Download every resolved module, {@link DownloadSlots#width()} of them at once, and hand back lock
+ * rows in declaration order, while progress ticks in completion order. First failure
  * wins: tasks still waiting skip their download instead of hammering the host for a lock that is
  * already dead, every sibling is settled before the failure propagates, abort noise loses to the
  * root cause, and the cause keeps its exception identity on the way out.
@@ -45,7 +44,7 @@ final class ArtifactMaterializer {
     private final Executor executor;
 
     ArtifactMaterializer(RowAssembler rows, LockProgress progress) {
-        this(rows, progress, JkThreads.io());
+        this(rows, progress, JkThreads.platform());
     }
 
     /** Test seam: the pool the row tasks run on. */
@@ -59,11 +58,9 @@ final class ArtifactMaterializer {
      * Rows for {@code ordered}, in that order. Progress ticks on completion order via a queue drained
      * on this thread so the wedge and UI stay single-threaded.
      *
-     * <p>Rows are submitted through a window of {@link DownloadSlots#width()}: a row task exists only
-     * once an earlier one has finished, so the population of tasks stays near the width instead of
-     * one parked thread per row of the lock. Every task then takes a {@link DownloadSlots} slot
-     * before it assembles its row and holds it for the row's legs — the per-repository probes, the
-     * download, its sidecar reads — so a lock of several hundred rows keeps a bounded number of
+     * <p>A row is given a thread only once it holds a {@link DownloadSlots} slot, which it keeps for its
+     * legs — the per-repository probes, the download, its sidecar reads — so the locks of a process,
+     * however many rows and however many at once, keep a bounded number of threads,
      * connections, copy buffers and parked legs in the engine at once, even beside another job's
      * downloads. Warm re-locks serve immutable GAVs from the local mirror, so a slot is cheap for
      * them; the per-host cap around the network leg alone ({@code HostRateLimiter}, six per host) is
@@ -93,18 +90,18 @@ final class ArtifactMaterializer {
         // of hammering the host for a lock that is already dead.
         AtomicBoolean failed = new AtomicBoolean();
         List<CompletableFuture<?>> inFlight = new ArrayList<>(n);
-        // The submission window: a permit per task alive, given back before its done event is
-        // queued, so the drain loop below always finds room for another row when it wakes.
-        Semaphore window = new Semaphore(DownloadSlots.width());
         int submitted = 0;
         int received = 0;
         while (received < n) {
-            while (submitted < n && !failed.get() && window.tryAcquire()) {
-                inFlight.add(submit(ordered.get(submitted), submitted, tagsByKey, failed, window, doneQ));
-                submitted++;
-            }
             MaterializeDone d;
             try {
+                // With no row of its own running there is no done event to wake for: wait for a slot.
+                while (submitted < n && !failed.get()) {
+                    if (submitted == received) DownloadSlots.acquire();
+                    else if (!DownloadSlots.tryAcquire()) break;
+                    inFlight.add(submit(ordered.get(submitted), submitted, tagsByKey, failed, doneQ));
+                    submitted++;
+                }
                 d = doneQ.take();
             } catch (InterruptedException ie) {
                 failed.set(true);
@@ -113,7 +110,7 @@ final class ArtifactMaterializer {
                 throw ie;
             }
             if (d.error != null) {
-                // Siblings are still on the io pool writing into the CAS. Let them wind down
+                // Siblings are still writing into the CAS. Let them wind down
                 // before the failure propagates — `failed` makes unstarted tasks return at once
                 // and in-flight ones abort at their next leg boundary, so this is
                 // bounded by whatever is mid-download. Escaping here leaves threads mutating a
@@ -154,44 +151,43 @@ final class ArtifactMaterializer {
         return List.of(arts);
     }
 
-    /** One row's task: a slot, the row, then the done event; the window permit goes back first. */
+    /** One row's task, under the slot the caller took: the row, then the done event; the slot goes back first. */
     private CompletableFuture<?> submit(
             Map.Entry<String, Resolution.ResolvedModule> e,
             int idx,
             Map<String, EnumSet<Scope>> tagsByKey,
             AtomicBoolean failed,
-            Semaphore window,
             BlockingQueue<MaterializeDone> doneQ) {
         EnumSet<Scope> tags = Objects.requireNonNull(tagsByKey.get(e.getKey()), "every module has its scope tags");
-        return CompletableFuture.supplyAsync(
-                        () -> {
-                            try {
-                                DownloadSlots.acquire();
-                                try {
-                                    if (failed.get()) {
-                                        throw new CompletionException(
-                                                new MavenRepo.FetchAbortedException("lock already failed — skipped"));
-                                    }
-                                    return rows.toArtifact(e.getValue(), tags, failed::get);
-                                } finally {
-                                    DownloadSlots.release();
-                                }
-                            } catch (IOException | InterruptedException ex) {
-                                throw new CompletionException(ex);
-                            }
-                        },
-                        executor)
-                .whenComplete((art, ex) -> {
-                    window.release();
-                    if (ex != null) {
-                        failed.set(true);
-                        doneQ.offer(MaterializeDone.fail(ex));
-                    } else {
-                        var mod = e.getValue();
-                        doneQ.offer(
-                                MaterializeDone.ok(idx, art, LockProgress.displayModule(mod.module()), mod.version()));
-                    }
-                });
+        CompletableFuture<Lockfile.Artifact> row;
+        try {
+            row = CompletableFuture.supplyAsync(
+                    () -> {
+                        if (failed.get()) {
+                            throw new CompletionException(
+                                    new MavenRepo.FetchAbortedException("lock already failed — skipped"));
+                        }
+                        try {
+                            return rows.toArtifact(e.getValue(), tags, failed::get);
+                        } catch (IOException | InterruptedException ex) {
+                            throw new CompletionException(ex);
+                        }
+                    },
+                    executor);
+        } catch (RuntimeException | Error notStarted) {
+            DownloadSlots.release();
+            throw notStarted;
+        }
+        return row.whenComplete((art, ex) -> {
+            DownloadSlots.release();
+            if (ex != null) {
+                failed.set(true);
+                doneQ.offer(MaterializeDone.fail(ex));
+            } else {
+                var mod = e.getValue();
+                doneQ.offer(MaterializeDone.ok(idx, art, LockProgress.displayModule(mod.module()), mod.version()));
+            }
+        });
     }
 
     /** Unwrap the layered CompletionExceptions around a materialize failure. */

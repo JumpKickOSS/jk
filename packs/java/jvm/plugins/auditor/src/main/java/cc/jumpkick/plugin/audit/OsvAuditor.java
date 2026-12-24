@@ -87,7 +87,9 @@ public final class OsvAuditor {
                 String stamp = modified.get(id);
                 try {
                     futures.put(
-                            id, CompletableFuture.supplyAsync(() -> fetch(id, stamp, slots, failure), JkThreads.io()));
+                            id,
+                            CompletableFuture.supplyAsync(
+                                    () -> fetch(id, stamp, slots, failure), JkThreads.platform()));
                 } catch (RuntimeException notStarted) {
                     slots.release();
                     throw notStarted;

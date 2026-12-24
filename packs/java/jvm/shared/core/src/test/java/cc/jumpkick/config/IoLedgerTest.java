@@ -93,7 +93,7 @@ class IoLedgerTest {
         IoLedger run = new IoLedger();
         Thread[] started = new Thread[2];
         Request.of(1, run).run(() -> {
-            started[0] = SessionContext.startVirtual(
+            started[0] = SessionContext.startPlatform(
                     "jk-ledger-test", () -> Session.defaults().io().remoteDown(64));
             started[1] = Thread.ofPlatform().start(() -> Session.defaults().io().remoteDown(1_000));
         });

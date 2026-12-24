@@ -454,7 +454,6 @@ final class CaseRun {
         // The test JVM's stdin is at end-of-input, as under jk's launcher: a test, or a program it
         // hands its stdin to (a REPL, a prompt), ends instead of waiting for input.
         proc.getOutputStream().close();
-        // Pipe readers on platform threads: a virtual thread blocked in a pipe read pins its carrier.
         long pid = proc.pid();
         Future<?> errPump =
                 JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null, watch, pid, end));

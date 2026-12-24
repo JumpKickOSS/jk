@@ -214,7 +214,7 @@ public final class WorkerGc {
             if (process == null || log == null || key == null) return;
             long pid = process.pid();
             this.pid = pid;
-            sampler = SessionContext.startVirtual("jk-worker-rss", () -> sample(process, pid));
+            sampler = SessionContext.startPlatform("jk-worker-rss", () -> sample(process, pid));
         }
 
         private void sample(Process process, long pid) {

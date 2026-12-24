@@ -95,7 +95,7 @@ public final class MemoryHolds {
     private static Clock clock = Clock.SYSTEM;
 
     /** Runs {@link #settle} once {@link #MERGE_NANOS} has passed. */
-    private static final Runnable SETTLE_LATER = () -> SessionContext.startVirtual("jk-hold-settle", () -> {
+    private static final Runnable SETTLE_LATER = () -> SessionContext.startPlatform("jk-hold-settle", () -> {
         try {
             Thread.sleep(TimeUnit.NANOSECONDS.toMillis(MERGE_NANOS) + 50);
         } catch (InterruptedException e) {

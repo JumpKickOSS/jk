@@ -351,7 +351,7 @@ public final class WorkerLeases {
             version++;
             if (host == null || publishing) return;
             publishing = true;
-            SessionContext.startVirtual("jk-lease-publish", this::publishPending);
+            SessionContext.startPlatform("jk-lease-publish", this::publishPending);
         }
 
         /**
@@ -766,7 +766,7 @@ public final class WorkerLeases {
                 LeaseResident r = Objects.requireNonNull(w.resident);
                 Log.info("jk engine: asking the " + r.name() + " to exit: " + head.owner() + " needs "
                         + format(head.demand.bytes()) + " and the " + r.name() + " holds " + format(w.demand.bytes()));
-                SessionContext.startVirtual("jk-lease-yield", () -> {
+                SessionContext.startPlatform("jk-lease-yield", () -> {
                     try {
                         r.yield().run();
                     } catch (RuntimeException e) {

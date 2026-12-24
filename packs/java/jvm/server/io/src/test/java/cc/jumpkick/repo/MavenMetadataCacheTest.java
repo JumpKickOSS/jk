@@ -187,10 +187,12 @@ class MavenMetadataCacheTest {
     void force_revalidate_reaches_the_pools_and_threads_its_body_starts() throws Exception {
         List<Boolean> seen = MavenMetadataCache.withForceRevalidate(() -> {
             List<Boolean> out = new ArrayList<>();
-            out.add(JkThreads.io().submit(MavenMetadataCache::forceRevalidate).get());
+            out.add(JkThreads.platform()
+                    .submit(MavenMetadataCache::forceRevalidate)
+                    .get());
             out.add(JkThreads.cpu().submit(MavenMetadataCache::forceRevalidate).get());
             AtomicBoolean onThread = new AtomicBoolean();
-            SessionContext.startVirtual("revalidate-probe", () -> onThread.set(MavenMetadataCache.forceRevalidate()))
+            SessionContext.startPlatform("revalidate-probe", () -> onThread.set(MavenMetadataCache.forceRevalidate()))
                     .join();
             out.add(onThread.get());
             return out;
@@ -198,7 +200,9 @@ class MavenMetadataCacheTest {
 
         assertThat(seen).containsExactly(true, true, true);
         assertThat(MavenMetadataCache.forceRevalidate()).isFalse();
-        assertThat(JkThreads.io().submit(MavenMetadataCache::forceRevalidate).get())
+        assertThat(JkThreads.platform()
+                        .submit(MavenMetadataCache::forceRevalidate)
+                        .get())
                 .isFalse();
     }
 

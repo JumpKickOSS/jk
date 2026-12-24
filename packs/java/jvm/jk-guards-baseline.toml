@@ -314,15 +314,6 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
-[engine-off-virtual-threads]
-[engine-off-virtual-threads.populations]
-"server/engine" = { classes = 382, sites = 22186 }
-"server/io" = { classes = 87, sites = 5429 }
-"server/resolver" = { classes = 140, sites = 9461 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
-[engine-off-virtual-threads.scope-reasons]
-"server/engine" = "Measured with the engine code nothing in the pack reaches gone"
-
 [engine-static-memo]
 [engine-static-memo.populations]
 "server/engine" = { classes = 369 }

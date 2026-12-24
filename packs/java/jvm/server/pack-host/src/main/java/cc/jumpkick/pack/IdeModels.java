@@ -31,8 +31,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -216,8 +216,6 @@ final class IdeModels {
         private final ArtifactLocator store =
                 new ArtifactLocator(JkStores.storeCas().root(), true);
         private final Map<String, Future<@Nullable Path>> sourceJars = new ConcurrentHashMap<>();
-        /** At most this many sources fetches at once, on jk's I/O threads. */
-        private final Semaphore slots = new Semaphore(8);
 
         private final List<String> notes = new ArrayList<>();
         private int fetched;
@@ -240,6 +238,15 @@ final class IdeModels {
         /** Every sources jar the model will name, looked for (and fetched) at once, a few at a time. */
         void prefetch() {
             if (!fetchSources) return;
+            ExecutorService pool = JkThreads.atMost(8);
+            try {
+                submitFetches(pool);
+            } finally {
+                pool.shutdown();
+            }
+        }
+
+        private void submitFetches(ExecutorService pool) {
             for (Map.Entry<Path, Members.Member> e : byDir.entrySet()) {
                 RowRepositories from = resolutions.from(e.getValue());
                 Resolutions.Resolved r = resolved.get(e.getKey());
@@ -247,15 +254,8 @@ final class IdeModels {
                 for (Lockfile.Artifact pkg : r.lock().artifacts()) {
                     String hex = pkg.checksumHex();
                     if (hex == null || !(files.get("sha256:" + hex) instanceof String)) continue;
-                    sourceJars.computeIfAbsent(pkg.name() + ":" + pkg.version(), k -> JkThreads.io()
-                            .submit(() -> {
-                                slots.acquire();
-                                try {
-                                    return sourcesOf(pkg, from);
-                                } finally {
-                                    slots.release();
-                                }
-                            }));
+                    sourceJars.computeIfAbsent(
+                            pkg.name() + ":" + pkg.version(), k -> pool.submit(() -> sourcesOf(pkg, from)));
                 }
             }
         }

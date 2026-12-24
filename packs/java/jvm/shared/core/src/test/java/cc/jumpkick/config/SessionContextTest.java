@@ -11,13 +11,13 @@ import org.junit.jupiter.api.Test;
 class SessionContextTest {
 
     @Test
-    void a_virtual_thread_started_under_a_session_reads_that_session() throws Exception {
+    void a_thread_started_under_a_session_reads_that_session() throws Exception {
         Session bound = Session.defaults().withCacheDir(Path.of("bound-cache"));
         AtomicReference<Session> seen = new AtomicReference<>();
 
         SessionContext.runWhere(bound, () -> {
             try {
-                SessionContext.startVirtual("probe", () -> seen.set(SessionContext.current()))
+                SessionContext.startPlatform("probe", () -> seen.set(SessionContext.current()))
                         .join();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -28,13 +28,13 @@ class SessionContextTest {
     }
 
     @Test
-    void a_bare_virtual_thread_reads_the_process_default_instead() throws Exception {
+    void a_bare_thread_reads_the_process_default_instead() throws Exception {
         Session bound = Session.defaults().withCacheDir(Path.of("bound-cache"));
         AtomicReference<Session> seen = new AtomicReference<>();
 
         SessionContext.runWhere(bound, () -> {
             try {
-                Thread.ofVirtual()
+                Thread.ofPlatform()
                         .start(() -> seen.set(SessionContext.current()))
                         .join();
             } catch (InterruptedException e) {

@@ -18,9 +18,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The legs of a {@link RepoGroup} fetch fanned out across repositories: one network leg per
- * repository, each under a {@link DownloadSlots#acquireLeg(String) leg slot} of its host, handed to
- * the io pool and settled — cancelled, interrupted, waited out — once an earlier repository has
- * answered. {@link FetchFanOut} decides whose answer counts; this class runs the legs.
+ * repository, each under a {@link DownloadSlots#acquireLeg(String) leg slot} of its host, each on a
+ * thread of its own and settled — cancelled, interrupted, waited out — once an earlier repository
+ * has answered. {@link FetchFanOut} decides whose answer counts; this class runs the legs.
  */
 final class RepoLegs {
 
@@ -34,7 +34,7 @@ final class RepoLegs {
 
     /**
      * Run {@code work} against each of {@code repos} at once, one leg per repository, each under a
-     * {@link DownloadSlots#acquireLeg(String) leg slot} of its host: on the io pool when several
+     * {@link DownloadSlots#acquireLeg(String) leg slot} of its host: on a thread each when several
      * repositories are asked, inline when there is one, since a single-repository group pays for no
      * thread hand-off. The slots are taken here, on the calling thread, before a leg is handed to the
      * pool, so a fan-out wider than a host's queue parks its later legs unsubmitted rather than as
@@ -70,7 +70,9 @@ final class RepoLegs {
                     out.set(
                             i,
                             trackedLeg(
-                                    JkThreads.io(), host, () -> SessionContext.where(session, () -> work.fetch(repo))));
+                                    JkThreads.platform(),
+                                    host,
+                                    () -> SessionContext.where(session, () -> work.fetch(repo))));
                     submitted[i] = true;
                 }
             }
@@ -87,7 +89,9 @@ final class RepoLegs {
                     out.set(
                             i,
                             trackedLeg(
-                                    JkThreads.io(), host, () -> SessionContext.where(session, () -> work.fetch(repo))));
+                                    JkThreads.platform(),
+                                    host,
+                                    () -> SessionContext.where(session, () -> work.fetch(repo))));
                     submitted[i] = true;
                     waiting--;
                 }

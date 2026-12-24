@@ -3,17 +3,22 @@ package cc.jumpkick.run;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 /**
- * The CPU pool floors at 8 carriers, a managed wait on it lets the pool run the tasks queued
- * behind it, and the IO pool runs every task on a virtual thread.
+ * The CPU pool floors at 8 threads, a managed wait on it lets the pool run the tasks queued behind
+ * it, a fan-out keeps to its width, and no pool lends a virtual thread.
  */
 class JkThreadsTest {
 
@@ -79,12 +84,29 @@ class JkThreadsTest {
     }
 
     @Test
-    void io_tasks_run_on_virtual_threads() throws Exception {
-        AtomicBoolean virtual = new AtomicBoolean();
-        JkThreads.io()
-                .submit(() -> virtual.set(Thread.currentThread().isVirtual()))
-                .get();
-        assertThat(virtual).isTrue();
+    void a_fan_out_runs_no_more_at_once_than_its_width_and_outlives_its_shutdown() throws Exception {
+        ExecutorService pool = JkThreads.atMost(3);
+        AtomicInteger alive = new AtomicInteger();
+        AtomicInteger peak = new AtomicInteger();
+        List<Future<String>> pending = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            pending.add(pool.submit(() -> {
+                peak.accumulateAndGet(alive.incrementAndGet(), Math::max);
+                Thread.sleep(10);
+                alive.decrementAndGet();
+                Thread self = Thread.currentThread();
+                assertThat(self.isVirtual()).isFalse();
+                assertThat(self.isDaemon()).isTrue();
+                return self.getName();
+            }));
+        }
+        pool.shutdown();
+
+        for (Future<String> f : pending) assertThat(f.get(10, TimeUnit.SECONDS)).startsWith("jk-fan-");
+        assertThat(peak.get()).isEqualTo(3);
+        assertThat(pool.awaitTermination(10, TimeUnit.SECONDS))
+                .as("its threads end")
+                .isTrue();
     }
 
     @Test

@@ -19,7 +19,7 @@ class HeldLockTest {
                 lock,
                 () -> Arrays.asList(
                         HeldLock.get(),
-                        JkThreads.io().submit(() -> HeldLock.get()).get()));
+                        JkThreads.platform().submit(() -> HeldLock.get()).get()));
         assertThat(read).hasSize(2).allSatisfy(r -> assertThat(r).isSameAs(lock));
         assertThat(HeldLock.get()).isNull();
     }

@@ -96,8 +96,6 @@ class TestEnvForwardedTest {
 
     /** A read that reaches no test JVM on purpose, keyed {@code <file> | <name>}, with why. */
     private static final Map<String, String> ELSEWHERE = Map.of(
-            "server/engine/src/test/java/cc/jumpkick/runtime/base/KtsReaderCarrierProbe.java | CLASSPATH",
-            "a child JVM: it reads the CLASSPATH its test hands the child",
             "server/io/src/test/java/cc/jumpkick/repo/SettingsXmlCredentialStubTest.java | JK_SETTINGS_STUB_PW",
             "the test asserts the serving process does not have it; only the requesting shell does",
             "shared/plugin-sdk/src/test/java/cc/jumpkick/plugin/build/EnvEchoMain.java | JK_TOOLRUN_PROBE",

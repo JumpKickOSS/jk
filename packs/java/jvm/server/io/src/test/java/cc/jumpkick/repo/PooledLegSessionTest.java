@@ -26,7 +26,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The legs a fetch runs on the io pool — a version-catalog fan-out, a BOM-import fan-out — see the
+ * The legs a fetch runs on threads of its own — a version-catalog fan-out, a BOM-import fan-out — see the
  * session of the thread that started them: {@code --offline} keeps every leg off the network, and a
  * revalidating lock revalidates on every leg.
  */

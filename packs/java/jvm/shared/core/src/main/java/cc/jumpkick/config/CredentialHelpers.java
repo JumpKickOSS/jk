@@ -38,8 +38,7 @@ import org.jspecify.annotations.Nullable;
  * so {@code gcloud}'s configuration and {@code PATH} match the user's terminal, and the executable
  * is looked up on that {@code PATH}. stdin is closed. Its trimmed stdout is the value. A non-zero
  * exit, empty output, or no answer within {@link #TIMEOUT} is an error naming the position and the
- * command, with the tail of its stderr. Both pipes are drained on platform threads: a virtual thread
- * blocked reading a pipe pins its carrier.
+ * command, with the tail of its stderr. Each pipe is drained on a thread of its own.
  *
  * <p><b>Caching.</b> A value is reused for its time to live — {@link #DEFAULT_TTL}, or the {@code
  * #ttl=5m} suffix of the reference ({@code s}, {@code m} or {@code h}) — keyed by the argv and a

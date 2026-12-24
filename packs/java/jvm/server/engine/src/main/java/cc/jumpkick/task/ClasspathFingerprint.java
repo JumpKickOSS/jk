@@ -90,11 +90,6 @@ public final class ClasspathFingerprint {
             digests.putAll(projected);
             return;
         }
-        // Through PathUtil (under TreeContent) rather than a hand-rolled walkFileTree: a directory
-        // read is a native call the virtual-thread scheduler does not compensate for, so a walk holds its carrier
-        // until it ends. This is the largest walk a forecast runs, and the forecast now runs a
-        // wave of them at once — without the helper's periodic yield they would leave every other
-        // virtual thread in the engine unscheduled for as long as the wave lasts.
         TreeContent.forEach(root, (rel, f, attrs) -> {
             digests.put(rel, FileHashMemo.contentHash(f.toAbsolutePath().normalize(), attrs));
         });

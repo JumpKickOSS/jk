@@ -256,7 +256,6 @@ public final class AotTraining {
         Process process = launcher.start(pb);
         StringBuilder out = new StringBuilder();
         AtomicLong lastOutput = new AtomicLong(Clock.SYSTEM.nanos());
-        // A platform thread: a virtual thread blocked on a pipe read pins its carrier.
         Thread reader = new Thread(() -> {
             try (var in = process.inputReader()) {
                 in.lines().forEach(line -> {

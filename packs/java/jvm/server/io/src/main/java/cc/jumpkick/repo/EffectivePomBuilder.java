@@ -21,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
@@ -385,7 +386,7 @@ public final class EffectivePomBuilder {
         for (Coordinate bomCoord : bomCoordsOrdered) {
             Built bom = bomsByGav.get(bomCoord.toGav());
             if (bom == null) {
-                // Should not happen; fall back to serial expand.
+                // Left out for want of a thread, or because its expansion waits on this one.
                 bom = buildInternal(bomCoord, visiting, depth + 1);
             }
             moving |= bom.moving() || MovingSnapshots.moving(bomCoord);
@@ -582,9 +583,14 @@ public final class EffectivePomBuilder {
 
     // --- merge helpers -----------------------------------------------------
 
+    /** Threads expanding BOM imports at once, across every builder of the process. */
+    private static final Semaphore EXPANSIONS = new Semaphore(DownloadSlots.width());
+
     /**
      * Expand unique {@code import}-scoped BOM POMs keyed by GAV. One unique BOM stays on the caller
-     * thread; several run on {@link JkThreads#io} with independent cycle sets.
+     * thread; several run on a thread each with independent cycle sets, while {@link #EXPANSIONS}
+     * has room. One left out for want of it is expanded by the caller, which then waits for nobody:
+     * expansions wait on expansions, so they may not queue for a thread.
      */
     private Map<String, Built> buildBomImportsParallel(List<Coordinate> bomCoords, Set<String> visiting, int depth)
             throws IOException, InterruptedException {
@@ -600,6 +606,7 @@ public final class EffectivePomBuilder {
         }
         Map<String, CompletableFuture<Built>> futures = new LinkedHashMap<>();
         for (var e : unique.entrySet()) {
+            if (!EXPANSIONS.tryAcquire()) break;
             Set<String> childVisiting = new HashSet<>(visiting);
             Coordinate bomCoord = e.getValue();
             futures.put(
@@ -610,9 +617,11 @@ public final class EffectivePomBuilder {
                                     return buildInternal(bomCoord, childVisiting, depth);
                                 } catch (IOException | InterruptedException ex) {
                                     throw new CompletionException(ex);
+                                } finally {
+                                    EXPANSIONS.release();
                                 }
                             },
-                            JkThreads.io()));
+                            JkThreads.platform()));
         }
         Map<String, Built> out = new LinkedHashMap<>();
         Thread self = Thread.currentThread();

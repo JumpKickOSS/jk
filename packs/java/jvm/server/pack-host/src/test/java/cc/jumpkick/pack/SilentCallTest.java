@@ -24,7 +24,7 @@ class SilentCallTest {
     void aSilentResolveLogsWhatEveryThreadDoes() throws Exception {
         String said = serve("deps/resolve", "virtual threads:", rpc -> {
             CountDownLatch parked = new CountDownLatch(1);
-            JkThreads.io().submit(() -> stuckOnAVirtualThread(parked));
+            Thread.ofVirtual().start(() -> stuckOnAVirtualThread(parked));
             parked.await();
             stuck();
         });
@@ -37,7 +37,7 @@ class SilentCallTest {
     @Test
     void oneWaitingForJkdSaysSoWithoutThem() throws Exception {
         String said = serve("deps/resolve", "unanswered", rpc -> {
-            JkThreads.io()
+            JkThreads.platform()
                     .submit(() -> rpc.call("fetch/get", J.obj("token", "r1", "url", "https://example.invalid/a")));
             stuck();
         });
@@ -95,9 +95,12 @@ class SilentCallTest {
         release.await();
     }
 
-    private Void stuckOnAVirtualThread(CountDownLatch parked) throws InterruptedException {
+    private void stuckOnAVirtualThread(CountDownLatch parked) {
         parked.countDown();
-        release.await();
-        return null;
+        try {
+            release.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

@@ -100,9 +100,8 @@ public final class WorkerRss {
     }
 
     /**
-     * Run {@code pass} every {@code every} for the life of the engine, on a daemon platform thread
-     * so a saturated virtual-thread scheduler cannot starve the reading. A pass that throws is a
-     * debug line.
+     * Run {@code pass} every {@code every} for the life of the engine, on a daemon thread. A pass
+     * that throws is a debug line.
      */
     static void start(Duration every, Runnable pass) {
         SessionContext.startPlatform("jk-worker-rss", () -> {

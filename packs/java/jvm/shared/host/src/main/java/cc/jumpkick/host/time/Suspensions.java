@@ -135,8 +135,8 @@ public final class Suspensions {
     }
 
     /**
-     * The heartbeat runs on what {@code starter} starts it on: a platform thread, so it looks on
-     * time however busy the virtual-thread carriers are. Until then only {@link #poll} looks.
+     * The heartbeat runs on the thread {@code starter} starts it on. Until then only {@link #poll}
+     * looks.
      */
     public void beatOn(Consumer<Runnable> starter) {
         heartbeat = Objects.requireNonNull(starter, "starter");

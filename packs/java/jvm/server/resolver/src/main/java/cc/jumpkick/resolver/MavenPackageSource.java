@@ -23,7 +23,6 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.pubgrub.PackageSource;
 import cc.jumpkick.resolver.pubgrub.Term;
 import cc.jumpkick.resolver.pubgrub.VersionSet;
-import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -48,7 +47,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Maven-backed PubGrub {@link PackageSource}. Caches versions/deps per solve; prefetches transitive
- * metadata on {@link JkThreads#io} when no preferred pin is known. Platform policy (default
+ * metadata on a {@link PrefetchPool} when no preferred pin is known. Platform policy (default
  * {@link PlatformPolicy#ENFORCED}) controls BOM-map pins; without a BOM map, bare edges stay
  * floors and the highest floor an edge declares wins. BOM/lock prefs seed lazy singleton universes via {@link #preferredVersion}.
  * POM exclusions strip modules when expanding a package.

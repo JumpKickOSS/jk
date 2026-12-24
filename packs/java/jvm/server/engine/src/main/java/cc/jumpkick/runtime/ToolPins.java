@@ -14,7 +14,6 @@ import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.LockOrchestrator;
-import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -183,7 +182,7 @@ public final class ToolPins {
     private record ClosureAsk(PluginContributions.StepDep tool, RepoGroup repos) {}
 
     /**
-     * Every part at once, on platform threads (a part may be a solve as well as its downloads),
+     * Every part side by side ({@link ArtifactFanOut#concurrently}; a part may be a solve as well as its downloads),
      * each kept in the order asked as a supplier of its answer, or of the exception it threw: what
      * one part after another gave, a failure thrown only when its answer is taken. A set of one
      * runs on the caller.
@@ -208,7 +207,7 @@ public final class ToolPins {
                 for (ArtifactFanOut.Fetch<Supplier<T>> f : fetches) one.add(f.fetch());
                 return one;
             }
-            return ArtifactFanOut.concurrently(JkThreads.platform(), fetches);
+            return ArtifactFanOut.concurrently(fetches);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("pinning tools was interrupted", e);

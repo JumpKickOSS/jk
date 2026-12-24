@@ -17,7 +17,7 @@ class StepScopeTest {
     @Test
     void a_task_on_any_pool_reports_to_the_step_that_submitted_it() throws Exception {
         TaskContext step = step("compile");
-        for (ExecutorService pool : List.of(JkThreads.cpu(), JkThreads.io(), JkThreads.platform())) {
+        for (ExecutorService pool : List.of(JkThreads.cpu(), JkThreads.platform())) {
             TaskContext seen = StepScope.call(step, () -> sample(pool));
             assertThat(seen).isSameAs(step);
         }
@@ -56,7 +56,7 @@ class StepScopeTest {
 
         List<String> kept = StepScope.call(step, () -> {
             List<String> mine = StepScope.local(notes);
-            for (ExecutorService pool : List.of(JkThreads.cpu(), JkThreads.io(), JkThreads.platform())) {
+            for (ExecutorService pool : List.of(JkThreads.cpu(), JkThreads.platform())) {
                 call(() -> pool.submit(() ->
                                 Objects.requireNonNull(StepScope.local(notes)).add("noted"))
                         .get());
@@ -64,7 +64,7 @@ class StepScopeTest {
             return mine;
         });
 
-        assertThat(kept).containsExactly("noted", "noted", "noted");
+        assertThat(kept).containsExactly("noted", "noted");
         assertThat(StepScope.local(notes)).as("outside a step").isNull();
         assertThat(StepScope.call(step, () -> StepScope.local(notes)))
                 .as("the next run of the same step starts empty")

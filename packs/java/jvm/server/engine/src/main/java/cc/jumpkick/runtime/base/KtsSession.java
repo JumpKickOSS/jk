@@ -56,13 +56,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <h2>Liveness</h2>
  *
- * The host's stdout is read on a platform thread. A pipe read is a native read that blocks the
- * thread making it, and the host is silent for as long as it sits between scripts — up to the idle
- * timeout. A reader on a virtual thread would hold its carrier for all of that time and rely on the
- * scheduler lending a spare, which a JVM under load can be refused; a test fork runs with one
- * carrier, so one held carrier is every carrier, and every other virtual thread of the JVM — a
- * plan's step estimates, this class's own reaper — waits for the host to speak. The reaper stays
- * virtual: a sleeping virtual thread holds nothing.
+ * The host's stdout is read on a thread of its own: the read blocks for as long as the host sits
+ * between scripts, up to the idle timeout. The reaper has another.
  *
  * <p>No wait on the host is open-ended. A host that has not said {@code READY} within {@link
  * #START_TIMEOUT} is killed and the run fails naming the timeout; a request whose host exits fails
@@ -161,10 +156,7 @@ final class KtsSession {
         this.toChild = toChild;
         BufferedReader fromChild =
                 new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
-        // A platform thread, not a virtual one: the read parks natively on the pipe for as long as
-        // the host is silent, and a carrier held that long starves every other virtual thread of a
-        // one-carrier JVM (see the class comment). The .kts host outlives any one build, so the
-        // reader must not carry a request's session either.
+        // The .kts host outlives any one build, so the reader must not carry a request's session.
         Thread.ofPlatform().daemon().name("jk-kts-host-reader").start(() -> {
             try {
                 String line;
@@ -236,14 +228,6 @@ final class KtsSession {
             current = null;
             s.exit();
         }
-    }
-
-    /**
-     * Test seam: a session on {@code process} with its reader running and no handshake made — for
-     * measuring what the reader costs the JVM around it against a child that says nothing.
-     */
-    static void attachForTests(Process process) throws IOException {
-        new KtsSession(process, WorkerCommands.open());
     }
 
     /** Test seam: whether a host is running. */
@@ -458,7 +442,8 @@ final class KtsSession {
                 throw new IllegalStateException("[java.build] logic: the .kts host did not start" + said);
             }
             // Idle reaper of the shared .kts host; reads no session.
-            session.reaper = Thread.ofVirtual().name("jk-kts-host-reaper").start(() -> reap(session));
+            session.reaper =
+                    Thread.ofPlatform().daemon().name("jk-kts-host-reaper").start(() -> reap(session));
             return session;
         } catch (Throwable t) {
             p.destroyForcibly();

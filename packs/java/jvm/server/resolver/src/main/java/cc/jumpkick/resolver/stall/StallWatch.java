@@ -109,7 +109,7 @@ public final class StallWatch {
             this.stopped = false;
             long opened = progress.getAsLong();
             long openedAt = clock.nanos();
-            this.watcher = SessionContext.startVirtual("jk-resolve-stall-watch", () -> watch(opened, openedAt));
+            this.watcher = SessionContext.startPlatform("jk-resolve-stall-watch", () -> watch(opened, openedAt));
         }
     }
 

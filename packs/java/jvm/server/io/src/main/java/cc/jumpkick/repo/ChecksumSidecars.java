@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The checksum sidecars a Maven repository publishes beside an artifact, strongest first: {@code
  * .sha256}, then {@code .sha1}, then {@code .md5} as the last resort. The two SHA sidecars are read
- * at once, on the io pool, so a caller can start them beside the artifact download and pay one
+ * at once, on a thread each, so a caller can start them beside the artifact download and pay one
  * round trip for the three files instead of three in a row; the {@code .md5} is asked for only when
  * both are absent. A sidecar whose body is not a digest of the expected length (an HTML error page
  * under HTTP 200) counts as absent. A body fetch that fails {@linkplain #cancel cancels} the two
@@ -90,8 +90,8 @@ final class ChecksumSidecars {
         this.credential = credential;
         this.artifact = artifact;
         this.first = first;
-        this.sha256 = sha1First ? null : JkThreads.io().submit(() -> read(Algorithm.SHA256));
-        this.sha1 = JkThreads.io().submit(() -> read(Algorithm.SHA1));
+        this.sha256 = sha1First ? null : JkThreads.platform().submit(() -> read(Algorithm.SHA256));
+        this.sha1 = JkThreads.platform().submit(() -> read(Algorithm.SHA1));
     }
 
     /** Start reading the {@code .sha256} and {@code .sha1} beside {@code artifact}. */

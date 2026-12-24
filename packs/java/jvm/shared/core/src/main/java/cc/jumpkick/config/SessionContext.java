@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>One {@link ScopedValue} carries both the session and the request, registered with {@link
  * ContextPropagator} so that binding follows work onto {@link cc.jumpkick.run.JkThreads} workers and
- * onto the threads {@link #startVirtual}/{@link #startPlatform} start. A bare thread sees
+ * onto the threads {@link #startPlatform} starts. A bare thread sees
  * neither: it reads the invocation's or the static session and no request.
  *
  * <p>{@link #install}/{@link #installConfig} write the invocation's session when one is open, so
@@ -154,21 +154,12 @@ public final class SessionContext {
     }
 
     /**
-     * Start a virtual thread that runs {@code body} under the calling thread's session, request and
-     * every other {@link ContextPropagator carried} value. A bare {@code Thread.ofVirtual().start}
-     * carries no {@link ScopedValue} binding, so code on it
-     * reads the process default and no request — a worker JVM forked from such a thread is sized and
-     * flagged without the request's tuning, runs without its cancel token, and is not the request's
-     * to kill on cancel.
-     */
-    public static Thread startVirtual(String name, Runnable body) {
-        return Thread.ofVirtual().name(name).start(ContextPropagator.wrapRunnable(body));
-    }
-
-    /**
-     * As {@link #startVirtual}, on a daemon platform thread: for a body that must run whatever the
-     * virtual-thread scheduler is busy with — a reader of a worker's pipe, whose carrier a saturated
-     * scheduler would otherwise hand to the work that saturates it.
+     * Start a daemon platform thread that runs {@code body} under the calling thread's session,
+     * request and every other {@link ContextPropagator carried} value. A bare {@code Thread} start
+     * carries no {@link ScopedValue} binding, so code on it reads the process default and no request
+     * — a worker JVM forked from such a thread is sized and flagged without the request's tuning,
+     * runs without its cancel token, and is not the request's to kill on cancel. Never a virtual
+     * thread: {@link cc.jumpkick.run.JkThreads} says why.
      */
     public static Thread startPlatform(String name, Runnable body) {
         return Thread.ofPlatform().daemon().name(name).start(ContextPropagator.wrapRunnable(body));

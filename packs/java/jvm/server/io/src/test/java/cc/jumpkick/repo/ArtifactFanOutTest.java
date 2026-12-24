@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class ArtifactFanOutTest {
@@ -27,6 +28,30 @@ class ArtifactFanOutTest {
                 () -> "fast second");
 
         assertThat(ArtifactFanOut.concurrently(fetches)).containsExactly("slow first", "fast second");
+    }
+
+    @Test
+    void a_wide_set_runs_no_more_at_once_than_the_download_slots() throws Exception {
+        AtomicInteger alive = new AtomicInteger();
+        AtomicInteger peak = new AtomicInteger();
+        List<ArtifactFanOut.Fetch<Integer>> fetches = new ArrayList<>();
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < DownloadSlots.width() * 4; i++) {
+            int n = i;
+            order.add(n);
+            fetches.add(() -> {
+                peak.accumulateAndGet(alive.incrementAndGet(), Math::max);
+                try {
+                    Thread.sleep(10);
+                } finally {
+                    alive.decrementAndGet();
+                }
+                return n;
+            });
+        }
+
+        assertThat(ArtifactFanOut.concurrently(fetches)).isEqualTo(order);
+        assertThat(peak.get()).isGreaterThan(1).isLessThanOrEqualTo(DownloadSlots.width());
     }
 
     @Test

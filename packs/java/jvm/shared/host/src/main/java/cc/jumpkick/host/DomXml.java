@@ -54,7 +54,7 @@ public final class DomXml {
 
     /**
      * Builders between parses, each {@linkplain DocumentBuilder#reset reset} to the factory's
-     * configuration. A pool, not a thread-local: most parses run on virtual threads, which would each
+     * configuration. A pool, not a thread-local: most parses run on short-lived threads, which would each
      * build their own and drop it. A parse that finds none builds one; past the bound it is dropped.
      */
     private static final ArrayBlockingQueue<DocumentBuilder> IDLE = new ArrayBlockingQueue<>(8);

@@ -42,7 +42,6 @@ final class SilentCall implements AutoCloseable {
         this.method = method;
         this.after = after;
         this.log = log;
-        // A platform thread: a host whose virtual threads are all stuck still says so.
         Future<?> unused = JkThreads.platform().submit(this::watch);
     }
 
@@ -89,7 +88,10 @@ final class SilentCall implements AutoCloseable {
         }
     }
 
-    /** The platform threads with the locks they hold and wait for, then every virtual thread. */
+    /**
+     * The platform threads with the locks they hold and wait for, then every virtual thread: a
+     * plugin's, as jk starts none.
+     */
     private static String threads() {
         String platform = TestWatch.threadDump(
                 Path.of(System.getProperty("java.home")),

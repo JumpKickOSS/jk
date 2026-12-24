@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The {@link ScopedValue}s that follow work off the thread that submits it. A {@code ScopedValue}
  * binding does not reach a pre-existing pool's threads, so {@link JkThreads} wraps every task, and
- * {@code SessionContext.startVirtual}/{@code startPlatform} every thread they start, in one
+ * {@code SessionContext.startPlatform} every thread it starts, in one
  * {@link ScopedValue.Carrier} snapshotted on the submitting thread.
  *
  * <p>Each owner registers its value once with {@link #carry}. The snapshot binds every registered

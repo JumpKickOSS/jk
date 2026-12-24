@@ -98,7 +98,7 @@ public record Signature(
         if ((kind != Kind.METHOD && kind != Kind.MEMBER) || member == null || !member.equals(name)) return false;
         if (params == null) return true;
         // A field access of the same name carries a field descriptor, which has no argument list;
-        // read as one it threw, and an empty-list signature such as `JkThreads#io()` crashed.
+        // read as one it threw, and an empty-list signature such as `JkThreads#cpu()` crashed.
         if (desc == null || !desc.startsWith("(")) return false;
         Type[] args = Type.getArgumentTypes(desc);
         if (args.length != params.size()) return false;

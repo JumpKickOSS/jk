@@ -14,13 +14,11 @@ import java.util.concurrent.ThreadFactory;
 
 /**
  * Runs the member solves of a lock's partition pass a few at a time. A solve waits on POM fetches,
- * so several overlap well, and computes between them, so each runs on a platform thread of a pool
- * no wider than its slots: a computing virtual thread pins its carrier, and on a small host the
- * solves would hold every carrier the engine's request and job threads need. Each is charged an
- * estimate of the heap its graph holds,
- * and one starts only while the charges in flight fit the heap the lock could spare when the pass
- * began. Solves start in the order given and their results come back in that order, so the lock
- * they assemble is the one a one-at-a-time pass writes. A failure is the first in that order.
+ * so several overlap well, and computes between them, on a pool no wider than its slots. Each is
+ * charged an estimate of the heap its graph holds, and one starts only while the charges in flight
+ * fit the heap the lock could spare when the pass began. Solves start in the order given and their
+ * results come back in that order, so the lock they assemble is the one a one-at-a-time pass
+ * writes. A failure is the first in that order.
  *
  * <p>Also the pack host's resolve of a workspace's members, each its own solve ({@link
  * #runInOrder}): each answer is taken as soon as it and every one before it are in.

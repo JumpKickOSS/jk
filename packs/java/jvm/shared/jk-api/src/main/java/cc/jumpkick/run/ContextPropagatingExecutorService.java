@@ -14,7 +14,7 @@ import java.util.concurrent.TimeoutException;
 /**
  * {@link ExecutorService} that wraps each submitted task via {@link ContextPropagator} and
  * forwards to the delegate's same method (no double-wrap: {@code submit} → {@code
- * delegate.submit}, not this {@code execute}). Used by {@link JkThreads#io()}/{@link JkThreads#cpu()}.
+ * delegate.submit}, not this {@code execute}). Used by {@link JkThreads}.
  */
 final class ContextPropagatingExecutorService implements ExecutorService {
 

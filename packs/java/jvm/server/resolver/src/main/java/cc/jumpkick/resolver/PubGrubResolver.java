@@ -173,7 +173,7 @@ public final class PubGrubResolver implements Resolver {
                 }
             }
         } finally {
-            // Speculative prefetches run on the shared io pool with no handle back here. Let them
+            // Speculative prefetches run on threads of their own with no handle back here. Let them
             // finish before the caller moves on — otherwise a lock that has already returned is
             // still writing into the cache the caller may be about to read, delete, or replace.
             source.quiesce();

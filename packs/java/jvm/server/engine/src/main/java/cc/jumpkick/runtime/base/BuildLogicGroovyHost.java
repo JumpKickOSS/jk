@@ -239,10 +239,8 @@ public final class BuildLogicGroovyHost {
     }
 
     /**
-     * Drain the child's merged output into {@code captured} on a thread of its own. A pipe read is a
-     * native read that blocks the thread making it, so the reader is a daemon platform thread: on a
-     * virtual thread it would hold its carrier for as long as the script is silent, and under one
-     * carrier every other virtual thread of the engine waits behind it.
+     * Drain the child's merged output into {@code captured} on a thread of its own. The read
+     * blocks for as long as the script is silent.
      */
     static Thread startPump(Process p, OutputStream captured) {
         return SessionContext.startPlatform("jk-groovy-pump", () -> {

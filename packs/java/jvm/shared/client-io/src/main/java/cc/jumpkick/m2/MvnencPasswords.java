@@ -326,14 +326,17 @@ final class MvnencPasswords {
      */
     static @Nullable String askAgent(Path socket) throws IOException {
         try (SocketChannel channel = SocketChannel.open(StandardProtocolFamily.UNIX)) {
-            Thread watchdog = Thread.ofVirtual().name("jk-gpg-agent-watchdog").start(() -> {
-                try {
-                    Thread.sleep(AGENT_TIMEOUT);
-                    channel.close();
-                } catch (InterruptedException | IOException done) {
-                    // answered in time, or already closed
-                }
-            });
+            Thread watchdog = Thread.ofPlatform()
+                    .daemon()
+                    .name("jk-gpg-agent-watchdog")
+                    .start(() -> {
+                        try {
+                            Thread.sleep(AGENT_TIMEOUT);
+                            channel.close();
+                        } catch (InterruptedException | IOException done) {
+                            // answered in time, or already closed
+                        }
+                    });
             try {
                 channel.connect(UnixDomainSocketAddress.of(socket));
                 BufferedReader in = new BufferedReader(

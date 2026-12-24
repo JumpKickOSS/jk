@@ -23,7 +23,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A fetch fanned out across repositories hands its network legs to the io pool through the leg
+ * A fetch fanned out across repositories hands its network legs to threads of their own through the leg
  * slots of each repository's host: however many fetches run at once, the legs submitted and not yet
  * finished for one host never exceed its {@link DownloadSlots#legWidth(String)}, a host whose queue
  * is full holds back only the legs bound for it, and a slot is given back exactly once.

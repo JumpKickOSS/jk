@@ -20,11 +20,12 @@ import org.jspecify.annotations.Nullable;
  *
  * <ul>
  *   <li><b>row slots</b> ({@link #acquire()}), {@link #width()} of them — a lock row or sync row
- *       being assembled: its per-repository probes, download and sidecar reads. Held for the row.
+ *       being assembled: its per-repository probes, download and sidecar reads. Taken before the row
+ *       is given a thread and held for the row.
  *   <li><b>leg slots</b> ({@link #acquireLeg(String)}), a pool per repository host of {@value
  *       #LEGS_PER_PERMIT} times the host's request permits — one repository asked over the network
  *       for one coordinate: a POM, a version catalog, an artifact. Taken by the thread that fans a
- *       fetch out across repositories, before each leg is handed to the io pool, and released as the
+ *       fetch out across repositories, before each leg is given a thread, and released as the
  *       leg ends, so what is parked waiting for a repository is bounded per host as well as what is
  *       connected, while a host whose queue is full holds back only the legs bound for it. A row
  *       holds a row slot while its legs take leg slots; a leg never waits on a row, so the two cannot
@@ -67,6 +68,11 @@ public final class DownloadSlots {
     /** Take a row slot, waiting for one when every slot is busy; release it with {@link #release()}. */
     public static void acquire() throws InterruptedException {
         SLOTS.acquire();
+    }
+
+    /** Take a row slot if one is free and no one is queued for it; release it with {@link #release()}. */
+    public static boolean tryAcquire() throws InterruptedException {
+        return SLOTS.tryAcquire(0, TimeUnit.NANOSECONDS); // the untimed form takes a slot past the queue
     }
 
     /** Give a row slot back. */

@@ -26,7 +26,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The features a consumer activated on a path library are recorded on that library's lock row. The
- * map arrives on the locking thread and the row assembler reads it on the io pool, so the value has
+ * map arrives on the locking thread and the row assembler reads it on a pool thread, so the value has
  * to reach a thread that never ran {@code lock()}.
  */
 class LockOrchestratorCrossPackageFeaturesTest {
@@ -39,7 +39,7 @@ class LockOrchestratorCrossPackageFeaturesTest {
     final LoopbackHttp http = new LoopbackHttp();
 
     @Test
-    void activated_features_reach_the_library_row_assembled_on_the_io_pool(@TempDir Path dir) throws Exception {
+    void activated_features_reach_the_library_row_assembled_on_a_pool_thread(@TempDir Path dir) throws Exception {
         // The row assembler fetches the library's artifact; the stub repo serves it under the
         // synthetic path: coordinate the solver stub below reports.
         http.served().put("/path/widget/1.0/widget-1.0.jar", EMPTY_JAR);
@@ -63,9 +63,9 @@ class LockOrchestratorCrossPackageFeaturesTest {
                 .findFirst()
                 .orElseThrow();
         assertThat(widget.pinnedBy()).isEqualTo("features:mysql");
-        // Rows are assembled on JkThreads.io(), a thread-per-task pool: it never lends the caller's
+        // Rows are assembled on JkThreads.platform(), a thread-per-task pool: it never lends the caller's
         // own thread, so the assertion above was made across threads, not on this one.
-        Thread assembler = CompletableFuture.supplyAsync(Thread::currentThread, JkThreads.io())
+        Thread assembler = CompletableFuture.supplyAsync(Thread::currentThread, JkThreads.platform())
                 .get();
         assertThat(assembler).isNotSameAs(Thread.currentThread());
     }

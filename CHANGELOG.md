@@ -96,6 +96,10 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   as a compile started interrupted it, which javac does not survive.
 - **Java: `jk guard` could time out formatting a large workspace** ("not formatted: timed out after
   3.1s") when many members were formatted at once: they now share the machine's processors.
+- **Java: a build, `jk lock` or `jk format` could stop for good on a cold start,** most likely on a
+  machine of few cores: the Java harness's threads all waited for a class one of them was loading,
+  and that one for a lock the JDK had handed to a thread left without a processor. The harness no
+  longer uses the JDK's virtual threads.
 - **Java: `[format] exclude` was ignored** in every project whose `jk.toml` has a `[java]` table.
 - **Go: a correct rename could be refused** ("the build passed, but the compiler's references are
   not the planned ones") and undone, and a question could miss uses in an answer it called complete.

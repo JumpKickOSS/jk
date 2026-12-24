@@ -181,7 +181,7 @@ public final class HostPressure {
             if (watching) return;
             watching = true;
             // Memory-pressure watcher for warm workers; reads no session.
-            Thread.ofVirtual().name("jk-host-pressure").start(() -> {
+            Thread.ofPlatform().daemon().name("jk-host-pressure").start(() -> {
                 while (true) {
                     try {
                         Thread.sleep(POLL);

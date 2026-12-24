@@ -5,21 +5,26 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinWorkerThread;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Shared lazy executors: {@link #cpu()} (bounded FJP, max(8, cores)), {@link #platform()} (a platform
- * thread per task) and {@link #io()} (virtual threads), each wrapped once in {@link
- * ContextPropagatingExecutorService}.
+ * Shared lazy executors, {@link #cpu()} (bounded FJP, max(8, cores)) and {@link #platform()} (a
+ * platform thread per task), and a pool of its own for a fan-out of a given width, {@link #atMost}.
+ * Each is wrapped once in {@link ContextPropagatingExecutorService}.
  *
- * <p>{@link #io()} is for waiting only: a socket, a download, a child process. A virtual thread that
- * loads a class, or blocks in a native call the scheduler does not compensate for, pins its carrier,
- * and with every carrier pinned no virtual thread in the engine runs; a fresh engine preparing a wide
- * workspace on virtual threads deadlocked that way. Planning, hashing, packaging, a module's
- * build and anything else that computes or loads classes runs on {@link #cpu()}, or, when it also
- * waits on others for long stretches, on {@link #platform()}. Shutdown hook on first use;
- * Ctrl-C {@code halt} kills both pools.
+ * <p>No thread here, and none jk starts itself, is virtual. A virtual thread that loads or
+ * initializes a class keeps its carrier while it waits for another thread to finish doing so. A
+ * platform thread loading that class takes monitors every thread shares (the JDK registers each
+ * opened jar and file channel in one list), and on JDK 25 waits for one without a timeout: when the
+ * monitor is handed to a virtual thread that has no carrier left to run on, nothing in the process
+ * moves again. Any code may be the first to need a class, so waiting is no safer than computing.
+ *
+ * <p>Planning, hashing, packaging, a module's build and anything else that computes runs on {@link
+ * #cpu()}; what waits, on the network, a process or other tasks, on {@link #platform()}, or on
+ * {@link #atMost} when its caller has no bound of its own on how many wait at once. A shutdown hook,
+ * registered on first use, stops the shared pools; Ctrl-C {@code halt} kills them.
  */
 public final class JkThreads {
 
@@ -31,14 +36,12 @@ public final class JkThreads {
      */
     public static final int CPU_THREADS = Math.max(Runtime.getRuntime().availableProcessors(), 8);
 
-    /** The real pools; {@link #cpu}/{@link #io} hold their context-propagating wrappers. */
+    /** The real pools; {@link #cpu}/{@link #platform} hold their context-propagating wrappers. */
     private static volatile @Nullable ExecutorService cpuReal;
 
-    private static volatile @Nullable ExecutorService ioReal;
     private static volatile @Nullable ExecutorService platformReal;
     private static volatile @Nullable ExecutorService platform;
     private static volatile @Nullable ExecutorService cpu;
-    private static volatile @Nullable ExecutorService io;
     private static final Object LOCK = new Object();
 
     private JkThreads() {}
@@ -99,27 +102,11 @@ public final class JkThreads {
         blockManaged(() -> monitor.wait(millis));
     }
 
-    /** Virtual-thread executor. One thread per task; names start with {@code jk-io-}. */
-    public static ExecutorService io() {
-        ExecutorService local = io;
-        if (local != null) return local;
-        synchronized (LOCK) {
-            if (io == null) {
-                ioReal = Executors.newThreadPerTaskExecutor(
-                        Thread.ofVirtual().name("jk-io-", 0).factory());
-                io = new ContextPropagatingExecutorService(ioReal);
-                registerShutdownHook();
-            }
-            return io;
-        }
-    }
-
     /**
-     * A platform thread per task, daemon, named {@code jk-run-N}: for a body that computes or loads
-     * classes and also waits on other work for long stretches — a module's build waiting on its
-     * steps, a step waiting on a tool, an estimate priced beside the build. Unbounded like {@link
-     * #io()}, so a body may wait on another body here without starving it; bound the callers, not
-     * the pool.
+     * A platform thread per task, daemon, named {@code jk-run-N}: for a body that waits for long
+     * stretches — a request to a repository, a module's build waiting on its steps, a step waiting on
+     * a tool. Unbounded, so a body may wait on another body here without starving it; the caller
+     * bounds how many it submits, or takes {@link #atMost}.
      */
     public static ExecutorService platform() {
         ExecutorService local = platform;
@@ -133,6 +120,17 @@ public final class JkThreads {
             }
             return platform;
         }
+    }
+
+    /**
+     * A pool of its own for one fan-out: at most {@code threads} daemon platform threads, named {@code
+     * jk-fan-N}, started as tasks arrive, the tasks past them queued without a thread each. The caller
+     * shuts it down once it has submitted; what is queued still runs, and the threads end with it. A
+     * task may not wait for one of the same pool that has not started, which may be queued behind it.
+     */
+    public static ExecutorService atMost(int threads) {
+        ThreadFactory factory = Thread.ofPlatform().daemon().name("jk-fan-", 0).factory();
+        return new ContextPropagatingExecutorService(Executors.newFixedThreadPool(threads, factory));
     }
 
     private static ExecutorService newCpuPool() {
@@ -155,12 +153,10 @@ public final class JkThreads {
     }
 
     private static void shutdown() {
-        // Best-effort: virtual threads + daemon CPU workers will die with the JVM,
+        // Best-effort: the pools' daemon threads die with the JVM,
         // but politely shutting down lets in-flight tasks unblock first.
         ExecutorService localCpu = cpuReal;
         if (localCpu != null) localCpu.shutdown();
-        ExecutorService localIo = ioReal;
-        if (localIo != null) localIo.shutdown();
         ExecutorService localPlatform = platformReal;
         if (localPlatform != null) localPlatform.shutdown();
     }

@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 /**
- * A known set of fetches, all at once: a tool's resolved closure, a depth of a worker's POM walk.
+ * A known set of fetches, side by side: a tool's resolved closure, a depth of a worker's POM walk.
  * The answers come back in the order asked, so what the caller builds from them is what a
  * one-at-a-time loop builds. The first failure to happen, or an interrupt, cancels every fetch
  * still running at once; the call returns once they have stopped (or a short bound passes), and
@@ -62,9 +62,9 @@ public final class ArtifactFanOut {
     }
 
     /**
-     * Every fetch at once, as a declared set on the run's board: {@code downloaded} says whether an
-     * answer's bytes came down the wire (else the store already held them), so a set of files
-     * already on disk never shows as a download. A set of one runs on the caller.
+     * Every fetch, side by side as {@link #concurrently} runs them, as a declared set on the run's
+     * board: {@code downloaded} says whether an answer's bytes came down the wire (else the store
+     * already held them), so a set of files already on disk never shows as a download. A set of one runs on the caller.
      */
     public static <T> List<T> all(List<Fetch<T>> fetches, Predicate<T> downloaded)
             throws IOException, InterruptedException {
@@ -87,19 +87,22 @@ public final class ArtifactFanOut {
     }
 
     /**
-     * Every fetch at once on the I/O pool, answered in order, with no set declared: for work whose
-     * parts are not files (a tool each), whose own fetches declare theirs.
+     * Every fetch, {@link DownloadSlots#width()} of them at once, answered in order, with no set
+     * declared: for work whose parts are not files (a tool each), whose own fetches declare theirs.
+     * A part may fan out in turn, on threads of its own, but may wait for
+     * another part only once that one runs.
      */
     public static <T> List<T> concurrently(List<Fetch<T>> fetches) throws IOException, InterruptedException {
-        return concurrently(JkThreads.io(), fetches);
+        if (fetches.isEmpty()) return List.of();
+        ExecutorService pool = JkThreads.atMost(Math.min(fetches.size(), DownloadSlots.width()));
+        try {
+            return concurrently(pool, fetches);
+        } finally {
+            pool.shutdown();
+        }
     }
 
-    /**
-     * {@link #concurrently(List)} on {@code pool}: {@link JkThreads#platform()} for parts that
-     * compute or load classes as well as wait (a tool's closure solved from its POMs), which the
-     * virtual threads of {@link JkThreads#io()} must not carry. The caller bounds the set.
-     */
-    public static <T> List<T> concurrently(ExecutorService pool, List<Fetch<T>> fetches)
+    private static <T> List<T> concurrently(ExecutorService pool, List<Fetch<T>> fetches)
             throws IOException, InterruptedException {
         CompletionService<T> completions = new ExecutorCompletionService<>(pool);
         CountDownLatch stopped = new CountDownLatch(fetches.size());

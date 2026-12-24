@@ -312,7 +312,7 @@ final class InHostPlugins {
         // Guards the run's thread: interrupted only while the run is on it, never after it returned.
         Object running = new Object();
         AtomicBoolean live = new AtomicBoolean(true);
-        Future<?> watch = JkThreads.io().submit(() -> {
+        Future<?> watch = JkThreads.platform().submit(() -> {
             try {
                 while (!Thread.currentThread().isInterrupted()) {
                     if (run.killed.get() || cancelled.getAsBoolean()) {

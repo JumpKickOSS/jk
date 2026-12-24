@@ -201,9 +201,7 @@ public final class BuildPlan {
      * answer, so {@link #run} sizes the bar from this evaluation rather than asking again.
      *
      * <p>On the caller's thread, one step after another. A workspace prepares its modules side by
-     * side already, and a virtual thread per step (a thousand on a 223-module workspace) loading
-     * planner classes on a fresh engine pinned every carrier: a virtual thread waiting inside class
-     * loading keeps its carrier, and the thread that held the lock could never be scheduled.
+     * side already, and a thread per step would be a thousand on a 223-module workspace.
      */
     public int estimatedTotalWeight() {
         int total = 0;

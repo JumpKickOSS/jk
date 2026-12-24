@@ -19,8 +19,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Parent;
 import org.apache.maven.model.resolution.ModelResolver;
@@ -110,7 +110,7 @@ final class ReactorModelResolver implements WorkspaceModelResolver {
 
     /**
      * The effective models of several registered pom.xml files, keyed in the order given, built
-     * side by side on the io pool under the caller's session, {@link DeclaredPins#walksInFlight()}
+     * side by side under the caller's session, {@link DeclaredPins#walksInFlight()}
      * at a time. A build that fails is rethrown here as it would be from {@link #effective}; an
      * interrupt of the caller cancels the builds still running and surfaces as {@link
      * RepoModelResolver.ReadInterrupted}.
@@ -122,19 +122,12 @@ final class ReactorModelResolver implements WorkspaceModelResolver {
             return out;
         }
         var session = SessionContext.current();
-        Semaphore permits = new Semaphore(DeclaredPins.walksInFlight());
         List<Future<EffectiveModel>> pending = new ArrayList<>(pomFiles.size());
+        ExecutorService pool = JkThreads.atMost(DeclaredPins.walksInFlight());
         for (Path pomFile : pomFiles) {
-            pending.add(JkThreads.io()
-                    .submit(() -> SessionContext.where(session, () -> {
-                        permits.acquire();
-                        try {
-                            return effective(pomFile);
-                        } finally {
-                            permits.release();
-                        }
-                    })));
+            pending.add(pool.submit(() -> SessionContext.where(session, () -> effective(pomFile))));
         }
+        pool.shutdown();
         for (int i = 0; i < pomFiles.size(); i++) {
             try {
                 out.put(pomFiles.get(i), pending.get(i).get());

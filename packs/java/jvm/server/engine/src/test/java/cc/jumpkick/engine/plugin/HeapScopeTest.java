@@ -22,23 +22,19 @@ class HeapScopeTest {
     void every_pool_and_started_thread_sees_the_key_bound_where_the_work_began() throws Exception {
         List<HeapScope.@Nullable Key> seen = HeapScope.call(KEY, HeapScopeTest::sampleEverywhere);
 
-        assertThat(seen).hasSize(5).containsOnly(KEY);
+        assertThat(seen).hasSize(3).containsOnly(KEY);
     }
 
     @Test
     void work_started_outside_a_key_sees_none() throws Exception {
-        assertThat(sampleEverywhere()).hasSize(5).containsOnlyNulls();
+        assertThat(sampleEverywhere()).hasSize(3).containsOnlyNulls();
     }
 
     private static List<HeapScope.@Nullable Key> sampleEverywhere() throws Exception {
         List<HeapScope.@Nullable Key> seen = new ArrayList<>();
-        for (ExecutorService pool : List.of(JkThreads.cpu(), JkThreads.io(), JkThreads.platform())) {
+        for (ExecutorService pool : List.of(JkThreads.cpu(), JkThreads.platform())) {
             seen.add(pool.submit(HeapScope::get).get());
         }
-        AtomicReference<HeapScope.@Nullable Key> onVirtual = new AtomicReference<>();
-        SessionContext.startVirtual("heap-scope-probe", () -> onVirtual.set(HeapScope.get()))
-                .join();
-        seen.add(onVirtual.get());
         AtomicReference<HeapScope.@Nullable Key> onPlatform = new AtomicReference<>();
         SessionContext.startPlatform("heap-scope-probe", () -> onPlatform.set(HeapScope.get()))
                 .join();

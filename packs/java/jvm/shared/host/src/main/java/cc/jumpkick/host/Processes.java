@@ -206,8 +206,6 @@ public final class Processes {
         private Drain(InputStream in, int limit, String name) {
             this.in = in;
             this.limit = limit;
-            // A platform thread: a pipe read blocks the thread making it, and on a virtual thread
-            // that holds its carrier for as long as the child is silent.
             this.thread = new Thread(this, name);
             thread.setDaemon(true);
         }

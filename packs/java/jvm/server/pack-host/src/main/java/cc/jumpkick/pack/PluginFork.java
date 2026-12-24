@@ -335,7 +335,7 @@ final class PluginFork {
 
     /** A watch that kills {@code p} and its descendants once {@code cancelled} holds; it ends with {@code p}. */
     static Future<?> killWhenCancelled(Process p, BooleanSupplier cancelled) {
-        return JkThreads.io().submit(() -> {
+        return JkThreads.platform().submit(() -> {
             try {
                 while (!p.waitFor(CANCEL_POLL_MS, TimeUnit.MILLISECONDS)) {
                     if (cancelled.getAsBoolean()) {

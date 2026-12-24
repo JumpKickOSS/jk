@@ -38,7 +38,7 @@ class SessionPropagationTest {
         SessionContext.install(installed);
 
         Session seen = SessionContext.where(
-                scoped, () -> CompletableFuture.supplyAsync(SessionContext::current, JkThreads.io())
+                scoped, () -> CompletableFuture.supplyAsync(SessionContext::current, JkThreads.platform())
                         .get());
 
         assertThat(seen).isSameAs(scoped);
@@ -86,7 +86,7 @@ class SessionPropagationTest {
                     }
                     return SessionContext.current();
                 },
-                JkThreads.io());
+                JkThreads.platform());
     }
 
     @Test
@@ -94,7 +94,7 @@ class SessionPropagationTest {
         Session installed = sessionAt("/tmp/jk-baseline");
         SessionContext.install(installed);
 
-        Session seen = CompletableFuture.supplyAsync(SessionContext::current, JkThreads.io())
+        Session seen = CompletableFuture.supplyAsync(SessionContext::current, JkThreads.platform())
                 .get();
 
         // Baseline / CLI single-session behavior: the wrapper captures current() (the static) on the
@@ -113,15 +113,15 @@ class SessionPropagationTest {
         cancelled.cancel().cancel(); // signal this session's token before dispatch
 
         boolean seenCancelled = SessionContext.where(
-                cancelled, () -> CompletableFuture.supplyAsync(SessionCancel::cancelled, JkThreads.io())
+                cancelled, () -> CompletableFuture.supplyAsync(SessionCancel::cancelled, JkThreads.platform())
                         .get());
 
         assertThat(seenCancelled).isTrue();
 
         // And an un-cancelled session's task does not observe cancellation.
         Session live = sessionAt("/tmp/jk-live");
-        boolean seenLive =
-                SessionContext.where(live, () -> CompletableFuture.supplyAsync(SessionCancel::cancelled, JkThreads.io())
+        boolean seenLive = SessionContext.where(
+                live, () -> CompletableFuture.supplyAsync(SessionCancel::cancelled, JkThreads.platform())
                         .get());
         assertThat(seenLive).isFalse();
     }
@@ -151,7 +151,7 @@ class SessionPropagationTest {
                                 Session.defaults().io().remoteDown(1);
                                 return null;
                             },
-                            JkThreads.io())
+                            JkThreads.platform())
                     .get());
         });
 
@@ -185,7 +185,7 @@ class SessionPropagationTest {
 
     @Test
     void executor_lifecycle_methods_still_work_through_the_wrapper() {
-        ExecutorService io = JkThreads.io();
+        ExecutorService io = JkThreads.platform();
         // The wrapper must not break the shared pool's liveness contract.
         assertThat(io.isShutdown()).isFalse();
         assertThat(io.isTerminated()).isFalse();

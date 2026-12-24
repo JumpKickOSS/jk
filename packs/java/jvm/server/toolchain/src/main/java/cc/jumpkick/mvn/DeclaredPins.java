@@ -32,8 +32,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
@@ -184,14 +184,13 @@ public final class DeclaredPins {
 
     /**
      * One catalog walk per {@code group:artifact} whose versions the stores do not already answer,
-     * {@link #walksInFlight()} at a time on the io pool, under the caller's session. When {@code
+     * {@link #walksInFlight()} at a time, under the caller's session. When {@code
      * budget} runs out, a walk that has not started is not started and one in flight asks no
      * further repository: the versions neither has an answer for are the sweep's {@link
      * Sweep#unchecked}.
      */
     private static Sweep walkAll(Set<String> gavs, RepoGroup repos, Clock clock, Duration budget) {
         var session = SessionContext.current();
-        Semaphore permits = new Semaphore(walksInFlight());
         Refusals refusals = new Refusals();
         long deadline = clock.nanos() + budget.toNanos();
         Map<String, Verdict> out = new LinkedHashMap<>();
@@ -205,22 +204,18 @@ public final class DeclaredPins {
             toWalk.computeIfAbsent(coord.module(), k -> new LinkedHashSet<>()).add(coord.version());
         }
         Map<String, Future<@Nullable Walked>> pending = new LinkedHashMap<>();
+        ExecutorService pool = JkThreads.atMost(walksInFlight());
         for (Map.Entry<String, Set<String>> e : toWalk.entrySet()) {
             String ga = e.getKey();
             Set<String> versions = Set.copyOf(e.getValue());
             pending.put(
                     ga,
-                    JkThreads.io()
-                            .submit(() -> SessionContext.where(session, () -> {
-                                permits.acquire();
-                                try {
-                                    if (clock.nanos() >= deadline) return null;
-                                    return walk(ga, versions, repos, refusals, clock, deadline);
-                                } finally {
-                                    permits.release();
-                                }
-                            })));
+                    pool.submit(() -> SessionContext.where(session, () -> {
+                        if (clock.nanos() >= deadline) return null;
+                        return walk(ga, versions, repos, refusals, clock, deadline);
+                    })));
         }
+        pool.shutdown();
         List<String> unchecked = new ArrayList<>();
         for (Map.Entry<String, Future<@Nullable Walked>> e : pending.entrySet()) {
             Set<String> versions = Objects.requireNonNull(toWalk.get(e.getKey()));

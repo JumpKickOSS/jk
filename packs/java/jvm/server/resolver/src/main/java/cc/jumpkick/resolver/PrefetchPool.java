@@ -11,11 +11,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * The speculative reads a {@link MavenPackageSource} runs ahead of the solver, drained on the io
- * pool by at most {@link #workers} threads. A queue rather than a thread per submission: a
- * reactor's roots or a widening pass hand over hundreds of items at once, and a parked thread per
- * item would hold its stack and closure until a worker slot freed. A failed item is only logged:
- * the solver's own read surfaces real failures.
+ * The speculative reads a {@link MavenPackageSource} runs ahead of the solver, drained by at most
+ * {@link #workers} threads. A queue rather than a thread per submission: a reactor's roots or a
+ * widening pass hand over hundreds of items at once, and a parked thread per item would hold its
+ * stack and closure until a worker slot freed. A failed item is only logged: the solver's own read
+ * surfaces real failures.
  */
 final class PrefetchPool {
 
@@ -88,7 +88,7 @@ final class PrefetchPool {
             if (now >= WORKERS) return;
             if (running.compareAndSet(now, now + 1)) {
                 try {
-                    JkThreads.io().execute(this::drain);
+                    JkThreads.platform().execute(this::drain);
                 } catch (RuntimeException rejected) {
                     running.decrementAndGet();
                     while (queue.poll() != null) finish();

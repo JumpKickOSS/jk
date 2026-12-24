@@ -96,7 +96,7 @@ public final class JdkRegistry {
      * Richer view of {@link #list()} — keeps the resolved {@link JdkVendor} and probe source
      * alongside each install.
      *
-     * <p>Probes run concurrently on {@link JkThreads#io()} (each probe is essentially a {@code
+     * <p>Probes run concurrently, a thread each on {@link JkThreads#platform()} (each probe is essentially a {@code
      * Files.list} + per-candidate release-file parse — IO-bound). Final ordering matches the probe
      * chain's declared order (first-source-wins on dedup), not arrival order, so results are
      * deterministic regardless of timing.
@@ -116,7 +116,7 @@ public final class JdkRegistry {
                             return List.<JdkHit>of();
                         }
                     },
-                    JkThreads.io()));
+                    JkThreads.platform()));
         }
         // Walk the futures in probe-chain order so dedup picks the same
         // "winner" every run regardless of which future finished first.

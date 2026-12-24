@@ -165,37 +165,25 @@ miss    = 'AtomicWrites.moveInto(tmp, target);'
 instead = "AtomicWrites.replace / copy for content, moveInto to put a staged file or link over a target, publish to install a new file or tree"
 why     = "a hand-rolled atomic move skips the Windows retry, so a reader holding the target open fails the write"
 
-# G122. A virtual thread that loads a class or computes pins its carrier; a fresh engine preparing a
-# wide workspace on them deadlocked. The engine, the plan executor and the resolver's solves never
-# use io() or a virtual-thread executor of their own; the repository and resolver network fan-outs
-# are the waiters io() is for, each listed.
-[guards.engine-off-virtual-threads]
+# G122. A thread that loads or initializes a class pins its carrier when it is virtual, and any code
+# may be the first to need a class. A platform thread loading one takes monitors every thread shares
+# (the JDK lists each opened jar and channel under one) and on JDK 25 waits for one without a timeout:
+# handed to a virtual thread no carrier is left to run, the process stops. So nothing jk starts is
+# virtual. JkThreads has the pools, SessionContext.startPlatform the single threads.
+[guards.no-virtual-threads]
 kind       = "forbid"
-signatures = ["cc.jumpkick.run.JkThreads#io(**)", "java.util.concurrent.Executors#newVirtualThreadPerTaskExecutor(**)"]
-scope      = ["server/engine", "shared/jk-api", "server/io", "server/resolver"]
-owner      = "cc.jumpkick.repo.ArtifactFanOut"
-instead    = "JkThreads.cpu() for work that computes; JkThreads.platform() for a body that also waits on other work"
-why        = "a virtual thread that loads a class or computes pins its carrier, and with every carrier pinned the engine stops"
-
-[[guards.engine-off-virtual-threads.allow]]
-in     = "cc.jumpkick.repo.RepoLegs"
-reason = "one leg per repository host, each waiting on its HTTP response"
-
-[[guards.engine-off-virtual-threads.allow]]
-in     = "cc.jumpkick.repo.ChecksumSidecars"
-reason = "fetches the .sha256 and .sha1 sidecars beside the artifact download: a wait on the network"
-
-[[guards.engine-off-virtual-threads.allow]]
-in     = "cc.jumpkick.repo.EffectivePomBuilder"
-reason = "fetches parent and import POMs concurrently: a wait on the network per POM"
-
-[[guards.engine-off-virtual-threads.allow]]
-in     = "cc.jumpkick.resolver.ArtifactMaterializer"
-reason = "fetches the artifacts a lock names: a wait on the network per artifact"
-
-[[guards.engine-off-virtual-threads.allow]]
-in     = "cc.jumpkick.resolver.PrefetchPool"
-reason = "prefetches version metadata ahead of the solve: a wait on the network per module"
+signatures = [
+  "java.lang.Thread#ofVirtual()",
+  "java.lang.Thread#startVirtualThread(**)",
+  "java.util.concurrent.Executors#newVirtualThreadPerTaskExecutor(**)",
+  "java.util.concurrent.StructuredTaskScope#open(**)",
+  "java.util.stream.Gatherers#mapConcurrent(**)",
+]
+scope      = ["server/*", "shared/*", "plugins/*"]
+source-set = "main"
+fixture    = "server/guard/fixtures/no-virtual-threads"
+instead    = "JkThreads.cpu() to compute, platform() to wait, atMost(n) for a fan-out nothing else bounds; SessionContext.startPlatform for one thread"
+why        = "a virtual thread loading a class pins its carrier, and with every carrier pinned the pack host stops for good"
 
 # G45. A blind walk discards the attributes it already read and re-resolves each path to ask again.
 [guards.blind-tree-walks]
@@ -1082,37 +1070,31 @@ why      = "a broad catch that only comments has written down its intent and dro
 # G103. A bare thread start carries no ScopedValue, so code on it reads the process-default
 # session and no request: a worker JVM forked from such a thread is sized and flagged without the
 # request's --jvm-arg / JK_JVM_ARGS and runs without its cancel token. Request-path threads start
-# through SessionContext.startVirtual / startPlatform or a JkThreads pool; every engine-lifetime,
+# through SessionContext.startPlatform or a JkThreads pool; every engine-lifetime,
 # housekeeping or byte-pump start is an allow entry naming its method and what it does not read.
 [guards.request-thread-carries-session]
 kind       = "forbid"
 signatures = [
-  "java.lang.Thread#ofVirtual()",
   "java.lang.Thread#ofPlatform()",
   "java.lang.Thread#<init>(**)",
-  "java.lang.Thread#startVirtualThread(**)",
 ]
 scope      = ["server/*", "shared/*"]
 source-set = "main"
 fixture    = "server/guard/fixtures/request-thread-carries-session"
-instead    = "SessionContext.startVirtual(name, body) / startPlatform, or a JkThreads pool; an engine-lifetime start is an allow entry naming its method"
+instead    = "SessionContext.startPlatform(name, body), or a JkThreads pool; an engine-lifetime start is an allow entry naming its method"
 why        = "a bare thread reads the default session, not the request's"
-
-[[guards.request-thread-carries-session.allow]]
-in     = "cc.jumpkick.config.SessionContext#startVirtual"
-reason = "the door itself: starts the thread with every carried value of the caller"
 
 [[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.config.SessionContext#startPlatform"
 reason = "the door itself: starts the thread with every carried value of the caller"
 
 [[guards.request-thread-carries-session.allow]]
-in     = "cc.jumpkick.run.JkThreads#io"
-reason = "the shared virtual-thread pool's factory; every task is wrapped with the submitter's carried values"
-
-[[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.run.JkThreads#platform"
 reason = "the shared platform pool's factory; every task is wrapped with the submitter's carried values"
+
+[[guards.request-thread-carries-session.allow]]
+in     = "cc.jumpkick.run.JkThreads#atMost"
+reason = "one fan-out's own pool's factory; every task is wrapped with the submitter's carried values"
 
 [[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.run.JkThreads#registerShutdownHook"
@@ -1589,14 +1571,6 @@ in     = "cc.jumpkick.run.JkThreads#cpuReal"
 reason = "live registry: the executor under the shared CPU pool, made on first use and shut down at exit"
 
 [[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.run.JkThreads#io"
-reason = "live registry: the process's shared I/O pool, made on first use and shut down at exit"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.run.JkThreads#ioReal"
-reason = "live registry: the executor under the shared I/O pool, made on first use and shut down at exit"
-
-[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.run.JkThreads#platform"
 reason = "live registry: the process's shared platform-thread pool, made on first use and shut down at exit"
 
@@ -1792,7 +1766,7 @@ signatures = [
 scope      = ["server/*", "shared/*"]
 source-set = "main"
 fixture    = "server/guard/fixtures/async-names-its-executor"
-instead    = "the overload that takes an executor: JkThreads.cpu() to compute, io() to wait on the network, platform() for a body that waits on other work"
+instead    = "the overload that takes an executor: JkThreads.cpu() to compute, platform() to wait"
 why        = "an async stage without an executor runs on the common pool, where none of the request's carried values reach"
 
 # G136. Threads come from JkThreads, whose pools carry every registered value onto each task. A pool
@@ -1808,7 +1782,6 @@ signatures = [
   "java.util.concurrent.Executors#newSingleThreadScheduledExecutor(**)",
   "java.util.concurrent.Executors#newWorkStealingPool(**)",
   "java.util.concurrent.Executors#newThreadPerTaskExecutor(**)",
-  "java.util.concurrent.Executors#newVirtualThreadPerTaskExecutor(**)",
   "java.util.concurrent.ForkJoinPool#<init>(**)",
   "java.util.concurrent.ThreadPoolExecutor#<init>(**)",
 ]
@@ -1816,7 +1789,7 @@ scope      = ["server/*", "shared/*"]
 source-set = "main"
 owner      = "cc.jumpkick.run.JkThreads"
 fixture    = "server/guard/fixtures/executors-through-jkthreads"
-instead    = "JkThreads.cpu() / io() / platform(); a pool that must stay private wraps each task with ContextPropagator.wrapCallable and is an allow entry"
+instead    = "JkThreads.cpu() / platform() / atMost(n); a pool that must stay private wraps each task with ContextPropagator.wrapCallable and is an allow entry"
 why        = "a pool of one's own carries no request onto its tasks unless each is wrapped by hand"
 
 [[guards.executors-through-jkthreads.allow]]

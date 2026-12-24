@@ -16,7 +16,6 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.PubGrubResolver;
 import cc.jumpkick.resolver.Resolution;
-import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.runtime.ScalaCompile;
 import cc.jumpkick.runtime.base.CompileToolchain;
 import cc.jumpkick.runtime.base.GroovyToolResolver;
@@ -194,10 +193,9 @@ final class CompilerPins {
                 return Optional.ofNullable(warm.closure(m.id(), c, () -> closure(c, previous, repos)));
             });
         }
-        // On platform threads: a closure is a PubGrub solve as well as its downloads.
         List<Optional<List<ToolEntry>>> answers = new ArrayList<>(closures.size());
         if (closures.size() == 1) answers.add(closures.getFirst().fetch());
-        else if (closures.size() > 1) answers = ArtifactFanOut.concurrently(JkThreads.platform(), closures);
+        else if (closures.size() > 1) answers = ArtifactFanOut.concurrently(closures);
         List<ToolEntry> rows = new ArrayList<>(pinnedBefore);
         boolean added = false;
         for (int i = 0; i < compilers.size(); i++) {
