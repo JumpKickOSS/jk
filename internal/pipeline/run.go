@@ -213,7 +213,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// What is held secret grows with what the job knows of its workspace, before a pack is asked
 	// about it: the masks, the planning answers and the runs, the early ones too, share the set.
 	held := pack.SecretsOf(ctx)
-	held.Add(p.declaredSecrets(w, env.lookup))
+	held.Add(p.declaredSecrets(w, job.Given, env.lookup))
 
 	if req.Profile != "" {
 		if w.Manifest == nil {
@@ -276,7 +276,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			var uses memberUses
 			var unread []unreadMember
 			w, uses, unread = p.readMembers(pack.WithJobEnv(ctx, job.Request.Env), e, func(w *workspace.Workspace) {
-				held.Add(p.declaredSecrets(w, env.lookup))
+				held.Add(p.declaredSecrets(w, job.Given, env.lookup))
 			})
 			moved := uses.closure(moving...)
 			reached = append(slices.Clone(reached), usersToLock(uses, moved, unread)...)
@@ -458,7 +458,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 				return configFailure(emit, err2), nil
 			}
 			w, r.w = w2, w2
-			held.Add(p.declaredSecrets(w, env.lookup))
+			held.Add(p.declaredSecrets(w, job.Given, env.lookup))
 			ids = withIncluded(w, ids)
 			if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
 				return configFailure(emit, err2), nil

@@ -599,6 +599,7 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams, follower *rpc.Conn)
 	if d.Draining() {
 		return nil, nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping and takes no new jobs")
 	}
+	given := p.Dir
 	if p.Dir != "" {
 		// The job's directory by its real path, as jkd names a workspace: every record of the
 		// job (job-started, the job list, the journal) names one directory one way, however
@@ -617,6 +618,7 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams, follower *rpc.Conn)
 		return nil, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}
 	j := newJob(d, id, p, s, d.now())
+	j.Given = given
 	jctx, cancel := context.WithCancelCause(gctx)
 	j.cancel = cancel
 	if d.cfg.Secrets != nil {

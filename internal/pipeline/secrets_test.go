@@ -106,7 +106,7 @@ func declaredBy(t *testing.T, p *Pipeline, j *daemon.Job) (values, vars []string
 		t.Fatal(err)
 	}
 	w, _ := e.current()
-	return p.declaredSecrets(w, newJobEnv(j.Request.Env, p.cfg.Env()).lookup)
+	return p.declaredSecrets(w, j.Given, newJobEnv(j.Request.Env, p.cfg.Env()).lookup)
 }
 
 // An included project's credentials are the job's as the workspace's own are: those of its members,
@@ -138,7 +138,7 @@ func TestSecretsOfAnIncludedProject(t *testing.T) {
 	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
 	sorted := func(s []string) []string { slices.Sort(s); return slices.Compact(s) }
 	own := []string{"CI_VALUE", "LIB_FILE", "ROOT_FILE"}
-	if _, vars := p.declaredSecrets(w, lookup); !slices.Equal(sorted(vars), own) {
+	if _, vars := p.declaredSecrets(w, "", lookup); !slices.Equal(sorted(vars), own) {
 		t.Errorf("the workspace's own: %q, want %q", vars, own)
 	}
 	if w, err = w.Include([]protocol.Include{{Name: "inc", Dir: filepath.Join(base, "inc")}}, workspace.LoadOptions{}); err != nil {
@@ -149,13 +149,13 @@ func TestSecretsOfAnIncludedProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, grow := p.questionSecrets(context.Background(), own1, env)
+	ctx, grow := p.questionSecrets(context.Background(), own1, root, env)
 	if held := pack.SecretsOf(ctx); held.In("fake-root-1") {
 		t.Error("held before it is known")
 	} else if grow(w); !held.In("fake-root-1") {
 		t.Error("the question does not hold what the project it widened to declares")
 	}
-	values, vars := p.declaredSecrets(w, lookup)
+	values, vars := p.declaredSecrets(w, "", lookup)
 	if want := sorted(append(own, "INC_CORE", "INC_FILE", "INC_ROOT")); !slices.Equal(sorted(vars), want) {
 		t.Errorf("with the included project: %q, want %q", vars, want)
 	}
@@ -203,7 +203,8 @@ func TestSecretsOfAManifestEditedWhileTheJobWaited(t *testing.T) {
 
 // A credential-named setting that says a file under the home makes that file's path a secret and
 // not the home, whose value stands in every path of the output; nor does a variable of any name
-// that holds the workspace's, the home's or jk's directory, or one above.
+// that holds the workspace's, the home's or jk's directory, or one above, as the job was given it or
+// resolved.
 func TestSecretsAreNoDirectoryOfTheJob(t *testing.T) {
 	t.Run("as they are", func(t *testing.T) { noDirectoryOfTheJob(t, t.TempDir()) })
 	t.Run("through a link", func(t *testing.T) {
@@ -230,7 +231,7 @@ func noDirectoryOfTheJob(t *testing.T, base string) {
 		t.Fatal(err)
 	}
 	defer p.Close(context.Background())
-	got, _ := declaredBy(t, p, &daemon.Job{Verb: "test", Dir: root, Request: protocol.SubmitParams{Env: map[string]string{
+	got, _ := declaredBy(t, p, &daemon.Job{Verb: "test", Dir: root, Given: root, Request: protocol.SubmitParams{Env: map[string]string{
 		"HOME": home, "CI_DIR": root, "CI_BASE": base, "CI_REL": "2026.12.1",
 	}}})
 	if want := []string{home + "/.aws/test"}; !slices.Equal(got, want) {
@@ -242,6 +243,33 @@ func noDirectoryOfTheJob(t *testing.T, base string) {
 		if out := set.String(diag + " 2026.12.1"); out != diag+" 2026.12.1" {
 			t.Errorf("a file of the workspace reads %q", out)
 		}
+	}
+}
+
+// A member's directory is no secret through the link the job was given either; through another link,
+// which nothing looks up, it is.
+func TestSecretsAreNoMembersDirectory(t *testing.T) {
+	base := osfile.RealPath(t.TempDir())
+	writeFiles(t, base, map[string]string{
+		"ws/jk.toml":     "name = \"ws\"\n[workspace]\nmembers = [\"app\"]\n",
+		"ws/app/jk.toml": "name = \"app\"\n[test]\nenv = [{ KEY_A = \"${CI_A}\", KEY_B = \"${CI_B}\" }]\n",
+	})
+	given, other := filepath.Join(base, "given"), filepath.Join(base, "other")
+	for _, link := range []string{given, other} {
+		if err := os.Symlink(filepath.Join(base, "ws"), link); err != nil {
+			t.Skipf("no links here: %v", err)
+		}
+	}
+	p, err := New(Config{Home: filepath.Join(base, ".home"), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	got, _ := declaredBy(t, p, &daemon.Job{Verb: "test", Dir: given, Given: given, Request: protocol.SubmitParams{Env: map[string]string{
+		"CI_A": filepath.Join(given, "app"), "CI_B": filepath.Join(other, "app"),
+	}}})
+	if want := []string{filepath.Join(other, "app")}; !slices.Equal(slices.Compact(got), want) {
+		t.Errorf("Secrets = %q, want %q", got, want)
 	}
 }
 
@@ -278,7 +306,7 @@ func TestSecretsOfAProjectAReadIncludes(t *testing.T) {
 		t.Fatal(err)
 	}
 	lookup := func(k string) (string, bool) { return "fake-value-1", k == "CI_VALUE" }
-	grow := func(w *workspace.Workspace) { held.Add(p.declaredSecrets(w, lookup)) }
+	grow := func(w *workspace.Workspace) { held.Add(p.declaredSecrets(w, "", lookup)) }
 	if _, _, unread := p.readMembers(pack.WithSecrets(context.Background(), held), e, grow); len(unread) != 0 || !slices.Equal(asked, []string{".", ".", "@inc"}) && !slices.Equal(asked, []string{".", "@inc"}) {
 		t.Fatalf("asked about %v, not read: %v", asked, unread)
 	}

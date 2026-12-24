@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 func TestString(t *testing.T) {
@@ -169,32 +171,67 @@ func TestOutsidePaths(t *testing.T) {
 	}
 }
 
-// A directory of the job is one however it is spelled: through a link to it or to a directory above
-// it, with a trailing separator or a step back, or when it is the job's own spelling that has the
-// link. What lies in it, and a link to somewhere else, are not.
-func TestOutsidePathsInAnySpelling(t *testing.T) {
-	base := t.TempDir()
+// A directory of the job is one as the job was given it, through a link or not, and resolved; with a
+// trailing separator or a step back too. What lies in it is not, nor is another link to it.
+func TestOutsidePathsAsGivenAndResolved(t *testing.T) {
+	base := osfile.RealPath(t.TempDir())
 	ws := filepath.Join(base, "real", "ws")
 	if err := os.MkdirAll(filepath.Join(ws, "src"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	above, to, inside := filepath.Join(base, "above"), filepath.Join(base, "to"), filepath.Join(base, "inside")
-	for link, target := range map[string]string{above: filepath.Join(base, "real"), to: ws, inside: filepath.Join(ws, "src")} {
+	above, to := filepath.Join(base, "above"), filepath.Join(base, "to")
+	for link, target := range map[string]string{above: filepath.Join(base, "real"), to: ws} {
 		if err := os.Symlink(target, link); err != nil {
 			t.Skipf("no links here: %v", err)
 		}
 	}
-	real, err := filepath.EvalSymlinks(ws)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sep := string(filepath.Separator)
-	keep := []string{inside, filepath.Join(to, "key.pem"), filepath.Join(ws, "src")}
-	paths := []string{ws, real, above, to, filepath.Join(above, "ws"), to + sep, filepath.Join(above, "ws") + sep, ws + sep + "src" + sep + "..", filepath.ToSlash(to)}
-	for _, dir := range []string{ws, real, to, filepath.Join(above, "ws"), filepath.Join(to, "not", "made", "yet")} {
-		if got := OutsidePaths(slices.Concat(paths, keep), dir); !slices.Equal(got, keep) {
-			t.Errorf("under %s: %q, want %q", dir, got, keep)
+	sep, byAbove, src := string(filepath.Separator), filepath.Join(above, "ws"), filepath.Join(ws, "src")
+	real := []string{base, ws, ws + sep, src + sep + "..", filepath.ToSlash(ws), filepath.Dir(ws)}
+	for _, tc := range []struct {
+		dir        string
+		none, kept []string
+	}{
+		{ws, nil, []string{to, above, byAbove, src}},
+		{to, []string{to, to + sep}, []string{above, byAbove, src, filepath.Join(to, "key.pem")}},
+		{byAbove, []string{above, byAbove, byAbove + sep}, []string{to, src, filepath.Join(byAbove, "key.pem")}},
+		{filepath.Join(to, "not", "made", "yet"), []string{to, filepath.Join(to, "not"), filepath.Join(ws, "not", "made")}, []string{above, src}},
+	} {
+		if got := OutsidePaths(slices.Concat(real, tc.none, tc.kept), tc.dir); !slices.Equal(got, tc.kept) {
+			t.Errorf("under %s: %q, want %q", tc.dir, got, tc.kept)
 		}
+	}
+}
+
+// Only the job's directories are looked up, and only for a value that reads as an absolute path: a
+// value may lie on a mount that does not answer.
+func TestOutsidePathsLooksNoValueUp(t *testing.T) {
+	dirs := []string{"/work/ws", "/home/someone", ""}
+	asked := []string{}
+	look := func(p string) [][]string {
+		if !slices.Contains(dirs, p) {
+			t.Errorf("looked up %q", p)
+		}
+		asked = append(asked, p)
+		return [][]string{{p}}
+	}
+	values := []string{"fake-value-1", "a/b", `x\y`, "https://host/x"}
+	if got := outsidePaths(values, dirs, look); !slices.Equal(got, values) || len(asked) != 0 {
+		t.Errorf("got %q, looked up %q for no path", got, asked)
+	}
+	values = []string{"/net/gone/key", "/work/other", `C:\link\to\share`, `\\192.0.2.1\share`, "//192.0.2.1/share", `\\?\UNC\192.0.2.1\share`}
+	if got := outsidePaths(append([]string{"/work"}, values...), dirs, look); !slices.Equal(got, values) || !slices.Equal(asked, dirs[:2]) {
+		t.Errorf("got %q, looked up %q", got, asked)
+	}
+}
+
+// Windows' short names and long ones match name by name: one spelling may mix them.
+func TestOutsidePathsMixedNames(t *testing.T) {
+	look := func(string) [][]string {
+		return [][]string{{"/w/temporary-directory/a long name/001", "/w/TEMPOR~1/ALONGN~1/001"}}
+	}
+	kept := []string{"/w/TEMPOR~1/other", "/w/TEMPOR~2"}
+	if got := outsidePaths(append([]string{"/w/TEMPOR~1/a long name/001", "/w/temporary-directory/ALONGN~1"}, kept...), []string{"/d"}, look); !slices.Equal(got, kept) {
+		t.Errorf("got %q, want %q", got, kept)
 	}
 }
 

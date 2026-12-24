@@ -75,7 +75,7 @@ func (p *Pipeline) sync(ctx context.Context, dir string, env map[string]string, 
 	// down, either of which may take longer than a host's idle bound (a download): each host is
 	// held from before the plan until then, so the host asked is the one that read the members.
 	out.release = holdAll(ctx, mgr, members)
-	ctx, _ = p.questionSecrets(ctx, w, env)
+	ctx, _ = p.questionSecrets(ctx, w, dir, env)
 	plan, err := mgr.Plan(ctx, req)
 	if err == nil {
 		// A host the plan cache answered for must hold the members it read.

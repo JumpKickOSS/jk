@@ -43,7 +43,7 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 		return protocol.AffectedResult{}, err
 	}
 	w, _ := e.current()
-	ctx, grow := p.questionSecrets(ctx, w, nil)
+	ctx, grow := p.questionSecrets(ctx, w, in.Dir, nil)
 	w, uses, unread := p.readMembers(ctx, e, grow)
 	res := protocol.AffectedResult{Root: loc.Root}
 	files := in.Files

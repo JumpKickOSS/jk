@@ -30,7 +30,7 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 		return out, err
 	}
 	w, mgr := e.current()
-	ctx, grow := p.questionSecrets(ctx, w, env)
+	ctx, grow := p.questionSecrets(ctx, w, in.Dir, env)
 	asked, members, err := depsMembers(w, loc, in.Members)
 	if err != nil {
 		return out, err
@@ -176,7 +176,7 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if err != nil {
 		return out, err
 	}
-	ctx, grow := p.questionSecrets(ctx, w, env)
+	ctx, grow := p.questionSecrets(ctx, w, in.Dir, env)
 	if _, err := mgr.Plan(ctx, pack.PlanRequest{Verb: "deps", Members: members, ReadOnly: true}); err != nil {
 		var pe *pack.PlanError
 		if errors.As(err, &pe) {

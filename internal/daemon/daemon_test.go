@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
@@ -241,7 +242,14 @@ func TestJobDirIsReal(t *testing.T) {
 		t.Skipf("no symbolic links or junctions here: %v", err)
 	}
 	real = osfile.RealPath(real)
-	h := startDaemon(t, nil)
+	h := startDaemon(t, func(c *Config) {
+		c.Secrets = func(j *Job) *secrets.Set {
+			if want := filepath.Join(link, "app"); j.Given != want || j.Dir != filepath.Join(real, "app") {
+				t.Errorf("the job's directory is %s, given as %s; want it given as %s", j.Dir, j.Given, want)
+			}
+			return nil
+		}
+	})
 	c := h.dial()
 	for _, tt := range []struct{ name, cancel string }{{"cancel through the link", link}, {"cancel by the real path", real}} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -40,6 +40,10 @@ func Within(root, p string) bool {
 // matched nothing in the graph. Elsewhere it is p.
 func LongPath(p string) string { return longPath(filepath.Clean(p)) }
 
+// ShortPath is clean absolute p with Windows' 8.3 short names where its existing part has them, and
+// nothing else changed. Elsewhere it is p.
+func ShortPath(p string) string { return shortPath(filepath.Clean(p)) }
+
 // RealPath is p cleaned, with the links (and Windows junctions) in its longest prefix that exists
 // resolved; the rest (what a caller may be about to create) is joined on as written.
 // One that cannot be resolved is returned as written: a caller that decides what may be written or

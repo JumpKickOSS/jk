@@ -278,39 +278,83 @@ var placeNames = []string{
 // namesPlace reports whether a variable is one of placeNames, in any case (Windows spells them so).
 func namesPlace(name string) bool { return slices.Contains(placeNames, strings.ToUpper(name)) }
 
-// OutsidePaths is values without those that are one of dirs or a directory above one: masked, they
-// would leave no path of the output readable. A value names a directory in any of its spellings:
-// through a link, by Windows' short names, in another letter case there, with either separator, or
-// under \\?\.
+// OutsidePaths is values without those that are one of dirs, the job's own directories, or a
+// directory above one: masked, they would leave no path of the output readable. A directory is known
+// as it is given and as the system resolves it, on Windows by its short names too, in any letter
+// case, with either separator and under \\?\.
+//
+// A value is compared as text and never looked up: it may lie on a mount whose server is gone, and a
+// job waits for this. So one that names a directory by another link than the job was given is kept.
 func OutsidePaths(values []string, dirs ...string) []string {
-	var held []string
-	for _, d := range dirs {
-		if d != "" {
-			held = append(held, spellings(d)...)
+	return outsidePaths(values, dirs, lookUp)
+}
+
+// outsidePaths is OutsidePaths, asking look (lookUp) for the spellings of each of dirs, and only
+// when a value reads as an absolute path.
+func outsidePaths(values, dirs []string, look func(dir string) [][]string) []string {
+	held := sync.OnceValue(func() (paths [][][]string) {
+		for _, d := range dirs {
+			if d = pathText(d); d == "" {
+				continue
+			}
+			for _, spellings := range look(d) {
+				var p [][]string
+				for _, s := range spellings {
+					p = append(p, strings.Split(comparablePath(s), "/"))
+				}
+				paths = append(paths, p)
+			}
 		}
-	}
+		return paths
+	})
 	return slices.DeleteFunc(slices.Clone(values), func(v string) bool {
-		return slices.ContainsFunc(spellings(v), func(v string) bool {
-			return slices.ContainsFunc(held, func(d string) bool { return strings.HasPrefix(d+"/", v+"/") })
-		})
+		v = comparablePath(pathText(v))
+		if v == "" {
+			return true
+		}
+		if v[0] != '/' && (len(v) < 2 || v[1] != ':') {
+			return false
+		}
+		names := strings.Split(v, "/")
+		return slices.ContainsFunc(held(), func(p [][]string) bool { return namesAbove(names, p) })
 	})
 }
 
-// spellings is p as a path to compare, as it is written and as the system resolves it. Only an
-// absolute path on this machine is looked up: any other text is no path, and a share's or a mapped
-// drive's would have jk ask its server.
-func spellings(p string) []string {
+// namesAbove reports whether names are the first of a path's, each in any of the path's spellings:
+// one path may mix Windows' short names with long ones.
+func namesAbove(names []string, spellings [][]string) bool {
+	for i, n := range names {
+		if !slices.ContainsFunc(spellings, func(s []string) bool { return i < len(s) && s[i] == n }) {
+			return false
+		}
+	}
+	return true
+}
+
+// lookUp is how the system spells dir, a directory of the job: as given and resolved, each with its
+// other spellings, which have as many names. One on a share or a mapped drive is as given alone:
+// its server is not asked again.
+func lookUp(dir string) [][]string {
+	if osfile.RemoteVolume(dir) != "" || osfile.NetworkDrive(dir) {
+		return [][]string{{dir}}
+	}
+	real := osfile.RealPath(dir)
+	out := [][]string{{dir, osfile.LongPath(dir), osfile.ShortPath(dir)}}
+	if real != dir && osfile.RemoteVolume(real) == "" {
+		out = append(out, []string{real, osfile.ShortPath(real)})
+	} else if real != dir {
+		out = append(out, []string{real})
+	}
+	return out
+}
+
+// pathText is p as a path is written: with no space around it, nor on Windows a namespace before it.
+func pathText(p string) string {
 	p = strings.TrimSpace(p)
 	if runtime.GOOS == "windows" {
 		p = withoutNamespace(p)
 	}
-	out := []string{comparablePath(p)}
-	if filepath.IsAbs(p) && osfile.RemoteVolume(p) == "" && !osfile.NetworkDrive(p) {
-		if r := comparablePath(osfile.RealPath(p)); r != out[0] {
-			out = append(out, r)
-		}
-	}
-	return out
+	return p
 }
 
 // comparablePath is p with forward slashes and none at its end, and in lower case on Windows.

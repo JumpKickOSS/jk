@@ -28,7 +28,8 @@ type Job struct {
 	ID     int64
 	Origin string
 	Verb   string
-	Dir    string
+	Dir    string // by its real path
+	Given  string // Dir as the client spelled it
 	// Request is the submit's params as received (Build, Args and Env included).
 	Request protocol.SubmitParams
 

@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
@@ -23,18 +25,18 @@ func (p *Pipeline) Secrets(j *daemon.Job) *secrets.Set {
 	}
 	if e, _, err := p.workspace(j.Dir); err == nil {
 		if w, _ := e.current(); w != nil {
-			set.Add(p.declaredSecrets(w, newJobEnv(j.Request.Env, p.cfg.Env()).lookup))
+			set.Add(p.declaredSecrets(w, j.Given, newJobEnv(j.Request.Env, p.cfg.Env()).lookup))
 		}
 	}
 	return set
 }
 
 // questionSecrets carries on ctx what w declares secret, for a question asked outside a job with the
-// client's environment env: the packs' answers that hold a value of it are kept in memory only, as
+// client's environment env in dir: the packs' answers that hold a value of it are kept in memory only, as
 // a job's are. grow adds what a workspace it widens to declares.
-func (p *Pipeline) questionSecrets(ctx context.Context, w *workspace.Workspace, env map[string]string) (_ context.Context, grow func(*workspace.Workspace)) {
+func (p *Pipeline) questionSecrets(ctx context.Context, w *workspace.Workspace, dir string, env map[string]string) (_ context.Context, grow func(*workspace.Workspace)) {
 	set, lookup := secrets.New(), newJobEnv(env, p.cfg.Env()).lookup
-	grow = func(w *workspace.Workspace) { set.Add(p.declaredSecrets(w, lookup)) }
+	grow = func(w *workspace.Workspace) { set.Add(p.declaredSecrets(w, dir, lookup)) }
 	grow(w)
 	return pack.WithSecrets(ctx, set), grow
 }
@@ -47,12 +49,13 @@ func (p *Pipeline) questionSecrets(ctx context.Context, w *workspace.Workspace, 
 // read as credentials, and what the jk.toml's settings take from the environment as one, whatever
 // table they stand in (workspace.Manifest.EnvUses). A value that is a directory of the workspace,
 // the home, jk's home or a directory above one of them is not one: every path the job says would
-// read as masked.
+// read as masked. given is the job's directory as its client spelled it, "" when there is none: the
+// workspace's are known by that spelling too.
 //
 // vars are the variables a credential is taken from, set or not and however short what they hold:
 // the names the .env files declare, and those the settings take as one (secrets.CredentialVars).
 // One whose own name reads as a credential need not be there.
-func (p *Pipeline) declaredSecrets(w *workspace.Workspace, lookup func(string) (string, bool)) (values, vars []string) {
+func (p *Pipeline) declaredSecrets(w *workspace.Workspace, given string, lookup func(string) (string, bool)) (values, vars []string) {
 	var dirs, forwarded, expanded []string
 	seen := map[string]bool{}
 	// add takes in the project at dir, whose settings read the .env files there and in roots.
@@ -91,6 +94,15 @@ func (p *Pipeline) declaredSecrets(w *workspace.Workspace, lookup func(string) (
 		}
 	}
 	places := append(slices.Clone(dirs), p.cfg.Home)
+	if given != "" {
+		places = append(places, given)
+		under := osfile.RealPath(given) + string(filepath.Separator)
+		for _, d := range dirs {
+			if rel, ok := strings.CutPrefix(d, under); ok {
+				places = append(places, filepath.Join(given, rel))
+			}
+		}
+	}
 	for _, name := range []string{"HOME", "USERPROFILE", "JK_HOME"} {
 		if v, ok := lookup(name); ok {
 			places = append(places, v)
