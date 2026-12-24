@@ -283,7 +283,7 @@ func readsBase(pa *PlannedAction) string {
 // toShared is rs (as a run reported it, paths absolute) as it may leave the machine: paths
 // relative to readsBase, as JSON. ok is false when it may not: a path outside the workspace
 // (it names this machine, and keys alike nowhere else), a variable that is a credential
-// (Executor.credential), a variable set in the job with no key seed in force (its value would enter the shared key as a plain digest, which a reader of the store could
+// (secrets.Set.Credential), a variable set in the job with no key seed in force (its value would enter the shared key as a plain digest, which a reader of the store could
 // search for a short value: action.EnvSeal), or a set over action.MaxSharedReadSet.
 func (x *Executor) toShared(pa *PlannedAction, rs *protocol.ExecReads) ([]byte, bool) {
 	base := readsBase(pa)
@@ -305,7 +305,7 @@ func (x *Executor) toShared(pa *PlannedAction, rs *protocol.ExecReads) ([]byte, 
 	out := protocol.ExecReads{Material: rs.Material}
 	seal := x.envSeal()
 	for _, n := range rs.Env {
-		if x.credential(n) {
+		if x.opts.Secrets.Credential(n) {
 			return nil, false
 		}
 		if _, set := x.opts.LookupEnv(n); set && seal == nil {
@@ -358,7 +358,7 @@ func (x *Executor) fromShared(pa *PlannedAction, shared []byte) (*protocol.ExecR
 	}
 	out := protocol.ExecReads{Material: rs.Material}
 	for _, n := range rs.Env {
-		if n == "" || strings.ContainsAny(n, "=\x00") || x.credential(n) {
+		if n == "" || strings.ContainsAny(n, "=\x00") || x.opts.Secrets.Credential(n) {
 			return nil, "it names the variable " + strconv.Quote(n)
 		}
 		out.Env = append(out.Env, n)

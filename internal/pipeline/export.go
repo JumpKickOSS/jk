@@ -46,6 +46,7 @@ func (p *Pipeline) ProjectExport(ctx context.Context, in protocol.ExportParams) 
 	if d := ls.unreadWarning(); d != nil {
 		out.Diagnostics = append(out.Diagnostics, *d)
 	}
+	ctx, _ = p.questionSecrets(ctx, w, env)
 	plan, err := mgr.Plan(ctx, pack.PlanRequest{Verb: "deps", Members: members, Locks: locks, ResolveModes: modes,
 		ResolveOnly: true, Request: &protocol.BuildRequest{Offline: in.Offline}})
 	var pe *pack.PlanError

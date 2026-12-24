@@ -105,8 +105,9 @@ environment; and what a credential-named setting of a manifest takes from it, wh
 is called (`[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`, or `password = "env:CI_VALUE"` in a
 plugin's table): the setting's expanded value and the value of each variable in it. A value of
 several lines is masked line by line. A name is a credential's when it contains `TOKEN`, `SECRET`,
-`KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or `CREDENTIAL`, or has `AUTH`, `PWD` or `DSN` as a word of
-its own (`BASIC_AUTH`, `npm_config__auth`, `DB_PWD`; not `AUTHOR`), unless that is only a final `KEY`
+`KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or `CREDENTIAL`, or has `AUTH`, `OAUTH`, `PWD`, `PASS`,
+`SSHPASS`, `PAT` or `DSN` as a word of its own (`BASIC_AUTH`, `npm_config__auth`, `GITHUB_PAT`; not
+`AUTHOR` or `PATH`), unless that is only a final `KEY`
 after `CACHE`, `FOREIGN`, `INDEX`, `PARTITION`, `PUBLIC`, `SHARD` or `SORT` (`CACHE_KEY`, but not
 `REMOTE_CACHE_KEY`).
 
@@ -129,7 +130,9 @@ and whatever either is called: it holds a digest, or an HMAC under the team's ke
 or when the variable is a credential, the result stays on this machine and jk does not ask the remote
 cache for it. A variable is one, for every module of the workspace and however short its value, when
 its name is a credential's, when a `.env` of the root or a member declares it, or when a
-credential-named setting takes it (`CI_VALUE` above). Under a seed the result may be shared: its key
+credential-named setting takes it (`CI_VALUE` above). A project a member builds from source, on disk
+or from git, counts as the workspace's own here, for the masks too, once jk has read it, which is
+before any step runs. Under a seed the result may be shared: its key
 holds the value only as that HMAC, and the uploaded record names the variables and holds neither
 digest nor HMAC of them. On your own machine, someone who can read `<home>` can guess a short value from
 its digest in a record, and the plans kept in `<home>/cache/plan` (readable by you alone) hold

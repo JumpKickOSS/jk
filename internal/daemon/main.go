@@ -15,26 +15,27 @@ import (
 
 	"golang.org/x/term"
 
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
 
 // Options configure Main, the jkd process.
 type Options struct {
-	Home          string              // the jk home, required
-	Version       string              // this jkd's version
-	BuildID       string              // optional build identity
-	IdleTimeout   time.Duration       // see Config.IdleTimeout
-	MaintainAfter time.Duration       // see Config.MaintainAfter
-	Transport     string              // "unix" or "tcp"; "" reads the environment
-	Runner        JobRunner           // see Config.Runner
-	Project       ProjectReader       // see Config.Project
-	Deps          DepsService         // see Config.Deps
-	Ops           OpsService          // see Config.Ops
-	Projects      ProjectService      // see Config.Projects
-	Ide           IdeService          // see Config.Ide
-	Journal       JobJournal          // see Config.Journal
-	Secrets       func(*Job) []string // see Config.Secrets
+	Home          string                  // the jk home, required
+	Version       string                  // this jkd's version
+	BuildID       string                  // optional build identity
+	IdleTimeout   time.Duration           // see Config.IdleTimeout
+	MaintainAfter time.Duration           // see Config.MaintainAfter
+	Transport     string                  // "unix" or "tcp"; "" reads the environment
+	Runner        JobRunner               // see Config.Runner
+	Project       ProjectReader           // see Config.Project
+	Deps          DepsService             // see Config.Deps
+	Ops           OpsService              // see Config.Ops
+	Projects      ProjectService          // see Config.Projects
+	Ide           IdeService              // see Config.Ide
+	Journal       JobJournal              // see Config.Journal
+	Secrets       func(*Job) *secrets.Set // see Config.Secrets
 	StatusExtra   func(*protocol.StatusResult)
 	Holds         func() []string // see Config.Holds
 	History       HistoryReader   // see Config.History
@@ -63,7 +64,7 @@ type Services struct {
 	Projects    ProjectService
 	Ide         IdeService
 	Journal     JobJournal
-	Secrets     func(*Job) []string
+	Secrets     func(*Job) *secrets.Set
 	History     HistoryReader
 	StatusExtra func(*protocol.StatusResult)
 	Packs       []string

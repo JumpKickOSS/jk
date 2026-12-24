@@ -75,6 +75,7 @@ func (p *Pipeline) sync(ctx context.Context, dir string, env map[string]string, 
 	// down, either of which may take longer than a host's idle bound (a download): each host is
 	// held from before the plan until then, so the host asked is the one that read the members.
 	out.release = holdAll(ctx, mgr, members)
+	ctx, _ = p.questionSecrets(ctx, w, env)
 	plan, err := mgr.Plan(ctx, req)
 	if err == nil {
 		// A host the plan cache answered for must hold the members it read.
@@ -113,8 +114,9 @@ func (p *Pipeline) sync(ctx context.Context, dir string, env map[string]string, 
 
 // planWidening plans req, widened as a build is when a pack finds member dependencies the
 // workspace did not declare (a Java member's sibling, a go.mod replace): req.Members grows to
-// their closure and the plan is made again.
-func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace, req *pack.PlanRequest, fetch func(context.Context, []protocol.Include) ([]protocol.Include, error)) (*pack.Plan, error) {
+// their closure and the plan is made again. widened hears a workspace that took in projects from
+// outside before the plan is.
+func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace, req *pack.PlanRequest, fetch func(context.Context, []protocol.Include) ([]protocol.Include, error), widened func(*workspace.Workspace)) (*pack.Plan, error) {
 	for round := 0; ; round++ {
 		plan, err := mgr.Plan(ctx, *req)
 		var pe *pack.PlanError
@@ -137,6 +139,7 @@ func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace
 				return nil, err2
 			}
 			w = w2
+			widened(w)
 			if req.Locks != nil {
 				_, req.Locks, req.ResolveModes = readLockState("", w, false, "")
 			}

@@ -119,10 +119,11 @@ refuses your credential, the seed it issued before is no longer used; while it i
   With a seed all of these are shared, but those of the next point.
 - Results keyed on a variable that is a credential, seed or not and however short its value. It is one
   when its name reads so: it contains `TOKEN`, `SECRET`, `KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or
-  `CREDENTIAL`, or has `AUTH`, `PWD` or `DSN` as a word of its own (a final `KEY` after `CACHE`,
+  `CREDENTIAL`, or has `AUTH`, `OAUTH`, `PWD`, `PASS`, `SSHPASS`, `PAT` or `DSN` as a word of its own (a final `KEY` after `CACHE`,
   `FOREIGN`, `INDEX`, `PARTITION`, `PUBLIC`, `SHARD` or `SORT` does not count, but `REMOTE_CACHE_KEY`
   does); when a `.env` of the workspace declares it; or when a setting with such a name takes it, in
-  any module (`API_TOKEN = "${CI_VALUE}"` makes `CI_VALUE` one everywhere). So no Go test result is
+  any module (`API_TOKEN = "${CI_VALUE}"` makes `CI_VALUE` one everywhere). The jk.toml and `.env` files of a project
+  built from source beside the workspace count too. So no Go test result is
   shared from a shell that has such a variable set, a `GITHUB_TOKEN` for one: run the tests that should
   be shared without it.
 - Results keyed on a file outside the workspace (it names your machine, and keys alike nowhere

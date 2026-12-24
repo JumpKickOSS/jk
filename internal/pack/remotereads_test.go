@@ -218,11 +218,12 @@ func TestAKeyThatHoldsASecretStaysHome(t *testing.T) {
 			pa.Key.Material = append(pa.Key.Material, protocol.KeyItem{Name: "env", Value: &text})
 		}
 		ctx := action.Uploading(context.Background(), w.uploads)
+		held := secrets.New()
 		if declared {
-			ctx = WithSecrets(ctx, secrets.New(secret))
+			held.Add([]string{secret}, nil)
 		}
 		for _, want := range []string{"succeeded", "cache-hit"} {
-			r, err := w.m.Run(ctx, w.s, "job", p, RunOptions{Sink: w}, nil, sched.KeepGoing)
+			r, err := w.m.Run(ctx, w.s, "job", p, RunOptions{Sink: w, Secrets: held}, nil, sched.KeepGoing)
 			if err != nil || !r.Success || statuses(r)["lib:toy:compile"] != want {
 				t.Fatalf("declared %v: %v %v, want %s", declared, err, statuses(r), want)
 			}
@@ -234,16 +235,16 @@ func TestAKeyThatHoldsASecretStaysHome(t *testing.T) {
 		if !declared && srv.Records() == 0 {
 			t.Error("nothing was shared without a secret: the test shows nothing")
 		}
-		held := false
+		inRecord := false
 		_ = filepath.WalkDir(filepath.Join(w.root, ".cache", "actions"), func(f string, d os.DirEntry, err error) error {
 			if err == nil && d.Type().IsRegular() {
 				b, _ := os.ReadFile(f)
-				held = held || strings.Contains(string(b), secret)
+				inRecord = inRecord || strings.Contains(string(b), secret)
 			}
 			return nil
 		})
-		if held == declared {
-			t.Errorf("declared %v: a local record holds the value: %v", declared, held)
+		if inRecord == declared {
+			t.Errorf("declared %v: a local record holds the value: %v", declared, inRecord)
 		}
 		srv.Close()
 	}

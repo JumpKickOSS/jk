@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -39,7 +40,7 @@ func TestJobSecretsAreMaskedEverywhere(t *testing.T) {
 	var observed []string
 	h := startDaemon(t, func(c *Config) {
 		c.Journal = journalAt{jr, ws}
-		c.Secrets = func(j *Job) []string { return []string{j.Request.Env["FOO_TOKEN"]} }
+		c.Secrets = func(j *Job) *secrets.Set { return secrets.New(j.Request.Env["FOO_TOKEN"]) }
 		c.Runner = RunnerFunc(func(ctx context.Context, j *Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
 			ref := protocol.StepRef{Member: protocol.RootMember, Step: "s1"}
 			emit(&protocol.Plan{Weight: 1, Members: []protocol.PlanMember{{Member: protocol.RootMember, Name: "app", Weight: 1,

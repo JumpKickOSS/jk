@@ -100,9 +100,8 @@ func WithJobEnv(ctx context.Context, env map[string]string) context.Context {
 	return context.WithValue(ctx, jobEnvKey{}, env)
 }
 
-// WithSecrets carries the job's secret values on ctx: a planning answer that holds one is kept in
-// memory only, and key material that holds one enters the record as its digest, the result staying
-// on this machine. A nil set changes nothing.
+// WithSecrets carries what the job holds secret on ctx: a planning answer that holds a value of it
+// is kept in memory only. A nil set changes nothing.
 func WithSecrets(ctx context.Context, set *secrets.Set) context.Context {
 	if set == nil {
 		return ctx
@@ -110,8 +109,8 @@ func WithSecrets(ctx context.Context, set *secrets.Set) context.Context {
 	return context.WithValue(ctx, secretsKey{}, set)
 }
 
-// secretsOf is the set WithSecrets carried, or nil.
-func secretsOf(ctx context.Context) *secrets.Set {
+// SecretsOf is the set WithSecrets carried, or nil.
+func SecretsOf(ctx context.Context) *secrets.Set {
 	s, _ := ctx.Value(secretsKey{}).(*secrets.Set)
 	return s
 }

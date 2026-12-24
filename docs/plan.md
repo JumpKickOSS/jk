@@ -1153,8 +1153,9 @@ made locally. The same rule holds for the planned key: an env input's value, and
 marks as made of variables' values (`KeyItem.env`) or of a file that may hold a login
 (`KeyItem.personal`), enter it sealed, and with no seed or a credential's variable the action is
 host-only: neither uploaded nor asked for (`internal/pack/envkeys.go`). A credential's variable is
-one by its name, by a `.env`, or by a credential-named setting of any member that takes it
-(`RunOptions.Credentials`), whatever its value's length. Values enter a shared key as an HMAC under the seed (`JK_CACHE_KEY_SEED`, `[cache]
+one by its name, by a `.env`, or by a credential-named setting of any member or included project that takes it, whatever
+its value's length: the job's `secrets.Set`, which the masks, the planning answers and the runs
+share and which grows as the job learns of its workspace. Values enter a shared key as an HMAC under the seed (`JK_CACHE_KEY_SEED`, `[cache]
 key-seed-file`, else the service's `GET /v0/key-seed`); read-set files are pruned with the last
 record naming them (`READS`) (`internal/action/remotereads.go`, `seed.go`,
 `TestReadKeyedResultsShareThroughTheRemote`, `TestRemoteCacheSharesReadKeyedTestResults`; user

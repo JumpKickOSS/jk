@@ -30,6 +30,7 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 		return out, err
 	}
 	w, mgr := e.current()
+	ctx, grow := p.questionSecrets(ctx, w, env)
 	asked, members, err := depsMembers(w, loc, in.Members)
 	if err != nil {
 		return out, err
@@ -54,7 +55,7 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 		f := &sourceFetch{lock: ls.lock, offline: in.Offline, note: func(string) {}}
 		return f.fetch(ctx, p.gitStore(), incs)
 	}
-	plan, err := planWidening(ctx, mgr, w, &req, fetch)
+	plan, err := planWidening(ctx, mgr, w, &req, fetch, grow)
 	// The hosts are asked next: one the plan cache answered for must hold what it read.
 	if err == nil {
 		if err = primeAll(mgr, plan); errors.Is(err, pack.ErrStalePlan) {
@@ -173,6 +174,7 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if err != nil {
 		return out, err
 	}
+	ctx, _ = p.questionSecrets(ctx, w, env)
 	if _, err := mgr.Plan(ctx, pack.PlanRequest{Verb: "deps", Members: members, ReadOnly: true}); err != nil {
 		var pe *pack.PlanError
 		if errors.As(err, &pe) {

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -59,15 +60,15 @@ func TestLooksSecret(t *testing.T) {
 		"FOO_TOKEN": true, "db_password": true, "API_KEY": true, "AWS_SECRET_ACCESS_KEY": true,
 		"GPG_PASSPHRASE": true, "MY_CREDENTIALS": true, "SMTP_PASSWD": true,
 		"KEY": true, "clientSecret": true, "KEY_FILE": true, "CACHE_KEY_SEED": true, "SECRET_CACHE_KEY": true, "RESORT_KEY": true,
-		"HOME": false, "PATH": false, "NODE_ENV": false, "": false,
+		"HOME": false, "NODE_ENV": false, "": false,
 		// A key that is looked up, or public, opens nothing.
 		"CACHE_KEY": false, "CI_CACHE_KEY": false, "sort-key": false, "publicKey": false, "PARTITION_KEY": false,
 		// These open something, whatever word stands before the key.
 		"PAGERDUTY_ROUTING_KEY": true, "AZURE_STORAGE_PRIMARY_KEY": true, "COSMOS_PRIMARY_KEY": true, "ENCRYPTION_LOOKUP_KEY": true,
 		"REMOTE_CACHE_KEY": true, "remoteCacheKey": true, "AUTH_CACHE_KEY": true,
 		// auth, pwd and dsn count as words of their own.
-		"BASIC_AUTH": true, "npm_config__auth": true, "_auth": true, "basicAuth": true, "AUTH": true, "DB_PWD": true, "SENTRY_DSN": true,
-		"AUTHOR": false, "GIT_AUTHOR_NAME": false, "XAUTHORITY": false, "DSNAME": false,
+		"BASIC_AUTH": true, "npm_config__auth": true, "_auth": true, "DB_PASS": true, "GITHUB_PAT": true, "pass": true, "SSHPASS": true, "OAUTH": true, "basicAuth": true, "AUTH": true, "DB_PWD": true, "SENTRY_DSN": true,
+		"AUTHOR": false, "GIT_AUTHOR_NAME": false, "XAUTHORITY": false, "DSNAME": false, "PATH": false, "COMPASS": false, "PASSTHROUGH": false, "BYPASS": false, "PATTERN": false,
 		// Places.
 		"PWD": false, "OLDPWD": false, "SSH_AUTH_SOCK": false,
 	} {
@@ -189,5 +190,33 @@ func TestCredentialVars(t *testing.T) {
 	})
 	if want := []string{"CI_VALUE", "REGION", "CI_OTHER", "CI_TOKEN"}; !slices.Equal(got, want) {
 		t.Errorf("CredentialVars = %q, want %q", got, want)
+	}
+}
+
+// A set grows as a job learns of more: what was added masks from then on, for all who hold it, while
+// others read it, and what it held stays.
+func TestSetGrows(t *testing.T) {
+	s := New("fake-value-1")
+	var readers sync.WaitGroup
+	for range 4 {
+		readers.Go(func() {
+			for range 200 {
+				_ = s.String("fake-value-1 fake-value-2")
+				_ = s.Credential("CI_VALUE")
+			}
+		})
+	}
+	s.Add([]string{"fake-value-2", "tiny"}, []string{"CI_VALUE"})
+	s.Add(nil, nil)
+	readers.Wait()
+	if got := s.String("fake-value-1 fake-value-2 tiny"); got != "*** *** tiny" || s.Len() != 2 {
+		t.Errorf("masked %q, %d values", got, s.Len())
+	}
+	if !s.Credential("CI_VALUE") || !s.Credential("API_TOKEN") || s.Credential("CI_MODE") {
+		t.Error("the variables a credential is taken from are not the set's")
+	}
+	var none *Set
+	if none.Credential("CI_VALUE") || !none.Credential("API_TOKEN") || none.Len() != 0 || none.In("x") || none.InJSON([]byte("x")) {
+		t.Error("the nil set")
 	}
 }

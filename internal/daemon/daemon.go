@@ -74,7 +74,7 @@ type Config struct {
 	// Secrets is the secret values of a job, asked once at submit: every event the job appends
 	// (and so its record, its transcript and every client stream) has them masked. Nil masks
 	// nothing.
-	Secrets func(*Job) []string
+	Secrets func(*Job) *secrets.Set
 	// History answers history/*, tests/flaky, tests/slowest and steps/slowest. Nil: answered
 	// unsupported ("this jkd keeps no history").
 	History HistoryReader
@@ -620,7 +620,7 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams, follower *rpc.Conn)
 	jctx, cancel := context.WithCancelCause(gctx)
 	j.cancel = cancel
 	if d.cfg.Secrets != nil {
-		j.secrets = secrets.New(d.cfg.Secrets(j)...)
+		j.secrets = d.cfg.Secrets(j)
 	}
 	started := &protocol.JobStarted{Origin: p.Origin, Verb: p.Verb, Dir: p.Dir}
 	if d.cfg.Journal != nil && p.Verb != VerbSelftest {

@@ -592,15 +592,13 @@ func (j *Job) waitFlushed(conn *rpc.Conn, seq int64) {
 	}
 }
 
-// Secrets is what the job's events have masked: its declared secret values (Config.Secrets).
+// Secrets is what the job's events have masked: its declared secret values (Config.Secrets). A
+// runner that learns of more adds them before the work they belong to says anything.
 func (j *Job) Secrets() *secrets.Set { return j.secrets }
 
 // mask is e and its encoding raw with the job's secrets masked: as they came when they hold none,
 // else the masked encoding and the event decoded from it.
 func (j *Job) mask(e protocol.JobEvent, raw json.RawMessage) (protocol.JobEvent, json.RawMessage) {
-	if j.secrets == nil {
-		return e, raw
-	}
 	masked := j.secrets.JSON(raw)
 	if bytes.Equal(masked, raw) {
 		return e, raw

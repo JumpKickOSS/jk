@@ -12,6 +12,7 @@ import (
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/action/httpcache/cachetest"
 	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -38,6 +39,8 @@ func TestWhatTookTheEnvironmentIsSealedOrStaysHome(t *testing.T) {
 	personal := func(pa *PlannedAction) {
 		pa.Key.Material = append(pa.Key.Material, protocol.KeyItem{Name: "user-config", Digest: action.EnvDigest("zq9x7"), Personal: true})
 	}
+	held := secrets.New()
+	held.Add(nil, []string{"CI_VALUE"})
 	env := map[string]string{"CI_X": "zq9x7", "CI_PASSWORD": "zq9x7", "CI_VALUE": "zq9x7"}
 	for _, tc := range []struct {
 		name   string
@@ -68,7 +71,7 @@ func TestWhatTookTheEnvironmentIsSealedOrStaysHome(t *testing.T) {
 					tc.mark(p.Actions[step])
 					return w, func() string {
 						r, err := w.m.Run(action.Uploading(context.Background(), w.uploads), w.s, "job", p,
-							RunOptions{Sink: w, Credentials: []string{"CI_VALUE"}, LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}, nil, sched.KeepGoing)
+							RunOptions{Sink: w, Secrets: held, LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}, nil, sched.KeepGoing)
 						if err != nil || !r.Success {
 							t.Fatalf("run: %v %v", err, statuses(r))
 						}
@@ -137,7 +140,9 @@ func TestAReadSetOverACredentialStaysHome(t *testing.T) {
 	root := t.TempDir()
 	pa := &PlannedAction{Root: root, Dir: filepath.Join(root, "b")}
 	for _, credentials := range [][]string{nil, {"CI_VALUE"}} {
-		x := &Executor{opts: RunOptions{Credentials: credentials, LookupEnv: func(string) (string, bool) { return "", false }}}
+		held := secrets.New()
+		held.Add(nil, credentials)
+		x := &Executor{opts: RunOptions{Secrets: held, LookupEnv: func(string) (string, bool) { return "", false }}}
 		_, leaves := x.toShared(pa, &protocol.ExecReads{Env: []string{"CI_VALUE"}})
 		_, why := x.fromShared(pa, []byte(`{"env":["CI_VALUE"]}`))
 		if want := credentials == nil; leaves != want || (why == "") != want {

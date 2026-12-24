@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -49,7 +51,13 @@ func TestSecretsAreWhatTheWorkspaceDeclares(t *testing.T) {
 		{"a verb nothing plans", &daemon.Job{Verb: "doctor", Dir: root, Request: protocol.SubmitParams{Env: env}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := p.Secrets(tc.job)
+			if tc.want == nil {
+				if n := p.Secrets(tc.job).Len(); n != 0 {
+					t.Errorf("%d secrets", n)
+				}
+				return
+			}
+			got, _ := declaredBy(t, p, tc.job)
 			slices.Sort(got)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("Secrets = %q, want %q", got, tc.want)
@@ -73,7 +81,7 @@ func TestSecretsOfTheSettingsThatTakeOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close(context.Background())
-	got := p.Secrets(&daemon.Job{Verb: "test", Dir: root, Request: protocol.SubmitParams{Env: map[string]string{
+	got, _ := declaredBy(t, p, &daemon.Job{Verb: "test", Dir: root, Request: protocol.SubmitParams{Env: map[string]string{
 		"CI_VALUE": "fake-value-1", "CI_FLAG": "true", "CI_MODE": "plain-mode", "CI_DB": "fake-db-2",
 		"PLAIN_NAME": "plain-value", "SMTP_PASSWORD": "fake-smtp-3", "CI_TOKEN": "undeclared-token",
 	}}})
@@ -85,23 +93,106 @@ func TestSecretsOfTheSettingsThatTakeOne(t *testing.T) {
 	}
 }
 
-// The variables the job takes a credential from are known by name, whatever module's manifest or
-// .env file says so and whether or not they are set.
-func TestCredentialVars(t *testing.T) {
-	root := t.TempDir()
-	writeFiles(t, root, map[string]string{
-		"jk.toml":     "name = \"ws\"\n[workspace]\nmembers = [\"app\", \"lib\"]\n",
-		".env":        "ROOT_FILE=x\n",
-		"app/jk.toml": "name = \"app\"\n[test]\nenv = [{ API_TOKEN = \"${CI_VALUE}\", MODE = \"${CI_MODE}\", KEY_FILE = \"${HOME}/k\" }]\n",
-		"lib/jk.toml": "name = \"lib\"\n",
-		"lib/.env":    "LIB_FILE=y\n",
+// declaredBy is what the workspace of j's directory declares secret against j's environment.
+func declaredBy(t *testing.T, p *Pipeline, j *daemon.Job) (values, vars []string) {
+	t.Helper()
+	e, _, err := p.workspace(j.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := e.current()
+	return p.declaredSecrets(w, newJobEnv(j.Request.Env, p.cfg.Env()).lookup)
+}
+
+// An included project's credentials are the job's as the workspace's own are: those of its members,
+// and of its own root's jk.toml and .env, which no member need be. The variables are known by name,
+// whichever module's manifest or .env file says so and whether or not they are set.
+func TestSecretsOfAnIncludedProject(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	writeFiles(t, base, map[string]string{
+		"ws/jk.toml":       "name = \"ws\"\n[workspace]\nmembers = [\"app\", \"lib\"]\n",
+		"ws/.env":          "ROOT_FILE=x\n",
+		"ws/app/jk.toml":   "name = \"app\"\n[test]\nenv = [{ API_TOKEN = \"${CI_VALUE}\", MODE = \"${CI_MODE}\", KEY_FILE = \"${HOME}/k\" }]\n",
+		"ws/lib/jk.toml":   "name = \"lib\"\n",
+		"ws/lib/.env":      "LIB_FILE=y\n",
+		"inc/jk.toml":      "name = \"inc\"\n[workspace]\nmembers = [\"core\"]\n[test]\nenv = [{ DB_PASSWORD = \"${INC_ROOT}\" }]\n",
+		"inc/.env":         "INC_FILE=fake-file-3\n",
+		"inc/core/jk.toml": "name = \"core\"\n[test]\nenv = [{ API_TOKEN = \"${INC_CORE}-${INC_FILE}\" }]\n",
 	})
+	p, err := New(Config{Home: filepath.Join(base, ".home"), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
 	w, err := workspace.Load(root, workspace.LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := credentialVars(w), []string{"CI_VALUE", "LIB_FILE", "ROOT_FILE"}; !slices.Equal(got, want) {
-		t.Errorf("credentialVars = %q, want %q", got, want)
+	env := map[string]string{"INC_ROOT": "fake-root-1", "INC_CORE": "fake-core-2"}
+	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	sorted := func(s []string) []string { slices.Sort(s); return slices.Compact(s) }
+	own := []string{"CI_VALUE", "LIB_FILE", "ROOT_FILE"}
+	if _, vars := p.declaredSecrets(w, lookup); !slices.Equal(sorted(vars), own) {
+		t.Errorf("the workspace's own: %q, want %q", vars, own)
+	}
+	if w, err = w.Include([]protocol.Include{{Name: "inc", Dir: filepath.Join(base, "inc")}}, workspace.LoadOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// A question asked outside a job that widens to it holds them too.
+	own1, err := workspace.Load(root, workspace.LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, grow := p.questionSecrets(context.Background(), own1, env)
+	if held := pack.SecretsOf(ctx); held.In("fake-root-1") {
+		t.Error("held before it is known")
+	} else if grow(w); !held.In("fake-root-1") {
+		t.Error("the question does not hold what the project it widened to declares")
+	}
+	values, vars := p.declaredSecrets(w, lookup)
+	if want := sorted(append(own, "INC_CORE", "INC_FILE", "INC_ROOT")); !slices.Equal(sorted(vars), want) {
+		t.Errorf("with the included project: %q, want %q", vars, want)
+	}
+	for _, want := range []string{"fake-root-1", "fake-core-2", "fake-file-3", "fake-core-2-fake-file-3"} {
+		if !slices.Contains(values, want) {
+			t.Errorf("values %q lack %s", values, want)
+		}
+	}
+}
+
+// A manifest edited while the job waited for its workspace is the one the job reads its secrets
+// from, as its packs plan from it.
+func TestSecretsOfAManifestEditedWhileTheJobWaited(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"jk.toml": "name = \"app\"\n"})
+	p, err := New(Config{Home: filepath.Join(root, ".home"), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	job := &daemon.Job{Verb: "test", Dir: root, Request: protocol.SubmitParams{Env: map[string]string{"CI_VALUE": "fake-value-1"}}}
+	held := p.Secrets(job)
+	e, _, err := p.workspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.run.Lock(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.runVerbOnce(pack.WithSecrets(context.Background(), held), job, "test", protocol.BuildRequest{}, func(protocol.JobEvent) {})
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond) // the job has read the workspace and waits
+	writeFiles(t, root, map[string]string{"jk.toml": "name = \"app\"\n[test]\nenv = [{ API_TOKEN = \"${CI_VALUE}\" }]\n"})
+	e.run.Unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := held.String("fake-value-1"); got != secrets.Mask || !held.Credential("CI_VALUE") {
+		t.Errorf("the edit's credential is not held: %q", got)
 	}
 }
 
@@ -120,7 +211,7 @@ func TestSecretsAreNoDirectoryOfTheJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close(context.Background())
-	got := p.Secrets(&daemon.Job{Verb: "test", Dir: root, Request: protocol.SubmitParams{Env: map[string]string{
+	got, _ := declaredBy(t, p, &daemon.Job{Verb: "test", Dir: root, Request: protocol.SubmitParams{Env: map[string]string{
 		"HOME": home, "CI_DIR": root, "CI_BASE": base, "CI_REL": "2026.12.1",
 	}}})
 	if want := []string{home + "/.aws/test"}; !slices.Equal(got, want) {

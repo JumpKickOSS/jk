@@ -17,6 +17,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 )
@@ -28,60 +30,91 @@ const Mask = "***"
 // holding PORT=8080 or MODE=test would turn every "8080" and "test" in build output into Mask.
 const MinLength = 6
 
-// Set is an immutable set of secret values. The nil *Set masks nothing.
+// Set is what a job holds secret: values, and the variables a credential is taken from. It only
+// grows (Add), as the job learns of more of its workspace, and is safe for concurrent use. The nil
+// *Set masks nothing.
 type Set struct {
-	values  []string // longest first, then by value
-	escaped [][]byte // each value as it appears inside a JSON string
+	add  sync.Mutex
+	held atomic.Pointer[held]
 }
 
-// New is the set of values at least MinLength long; nil when there are none. A value of several
-// lines is masked whole and by each of its lines: output is recorded a line at a time.
+// held is a Set at one moment, never changed.
+type held struct {
+	values  []string // longest first, then by value
+	escaped [][]byte // each value as it appears inside a JSON string
+	vars    []string
+}
+
+// New is the set of values.
 func New(values ...string) *Set {
-	var keep []string
+	s := &Set{}
+	s.Add(values, nil)
+	return s
+}
+
+// Add puts into the set the values at least MinLength long, and vars, the names of variables a
+// credential is taken from. A value of several lines is masked whole and by each of its lines:
+// output is recorded a line at a time.
+func (s *Set) Add(values, vars []string) {
+	s.add.Lock()
+	defer s.add.Unlock()
+	h := &held{}
+	if was := s.held.Load(); was != nil {
+		h.values, h.vars = slices.Clone(was.values), slices.Clone(was.vars)
+	}
 	for _, v := range values {
 		if len(v) >= MinLength {
-			keep = append(keep, v)
+			h.values = append(h.values, v)
 		}
 		if !strings.ContainsAny(v, "\r\n") {
 			continue
 		}
 		for line := range strings.FieldsFuncSeq(v, func(r rune) bool { return r == '\r' || r == '\n' }) {
 			if line = strings.TrimSpace(line); len(line) >= MinLength {
-				keep = append(keep, line)
+				h.values = append(h.values, line)
 			}
 		}
 	}
-	if len(keep) == 0 {
-		return nil
-	}
-	slices.SortFunc(keep, func(a, b string) int {
+	slices.SortFunc(h.values, func(a, b string) int {
 		return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b))
 	})
-	keep = slices.Compact(keep)
-	s := &Set{values: keep}
-	for _, v := range keep {
+	h.values = slices.Compact(h.values)
+	for _, v := range h.values {
 		enc, _ := json.Marshal(v)
-		s.escaped = append(s.escaped, enc[1:len(enc)-1])
+		h.escaped = append(h.escaped, enc[1:len(enc)-1])
 	}
-	return s
+	h.vars = append(h.vars, vars...)
+	slices.Sort(h.vars)
+	h.vars = slices.Compact(h.vars)
+	s.held.Store(h)
+}
+
+// now is the set as it is; a nil one is empty.
+func (s *Set) now() *held {
+	if s != nil {
+		if h := s.held.Load(); h != nil {
+			return h
+		}
+	}
+	return &held{}
 }
 
 // Len is how many values the set holds.
-func (s *Set) Len() int {
-	if s == nil {
-		return 0
-	}
-	return len(s.values)
+func (s *Set) Len() int { return len(s.now().values) }
+
+// Credential reports whether a variable is a credential: its name LooksSecret, or one is taken
+// from it, whatever its value.
+func (s *Set) Credential(variable string) bool {
+	return LooksSecret(variable) || slices.ContainsFunc(s.now().vars, func(v string) bool { return strings.EqualFold(v, variable) })
 }
 
 // String replaces every occurrence of a secret in text with Mask. Secrets that overlap are masked
 // together, so no piece of either is left.
-func (s *Set) String(text string) string {
-	if s == nil || text == "" {
-		return text
-	}
+func (s *Set) String(text string) string { return s.now().mask(text) }
+
+func (h *held) mask(text string) string {
 	var spans [][2]int
-	for _, v := range s.values {
+	for _, v := range h.values {
 		for from := 0; ; {
 			i := strings.Index(text[from:], v)
 			if i < 0 {
@@ -116,7 +149,8 @@ func (s *Set) String(text string) string {
 // that is not JSON has the secrets' JSON renderings masked in its raw bytes rather than let
 // through.
 func (s *Set) JSON(data []byte) []byte {
-	if s == nil || !s.inJSON(data) {
+	h := s.now()
+	if !h.inJSON(data) {
 		return data
 	}
 	var v any
@@ -124,12 +158,12 @@ func (s *Set) JSON(data []byte) []byte {
 	dec.UseNumber()
 	if err := dec.Decode(&v); err != nil || dec.More() {
 		out := data
-		for _, e := range s.escaped {
+		for _, e := range h.escaped {
 			out = bytes.ReplaceAll(out, e, []byte(Mask))
 		}
 		return out
 	}
-	out, err := json.Marshal(s.value(v))
+	out, err := json.Marshal(h.value(v))
 	if err != nil {
 		return []byte(`{}`)
 	}
@@ -137,15 +171,15 @@ func (s *Set) JSON(data []byte) []byte {
 }
 
 // InJSON reports whether a secret appears inside data, as it would inside a JSON string.
-func (s *Set) InJSON(data []byte) bool { return s != nil && s.inJSON(data) }
+func (s *Set) InJSON(data []byte) bool { return s.now().inJSON(data) }
 
 // In reports whether a secret appears in text.
 func (s *Set) In(text string) bool {
-	return s != nil && slices.ContainsFunc(s.values, func(v string) bool { return strings.Contains(text, v) })
+	return slices.ContainsFunc(s.now().values, func(v string) bool { return strings.Contains(text, v) })
 }
 
-func (s *Set) inJSON(data []byte) bool {
-	for _, e := range s.escaped {
+func (h *held) inJSON(data []byte) bool {
+	for _, e := range h.escaped {
 		if bytes.Contains(data, e) {
 			return true
 		}
@@ -153,17 +187,17 @@ func (s *Set) inJSON(data []byte) bool {
 	return false
 }
 
-func (s *Set) value(v any) any {
+func (h *held) value(v any) any {
 	switch t := v.(type) {
 	case string:
-		return s.String(t)
+		return h.mask(t)
 	case []any:
 		for i := range t {
-			t[i] = s.value(t[i])
+			t[i] = h.value(t[i])
 		}
 	case map[string]any:
 		for k, e := range t {
-			t[k] = s.value(e)
+			t[k] = h.value(e)
 		}
 	}
 	return v
@@ -172,9 +206,9 @@ func (s *Set) value(v any) any {
 // secretWords mark a declared name as a credential wherever they stand in it.
 var secretWords = []string{"TOKEN", "SECRET", "KEY", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL"}
 
-// shortWords mark one only as a word of its own (BASIC_AUTH, npm_config__auth, DB_PWD, SENTRY_DSN):
-// within a longer word they say something else (AUTHOR).
-var shortWords = []string{"AUTH", "PWD", "DSN"}
+// shortWords mark one only as a word of its own (BASIC_AUTH, npm_config__auth, DB_PWD, GITHUB_PAT):
+// within a longer word they say something else (AUTHOR, COMPASS, PATH).
+var shortWords = []string{"AUTH", "OAUTH", "PWD", "PASS", "SSHPASS", "PAT", "DSN"}
 
 // lookupWords stand before a final KEY that opens nothing: what a cache, a table or a queue files
 // a thing under, or the public half of a pair. A word credentials use too (a routing key, a primary
@@ -182,8 +216,8 @@ var shortWords = []string{"AUTH", "PWD", "DSN"}
 var lookupWords = []string{"CACHE", "FOREIGN", "INDEX", "PARTITION", "PUBLIC", "SHARD", "SORT"}
 
 // LooksSecret reports whether a declared variable name reads as a credential: it says token,
-// secret, key, password, passwd, passphrase or credential, or has auth, pwd or dsn as a word of its
-// own, in any case. A name whose one such word is a final KEY after one of lookupWords does not
+// secret, key, password, passwd, passphrase or credential, or has one of shortWords as a word of
+// its own, in any case. A name whose one such word is a final KEY after one of lookupWords does not
 // (CACHE_KEY, sort-key, publicKey), but the key of a remote cache does; nor does one of placeNames
 // (PWD).
 func LooksSecret(name string) bool {

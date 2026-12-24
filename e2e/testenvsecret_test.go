@@ -243,3 +243,87 @@ env = [{ DATABASE_URL = "postgres://u:${E2E_X}@db", DB_USER = "${E2E_X}", PRIVAT
 		})
 	}
 }
+
+const testIncludedSecretTest = `package com.example.app;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+import org.junit.jupiter.api.Test;
+
+class ReadsTest {
+    @Test
+    void readsWhatTheLibraryTakes() {
+        assertNotNull(System.getenv("E2E_SHORT"));
+        System.out.println("long is " + System.getenv("E2E_LONG"));
+    }
+}
+`
+
+// TestCredentialsOfAnIncludedProjectAreTheJobs: a project a member builds from source, on disk or
+// from git, takes a credential from the shell in its own jk.toml. The first job of a daemon, which
+// learns of that project only as it plans, holds the variables as credentials all the same: the
+// value a test of the workspace's own prints is masked in its output, its record and its replay, and
+// the result, keyed on them, stays home under the team's key seed too, however short a value.
+func TestCredentialsOfAnIncludedProjectAreTheJobs(t *testing.T) {
+	parallel(t, jvmSlots)
+	const long, short = "fake-included-91", "zq9x7"
+	caller := []string{"E2E_LONG=" + long, "E2E_SHORT=" + short}
+	for _, tc := range []struct {
+		name             string
+		git, prints, own bool
+	}{{"on disk", false, true, false}, {"on disk, the short one alone", false, false, false}, {"from git", true, true, false}, {"from git, the short one alone", true, false, false},
+		{"no credential of anyone's", false, false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := cachetest.New()
+			defer srv.Close()
+			srv.Seed, srv.SeedID = []byte(strings.Repeat("team seed ", 4)), "s1"
+			e := javaEnv(t)
+			e.vars = append(e.vars, privateUserEnv(t, e.user)...)
+			e.vars = append(e.vars, "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_WRITE=1")
+			root := t.TempDir()
+			lib, app := filepath.Join(root, "lib"), filepath.Join(root, "app")
+			sourceLib(t, lib, "1.0.0", "source")
+			if !tc.own {
+				manifest := filepath.Join(lib, "jk.toml")
+				write(t, manifest, read(t, manifest)+"\n[test]\nenv = [{ API_TOKEN = \"${E2E_LONG}\", SMTP_PASSWORD = \"${E2E_SHORT}\" }]\n")
+			}
+			dep := `{ path = "../lib" }`
+			if tc.git {
+				u, _ := gitRepo(t, e, lib, "v1.0.0")
+				dep = `{ git = "` + u + `", tag = "v1.0.0" }`
+			}
+			sourceApp(t, app, dep)
+			test := testIncludedSecretTest
+			if !tc.prints {
+				test = strings.Replace(test, `System.out.println("long is " + System.getenv("E2E_LONG"));`, "", 1)
+			}
+			writeAll(t, filepath.Join(app, "src/test/java/com/example/app/ReadsTest.java"), test)
+
+			r := firstJavaBuildEnv(t, e, app, caller, "-O", "jsonl", "test")
+			if st := stepStatuses(t, r.stdout)[". app:java:test"]; r.code != 0 || st != "succeeded" {
+				t.Fatalf("java:test %q: %s", st, tail(r.String(), 20))
+			}
+			if strings.Contains(r.stdout+r.stderr, long) || tc.prints && !strings.Contains(r.stdout, "long is ***") {
+				t.Errorf("the run's output does not mask what it prints: %s", tail(r.String(), 20))
+			}
+			e.stopDaemon() // flushes the uploads
+			_ = filepath.WalkDir(filepath.Join(e.home, "journal"), func(p string, d fs.DirEntry, err error) error {
+				if err == nil && d.Type().IsRegular() {
+					if b, _ := os.ReadFile(p); strings.Contains(string(b), long) {
+						t.Errorf("%s holds the value", p)
+					}
+				}
+				return nil
+			})
+			tests := 0
+			for _, k := range srv.RecordKeys() {
+				if strings.Contains(srv.Record(k), "KIND java:test\n") {
+					tests++
+				}
+			}
+			if (tests > 0) != tc.own || srv.Records() == 0 {
+				t.Errorf("the service holds %d test results of %d records, want shared %v", tests, srv.Records(), tc.own)
+			}
+		})
+	}
+}

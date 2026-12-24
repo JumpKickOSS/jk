@@ -494,7 +494,7 @@ func (m *Manager) planCall(ctx context.Context, ps *planSession, h *Host, d prot
 	if err != nil {
 		return false, nil
 	}
-	private := secretsOf(ctx).InJSON(b) || secretIn(params, b, append([]string{m.cfg.WorkspaceRoot}, dirs...))
+	private := SecretsOf(ctx).InJSON(b) || secretIn(params, b, append([]string{m.cfg.WorkspaceRoot}, dirs...))
 	m.memo.put(key, b, st, now, private)
 	return false, nil
 }
@@ -636,7 +636,7 @@ func (m *Manager) collectCall(ctx context.Context, h *Host, p protocol.CollectPa
 		return err
 	}
 	if b, err := json.Marshal(r); err == nil {
-		m.memo.put(key, b, nil, now, secretsOf(ctx).InJSON(b)) // a report's text may hold one
+		m.memo.put(key, b, nil, now, SecretsOf(ctx).InJSON(b)) // a report's text may hold one
 	}
 	return nil
 }

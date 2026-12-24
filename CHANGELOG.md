@@ -165,8 +165,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   read the same.
 - **A credential the test environment takes from the shell is masked in output.** With
   `[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`, a test that printed the token had it shown and
-  recorded, unless `CI_VALUE` was in a `.env` or named in `[env]`. Names with `AUTH`, `PWD` or `DSN` as a
-  word (`BASIC_AUTH`, `DB_PWD`, `SENTRY_DSN`) count as credentials too.
+  recorded, unless `CI_VALUE` was in a `.env` or named in `[env]`. Names with `AUTH`, `PWD`,
+  `PASS`, `PAT` or `DSN` as a word (`BASIC_AUTH`, `DB_PASS`, `GITHUB_PAT`) count as credentials too.
 - **`go list` and `git` no longer get jk's own secrets** (the remote cache's token and key seed,
   `JK_REPO_*`), as other processes a build starts do not.
 - **No cache record holds a value a setting takes from the environment.** Records held it as text, and a

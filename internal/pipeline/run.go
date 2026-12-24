@@ -24,6 +24,7 @@ import (
 	"jumpkick.build/jk/internal/releasetree"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -36,7 +37,11 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	}
 	// Whether what the job stores goes to the remote cache is the job's own (remote.go), and
 	// why it does not under a CI set by hand is an info fact, once.
-	ctx, note := p.jobUploads(pack.WithSecrets(ctx, job.Secrets()), job)
+	held := job.Secrets()
+	if held == nil {
+		held = secrets.New()
+	}
+	ctx, note := p.jobUploads(pack.WithSecrets(ctx, held), job)
 	if note != "" {
 		emit(&protocol.Note{Text: note})
 	}
@@ -160,11 +165,6 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if err != nil {
 		return configFailure(emit, err), nil
 	}
-	p.probeWindows(workspace.OutputDir(p.cfg.Home, loc.Root), filepath.Join(p.cfg.Home, "cache"))
-	// Every job, not only the first: a clean may have taken the output tree's ignore file with it.
-	if err := workspace.NoteOutputDir(p.cfg.Home, loc.Root); err != nil {
-		p.log.Warn("cannot mark the output tree", "workspace", loc.Root, "err", err)
-	}
 	if p.admit != nil {
 		// Waits only while jkd's own memory is near its limit (after a collection shows it is):
 		// a job started then would push the daemon past it.
@@ -185,11 +185,35 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if _, err := p.machine.Wait(ctx, p.shedIdle, func(s string) { emit(&protocol.Note{Text: s}) }); err != nil {
 		return protocol.JobOutcome{}, err
 	}
-	if err := e.run.Lock(ctx, func(s string) { emit(&protocol.Note{Text: s}) }); err != nil {
-		return protocol.JobOutcome{}, err
+	for {
+		if err := e.run.Lock(ctx, func(s string) { emit(&protocol.Note{Text: s}) }); err != nil {
+			return protocol.JobOutcome{}, err
+		}
+		// The workspace as it is now: a manifest may have been edited while the job waited.
+		again, l, err := p.workspace(job.Dir)
+		if err != nil {
+			e.run.Unlock()
+			return configFailure(emit, err), nil
+		}
+		loc = l
+		if again == e {
+			break
+		}
+		e.run.Unlock() // the directory is another workspace's now
+		e = again
 	}
 	defer e.run.Unlock()
+	p.probeWindows(workspace.OutputDir(p.cfg.Home, loc.Root), filepath.Join(p.cfg.Home, "cache"))
+	// Every job, not only the first: a clean may have taken the output tree's ignore file with it.
+	if err := workspace.NoteOutputDir(p.cfg.Home, loc.Root); err != nil {
+		p.log.Warn("cannot mark the output tree", "workspace", loc.Root, "err", err)
+	}
 	w, mgr := e.current()
+	env := newJobEnv(maps.Clone(job.Request.Env), p.cfg.Env())
+	// What is held secret grows with what the job knows of its workspace, before a pack is asked
+	// about it: the masks, the planning answers and the runs, the early ones too, share the set.
+	held := pack.SecretsOf(ctx)
+	held.Add(p.declaredSecrets(w, env.lookup))
 
 	if req.Profile != "" {
 		if w.Manifest == nil {
@@ -277,8 +301,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		}
 	}
 
-	env := newJobEnv(maps.Clone(job.Request.Env), p.cfg.Env()).withoutSecrets(verb)
-	credentials := credentialVars(w)
+	env = env.withoutSecrets(verb)
 	r := newRun(p, job, w, emit)
 	planStart := time.Now()
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }, jobEnv: job.Request.Env}
@@ -335,7 +358,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	var early *pack.Early
 	if p.runsEarly(req) {
 		early = mgr.NewEarly(pack.WithJobEnv(ctx, env.vars), pack.EarlyOptions{
-			Options: pack.RunOptions{LookupEnv: env.lookup, Env: env.environ(), Credentials: credentials, Force: req.Force, Packages: fetcher, OnProcess: procs.add},
+			Options: pack.RunOptions{LookupEnv: env.lookup, Env: env.environ(), Secrets: held, Force: req.Force, Packages: fetcher, OnProcess: procs.add},
 			Run: func(ctx context.Context, sj sched.Job) (*sched.Result, error) {
 				sj.ID, sj.MaxParallel = "job-"+strconv.FormatInt(job.ID, 10)+"-early", req.Workers
 				run := sj.Runner
@@ -403,6 +426,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 				return configFailure(emit, err2), nil
 			}
 			w, r.w = w2, w2
+			held.Add(p.declaredSecrets(w, env.lookup))
 			ids = withIncluded(w, ids)
 			if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
 				return configFailure(emit, err2), nil
@@ -542,7 +566,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	early.Wait()
 	p.prefetchPackages(ctx, plan, fetcher)
-	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Credentials: credentials, Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
+	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Secrets: held, Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
 		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root), ContainerTimes: p.containerTimes(w.Root),
 		// A submitter that streams only failed cases needs no replayed passing case: the

@@ -61,10 +61,11 @@ type RunOptions struct {
 	// the keyed value put back, so a variable keyed as unset is unset in the process. Nil takes
 	// the manager's base environment (Config.Env), the one hosts and workers get.
 	Env []string
-	// Credentials are the variables the job takes a credential from, whatever they are called: a
-	// result keyed on the value of one stays on this machine (Executor.credential).
-	Credentials []string
-	Packages    PackageFetcher
+	// Secrets is what the job holds secret: key material that holds one of its values enters the
+	// record as a digest, and a result keyed on that or on a variable that is a credential
+	// (secrets.Set.Credential) stays on this machine.
+	Secrets  *secrets.Set
+	Packages PackageFetcher
 	// Force runs every action, storing the results, without consulting the cache.
 	Force bool
 	// Offline is the job's setting: every execution is told (ExecuteParams.Offline), and jkd
@@ -908,7 +909,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 	p := &prepared{env: map[string]string{}, byName: map[string][]string{}, tcToken: pa.Toolchain,
 		checks: map[string]inputCheck{}}
 	kb := action.NewKey(pa.Kind).Task(pa.ID).Producer(pa.Key.Version)
-	env := x.envKeys(ctx)
+	env := x.envKeys()
 	seal := func(name, value string, vars []string) string {
 		tok, home := env.token(name, value, vars)
 		if home {
@@ -1102,7 +1103,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 		}
 	}
 	for _, k := range pa.Key.Material {
-		if sealed(k) || k.Value != nil && env.hidden.In(*k.Value) {
+		if sealed(k) || k.Value != nil && env.secrets.In(*k.Value) {
 			// It took a value from the environment: a record never holds one.
 			kb.InputToken("key", k.Name, seal("key:"+k.Name, itemText(k), k.Env))
 		} else if k.Value != nil {
