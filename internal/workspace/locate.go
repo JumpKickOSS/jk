@@ -86,6 +86,9 @@ type Location struct {
 	Member string
 	// Group is the group root that lists Root, or that holds Start when Root is ""; "" when none.
 	Group string
+	// Home is the user's home where the search ended in it with a native file there and found no Root:
+	// a jk.toml beside that file would make the home Start's project. "" otherwise.
+	Home string
 }
 
 // LocateOptions tune Locate and Open.
@@ -95,8 +98,8 @@ type LocateOptions struct {
 	Ceilings []string
 	// Home is the user's home as the environment names it, "" for none: a search that starts below
 	// it ends in it, and takes it for the root only by its own jk.toml, or by a native workspace
-	// file that lists the member Start is in. A native file lying there (a stray package.json) makes
-	// no project of what is below.
+	// file that lists the member Start is in. A stray native file there makes no project of what is
+	// below.
 	Home string
 }
 
@@ -120,6 +123,7 @@ func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
 	// workspace root (a directory with no jk.toml whose native workspace file names members,
 	// go.work) and every group root.
 	var project, wsRoot, nativeRoot string
+	strayHome := ""
 	var groups []string
 	probe := newClimbProbe(ClimbNames(claims))
 	ask := opts.Load.NativeMembers != nil
@@ -139,8 +143,8 @@ climb:
 		case "group":
 			groups = append(groups, dir)
 			if project == "" && wsRoot == "" && nativeRoot == "" {
-				// Start is the group's own: a project above that it lies in by chance (a
-				// package.json in a home directory) is not Start's.
+				// Start is the group's own: a project above it (of a stray
+				// native file) is not Start's.
 				break climb
 			}
 			continue
@@ -151,6 +155,9 @@ climb:
 		}
 		if project == "" && wsRoot == "" && nativeRoot == "" && (hasManifest || dir != home && hasMarker(claims, names)) {
 			project = dir
+		}
+		if dir == home && !hasManifest && len(claims.matchNative(names)) > 0 {
+			strayHome = home
 		}
 		settingsOnly := func() bool {
 			m, err := os.ReadFile(filepath.Join(dir, ManifestName))
@@ -196,6 +203,9 @@ climb:
 		ws, loc.Root, loc.Member = w, project, "."
 	case len(outside) > 0:
 		ws, loc.Root = outside[0], outside[0].Root
+	}
+	if loc.Root == "" {
+		loc.Home = strayHome
 	}
 	// The group: the nearest group root above Root (or above Start) decides; a root it does not
 	// list is standalone.

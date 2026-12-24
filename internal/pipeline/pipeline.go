@@ -635,7 +635,11 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 		return nil, loc, err
 	}
 	if w == nil || loc.Root == "" {
-		return nil, loc, &noWorkspaceError{&workspace.Error{Msg: fmt.Sprintf("%s is in no jk workspace or project (no %s, and no file a pack recognises%s)", dir, workspace.ManifestName, p.recognised())}}
+		msg := fmt.Sprintf("%s is in no jk workspace or project (no %s, and no file a pack recognises%s)", dir, workspace.ManifestName, p.recognised())
+		if loc.Home != "" {
+			msg += fmt.Sprintf("; the search ended at your home, %s: a %s there makes it a project", loc.Home, workspace.ManifestName)
+		}
+		return nil, loc, &noWorkspaceError{&workspace.Error{Msg: msg}}
 	}
 	p.mu.Lock()
 	e = p.workspaces[loc.Root]

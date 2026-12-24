@@ -278,6 +278,9 @@ func TestAgentsLeaveTheHomeAlone(t *testing.T) {
 	if got := wired(plain); !slices.Equal(got, wiring) {
 		t.Errorf("the folder it ran in holds %v, want %v", got, wiring)
 	}
+	if r := e.jk(plain, "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "the search ended at your home, ") || !strings.Contains(r.stdout+r.stderr, "a jk.toml there makes it a project") {
+		t.Errorf("jk build below the home does not say where the search ended: %s", r)
+	}
 	if r := e.jk(e.user, "agents", "--all"); r.code != 0 {
 		t.Fatalf("jk agents --all in the home: %s", r)
 	}

@@ -153,6 +153,9 @@ func TestOpenStopsAtTheUsersHome(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if _, stray := tt.home["jk.toml"]; (loc.Home != "") != (tt.root == "" && len(tt.home) > 0 && !stray) {
+				t.Errorf("the home named: %q", loc.Home)
+			}
 			if loc.Root != at(tt.root) || loc.Member != tt.member {
 				t.Errorf("root %q member %q, want %q %q", loc.Root, loc.Member, at(tt.root), tt.member)
 			}
