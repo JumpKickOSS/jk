@@ -8,6 +8,7 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.JkConfig;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.testing.LoopbackHttp;
@@ -149,8 +150,10 @@ class RepoMissesTest {
         RepoGroup group = remoteGroup(tmp);
         assertThatThrownBy(() -> emptyRemote.repo(tmp, "empty").fetchArtifact(LIB))
                 .isInstanceOf(MavenRepo.ArtifactNotFoundException.class);
-        Instant begun = Instant.now().plusMillis(1);
-        while (!Instant.now().isAfter(begun)) Thread.onSpinWait();
+        // The memo's own clock: it counts milliseconds, so a finer one can be ahead of it within one.
+        Instant answered = Clock.SYSTEM.instant();
+        while (!Clock.SYSTEM.instant().isAfter(answered)) Thread.onSpinWait();
+        Instant begun = Clock.SYSTEM.instant();
 
         SessionContext.installConfig(JkConfig.empty().withOffline(true));
         group.forgetMiss(LIB, begun);
