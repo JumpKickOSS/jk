@@ -71,6 +71,9 @@ final class LockfileAssembler {
     /** As {@link #notAsked}, for rows the replaced lock held that no repository publishes any more. */
     private final Map<String, Set<String>> gone = new ConcurrentSkipListMap<>();
 
+    /** Warnings of this machine's own platform's artifacts that no repository publishes. */
+    private final Set<String> lackedHere = new ConcurrentSkipListSet<>();
+
     private Function<String, Set<String>> familyOf = pkg -> Set.of();
 
     /** The replaced lock's rows that pin a file, by {@code <package key>@<version>}. */
@@ -223,6 +226,7 @@ final class LockfileAssembler {
                 + String.join(", ", platforms)
                 + ": the lock before this one held it, and no repository publishes it now; a build there fails until"
                 + " one does and `jk lock` runs again"));
+        lackedHere.forEach(progress::warning);
         Map<String, List<String>> platformsByName = new HashMap<>();
         for (Lockfile.Artifact row : packages) {
             if (!row.platforms().isEmpty()) platformsByName.put(row.name(), row.platforms());
@@ -461,9 +465,11 @@ final class LockfileAssembler {
      * downloaded, as every row's is. Another platform's: the digest the replaced lock holds ({@link
      * #held}), else the one its repository publishes beside it ({@code .sha256}) when there is one,
      * else the artifact is downloaded to digest it. One no repository publishes is noted and left out
-     * ({@link #unpublished}): that platform's build lacks it, and says so. So is one that cannot be
-     * asked for offline when the replaced lock left it out too ({@link #heldForOthersOnly}), with a
-     * warning; any other, and this host's own, fails, naming it.
+     * ({@link #unpublished}): that platform's build lacks it, and says so. This host's
+     * own is a warning here too, as a lock that holds no other platform's either shows its build
+     * nothing. One that cannot be asked for offline is left out with a warning when the replaced
+     * lock left it out too ({@link #heldForOthersOnly}); any other, and this host's own, fails,
+     * naming it.
      */
     private Lockfile.Artifact platformRow(
             Resolution.ResolvedModule mod,
@@ -476,7 +482,8 @@ final class LockfileAssembler {
         String source;
         @Nullable String checksum;
         Platform host = Platform.host();
-        boolean ours = host != null && platforms.contains(host.word());
+        String here = host == null ? null : host.word();
+        boolean ours = here != null && platforms.contains(here);
         Lockfile.Artifact kept = ours ? null : heldRow(mod, coord, group);
         Optional<RepoGroup.RepoPublished> published =
                 ours || kept != null ? Optional.empty() : group.tryPublishedSha256(coord);
@@ -502,9 +509,18 @@ final class LockfileAssembler {
                 unpublished.put(mod.module(), platforms);
                 Lockfile.Artifact had = held.get(mod.module() + "@" + mod.version());
                 if (had != null) {
-                    List<String> lost =
-                            platforms.stream().filter(had.platforms()::contains).toList();
+                    List<String> lost = platforms.stream()
+                            .filter(had.platforms()::contains)
+                            .filter(p -> !p.equals(here))
+                            .toList();
                     if (!lost.isEmpty()) left(gone, coord, lost);
+                }
+                if (ours) {
+                    String ga = coord.group() + ":" + coord.artifact();
+                    lackedHere.add(LockOrchestrator.NO_ROW + ga + " " + coord.version() + " (" + coord.classifier()
+                            + ") for " + here + ", this machine's platform: no repository publishes it, so a"
+                            + " build here lacks it; where nothing needs it, leave it out with `exclude = [\"" + ga
+                            + "\"]` on the dependency that brings it");
                 }
                 Log.info("no repository publishes " + coord + " (for " + String.join(", ", platforms)
                         + "); the lock holds no row for it");

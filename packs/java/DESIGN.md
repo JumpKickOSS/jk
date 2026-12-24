@@ -369,7 +369,9 @@ and the solve is online. Offline, a platform that lock has no row for, while it 
 of the package at the version, is left out again with a warning; this host's own fails the lock. The
 lock does not say which platforms it was made for, so one added to `lock-platforms` offline gets the
 same warning. A platform's row keeps its edge onto an artifact of that platform nobody publishes, and
-a build there is refused over it (`FrozenCoverage.missingRow`).
+a build there is refused over it (`FrozenCoverage.missingRow`), naming the `exclude` that leaves it
+out, since another `jk lock` does not add it. When no platform the lock covers has the artifact, no
+row shows that: an online `jk lock` warns when it is the platform of the machine it runs on.
 
 What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape

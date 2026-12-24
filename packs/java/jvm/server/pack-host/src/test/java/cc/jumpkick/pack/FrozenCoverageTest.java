@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,7 +45,7 @@ class FrozenCoverageTest {
     @Test
     void a_dep_without_a_row_is_named_with_the_row_that_needs_it() {
         Lockfile lock = LockRows.lock(APP);
-        assertThat(FrozenCoverage.missingRow(lock, Set.of(), LINUX))
+        assertThat(what(FrozenCoverage.missingRow(lock, Set.of(), LINUX)))
                 .isEqualTo("it has no row for g:lib, which g:app 1.0 depends on");
         assertThat(FrozenCoverage.refusal("app", FrozenCoverage.missingRow(lock, Set.of(), LINUX)))
                 .isEqualTo("jk-lock.toml does not cover app's jk.toml: it has no row for g:lib, which g:app 1.0"
@@ -91,7 +92,8 @@ class FrozenCoverageTest {
             })
     void a_frozen_build_needs_its_platforms_row(String locked, String host, String gap) {
         Lockfile lock = platformLock(locked.split(" "));
-        assertThat(FrozenCoverage.missingPlatform(lock, Platform.parse(host))).isEqualTo(gap);
+        assertThat(what(FrozenCoverage.missingPlatform(lock, Platform.parse(host))))
+                .isEqualTo(gap);
     }
 
     @Test
@@ -104,7 +106,7 @@ class FrozenCoverageTest {
 
     @Test
     void a_host_no_lock_covers_is_refused_once_a_row_is_per_platform() {
-        assertThat(FrozenCoverage.missingPlatform(platformLock("linux-amd64"), null))
+        assertThat(what(FrozenCoverage.missingPlatform(platformLock("linux-amd64"), null)))
                 .startsWith("this host is no platform a lock covers (linux-amd64, linux-arm64, darwin-amd64,");
     }
 
@@ -130,12 +132,74 @@ class FrozenCoverageTest {
             assertThat(FrozenCoverage.missingPlatform(lock, Platform.parse(covered)))
                     .isNull();
         }
-        assertThat(FrozenCoverage.missingRow(lock, Set.of(), Platform.parse("windows-amd64")))
+        assertThat(what(FrozenCoverage.missingRow(lock, Set.of(), Platform.parse("windows-amd64"))))
                 .isEqualTo("it holds no windows-amd64 artifact of g:ssl (g:ssl:jar:windows-x86_64), which"
                         + " g:fx:jar:win 1.0 depends on there");
         Platform arm = Platform.parse("darwin-arm64");
         assertThat(FrozenCoverage.missingRow(lock, Set.of(), arm)).isNull();
-        assertThat(FrozenCoverage.missingPlatform(lock, arm)).startsWith("it holds no darwin-arm64 artifact of g:ssl");
+        assertThat(what(FrozenCoverage.missingPlatform(lock, arm)))
+                .startsWith("it holds no darwin-arm64 artifact of g:ssl");
+    }
+
+    /**
+     * One platform's jar needs every artifact it names: another family's jar of the module being there
+     * excuses none. An ordinary row, every platform's, has no such excuse either.
+     */
+    @Test
+    void one_platforms_row_needs_each_of_the_artifacts_it_names() {
+        String plain = "g:ssl:jar:windows-x86_64";
+        Lockfile.Artifact ssl = platformJar(plain, List.of("windows-amd64"));
+        Lockfile.Artifact win =
+                platformJar("g:fx:jar:win", List.of("windows-amd64"), plain + "@1.0", plain + "-fedora@1.0");
+        Platform windows = Platform.parse("windows-amd64");
+        assertThat(refused(new Lockfile(List.of(win, ssl)), windows))
+                .contains("it holds no windows-amd64 artifact of g:ssl (g:ssl:jar:windows-x86_64-fedora), which"
+                        + " g:fx:jar:win 1.0 depends on there");
+        assertThat(refused(new Lockfile(List.of(win, ssl)), LINUX)).isNull();
+
+        Lockfile.Artifact every = platformJar("g:fx:jar:", List.of(), plain + "@1.0", plain + "-fedora@1.0");
+        assertThat(refused(new Lockfile(List.of(every, ssl)), windows))
+                .contains("it has no row for g:ssl, which g:fx 1.0 depends on; run `jk lock`");
+        assertThat(refused(new Lockfile(List.of(platformJar("g:fx:jar:", List.of(), plain + "@1.0"), ssl)), windows))
+                .isNull();
+    }
+
+    /**
+     * A lock that holds other rows of this platform was made for it: an artifact it lacks is one no
+     * repository published, which locking again does not change. Where nothing shows that, {@code jk
+     * lock} is the way out.
+     */
+    @Test
+    void a_gap_locking_again_does_not_close_names_the_exclusion() {
+        String excluded = "no repository published it for windows-amd64 when the lock was written, so `jk lock` adds it"
+                + " only once one does; where nothing needs it, leave it out with `exclude = [\"g:ssl\"]` on the"
+                + " dependency that brings it";
+        Platform windows = Platform.parse("windows-amd64");
+        Lockfile.Artifact win = platformJar("g:fx:jar:win", List.of("windows-amd64"), "g:ssl:jar:windows-x86_64@1.0");
+        assertThat(refused(new Lockfile(List.of(win)), windows))
+                .isEqualTo("jk-lock.toml does not cover app's jk.toml: it holds no windows-amd64 artifact of g:ssl"
+                        + " (g:ssl:jar:windows-x86_64), which g:fx:jar:win 1.0 depends on there; " + excluded);
+
+        Lockfile.Artifact mac = platformJar("g:ssl:jar:osx-x86_64", List.of("darwin-amd64"));
+        Lockfile.Artifact ssl = platformJar("g:ssl:jar:", List.of(), "g:ssl:jar:osx-x86_64@1.0");
+        Lockfile.Artifact other = platformJar("g:fx:jar:win", List.of("windows-amd64"));
+        assertThat(refused(new Lockfile(List.of(ssl, mac, other)), windows))
+                .isEqualTo("jk-lock.toml does not cover app's jk.toml: it holds no windows-amd64 artifact of g:ssl,"
+                        + " which g:ssl 1.0 depends on per platform (it holds darwin-amd64's); " + excluded);
+        assertThat(refused(new Lockfile(List.of(ssl, mac)), windows))
+                .contains("lock-platforms")
+                .endsWith("; run `jk lock` to complete it");
+    }
+
+    private static @Nullable String what(FrozenCoverage.@Nullable Gap gap) {
+        return gap == null ? null : gap.what();
+    }
+
+    /** The refusal of a build on {@code host} over {@code lock}'s rows, or null. */
+    private static @Nullable String refused(Lockfile lock, Platform host) {
+        FrozenCoverage.Gap gap = FrozenCoverage.missingRow(lock, Set.of(), host);
+        if (gap == null) gap = FrozenCoverage.missingPlatform(lock, host);
+        return gap == null ? null : FrozenCoverage.refusal("app", gap);
     }
 
     private static Lockfile.Artifact platformJar(String name, List<String> platforms, String... deps) {
@@ -169,7 +233,7 @@ class FrozenCoverageTest {
                 version = "3.40.1"
                 """);
         List<PluginContributions.LockClosureDep> closures = PluginContributions.lockClosures(quarkus, dir);
-        assertThat(FrozenCoverage.missingClosure(LockRows.lock(APP, LIB), closures))
+        assertThat(what(FrozenCoverage.missingClosure(LockRows.lock(APP, LIB), closures)))
                 .isEqualTo("it has no quarkus/deployment entries (the closure the quarkus plugin resolves for the"
                         + " lock)");
         assertThat(FrozenCoverage.missingClosure(LockRows.lock(APP, LIB), List.of()))

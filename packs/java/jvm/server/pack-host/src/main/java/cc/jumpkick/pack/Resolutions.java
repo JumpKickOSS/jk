@@ -527,7 +527,7 @@ final class Resolutions {
         Lockfile lock;
         if (locked != null && "frozen".equals(mode)) {
             lock = locked;
-            String gap = FrozenCoverage.gap(lock, eff, m.dir(), served(m));
+            FrozenCoverage.Gap gap = FrozenCoverage.gap(lock, eff, m.dir(), served(m));
             if (gap != null) throw new IllegalStateException(FrozenCoverage.refusal(m.name(), gap));
         } else {
             RepoGroup repos = repositories(eff, cas);

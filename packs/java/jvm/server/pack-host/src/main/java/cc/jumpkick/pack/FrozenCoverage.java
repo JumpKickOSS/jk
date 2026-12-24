@@ -37,14 +37,32 @@ final class FrozenCoverage {
 
     private FrozenCoverage() {}
 
+    /** What a lock lacks, as words for the error, and what the person can do about it. */
+    record Gap(String what, String remedy) {
+
+        /** One a lock made again closes. */
+        static Gap of(String what) {
+            return new Gap(what, "run `jk lock` to complete it");
+        }
+
+        /** {@code ga}'s artifact for {@code platform}, which the lock was made for: no repository had it. */
+        static Gap unpublished(String what, String ga, String platform) {
+            return new Gap(
+                    what,
+                    "no repository published it for " + platform + " when the lock was written, so `jk lock` adds it"
+                            + " only once one does; where nothing needs it, leave it out with `exclude = [\"" + ga
+                            + "\"]` on the dependency that brings it");
+        }
+    }
+
     /**
-     * What {@code lock} lacks for {@code m} built as {@code eff}, as words for the error, or null when
-     * it covers it. {@code siblings} are the {@code group:artifact}s the workspace's members serve,
+     * What {@code lock} lacks for the member in {@code dir} built as {@code eff}, or null when it
+     * covers it. {@code siblings} are the {@code group:artifact}s the workspace's members serve,
      * which have no row of their own.
      */
-    static @Nullable String gap(Lockfile lock, JkBuild eff, Path dir, Set<String> siblings) {
+    static @Nullable Gap gap(Lockfile lock, JkBuild eff, Path dir, Set<String> siblings) {
         Platform host = Platform.host();
-        String row = missingRow(lock, siblings, host);
+        Gap row = missingRow(lock, siblings, host);
         if (row == null) row = missingPlatform(lock, host);
         if (row == null) row = missingPlugin(lock, eff, dir);
         if (row != null || !PluginShapes.anyLockClosure(eff, dir)) return row;
@@ -60,10 +78,10 @@ final class FrozenCoverage {
      * {@code plugin} row, a row for other bytes than the declaration names, or no closure for a
      * plugin that forks ({@link ThirdPartyPlugins#covers}).
      */
-    static @Nullable String missingPlugin(Lockfile lock, JkBuild eff, Path dir) {
+    static @Nullable Gap missingPlugin(Lockfile lock, JkBuild eff, Path dir) {
         for (PluginDeclaration d : eff.plugins()) {
             String gap = ThirdPartyPlugins.covers(ThirdPartyPlugins.row(lock, d), d, dir);
-            if (gap != null) return gap;
+            if (gap != null) return Gap.of(gap);
         }
         return null;
     }
@@ -71,10 +89,11 @@ final class FrozenCoverage {
     /**
      * The first artifact a row of {@code lock} that a build for {@code host} takes depends on that has
      * no row, said, or null. Another platform's row may name one no repository publishes: that is that
-     * platform's gap. One row may be several platforms' and name one for each: it lacks the host's
-     * alone, which {@link #missingPlatform} says while another of them has a row.
+     * platform's gap. A row several platforms take may name one for each: it lacks the host's alone,
+     * which {@link #missingPlatform} says while another of them has a row. One platform's row needs
+     * every artifact it names.
      */
-    static @Nullable String missingRow(Lockfile lock, Set<String> siblings, @Nullable Platform host) {
+    static @Nullable Gap missingRow(Lockfile lock, Set<String> siblings, @Nullable Platform host) {
         String word = host == null ? null : host.word();
         Set<String> names = new HashSet<>();
         Set<String> perPlatform = new HashSet<>();
@@ -85,17 +104,19 @@ final class FrozenCoverage {
         for (Lockfile.Artifact a : lock.artifacts()) {
             if (!a.takenOn(word)) continue;
             Set<String> elsewhere = new HashSet<>();
-            if (!a.platforms().isEmpty()) {
+            if (a.platforms().size() > 1) {
                 for (String dep : a.deps()) if (perPlatform.contains(name(dep))) elsewhere.add(ga(name(dep)));
             }
             for (String dep : a.deps()) {
                 String name = name(dep);
                 if (names.contains(name) || siblings.contains(ga(name)) || elsewhere.contains(ga(name))) continue;
-                if (!a.platforms().isEmpty()) {
-                    return "it holds no " + word + " artifact of " + ga(name) + " (" + name + "), which " + a.name()
-                            + " " + a.version() + " depends on there";
+                if (word != null && !a.platforms().isEmpty()) {
+                    String what = "it holds no " + word + " artifact of " + ga(name) + " (" + name + "), which "
+                            + a.name() + " " + a.version() + " depends on there";
+                    return Gap.unpublished(what, ga(name), word);
                 }
-                return "it has no row for " + ga(name) + ", which " + ga(a.name()) + " " + a.version() + " depends on";
+                return Gap.of("it has no row for " + ga(name) + ", which " + ga(a.name()) + " " + a.version()
+                        + " depends on");
             }
         }
         return null;
@@ -105,9 +126,10 @@ final class FrozenCoverage {
      * The first edge whose classifier names the platform that has no row for {@code host}, said, or
      * null: a row's edges onto another platform-marked artifact of one {@code group:artifact} hold
      * one for each platform the lock covers, and the host's is missing when the lock was made for
-     * other platforms ({@code [java.resolve] lock-platforms}) or no repository publishes it.
+     * other platforms ({@code [java.resolve] lock-platforms}) or no repository publishes it. Another
+     * row of the host's platform shows that the lock was made for it.
      */
-    static @Nullable String missingPlatform(Lockfile lock, @Nullable Platform host) {
+    static @Nullable Gap missingPlatform(Lockfile lock, @Nullable Platform host) {
         Map<String, Lockfile.Artifact> byName = new HashMap<>();
         for (Lockfile.Artifact a : lock.artifacts()) byName.put(a.name(), a);
         String word = host == null ? null : host.word();
@@ -122,23 +144,27 @@ final class FrozenCoverage {
             }
             for (var e : covered.entrySet()) {
                 if (word != null && e.getValue().contains(word)) continue;
+                String needed = " " + e.getKey() + ", which " + ga(a.name()) + " " + a.version()
+                        + " depends on per platform (it holds " + String.join(", ", e.getValue()) + "'s";
+                if (word != null
+                        && lock.artifacts().stream().anyMatch(r -> r.platforms().contains(word))) {
+                    return Gap.unpublished("it holds no " + word + " artifact of" + needed + ")", e.getKey(), word);
+                }
                 String which = word == null
                         ? "this host is no platform a lock covers (" + Platform.words(Platform.ALL) + "), and"
                         : "it holds no " + word + " artifact of";
-                return which + " " + e.getKey() + ", which " + ga(a.name()) + " " + a.version()
-                        + " depends on per platform (it holds " + String.join(", ", e.getValue())
-                        + "'s; [java.resolve] lock-platforms names the platforms a lock covers)";
+                return Gap.of(which + needed + "; [java.resolve] lock-platforms names the platforms a lock covers)");
             }
         }
         return null;
     }
 
     /** The first of {@code closures} (the member's module is the lock's own) {@code lock} has no row for, said, or null. */
-    static @Nullable String missingClosure(Lockfile lock, List<PluginContributions.LockClosureDep> closures) {
+    static @Nullable Gap missingClosure(Lockfile lock, List<PluginContributions.LockClosureDep> closures) {
         for (var closure : closures) {
             if (ToolEntry.resolvedIn(lock.tools(), closure.resolvedBy(), "") == null) {
-                return "it has no " + closure.resolvedBy() + " entries (the closure the "
-                        + closure.manifest().id() + " plugin resolves for the lock)";
+                return Gap.of("it has no " + closure.resolvedBy() + " entries (the closure the "
+                        + closure.manifest().id() + " plugin resolves for the lock)");
             }
         }
         return null;
@@ -157,7 +183,7 @@ final class FrozenCoverage {
     }
 
     /** The error of a frozen resolve whose lock does not cover {@code member}'s manifest. */
-    static String refusal(String member, String gap) {
-        return "jk-lock.toml does not cover " + member + "'s jk.toml: " + gap + "; run `jk lock` to complete it";
+    static String refusal(String member, Gap gap) {
+        return "jk-lock.toml does not cover " + member + "'s jk.toml: " + gap.what() + "; " + gap.remedy();
     }
 }

@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -286,7 +287,8 @@ class ThirdPartyPinsTest {
             if (c.gap() == null) assertThat(gap).as(c.name()).isNull();
             else assertThat(gap).as(c.name()).contains(c.gap());
         }
-        String refusal = FrozenCoverage.refusal("demo", ThirdPartyPlugins.covers(null, d, tmp));
+        String missing = Objects.requireNonNull(ThirdPartyPlugins.covers(null, d, tmp));
+        String refusal = FrozenCoverage.refusal("demo", FrozenCoverage.Gap.of(missing));
         assertThat(refusal).contains("jk-lock.toml does not cover demo's jk.toml", "run `jk lock`");
     }
 

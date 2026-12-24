@@ -310,6 +310,42 @@ class LockPlatformsTest {
         assertThat(lock.artifacts()).noneMatch(r -> r.name().equals("org.demo:ssl:jar:" + DETECTED.get(missing)));
     }
 
+    /**
+     * This machine's own platform without a jar is said when the lock is made: where no other platform
+     * the lock covers has one either, its rows show nothing and the build passes without the jar.
+     */
+    @Test
+    void this_machines_own_artifact_that_nobody_publishes_is_said(@TempDir Path dir) throws Exception {
+        String v = MavenStub.freshVersion();
+        MavenStub stub = tcnative(v, "${os.detected.classifier}");
+        DETECTED.forEach((platform, c) -> {
+            if (!platform.equals(host)) stub.bytes(jarPath(v, c), jar(c));
+        });
+        JkBuild project = project("org.demo:tcnative", "=" + v);
+        for (List<Platform> platforms : List.of(List.of(Platform.parse(host)), Platform.ALL)) {
+            warnings.clear();
+            clean();
+            Lockfile lock = orchestrator(dir, platforms).lock(project, List.of(), true, warned);
+
+            assertThat(lock.artifacts()).noneMatch(r -> r.platforms().contains(host));
+            assertThat(warnings)
+                    .singleElement()
+                    .asString()
+                    .contains(
+                            "no row of org.demo:tcnative " + v + " (" + DETECTED.get(host) + ") for " + host + ",",
+                            "no repository publishes",
+                            "`exclude = [\"org.demo:tcnative\"]`");
+        }
+
+        String other = host.equals("darwin-arm64") ? "linux-amd64" : "darwin-arm64";
+        http.served().remove(jarPath(v, Objects.requireNonNull(DETECTED.get(other))));
+        stub.bytes(jarPath(v, Objects.requireNonNull(DETECTED.get(host))), jar("ours"));
+        warnings.clear();
+        clean();
+        orchestrator(dir.resolve("elsewhere"), Platform.ALL).lock(project, List.of(), true, warned);
+        assertThat(warnings).as("another platform's is that platform's").isEmpty();
+    }
+
     private static Lockfile.Artifact atVersion(Lockfile.Artifact r, String version) {
         return new Lockfile.Artifact(
                         r.name(),

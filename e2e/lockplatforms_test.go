@@ -241,7 +241,7 @@ tcnative = "org.demo:tcnative:1.0"
 
 // api takes fx's jar of each platform, whose POM takes ssl's of the same one, and ssl has none for one
 // platform: the lock holds that platform's fx row with its edge onto the missing jar, so a build there
-// is refused naming ssl, and every other platform's builds.
+// is refused naming ssl and the exclusion that leaves it out, and every other platform's builds.
 func TestJavaLockNamesAPlatformsMissingArtifact(t *testing.T) {
 	e := javaEnv(t)
 	root := t.TempDir()
@@ -272,7 +272,8 @@ func TestJavaLockNamesAPlatformsMissingArtifact(t *testing.T) {
 		}
 	}
 	dir := filepath.Join(root, "app")
-	writeAll(t, filepath.Join(dir, "jk.toml"), fmt.Sprintf(`name = "app"
+	manifest := func(api string) {
+		writeAll(t, filepath.Join(dir, "jk.toml"), fmt.Sprintf(`name = "app"
 version = "0.1.0"
 
 [java]
@@ -284,8 +285,10 @@ url = %q
 groups = ["org.demo"]
 
 [java.dependencies]
-api = "org.demo:api:1.0"
-`, fileURL(repo)))
+api = %s
+`, fileURL(repo), api))
+	}
+	manifest(`"org.demo:api:1.0"`)
 	writeAll(t, filepath.Join(dir, "src/main/java/app/Main.java"), "package app;\n\npublic final class Main {}\n")
 	if r := e.jk(dir, "lock"); r.code != 0 {
 		t.Fatalf("jk lock: %s", r)
@@ -294,16 +297,29 @@ api = "org.demo:api:1.0"
 		t.Fatalf("jk build on this host: %s", r)
 	}
 	base := slices.Clone(e.vars)
+	const exclude = `exclude = ["org.demo:ssl"]`
 	for _, platform := range []string{other, missing} {
 		e.stopDaemon()
 		e.vars = append(slices.Clone(base), "JK_PACK_JAVA_PLATFORM="+platform)
 		r := e.jk(dir, "build")
 		refused := strings.Contains(r.stdout+r.stderr, "it holds no "+missing+" artifact of org.demo:ssl")
-		if platform == missing && (r.code == 0 || !refused) {
-			t.Errorf("a build on %s, whose ssl nobody publishes: want a refusal naming it, got %s", platform, r)
+		if platform == missing && (r.code == 0 || !refused || !strings.Contains(r.stdout+r.stderr, exclude)) {
+			t.Errorf("a build on %s, whose ssl nobody publishes: want a refusal naming it and %s, got %s", platform, exclude, r)
 		}
 		if platform != missing && r.code != 0 {
 			t.Errorf("a build on %s: %s", platform, r)
+		}
+	}
+
+	// Still on that platform: jk lock says it lacks its own artifact, and the exclusion builds.
+	r := e.jk(dir, "lock")
+	if out := r.stdout + r.stderr; r.code != 0 || !strings.Contains(out, "for "+missing+", this machine's platform") || !strings.Contains(out, exclude) {
+		t.Errorf("jk lock on %s: want a warning naming the artifact and %s, got %s", missing, exclude, r)
+	}
+	manifest(`{ group = "org.demo", version = "1.0", ` + exclude + ` }`)
+	for _, verb := range []string{"lock", "build"} {
+		if r := e.jk(dir, verb); r.code != 0 || strings.Contains(r.stdout+r.stderr, "org.demo:ssl") {
+			t.Fatalf("jk %s on %s with ssl excluded: %s", verb, missing, r)
 		}
 	}
 }
