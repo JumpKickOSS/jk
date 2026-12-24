@@ -187,8 +187,10 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   the home. A `jk.toml` there still makes the home a project of what is below, and a native workspace
   file (`go.work`) one of the members it lists. The error of a folder in no project says when the
   search ended at the home.
-- **`jk add -m <member>` and `jk remove -m <member>` lock the member they edited** from any
-  directory. Run inside another member, they left the change out of the lock.
+- **`jk add`, `jk remove` and `jk update` lock the member they edit and those that use it,** from any
+  directory. Run inside another member, `-m` left the change out of the lock; the members that use
+  the edited one kept their old rows; and a CI called the lock out of date after any edit made in
+  one member of several.
 - **`jk release` outside a git repository looks at the lock first.** Over a `jk-lock.toml` that does
   not parse it installed and published the release, and only then refused. It now refuses before
   anything is installed, published or moved.

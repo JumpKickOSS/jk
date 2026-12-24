@@ -73,7 +73,7 @@ func (s *Set) depsTool() mcp.Tool {
 		if err != nil {
 			return failed(err)
 		}
-		return s.afterEdit(ctx, c, res.Error, res.Notes, res.Changed, preview, JobSpec{})
+		return s.afterEdit(ctx, c, res.Error, res.Notes, res.Changed, preview, JobSpec{Members: res.Relock})
 	}}
 }
 
@@ -107,7 +107,7 @@ func (s *Set) afterEdit(ctx context.Context, c *mcp.Call, refusal string, notes 
 	if err != nil {
 		return mcp.Result{}, err
 	}
-	spec.Update, spec.Freshen, spec.Relock = lock.Update, lock.Freshen, false
+	spec.Update, spec.Freshen, spec.Relock, spec.Members = lock.Update, lock.Freshen, false, lock.Members
 	res, err := s.runSpec(ctx, lc, spec)
 	if err != nil {
 		return res, err
@@ -224,7 +224,7 @@ func (s *Set) updateTool() mcp.Tool {
 		// The relock moves what was rewritten and what was named (floating selectors move on the
 		// relock alone); with neither, every package.
 		update := append(append([]string{}, named...), plan.Moved...)
-		return s.afterEdit(ctx, c, plan.Error, notes, true, preview, JobSpec{Update: update, Freshen: true})
+		return s.afterEdit(ctx, c, plan.Error, notes, true, preview, JobSpec{Update: update, Freshen: true, Members: plan.Relock})
 	}}
 }
 

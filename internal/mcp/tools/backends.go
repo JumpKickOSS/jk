@@ -365,6 +365,8 @@ type DepsEdit struct {
 type DepsResult struct {
 	Notes   []string
 	Changed bool
+	// Relock is the members the relock names (protocol.DepsEditResult.Relock).
+	Relock []string
 	// Error is a refusal (a package the repositories do not serve, an edit the pack cannot
 	// make); nothing was written.
 	Error string
@@ -382,9 +384,10 @@ type DepsUpdate struct {
 // DepsUpdatePlan is what an update rewrote (or, previewed, would): one line per pin moved, and
 // the packages the relock that follows must move.
 type DepsUpdatePlan struct {
-	Notes []string
-	Moved []string
-	Error string
+	Notes  []string
+	Moved  []string
+	Relock []string // as DepsResult's
+	Error  string
 }
 
 // Deps is dependency management, answered by each member's pack.

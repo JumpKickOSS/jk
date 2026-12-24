@@ -30,7 +30,7 @@ func (f *fakeDepsPipeline) DepsEdit(_ context.Context, in protocol.DepsEditParam
 	if len(in.Add) > 0 && in.Add[0].Package == "nope" {
 		return protocol.DepsEditResult{}, errors.New("no repository serves nope")
 	}
-	return protocol.DepsEditResult{Edits: []protocol.FileEdit{{File: "/w/jk.toml"}}, Declared: []string{"declared " + in.Member}}, nil
+	return protocol.DepsEditResult{Edits: []protocol.FileEdit{{File: "/w/jk.toml"}}, Declared: []string{"declared " + in.Member}, Relock: []string{"app", "web"}}, nil
 }
 
 func TestMCPDepsOverThePipeline(t *testing.T) {
@@ -47,8 +47,8 @@ func TestMCPDepsOverThePipeline(t *testing.T) {
 	d := mcpDeps{p}
 
 	// Names reach the pack as spelled, the version split off after the last '@'.
-	if _, err := d.Edit(ctx, tools.DepsEdit{Dir: "/w", Action: "add", Packages: []string{"g:a@1.0", "@scope/pkg@2", "bare"}, Scope: "test"}); err != nil {
-		t.Fatal(err)
+	if res, err := d.Edit(ctx, tools.DepsEdit{Dir: "/w", Action: "add", Packages: []string{"g:a@1.0", "@scope/pkg@2", "bare"}, Scope: "test"}); err != nil || len(res.Relock) != 2 {
+		t.Fatal(res, err)
 	}
 	add := p.edits[0].Add
 	if add[0] != (protocol.DepChange{Package: "g:a", Version: "1.0", Scope: "test"}) || add[1].Package != "@scope/pkg" || add[1].Version != "2" || add[2].Package != "bare" {
@@ -73,6 +73,9 @@ func TestMCPDepsOverThePipeline(t *testing.T) {
 
 	// Only an exact direct pin moves in the manifest; with major, to the latest.
 	plan, _ := d.Update(ctx, tools.DepsUpdate{Dir: "/w", Preview: true})
+	if len(plan.Relock) != 2 {
+		t.Errorf("the relock names %v", plan.Relock)
+	}
 	last := p.edits[len(p.edits)-1]
 	if !slices.Equal(plan.Moved, []string{"maven:g:pinned"}) || !last.DryRun || !last.Update || last.Add[0].Version != "1.2" || len(last.Add) != 1 {
 		t.Errorf("update %+v, edit %+v", plan, last)

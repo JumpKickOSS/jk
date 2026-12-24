@@ -119,7 +119,8 @@ published artifact.
 | | `deps(action=pin, packages=["pkg@1.2.3"])` | Rewrite that entry's version |
 | `jk update [pkg…]` (`--major`, `--dry-run`) | `update()`\*, `apply=true` writes | Move exact pins to the newest on the same major (`--major` past it), then relock |
 
-`-m <member>` edits and locks that member, from any directory of the workspace.
+`-m <member>` edits that member from any directory of the workspace, and locks it with the members
+that use it; a lock that was up to date is so for every member after it.
 
 Edits keep the file's comments and land in the right `[java.*-dependencies]` table. `deps` replies
 with what the manifest now declares, then the lock's verdict; no separate lock step is needed

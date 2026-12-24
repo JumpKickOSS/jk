@@ -998,6 +998,13 @@ func TestDepsTools(t *testing.T) {
 		if res := c.Tool("deps", map[string]any{"action": "bump", "packages": []any{"m"}}); !res.IsError {
 			t.Errorf("bad action: %+v", res)
 		}
+		// The members an edit reaches are the relock's.
+		r.deps.res = DepsResult{Changed: true, Relock: []string{"lib", "app"}}
+		c.Tool("deps", map[string]any{"packages": []any{"g:a"}})
+		if j := r.jobs.last(); !slices.Equal(j.Members, []string{"lib", "app"}) {
+			t.Errorf("the relock names %v", j.Members)
+		}
+		n = len(r.jobs.all())
 		r.deps.res = DepsResult{Notes: []string{"unchanged"}}
 		if res := c.Tool("deps", map[string]any{"packages": []any{"g:a"}}); res.Text != "unchanged\n" || len(r.jobs.all()) != n {
 			t.Errorf("nothing changed, no relock: %+v", res)
@@ -1024,7 +1031,7 @@ func TestDepsTools(t *testing.T) {
 			t.Errorf("outdated: %+v", res)
 		}
 		// update previews by default; apply relocks moving what it rewrote and what was named.
-		r.deps.plan = DepsUpdatePlan{Notes: []string{"app: g:a = \"1.1\""}, Moved: []string{"maven:g:a"}}
+		r.deps.plan = DepsUpdatePlan{Notes: []string{"app: g:a = \"1.1\""}, Moved: []string{"maven:g:a"}, Relock: []string{"app"}}
 		n = len(r.jobs.all())
 		if res := c.Tool("update", map[string]any{"goal": "g"}); res.Text != "app: g:a = \"1.1\"\npreview\n" || !r.deps.updates[0].Preview || len(r.jobs.all()) != n {
 			t.Errorf("update preview: %+v", res)
@@ -1033,7 +1040,7 @@ func TestDepsTools(t *testing.T) {
 		if u := r.deps.updates[1]; u.Preview || !u.Major || !slices.Equal(u.Packages, []string{"g:b"}) {
 			t.Errorf("update apply: %+v", u)
 		}
-		if j := r.jobs.last(); j.Kind != "lock" || j.Relock || !j.Freshen || !slices.Equal(j.Update, []string{"g:b", "maven:g:a"}) || !strings.Contains(res.Text, "OK lock ") {
+		if j := r.jobs.last(); j.Kind != "lock" || j.Relock || !j.Freshen || !slices.Equal(j.Update, []string{"g:b", "maven:g:a"}) || !slices.Equal(j.Members, []string{"app"}) || !strings.Contains(res.Text, "OK lock ") {
 			t.Errorf("update relock %+v: %+v", j, res)
 		}
 		if res := c.Tool("graph", nil); res.Text != "app:\n  g:a 1.0 [main]\n" {

@@ -175,3 +175,49 @@ func TestLockReplacedIsSaidOnce(t *testing.T) {
 		t.Errorf("jk toolchain verify beside an older lock: %s", r)
 	}
 }
+
+// An edit of a member leaves a lock that was whole whole, the members that use it included: made from
+// its own directory, and with -m from another's, it is the lock a whole jk lock writes, and a CI's
+// build finds it up to date.
+func TestJavaEditRelocksTheMembersThatUseIt(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo, dir := filepath.Join(root, "repo"), filepath.Join(root, "ws")
+	const g = "com.example.g"
+	for _, v := range []string{"1.0.0", "1.1.0"} {
+		fixtureModule(t, repo, g, "other", v, nil, nil)
+	}
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"app\", \"lib\", \"tools\"]\n\n"+
+		"[java.repositories.local]\nurl = \""+fileURL(repo)+"/\"\ngroups = [\""+g+"\"]\n")
+	for name, deps := range map[string]string{"app": "lib.workspace = true\n", "lib": "", "tools": ""} {
+		writeAll(t, filepath.Join(dir, name, "jk.toml"), "name = \""+name+"\"\n\n[java.dependencies]\n"+deps)
+		writeAll(t, filepath.Join(dir, name, "src/main/java", name, "Use.java"), "package "+name+";\n\npublic final class Use {}\n")
+	}
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	for _, c := range []struct {
+		in   string
+		args []string
+		want string // the version lib then locks, "" for none
+	}{
+		{"lib", []string{"add", "--scope", "export", g + ":other@1.0.0"}, "1.0.0"},
+		{"lib", []string{"remove", "other"}, ""},
+		{"tools", []string{"add", "-m", "lib", "--scope", "export", g + ":other@1.1.0"}, "1.1.0"},
+		{"tools", []string{"remove", "-m", "lib", "other"}, ""},
+	} {
+		if r := e.jk(filepath.Join(dir, c.in), c.args...); r.code != 0 {
+			t.Fatalf("jk %v in %s: %s", c.args, c.in, r)
+		}
+		lock := read(t, filepath.Join(dir, workspace.LockName))
+		if v := strings.Join(lockedVersions(lockSection(t, lock, "lib"), g+":other"), " "); v != c.want {
+			t.Errorf("jk %v in %s: lib locks other at %q, want %q", c.args, c.in, v, c.want)
+		}
+		if r := e.runEnv(dir, []string{"CI=true"}, "--no-ansi", "build"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "out of date") {
+			t.Errorf("a CI's build after jk %v in %s: %s", c.args, c.in, r)
+		}
+		if r := e.jk(dir, "lock"); r.code != 0 || read(t, filepath.Join(dir, workspace.LockName)) != lock {
+			t.Errorf("jk lock after jk %v in %s has more to write: %s\n%s\nwas\n%s", c.args, c.in, r, read(t, filepath.Join(dir, workspace.LockName)), lock)
+		}
+	}
+}

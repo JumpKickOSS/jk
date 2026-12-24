@@ -119,8 +119,8 @@ func TestSelectMembers(t *testing.T) {
 	}
 }
 
-// The lock job after an edit resolves what a job in the directory does, and the member edited: named
-// only where it is not among them.
+// The lock job after an edit resolves what a job in the directory does, the member edited and every
+// member that uses it: named only where some of them is not among the first.
 func TestRelockMembers(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
@@ -141,18 +141,23 @@ func TestRelockMembers(t *testing.T) {
 	}
 	for _, c := range []struct {
 		at, edited string
+		whole      bool // the lock was, before the edit
 		want       []string
 	}{
-		{".", "tools", nil},
-		{"app", "app", nil},
-		{"app", "lib", nil}, // app uses it: resolved with it
-		{"lib", "app", []string{"lib", "app"}},
-		{"app", "tools", []string{"app", "tools"}},
-		{"app", ".", []string{"app", "."}},
+		{".", "tools", false, nil},
+		{"app", "app", false, nil},
+		{"app", "lib", false, nil},                    // app uses it: resolved with it
+		{"lib", "lib", false, []string{"lib", "app"}}, // app's lock holds what lib brings it
+		{"tools", "lib", false, []string{"tools", "lib", "app"}},
+		{"lib", "app", false, []string{"lib", "app"}},
+		{"app", "tools", false, []string{"app", "tools"}},
+		{"app", ".", false, []string{"app", "."}},
+		{"lib", "lib", true, []string{"lib", "app", ".", "tools"}}, // it stays whole
+		{".", "tools", true, nil},
 	} {
 		d := filepath.Join(root, filepath.FromSlash(c.at))
 		loc := workspace.Location{Start: d, Root: root, Member: w.MemberAt(d)}
-		got := relockMembers(w, loc, c.edited)
+		got := relockMembers(w, loc, c.edited, c.whole)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s edited from %s: %v, want %v", c.edited, c.at, got, c.want)
 		}

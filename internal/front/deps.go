@@ -69,7 +69,7 @@ func (m mcpDeps) Edit(ctx context.Context, e tools.DepsEdit) (tools.DepsResult, 
 	if failed {
 		return tools.DepsResult{Error: strings.Join(lines, "\n")}, nil
 	}
-	return tools.DepsResult{Notes: append(r.Declared, lines...), Changed: len(r.Edits) > 0}, nil
+	return tools.DepsResult{Notes: append(r.Declared, lines...), Changed: len(r.Edits) > 0, Relock: r.Relock}, nil
 }
 
 func (m mcpDeps) Why(ctx context.Context, dir, pkg string) (string, error) {
@@ -180,6 +180,11 @@ func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpda
 		if failed {
 			plan.Error = strings.Join(diag, "\n")
 			return plan, nil
+		}
+		for _, id := range er.Relock {
+			if !slices.Contains(plan.Relock, id) {
+				plan.Relock = append(plan.Relock, id)
+			}
 		}
 		for _, d := range er.Declared {
 			plan.Notes = append(plan.Notes, mem.Member+": "+d)

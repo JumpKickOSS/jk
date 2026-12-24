@@ -285,12 +285,12 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 		con.Close()
 		return code
 	}
+	named := inv.Positionals()
 	if c.depsProblems(con, inv, r.Diagnostics) {
 		con.Close()
 		return tui.ExitFailure
 	}
 	con.Close()
-	named := inv.Positionals()
 	wants := func(pkg string) bool {
 		if len(named) == 0 {
 			return true
@@ -302,7 +302,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 		}
 		return false
 	}
-	var moved []string
+	var moved, relock []string
 	for _, m := range r.Members {
 		p := protocol.DepsEditParams{Update: true, Member: m.Member, DryRun: inv.IsSet("dry-run"), Offline: c.boolSetting(inv, "offline")}
 		for _, u := range m.Updates {
@@ -328,6 +328,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 			return ecode
 		}
 		econ.Out(er.Declared...)
+		relock = append(relock, er.Relock...)
 		failed := c.depsProblems(econ, inv, er.Diagnostics)
 		econ.Close()
 		if failed {
@@ -343,5 +344,18 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 	if len(named) > 0 {
 		c.lockUpdate = append(append(c.lockUpdate, named...), moved...)
 	}
-	return c.runJob(ctx, inv, "lock", "Update")
+	req := c.buildRequest(inv)
+	req.Members = union(req.Members, relock)
+	return c.runJobAt(ctx, inv, "lock", "Update", "", req)
+}
+
+// union is a and what of b it lacks, in order.
+func union(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, s := range b {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }

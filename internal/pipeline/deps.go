@@ -131,7 +131,8 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 
 // DepsEdit answers deps/edit: the member's pack (after the workspace's members are read) answers
 // the new text of each manifest it edits, and jkd writes it, atomically and keeping the file's
-// mode, unless the request is a dry run. A lock that cannot be used refuses it, naming jk lock. Only a member's own manifest may be written.
+// mode, unless the request is a dry run. A lock that cannot be used refuses it, naming jk lock. Only a
+// member's own manifest may be written.
 func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (protocol.DepsEditResult, error) {
 	env := in.Env
 	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
@@ -163,12 +164,13 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	}
 	// The relock after the edit does not write over a lock that cannot be used: nothing is edited.
 	var lock json.RawMessage
+	whole := false
 	if !in.DryRun {
-		ls, locks, _ := readLockState(p.cfg.Home, w, false, p.FormFrozen(env))
+		ls, locks, modes := readLockState(p.cfg.Home, w, false, p.FormFrozen(env))
 		if err := ls.editable(p.cfg.Version, in.Update); err != nil {
 			return out, err
 		}
-		lock = locks[m.Primary]
+		lock, whole = locks[m.Primary], modes[m.Primary] == protocol.ResolveFrozen
 	}
 	_, members, err := depsMembers(w, loc, []string{id})
 	if err != nil {
@@ -201,7 +203,7 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if err := h.Call(ctx, "deps/edit", params, &out); err != nil {
 		return out, err
 	}
-	out.Relock = relockMembers(w, loc, id)
+	out.Relock = relockMembers(w, loc, id, whole)
 	manifests := map[string]bool{}
 	for _, mid := range w.IDs() {
 		manifests[filepath.Join(w.Member(mid).Dir, workspace.ManifestName)] = true
@@ -226,14 +228,35 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	return out, nil
 }
 
-// relockMembers is what the lock job after an edit of member id, asked for at loc, names: nil when a
-// job there resolves id by itself, else the members it does resolve, and id.
-func relockMembers(w *workspace.Workspace, loc workspace.Location, id string) []string {
+// relockMembers is what the lock job after an edit of member id, asked for at loc, names: the members
+// a job there resolves, id, and every member that uses id, whose locks hold what it brings them; and
+// where the lock was whole, every other member of id's pack, so that it stays whole (a lock not all
+// of a pack's members answered for is out of date to a CI). nil when the job resolves all of those
+// by itself.
+func relockMembers(w *workspace.Workspace, loc workspace.Location, id string, whole bool) []string {
 	picked, _, err := selectMembers(w, loc, nil)
-	if err != nil || slices.Contains(w.Graph().Closure(picked), id) {
+	if err != nil {
 		return nil
 	}
-	return append(slices.Clone(picked), id)
+	g := w.Graph()
+	need := append([]string{id}, g.Dependents([]string{id})...)
+	if whole {
+		for _, m := range w.IDs() {
+			if slices.Contains(w.Member(m).Packs, w.Member(id).Primary) {
+				need = append(need, m)
+			}
+		}
+	}
+	resolved, out := g.Closure(picked), slices.Clone(picked)
+	for _, m := range need {
+		if !slices.Contains(resolved, m) && !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	if len(out) == len(picked) {
+		return nil
+	}
+	return out
 }
 
 // depsMembers are the members a deps request asks about (its selectors; with none, the member the
