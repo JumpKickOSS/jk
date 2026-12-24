@@ -27,6 +27,7 @@ import (
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/packs/java/javatest"
 )
@@ -243,6 +244,7 @@ func newEnv(t *testing.T) *env {
 	// Registered before anything can start a daemon for it: whatever ends this test, the home's
 	// daemon is stopped (in this cleanup, else at the end of TestMain, else by the reaper).
 	reg.addHome(e.home)
+	t.Cleanup(e.reportSilentHost)
 	t.Cleanup(e.stopDaemon)
 	// The user's home is never a child's: whatever a tool derives from it (a Maven settings file,
 	// a toolchain glob under ~, a config or cache directory) lands in the test's own. The JVM
@@ -873,6 +875,42 @@ func checkUserHome(vars []string, user string) error {
 func (e *env) stopDaemon() {
 	reg.noteDaemon(e.home)
 	reapHome(e.home, reg.daemonsOf(e.home), e.t.Logf)
+}
+
+// reportSilentHost prints, for a test that failed, what a pack host wrote to jkd's log when a call
+// of it went silent: the home, and the log with it, is gone once the test ends.
+func (e *env) reportSilentHost() {
+	if !e.t.Failed() {
+		return
+	}
+	b, err := os.ReadFile(transport.Paths(e.home).Log)
+	if err != nil {
+		return
+	}
+	if said := silentHost(string(b)); said != "" {
+		e.t.Logf("jkd's log, from where a pack host went silent:\n%s", said)
+	}
+}
+
+// silentHostLines bounds silentHost: the threads of a host, with room for what is logged between.
+const silentHostLines = 2000
+
+// silentHost is what jkd's log says from the first line a pack host says a call's silence with, at
+// most silentHostLines of it, each record as its message; empty when none did.
+func silentHost(log string) string {
+	lines := strings.Split(strings.TrimRight(log, "\n"), "\n")
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, " has sent jkd nothing for ") })
+	if at < 0 {
+		return ""
+	}
+	said := lines[at:min(len(lines), at+silentHostLines)]
+	for i, l := range said {
+		var record struct{ Msg string }
+		if json.Unmarshal([]byte(l), &record) == nil {
+			said[i] = record.Msg
+		}
+	}
+	return strings.Join(said, "\n")
 }
 
 // copyTree copies a directory tree.

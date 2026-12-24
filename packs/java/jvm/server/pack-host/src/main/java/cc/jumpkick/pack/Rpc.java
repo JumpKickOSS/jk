@@ -23,6 +23,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -121,7 +122,18 @@ final class Rpc {
     private final ExecutorService pool = JkThreads.platform();
     private volatile boolean stopping;
 
+    /** The planning requests running, by token, watched for silence ({@link SilentCall}). */
+    private final Map<String, SilentCall> watched = new ConcurrentHashMap<>();
+
+    private final Duration silentAfter;
+
     Rpc(InputStream in, OutputStream out, PrintStream log) {
+        this(in, out, log, SilentCall.AFTER);
+    }
+
+    /** As above, its threads said when a planning request is silent for {@code silentAfter}. */
+    Rpc(InputStream in, OutputStream out, PrintStream log, Duration silentAfter) {
+        this.silentAfter = silentAfter;
         this.in = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 1 << 16);
         this.out = out;
         this.log = log;
@@ -327,6 +339,9 @@ final class Rpc {
     private void run(String name, Handler h, Map<String, Object> params, Call call) {
         call.begin();
         long t0 = Clock.SYSTEM.nanos();
+        String token = J.str(params, "token");
+        SilentCall silent = token != null && SilentCall.watches(name) ? SilentCall.of(name, silentAfter, log) : null;
+        if (silent != null) watched.put(token, silent);
         try {
             writeResult(call.id, scoped(params, () -> h.handle(params, call)));
             long ms = (Clock.SYSTEM.nanos() - t0) / 1_000_000;
@@ -343,6 +358,10 @@ final class Rpc {
                 writeError(call.id, REQUEST_FAILED, name + ": " + t, null);
             }
         } finally {
+            if (silent != null) {
+                watched.remove(token);
+                silent.close();
+            }
             call.end();
             inflight.remove(String.valueOf(call.id));
         }
@@ -377,6 +396,8 @@ final class Rpc {
         m.put("id", id);
         m.put("method", method);
         m.put("params", params);
+        SilentCall asker = watching(params);
+        if (asker != null) asker.asks();
         write(m);
         Map<?, ?> r;
         try {
@@ -390,6 +411,7 @@ final class Rpc {
             throw new Failure(REQUEST_FAILED, method + ": " + e.getCause());
         } finally {
             pending.remove(String.valueOf(id));
+            if (asker != null) asker.answered();
         }
         if (r.get("error") instanceof Map<?, ?> err) {
             Object code = err.get("code");
@@ -413,6 +435,14 @@ final class Rpc {
         m.put("method", method);
         m.put("params", params);
         write(m);
+        SilentCall sender = watching(params);
+        if (sender != null) sender.heard();
+    }
+
+    /** The watched request {@code params} name by its token, if one runs. */
+    private @Nullable SilentCall watching(Map<String, Object> params) {
+        String token = J.str(params, "token");
+        return token == null ? null : watched.get(token);
     }
 
     private void writeResult(Object id, Object result) {

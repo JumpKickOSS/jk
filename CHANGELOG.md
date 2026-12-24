@@ -245,6 +245,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   another member's.
 - **Java: `jk-lock.toml` pins KSP** by digest, as it does the other compilers. Until `jk lock` is run,
   a build of a member with Kotlin and processors warns that it is not pinned.
+- **Java: a resolve or a plan that goes silent says where it is stuck.** After 75 seconds with nothing
+  sent to jkd or heard from it, the pack host writes its threads to jkd's log, once; if it waits for
+  jkd itself, it writes how many of its requests are unanswered.
 - **`jk update -m` leaves the rule packs alone when no member of theirs moves**, and a project built
   from source beside this one no longer drops this one's rule pack pins.
 
