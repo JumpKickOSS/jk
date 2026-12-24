@@ -214,7 +214,8 @@ final class Deps {
                         repos.listing(Coordinate.of(a.moduleGroup(), a.moduleArtifact(), a.version()));
                 List<String> versions = listing.versions();
                 boolean none = versions.isEmpty();
-                listing.silent().forEach((repo, why) -> unasked.add(repo.name(), why, pkg(root), none));
+                listing.silent()
+                        .forEach((repo, s) -> unasked.add(repo.name(), s.why(), pkg(root), none && !s.dispensable()));
                 stale.forEach((repo, why) -> unasked.add(repo, why, pkg(root), false));
                 String latest = newest(versions, null);
                 String compatible = newest(versions, major(a.version()));
@@ -237,7 +238,8 @@ final class Deps {
     /**
      * The repositories {@code deps/outdated} could not ask, one diagnostic each: an error when that
      * left a package with no version list at all, a warning when another repository or an older copy
-     * of the list answered, or the asker is offline and so asked for none.
+     * of the list answered, when the package can do without the repository, or when the asker is
+     * offline and so asked for none.
      */
     private static final class Unasked {
 

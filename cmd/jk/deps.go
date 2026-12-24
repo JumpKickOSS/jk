@@ -277,6 +277,9 @@ func (c *client) cmdDepsRemove(ctx context.Context, inv *args.Invocation) int {
 	return c.edit(ctx, inv, "Remove", protocol.DepsEditParams{Member: member, Remove: inv.Positionals(), DryRun: inv.IsSet("dry-run")})
 }
 
+// updateNamedNote follows jk update's refusal over a registry that did not answer.
+const updateNamedNote = "name the packages to update to leave the others: jk update <pkg>"
+
 // cmdDepsUpdate moves each exact pin to its newest version on its major (--major: the newest),
 // member by member, then relocks moving those packages (or every one when none is named).
 func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
@@ -287,6 +290,11 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 	}
 	named := inv.Positionals()
 	if c.depsProblems(con, inv, r.Diagnostics) {
+		if len(named) == 0 && slices.ContainsFunc(r.Diagnostics, func(d protocol.Diagnostic) bool {
+			return d.Severity == protocol.SeverityError && protocol.IsUnanswered(d.Code)
+		}) {
+			con.Hint(updateNamedNote)
+		}
 		con.Close()
 		return tui.ExitFailure
 	}

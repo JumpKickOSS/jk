@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -88,5 +90,37 @@ func TestOutdatedOverARegistryThatDidNotAnswer(t *testing.T) {
 	}
 	if code != 1 || h.d.asked["deps/edit"] != nil {
 		t.Errorf("jk update over it: exit %d, edit %s", code, h.d.asked["deps/edit"])
+	}
+	if said := h.out.String() + h.err.String(); strings.Contains(said, "name the packages") {
+		t.Errorf("the hint to one who named them: %s", said)
+	}
+	h = newHarness(t, nil)
+	h.d.answers = map[string]any{"deps/outdated": silent(protocol.SeverityError)}
+	h.run("update")
+	if said := h.out.String() + h.err.String(); strings.Count(said, "note:") != 1 || !strings.Contains(said, "name the packages to update") {
+		t.Errorf("jk update's one hint: %s", said)
+	}
+}
+
+// jk update relocks what each edit says it reaches, beside the members of its own directory.
+func TestUpdateRelocksWhatItsEditsReach(t *testing.T) {
+	h := newHarness(t, nil)
+	h.d.answers = map[string]any{
+		"deps/outdated": protocol.DepsResult{Members: []protocol.MemberDeps{{Member: "lib", Updates: []protocol.DepUpdate{
+			{Package: "x:one", Current: "1", Selector: "1", Latest: "2", Compatible: "2", Direct: true}}}}},
+		"deps/edit": protocol.DepsEditResult{Declared: []string{"one 2"}, Relock: []string{"lib", "app"}},
+	}
+	var got []string
+	submit := h.d.submit
+	h.d.submit = func(ctx context.Context, req *rpc.Request, p protocol.SubmitParams) (any, error) {
+		got = p.Build.Members
+		if submit != nil {
+			return submit(ctx, req, p)
+		}
+		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
+	}
+	h.run("update")
+	if !slices.Equal(got, []string{"lib", "app"}) {
+		t.Errorf("the lock job names %v: %s", got, h.err.String())
 	}
 }

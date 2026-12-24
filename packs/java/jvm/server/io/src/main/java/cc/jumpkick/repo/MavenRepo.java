@@ -522,6 +522,11 @@ public final class MavenRepo {
         return optional || RepositorySpec.loopback(url.getHost());
     }
 
+    /** True when it is declared {@code optional} and asked itself, not through a mirror. */
+    boolean dispensable() {
+        return mirror == null && optional;
+    }
+
     /** The fault that put this repository out of the rest of the job, or null. */
     public @Nullable String unreachableFault() {
         return reachability.fault();

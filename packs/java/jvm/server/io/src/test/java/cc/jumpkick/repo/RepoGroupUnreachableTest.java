@@ -217,9 +217,27 @@ class RepoGroupUnreachableTest {
             assertThat(alone.versions()).isEmpty();
             assertThat(alone.silent()).containsOnlyKeys(dead);
         }
+        // What a package can do without: an optional repository, and one jk adds and asks last.
+        MavenRepo dead = dead(new Refusing(), cas);
+        assertThat(dispensable(new RepoGroup(List.of(dead)), lib)).isFalse();
+        assertThat(dispensable(new RepoGroup(List.of(dead.withOptional(true))), lib))
+                .isTrue();
+        List<List<String>> bound = List.of(List.of(), List.of("org.other"));
+        RepoGroup declared = new RepoGroup(List.of(good, dead(new Refusing(), cas)), List.of(), bound);
+        Coordinate unlisted = Coordinate.of("com.example", "other", "1.0");
+        assertThat(dispensable(declared, unlisted)).isFalse();
+        assertThat(dispensable(declared.withBuiltIns(Set.of("dead")), unlisted)).isTrue();
+        assertThat(dispensable(new RepoGroup(List.of(dead)).withBuiltIns(Set.of("dead")), lib))
+                .as("a repository asked for the package's group is not one it can do without")
+                .isFalse();
+
         RepoGroup.Listing answered = new RepoGroup(List.of(good)).listing(lib);
         assertThat(answered.versions()).containsExactly("1.0");
         assertThat(answered.silent()).isEmpty();
+    }
+
+    private static boolean dispensable(RepoGroup group, Coordinate coord) throws InterruptedException {
+        return group.listing(coord).silent().values().iterator().next().dispensable();
     }
 
     /** A loopback repository is a developer's local Nexus: passable without saying so, like an optional one. */

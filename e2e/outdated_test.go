@@ -12,8 +12,8 @@ import (
 )
 
 // A repository that could not be asked for newer versions is named by jk outdated and jk update,
-// whether it refuses connections or answers an error: nothing is called up to date on its silence, jk update changes
-// nothing, and --offline, which asks no repository, says that.
+// whether it refuses connections or answers an error: nothing is called up to date on its silence,
+// jk update changes nothing, and --offline, which asks no repository, says that.
 func TestJavaOutdatedNamesARepositoryItCouldNotAsk(t *testing.T) {
 	e := javaEnv(t)
 	e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=0")
@@ -121,5 +121,39 @@ func TestJavaOutdatedNamesARepositoryAnOldCopyAnswersFor(t *testing.T) {
 	}
 	if r := e.jk(dir, "outdated"); r.code != 0 || strings.Contains(r.stdout, newest) || !strings.Contains(r.stdout+r.stderr, "repository fixtures could not be asked") {
 		t.Errorf("jk outdated over an old copy: %s", r)
+	}
+}
+
+// A repository declared optional that is down keeps nobody from the rest: it is named by a warning,
+// and jk update moves what the others list.
+func TestJavaUpdateGoesOnWithoutAnOptionalRepository(t *testing.T) {
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=0")
+	root := t.TempDir()
+	remote, live, dir := filepath.Join(root, "remote"), filepath.Join(root, "live"), filepath.Join(root, "app")
+	const g, h = "com.example.g", "com.example.h"
+	fixtureModule(t, remote, g, "one", "1.0.0", nil, nil)
+	fixtureModule(t, live, h, "two", "1.0.0", nil, nil)
+	srv, _ := remoteRepository(t, e, remote)
+	manifest := filepath.Join(dir, "jk.toml")
+	writeAll(t, manifest, "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.dependencies]\none = \""+g+":one:1.0.0\"\ntwo = \""+h+":two:1.0.0\"\n\n"+
+		"[java.repositories.spare]\nurl = \"http://repo.example.invalid/\"\nallow-insecure = true\noptional = true\ngroups = [\""+g+"\"]\n\n"+
+		"[java.repositories.live]\nurl = \""+fileURL(live)+"/\"\ngroups = [\""+h+"\"]\n")
+	writeAll(t, filepath.Join(dir, "src/main/java/app/Use.java"), "package app;\n\npublic final class Use {}\n")
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	fixtureModule(t, live, h, "two", "1.1.0", nil, nil)
+	srv.Close()
+	const named = "repository spare could not be asked"
+	if r := e.jk(dir, "outdated"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, named) || !strings.Contains(r.stdout, "1.1.0") {
+		t.Errorf("jk outdated: %s", r)
+	}
+	r := e.jk(dir, "update")
+	if r.code != 0 || !strings.Contains(r.stdout+r.stderr, named) || !strings.Contains(read(t, manifest), h+":two:1.1.0") && !strings.Contains(read(t, manifest), "1.1.0") {
+		t.Errorf("jk update: %s\n%s", r, read(t, manifest))
+	}
+	if v := lockedVersions(read(t, filepath.Join(dir, "jk-lock.toml")), h+":two"); len(v) != 1 || v[0] != "1.1.0" {
+		t.Errorf("the lock holds two at %v", v)
 	}
 }

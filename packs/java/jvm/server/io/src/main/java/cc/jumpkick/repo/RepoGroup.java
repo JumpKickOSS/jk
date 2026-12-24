@@ -659,9 +659,16 @@ public final class RepoGroup {
 
     /**
      * The release versions the repositories list of a {@code group:artifact}, and the repositories
-     * that were asked for them and gave no answer, each with its failure, in the order asked.
+     * that were asked for them and gave no answer, in the order asked.
      */
-    public record Listing(List<String> versions, Map<MavenRepo, IOException> silent) {}
+    public record Listing(List<String> versions, Map<MavenRepo, Silence> silent) {}
+
+    /**
+     * Why a repository gave no answer, and whether the package can do without it: one the resolve
+     * goes on without or declared {@code optional}, or one jk supplies itself and asks last, which
+     * serves none of the package's group.
+     */
+    public record Silence(IOException why, boolean dispensable) {}
 
     /**
      * {@link #availableVersions(Coordinate)} for a caller that says which repositories did not
@@ -669,7 +676,7 @@ public final class RepoGroup {
      * no list of versions remembered from an earlier ask hides either.
      */
     public Listing listing(Coordinate coord) throws InterruptedException {
-        Map<MavenRepo, IOException> silent = new LinkedHashMap<>();
+        Map<MavenRepo, Silence> silent = new LinkedHashMap<>();
         try {
             return new Listing(availableVersions(coord, Set.of(), false, silent), silent);
         } catch (IOException unread) {
@@ -679,7 +686,7 @@ public final class RepoGroup {
 
     /** As above; {@code silent}, when given, takes each repository that did not answer. */
     private List<String> availableVersions(
-            Coordinate coord, Set<String> wanted, boolean snapshots, @Nullable Map<MavenRepo, IOException> silent)
+            Coordinate coord, Set<String> wanted, boolean snapshots, @Nullable Map<MavenRepo, Silence> silent)
             throws IOException, InterruptedException {
         // The session's offline flag changes what MavenRepo.availableVersions even measures for a
         // remote repository (local store listing vs remote metadata), so it is part of the question:
@@ -758,7 +765,7 @@ public final class RepoGroup {
                     // Nothing answers there: the resolve stops, as on the POM leg, unless the
                     // repository is one it goes on without.
                     if (silent != null) {
-                        silent.put(repo, dead);
+                        silent.put(repo, silence(repo, dead, eligible));
                         continue;
                     }
                     if (!repo.passedOver()) throw dead;
@@ -770,7 +777,7 @@ public final class RepoGroup {
                     // coordinate: the remaining candidates are still asked. Said once per run per
                     // repository, because a warm multi-repo lock asks this hundreds of times.
                     if (silent != null) {
-                        silent.put(repo, transport);
+                        silent.put(repo, silence(repo, transport, eligible));
                         continue;
                     }
                     if (firstFailure == null) firstFailure = transport;
@@ -782,7 +789,8 @@ public final class RepoGroup {
                     continue;
                 }
                 // Offline a remote repository's versions are those the store holds of it: it was not asked.
-                if (silent != null && offline && !repo.local()) silent.put(repo, new OfflineException(repo.baseUrl()));
+                if (silent != null && offline && !repo.local())
+                    silent.put(repo, silence(repo, new OfflineException(repo.baseUrl()), eligible));
                 if (found.isEmpty()) said.add(FetchFanOut.answer(repo, null));
                 fold(found, repo, snapshots, union);
                 releaseFound |= union.stream().anyMatch(v -> !Versions.isSnapshot(v));
@@ -819,6 +827,11 @@ public final class RepoGroup {
             VERSIONS_CACHE.put(key, new VersionsEntry(immutable, now + VERSIONS_TTL_NANOS));
         }
         return withInstalled(immutable, installed);
+    }
+
+    private Silence silence(MavenRepo repo, IOException why, List<MavenRepo> eligible) {
+        boolean last = builtIns.contains(repo.name()) && !eligible.contains(repo);
+        return new Silence(why, repo.passedOver() || repo.dispensable() || last);
     }
 
     /** The versions of {@code wanted} that {@code listed} leaves out, in order. */
