@@ -23,7 +23,7 @@ func TestShedForPressure(t *testing.T) {
 	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Pressure = pressure; c.PressureEvery = 20 * time.Millisecond }))
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
 	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
-		t.Fatal("run failed")
+		t.Fatalf("run failed: %+v", r.Nodes)
 	}
 	if n := w.m.ShedFor(proc.PressureWarn); n != 0 {
 		t.Fatalf("a warning shed %d processes idle for less than a minute", n)
@@ -68,7 +68,7 @@ func TestTwoWorkspacesShareOneWorker(t *testing.T) {
 	for _, w := range []*ws{a, b} {
 		lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
 		if r := w.run(context.Background(), w.plan(lib)); !r.Success {
-			t.Fatal("run failed")
+			t.Fatalf("run failed: %+v", r.Nodes)
 		}
 	}
 	if idle, busy := shared.Workers(); idle != 1 || busy != 0 {
@@ -135,7 +135,7 @@ func TestPressureAsksTheWorkersLeftRunningToGiveBack(t *testing.T) {
 			}))
 			lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
 			if r := w.run(context.Background(), w.plan(lib)); !r.Success {
-				t.Fatal("run failed")
+				t.Fatalf("run failed: %+v", r.Nodes)
 			}
 			pressure.level.Store(int32(tc.level))
 			if tc.want > 0 {

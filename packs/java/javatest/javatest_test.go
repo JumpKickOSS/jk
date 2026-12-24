@@ -84,6 +84,7 @@ func TestSeed(t *testing.T) {
 	t.Setenv("JK_M2_LOCAL", "")
 	t.Setenv("JK_E2E_NETWORK", "")
 	t.Setenv("JK_PACK_JAVA_NETWORK", "")
+	t.Setenv("CI", "")
 	pkg := "org/example/lib/1.0"
 	m2 := filepath.Join(u, ".m2", "repository", filepath.FromSlash(pkg))
 	st := filepath.Join(u, ".jk", "store", "repos", "central", filepath.FromSlash(pkg))
@@ -128,6 +129,21 @@ func TestSeed(t *testing.T) {
 	if !strings.Contains(skipped, "org/example/absent/2.0") {
 		t.Errorf("skip message %q does not name the missing package", skipped)
 	}
+
+	// Under CI a missing package fails the test: a job without its seed would skip and pass.
+	t.Run("under CI", func(t *testing.T) {
+		t.Setenv("CI", "true")
+		skipped = ""
+		var failed string
+		ft := &fakeTB{TB: t, skip: ft.skip, fatal: func(s string) { failed = s }}
+		func() {
+			defer func() { _ = recover() }()
+			Seed(ft, t.TempDir(), []string{pkg, "org/example/absent/2.0"})
+		}()
+		if skipped != "" || !strings.Contains(failed, "org/example/absent/2.0") {
+			t.Errorf("failed with %q, skipped with %q; want a failure naming the missing package", failed, skipped)
+		}
+	})
 
 	// An e2e run that may reach the network (a clean machine's CI) lets jkd fetch what is missing;
 	// the pack's own tests resolve through local files only, so their network switch does not.
@@ -390,6 +406,7 @@ func TestSeedNeedsTheLaunchersRecord(t *testing.T) {
 			t.Setenv("JK_STORE_DIR", filepath.Join(u, "jk", "store"))
 			t.Setenv("JK_M2_LOCAL", filepath.Join(u, "m2"))
 			t.Setenv("JK_E2E_NETWORK", map[bool]string{true: "1"}[tc.network])
+			t.Setenv("CI", "")
 			files := map[string]string{filepath.Join(u, "m2", filepath.FromSlash(launcher), "junit-platform-launcher-6.1.3.pom"): "<project/>"}
 			if tc.record {
 				files[filepath.Join(u, "jk", "store", "repos", "central", filepath.FromSlash(launcher), "junit-platform-launcher-6.1.3.pom.jk")] = "rec"

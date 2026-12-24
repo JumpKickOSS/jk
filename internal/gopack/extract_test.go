@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -276,6 +277,18 @@ func TestEnvIdentityIsTheResolvedGoEnv(t *testing.T) {
 			e[k] = v
 		}
 		return e
+	}
+	// The go command leaves a process behind that writes its telemetry under the home, while the
+	// test's directory is removed.
+	off := exec.Command(goBin, "telemetry", "off")
+	for k, v := range env(nil) {
+		off.Env = append(off.Env, k+"="+v)
+	}
+	if runtime.GOOS == "windows" {
+		off.Env = append(off.Env, "SystemRoot="+os.Getenv("SystemRoot"))
+	}
+	if out, err := off.CombinedOutput(); err != nil {
+		t.Fatalf("go telemetry off: %v\n%s", err, out)
 	}
 	p := New(Options{})
 	ctx := context.Background()

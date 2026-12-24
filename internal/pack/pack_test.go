@@ -410,7 +410,7 @@ func TestHostIdleExitAndDrain(t *testing.T) {
 	w.register("toy", 100)
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
 	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
-		t.Fatal("run failed")
+		t.Fatalf("run failed: %+v", r.Nodes)
 	}
 	waitUntil(t, "exit of the idle host", func() bool { return !w.m.Status()[0].Running })
 	if st := w.m.Status()[0]; st.LastGone != "" {
