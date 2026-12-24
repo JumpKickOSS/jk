@@ -81,3 +81,30 @@ func TestIncludedCycle(t *testing.T) {
 		})
 	}
 }
+
+// An update moves the members named and what they depend on, an include too where one of them asks
+// for it.
+func TestMovingMembers(t *testing.T) {
+	core, tool := protocol.Include{Name: "core", Git: "u"}, protocol.Include{Name: "tool", Git: "v"}
+	member := func(deps []string, incs ...protocol.Include) PlannedMember {
+		return PlannedMember{Read: protocol.MemberReadResult{DependsOn: deps, Includes: incs}}
+	}
+	read := map[string]PlannedMember{"lib": member(nil, core), "app": member([]string{"lib"}), "tools": member([]string{"@tool"}, core, tool), "@tool": member(nil)}
+	incs := []protocol.Include{core, tool}
+	for _, c := range []struct{ named, moves, held []string }{
+		{nil, []string{"@tool", "app", "lib", "tools"}, nil},
+		{[]string{"app"}, []string{"app", "lib"}, []string{"tool"}},
+		{[]string{"tools"}, []string{"@tool", "tools"}, nil},
+	} {
+		moves := movingMembers(c.named, read)
+		var got []string
+		for _, id := range sortedKeys(read) {
+			if moves(id) {
+				got = append(got, id)
+			}
+		}
+		if held := heldIncludes(incs, read, moves); !slices.Equal(got, c.moves) || !slices.Equal(held, c.held) {
+			t.Errorf("%v: moves %v, holds the includes %v", c.named, got, held)
+		}
+	}
+}

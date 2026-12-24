@@ -154,7 +154,7 @@ func jobParams(spec tools.JobSpec) (protocol.SubmitParams, error) {
 		return protocol.SubmitParams{}, err
 	}
 	req := &protocol.BuildRequest{Members: spec.Members, SkipTests: spec.SkipTests, SkipKinds: spec.SkipKinds, MembersOnly: spec.MembersOnly, Check: spec.Check, Workers: spec.Workers,
-		Tests: testSelection(spec), FreshenLock: spec.Freshen || len(spec.Update) > 0, Update: spec.Update, Relock: spec.Relock}
+		Tests: testSelection(spec), FreshenLock: spec.Freshen || len(spec.Update) > 0, Update: spec.Update, Relock: spec.Relock, LockMembers: spec.LockMembers}
 	if spec.Publish != nil {
 		req.Publish = &protocol.PublishRequest{DryRun: !spec.Publish.Upload}
 	}
@@ -220,7 +220,7 @@ func sameRequest(a, b *protocol.BuildRequest) bool {
 		return a == b
 	}
 	if !slices.Equal(a.Members, b.Members) || a.SkipTests != b.SkipTests || !slices.Equal(a.SkipKinds, b.SkipKinds) || a.MembersOnly != b.MembersOnly || a.Workers != b.Workers || a.Check != b.Check || a.FreshenLock != b.FreshenLock || a.Relock != b.Relock ||
-		!slices.Equal(a.Update, b.Update) || (a.Publish == nil) != (b.Publish == nil) || (a.Publish != nil && *a.Publish != *b.Publish) ||
+		!slices.Equal(a.Update, b.Update) || !slices.Equal(a.LockMembers, b.LockMembers) || (a.Publish == nil) != (b.Publish == nil) || (a.Publish != nil && *a.Publish != *b.Publish) ||
 		(a.Tests == nil) != (b.Tests == nil) {
 		return false
 	}

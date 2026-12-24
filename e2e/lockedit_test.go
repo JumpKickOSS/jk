@@ -1,7 +1,9 @@
 package e2e
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -219,5 +221,138 @@ func TestJavaEditRelocksTheMembersThatUseIt(t *testing.T) {
 		if r := e.jk(dir, "lock"); r.code != 0 || read(t, filepath.Join(dir, workspace.LockName)) != lock {
 			t.Errorf("jk lock after jk %v in %s has more to write: %s\n%s\nwas\n%s", c.args, c.in, r, read(t, filepath.Join(dir, workspace.LockName)), lock)
 		}
+	}
+}
+
+// jk update of one member moves no version of another that uses nothing of it: tools' range has a
+// newer release, and its rows stay byte for byte, while the lock stays whole.
+func TestJavaUpdateOfOneMemberLeavesTheOthersVersions(t *testing.T) {
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=0")
+	root := t.TempDir()
+	repo, dir := filepath.Join(root, "repo"), filepath.Join(root, "ws")
+	const g = "com.example.g"
+	publish := func(v string) {
+		fixtureModule(t, repo, g, "pinned", v, nil, nil)
+		fixtureModule(t, repo, g, "ranged", v, nil, nil)
+	}
+	publish("1.0.0")
+	proxied := filepath.Join(root, "proxied") // what else is asked goes to a proxy that holds nothing
+	if err := os.MkdirAll(proxied, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	remoteRepository(t, e, proxied)
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"app\", \"lib\", \"tools\"]\n\n"+
+		"[java.repositories.local]\nurl = \""+fileURL(repo)+"/\"\ngroups = [\""+g+"\"]\n")
+	for name, dep := range map[string]string{"app": "lib.workspace = true", "lib": "pinned = \"" + g + ":pinned:1.0.0\"", "tools": "ranged = \"" + g + ":ranged:^1.0.0\""} {
+		writeAll(t, filepath.Join(dir, name, "jk.toml"), "name = \""+name+"\"\n\n[java.dependencies]\n"+dep+"\n")
+		writeAll(t, filepath.Join(dir, name, "src/main/java", name, "Use.java"), "package "+name+";\n\npublic final class Use {}\n")
+	}
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	lock := filepath.Join(dir, workspace.LockName)
+	tools := lockSection(t, read(t, lock), "tools")
+	for i, c := range []struct {
+		in   string
+		args []string
+	}{{"lib", []string{"update"}}, {".", []string{"update", "-m", "lib"}}, {"lib", []string{"update", "pinned"}}} {
+		v := "1." + strconv.Itoa(i+1) + ".0"
+		publish(v)
+		if r := e.jk(filepath.Join(dir, c.in), c.args...); r.code != 0 {
+			t.Fatalf("jk %v in %s: %s", c.args, c.in, r)
+		}
+		text := read(t, lock)
+		if got := lockedVersions(lockSection(t, text, "lib"), g+":pinned"); len(got) != 1 || got[0] != v {
+			t.Errorf("jk %v in %s: lib locks pinned at %v, want %s", c.args, c.in, got, v)
+		}
+		if now := lockSection(t, text, "tools"); now != tools {
+			t.Errorf("jk %v in %s moved tools:\n%s\nwas\n%s", c.args, c.in, now, tools)
+		}
+		if r := e.runEnv(dir, []string{"CI=true"}, "--no-ansi", "build"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "out of date") {
+			t.Errorf("a CI's build after jk %v in %s: %s", c.args, c.in, r)
+		}
+	}
+	if r := e.jk(dir, "update"); r.code != 0 {
+		t.Fatalf("jk update: %s", r)
+	}
+	if got := lockedVersions(lockSection(t, read(t, lock), "tools"), g+":ranged"); len(got) != 1 || got[0] != "1.3.0" {
+		t.Errorf("jk update of the workspace leaves tools at %v", got)
+	}
+}
+
+// jk update of one member locks the others as jk lock does: what nobody publishes for a platform stays
+// on record byte for byte, though a newer version lacks nothing, and is said once however many members
+// take it. Published since, it is asked for again and its row takes the record's place.
+func TestJavaUpdateOfOneMemberKeepsWhatAnotherLacks(t *testing.T) {
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=0")
+	root := t.TempDir()
+	repo, native, dir := filepath.Join(root, "repo"), filepath.Join(root, "native"), filepath.Join(root, "ws")
+	const g = "com.example.g"
+	host, other := hostPlatform(), "windows-arm64"
+	if host == other {
+		other = "darwin-amd64"
+	}
+	fixtureModule(t, repo, g, "pinned", "1.0.0", nil, nil)
+	nativeModule(t, native)
+	jar := func(platform string) string {
+		return filepath.Join(native, "org/demo/tcnative/1.0", "tcnative-1.0-"+platformClassifiers[platform]+".jar")
+	}
+	published := read(t, jar(other))
+	for _, platform := range []string{host, other} {
+		if err := os.Remove(jar(platform)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remoteRepository(t, e, native)
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"lib\", \"one\", \"two\"]\n\n"+
+		"[java.repositories.local]\nurl = \""+fileURL(repo)+"/\"\ngroups = [\""+g+"\"]\n\n"+
+		"[java.repositories.fixtures]\nurl = \"http://repo.example.invalid/\"\nallow-insecure = true\ngroups = [\"org.demo\"]\n")
+	const tcnative = "tcnative = \"org.demo:tcnative:^1.0\""
+	for name, dep := range map[string]string{"lib": "pinned = \"" + g + ":pinned:1.0.0\"", "one": tcnative, "two": tcnative} {
+		writeAll(t, filepath.Join(dir, name, "jk.toml"), "name = \""+name+"\"\n\n[java.dependencies]\n"+dep+"\n")
+		writeAll(t, filepath.Join(dir, name, "src/main/java", name, "Use.java"), "package "+name+";\n\npublic final class Use {}\n")
+	}
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	lock := filepath.Join(dir, workspace.LockName)
+	held := func() string { return lockSection(t, read(t, lock), "one") + lockSection(t, read(t, lock), "two") }
+	was := held()
+	for _, platform := range []string{host, other} {
+		if !strings.Contains(was, "[[pack.java.unpublished]]") || !strings.Contains(was, platformClassifiers[platform]) {
+			t.Fatalf("the lock does not record what nobody publishes for %s:\n%s", platform, was)
+		}
+	}
+	nativeRelease(t, native, "")
+	update := func(v string) {
+		t.Helper()
+		fixtureModule(t, repo, g, "pinned", v, nil, nil)
+		r := e.jk(dir, "update", "-m", "lib", "-O", "jsonl")
+		if r.code != 0 {
+			t.Fatalf("jk update -m lib: %s", r)
+		}
+		if got := lockedVersions(lockSection(t, read(t, lock), "lib"), g+":pinned"); len(got) != 1 || got[0] != v {
+			t.Errorf("jk update -m lib locks pinned at %v, want %s", got, v)
+		}
+		here := "holds no row of org.demo:tcnative 1.0 (" + platformClassifiers[host] + ") for " + host + ", this machine's platform"
+		if n := strings.Count(r.stdout+r.stderr, here); n != 1 {
+			t.Errorf("jk update -m lib says %d times what the others lack here, want once: %s", n, r)
+		}
+	}
+	update("1.1.0")
+	if now := held(); now != was {
+		t.Errorf("jk update -m lib moved the members it does not name:\n%s\nwas\n%s", now, was)
+	}
+	writeAll(t, jar(other), published)
+	writeAll(t, jar(other)+".sha256", sha256File(t, jar(other)))
+	update("1.2.0")
+	now := held()
+	if v := lockedVersions(now, "org.demo:tcnative"); len(v) == 0 || slices.ContainsFunc(v, func(v string) bool { return v != "1.0" }) {
+		t.Errorf("jk update -m lib moved tcnative of the others to %v", v)
+	}
+	if !slices.ContainsFunc(lockedPlatforms(now), func(row string) bool { return strings.Contains(row, platformClassifiers[other]) }) {
+		t.Errorf("jk update -m lib did not take the jar published since for %s:\n%s", other, now)
 	}
 }

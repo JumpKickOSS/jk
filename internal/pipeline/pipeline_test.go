@@ -119,8 +119,8 @@ func TestSelectMembers(t *testing.T) {
 	}
 }
 
-// The lock job after an edit resolves what a job in the directory does, the member edited and every
-// member that uses it: named only where some of them is not among the first.
+// The lock job after an edit resolves the member edited and every member that uses it, and where the
+// lock was whole every member of the pack.
 func TestRelockMembers(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
@@ -140,29 +140,17 @@ func TestRelockMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
-		at, edited string
-		whole      bool // the lock was, before the edit
-		want       []string
+		edited string
+		whole  bool // the lock was, before the edit
+		want   []string
 	}{
-		{".", "tools", false, nil},
-		{"app", "app", false, nil},
-		{"app", "lib", false, nil},                    // app uses it: resolved with it
-		{"lib", "lib", false, []string{"lib", "app"}}, // app's lock holds what lib brings it
-		{"tools", "lib", false, []string{"tools", "lib", "app"}},
-		{"lib", "app", false, []string{"lib", "app"}},
-		{"app", "tools", false, []string{"app", "tools"}},
-		{"app", ".", false, []string{"app", "."}},
-		{"lib", "lib", true, []string{"lib", "app", ".", "tools"}}, // it stays whole
-		{".", "tools", true, nil},
+		{"tools", false, []string{"tools"}},
+		{"app", false, []string{"app"}},
+		{"lib", false, []string{"lib", "app"}}, // app's lock holds what lib brings it
+		{"lib", true, []string{"lib", "app", ".", "tools"}},
 	} {
-		d := filepath.Join(root, filepath.FromSlash(c.at))
-		loc := workspace.Location{Start: d, Root: root, Member: w.MemberAt(d)}
-		got := relockMembers(w, loc, c.edited, c.whole)
-		if !slices.Equal(got, c.want) {
-			t.Errorf("%s edited from %s: %v, want %v", c.edited, c.at, got, c.want)
-		}
-		if picked, _, err := selectMembers(w, loc, got); err != nil || !slices.Contains(w.Graph().Closure(picked), c.edited) {
-			t.Errorf("%s edited from %s: the lock job resolves %v (%v)", c.edited, c.at, picked, err)
+		if got := relockMembers(w, c.edited, c.whole); !slices.Equal(got, c.want) {
+			t.Errorf("%s edited: %v, want %v", c.edited, got, c.want)
 		}
 	}
 }

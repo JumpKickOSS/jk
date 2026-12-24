@@ -53,6 +53,9 @@ type PlanRequest struct {
 	ResolveMode  string
 	ResolveModes map[string]string
 	Update       []string
+	// Moving are the members whose packages an update moves, with those they depend on; the others
+	// keep what the lock holds (ResolveParams.Hold). Empty moves every member's.
+	Moving []string
 	// Repair lets a pack write a lock section it cannot use again (protocol.ResolveParams.Repair).
 	Repair bool
 	// Locks are each pack's stored lock section, handed back to it unread.
@@ -160,6 +163,9 @@ type PlanError struct {
 	// (workspace.Include) and plans again with their members added. Planning stopped after the
 	// reads.
 	Includes []protocol.Include
+	// HeldIncludes are the names of those only members ask for that an update does not move
+	// (PlanRequest.Moving).
+	HeldIncludes []string
 	// Planned is the plan the packs answered when they planned actions but said an error (a
 	// member's tests need a JDK nothing installed satisfies): a caller that can still bind what
 	// the error is about (a toolchain role staged until its stage runs) reads which stages the
@@ -359,10 +365,11 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		pm.Read = r
 		plan.Members[mem.ID] = pm
 	}
+	moves := movingMembers(req.Moving, plan.Members)
 	// A member builds a project outside the workspace from source: the caller includes it in the
 	// workspace and plans again (the members read again list it, and name it in dependsOn).
 	if incs := newIncludes(req.Members, plan.Members); len(incs) > 0 && !hasErrors(plan.Diagnostics) {
-		return nil, &PlanError{Includes: incs, Diagnostics: plan.Diagnostics}
+		return nil, &PlanError{Includes: incs, HeldIncludes: heldIncludes(incs, plan.Members, moves), Diagnostics: plan.Diagnostics}
 	}
 	// Projects built from source that depend on each other (one included project on another, or
 	// on the member that includes it) are a cycle no build order breaks: refused naming it, before
@@ -409,6 +416,13 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		params := protocol.ResolveParams{
 			Mode: mode, Members: byPack[p], Update: req.Update, Lock: req.Locks[p], Repair: req.Repair, Builds: !req.ResolveOnly, Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
+		}
+		if mode == protocol.ResolveUpdate {
+			for _, id := range byPack[p] {
+				if !moves(id) {
+					params.Hold = append(params.Hold, id)
+				}
+			}
 		}
 		var r protocol.ResolveResult
 		onEvent := packEvents(req.OnEvent, p)
@@ -819,8 +833,45 @@ func (m *Manager) outDir(member string) string {
 	return filepath.Join(m.cfg.OutputRoot, filepath.FromSlash(member))
 }
 
-// newIncludes is the includes the members read ask for that their workspace does not hold, by
-// directory, in member order.
+// movingMembers says which members an update moves: those named and what they depend on, by the
+// members read; every one where none is named.
+func movingMembers(named []string, read map[string]PlannedMember) func(id string) bool {
+	if len(named) == 0 {
+		return func(string) bool { return true }
+	}
+	reached := map[string]bool{}
+	var visit func(id string)
+	visit = func(id string) {
+		if !reached[id] {
+			reached[id] = true
+			for _, d := range read[id].Read.DependsOn {
+				visit(d)
+			}
+		}
+	}
+	for _, id := range named {
+		visit(id)
+	}
+	return func(id string) bool { return reached[id] }
+}
+
+// heldIncludes are the names of the includes of incs that no member an update moves asks for.
+func heldIncludes(incs []protocol.Include, read map[string]PlannedMember, moves func(id string) bool) []string {
+	moved := map[string]bool{}
+	for id, m := range read {
+		for _, in := range m.Read.Includes {
+			moved[in.Name] = moved[in.Name] || moves(id)
+		}
+	}
+	var out []string
+	for _, in := range incs {
+		if !moved[in.Name] {
+			out = append(out, in.Name)
+		}
+	}
+	return out
+}
+
 // includedCycle is a cycle of the members' dependsOn edges through an included member (its ids,
 // the first repeated last), or nil. Cycles among the workspace's own members are left to the
 // checks that know them.
@@ -880,7 +931,8 @@ func includedCycle(members []Member, read map[string]PlannedMember) []string {
 	return nil
 }
 
-// A project from a git repository (no directory yet) is held when a member is included under its
+// newIncludes is the includes the members read ask for that their workspace does not hold, by
+// directory, in member order. A project from a git repository (no directory yet) is held when a member is included under its
 // name ("@<name>", "@<name>/<id>").
 func newIncludes(members []Member, read map[string]PlannedMember) []protocol.Include {
 	have := map[string]bool{}

@@ -251,7 +251,7 @@ func (c *client) edit(ctx context.Context, inv *args.Invocation, title string, p
 		return tui.ExitOK
 	}
 	req := c.buildRequest(inv)
-	req.Members = r.Relock
+	req.Members, req.LockMembers = nil, r.Relock // of the directory, and what the edit reaches
 	return c.runJobAt(ctx, inv, "lock", "Lock", "", req)
 }
 
@@ -336,7 +336,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 			return ecode
 		}
 		econ.Out(er.Declared...)
-		relock = append(relock, er.Relock...)
+		relock = union(relock, er.Relock)
 		failed := c.depsProblems(econ, inv, er.Diagnostics)
 		econ.Close()
 		if failed {
@@ -353,7 +353,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 		c.lockUpdate = append(append(c.lockUpdate, named...), moved...)
 	}
 	req := c.buildRequest(inv)
-	req.Members = union(req.Members, relock)
+	req.LockMembers = relock
 	return c.runJobAt(ctx, inv, "lock", "Update", "", req)
 }
 

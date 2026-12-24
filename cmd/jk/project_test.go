@@ -102,25 +102,31 @@ func TestOutdatedOverARegistryThatDidNotAnswer(t *testing.T) {
 	}
 }
 
-// jk update relocks what each edit says it reaches, beside the members of its own directory.
+// jk update moves the members it was asked for, wherever it runs, and has what each edit says it
+// reaches relocked beside them; jk add's job has its directory's scope.
 func TestUpdateRelocksWhatItsEditsReach(t *testing.T) {
-	h := newHarness(t, nil)
-	h.d.answers = map[string]any{
-		"deps/outdated": protocol.DepsResult{Members: []protocol.MemberDeps{{Member: "lib", Updates: []protocol.DepUpdate{
-			{Package: "x:one", Current: "1", Selector: "1", Latest: "2", Compatible: "2", Direct: true}}}}},
-		"deps/edit": protocol.DepsEditResult{Declared: []string{"one 2"}, Relock: []string{"lib", "app"}},
-	}
-	var got []string
-	submit := h.d.submit
-	h.d.submit = func(ctx context.Context, req *rpc.Request, p protocol.SubmitParams) (any, error) {
-		got = p.Build.Members
-		if submit != nil {
-			return submit(ctx, req, p)
+	for _, c := range []struct {
+		args    []string
+		members []string
+	}{
+		{[]string{"update"}, nil},
+		{[]string{"update", "-m", "lib"}, []string{"lib"}},
+		{[]string{"add", "-m", "lib", "one@2"}, nil},
+	} {
+		h := newHarness(t, nil)
+		h.d.answers = map[string]any{
+			"deps/outdated": protocol.DepsResult{Members: []protocol.MemberDeps{{Member: "lib", Updates: []protocol.DepUpdate{
+				{Package: "x:one", Current: "1", Selector: "1", Latest: "2", Compatible: "2", Direct: true}}}}},
+			"deps/edit": protocol.DepsEditResult{Edits: []protocol.FileEdit{{File: "/w/lib/jk.toml"}}, Declared: []string{"one 2"}, Relock: []string{"lib", "app"}},
 		}
-		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
-	}
-	h.run("update")
-	if !slices.Equal(got, []string{"lib", "app"}) {
-		t.Errorf("the lock job names %v: %s", got, h.err.String())
+		var got *protocol.BuildRequest
+		h.d.submit = func(_ context.Context, _ *rpc.Request, p protocol.SubmitParams) (any, error) {
+			got = p.Build
+			return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
+		}
+		h.run(c.args...)
+		if got == nil || !slices.Equal(got.Members, c.members) || !slices.Equal(got.LockMembers, []string{"lib", "app"}) {
+			t.Errorf("jk %v: the lock job is %+v: %s", c.args, got, h.err.String())
+		}
 	}
 }

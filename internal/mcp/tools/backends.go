@@ -77,6 +77,8 @@ type JobSpec struct {
 	Freshen bool     `json:"freshen,omitempty"`
 	// Relock is a lock job that is jk lock itself (BuildRequest.Relock), not one after an edit.
 	Relock bool `json:"-"`
+	// LockMembers are the members a lock job after an edit resolves too (BuildRequest.LockMembers).
+	LockMembers []string `json:"-"`
 	// Workers caps how many of the job's actions run at once (0: the daemon's slots); set by jkd's
 	// own background jobs, never by a tool's arguments.
 	Workers int `json:"-"`
@@ -365,7 +367,7 @@ type DepsEdit struct {
 type DepsResult struct {
 	Notes   []string
 	Changed bool
-	// Relock is the members the relock names (protocol.DepsEditResult.Relock).
+	// Relock is the members the edit reaches (protocol.DepsEditResult.Relock).
 	Relock []string
 	// Error is a refusal (a package the repositories do not serve, an edit the pack cannot
 	// make); nothing was written.

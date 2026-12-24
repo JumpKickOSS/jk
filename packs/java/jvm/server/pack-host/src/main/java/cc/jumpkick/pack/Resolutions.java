@@ -67,6 +67,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -273,14 +274,18 @@ final class Resolutions {
             throws Exception {
         long[] done = {0};
         Set<String> said = new HashSet<>();
+        // The members jk update leaves as they are are locked, beside those it moves.
+        Set<String> hold = Set.copyOf(J.strs(p, "hold"));
+        UnaryOperator<String> modeOf = id -> "update".equals(mode) && hold.contains(id) ? "lock" : mode;
         // The compilers whose versions are known before a solve start now (CompilerWarm), not at
         // their members' turns: never for a frozen or offline resolve, which pin nothing new.
         boolean warmable = !"frozen".equals(mode) && !offline;
         LockAsk ask = new LockAsk(mode, offline, J.strs(p, "update"), J.bool(p, "builds"), Clock.SYSTEM.instant());
         Set<String> leftOut = new TreeSet<>();
         int[] refused = {0};
-        try (CompilerWarm warm =
-                warmable ? CompilerWarm.walking(w -> warmCompilers(ids, lockIn, changed, mode, w)) : CompilerWarm.OFF) {
+        try (CompilerWarm warm = warmable
+                ? CompilerWarm.walking(w -> warmCompilers(ids, lockIn, changed, modeOf, w))
+                : CompilerWarm.OFF) {
             // Each member's graph is its own solve, reading the others' manifests, never their
             // answers, so up to four run at once (MemberSolves, as the Java jk's workspace lock ran
             // them). Each answer is taken here, in member order, as soon as it and every one before
@@ -296,14 +301,15 @@ final class Resolutions {
                     continue;
                 }
                 Lockfile prior = lockIn.get(id);
+                LockAsk own = ask.in(modeOf.apply(id));
                 jobs.add(new MemberSolves.Job<>(
                         MemberTurn.charge(m),
                         () -> MemberTurn.of(
                                 id,
                                 m,
                                 prior,
-                                mode,
-                                told -> resolveMember(m, prior, changed.contains(id), ask, warm, keep, told))));
+                                own.mode(),
+                                told -> resolveMember(m, prior, changed.contains(id), own, warm, keep, told))));
             }
             MemberSolves solves =
                     "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
@@ -434,7 +440,11 @@ final class Resolutions {
      * its solve), one after another. A member this cannot read ahead is left to its turn.
      */
     private void warmCompilers(
-            List<String> ids, Map<String, Lockfile> lockIn, Set<String> changed, String mode, CompilerWarm warm)
+            List<String> ids,
+            Map<String, Lockfile> lockIn,
+            Set<String> changed,
+            UnaryOperator<String> modeOf,
+            CompilerWarm warm)
             throws InterruptedException {
         Cas cas = JkStores.storeCas();
         for (String id : ids) {
@@ -446,7 +456,7 @@ final class Resolutions {
                 RepoGroup repos = repositories(eff, cas);
                 LanguageRuntimeInject.ToolVersions tools = LockPipeline.toolVersions(
                         eff,
-                        "update".equals(mode) ? null : previous,
+                        "update".equals(modeOf.apply(id)) ? null : previous,
                         repos,
                         LockPipeline.Progress.SILENT,
                         ResolveObserver.NOOP);

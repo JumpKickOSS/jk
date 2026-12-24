@@ -1001,8 +1001,8 @@ func TestDepsTools(t *testing.T) {
 		// The members an edit reaches are the relock's.
 		r.deps.res = DepsResult{Changed: true, Relock: []string{"lib", "app"}}
 		c.Tool("deps", map[string]any{"packages": []any{"g:a"}})
-		if j := r.jobs.last(); !slices.Equal(j.Members, []string{"lib", "app"}) {
-			t.Errorf("the relock names %v", j.Members)
+		if j := r.jobs.last(); !slices.Equal(j.LockMembers, []string{"lib", "app"}) {
+			t.Errorf("the relock names %v", j.LockMembers)
 		}
 		n = len(r.jobs.all())
 		r.deps.res = DepsResult{Notes: []string{"unchanged"}}
@@ -1040,7 +1040,7 @@ func TestDepsTools(t *testing.T) {
 		if u := r.deps.updates[1]; u.Preview || !u.Major || !slices.Equal(u.Packages, []string{"g:b"}) {
 			t.Errorf("update apply: %+v", u)
 		}
-		if j := r.jobs.last(); j.Kind != "lock" || j.Relock || !j.Freshen || !slices.Equal(j.Update, []string{"g:b", "maven:g:a"}) || !slices.Equal(j.Members, []string{"app"}) || !strings.Contains(res.Text, "OK lock ") {
+		if j := r.jobs.last(); j.Kind != "lock" || j.Relock || !j.Freshen || !slices.Equal(j.Update, []string{"g:b", "maven:g:a"}) || !slices.Equal(j.LockMembers, []string{"app"}) || !strings.Contains(res.Text, "OK lock ") {
 			t.Errorf("update relock %+v: %+v", j, res)
 		}
 		if res := c.Tool("graph", nil); res.Text != "app:\n  g:a 1.0 [main]\n" {

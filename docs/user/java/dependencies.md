@@ -120,7 +120,8 @@ published artifact.
 | `jk update [pkg…]` (`--major`, `--dry-run`) | `update()`\*, `apply=true` writes | Move exact pins to the newest on the same major (`--major` past it), then relock |
 
 `-m <member>` edits that member from any directory of the workspace, and locks it with the members
-that use it; a lock that was up to date is so for every member after it.
+that use it; a lock that was up to date is so for every member after it. `jk update` in one member,
+or with `-m`, moves the versions of that member and of those it depends on; the others keep theirs.
 
 Edits keep the file's comments and land in the right `[java.*-dependencies]` table. `deps` replies
 with what the manifest now declares, then the lock's verdict; no separate lock step is needed

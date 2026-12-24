@@ -928,6 +928,9 @@ type ResolveParams struct {
 	Mode    string   `json:"mode"` // ResolveFrozen, ResolveLock, ResolveUpdate
 	Members []string `json:"members,omitempty"`
 	Update  []string `json:"update,omitempty"`
+	// Hold are those of Members that ResolveUpdate does not move: each is resolved as ResolveLock
+	// resolves it.
+	Hold []string `json:"hold,omitempty"`
 	// Lock is the pack's own section of the lock, handed back unread.
 	Lock json.RawMessage `json:"lock,omitempty"`
 	// Repair is that the request writes the lock itself (jk lock): a section the pack cannot use, a

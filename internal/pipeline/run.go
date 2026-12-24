@@ -264,6 +264,20 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if wholeLock {
 		picked = w.IDs()
 	}
+	var moving []string // the members a freshened lock moves; empty: every one
+	if verb == "lock" && len(req.LockMembers) > 0 {
+		if freshen {
+			moving = w.Graph().Closure(picked)
+		}
+		for _, id := range req.LockMembers {
+			if w.Member(id) == nil {
+				return configFailure(emit, fmt.Errorf("no member %s", id)), nil
+			}
+			if !slices.Contains(picked, id) {
+				picked = append(picked, id)
+			}
+		}
+	}
 	ids := withIncluded(w, w.Graph().Closure(picked))
 	var want []string // the members whose actions the plan keeps, with what they consume
 	if req.MembersOnly && len(req.Members) > 0 {
@@ -390,7 +404,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	for round := 0; ; round++ {
 		// jk lock -F asks every pack again: no resolution is answered from the plan cache.
 		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
-			Locks: locks, ResolveModes: modes, Update: req.Update, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
+			Locks: locks, ResolveModes: modes, Update: req.Update, Moving: moving, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
 			Repair:  wholeLock,
 			NoCache: verb == "lock" && req.Force, Early: early, Want: wanted()})
 		if err == nil && round <= 8 && bind.fetchStaged(plan) {
@@ -418,7 +432,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		if err != nil && round <= 8 && errors.As(err, &pe) && len(pe.Includes) > 0 {
 			// A member builds a project outside the workspace from source: include it, and plan
 			// again with its members, the lock read for the workspace that holds them.
-			srcs := &sourceFetch{lock: ls.lock, update: freshen, names: req.Update,
+			srcs := &sourceFetch{lock: ls.lock, update: freshen, names: req.Update, held: pe.HeldIncludes,
 				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources}
 			w2, err2 := p.include(ctx, e, w, pe.Includes, srcs)
 			if err2 == nil && w2 == w {

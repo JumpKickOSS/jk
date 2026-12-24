@@ -447,6 +447,13 @@
             "$ref": "common.schema.json#/$defs/PackageRef"
           }
         },
+        "hold": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Member"
+          },
+          "description": "Those of members that update mode does not move: each is resolved as lock mode resolves it."
+        },
         "lock": {
           "type": "object",
           "description": "The pack's current section of jk's lock, as it last returned it."

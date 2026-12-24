@@ -138,9 +138,9 @@ type DepsEditResult struct {
 	// Declared says, one line each, what the manifest now declares that it did not ("commons-lang3
 	// = 3.21.0 in [java.dependencies]"), and what it no longer does.
 	Declared []string `json:"declared,omitempty"`
-	// Relock (jkd → client) is the members the lock job after the edit names (BuildRequest.members):
-	// those of the directory asked in, the one edited, those that use it, and every member of its
-	// pack where the lock was whole; empty where the directory's hold them all.
+	// Relock (jkd → client) is the members the lock job after the edit resolves beside those of its
+	// own scope (BuildRequest.lockMembers): the one edited, those that use it, and every member of
+	// its pack where the lock was whole.
 	Relock      []string     `json:"relock,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
 }

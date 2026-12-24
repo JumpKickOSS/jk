@@ -371,6 +371,10 @@ type BuildRequest struct {
 	// Update names the packages a freshened lock moves (each pack's spelling, or a name it
 	// matches); empty moves every package. It implies FreshenLock.
 	Update []string `json:"update,omitempty"`
+	// LockMembers are members a lock job resolves beside those Members or its directory select, by
+	// id: the ones an edit reaches (DepsEditResult.Relock). They keep the versions the lock holds
+	// where those still fit, also where FreshenLock or Update moves the selected ones.
+	LockMembers []string `json:"lockMembers,omitempty"`
 	// Relock is that the lock job is jk lock itself, asked for by a person or an agent, and not the
 	// relock after an edit or a release: with no Members it resolves every member of the workspace,
 	// wherever it runs, and it alone writes over a lock that cannot be used.

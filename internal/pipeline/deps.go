@@ -203,7 +203,7 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if err := h.Call(ctx, "deps/edit", params, &out); err != nil {
 		return out, err
 	}
-	out.Relock = relockMembers(w, loc, id, whole)
+	out.Relock = relockMembers(w, id, whole)
 	manifests := map[string]bool{}
 	for _, mid := range w.IDs() {
 		manifests[filepath.Join(w.Member(mid).Dir, workspace.ManifestName)] = true
@@ -228,33 +228,26 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	return out, nil
 }
 
-// relockMembers is what the lock job after an edit of member id, asked for at loc, names: the members
-// a job there resolves, id, and every member that uses id, whose locks hold what it brings them; and
-// where the lock was whole, every other member of id's pack, so that it stays whole (a lock not all
-// of a pack's members answered for is out of date to a CI). nil when the job resolves all of those
-// by itself.
-func relockMembers(w *workspace.Workspace, loc workspace.Location, id string, whole bool) []string {
-	picked, _, err := selectMembers(w, loc, nil)
-	if err != nil {
-		return nil
-	}
-	g := w.Graph()
-	need := append([]string{id}, g.Dependents([]string{id})...)
-	if whole {
-		for _, m := range w.IDs() {
-			if slices.Contains(w.Member(m).Packs, w.Member(id).Primary) {
-				need = append(need, m)
-			}
-		}
-	}
-	resolved, out := g.Closure(picked), slices.Clone(picked)
-	for _, m := range need {
-		if !slices.Contains(resolved, m) && !slices.Contains(out, m) {
+// relockMembers is what the lock job after an edit of member id resolves beside its own scope: id,
+// every member that uses id, whose locks hold what it brings them, and where the lock was whole,
+// every other member of id's pack, so that it stays whole (a lock not all of a pack's members
+// answered for is out of date to a CI).
+func relockMembers(w *workspace.Workspace, id string, whole bool) []string {
+	out := []string{id}
+	add := func(m string) {
+		if !slices.Contains(out, m) {
 			out = append(out, m)
 		}
 	}
-	if len(out) == len(picked) {
-		return nil
+	for _, m := range w.Graph().Dependents(out) {
+		add(m)
+	}
+	if whole {
+		for _, m := range w.IDs() {
+			if slices.Contains(w.Member(m).Packs, w.Member(id).Primary) {
+				add(m)
+			}
+		}
 	}
 	return out
 }

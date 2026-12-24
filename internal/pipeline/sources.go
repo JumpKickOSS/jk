@@ -24,6 +24,7 @@ type sourceFetch struct {
 	// those of the includes names lists (jk update <name>).
 	update  bool
 	names   []string
+	held    []string // the includes only members ask for that the update does not move
 	offline bool
 	env     []string
 	note    func(string)
@@ -73,7 +74,7 @@ func (f *sourceFetch) one(ctx context.Context, store *gitsrc.Store, in protocol.
 		return "", workspace.SourcePin{}, fmt.Errorf("%s: path %q is not a directory inside the repository", what, in.Path)
 	}
 	pin, held := f.lock.Source(in)
-	moving := f.update && (len(f.names) == 0 || slices.Contains(f.names, in.Name))
+	moving := f.update && !slices.Contains(f.held, in.Name) && (len(f.names) == 0 || slices.Contains(f.names, in.Name))
 	if !held || moving {
 		if f.offline {
 			if held {

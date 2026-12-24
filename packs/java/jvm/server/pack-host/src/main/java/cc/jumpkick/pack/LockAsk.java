@@ -30,6 +30,11 @@ record LockAsk(String mode, boolean offline, List<String> update, boolean builds
         return "update".equals(mode);
     }
 
+    /** This, of a member whose mode is {@code own}: one an update leaves as it is asks as a lock does. */
+    LockAsk in(String own) {
+        return own.equals(mode) ? this : new LockAsk(own, offline, update, builds, begun);
+    }
+
     LockAsk whileOffline() {
         return new LockAsk(mode, true, update, builds, begun);
     }

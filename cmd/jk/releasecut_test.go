@@ -95,7 +95,6 @@ func newCutBench(t *testing.T) *cutBench {
 	return b
 }
 
-// init makes dir a repository holding a releasable project, committed.
 // signs has git sign every commit and tag with a program that says something of each it checks.
 func (b *cutBench) signs() {
 	b.t.Helper()
@@ -116,6 +115,7 @@ printf -- '-----BEGIN PGP SIGNATURE-----\n\nabc\n-----END PGP SIGNATURE-----\n'
 	b.git(b.dir, "commit", "-q", "--amend", "--no-edit")
 }
 
+// init makes dir a repository holding a releasable project, committed.
 func (b *cutBench) init(dir string) {
 	b.t.Helper()
 	for f, text := range map[string]string{
