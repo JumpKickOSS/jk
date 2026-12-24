@@ -59,7 +59,7 @@ final class HibernateEnhancer {
             }
             int enhanced = 0;
             for (Path file : files) {
-                Path target = out.resolve(classes.relativize(file).toString());
+                Path target = out.resolve(classes.relativize(file));
                 Files.createDirectories(target.getParent());
                 byte[] bytes = Files.readAllBytes(file);
                 byte[] rewritten = isClass(file) ? enhancer.enhance(className(classes, file), bytes) : null;

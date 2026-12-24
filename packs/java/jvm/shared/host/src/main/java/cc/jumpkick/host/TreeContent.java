@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.host;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -43,7 +42,7 @@ public final class TreeContent {
     /** As {@link #forEach(Path, Visit)}, also leaving out any subdirectory {@code skip} accepts. */
     public static void forEach(Path root, Predicate<Path> skip, Visit visit) throws IOException {
         PathUtil.forEachRegularFile(root, dir -> isScratchDir(dir) || skip.test(dir), (file, attrs) -> {
-            String rel = root.relativize(file).toString().replace(File.separatorChar, '/');
+            String rel = PathUtil.slashedUnder(root, file);
             if (BuildStamps.isStampFile(rel)) return;
             visit.accept(rel, file, attrs);
         });

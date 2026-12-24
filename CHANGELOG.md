@@ -150,6 +150,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **Java: a JVM that dies without a word is no longer blamed on `JAVA_TOOL_OPTIONS`.** The line a JVM
   prints about that variable, `_JAVA_OPTIONS` or `JDK_JAVA_OPTIONS` stood as the reason a test JVM,
   a build script or a Gradle import failed; it is left out.
+- **Java: a front end's files with names outside ASCII are packaged where no locale is set.**
+  `données.json` in a Node member's output failed the build of the member that ships it.
 
 ## 0.74.0
 

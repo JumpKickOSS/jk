@@ -2,12 +2,18 @@
 package cc.jumpkick.host;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cc.jumpkick.testing.Symlinks;
+import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -161,6 +167,31 @@ class PathUtilCopyTreeTest {
         assertThat(Files.readString(to.resolve("real.txt"))).isEqualTo("real");
         // Same reason G37 gives about deletes: a copy that follows a link writes somebody else's tree.
         assertThat(to.resolve("link/secret.txt")).doesNotExist();
+    }
+
+    /** A template in a jar is laid on disk by its names' text: the two file systems share no paths. */
+    @Test
+    void a_tree_in_a_zip_is_copied_to_disk(@TempDir Path tmp) throws IOException {
+        Path to = tmp.resolve("to");
+        try (FileSystem zip = FileSystems.newFileSystem(tmp.resolve("t.zip"), Map.of("create", "true"))) {
+            Files.createDirectories(zip.getPath("/template/src/main"));
+            Files.writeString(zip.getPath("/template/src/main/A.java"), "class A {}");
+            assertThat(PathUtil.copyTree(zip.getPath("/template"), to)).isEqualTo(1);
+        }
+        assertThat(Files.readString(to.resolve("src/main/A.java"))).isEqualTo("class A {}");
+    }
+
+    /**
+     * An archive's name for a file: its path as it reads, but where the locale cannot spell it (a
+     * test JVM of any locale makes the name from its bytes) the UTF-8 the bytes are.
+     */
+    @Test
+    void a_file_is_named_under_its_root_by_what_the_disk_holds(@TempDir Path tmp) throws IOException {
+        Path plain = tmp.resolve("a+b %20").resolve("c.txt");
+        assertThat(PathUtil.slashedUnder(tmp, plain)).isEqualTo("a+b %20/c.txt");
+        assumeTrue(File.separatorChar == '/', "a Windows path is text, never bytes");
+        Path spelled = Path.of(URI.create(tmp.toUri() + "%C3%A9t%C3%A9+/donn%C3%A9es.json"));
+        assertThat(PathUtil.slashedUnder(tmp, spelled)).isEqualTo("\u00e9t\u00e9+/donn\u00e9es.json");
     }
 
     @Test

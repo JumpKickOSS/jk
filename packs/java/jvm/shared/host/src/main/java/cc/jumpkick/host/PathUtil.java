@@ -2,10 +2,13 @@
 package cc.jumpkick.host;
 
 import cc.jumpkick.host.time.Clock;
+import java.io.File;
 import java.io.IOException;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
@@ -602,14 +605,14 @@ public final class PathUtil {
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
                 if (!dir.equals(from) && skipSubtree.test(dir)) return FileVisitResult.SKIP_SUBTREE;
                 // Here, and only here: every file below has its parent by the time it is visited.
-                Files.createDirectories(to.resolve(from.relativize(dir).toString()));
+                Files.createDirectories(under(to, from.relativize(dir)));
                 return FileVisitResult.CONTINUE;
             }
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 if (!attrs.isRegularFile()) return FileVisitResult.CONTINUE; // links, devices, sockets
-                Path target = to.resolve(from.relativize(file).toString());
+                Path target = under(to, from.relativize(file));
                 if (skipTarget.test(target)) return FileVisitResult.CONTINUE;
                 if (link.test(file)) {
                     if (Linking.alreadyLinked(file, target)) return FileVisitResult.CONTINUE;
@@ -635,6 +638,28 @@ public final class PathUtil {
             }
         });
         return copied[0];
+    }
+
+    /**
+     * {@code rel} below {@code to}. On one file system it is joined as the path it is, so a name the
+     * locale cannot spell is kept; from another (a template in a jar laid on disk) it goes by its
+     * text, as neither takes the other's paths.
+     */
+    private static Path under(Path to, Path rel) {
+        return to.getFileSystem() == rel.getFileSystem() ? to.resolve(rel) : to.resolve(rel.toString());
+    }
+
+    /**
+     * {@code file}'s path under {@code root}, {@code /}-separated: what an archive calls it. Where the
+     * locale cannot spell a name, the name is read as UTF-8 from the bytes the file system holds.
+     */
+    public static String slashedUnder(Path root, Path file) {
+        Path rel = root.relativize(file);
+        String name = rel.toString().replace(File.separatorChar, '/');
+        if (name.indexOf('\uFFFD') < 0) return name;
+        String[] raw = file.toUri().getRawPath().split("/");
+        String held = String.join("/", Arrays.asList(raw).subList(raw.length - rel.getNameCount(), raw.length));
+        return URLDecoder.decode(held.replace("+", "%2B"), StandardCharsets.UTF_8);
     }
 
     /**

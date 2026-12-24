@@ -406,3 +406,41 @@ func fetchText(t *testing.T, url string) string {
 	}
 	return string(b)
 }
+
+// TestNodeFrontEndNonASCIIName: a front end's file whose name the locale cannot spell is in the jar
+// of the member that ships it, under its own name.
+func TestNodeFrontEndNonASCIIName(t *testing.T) {
+	for _, tool := range []string{"node", "npm"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s on PATH", tool)
+		}
+	}
+	parallel(t, jvmSlots)
+	for _, c := range []struct {
+		name   string
+		locale []string
+	}{
+		{"C", []string{"LC_ALL=C"}},
+		{"no locale", nil}, // a test's environment holds no LANG and no LC_
+		{"UTF-8", []string{"LC_ALL=C.UTF-8"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := javaEnv(t)
+			log := filepath.Join(t.TempDir(), "builds.log")
+			e.vars = append(append(e.vars, "JK_E2E_NODE_LOG="+log), c.locale...)
+			dir := nodeShop(t, log)
+			mjs := filepath.Join(dir, "web/build.mjs")
+			write(t, mjs, read(t, mjs)+"fs.mkdirSync(\"dist/été\", { recursive: true });\nfs.writeFileSync(\"dist/été/données.json\", \"{}\\n\");\n")
+			if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+				t.Fatalf("jk build: %s", r)
+			}
+			b, err := os.ReadFile(findOut(t, dir, "app-1.0.0-SNAPSHOT.jar"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !zipHas(t, b, "static/été/données.json") {
+				t.Errorf("the jar has no static/été/données.json: %q", zipNames(t, b))
+			}
+		})
+	}
+}

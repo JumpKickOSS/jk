@@ -120,7 +120,7 @@ final class SourceTemplates {
                 byte[] text = replace.isEmpty()
                         ? filter.filter(String.valueOf(file.getFileName()), bytes, values, unresolved)
                         : replaced(bytes, replace, filter, values, unresolved);
-                Path dest = root.resolve(rel.toString()).normalize();
+                Path dest = root.resolve(rel).normalize();
                 if (!dest.startsWith(root)) {
                     return failed(
                             x,
