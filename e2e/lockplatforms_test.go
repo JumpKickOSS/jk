@@ -166,27 +166,7 @@ func TestJavaOfflineKeepsOtherPlatformsRows(t *testing.T) {
 	if err := os.Remove(filepath.Join(repo, "org/demo/tcnative/1.0", "tcnative-1.0-"+platformClassifiers[missing]+".jar")); err != nil {
 		t.Fatal(err)
 	}
-	if err := filepath.WalkDir(repo, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			writeAll(t, p+".sha256", sha256File(t, p))
-		}
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var mu sync.Mutex
-	var asked []string
-	files := http.FileServer(http.Dir(repo))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		asked = append(asked, r.URL.Path)
-		mu.Unlock()
-		files.ServeHTTP(w, r)
-	}))
-	defer srv.Close()
-	// The repository is a remote one, reached through the server as a proxy: what jk remembers of a
-	// loopback one goes with its port.
-	e.vars = append(e.vars, "HTTP_PROXY="+srv.URL, "http_proxy="+srv.URL, "NO_PROXY=", "no_proxy=")
+	srv, requested := remoteRepository(t, e, repo)
 	dir := filepath.Join(root, "app")
 	manifest := `name = "app"
 version = "0.1.0"
@@ -216,7 +196,7 @@ tcnative = "org.demo:tcnative:1.0"
 		if (rows[c] == "") != (platform == missing) {
 			t.Fatalf("no row of %s:\n%s", c, online)
 		}
-		if platform != hostPlatform() && platform != missing && slices.ContainsFunc(asked, func(p string) bool { return strings.HasSuffix(p, "-"+c+".jar") }) {
+		if platform != hostPlatform() && platform != missing && slices.ContainsFunc(requested(), func(p string) bool { return strings.HasSuffix(p, "-"+c+".jar") }) {
 			t.Fatalf("the %s jar was downloaded: the test would prove nothing", c)
 		}
 	}
@@ -256,6 +236,166 @@ tcnative = "org.demo:tcnative:1.0"
 	}
 	if got := read(t, lockFile); got != offline {
 		t.Errorf("the failed build wrote the lock:\n%s", got)
+	}
+}
+
+// api takes fx's jar of each platform, whose POM takes ssl's of the same one, and ssl has none for one
+// platform: the lock holds that platform's fx row with its edge onto the missing jar, so a build there
+// is refused naming ssl, and every other platform's builds.
+func TestJavaLockNamesAPlatformsMissingArtifact(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	missing, other := "windows-amd64", "darwin-arm64"
+	if hostPlatform() == missing {
+		missing = "linux-amd64"
+	}
+	module := func(name, on string) string {
+		dir := filepath.Join(repo, "org", "demo", name)
+		writeAll(t, filepath.Join(dir, "maven-metadata.xml"),
+			"<metadata><groupId>org.demo</groupId><artifactId>"+name+"</artifactId><versioning><versions><version>1.0</version></versions></versioning></metadata>")
+		dep := ""
+		if on != "" {
+			dep = "<dependencies><dependency><groupId>org.demo</groupId><artifactId>" + on + "</artifactId><version>1.0</version><classifier>${os.detected.classifier}</classifier></dependency></dependencies>"
+		}
+		writeAll(t, filepath.Join(dir, "1.0", name+"-1.0.pom"),
+			"<project><modelVersion>4.0.0</modelVersion><groupId>org.demo</groupId><artifactId>"+name+"</artifactId><version>1.0</version>"+dep+"</project>")
+		return filepath.Join(dir, "1.0", name+"-1.0")
+	}
+	jar := map[string]string{"META-INF/MANIFEST.MF": "Manifest-Version: 1.0\n"}
+	writeZip(t, module("api", "fx")+".jar", jar)
+	fx, ssl := module("fx", "ssl"), module("ssl", "")
+	for platform, c := range platformClassifiers {
+		writeZip(t, fx+"-"+c+".jar", jar)
+		if platform != missing {
+			writeZip(t, ssl+"-"+c+".jar", jar)
+		}
+	}
+	dir := filepath.Join(root, "app")
+	writeAll(t, filepath.Join(dir, "jk.toml"), fmt.Sprintf(`name = "app"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.repositories.fixtures]
+url = %q
+groups = ["org.demo"]
+
+[java.dependencies]
+api = "org.demo:api:1.0"
+`, fileURL(repo)))
+	writeAll(t, filepath.Join(dir, "src/main/java/app/Main.java"), "package app;\n\npublic final class Main {}\n")
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("jk build on this host: %s", r)
+	}
+	base := slices.Clone(e.vars)
+	for _, platform := range []string{other, missing} {
+		e.stopDaemon()
+		e.vars = append(slices.Clone(base), "JK_PACK_JAVA_PLATFORM="+platform)
+		r := e.jk(dir, "build")
+		refused := strings.Contains(r.stdout+r.stderr, "it holds no "+missing+" artifact of org.demo:ssl")
+		if platform == missing && (r.code == 0 || !refused) {
+			t.Errorf("a build on %s, whose ssl nobody publishes: want a refusal naming it, got %s", platform, r)
+		}
+		if platform != missing && r.code != 0 {
+			t.Errorf("a build on %s: %s", platform, r)
+		}
+	}
+}
+
+// remoteRepository serves the Maven layout under repo, with a .sha256 beside each file, to e's children
+// as http://repo.example.invalid/, a remote repository reached through the server as a proxy: what jk
+// remembers of a loopback one goes with its port. The returned func lists the paths asked for.
+func remoteRepository(t *testing.T, e *env, repo string) (*httptest.Server, func() []string) {
+	t.Helper()
+	if err := filepath.WalkDir(repo, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			writeAll(t, p+".sha256", sha256File(t, p))
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var asked []string
+	files := http.FileServer(http.Dir(repo))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.Path)
+		mu.Unlock()
+		files.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	e.vars = append(e.vars, "HTTP_PROXY="+srv.URL, "http_proxy="+srv.URL, "NO_PROXY=", "no_proxy=")
+	return srv, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(asked)
+	}
+}
+
+// What an offline jk lock leaves out is about the package, not the member: two members that take it
+// give one warning.
+func TestJavaOfflineLeftOutPlatformIsSaidOnce(t *testing.T) {
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=0")
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	nativeModule(t, repo)
+	missing := "windows-arm64"
+	if hostPlatform() == missing {
+		missing = "darwin-amd64"
+	}
+	if err := os.Remove(filepath.Join(repo, "org/demo/tcnative/1.0", "tcnative-1.0-"+platformClassifiers[missing]+".jar")); err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := remoteRepository(t, e, repo)
+	dir := filepath.Join(root, "ws")
+	writeAll(t, filepath.Join(dir, "jk.toml"), `name = "ws"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[workspace]
+members = ["app", "lib"]
+
+[java.repositories.fixtures]
+url = "http://repo.example.invalid/"
+allow-insecure = true
+groups = ["org.demo"]
+`)
+	for _, m := range []string{"app", "lib"} {
+		writeAll(t, filepath.Join(dir, m, "jk.toml"), "name = \""+m+"\"\n\n[java.dependencies]\ntcnative = \"org.demo:tcnative:1.0\"\n")
+		writeAll(t, filepath.Join(dir, m, "src/main/java", m, "Use.java"), "package "+m+";\n\npublic final class Use {}\n")
+	}
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock online: %s", r)
+	}
+	lockFile := filepath.Join(dir, "jk-lock.toml")
+	online := read(t, lockFile)
+	for _, m := range []string{"app", "lib"} {
+		if !strings.Contains(lockSection(t, online, m), "org.demo:tcnative") {
+			t.Fatalf("%s locks no tcnative:\n%s", m, online)
+		}
+	}
+	e.stopDaemon()
+	srv.Close()
+
+	for _, args := range [][]string{{"lock", "-F", "--offline"}, {"-O", "jsonl", "lock", "-F", "--offline"}} {
+		r := e.jk(dir, args...)
+		if n := strings.Count(r.stdout+r.stderr, "holds no row of org.demo:tcnative 1.0 for "+missing+":"); r.code != 0 || n != 1 {
+			t.Errorf("jk %v said the platform left out %d times, want once: %s", args, n, r)
+		}
+	}
+	if got := read(t, lockFile); got != online {
+		t.Errorf("the offline lock differs:\n%s\nwas:\n%s", got, online)
 	}
 }
 

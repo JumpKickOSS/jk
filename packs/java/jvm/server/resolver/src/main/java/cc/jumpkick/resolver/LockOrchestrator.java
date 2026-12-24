@@ -43,10 +43,10 @@ import org.jspecify.annotations.Nullable;
 public final class LockOrchestrator {
 
     /**
-     * What the warning of a platform left without a row offline ends with. It is about the package,
-     * not the member whose solve says it.
+     * What the warning of a platform left without a row begins with. It is about the package, not the
+     * member whose solve says it.
      */
-    public static final String ASKS_AGAIN = "; an online `jk lock` asks for them again";
+    public static final String NO_ROW = "jk-lock.toml holds no row of ";
 
     private final RepoGroup repos;
     private final @Nullable Resolver resolverOverride;
@@ -914,7 +914,7 @@ public final class LockOrchestrator {
                 repos, reposFor, solve.kmp(), pomBuilderFor, solve.constraints(), activatedFeatures);
         if (solve.source() != null) {
             assembler.workspaceModules(solve.source().workspaceModules());
-            assembler.platforms(solve.source()::platformsOf);
+            assembler.platforms(solve.source()::platformsOf, solve.source()::familyOf);
         }
         assembler.held(heldRows);
         return assembler.assemble(project, solve.solved(), solve.roots().fileDeps(), progress);

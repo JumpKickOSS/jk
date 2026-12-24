@@ -62,6 +62,21 @@ class LockPlatformsTest {
 
     private final String host = Objects.requireNonNull(Platform.host()).word();
     private final List<String> notes = new ArrayList<>();
+    private final List<String> warnings = new ArrayList<>();
+
+    /** Keeps the warnings of a lock. */
+    private final ResolveObserver warned = new ResolveObserver() {
+        @Override
+        public void onTotal(int total) {}
+
+        @Override
+        public void onPackage(String module, String version) {}
+
+        @Override
+        public void onWarning(String line) {
+            warnings.add(line);
+        }
+    };
 
     @BeforeEach
     void clean() {
@@ -163,19 +178,6 @@ class LockPlatformsTest {
         });
         Lockfile online = lock(dir, v, Platform.ALL);
         JkBuild project = project("org.demo:tcnative", "=" + v);
-        List<String> warnings = new ArrayList<>();
-        ResolveObserver warned = new ResolveObserver() {
-            @Override
-            public void onTotal(int total) {}
-
-            @Override
-            public void onPackage(String module, String version) {}
-
-            @Override
-            public void onWarning(String line) {
-                warnings.add(line);
-            }
-        };
 
         clean();
         SessionContext.installConfig(JkConfig.empty().withOffline(true));
@@ -201,6 +203,111 @@ class LockPlatformsTest {
         } finally {
             SessionContext.reset();
         }
+    }
+
+    /**
+     * Two expressions name one module's platform jars: what the lock holds of the one says nothing of
+     * the other, and a platform one of them has no jar for does not fail a relock offline.
+     */
+    @Test
+    void offline_a_classifier_family_is_judged_by_its_own_rows(@TempDir Path dir) throws Exception {
+        String missing = host.equals("windows-arm64") ? "darwin-amd64" : "windows-arm64";
+        String v = MavenStub.freshVersion();
+        // fed -> tcnative's fedora jars, whose POM names the plain ones.
+        MavenStub stub = tcnative(v, "${os.detected.classifier}")
+                .metadata("org.demo", "fed", v)
+                .pom("org.demo", "fed", v, pom("tcnative", v, "fed", List.of("${os.detected.classifier}-fedora")))
+                .jar("org.demo", "fed", v);
+        DETECTED.forEach((platform, c) -> {
+            for (String each : List.of(c, c + "-fedora")) {
+                if (platform.equals(missing) && each.endsWith("-fedora")) continue;
+                stub.bytes(jarPath(v, each), jar(each)).text(jarPath(v, each) + ".sha256", sha256(jar(each)));
+            }
+        });
+        JkBuild project = project("org.demo:fed", "=" + v);
+        Lockfile online = orchestrator(dir, Platform.ALL).lock(project);
+
+        clean();
+        SessionContext.installConfig(JkConfig.empty().withOffline(true));
+        try {
+            Lockfile offline = orchestrator(dir, Platform.ALL)
+                    .withHeldRows(online)
+                    .lockConservative(project, online, List.of(), true, warned);
+            assertThat(offline.artifacts()).isEqualTo(online.artifacts());
+            assertThat(warnings).singleElement().asString().contains(" for " + missing + ":");
+
+            // The lock before knew the plain family alone: of the other nothing is known.
+            clean();
+            Lockfile plain = new Lockfile(online.artifacts().stream()
+                    .filter(r -> !r.name().endsWith("-fedora"))
+                    .toList());
+            assertThatThrownBy(() -> orchestrator(dir, Platform.ALL)
+                            .withHeldRows(plain)
+                            .lockConservative(project, online, List.of(), true, warned))
+                    .hasMessageContaining("-fedora")
+                    .hasMessageContaining("offline");
+        } finally {
+            SessionContext.reset();
+        }
+    }
+
+    /** A snapshot redeployed without one platform's jar loses the row the lock held: said, not only logged. */
+    @Test
+    void a_row_the_lock_held_that_no_repository_publishes_any_more_is_said(@TempDir Path dir) throws Exception {
+        String gone = host.equals("darwin-arm64") ? "linux-amd64" : "darwin-arm64";
+        String never = host.equals("windows-arm64") ? "darwin-amd64" : "windows-arm64";
+        String v = MavenStub.freshVersion() + "-SNAPSHOT";
+        MavenStub stub = tcnative(v, "${os.detected.classifier}");
+        DETECTED.forEach((platform, c) -> {
+            if (!platform.equals(never)) stub.bytes(jarPath(v, c), jar(c));
+        });
+        Lockfile first = lock(dir, v, Platform.ALL);
+        String c = Objects.requireNonNull(DETECTED.get(gone));
+        http.served().remove(jarPath(v, c));
+
+        clean();
+        Lockfile second = orchestrator(dir.resolve("another-machine"), Platform.ALL)
+                .withHeldRows(first)
+                .lockConservative(project("org.demo:tcnative", "=" + v), first, List.of(), true, warned);
+
+        assertThat(second.artifacts()).noneMatch(r -> r.name().equals("org.demo:tcnative:jar:" + c));
+        assertThat(warnings)
+                .as("%s never had a row to lose", never)
+                .singleElement()
+                .asString()
+                .contains("no row of org.demo:tcnative " + v + " for " + gone + ":", "no repository publishes");
+    }
+
+    /**
+     * A platform's jar whose own platform dependency nobody publishes keeps the edge onto it: no other
+     * row leads there, and with the edge gone too nothing would tell that platform's build what it lacks.
+     */
+    @Test
+    void a_platforms_row_keeps_its_edge_onto_an_unpublished_artifact(@TempDir Path dir) throws Exception {
+        String missing = host.equals("windows-arm64") ? "darwin-amd64" : "windows-arm64";
+        String v = MavenStub.freshVersion();
+        MavenStub stub = tcnative(v, "${os.detected.classifier}")
+                .metadata("org.demo", "ssl", v)
+                .pom("org.demo", "ssl", v, pom("none", v, "ssl", List.of()));
+        // app -> tcnative's platform jars, whose POM names ssl's.
+        stub.pom("org.demo", "tcnative", v, pom("ssl", v, "tcnative", List.of("${os.detected.classifier}")));
+        stub.metadata("org.demo", "app", v)
+                .pom("org.demo", "app", v, pom("tcnative", v, "app", List.of("${os.detected.classifier}")));
+        stub.jar("org.demo", "app", v);
+        DETECTED.forEach((platform, c) -> {
+            stub.bytes(jarPath(v, c), jar(c));
+            if (!platform.equals(missing)) {
+                stub.bytes(MavenStub.path("org.demo", "ssl", v, "-" + c + ".jar"), jar("ssl" + c));
+            }
+        });
+
+        Lockfile lock = orchestrator(dir, Platform.ALL).lock(project("org.demo:app", "=" + v), List.of(), true, warned);
+
+        DETECTED.forEach((platform, c) -> assertThat(
+                        row(lock, "org.demo:tcnative:jar:" + c).deps())
+                .as(platform)
+                .containsExactly("org.demo:ssl:jar:" + c + "@" + v));
+        assertThat(lock.artifacts()).noneMatch(r -> r.name().equals("org.demo:ssl:jar:" + DETECTED.get(missing)));
     }
 
     private static Lockfile.Artifact atVersion(Lockfile.Artifact r, String version) {
@@ -328,25 +435,24 @@ class LockPlatformsTest {
                 .leaf("org.junit.jupiter", "junit-jupiter", "6.1.0")
                 .leaf("org.junit.platform", "junit-platform-launcher", "6.1.0")
                 .metadata("org.demo", "tcnative", v)
-                .pom("org.demo", "tcnative", v, pom(v, classifier));
+                .pom("org.demo", "tcnative", v, pom("tcnative", v, "tcnative", List.of(classifier)));
     }
 
-    private static String pom(String v, String classifier) {
+    /** {@code artifact}'s POM, depending on {@code target}'s jar once per classifier. */
+    private static String pom(String target, String v, String artifact, List<String> classifiers) {
+        StringBuilder deps = new StringBuilder();
+        for (String c : classifiers) {
+            deps.append("""
+                    <dependency><groupId>org.demo</groupId><artifactId>%s</artifactId><version>%s</version>
+                      <classifier>%s</classifier></dependency>
+                    """.formatted(target, v, c));
+        }
         return """
                 <project>
-                  <groupId>org.demo</groupId>
-                  <artifactId>tcnative</artifactId>
-                  <version>%s</version>
-                  <dependencies>
-                    <dependency>
-                      <groupId>org.demo</groupId>
-                      <artifactId>tcnative</artifactId>
-                      <version>%s</version>
-                      <classifier>%s</classifier>
-                    </dependency>
-                  </dependencies>
+                  <groupId>org.demo</groupId><artifactId>%s</artifactId><version>%s</version>
+                  <dependencies>%s</dependencies>
                 </project>
-                """.formatted(v, v, classifier);
+                """.formatted(artifact, v, deps);
     }
 
     private static String jarPath(String v, String classifier) {

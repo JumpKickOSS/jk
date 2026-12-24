@@ -317,7 +317,7 @@ final class Resolutions {
                 for (Map<String, Object> w : turn.warnings()) {
                     String line = J.str(w, "message");
                     // Said once, by the first member that takes the package.
-                    if (line == null || !line.endsWith(LockOrchestrator.ASKS_AGAIN) || said.add(line)) diags.add(w);
+                    if (line == null || !line.startsWith(LockOrchestrator.NO_ROW) || said.add(line)) diags.add(w);
                 }
                 Resolved r = turn.resolved();
                 if (r == null) {

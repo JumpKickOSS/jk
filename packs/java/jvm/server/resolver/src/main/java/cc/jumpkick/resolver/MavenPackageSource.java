@@ -168,6 +168,9 @@ public final class MavenPackageSource implements PackageSource {
      */
     private final Map<String, Set<String>> platformReached = new ConcurrentHashMap<>();
 
+    /** Package key → every package key the expression that reached it stands for; see {@link #familyOf}. */
+    private final Map<String, Set<String>> platformFamilies = new ConcurrentHashMap<>();
+
     /** Package keys any other edge reached: such a package is every platform's. */
     private final Set<String> plainReached = ConcurrentHashMap.newKeySet();
 
@@ -549,6 +552,15 @@ public final class MavenPackageSource implements PackageSource {
         List<String> out = new ArrayList<>(reached);
         out.sort(null);
         return List.copyOf(out);
+    }
+
+    /**
+     * The packages the classifier expression that reached {@code pkg} names, one per platform it has a
+     * value for, {@code pkg} among them; empty for a package no such edge reached. A module's jars
+     * under two expressions ({@code ${os.detected.classifier}} and one with a suffix) are two families.
+     */
+    public Set<String> familyOf(String pkg) {
+        return Set.copyOf(platformFamilies.getOrDefault(pkg, Set.of()));
     }
 
     /**
@@ -1028,12 +1040,18 @@ public final class MavenPackageSource implements PackageSource {
             platformNotes.add(from + " depends on " + dep.module() + " with classifier `" + spelled.expression()
                     + "`, which names no artifact for " + String.join(", ", none) + "; a build there lacks it");
         }
+        List<String> family = spelled.byPlatform().values().stream()
+                .map(classifier -> packageKey(dep, classifier))
+                .toList();
         List<String> out = new ArrayList<>(byClassifier.size());
         byClassifier.forEach((classifier, platforms) -> {
             String depPkg = packageKey(dep, classifier);
             platformReached
                     .computeIfAbsent(depPkg, k -> ConcurrentHashMap.newKeySet())
                     .addAll(platforms);
+            platformFamilies
+                    .computeIfAbsent(depPkg, k -> ConcurrentHashMap.newKeySet())
+                    .addAll(family);
             out.add(depPkg);
         });
         return out;

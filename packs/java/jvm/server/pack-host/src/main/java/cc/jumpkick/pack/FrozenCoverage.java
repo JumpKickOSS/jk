@@ -43,8 +43,9 @@ final class FrozenCoverage {
      * which have no row of their own.
      */
     static @Nullable String gap(Lockfile lock, JkBuild eff, Path dir, Set<String> siblings) {
-        String row = missingRow(lock, siblings);
-        if (row == null) row = missingPlatform(lock, Platform.host());
+        Platform host = Platform.host();
+        String row = missingRow(lock, siblings, host);
+        if (row == null) row = missingPlatform(lock, host);
         if (row == null) row = missingPlugin(lock, eff, dir);
         if (row != null || !PluginShapes.anyLockClosure(eff, dir)) return row;
         List<PluginContributions.LockClosureDep> carried = new ArrayList<>();
@@ -67,15 +68,33 @@ final class FrozenCoverage {
         return null;
     }
 
-    /** The first artifact a row of {@code lock} depends on that has no row, said, or null. */
-    static @Nullable String missingRow(Lockfile lock, Set<String> siblings) {
+    /**
+     * The first artifact a row of {@code lock} that a build for {@code host} takes depends on that has
+     * no row, said, or null. Another platform's row may name one no repository publishes: that is that
+     * platform's gap. One row may be several platforms' and name one for each: it lacks the host's
+     * alone, which {@link #missingPlatform} says while another of them has a row.
+     */
+    static @Nullable String missingRow(Lockfile lock, Set<String> siblings, @Nullable Platform host) {
+        String word = host == null ? null : host.word();
         Set<String> names = new HashSet<>();
-        for (Lockfile.Artifact a : lock.artifacts()) names.add(a.name());
+        Set<String> perPlatform = new HashSet<>();
         for (Lockfile.Artifact a : lock.artifacts()) {
+            names.add(a.name());
+            if (!a.platforms().isEmpty()) perPlatform.add(a.name());
+        }
+        for (Lockfile.Artifact a : lock.artifacts()) {
+            if (!a.takenOn(word)) continue;
+            Set<String> elsewhere = new HashSet<>();
+            if (!a.platforms().isEmpty()) {
+                for (String dep : a.deps()) if (perPlatform.contains(name(dep))) elsewhere.add(ga(name(dep)));
+            }
             for (String dep : a.deps()) {
-                int at = dep.lastIndexOf('@');
-                String name = at < 0 ? dep : dep.substring(0, at);
-                if (names.contains(name) || siblings.contains(ga(name))) continue;
+                String name = name(dep);
+                if (names.contains(name) || siblings.contains(ga(name)) || elsewhere.contains(ga(name))) continue;
+                if (!a.platforms().isEmpty()) {
+                    return "it holds no " + word + " artifact of " + ga(name) + " (" + name + "), which " + a.name()
+                            + " " + a.version() + " depends on there";
+                }
                 return "it has no row for " + ga(name) + ", which " + ga(a.name()) + " " + a.version() + " depends on";
             }
         }
@@ -97,8 +116,7 @@ final class FrozenCoverage {
             // group:artifact → the platforms its platform-marked rows among a's edges cover
             Map<String, Set<String>> covered = new TreeMap<>();
             for (String dep : a.deps()) {
-                int at = dep.lastIndexOf('@');
-                Lockfile.Artifact target = byName.get(at < 0 ? dep : dep.substring(0, at));
+                Lockfile.Artifact target = byName.get(name(dep));
                 if (target == null || target.platforms().isEmpty()) continue;
                 covered.computeIfAbsent(ga(target.name()), k -> new TreeSet<>()).addAll(target.platforms());
             }
@@ -124,6 +142,12 @@ final class FrozenCoverage {
             }
         }
         return null;
+    }
+
+    /** The row name an edge ({@code <name>@<version>}) leads to. */
+    private static String name(String dep) {
+        int at = dep.lastIndexOf('@');
+        return at < 0 ? dep : dep.substring(0, at);
     }
 
     /** The {@code group:artifact} of a lock row's name ({@code group:artifact:type:classifier}). */

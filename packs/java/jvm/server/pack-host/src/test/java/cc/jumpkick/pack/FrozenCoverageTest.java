@@ -23,6 +23,8 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class FrozenCoverageTest {
 
+    private static final Platform LINUX = Platform.parse("linux-amd64");
+
     private static final Lockfile.Artifact APP = LockRows.jar(
             "g:app",
             "1.0",
@@ -35,15 +37,16 @@ class FrozenCoverageTest {
 
     @Test
     void a_lock_whose_rows_close_over_their_deps_covers() {
-        assertThat(FrozenCoverage.missingRow(LockRows.lock(APP, LIB), Set.of())).isNull();
+        assertThat(FrozenCoverage.missingRow(LockRows.lock(APP, LIB), Set.of(), LINUX))
+                .isNull();
     }
 
     @Test
     void a_dep_without_a_row_is_named_with_the_row_that_needs_it() {
         Lockfile lock = LockRows.lock(APP);
-        assertThat(FrozenCoverage.missingRow(lock, Set.of()))
+        assertThat(FrozenCoverage.missingRow(lock, Set.of(), LINUX))
                 .isEqualTo("it has no row for g:lib, which g:app 1.0 depends on");
-        assertThat(FrozenCoverage.refusal("app", FrozenCoverage.missingRow(lock, Set.of())))
+        assertThat(FrozenCoverage.refusal("app", FrozenCoverage.missingRow(lock, Set.of(), LINUX)))
                 .isEqualTo("jk-lock.toml does not cover app's jk.toml: it has no row for g:lib, which g:app 1.0"
                         + " depends on; run `jk lock` to complete it");
     }
@@ -105,10 +108,51 @@ class FrozenCoverageTest {
                 .startsWith("this host is no platform a lock covers (linux-amd64, linux-arm64, darwin-amd64,");
     }
 
+    /**
+     * A platform's jar that depends on another module's jar for that platform, which no repository
+     * publishes, is no gap elsewhere and refuses a build there, naming it. A row two platforms share
+     * lacks only the one of them its edges have no row for.
+     */
+    @Test
+    void a_platforms_edge_without_a_row_is_that_platforms_gap() {
+        Lockfile.Artifact mac = platformJar(
+                "g:fx:jar:mac",
+                List.of("darwin-amd64", "darwin-arm64"),
+                "g:ssl:jar:osx-x86_64@1.0",
+                "g:ssl:jar:osx-aarch_64@1.0");
+        Lockfile.Artifact win = platformJar("g:fx:jar:win", List.of("windows-amd64"), "g:ssl:jar:windows-x86_64@1.0");
+        Lockfile.Artifact ssl = platformJar("g:ssl:jar:osx-x86_64", List.of("darwin-amd64"));
+        Lockfile lock = new Lockfile(List.of(mac, win, ssl));
+
+        for (String covered : List.of("linux-amd64", "darwin-amd64")) {
+            assertThat(FrozenCoverage.missingRow(lock, Set.of(), Platform.parse(covered)))
+                    .isNull();
+            assertThat(FrozenCoverage.missingPlatform(lock, Platform.parse(covered)))
+                    .isNull();
+        }
+        assertThat(FrozenCoverage.missingRow(lock, Set.of(), Platform.parse("windows-amd64")))
+                .isEqualTo("it holds no windows-amd64 artifact of g:ssl (g:ssl:jar:windows-x86_64), which"
+                        + " g:fx:jar:win 1.0 depends on there");
+        Platform arm = Platform.parse("darwin-arm64");
+        assertThat(FrozenCoverage.missingRow(lock, Set.of(), arm)).isNull();
+        assertThat(FrozenCoverage.missingPlatform(lock, arm)).startsWith("it holds no darwin-arm64 artifact of g:ssl");
+    }
+
+    private static Lockfile.Artifact platformJar(String name, List<String> platforms, String... deps) {
+        return new Lockfile.Artifact(
+                        name,
+                        "1.0",
+                        LockRows.CENTRAL,
+                        "sha256:0addec670fedcd3f113c5c8091d783280d23f75e3acb841b61a9cdb079376a08",
+                        null,
+                        List.of(deps))
+                .withPlatforms(platforms);
+    }
+
     /** A workspace member serves its own coordinate: the lock holds no row for it. */
     @Test
     void a_dep_a_sibling_serves_needs_no_row() {
-        assertThat(FrozenCoverage.missingRow(LockRows.lock(APP), Set.of("g:lib")))
+        assertThat(FrozenCoverage.missingRow(LockRows.lock(APP), Set.of("g:lib"), LINUX))
                 .isNull();
     }
 

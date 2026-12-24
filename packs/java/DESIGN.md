@@ -366,7 +366,10 @@ answer: Maven leaves the POM of a version it mediated away there, without its ja
 row, whose jar is normally not here, keeps the digest and source of the lock being replaced
 (`LockfileAssembler.held`), unless that member's rows were not the ones jk wrote, or it is a snapshot
 and the solve is online. Offline, a platform that lock has no row for, while it has other platforms'
-of the package at the version, is left out again with a warning; this host's own fails the lock.
+of the package at the version, is left out again with a warning; this host's own fails the lock. The
+lock does not say which platforms it was made for, so one added to `lock-platforms` offline gets the
+same warning. A platform's row keeps its edge onto an artifact of that platform nobody publishes, and
+a build there is refused over it (`FrozenCoverage.missingRow`).
 
 What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape

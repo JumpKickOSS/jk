@@ -52,7 +52,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   a compiler's or a plugin's jar missing from this machine, `jk lock` pinned the closure without it;
   it fails now, naming the jar. So it does where no repository serves the plugin SDK a plugin needs.
   A compiler it cannot resolve at all it leaves unpinned, and warns. A lock written again offline keeps
-  the rows of other platforms, and leaves out a platform the lock before it left out, with a warning.
+  the rows of other platforms, and leaves out a platform the lock before it left out, with a warning;
+  it fails when this machine's own jar is not here. A platform's row that is lost as no repository
+  publishes its jar any more is a warning too, and a build there names the jar it lacks.
 - **A lock jk cannot read is never passed over in silence.** `jk deps`, `jk why`, `jk outdated`,
   `jk export` and `jk sync` warn that they resolved without it and name `jk lock`, and `jk toolchain
   list` that its pins do not bind. `jk lock` that cannot write the lock fails, naming the file in the
