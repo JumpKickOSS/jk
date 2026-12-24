@@ -34,9 +34,9 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 		}
 		return v
 	}
-	// during runs a pass for a.go's edit alone, writes p before the pack reads the files, and
-	// waits until the pass has landed.
-	during := func(t *testing.T, r rig, p, body string) {
+	// pass runs a pass for a.go's edit, calls meanwhile before the pack reads the files, and waits
+	// until the pass has landed; during writes p meanwhile.
+	pass := func(t *testing.T, r rig, meanwhile func()) {
 		t.Helper()
 		gate := make(chan struct{})
 		r.src.set(func(f *fakeSource) { f.gate = gate })
@@ -44,7 +44,7 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 		writeFile(t, r.root, "a.go", aNew)
 		mustGraph(t, r.s, r.root)
 		r.src.waitCallCount(t, n+1)
-		writeFile(t, r.root, p, body)
+		meanwhile()
 		st := wsOf(r.s, r.root)
 		st.mu.Lock()
 		idle := st.idle
@@ -58,6 +58,20 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 			}
 		}
 		st.mu.Unlock()
+	}
+	during := func(t *testing.T, r rig, p, body string) {
+		t.Helper()
+		pass(t, r, func() { writeFile(t, r.root, p, body) })
+	}
+	// absent is a pass whose pack finds no p, put back with body before anyone looks.
+	absent := func(t *testing.T, r rig, p, body string) {
+		t.Helper()
+		pass(t, r, func() {
+			if err := os.Remove(filepath.Join(r.root, p)); err != nil {
+				t.Fatal(err)
+			}
+		})
+		writeFile(t, r.root, p, body)
 	}
 	halfWritten := func(t *testing.T, r rig) { during(t, r, "b.go", bNew) }
 	created := func(t *testing.T, r rig) {
@@ -75,6 +89,13 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 			during(t, r, "b.go", "package m\n\nfunc Mars() {}\n")
 			writeFile(t, r.root, "b.go", bNew)
 		}, []string{"Hi", "Earth"}},
+		{"a file gone while the pack read and put back as it was", func(t *testing.T, r rig) {
+			absent(t, r, "b.go", fixture["b.go"])
+		}, []string{"Hi", "World"}},
+		{"a new file gone while the pack read and put back as it was", func(t *testing.T, r rig) {
+			writeFile(t, r.root, "c.go", "package m\n\nfunc Mars() {}\n")
+			absent(t, r, "c.go", "package m\n\nfunc Mars() {}\n")
+		}, []string{"Hi", "World", "Mars"}},
 		{"a file created while the pass ran, which the call did not name", created, []string{"Hi", "World", "Mars"}},
 		{"and every file put back", func(t *testing.T, r rig) {
 			halfWritten(t, r)
