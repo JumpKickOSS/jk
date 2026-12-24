@@ -97,12 +97,13 @@ type pkgState struct {
 	cutBy       *Event
 }
 
-// Locate is the file a test of package pkg named, as it printed it (testing.T prints a base name,
-// a stack an absolute path), spelled as a reader opens it; "" for one that is not the project's.
-type Locate func(pkg, file string) string
+// Locate is the file a test named at line, as it printed it (a path under go test -fullpath, a base
+// name without; in a stack a path), spelled as a reader opens it; "" for one that is not the
+// project's.
+type Locate func(file string, line int) string
 
 // asPrinted is every file as the test printed it.
-func asPrinted(_, file string) string { return file }
+func asPrinted(file string, _ int) string { return file }
 
 // Parse reads a go test -json stream. locate finds the files its tests name (nil: as printed); a
 // file it does not find is no case's location.
@@ -217,7 +218,7 @@ func Parse(r io.Reader, locate Locate) (*Result, error) {
 		}
 		switch ev.Action {
 		case "output":
-			t.output.WriteString(ev.Output)
+			t.output.WriteString(shown(ev.Output))
 			switch ev.OutputType {
 			case "frame":
 			case "error", "error-continue":
@@ -297,14 +298,13 @@ func emit(res *Result, p *pkgState, t *testState, container []string, pc *protoc
 		leaf = leaf[i+1:]
 	}
 	outcome := outcomeOf(p, t)
-	in := func(file string) string { return locate(p.path, file) }
 	if len(t.children) > 0 {
 		sub := protocol.TestContainerResult{Container: append(append([]string{}, container...), leaf), DurationMs: ms(t.elapsed)}
 		for _, ch := range t.children {
 			emit(res, p, ch, sub.Container, &sub, locate)
 		}
 		if outcome == protocol.TestFailed && sub.Failed == 0 {
-			res.Cases = append(res.Cases, caseOf(t, container, leaf, outcome, in))
+			res.Cases = append(res.Cases, caseOf(t, container, leaf, outcome, locate))
 			sub.Tests++
 			sub.Failed++
 		}
@@ -314,7 +314,7 @@ func emit(res *Result, p *pkgState, t *testState, container []string, pc *protoc
 		pc.Skipped += sub.Skipped
 		return
 	}
-	res.Cases = append(res.Cases, caseOf(t, container, leaf, outcome, in))
+	res.Cases = append(res.Cases, caseOf(t, container, leaf, outcome, locate))
 	pc.Tests++
 	switch outcome {
 	case protocol.TestFailed, protocol.TestAborted:
@@ -360,11 +360,27 @@ func lastLines(s string) string {
 	return ""
 }
 
-// fileLine matches the "    file_test.go:12: message" lines testing.T prints.
-var fileLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s+([^\s:]+\.go):(\d+): ?(.*)$`) })
+// fileLine matches the "    file_test.go:12: message" lines testing.T prints, the file a path under
+// -fullpath: an absolute one may hold anything, a drive, a space.
+var fileLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^\s+((?:[A-Za-z]:)?[\\/].*?\.go|[^\s:]+\.go):(\d+): ?(.*)$`)
+})
+
+// fullPath is the directory in the first line of a testing.T message under -fullpath.
+var fullPath = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(    )(?:[A-Za-z]:)?[\\/](?:.*?[\\/])??([^\\/]+?\.go:\d+: )`)
+})
+
+// shown is a line of a test's output as go test prints it without -fullpath, which jk adds: the
+// file's base name alone.
+func shown(line string) string { return fullPath().ReplaceAllString(line, "$1$2") }
+
+// raceLine is what the testing package reports, at a line of its own, of a test the race detector
+// failed.
+const raceLine = "race detected during execution of test"
 
 // caseOf is t's result; in finds a file a test of its package named.
-func caseOf(t *testState, container []string, leaf string, outcome protocol.TestOutcome, in func(file string) string) protocol.TestResult {
+func caseOf(t *testState, container []string, leaf string, outcome protocol.TestOutcome, in Locate) protocol.TestResult {
 	r := protocol.TestResult{
 		Test:       protocol.TestID{Container: append([]string{}, container...), Case: leaf},
 		Outcome:    outcome,
@@ -411,7 +427,7 @@ func caseOf(t *testState, container []string, leaf string, outcome protocol.Test
 // messageOf joins the lines of the first reported error ("    f_test.go:12: msg" and its
 // indented continuation lines) and returns its location. A file in does not find stays in the
 // message, as printed.
-func messageOf(lines []string, in func(file string) string) (string, *protocol.Location) {
+func messageOf(lines []string, in Locate) (string, *protocol.Location) {
 	var msg []string
 	var loc *protocol.Location
 	begun := false
@@ -422,8 +438,10 @@ func messageOf(lines []string, in func(file string) string) (string, *protocol.L
 				break // the next message
 			}
 			begun = true
-			if file := in(m[1]); file != "" {
-				line, _ := strconv.Atoi(m[2])
+			line, _ := strconv.Atoi(m[2])
+			if m[3] == raceLine {
+				msg = append(msg, m[3])
+			} else if file := in(m[1], line); file != "" {
 				loc = &protocol.Location{File: file, Line: line}
 				msg = append(msg, m[3])
 			} else {
@@ -442,7 +460,7 @@ func messageOf(lines []string, in func(file string) string) (string, *protocol.L
 // runtime: the "\t/abs/path/file.go:9 +0x28" line under its function.
 var stackFile = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\t(.+\.go):(\d+)(?: \+0x[0-9a-f]+)?$`) })
 
-func panicLocation(stack string, in func(file string) string) *protocol.Location {
+func panicLocation(stack string, in Locate) *protocol.Location {
 	lines := strings.Split(stack, "\n")
 	for i := 1; i < len(lines); i++ {
 		m := stackFile().FindStringSubmatch(lines[i])
@@ -453,8 +471,8 @@ func panicLocation(stack string, in func(file string) string) *protocol.Location
 		if strings.HasPrefix(fn, "testing.") || strings.HasPrefix(fn, "runtime.") || strings.HasPrefix(fn, "panic(") || strings.HasPrefix(fn, "created by ") {
 			continue
 		}
-		if file := in(m[1]); file != "" {
-			line, _ := strconv.Atoi(m[2])
+		line, _ := strconv.Atoi(m[2])
+		if file := in(m[1], line); file != "" {
 			return &protocol.Location{File: file, Line: line}
 		}
 	}

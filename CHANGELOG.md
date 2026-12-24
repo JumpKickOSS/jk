@@ -97,6 +97,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   alone, and jk put it in the module's directory (`server/api_test.go` for
   `server/internal/api/api_test.go`); a panic was located in the standard library. A Node failure had
   no location, and an agent read `file:///` URLs out of its stack.
+  jk runs `go test` with `-fullpath` to know the file, so the first `jk test` runs again what Go's
+  own test cache held; the output still shows base names.
 - **A Go package that does not compile is no longer counted as a failed test.** The headline could say
   "10 of 9 failed"; it now counts tests alone and adds "2 test containers did not run", as do
   `jk-results.md`, `jk history` and, as `failedContainers`, the records.

@@ -1,77 +1,85 @@
 package gopack
 
 import (
-	"io/fs"
+	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"jumpkick.build/jk/internal/osfile"
 )
 
-// sources finds the file a go test run names in a member: testing.T prints a file by its base
-// name alone, whatever package it is in, and a stack names it by its absolute path, or with
-// -trimpath by its package's import path.
+// goTest is every go test's start. -fullpath has testing.T print a file's path, not its base name
+// alone, which names no file once two packages, or a dependency, have one of that name; the go
+// command caches a test's result under it as without it. What a person is shown keeps the base
+// name (testjson).
+var goTest = []string{"test", "-json", "-fullpath"}
+
+// sources finds the file a go test run names in a member: by its absolute path, or with -trimpath
+// by its module's path and what follows it.
 type sources struct {
-	root   string // the workspace's
-	dir    string // the member's: its module's root
-	module string // the module's path
-	// named are the workspace's Go files by base name, read at the first line whose file is not
-	// in the package that printed it.
-	named map[string][]string
+	root string // the workspace's
+	dir  string // the member's: its module's root
+	// modules are the workspace's modules a -trimpath build may name: the member's and its go.work's,
+	// the longest path first.
+	modules []module
 }
+
+type module struct{ path, dir string }
 
 func newSources(root, dir string) *sources {
 	s := &sources{root: root, dir: dir}
-	if b, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
-		if mf, err := ParseModFile("go.mod", b); err == nil {
-			s.module = mf.Module
+	add := func(dir string) {
+		if b, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
+			if mf, err := ParseModFile("go.mod", b); err == nil && mf.Module != "" {
+				s.modules = append(s.modules, module{mf.Module, dir})
+			}
 		}
 	}
+	add(dir)
+	for d := dir; ; d = filepath.Dir(d) {
+		if b, err := os.ReadFile(filepath.Join(d, "go.work")); err == nil {
+			if mf, err := ParseModFile("go.work", b); err == nil {
+				for _, use := range mf.Use {
+					if use = filepath.FromSlash(use); !filepath.IsAbs(use) {
+						use = filepath.Join(d, use)
+					}
+					add(use)
+				}
+			}
+			break
+		}
+		if d == root || d == filepath.Dir(d) {
+			break
+		}
+	}
+	slices.SortStableFunc(s.modules, func(a, b module) int { return len(b.path) - len(a.path) })
 	return s
 }
 
-// locate is file, as a test of package pkg printed it, as a path relative to the member's
-// directory with forward slashes; "" when it is no file of the workspace (the standard library's,
-// a dependency's) or nothing says which of several it is.
-func (s *sources) locate(pkg, file string) string {
-	native := filepath.FromSlash(file)
-	if filepath.IsAbs(native) {
-		return s.relative(native)
-	}
-	if strings.Contains(file, "/") {
-		if rest, ok := s.inModule(file); ok {
-			return s.relative(filepath.Join(s.dir, filepath.FromSlash(rest)))
+// locate is file, as a test printed it, as a path relative to the member's directory with forward
+// slashes; "" when it is no file of the workspace's own (the standard library's, a dependency's),
+// has no such line, or is a base name alone (-fullpath=false in the project's flags).
+func (s *sources) locate(file string, line int) string {
+	abs := filepath.FromSlash(file)
+	if !filepath.IsAbs(abs) {
+		i := slices.IndexFunc(s.modules, func(m module) bool { return strings.HasPrefix(file, m.path+"/") })
+		if i < 0 {
+			return ""
 		}
+		m := s.modules[i]
+		abs = filepath.Join(m.dir, filepath.FromSlash(file[len(m.path)+1:]))
+	}
+	rel := s.relative(abs)
+	if rel == "" || !hasLine(abs, line) {
 		return ""
 	}
-	if rest, ok := s.inModule(pkg); ok {
-		if r := s.relative(filepath.Join(s.dir, filepath.FromSlash(rest), native)); r != "" {
-			return r
-		}
-	}
-	// A helper of another package that does not call t.Helper: its own file is printed.
-	if s.named == nil {
-		s.named = goFiles(s.root)
-	}
-	if fs := s.named[file]; len(fs) == 1 {
-		return s.relative(fs[0])
-	}
-	return ""
+	return rel
 }
 
-// inModule is what follows the module's path in an import path or a file under one.
-func (s *sources) inModule(path string) (string, bool) {
-	if s.module == "" {
-		return "", false
-	}
-	if path == s.module {
-		return "", true
-	}
-	return strings.CutPrefix(path, s.module+"/")
-}
-
-// relative is abs relative to the member's directory when it is a file of the workspace, else "".
+// relative is abs relative to the member's directory when it is a file of the workspace's own,
+// else "".
 func (s *sources) relative(abs string) string {
 	if st, err := os.Stat(abs); err != nil || !st.Mode().IsRegular() {
 		return ""
@@ -83,41 +91,40 @@ func (s *sources) relative(abs string) string {
 	root, err1 := osfile.EvalLinks(s.root)
 	dir, err2 := osfile.EvalLinks(s.dir)
 	real, err3 := osfile.EvalLinks(abs)
-	if err1 == nil && err2 == nil && err3 == nil {
-		if r, ok := under(root, dir, real); ok {
-			return r
-		}
+	if err1 != nil || err2 != nil || err3 != nil {
+		return ""
 	}
-	return ""
+	r, _ := under(root, dir, real)
+	return r
 }
 
+// under is abs relative to dir when it is a file of the workspace's own below root: not one in a
+// directory that holds others' code there, a vendored dependency, a module cache's
+// module@version, or a hidden directory (a tool's home, with a toolchain or a cache in it).
 func under(root, dir, abs string) (string, bool) {
-	if r, err := filepath.Rel(root, abs); err != nil || !filepath.IsLocal(r) {
+	r, err := filepath.Rel(root, abs)
+	if err != nil || !filepath.IsLocal(r) {
 		return "", false
 	}
-	r, err := filepath.Rel(dir, abs)
+	dirs := strings.Split(filepath.ToSlash(filepath.Dir(r)), "/")
+	if slices.ContainsFunc(dirs, func(d string) bool {
+		return d == "vendor" || strings.Contains(d, "@v") || strings.HasPrefix(d, ".") && d != "."
+	}) {
+		return "", false
+	}
+	r, err = filepath.Rel(dir, abs)
 	return filepath.ToSlash(r), err == nil
 }
 
-// goFiles are the Go files below root by base name, but for those the go command does not read
-// (hidden, vendor and testdata directories) and a Node package's.
-func goFiles(root string) map[string][]string {
-	out := map[string][]string{}
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil // a directory that cannot be read names no file
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if p != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "vendor" || name == "testdata" || name == "node_modules") {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if strings.HasSuffix(name, ".go") {
-			out[name] = append(out[name], p)
-		}
-		return nil
-	})
-	return out
+// hasLine reports whether file has a line n.
+func hasLine(file string, n int) bool {
+	b, err := os.ReadFile(file)
+	if err != nil || n < 1 {
+		return false
+	}
+	lines := bytes.Count(b, []byte("\n"))
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		lines++
+	}
+	return n <= lines
 }

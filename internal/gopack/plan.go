@@ -971,7 +971,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 	inputs = append(inputs, pc.testEnvInputs()...)
 	// The module root, where go's test cache checks what a test read (a package's module root).
 	inputs = append(inputs, protocol.Input{Role: "tree", Path: ".", Tree: true})
-	args := append([]string{"test", "-json"}, pc.tags()...)
+	args := append(slices.Clone(goTest), pc.tags()...)
 	str := func(s string) *string { return &s }
 	var extra []protocol.KeyItem
 	if pc.req.Race {

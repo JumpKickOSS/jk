@@ -253,7 +253,7 @@ func (g *goroutine) blocked() *frame {
 }
 
 // apply makes r a cut case, its location the first frame in a _test.go file that in finds.
-func (c *cutTest) apply(r *protocol.TestResult, in func(file string) string) {
+func (c *cutTest) apply(r *protocol.TestResult, in Locate) {
 	r.Cut = &protocol.TestCut{BoundMs: c.bound.Milliseconds()}
 	r.Exception = ""
 	if c.ran > 0 {
@@ -276,7 +276,7 @@ func (c *cutTest) apply(r *protocol.TestResult, in func(file string) string) {
 		if !strings.HasSuffix(f.file, "_test.go") {
 			continue
 		}
-		if file := in(f.file); file != "" {
+		if file := in(f.file, f.line); file != "" {
 			r.Location = &protocol.Location{File: file, Line: f.line}
 			break
 		}
