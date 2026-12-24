@@ -199,21 +199,20 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/node-seed
-      # Without an assembled Java pack the Java tests skip, each saying so; the java job runs them.
+      # Without an assembled Java pack the Java tests skip, each saying so; the java-e2e job runs them.
       - name: End-to-end suite
         shell: bash
         run: scripts/ci/e2e.sh -v
 
-  # The Java pack's Go suites need the pack assembled from its Java source (packs/java/jvm). The
-  # pack is kept for the batteries, network and self-host jobs as soon as it is assembled, and
-  # they run when it was (outputs.pack), whatever this job's tests say: a failed e2e test here
-  # skipped all three, the self-host build and the performance gate among them.
+  # The Java pack, assembled from its Java source (packs/java/jvm) for every job that needs it:
+  # the e2e suite with the pack, the Maven tests, the batteries, the network tests and self-host.
+  # It runs no test, so those start as soon as there is a pack.
   java:
     name: java pack (ubuntu)
     needs: checks
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     outputs:
       pack: ${{ steps.kept.outputs.pack }}
     steps:
@@ -259,8 +258,7 @@ jobs:
       - name: The pack is ready
         id: kept
         run: echo "pack=ready" >>"$GITHUB_OUTPUT"
-      - uses: ./.github/actions/node-seed
-      # The Maven tests' seed, made here on a miss; the maven job takes it for macOS and Windows.
+      # The Maven tests' seed, made here on a miss, for the java-e2e and maven jobs.
       - uses: ./.github/actions/maven-seed
         with:
           build: "true"
@@ -271,14 +269,51 @@ jobs:
           name: maven-seed
           path: ${{ runner.temp }}/maven-seed.tar.gz
           retention-days: 7
+
+  # The end-to-end suite and the pack's Go suites with the pack, in two halves side by side: about
+  # 11,000 s of tests, which one 4-CPU runner did in the suite's whole 40 minutes. One half runs the
+  # tests of a pattern and the other skips that pattern, so together they run every test.
+  java-e2e:
+    name: java pack e2e (${{ matrix.part }})
+    needs: java
+    if: ${{ !cancelled() && needs.java.outputs.pack == 'ready' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: TestJavaA to S
+            select: -run
+          - part: the rest
+            select: -skip
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: java-pack
+          path: ${{ runner.temp }}
+      - name: Unpack the Java pack
+        run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
+      - uses: ./.github/actions/node-seed
+      - uses: ./.github/actions/maven-seed
       - name: Pack suites and the end-to-end suite with the pack
         shell: bash
-        run: scripts/ci/e2e.sh -v
+        run: scripts/ci/e2e.sh -v ${{ matrix.select }} '^TestJava[A-S]'
 
   # The Maven tests (an unmodified Maven project built through its own Maven, packs/maven) on
   # macOS and Windows: they need the Java pack's JDK kind, so they take the pack the java job
   # assembled (platform-neutral), and the seed it made, and build offline with the runner's Maven.
-  # On Linux they run in the java job's suite.
+  # On Linux they run in the java-e2e job's suite.
   maven:
     name: maven tests (${{ matrix.os }})
     needs: java

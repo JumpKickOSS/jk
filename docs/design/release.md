@@ -288,8 +288,9 @@ Once a day and on request it runs everything else:
 - `scripts/ci/e2e.sh`: the budgeted walls of the small builds in a step of their own, every test
   alone (`JK_E2E_PERF=1`, `e2e/walls_test.go`), then the e2e suite in parallel on all three, then
   `e2e/perfgate` over the metrics both recorded;
-- the Java job: assembles the pack (`scripts/ci/java-pack.sh`), runs the e2e and pack Go suites with
-  it, and passes the pack on as an artifact;
+- the Java job: assembles the pack (`scripts/ci/java-pack.sh`) and passes it on as an artifact;
+- the e2e and pack Go suites with it, in two jobs side by side: one runs the tests of a name pattern,
+  the other skips that pattern;
 - the pack's own Java suite (`scripts/ci/gate.sh packtests`, `scripts/ci/java-pack-tests.sh`) under
   `JK_WORKER_MEMORY`, the leases the pinned jk admits its test JVMs and compilers by, so it fits a
   hosted runner's 16 GiB;
