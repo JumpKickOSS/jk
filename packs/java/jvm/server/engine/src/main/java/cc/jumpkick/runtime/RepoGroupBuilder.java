@@ -9,6 +9,8 @@ import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.ReferenceResolver;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.GroupClaims;
+import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.m2.MavenSettings;
@@ -16,7 +18,6 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.RepositoryMirror;
 import cc.jumpkick.model.RepositorySpec;
-import cc.jumpkick.repo.ExclusiveGroups;
 import cc.jumpkick.repo.M2Dirs;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoCredentialResolver;
@@ -268,7 +269,7 @@ public final class RepoGroupBuilder {
         MavenSettings settings = MavenSettings.current();
         List<RepositoryMirror> mirrors = GlobalConfig.repositoryMirrors();
         RepoCredentialResolver creds = RepoCredentialResolver.withEnv(env::apply, settings);
-        List<List<String>> exclusiveGroups = new ArrayList<>(effective.size());
+        List<List<Claim>> claims = new ArrayList<>(effective.size());
         List<List<String>> routedGroups = new ArrayList<>(effective.size());
         List<List<String>> bindings = new ArrayList<>(effective.size());
         List<RepositorySpec> blocked = new ArrayList<>();
@@ -331,7 +332,7 @@ public final class RepoGroupBuilder {
                     .withOptional(spec.optional());
             if (anonymousOver != null) {
                 repos.add(RepoMirrors.applyWithoutCredentials(repo, mirrors, settings, anonymousOver::over));
-                exclusiveGroups.add(exclusiveGroupsFor(spec));
+                claims.add(claimsFor(spec, !byName.containsKey(spec.name())));
                 routedGroups.add(routedGroupsFor(spec));
                 var boundHere = new LinkedHashSet<>(exclusiveGroupsFor(spec));
                 boundHere.addAll(routedGroupsFor(spec));
@@ -346,7 +347,7 @@ public final class RepoGroupBuilder {
                 if (refresh != null) repo.refreshingCredentialWith(refresh);
             }
             repos.add(RepoMirrors.apply(repo, mirrors, settings, creds));
-            exclusiveGroups.add(exclusiveGroupsFor(spec));
+            claims.add(claimsFor(spec, !byName.containsKey(spec.name())));
             routedGroups.add(routedGroupsFor(spec));
             var bound = new LinkedHashSet<>(exclusiveGroupsFor(spec));
             bound.addAll(routedGroupsFor(spec));
@@ -357,7 +358,7 @@ public final class RepoGroupBuilder {
         for (RepositorySpec spec : defaultRemoteRepos()) {
             if (!byName.containsKey(spec.name())) builtIns.add(spec.name());
         }
-        return new RepoGroup(repos, exclusiveGroups, routedGroups)
+        return RepoGroup.claiming(repos, claims, routedGroups)
                 .withBlocked(blocked)
                 .withBuiltIns(builtIns);
     }
@@ -369,6 +370,14 @@ public final class RepoGroupBuilder {
      */
     static List<String> exclusiveGroupsFor(RepositorySpec spec) {
         return spec.hasExclusiveGroups() ? spec.groups() : List.of();
+    }
+
+    /**
+     * What {@code spec} claims: as declared, or, for one jk supplies itself ({@code builtIn}), below
+     * every claim a person wrote, so a repository that claims jk's own groups is asked for them alone.
+     */
+    static List<Claim> claimsFor(RepositorySpec spec, boolean builtIn) {
+        return builtIn ? Claim.of(spec.groups(), GroupClaims.BUILT_IN) : spec.claims();
     }
 
     /**
@@ -397,7 +406,7 @@ public final class RepoGroupBuilder {
      */
     static void maybeWarnMultiRepoWithoutBindings(List<RepositorySpec> effective, List<List<String>> exclusive) {
         if (effective == null || effective.size() <= 1) return;
-        if (ExclusiveGroups.anyBinding(exclusive)) return;
+        if (exclusive.stream().anyMatch(p -> !p.isEmpty())) return;
         RunNotices.warnOnce(
                 "repo-groups-unbound:"
                         + effective.stream().map(RepositorySpec::name).toList(),

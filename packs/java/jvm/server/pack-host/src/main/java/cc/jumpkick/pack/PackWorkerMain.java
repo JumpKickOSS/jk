@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.cache.Cas;
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.AssemblyPackager;
 import cc.jumpkick.compile.ClasspathProcessors;
 import cc.jumpkick.compile.JarPackager;
 import cc.jumpkick.compile.PackagedTree;
-import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.FormatStyles;
-import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.format.CodeFormatter;
 import cc.jumpkick.host.ClassPathJar;
@@ -17,7 +13,6 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.Log;
-import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.http.PhaseTrace;
@@ -25,14 +20,10 @@ import cc.jumpkick.java.compiler.JavaCompileJob;
 import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.ResourceFilter;
-import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.ProtocolWriter;
-import cc.jumpkick.repo.HttpTransport;
-import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.runtime.PackagedClasses;
-import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.base.FormatExclusions;
 import cc.jumpkick.runtime.base.FormatPlans;
 import cc.jumpkick.task.ClasspathAbi;
@@ -196,26 +187,6 @@ public final class PackWorkerMain {
                         pool,
                         (int) J.num(p, "concurrency", 1),
                         Runtime.getRuntime().availableProcessors()));
-    }
-
-    /**
-     * The repositories a tool is resolved from with no member in hand (jk's {@link
-     * RepoGroupBuilder#buildDefault}: the user's over the public baseline), each remote one asked
-     * through jkd when jkd serves fetch/get.
-     */
-    RepoGroup defaultRepositories() {
-        Cas cas = JkStores.storeCas();
-        JkdFetch.Caller through = jkd;
-        if (through == null) return RepoGroupBuilder.buildDefault(cas);
-        JkBuild none = JkBuildParser.parseLocal(
-                "name = \"tools\"\nversion = \"0.0.0\"\n", JkDirs.tmp().resolve(ManifestNames.MANIFEST));
-        return RepoGroupBuilder.buildWithoutCredentials(
-                none,
-                cas,
-                BuildEnv.ambient(),
-                (id, own) -> own instanceof HttpTransport
-                        ? new JkdFetch(through, id, own, cas.root().resolve("metadata"))
-                        : own);
     }
 
     /**
@@ -923,7 +894,7 @@ public final class PackWorkerMain {
                 .getCodeSource()
                 .getLocation()
                 .toURI());
-        var resolver = new ToolResolver(defaultRepositories());
+        var resolver = new ToolResolver(Resolutions.declared(RepositoryRows.read(J.maps(spec, "repositories")), jkd));
         Path specFile;
         try {
             specFile = FormatPlans.formatSpec(

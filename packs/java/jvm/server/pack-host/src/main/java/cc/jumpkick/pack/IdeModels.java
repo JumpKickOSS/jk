@@ -13,12 +13,9 @@ import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.ArtifactLocator;
 import cc.jumpkick.repo.M2Dirs;
-import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.run.JkThreads;
-import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.base.IdeOps;
 import cc.jumpkick.runtime.base.ProvidedJars;
 import cc.jumpkick.wire.protocol.IdeWireModel;
@@ -32,12 +29,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
-import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -80,7 +75,6 @@ final class IdeModels {
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
         Map<Path, Members.Member> byDir = new LinkedHashMap<>();
         Map<Path, Resolutions.Resolved> resolved = new LinkedHashMap<>();
-        Map<String, String> pkgUrls = new LinkedHashMap<>();
         for (String id : J.strs(p, "members")) {
             Members.Member m = members.get(id);
             if (m == null) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "member " + id + " was not read");
@@ -92,15 +86,6 @@ final class IdeModels {
             modules.put(m.dir(), m.build());
             byDir.put(m.dir(), m);
             resolved.put(m.dir(), r);
-            for (List<Resolutions.Pkg> cp : List.of(
-                    r.compileMain(),
-                    r.compileTest(),
-                    r.testRuntime(),
-                    r.processors(),
-                    r.testProcessors(),
-                    r.runtime())) {
-                for (Resolutions.Pkg pkg : cp) pkgUrls.putIfAbsent(pkg.digest(), pkg.url());
-            }
         }
         if (modules.isEmpty()) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "ide/model: no members");
         Members.Member atRoot = byDir.get(root);
@@ -111,7 +96,7 @@ final class IdeModels {
         String outputs = J.str(p, "outputRoot", "");
         if (outputs.isEmpty()) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "ide/model: no outputRoot");
         Sources sources =
-                new Sources(files, pkgUrls, homes, Path.of(outputs), byDir, resolved, J.bool(p, "sources") && !offline);
+                new Sources(files, homes, Path.of(outputs), byDir, resolved, J.bool(p, "sources") && !offline);
         sources.prefetch();
         // The IDE's SDKs name stable pointers to the JDKs jkd bound; they live in this pack's own
         // directory, never in the user's ~/.jdks, which the Java-only jk owns.
@@ -223,7 +208,6 @@ final class IdeModels {
     /** IdeOps' sources over jkd's answer. */
     private final class Sources implements IdeOps.Sources {
         private final Map<String, Object> files;
-        private final Map<String, String> urls;
         private final Map<String, Path> homes;
         private final Path outputRoot;
         private final Map<Path, Members.Member> byDir;
@@ -237,19 +221,15 @@ final class IdeModels {
 
         private final List<String> notes = new ArrayList<>();
         private int fetched;
-        /** {@link #centralBase()} once asked; null until then. */
-        private @Nullable Optional<String> central;
 
         Sources(
                 Map<String, Object> files,
-                Map<String, String> urls,
                 Map<String, Path> homes,
                 Path outputRoot,
                 Map<Path, Members.Member> byDir,
                 Map<Path, Resolutions.Resolved> resolved,
                 boolean fetchSources) {
             this.files = files;
-            this.urls = urls;
             this.homes = homes;
             this.outputRoot = outputRoot;
             this.byDir = byDir;
@@ -257,16 +237,13 @@ final class IdeModels {
             this.fetchSources = fetchSources;
         }
 
-        /** {@link IdeModels#centralBase}, asked once per model: building the default group reads config. */
-        private synchronized Optional<String> central() {
-            if (central == null) central = centralBase();
-            return central;
-        }
-
         /** Every sources jar the model will name, looked for (and fetched) at once, a few at a time. */
         void prefetch() {
             if (!fetchSources) return;
-            for (Resolutions.Resolved r : resolved.values()) {
+            for (Map.Entry<Path, Members.Member> e : byDir.entrySet()) {
+                RowRepositories from = resolutions.from(e.getValue());
+                Resolutions.Resolved r = resolved.get(e.getKey());
+                if (r == null) continue;
                 for (Lockfile.Artifact pkg : r.lock().artifacts()) {
                     String hex = pkg.checksumHex();
                     if (hex == null || !(files.get("sha256:" + hex) instanceof String)) continue;
@@ -274,7 +251,7 @@ final class IdeModels {
                             .submit(() -> {
                                 slots.acquire();
                                 try {
-                                    return sourcesOf(pkg, hex);
+                                    return sourcesOf(pkg, from);
                                 } finally {
                                     slots.release();
                                 }
@@ -341,19 +318,26 @@ final class IdeModels {
                     .resolve(sourcesName(pkg));
         }
 
-        /** The sources jar: on this machine, else through jkd (its absence remembered beside it). */
-        private @Nullable Path sourcesOf(Lockfile.Artifact pkg, String hex) throws IOException, InterruptedException {
+        /**
+         * The sources jar: on this machine, else through jkd from the repository the package's lock
+         * row is fetched from, its absence there remembered beside it.
+         */
+        private @Nullable Path sourcesOf(Lockfile.Artifact pkg, RowRepositories from)
+                throws IOException, InterruptedException {
             Path have = local(pkg);
             if (have != null || fetch == null) return have;
             Path kept = kept(pkg);
             if (kept == null) return null;
             Path absent = kept.resolveSibling(kept.getFileName() + ".absent");
             if (Files.exists(absent)) return null;
-            String url = sourcesUrl(urls.get("sha256:" + hex), pkg, this::central);
-            if (url == null) return null;
+            RowRepositories.From at =
+                    from.of(pkg.moduleGroup() + ":" + pkg.moduleArtifact(), pkg.version(), pkg.source());
+            if (at == null || !at.base().startsWith("http") || !from.asks(at)) return null;
+            String url = at.base() + pkg.moduleGroup().replace('.', '/') + "/" + pkg.moduleArtifact() + "/"
+                    + pkg.version() + "/" + sourcesName(pkg);
             Map<String, Object> r;
             try {
-                r = fetch.fetch(url, null);
+                r = fetch.fetch(url, at.realm());
             } catch (IOException e) {
                 Log.debug("ide/model: sources " + url, e);
                 return null;
@@ -417,37 +401,5 @@ final class IdeModels {
 
     static String sourcesName(Lockfile.Artifact pkg) {
         return pkg.moduleArtifact() + "-" + pkg.version() + "-sources.jar";
-    }
-
-    /**
-     * Beside the jar in its repository, else in Maven Central as {@code central} gives it ({@link
-     * #centralBase}); null when the jar's URL names no repository and the default group has no
-     * Central.
-     */
-    static @Nullable String sourcesUrl(
-            @Nullable String jarUrl, Lockfile.Artifact pkg, Supplier<Optional<String>> central) {
-        String base;
-        if (jarUrl != null && (jarUrl.startsWith("https://") || jarUrl.startsWith("http://"))) {
-            base = jarUrl.substring(0, jarUrl.lastIndexOf('/') + 1);
-        } else {
-            String c = central.get().orElse(null);
-            if (c == null) return null;
-            base = c + pkg.moduleGroup().replace('.', '/') + "/" + pkg.moduleArtifact() + "/" + pkg.version() + "/";
-        }
-        return base + sourcesName(pkg);
-    }
-
-    /**
-     * Where the default repository group ({@link RepoGroupBuilder#buildDefault}) asks Maven Central:
-     * the mirror this machine declares for it, else Central itself, ending in a slash; empty when
-     * the group holds no Central (a user's config blocked it).
-     */
-    static Optional<String> centralBase() {
-        for (MavenRepo r : RepoGroupBuilder.buildDefault(JkStores.storeCas()).repos()) {
-            if (!r.name().equals(RepositorySpec.CENTRAL)) continue;
-            String b = r.fetchBase().toString();
-            return Optional.of(b.endsWith("/") ? b : b + "/");
-        }
-        return Optional.empty();
     }
 }

@@ -64,12 +64,17 @@ final class RootInheritance {
      * ({@link JkBuildParser#parseShared}); null when the root has none.
      */
     static @Nullable JkBuild shared(String id, Path dir) throws IOException {
+        Path toml = rootDir(id, dir).resolve(ManifestNames.MANIFEST);
+        return Files.isRegularFile(toml) ? JkBuildParser.parseShared(toml) : null;
+    }
+
+    /** The directory of the workspace root of member {@code id} in {@code dir}: an included member's is its own project's. */
+    static Path rootDir(String id, Path dir) {
         String own = SourceDeps.ownId(id);
         Path root = dir;
         for (int i = 0, n = own.equals(".") ? 0 : Path.of(own).getNameCount(); i < n && root.getParent() != null; i++)
             root = root.getParent();
-        Path toml = root.resolve(ManifestNames.MANIFEST);
-        return Files.isRegularFile(toml) ? JkBuildParser.parseShared(toml) : null;
+        return root;
     }
 
     /** {@code member} with what it inherits from {@code root} (null: nothing). */

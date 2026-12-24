@@ -377,6 +377,7 @@ public final class SpecWriter {
                 .optionalString("secret", route.secret())
                 .optionalString(
                         "proxy", route.proxy() == null ? null : route.proxy().toString())
+                .optionalString("claims", route.claimsText())
                 .finish());
         return this;
     }

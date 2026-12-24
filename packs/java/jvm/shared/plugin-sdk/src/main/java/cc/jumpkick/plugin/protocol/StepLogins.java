@@ -59,7 +59,7 @@ public final class StepLogins {
         @Nullable
         String @Nullable [] login = source.apply(route.id(), route.url().toString());
         if (login == null || login.length != 2 || login[1] == null) return route;
-        return new RepositoryRoute(route.id(), route.url(), login[0], login[1], route.proxy());
+        return new RepositoryRoute(route.id(), route.url(), login[0], login[1], route.proxy(), route.claims());
     }
 
     /** One login as a line of {@link #readFrom}'s input. */

@@ -577,7 +577,8 @@ final class PluginFork {
         for (Map<String, Object> r : J.maps(spec, "repositories")) {
             String proxy = J.str(r, "proxy");
             w.repository(RepositoryRoute.anonymous(J.str(r, "id", ""), URI.create(J.str(r, "url", "")))
-                    .through(proxy == null || proxy.isBlank() ? null : URI.create(proxy)));
+                    .through(proxy == null || proxy.isBlank() ? null : URI.create(proxy))
+                    .claiming(RepositoryRoute.parseClaims(J.str(r, "claims"))));
         }
     }
 

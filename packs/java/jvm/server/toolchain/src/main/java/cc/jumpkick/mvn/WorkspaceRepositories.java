@@ -46,7 +46,7 @@ final class WorkspaceRepositories {
                             spec.url(),
                             spec.credential(),
                             spec.objectStore(),
-                            spec.groups(),
+                            spec.claims(),
                             spec.allowInsecure(),
                             spec.allowUnverified(),
                             spec.releases(),

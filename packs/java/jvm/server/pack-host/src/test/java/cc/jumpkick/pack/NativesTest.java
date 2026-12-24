@@ -312,6 +312,7 @@ class NativesTest {
         Members.Member m = member(id);
         return new Shipping.Context(
                 m,
+                new Resolutions(members),
                 m.build(),
                 new Resolutions.Resolved(
                         Lockfile.EMPTY,

@@ -193,8 +193,12 @@ final class Natives {
         Map<String, Object> unshipped = Unshipped.of(b, m.dir()).spec();
         // GraalVM's reachability metadata for the runtime packages, ahead of the plugins' and the
         // [java.native] args.
-        Reachability.Planned reach =
-                Reachability.plan(c, nativeArgs(m), J.bool(request, "offline") || Resolutions.offlineByEnv(), diags);
+        Reachability.Planned reach = Reachability.plan(
+                c,
+                nativeArgs(m),
+                c.resolutions().repositories(m),
+                J.bool(request, "offline") || Resolutions.offlineByEnv(),
+                diags);
         List<String> args = reach.args();
         List<Object> resourceJars =
                 PluginContributions.nativeApplicationResources(b, m.dir()) ? ownJars(c.runtimeDeps()) : J.list();

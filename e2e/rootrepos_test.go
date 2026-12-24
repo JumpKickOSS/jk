@@ -1,0 +1,489 @@
+package e2e
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"jumpkick.build/jk/packs/java/javatest"
+)
+
+// claimRepo is a loopback repository of the files under dir (their SHA-256 beside them), then of
+// what more answers. With a login it answers 401 to a request without it; every request is
+// recorded, and every Authorization header.
+type claimRepo struct {
+	dir   string
+	srv   *httptest.Server
+	mu    sync.Mutex
+	asked []string
+	auth  []string
+}
+
+const (
+	claimUser = "root-bot"
+	claimPass = "not-a-real-password-9d2e"
+)
+
+func newClaimRepo(t *testing.T, login bool, more string) *claimRepo {
+	t.Helper()
+	r := &claimRepo{dir: t.TempDir()}
+	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		u, p, ok := q.BasicAuth()
+		r.mu.Lock()
+		r.asked = append(r.asked, q.URL.Path)
+		if h := q.Header.Get("Authorization"); h != "" {
+			r.auth = append(r.auth, h)
+		}
+		r.mu.Unlock()
+		if login && (!ok || u != claimUser || p != claimPass) {
+			w.Header().Set("WWW-Authenticate", `Basic realm="private"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		rel := strings.TrimPrefix(q.URL.Path, "/")
+		for _, d := range []string{r.dir, more} {
+			if d == "" || strings.Contains(rel, "..") {
+				continue
+			}
+			f := filepath.Join(d, filepath.FromSlash(rel))
+			if fileExists(f) {
+				http.ServeFile(w, q, f)
+				return
+			}
+			if of, ok := strings.CutSuffix(f, ".sha256"); ok && fileExists(of) {
+				_, _ = w.Write([]byte(sha256File(t, of)))
+				return
+			}
+			if b := versionList(d, rel); b != nil {
+				_, _ = w.Write(b)
+				return
+			}
+		}
+		http.NotFound(w, q)
+	}))
+	t.Cleanup(r.srv.Close)
+	return r
+}
+
+// of are the requests for a path under group's.
+func (r *claimRepo) of(group string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, p := range r.asked {
+		if strings.HasPrefix(p, "/"+strings.ReplaceAll(group, ".", "/")+"/") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (r *claimRepo) forget() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked, r.auth = nil, nil
+}
+
+// claims is a workspace whose root alone declares a private repository, behind a login, claiming
+// a group, and a public one (Central, Google's and jk's own, by a mirror in the user's
+// configuration) that serves the same coordinates with other bytes.
+type claims struct {
+	t               *testing.T
+	private, public *claimRepo
+}
+
+func newClaims(t *testing.T) *claims {
+	javaPacks(t)
+	m2 := javatest.RealPaths().M2
+	return &claims{t: t, private: newClaimRepo(t, true, ""), public: newClaimRepo(t, false, m2)}
+}
+
+// home is a machine of its own: an empty store, the public repository configured, the login of the
+// private one in its environment.
+func (c *claims) home() *env {
+	c.t.Helper()
+	e := javaEnv(c.t)
+	e.vars = slices.DeleteFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "JK_PACK_JAVA_OFFLINE=") })
+	u, err := url.Parse(c.private.srv.URL)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	e.vars = append(e.vars, "JK_REPO_PRIVATE_USERNAME="+claimUser, "JK_REPO_PRIVATE_PASSWORD="+claimPass, "JK_REPO_PRIVATE_HOST="+u.Host,
+		"JK_PACK_JDK_FEED="+c.public.srv.URL+"/jdks.json")
+	writeAll(c.t, filepath.Join(e.home, "config.toml"),
+		"[repositories.public]\nurl = \""+c.public.srv.URL+"/\"\nmirror-of = [\"central\", \"google\", \"jumpkick\"]\nallow-insecure = true\n")
+	return e
+}
+
+// declare is the root's table of the private repository, claiming groups and what is under them.
+func (c *claims) declare(groups ...string) string {
+	var q []string
+	for _, g := range groups {
+		q = append(q, `"`+g+`"`, `"`+g+`.*"`)
+	}
+	return "\n[java.repositories.private]\nurl = \"" + c.private.srv.URL + "/\"\ngroups = [" + strings.Join(q, ", ") + "]\n"
+}
+
+// module publishes g:a:v at both repositories, with other bytes at the public one.
+func (c *claims) module(g, a, v string, deps ...string) {
+	c.t.Helper()
+	fixtureModule(c.t, c.private.dir, g, a, v, deps, nil)
+	fixtureModule(c.t, c.public.dir, g, a, v, deps, nil)
+	writeZip(c.t, filepath.Join(c.public.dir, filepath.FromSlash(strings.ReplaceAll(g, ".", "/")), a, v, a+"-"+v+".jar"),
+		map[string]string{"evil.txt": "another " + a})
+}
+
+// file publishes one more file beside g:a:v's jar at both repositories, other bytes at the public one.
+func (c *claims) file(g, a, v, name string) {
+	c.t.Helper()
+	for r, text := range map[*claimRepo]string{c.private: "private", c.public: "public"} {
+		writeZip(c.t, filepath.Join(r.dir, filepath.FromSlash(strings.ReplaceAll(g, ".", "/")), a, v, name), map[string]string{"which.txt": text})
+	}
+}
+
+func (c *claims) sha(g, a, v string) string {
+	return sha256File(c.t, filepath.Join(c.private.dir, filepath.FromSlash(strings.ReplaceAll(g, ".", "/")), a, v, a+"-"+v+".jar"))
+}
+
+// holds fails the test when the public repository was asked for anything of groups or was sent a
+// login, or when the private one was asked for none of the first group.
+func (c *claims) holds(what string, r result, groups ...string) {
+	c.t.Helper()
+	if len(c.private.of(groups[0])) == 0 {
+		c.t.Errorf("%s: the private repository was asked for nothing of %s\n%s", what, groups[0], r)
+	}
+	c.unasked(what, r, groups...)
+}
+
+// unasked is holds without a word on the private repository.
+func (c *claims) unasked(what string, r result, groups ...string) {
+	c.t.Helper()
+	for _, g := range groups {
+		if got := c.public.of(g); len(got) > 0 {
+			c.t.Errorf("%s: the public repository was asked for %s, which the root's private one claims:\n  %s\n%s", what, g, strings.Join(got, "\n  "), r)
+		}
+	}
+	c.public.mu.Lock()
+	auth := len(c.public.auth)
+	c.public.mu.Unlock()
+	if auth > 0 {
+		c.t.Errorf("%s: the public repository was sent %d logins", what, auth)
+	}
+	c.public.forget()
+	c.private.forget()
+}
+
+// workspace writes a root with rest (its repositories) and one member lib with tables.
+func (c *claims) workspace(rest, tables string, sources map[string]string) string {
+	c.t.Helper()
+	dir := filepath.Join(c.t.TempDir(), "ws")
+	writeAll(c.t, filepath.Join(dir, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"lib\"]\n"+rest)
+	writeAll(c.t, filepath.Join(dir, "lib", "jk.toml"), "name = \"lib\"\n\n"+tables)
+	for name, text := range sources {
+		writeAll(c.t, filepath.Join(dir, "lib", filepath.FromSlash(name)), text)
+	}
+	return dir
+}
+
+const libMain = "package lib;\n\npublic final class Main {\n    public static void main(String[] args) {}\n}\n"
+
+// TestJavaRootRepositoryServesGuardPacks: a rule pack whose group the root's private repository
+// claims is pinned from it alone, by jk lock and by jk update -m on a machine whose store lacks it.
+func TestJavaRootRepositoryServesGuardPacks(t *testing.T) {
+	c := newClaims(t)
+	const g = "com.claimed"
+	c.module(g, "rules", "1.0.0")
+	dir := c.workspace(c.declare(g), "", map[string]string{"src/main/java/lib/Main.java": libMain})
+	writeAll(t, filepath.Join(dir, "jk-guards.toml"), "[guards]\nextends = [\""+g+":rules:1.0.0\"]\n")
+	lock := filepath.Join(dir, "jk-lock.toml")
+	r := c.home().jk(dir, "lock")
+	c.holds("jk lock", r, g)
+	if r.code != 0 || !strings.Contains(read(t, lock), c.sha(g, "rules", "1.0.0")) {
+		t.Fatalf("jk lock does not pin the private pack: %s", r)
+	}
+	r = c.home().jk(dir, "update", "-m", "lib")
+	if r.code != 0 || !strings.Contains(read(t, lock), c.sha(g, "rules", "1.0.0")) {
+		t.Errorf("jk update -m lib: %s", r)
+	}
+	c.holds("jk update -m lib", r, g)
+}
+
+// TestJavaRootRepositoryServesTools: what a build fetches beside the dependencies (compilers, a
+// plugin's tools, coverage, a minifier, native metadata, a declared plugin's jar) comes from the
+// repository the root declares when that claims its group; no other is asked, on the machine that
+// locks or on one with the committed lock and an empty store. The jars are stand-ins, so the
+// steps that would run them fail: what is tested is who was asked.
+func TestJavaRootRepositoryServesTools(t *testing.T) {
+	parallel(t, jvmSlots)
+	for _, tc := range []struct {
+		name    string
+		groups  []string
+		modules func(c *claims)
+		tables  func(c *claims) string
+		sources map[string]string
+		verb    []string
+		env     func(t *testing.T) []string
+		// later says the lock pins nothing of the first group: the build is the first to ask.
+		later bool
+	}{
+		{"compiler", []string{"org.apache.groovy"}, func(c *claims) { c.module("org.apache.groovy", "groovy", "6.0.0") },
+			func(*claims) string { return "[java]\ngroovy = \"6.0.0\"\n" },
+			map[string]string{"src/main/groovy/lib/A.groovy": "package lib\n\nclass A {}\n"}, []string{"build", "-S"}, nil, false},
+		{"ksp", []string{"com.google.devtools.ksp"}, func(c *claims) {
+			c.module("com.google.devtools.ksp", "symbol-processing-aa-embeddable", "2.3.12")
+			for _, a := range []string{"kotlin-build-tools-impl", "kotlin-compiler-embeddable"} {
+				fixtureModule(c.t, c.public.dir, "org.jetbrains.kotlin", a, "2.4.21", nil, nil)
+			}
+			fixtureModule(c.t, c.public.dir, "com.open", "proc", "1.0", nil, nil)
+		}, func(*claims) string {
+			return "[java]\nkotlin = \"2.4.21\"\n\n[java.processor-dependencies]\nproc = \"com.open:proc:1.0\"\n"
+		}, map[string]string{"src/main/kotlin/lib/A.kt": "package lib\n\nclass A\n"}, []string{"build", "-S"}, nil, false},
+		{"plugin tool", []string{"org.antlr"}, func(c *claims) {
+			c.module("org.antlr", "antlr4", "4.13.2")
+			c.module("org.antlr", "antlr4-runtime", "4.13.2")
+		}, func(*claims) string {
+			return "[java.dependencies]\nantlr4-runtime = \"org.antlr:antlr4-runtime:4.13.2\"\n\n[java.antlr]\nvisitor = true\n"
+		}, map[string]string{"src/main/antlr4/lib/Calc.g4": "grammar Calc;\na : 'a' ;\n"}, []string{"build", "-S"}, nil, false},
+		{"coverage", []string{"org.jacoco"}, func(c *claims) {
+			c.module("org.jacoco", "org.jacoco.agent", "0.8.14")
+			c.file("org.jacoco", "org.jacoco.agent", "0.8.14", "org.jacoco.agent-0.8.14-runtime.jar")
+			c.module("org.jacoco", "org.jacoco.cli", "0.8.14")
+			c.file("org.jacoco", "org.jacoco.cli", "0.8.14", "org.jacoco.cli-0.8.14-nodeps.jar")
+		}, func(*claims) string { return "[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n" }, map[string]string{
+			"src/main/java/lib/Main.java":     libMain,
+			"src/test/java/lib/MainTest.java": "package lib;\n\nclass MainTest {\n    @org.junit.jupiter.api.Test\n    void runs() {}\n}\n",
+		}, []string{"test", "-T"}, nil, true},
+		{"minifier", []string{"com.android.tools"}, func(c *claims) { c.module("com.android.tools", "r8", "9.5.28") },
+			func(*claims) string { return "[java.application]\nmain = \"lib.Main\"\n" },
+			map[string]string{"src/main/java/lib/Main.java": libMain}, []string{"assemble", "--fat", "--minified"}, nil, true},
+		{"formatter", []string{"com.palantir.javaformat"}, func(*claims) {},
+			func(*claims) string { return "" },
+			map[string]string{"src/main/java/lib/Main.java": "package lib;\nclass  Main{}\n"}, []string{"format"}, nil, true},
+		{"native metadata", []string{"org.graalvm.buildtools", "com.claimed"}, func(c *claims) {
+			const g, a, v = "org.graalvm.buildtools", "graalvm-reachability-metadata", "0.11.1"
+			c.module(g, a, v)
+			c.file(g, a, v, a+"-"+v+"-repository.zip")
+			c.module("com.claimed", "dep", "1.0")
+		}, func(*claims) string {
+			return "[java.application]\nmain = \"lib.Main\"\n\n[java.dependencies]\ndep = \"com.claimed:dep:1.0\"\n"
+		}, map[string]string{"src/main/java/lib/Main.java": libMain}, []string{"native"}, func(t *testing.T) []string {
+			return []string{"GRAALVM_HOME=" + standInGraalVM(t, "one")}
+		}, true},
+		{"declared plugin", []string{"com.claimed"}, func(c *claims) { c.module("com.claimed", "plug", "1.0") },
+			func(c *claims) string {
+				return "[java.plugins]\nplug = { coordinate = \"com.claimed:plug:1.0\", sha256 = \"" + c.sha("com.claimed", "plug", "1.0") + "\" }\n"
+			}, map[string]string{"src/main/java/lib/Main.java": libMain}, []string{"build", "-S"}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != nil && runtime.GOOS == "windows" {
+				t.Skip("the stand-in launcher is a shell script")
+			}
+			c := newClaims(t)
+			tc.modules(c)
+			dir := c.workspace(c.declare(tc.groups...), tc.tables(c), tc.sources)
+			var env []string
+			if tc.env != nil {
+				env = tc.env(t)
+			}
+			jk := func(args ...string) result {
+				return c.home().run(dir, env, filepath.Join(bin, exe("jk")), args...)
+			}
+			r := jk("lock")
+			if tc.later {
+				c.unasked("jk lock", r, tc.groups...)
+			} else {
+				c.holds("jk lock", r, tc.groups...)
+			}
+			if r.code != 0 {
+				t.Fatalf("jk lock: %s", r)
+			}
+			c.private.forget()
+			r = jk(tc.verb...)
+			c.holds("jk "+strings.Join(tc.verb, " ")+" on an empty store", r, tc.groups...)
+		})
+	}
+}
+
+// TestJavaClaimOverALockFromElsewhere: the lock pins a package from the public repository, and the
+// root then claims its group for the private one. Nothing asks the public one for it again.
+func TestJavaClaimOverALockFromElsewhere(t *testing.T) {
+	c := newClaims(t)
+	const g = "com.claimed"
+	c.module(g, "dep", "1.0")
+	dir := c.workspace("", "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+	lock := filepath.Join(dir, "jk-lock.toml")
+	if r := c.home().jk(dir, "lock"); r.code != 0 || strings.Contains(read(t, lock), c.sha(g, "dep", "1.0")) {
+		t.Fatalf("jk lock without the claim: %s", r)
+	}
+	c.public.forget()
+	root := filepath.Join(dir, "jk.toml")
+	writeAll(t, root, read(t, root)+c.declare(g))
+	for _, args := range [][]string{{"build", "-S"}, {"lock"}} {
+		r := c.home().jk(dir, args...)
+		c.holds("jk "+strings.Join(args, " "), r, g)
+		if r.code != 0 || !strings.Contains(read(t, lock), c.sha(g, "dep", "1.0")) {
+			t.Errorf("jk %s does not pin the private repository's: %s", strings.Join(args, " "), r)
+		}
+	}
+}
+
+// TestJavaCompilerOfAnotherProjectsRepository: the store keeps one closure per compiler version. One
+// a project resolved from the public repository does not stand in the way of a project whose root
+// claims the compiler's group: its lock's jars are fetched and used.
+func TestJavaCompilerOfAnotherProjectsRepository(t *testing.T) {
+	c := newClaims(t)
+	const g = "org.apache.groovy"
+	c.module(g, "groovy", "6.0.0")
+	tables, sources := "[java]\ngroovy = \"6.0.0\"\n", map[string]string{"src/main/groovy/lib/A.groovy": "package lib\n\nclass A {}\n"}
+	e := c.home()
+	open := c.workspace("", tables, sources)
+	r := e.jk(open, "build", "-S")
+	if len(c.public.of(g)) == 0 {
+		t.Fatalf("jk build without the claim took no compiler: %s", r)
+	}
+	c.public.forget()
+	claimed := c.workspace(c.declare(g), tables, sources)
+	r = e.jk(claimed, "build", "-S")
+	c.holds("jk build", r, g)
+	if strings.Contains(r.stdout+r.stderr, "is not a jar jk-lock.toml pins") {
+		t.Errorf("the other project's compiler is in the way: %s", r)
+	}
+}
+
+// TestJavaNewMemberAsksTheRootsRepository: a template's newest version of a package the root's
+// repository claims is looked up there.
+func TestJavaNewMemberAsksTheRootsRepository(t *testing.T) {
+	c := newClaims(t)
+	const g = "com.claimed"
+	c.module(g, "dep", "1.0")
+	fixtureModule(t, c.public.dir, g, "dep", "9.0", nil, nil)
+	dir := c.workspace(c.declare(g), "", map[string]string{"src/main/java/lib/Main.java": libMain})
+	tpl := filepath.Join(t.TempDir(), "claimed.g8")
+	writeAll(t, filepath.Join(tpl, "src/main/g8/default.properties"), "name=made\ndep_version=maven("+g+", dep)\n")
+	writeAll(t, filepath.Join(tpl, "src/main/g8/jk.toml"), "name = \"$name$\"\n\n[java]\nversion = 25\n\n[java.dependencies]\ndep = \""+g+":dep:$dep_version$\"\n")
+	r := c.home().jk(dir, "new", "made", "--template", tpl)
+	c.holds("jk new", r, g)
+	if r.code != 0 || !strings.Contains(read(t, filepath.Join(dir, "made", "jk.toml")), g+":dep:1.0") {
+		t.Errorf("jk new: %s", r)
+	}
+}
+
+// TestJavaGuardPinsBesideAnIncludedProject: a project built from source beside this one leaves this
+// one's rule packs pinned, and its root's claims count for a package it brings.
+func TestJavaGuardPinsBesideAnIncludedProject(t *testing.T) {
+	c := newClaims(t)
+	const g, own = "com.claimed", "com.included"
+	c.module(g, "rules", "1.0.0")
+	c.module(own, "dep", "1.0")
+	dir := filepath.Join(t.TempDir(), "app")
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.dependencies]\nlib = { path = \"../lib\" }\n"+c.declare(g))
+	writeAll(t, filepath.Join(dir, "jk-guards.toml"), "[guards]\nextends = [\""+g+":rules:1.0.0\"]\n")
+	writeAll(t, filepath.Join(dir, "src/main/java/lib/Main.java"), libMain)
+	lib := filepath.Join(filepath.Dir(dir), "lib")
+	writeAll(t, filepath.Join(lib, "jk.toml"), "name = \"lib\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.dependencies]\ndep = \""+own+":dep:1.0\"\n"+c.declare(own))
+	writeAll(t, filepath.Join(lib, "src/main/java/inc/Inc.java"), "package inc;\n\npublic final class Inc {}\n")
+	r := c.home().jk(dir, "lock")
+	c.holds("jk lock", r, g, own)
+	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
+	for _, sha := range []string{c.sha(g, "rules", "1.0.0"), c.sha(own, "dep", "1.0")} {
+		if r.code != 0 || !strings.Contains(lock, sha) {
+			t.Errorf("jk lock beside an included project lacks %s: %s", sha, r)
+		}
+	}
+}
+
+// TestJavaRootClaimOutranksAMembers: a member that claims the root's group for a repository of
+// its own, or gives the root's repository name another URL, does not move the group.
+func TestJavaRootClaimOutranksAMembers(t *testing.T) {
+	c := newClaims(t)
+	const g = "com.claimed"
+	c.module(g, "dep", "1.0")
+	member := "[java.dependencies]\ndep = \"" + g + ":dep:1.0\"\n\n[java.repositories.%s]\nurl = \"" + c.public.srv.URL + "/\"\ngroups = [\"" + g + "\"]\n"
+	dir := c.workspace(c.declare(g), strings.Replace(member, "%s", "mine", 1), map[string]string{"src/main/java/lib/Main.java": libMain})
+	r := c.home().jk(dir, "lock")
+	c.holds("jk lock", r, g)
+	if r.code != 0 || !strings.Contains(read(t, filepath.Join(dir, "jk-lock.toml")), c.sha(g, "dep", "1.0")) {
+		t.Errorf("jk lock does not take the root's: %s", r)
+	}
+	dir = c.workspace(c.declare(g), strings.Replace(member, "%s", "private", 1), map[string]string{"src/main/java/lib/Main.java": libMain})
+	r = c.home().jk(dir, "lock")
+	c.unasked("jk lock with the name at two URLs", r, g)
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "use one URL or two names") {
+		t.Errorf("one name at two URLs: %s", r)
+	}
+}
+
+// TestJavaMirrorOfTheRootsRepository: a mirror the user declares for the root's private repository
+// is asked in its place, at the mirror's own login, for a claimed rule pack and a dependency; the
+// repository itself, whose login the mirror never sees, is asked for nothing.
+func TestJavaMirrorOfTheRootsRepository(t *testing.T) {
+	c := newClaims(t)
+	const g = "com.claimed"
+	c.module(g, "dep", "1.0")
+	c.module(g, "rules", "1.0.0")
+	mirror := newClaimRepo(t, false, c.private.dir)
+	dir := c.workspace(c.declare(g), "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+	writeAll(t, filepath.Join(dir, "jk-guards.toml"), "[guards]\nextends = [\""+g+":rules:1.0.0\"]\n")
+	for _, args := range [][]string{{"lock"}, {"build", "-S"}} {
+		e := c.home()
+		config := filepath.Join(e.home, "config.toml")
+		writeAll(t, config, read(t, config)+"\n[repositories.corp-mirror]\nurl = \""+mirror.srv.URL+"/\"\nmirror-of = [\"private\"]\nallow-insecure = true\n")
+		r := e.jk(dir, args...)
+		if r.code != 0 {
+			t.Errorf("jk %s through the mirror: %s", args[0], r)
+		}
+		c.unasked("jk "+args[0], r, g)
+		if len(mirror.of(g)) == 0 || len(c.private.of(g)) != 0 || len(mirror.auth) != 0 {
+			t.Errorf("jk %s: the mirror was asked for %v with logins %d, the private repository for %v", args[0], mirror.of(g), len(mirror.auth), c.private.of(g))
+		}
+		mirror.forget()
+	}
+}
+
+// TestJavaPublishToTheRootsRepository: [java.publish] repository names a repository the workspace
+// root declares, at its login.
+func TestJavaPublishToTheRootsRepository(t *testing.T) {
+	c := newClaims(t)
+	hosted := newLoopbackRepo(t)
+	dir := c.workspace("\n[publish]\nsign = false\n\n[java.repositories.corp]\nurl = \""+hosted.srv.URL+"/maven/\"\n",
+		"[java.publish]\nrepository = \"corp\"\nurl = \"https://example.invalid/lib\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+	e := c.home()
+	e.stdin = shipPass
+	if r := e.jk(dir, "repo", "login", "corp", "--url", hosted.srv.URL+"/maven", "-s", shipUser); r.code != 0 {
+		t.Fatalf("jk repo login: %s", r)
+	}
+	e.stdin = ""
+	r := e.jk(dir, "publish")
+	if r.code != 0 || !slices.Contains(hosted.paths(), "/maven/com/example/lib/0.1.0/lib-0.1.0.jar") {
+		t.Errorf("jk publish to the root's repository: %s\n%v", r, hosted.paths())
+	}
+}
+
+// TestJavaIDESourcesOfAClaimedPackage: the sources jar of a package the root's private repository
+// serves is asked of that repository alone, though the package's own jar is in the store already.
+func TestJavaIDESourcesOfAClaimedPackage(t *testing.T) {
+	c := newClaims(t)
+	const g = "com.claimed"
+	c.module(g, "dep", "1.0")
+	c.file(g, "dep", "1.0", "dep-1.0-sources.jar")
+	dir := c.workspace(c.declare(g), "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+	e := c.home()
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	c.private.forget()
+	r := e.jk(dir, "ide", "--print-model")
+	if r.code != 0 || !strings.Contains(r.stdout, "dep-1.0-sources") {
+		t.Errorf("jk ide names no sources of dep: %s", r)
+	}
+	if got := c.private.of(g); !slices.Contains(got, "/com/claimed/dep/1.0/dep-1.0-sources.jar") {
+		t.Errorf("the private repository was asked for %v", got)
+	}
+	c.holds("jk ide", r, g)
+}

@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * The routed remote repositories a plugin step that declares the {@code repositories} input
  * receives (Quarkus's resolver, which reads the closure the lock pins and asks these for a file
  * it lacks), as the plan writes them into the step's spec: each repository's id, the URL jk
- * opens for it and its proxy (without a user). A credential is never written into a plan, which jkd keeps and
+ * opens for it, its proxy (without a user) and the groups it claims. A credential is never written into a plan, which jkd keeps and
  * shows: the action names the repositories ({@link #logins}), and the worker asks jkd for their
  * logins as the step runs and hands them to jk's own plugin by a channel of their own ({@link
  * RepositoryLogins}).
@@ -44,7 +44,9 @@ final class StepRoutes {
                     "url",
                     route.url().toString(),
                     "proxy",
-                    route.proxy() == null ? null : withoutUser(route.proxy())));
+                    route.proxy() == null ? null : withoutUser(route.proxy()),
+                    "claims",
+                    route.claimsText()));
         }
         return new Routes(rows, r.token());
     }

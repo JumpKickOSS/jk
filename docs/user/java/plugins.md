@@ -24,7 +24,7 @@ greeting = "Hello from a jk plugin"
   ([packaging.md](packaging.md#output-names-a-snapshot-unless-it-is-a-release)), and its jar names
   the worker host (`cc.jumpkick.plugin.process.PluginMain`).
 - `coordinate` (or `group`, `name` and `version`) names a jar a repository serves: the member's
-  `[java.repositories]` and the ones every project reads. Its POM's runtime dependencies are the
+  `[java.repositories]`, the workspace root's and the ones every project reads. Its POM's runtime dependencies are the
   jars the plugin runs on.
 - The table the plugin owns (`[java.hello]`: `table = "hello"` in the plugin's `jk-plugin.toml` names
   it under `[java]`) is checked against the plugin's schema, as for jk's own plugins. A message about
@@ -107,7 +107,7 @@ Trust it first: jk trust plugin sha256:8799b0…
   variables, `JAVA_HOME` and Windows' system variables. No `JK_*` variable and no token from your
   shell.
 - No repository login. A step that declares the `repositories` input (`In.repositories()`) gets
-  each routed repository's id, URL and proxy, never its login: jk's own plugins (Quarkus) are
+  each routed repository's id, URL, proxy and claimed groups, never its login: jk's own plugins (Quarkus) are
   handed logins as they run, a trusted third-party plugin is not. When a repository its step is
   routed to has a login, the step stops before it runs: `plugin hello's step gen needs the login
   for corp; third-party plugins are not given logins`. Trust is for running the jar's code; a grant

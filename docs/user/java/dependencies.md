@@ -186,6 +186,42 @@ lock to get past a conflict.
 The resolver uses jk's repository group: repositories declared in `[java.repositories]` and in
 user configuration, `mirror-of`, and `settings.xml` mirrors. `--offline` reaches the resolve.
 
+**The workspace root's repositories are every member's.** Whatever is fetched for a member is asked
+of the root's `[java.repositories]`, then the member's own, then the other members', then the user
+configuration's, then the ones jk adds: dependencies, rule packs, compilers and KSP, processors,
+build plugins and their tools, the formatter, coverage, the native image's metadata, R8, the sources
+an IDE shows, the versions a template looks up for a new member. `jk publish` finds its repository
+there too. The root's logins and mirrors apply as a member's do.
+
+**`groups` keeps a group to a repository.** With
+
+```toml
+[java.repositories.corp]
+url = "https://maven.corp.example/releases"
+groups = ["com.corp", "com.corp.*"]
+```
+
+`com.corp` and what is under it are asked of `corp` alone: no other repository sees the name, so
+none can answer for it. `com.corp` is that group, `com.corp.*` the groups under it, `*` every
+group. The rules, wherever the repositories are declared:
+
+- The strongest claim on a group wins: the root's and your configuration's
+  (`~/.jk/config.toml`), then that of the root of a project built from source, then a member's,
+  then jk's own on what JumpKick publishes. A weaker claim on the same group is not asked at all.
+- Two repositories that claim a group at the same strength are both asked, in order.
+- One name at two URLs is an error that names both places; use one URL or two names. One name at one
+  URL is one repository, and the `groups` of each declaration count.
+- A claim holds over the lock: a row that another repository served before the claim is asked of the
+  claimant, and other bytes than the row pins are refused. `blocked = true` on the claimant leaves
+  the group with no one to ask.
+- A mirror declared for the claimant is asked in its place.
+- A plugin step with a resolver of its own (Quarkus) is held to the same claims. A third-party
+  plugin gets them with its repositories (`RepositoryRoute.claims()`), and keeps them itself.
+
+What has no project in hand (`jk tool`, a script, `jk import`, a template for a project of its own)
+asks your configuration's repositories and the public ones; put a claim that must always hold in
+`~/.jk/config.toml`.
+
 `jk repo login <id>` stores a login in jkd's credential store, owner-only, with the secret read on
 stdin. `jk repo logout`, `jk repo list` (never prints a secret).
 

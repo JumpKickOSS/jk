@@ -2,6 +2,7 @@
 package cc.jumpkick.model;
 
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.host.ProcessEnv;
 import java.net.InetAddress;
 import java.net.URI;
@@ -23,9 +24,13 @@ public record RepositorySpec(
         URI url,
         @Nullable RepoCredential credential,
         @Nullable ObjectStoreConfig objectStore,
-        /** When non-empty, matching {@code groupId}s resolve only from this repo (and other repos
-         * that also bind the same group). Patterns: exact, {@code prefix.*} (group or subpackages). */
-        List<String> groups,
+        /**
+         * When non-empty, matching {@code groupId}s resolve only from this repo (and other repos
+         * that claim the same group at the same rank). See {@link GroupClaims} for the patterns; a
+         * workspace's members claim at a lower rank than its root ({@link
+         * WorkspaceMerge#joinRepositories}).
+         */
+        List<Claim> claims,
         /** {@code allow-insecure = true}: a plaintext {@code http://} URL is accepted for this repository. */
         boolean allowInsecure,
         /**
@@ -195,7 +200,7 @@ public record RepositorySpec(
                 url,
                 credential,
                 objectStore,
-                groups,
+                claims,
                 allowInsecure,
                 allowUnverified,
                 releases,
@@ -212,7 +217,7 @@ public record RepositorySpec(
                 url,
                 credential,
                 objectStore,
-                groups,
+                claims,
                 allowInsecure,
                 allowUnverified,
                 releases,
@@ -229,7 +234,7 @@ public record RepositorySpec(
                 url,
                 credential,
                 objectStore,
-                groups,
+                claims,
                 allowInsecure,
                 allowUnverified,
                 releases,
@@ -255,7 +260,7 @@ public record RepositorySpec(
                 url,
                 credential,
                 objectStore,
-                groups,
+                Claim.of(groups == null ? List.of() : groups, 0),
                 allowInsecure,
                 allowUnverified,
                 releases,
@@ -325,13 +330,36 @@ public record RepositorySpec(
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(url, "url");
         if (name.isBlank()) throw new IllegalArgumentException("repo name must not be blank");
-        groups = groups == null || groups.isEmpty() ? List.of() : List.copyOf(groups);
+        claims = claims == null || claims.isEmpty() ? List.of() : List.copyOf(claims);
     }
 
     /** {@code true} when this repo claims exclusive ownership of at least one group pattern. */
     public boolean hasExclusiveGroups() {
-        return !groups.isEmpty();
+        return !claims.isEmpty();
     }
+
+    /** The patterns this repo claims, as {@code groups} declares them. */
+    public List<String> groups() {
+        return claims.stream().map(Claim::pattern).toList();
+    }
+
+    /** This repository claiming {@code claims} instead. */
+    public RepositorySpec withClaims(List<Claim> claims) {
+        return new RepositorySpec(
+                name,
+                url,
+                credential,
+                objectStore,
+                claims,
+                allowInsecure,
+                allowUnverified,
+                releases,
+                snapshots,
+                blocked,
+                optional,
+                publishUrl);
+    }
+
     /**
      * The one written form of a repository URL, so two manifests naming one origin agree by text:
      * scheme and host lower-cased, an explicit default port ({@code :80} for http, {@code :443} for

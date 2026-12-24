@@ -4,8 +4,12 @@ package cc.jumpkick.repo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.host.GroupClaims.Claim;
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.model.RepositorySpec;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -41,6 +45,49 @@ class RepoGroupExclusiveTest {
 
         assertThat(group.tryFetchPom(Coordinate.of("com.acme", "secret", "99.0")))
                 .isEmpty();
+    }
+
+    /** A pin names the public repository (written before the claim): the claimant alone is asked for its file. */
+    @Test
+    void a_pinned_file_of_a_claimed_group_is_asked_of_the_claimant_whatever_its_source(@TempDir Path tmp)
+            throws Exception {
+        Path internalDir = tmp.resolve("internal-repo");
+        Path publicDir = tmp.resolve("public-repo");
+        Coordinate c = Coordinate.of("com.acme", "secret", "1.0");
+        String sha = writeJar(publicDir, "public");
+        Cas cas = new Cas(tmp.resolve("cas"));
+        MavenRepo internal = new MavenRepo("internal", internalDir.toUri(), new Http(), cas);
+        MavenRepo pub = new MavenRepo("central", publicDir.toUri(), new Http(), cas);
+        RepoGroup group = new RepoGroup(List.of(pub, internal), List.of(List.of(), List.of("com.acme")));
+
+        assertThat(group.tryFetchPinned(c, sha, pub, () -> false)).isEmpty();
+        assertThat(group.tryPublishedSha256(c)).isEmpty();
+
+        String own = writeJar(internalDir, "internal");
+        // Filed under the source the pin names, as any pinned file another repository served.
+        assertThat(group.tryFetchPinned(c, own, pub, () -> false))
+                .hasValueSatisfying(f -> assertThat(f.fetched().sha256()).isEqualTo(own));
+    }
+
+    @Test
+    void a_blocked_repositorys_claim_leaves_nobody_to_ask(@TempDir Path tmp) throws Exception {
+        MavenRepo pub = new MavenRepo("central", tmp.toUri(), new Http(), new Cas(tmp.resolve("cas")));
+        RepositorySpec corp = new RepositorySpec("corp", URI.create("https://corp.example/m2"))
+                .withClaims(Claim.of(List.of("com.acme"), 0))
+                .withBlocked();
+        RepoGroup group = RepoGroup.of(pub).withBlocked(List.of(corp));
+
+        assertThat(group.repositoriesFor(Coordinate.of("com.acme", "secret", "1.0")))
+                .isEmpty();
+        assertThat(group.repositoriesFor(Coordinate.of("org.other", "x", "1.0")))
+                .containsExactly(pub);
+    }
+
+    private static String writeJar(Path repo, String bytes) throws Exception {
+        Path jar = repo.resolve("com/acme/secret/1.0/secret-1.0.jar");
+        Files.createDirectories(jar.getParent());
+        Files.writeString(jar, bytes);
+        return Hashing.sha256Hex(jar);
     }
 
     @Test

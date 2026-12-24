@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
@@ -232,7 +234,7 @@ final class Langs {
      */
     static @Nullable Tool held(String key) {
         Tool t = TOOLS.get(key);
-        if (t == null) return null;
+        if (t == null || SessionContext.current().config().forceOr(false)) return null;
         for (Path p : t.shas().keySet()) {
             if (!Files.isRegularFile(p)) {
                 TOOLS.remove(key, t);
@@ -259,6 +261,15 @@ final class Langs {
         Path stdlib = KotlinBtaResolver.resolveStdlib(repos, JkStores.storeCas(), version);
         t = tool(version, closure, List.of(stdlib), Map.of());
         TOOLS.put("kotlin@" + version, t);
+        return t;
+    }
+
+    /** KSP's closure at {@code version} ({@link KspResolver#versionFor}). */
+    static Tool ksp(String version, RepoGroup repos) throws IOException, InterruptedException {
+        Tool t = held("ksp@" + version);
+        if (t != null) return t;
+        t = tool(version, KspResolver.resolveClasspath(repos, JkStores.storeCas(), version), List.of(), Map.of());
+        TOOLS.put("ksp@" + version, t);
         return t;
     }
 
@@ -342,6 +353,7 @@ final class Langs {
     static @Nullable Map<String, Object> ahead(
             Members.Member m,
             Resolutions.Resolved r,
+            Map<String, Tool> tools,
             RepoGroup repos,
             Mix mix,
             boolean test,
@@ -358,7 +370,7 @@ final class Langs {
         if (!mix.kotlin() && !mix.groovy()) return null;
         String lang = mix.kotlin() ? "kotlin" : "groovy";
         String ext = mix.kotlin() ? ".kt" : ".groovy";
-        Tool tool = mix.kotlin() ? kotlin(kotlinVersion(m, r), repos) : groovy(groovyVersion(m, r), repos);
+        Tool tool = Objects.requireNonNull(tools.get(mix.kotlin() ? "Kotlin" : "Groovy"));
         read(tool, picked);
         int host = Planner.feature(Path.of(jdk.home()));
         int target = mix.kotlin()
@@ -565,7 +577,8 @@ final class Langs {
     static Map<String, Object> ksp(
             Members.Member m,
             Resolutions.Resolved r,
-            RepoGroup repos,
+            Tool kotlin,
+            Tool tool,
             boolean test,
             String id,
             String code,
@@ -577,17 +590,7 @@ final class Langs {
             Planner.Picked picked)
             throws IOException, InterruptedException {
         String kotlinVersion = kotlinVersion(m, r);
-        Tool kotlin = kotlin(kotlinVersion, repos);
-        String kspVersion = KspResolver.versionFor(m.build());
-        Tool tool = held("ksp@" + kspVersion);
-        if (tool == null) {
-            tool = tool(
-                    kspVersion,
-                    KspResolver.resolveClasspath(repos, JkStores.storeCas(), kspVersion),
-                    List.of(),
-                    Map.of());
-            TOOLS.put("ksp@" + kspVersion, tool);
-        }
+        String kspVersion = tool.version();
         read(tool, picked);
         read(kotlin, picked);
         int target = CompileSupport.kotlinJvmTarget(release, Planner.feature(Path.of(jdk.home())));

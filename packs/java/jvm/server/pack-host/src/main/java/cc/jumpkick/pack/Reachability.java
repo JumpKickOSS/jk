@@ -7,7 +7,6 @@ import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.LockPipeline;
-import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.base.ReachabilityMetadata;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -36,7 +35,8 @@ final class Reachability {
     /** The args and the key material for {@code c.m()}'s image; {@code diags} takes what is missing. */
     record Planned(List<String> args, String digest) {}
 
-    static Planned plan(Shipping.Context c, List<String> args, boolean offline, List<Object> diags) throws IOException {
+    static Planned plan(Shipping.Context c, List<String> args, RepoGroup asked, boolean offline, List<Object> diags)
+            throws IOException {
         Members.Member m = c.m();
         Lockfile lock = c.r().lock();
         List<Resolutions.Pkg> packages = c.packages();
@@ -45,7 +45,7 @@ final class Reachability {
         if (runtime.isEmpty()) return new Planned(args, "");
         List<String> said = new ArrayList<>();
         Lockfile.NativeMetadata pin = lock.nativeMetadata();
-        RepoGroup repos = offline ? null : RepoGroupBuilder.buildFor(m.build(), null, JkStores.storeCas());
+        RepoGroup repos = offline ? null : asked;
         if (pin == null && repos != null) {
             pin = LockPipeline.nativeMetadata(
                     m.build()

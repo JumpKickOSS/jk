@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.JavacDefaults;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
@@ -20,6 +19,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.run.TaskNames;
+import cc.jumpkick.runtime.base.KspResolver;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.file.FileSystems;
@@ -29,7 +29,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -465,7 +467,7 @@ final class MemberActions {
     }
 
     private RepoGroup repositories() {
-        return seams.resolutions().repositories(seams.resolutions().effective(m), JkStores.storeCas());
+        return seams.resolutions().repositories(m);
     }
 
     /** A diagnostic about the member, located at its manifest. */
@@ -782,6 +784,30 @@ final class MemberActions {
         return tool;
     }
 
+    /** The compilers a compile of {@code mix} loads, by the names {@link CompilerPins#compilers} gives them. */
+    private Map<String, Langs.Tool> compilers(Langs.Mix mix, boolean ksp, RepoGroup repos)
+            throws IOException, InterruptedException {
+        Map<String, Langs.Tool> tools = new LinkedHashMap<>();
+        if (mix.kotlin()) tools.put("Kotlin", Langs.kotlin(Langs.kotlinVersion(m, r), repos));
+        else if (mix.groovy()) tools.put("Groovy", Langs.groovy(Langs.groovyVersion(m, r), repos));
+        else if (mix.scala()) tools.put("Scala", Langs.scala(m, r, repos));
+        if (ksp) tools.put("KSP", Langs.ksp(KspResolver.versionFor(m.build()), repos));
+        return tools;
+    }
+
+    /** {@code tools} resolved past what the store and this host remember of their closures. */
+    private static Map<String, Langs.Tool> afresh(Callable<Map<String, Langs.Tool>> tools)
+            throws IOException, InterruptedException {
+        Session s = SessionContext.current();
+        try {
+            return SessionContext.where(s.withConfig(s.config().withForce(true)), tools::call);
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException(e);
+        }
+    }
+
     private Langs.@Nullable Tool langsHere(
             boolean test,
             int release,
@@ -800,22 +826,28 @@ final class MemberActions {
             }
             RepoGroup repos = repositories();
             // The compiler this compile loads, held to the jars the lock pins for it (CompilerPins).
-            Map<String, Langs.Tool> tools = new LinkedHashMap<>();
-            if (mix.kotlin()) tools.put("Kotlin", Langs.kotlin(Langs.kotlinVersion(m, r), repos));
-            else if (mix.groovy()) tools.put("Groovy", Langs.groovy(Langs.groovyVersion(m, r), repos));
-            else if (mix.scala()) tools.put("Scala", Langs.scala(m, r, repos));
-            for (String warning : CompilerPins.check(m, r.lock(), tools)) {
-                diags.add(diagnostic("warning", "java:lock", warning));
+            boolean ksp = mix.kotlin() && !r.processors().isEmpty();
+            Map<String, Langs.Tool> tools = compilers(mix, ksp, repos);
+            List<String> unpinned;
+            try {
+                unpinned = CompilerPins.check(m, r.lock(), tools);
+            } catch (CompilerPins.Unpinned kept) {
+                // The store and this host keep one closure per version, and another project's
+                // repositories may have served it: this member's are asked before it is refused.
+                tools = afresh(() -> compilers(mix, ksp, repos));
+                unpinned = CompilerPins.check(m, r.lock(), tools);
             }
+            for (String warning : unpinned) diags.add(diagnostic("warning", "java:lock", warning));
             String lang = mix.kotlin() ? "kotlin" : "groovy";
             // The jars the member's plugins provide, as the javac compile after them gets them.
             PluginProvided.Lane providedHere = test ? provided.testCompile() : provided.compile();
             // KSP ahead of the Kotlin compile when the member declares processors (Langs.ksp).
-            Map<String, Object> kspRound = mix.kotlin() && !r.processors().isEmpty()
+            Map<String, Object> kspRound = ksp
                     ? Langs.ksp(
                             m,
                             r,
-                            repos,
+                            Objects.requireNonNull(tools.get("Kotlin")),
+                            Objects.requireNonNull(tools.get("KSP")),
                             test,
                             prefix + "java:ksp" + (test ? "-test" : ""),
                             code,
@@ -829,6 +861,7 @@ final class MemberActions {
             Map<String, Object> ahead = Langs.ahead(
                     m,
                     r,
+                    tools,
                     repos,
                     mix,
                     test,
@@ -861,7 +894,7 @@ final class MemberActions {
             }
             if (mix.scala()) {
                 what = "Scala";
-                return Langs.scala(m, r, repos);
+                return tools.get("Scala");
             }
             return null;
         } catch (InterruptedException e) {

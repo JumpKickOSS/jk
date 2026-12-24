@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkBuildEditor;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Errors;
@@ -53,11 +52,6 @@ final class Deps {
     Deps(Members members, Resolutions resolutions) {
         this.members = members;
         this.resolutions = resolutions;
-    }
-
-    /** {@code m}'s manifest with the repositories its lock resolves through, the workspace root's among them. */
-    private JkBuild asks(Members.Member m) {
-        return MemberSolve.repositories(members, m, resolutions.effective(m));
     }
 
     /** The resolution of {@code id}: the one deps/resolve made, else read from the lock section given. */
@@ -154,8 +148,7 @@ final class Deps {
                 for (Provenance.Path path : Provenance.pathsTo(g, a.name())) {
                     List<Object> chain = new ArrayList<>();
                     for (Provenance.Task t : path.steps()) chain.add(pkg(t.module()) + "@" + t.version());
-                    if (edges == null)
-                        edges = new EdgeSelectors(resolutions.repositories(asks(m), JkStores.storeCas()), r.lock());
+                    if (edges == null) edges = new EdgeSelectors(resolutions.repositories(m), r.lock());
                     paths.add(J.obj("chain", chain, "scope", scopes(a), "rule", rule(g, edges, path, a)));
                 }
             }
@@ -209,7 +202,7 @@ final class Deps {
             JkBuild eff = resolutions.effective(m);
             LockGraph g = LockGraph.of(eff, r.lock(), m.dir(), features(p));
             Map<String, IOException> stale = Collections.synchronizedMap(new LinkedHashMap<>());
-            RepoGroup repos = resolutions.repositories(asks(m), JkStores.storeCas(), stale::putIfAbsent);
+            RepoGroup repos = resolutions.repositories(m, stale::putIfAbsent);
             List<Object> updates = new ArrayList<>();
             for (String root : new TreeSet<>(g.declaredRoots())) {
                 Lockfile.Artifact a = g.artifact(root);
@@ -386,7 +379,7 @@ final class Deps {
             String version = J.str(add, "version");
             if (version == null || version.isBlank()) version = n.version();
             if (version == null || version.isBlank() || version.equals("latest")) {
-                if (repos == null) repos = resolutions.repositories(asks(m), JkStores.storeCas());
+                if (repos == null) repos = resolutions.repositories(m);
                 version = StableVersions.newest(repos, n.group(), n.artifact());
             }
             String table = scope.tomlTable();

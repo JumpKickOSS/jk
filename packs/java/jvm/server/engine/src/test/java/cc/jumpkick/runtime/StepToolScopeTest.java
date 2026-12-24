@@ -13,6 +13,7 @@ import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.plugin.manifest.PluginDescriptors;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
+import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.testing.RepoRoot;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -113,9 +114,10 @@ class StepToolScopeTest {
 
         List<PluginContributions.StepDep> forA = tools.forConsumer(build, tmp, NO_LOCK, "step-a");
         assertThat(forA).extracting(PluginContributions.StepDep::artifact).containsExactly("tool-a", "shared");
-        assertThat(tools.fetch(forA, build, cas, NO_LOCK)).containsOnlyKeys("tool-a", "shared");
+        assertThat(tools.fetch(forA, cas, NO_LOCK, repos(build, cas))).containsOnlyKeys("tool-a", "shared");
 
-        assertThatThrownBy(() -> tools.fetch(tools.forConsumer(build, tmp, NO_LOCK, "step-b"), build, cas, NO_LOCK))
+        assertThatThrownBy(() ->
+                        tools.fetch(tools.forConsumer(build, tmp, NO_LOCK, "step-b"), cas, NO_LOCK, repos(build, cas)))
                 .as("step-b's own slice is the one that needs the missing file")
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("tool-b");
@@ -130,11 +132,11 @@ class StepToolScopeTest {
         Cas cas = new Cas(tmp.resolve("cas"));
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
 
-        tools.fetch(tools.forConsumer(build, tmp, NO_LOCK, "step-a"), build, cas, NO_LOCK);
+        tools.fetch(tools.forConsumer(build, tmp, NO_LOCK, "step-a"), cas, NO_LOCK, repos(build, cas));
         // Gone from disk: a second resolve of `shared` would now fail. The build already has it.
         Files.delete(shared);
 
-        assertThat(tools.fetch(tools.forConsumer(build, tmp, NO_LOCK, "step-b"), build, cas, NO_LOCK))
+        assertThat(tools.fetch(tools.forConsumer(build, tmp, NO_LOCK, "step-b"), cas, NO_LOCK, repos(build, cas)))
                 .containsEntry("shared", shared)
                 .containsKey("tool-b");
     }
@@ -209,5 +211,9 @@ class StepToolScopeTest {
                                 .toList()))
                 .extracting(PluginContributions.StepDep::artifact)
                 .containsExactly("android-jar");
+    }
+
+    private static RepoGroup repos(JkBuild build, Cas cas) {
+        return RepoGroupBuilder.buildFor(build, null, cas);
     }
 }

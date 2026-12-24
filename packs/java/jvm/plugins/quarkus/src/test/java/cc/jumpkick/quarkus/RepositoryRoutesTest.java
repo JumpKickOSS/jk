@@ -4,17 +4,28 @@ package cc.jumpkick.quarkus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.plugin.RepositoryRoute;
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.eclipse.aether.DefaultRepositorySystemSession;
+import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.repository.AuthenticationContext;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.resolution.ArtifactDescriptorRequest;
+import org.eclipse.aether.transfer.TransferCancelledException;
+import org.eclipse.aether.transfer.TransferEvent;
+import org.eclipse.aether.transfer.TransferResource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -48,6 +59,109 @@ class RepositoryRoutesTest {
                         new RepositoryRoutes.Route("jumpkick", NEXUS.toString(), "deploy", "s3c\"ret"),
                         new RepositoryRoutes.Route("internal", INTERNAL.toString(), null, "t0k3n"),
                         new RepositoryRoutes.Route("central", MIRROR.toString(), null, null));
+    }
+
+    /** The root claims com.acme for internal: neither Central nor a repository a POM names is asked for it. */
+    @Test
+    void a_claimed_group_is_asked_of_its_claimant_alone(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("routes.jsonl");
+        RepositoryRoutes.write(
+                List.of(
+                        RepositoryRoute.anonymous("internal", INTERNAL)
+                                .claiming(Claim.of(List.of("com.acme", "com.acme.*"), 0)),
+                        RepositoryRoute.anonymous("nexus", NEXUS).claiming(Claim.of(List.of("com.acme"), 2)),
+                        RepositoryRoute.anonymous("central", MIRROR)),
+                file);
+        RepositoryRoutes routes = RepositoryRoutes.read(file);
+        String claimed = "com/acme/util/1.0/util-1.0.jar";
+        String below = "com/acme/deep/x/1.0/x-1.0.pom";
+
+        assertThat(routes.mayAsk("https://repo.acme.test/maven", claimed)).isTrue();
+        assertThat(routes.mayAsk(INTERNAL.toString(), below)).isTrue();
+        for (String other : List.of(NEXUS.toString(), MIRROR.toString(), "https://pom.example.test/m2")) {
+            assertThat(routes.mayAsk(other, claimed)).isFalse();
+            assertThat(routes.mayAsk(other, below)).isFalse();
+            assertThat(routes.mayAsk(other, "com/acme/util/maven-metadata.xml")).isFalse();
+            assertThat(routes.mayAsk(other, "com/acme/util/1.0-SNAPSHOT/maven-metadata.xml"))
+                    .isFalse();
+            assertThat(routes.mayAsk(other, "com/acme/maven-metadata.xml")).isFalse();
+            assertThat(routes.mayAsk(other, "org/acme/util/1.0/util-1.0.jar")).isTrue();
+        }
+
+        var session = new DefaultRepositorySystemSession();
+        AetherTransfers.attach(session);
+        ClaimedGroups.attach(routes, session);
+        var sent = new TransferEvent.Builder(
+                        session, new TransferResource("central", MIRROR.toString(), claimed, null, null))
+                .setType(TransferEvent.EventType.INITIATED)
+                .build();
+        assertThatThrownBy(() -> session.getTransferListener().transferInitiated(sent))
+                .isInstanceOf(TransferCancelledException.class)
+                .hasMessageContaining(claimed);
+    }
+
+    /** The bootstrap's own resolver over two served repositories: what the one that claims nothing was asked. */
+    @Test
+    void the_resolver_never_sends_the_request(@TempDir Path tmp) throws Exception {
+        List<String> open = new CopyOnWriteArrayList<>();
+        List<String> own = new CopyOnWriteArrayList<>();
+        HttpServer pub = serve(
+                open,
+                Map.of(
+                        "/org/x/lib/1.0/lib-1.0.pom", pom("org.x", "lib", "com.acme", "util"),
+                        "/com/acme/util/1.0/util-1.0.pom", pom("com.acme", "util", null, null)));
+        HttpServer priv = serve(own, Map.of("/com/acme/util/1.0/util-1.0.pom", pom("com.acme", "util", null, null)));
+        try {
+            RepositoryRoutes routes = RepositoryRoutes.of(List.of(
+                    new RepositoryRoutes.Route("central", url(pub), null, null),
+                    new RepositoryRoutes.Route(
+                            "internal", url(priv), null, null, null, Claim.of(List.of("com.acme"), 0))));
+            var mvn = QuarkusAugmentMain.resolver(tmp.resolve("m2"), List.of(), false, routes);
+            var found = mvn.getSystem()
+                    .readArtifactDescriptor(
+                            mvn.getSession(),
+                            new ArtifactDescriptorRequest(
+                                    new DefaultArtifact("com.acme:util:1.0"), mvn.getRepositories(), null));
+            assertThat(found.getRepository().getId()).isEqualTo("internal");
+            mvn.getSystem()
+                    .readArtifactDescriptor(
+                            mvn.getSession(),
+                            new ArtifactDescriptorRequest(
+                                    new DefaultArtifact("org.x:lib:1.0"), mvn.getRepositories(), null));
+        } finally {
+            pub.stop(0);
+            priv.stop(0);
+        }
+        assertThat(open).contains("/org/x/lib/1.0/lib-1.0.pom").noneMatch(p -> p.startsWith("/com/acme/"));
+        assertThat(own).contains("/com/acme/util/1.0/util-1.0.pom");
+    }
+
+    private static String url(HttpServer s) {
+        return "http://127.0.0.1:" + s.getAddress().getPort() + "/";
+    }
+
+    private static String pom(String group, String name, @Nullable String depGroup, @Nullable String dep) {
+        return "<project><modelVersion>4.0.0</modelVersion><groupId>" + group + "</groupId><artifactId>" + name
+                + "</artifactId><version>1.0</version>"
+                + (dep == null
+                        ? ""
+                        : "<dependencies><dependency><groupId>" + depGroup + "</groupId><artifactId>" + dep
+                                + "</artifactId><version>1.0</version></dependency></dependencies>")
+                + "</project>";
+    }
+
+    private static HttpServer serve(List<String> asked, Map<String, String> files) throws IOException {
+        HttpServer s = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        s.createContext("/", x -> {
+            asked.add(x.getRequestURI().getPath());
+            String body = files.get(x.getRequestURI().getPath());
+            byte[] b = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
+            x.sendResponseHeaders(body == null ? 404 : 200, b.length == 0 ? -1 : b.length);
+            if (b.length > 0) x.getResponseBody().write(b);
+            x.close();
+        });
+        s.start();
+        return s;
     }
 
     @Test

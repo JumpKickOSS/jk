@@ -2,6 +2,7 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.model.MirrorOf;
 import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.RepositoryMirror;
@@ -355,7 +356,7 @@ public final class RepositoryToml {
                 uri,
                 credential.orElse(null),
                 objectStore.orElse(null),
-                groups,
+                Claim.of(groups, 0),
                 allowInsecure,
                 allowUnverified,
                 releases,

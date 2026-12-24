@@ -366,7 +366,7 @@ final class ThirdPartyPlugins {
      * trusted. A refusal leaves the member unplanned, so nothing of it, and nothing of the plugin,
      * runs. The trust list and each declared jar are what the answer read.
      */
-    static Gate gate(Members.Member m) {
+    static Gate gate(Members.Member m, Resolutions resolutions) {
         List<String> refusals = new ArrayList<>();
         Set<String> reads = new LinkedHashSet<>();
         reads.add(trustFile().toString());
@@ -380,8 +380,7 @@ final class ThirdPartyPlugins {
             }
         }
         for (PluginDeclaration d : m.build().plugins()) {
-            Checked c =
-                    check(m.dir(), d, () -> Resolutions.repositories(m.build(), JkStores.storeCas(), JkdHttp.caller()));
+            Checked c = check(m.dir(), d, () -> resolutions.repositories(m));
             Path file = c.declared();
             if (file != null) reads.add(file.toString());
             String problem = c.problem();

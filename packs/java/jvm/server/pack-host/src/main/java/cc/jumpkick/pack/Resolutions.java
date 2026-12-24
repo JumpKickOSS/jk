@@ -6,6 +6,7 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.UserConfigParseException;
@@ -13,6 +14,7 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
@@ -35,7 +37,6 @@ import cc.jumpkick.repo.MavenMetadataCache;
 import cc.jumpkick.repo.RepoArtifactStore;
 import cc.jumpkick.repo.RepoCredentialResolver;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.repo.RepoMirrors;
 import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.MemberSolves;
@@ -46,6 +47,7 @@ import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.ToolPins;
 import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -338,7 +340,7 @@ final class Resolutions {
                 ev.emit("progress", J.obj("done", ++done[0], "total", ids.size()));
             });
         }
-        List<Object> guards = guardLocks.rows(sectionIn, ids, mode, offline, diags);
+        List<Object> guards = guardLocks.rows(sectionIn, ids, mode, hold, offline, diags);
         // A frozen resolve moves nothing: the section goes back as it came, its rows in the order a merge
         // left them.
         Map<String, Object> section = "frozen".equals(mode) ? sectionIn : LockSection.of(lockOut);
@@ -457,8 +459,8 @@ final class Resolutions {
             if (m == null) continue;
             try {
                 Lockfile previous = lockIn.get(id);
-                JkBuild eff = MemberSolve.repositories(members, m, applied(m).manifest());
-                RepoGroup repos = repositories(eff, cas);
+                JkBuild eff = asks(m);
+                RepoGroup repos = repositories(eff, cas, jkd, null);
                 LanguageRuntimeInject.ToolVersions tools = LockPipeline.toolVersions(
                         eff,
                         "update".equals(modeOf.apply(id)) ? null : previous,
@@ -653,7 +655,7 @@ final class Resolutions {
         List<String> update = ask.update();
         Cas cas = JkStores.storeCas();
         WorkspaceMerge.Applied applied = applied(m);
-        JkBuild eff = MemberSolve.repositories(members, m, applied.manifest());
+        JkBuild eff = asks(m, applied.manifest());
         Lockfile lock;
         if (locked != null && ask.frozen()) {
             lock = locked;
@@ -663,7 +665,7 @@ final class Resolutions {
             if (gap != null) throw new IllegalStateException(FrozenCoverage.refusal(m.name(), gap));
             if (here != null) warn.accept(FrozenCoverage.refusal(m.name(), here));
         } else {
-            RepoGroup repos = repositories(eff, cas);
+            RepoGroup repos = repositories(eff, cas, jkd, null);
             // The lock a lock-mode solve keeps (its compiler and metadata pins included); none on update.
             Lockfile pins = ask.updates() ? null : locked;
             long started = PhaseTrace.start();
@@ -730,7 +732,7 @@ final class Resolutions {
                         anew,
                         m.dir(),
                         Map.of(m.dir(), eff),
-                        (build, dir) -> repositories(build, cas),
+                        (build, dir) -> repos,
                         ask.begun(),
                         new LockPipeline.Progress() {
                             @Override
@@ -756,7 +758,7 @@ final class Resolutions {
                                 anew ? null : locked,
                                 m.dir(),
                                 eff,
-                                build -> repositories(build, cas),
+                                build -> repos,
                                 PluginShapes.asker(this::login),
                                 ask.offline() || offlineByEnv(),
                                 warn);
@@ -829,7 +831,7 @@ final class Resolutions {
         if (!m.build().variants().isEmpty())
             all.add(rows(JkStores.storeCas(), r.lock(), Variants.unionDependencies(effective(m)), m));
         List<List<Pkg>> out = new ArrayList<>();
-        out.add(hostPackages(JkStores.storeCas(), BuildLogic.hostJars(m)));
+        out.add(hostPackages(JkStores.storeCas(), from(m), BuildLogic.hostJars(m)));
         for (Resolved x : all) {
             out.addAll(List.of(
                     x.compileMain(),
@@ -845,19 +847,19 @@ final class Resolutions {
     /**
      * The build-logic script host's jars as packages jkd fetches, each verified against its pin:
      * from jk's store or this machine's Maven repository when either holds the pinned bytes, else
-     * from Maven Central through the mirror this machine declares for it.
+     * from Maven Central, or the repository that claims its group, as {@code from} says.
      */
-    static List<Pkg> hostPackages(Cas cas, List<BuildLogicGroovyHost.PinnedJar> jars) throws IOException {
+    static List<Pkg> hostPackages(Cas cas, RowRepositories from, List<BuildLogicGroovyHost.PinnedJar> jars)
+            throws IOException {
         List<Pkg> out = new ArrayList<>();
         RepositorySpec central = RepositorySpec.MAVEN_CENTRAL;
-        URI base = RepoMirrors.urlFor(central.name(), central.url()).orElse(central.url());
-        String b = base.toString().endsWith("/") ? base.toString() : base + "/";
         for (BuildLogicGroovyHost.PinnedJar jar : jars) {
             String rel =
                     jar.group().replace('.', '/') + "/" + jar.artifact() + "/" + jar.version() + "/" + jar.fileName();
             Path local = cas.pathFor(jar.sha256());
             Path m2 = M2Dirs.localRepository().resolve(rel);
-            String url;
+            @Nullable String url;
+            String realm = null;
             long size = 0;
             Path stored = stored(cas, central.name() + "+" + central.url(), rel, jar.sha256());
             if (Files.isRegularFile(local)) {
@@ -872,7 +874,10 @@ final class Resolutions {
             } else {
                 // Not offline's to refuse: the script host is jk's own runtime, fetched as jk's
                 // engine fetches it, and the steps that run scripts say what they could not fetch.
-                url = b + rel;
+                RowRepositories.From at = from.of(
+                        jar.group() + ":" + jar.artifact(), jar.version(), central.name() + "+" + central.url());
+                url = at == null ? null : at.base() + rel;
+                realm = at == null ? null : at.realm();
             }
             out.add(new Pkg(
                     "maven:" + jar.group() + ":" + jar.artifact(),
@@ -880,7 +885,7 @@ final class Resolutions {
                     central.name() + "+" + central.url(),
                     jar.fileName(),
                     url,
-                    null,
+                    realm,
                     "sha256:" + jar.sha256(),
                     size));
         }
@@ -986,6 +991,7 @@ final class Resolutions {
 
     /** The member's classpaths of {@code lock}, for its model {@code eff}. */
     private Resolved rows(Cas cas, Lockfile lock, JkBuild eff, Members.Member m) throws IOException {
+        RowRepositories from = from(m);
         // A row a sibling serves (a lock written before siblings were substituted, kept frozen) is
         // the sibling's classes on these classpaths, never a published jar beside them; the
         // processor path runs published tools apart from the workspace and keeps it.
@@ -995,20 +1001,20 @@ final class Resolutions {
             return rs;
         };
         List<Pkg> main = pkgs(
-                cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_MAIN, eff, m.dir())));
+                cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_MAIN, eff, m.dir())));
         List<Pkg> test = pkgs(
-                cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_TEST, eff, m.dir())));
+                cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.COMPILE_TEST, eff, m.dir())));
         List<Lockfile.Artifact> runRows =
                 own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, eff, m.dir()));
         runRows.removeIf(row -> eff.build().testExcludesDependency(row.moduleGroup(), row.moduleArtifact()));
-        List<Pkg> run = pkgs(cas, eff, runRows);
-        List<Pkg> runner = pkgs(cas, eff, runnerRows(lock, eff, m.dir(), runRows));
+        List<Pkg> run = pkgs(cas, from, runRows);
+        List<Pkg> runner = pkgs(cas, from, runnerRows(lock, eff, m.dir(), runRows));
         boolean declared = !eff.dependencies().of(Scope.PROCESSOR).isEmpty();
         List<Pkg> proc = declared
-                ? pkgs(cas, eff, ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, eff, m.dir()))
+                ? pkgs(cas, from, ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, eff, m.dir()))
                 : List.of();
         List<Pkg> runtime =
-                pkgs(cas, eff, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
+                pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
         return new Resolved(lock, main, test, run, runner, proc, proc, runtime, declared);
     }
 
@@ -1061,14 +1067,13 @@ final class Resolutions {
         Function<String, @Nullable String> env = BuildEnv.ambient();
         Optional<RepoCredential> inline = Optional.empty();
         if (realm != null) {
-            for (Members.Member m : members.all().values()) {
-                for (RepositorySpec r :
-                        MemberSolve.repositories(members, m, effective(m)).repositories()) {
-                    if (r.name().equals(realm)
-                            && sameOrigin(r.url(), url)
-                            && r.credentialOpt().isPresent()) {
-                        inline = r.credentialOpt();
-                    }
+            List<RepositorySpec> declared = new ArrayList<>(members.reading());
+            for (Members.Member m : members.all().values()) declared.addAll(asks(m).repositories());
+            for (RepositorySpec r : declared) {
+                if (r.name().equals(realm)
+                        && sameOrigin(r.url(), url)
+                        && r.credentialOpt().isPresent()) {
+                    inline = r.credentialOpt();
                 }
             }
         }
@@ -1121,26 +1126,80 @@ final class Resolutions {
     }
 
     /**
-     * The repositories a member resolves against, as jk's engine merges them ({@link
-     * RepoGroupBuilder}): the manifest's {@code [java.repositories]} over the user's config
-     * ({@code <jk home>/config.toml}) over jk's public baseline, each routed through the mirror
-     * that stands in for it ({@code mirror-of} tables, {@code settings.xml} mirrors), with their
-     * group bindings, policies and blocked entries, then this machine's installs. Nothing here holds
-     * a credential: each remote request goes through jkd, which adds its login for the repository's
-     * or mirror's id or host ({@link JkdFetch}); without jkd's fetch, requests go out anonymously.
+     * {@code m}'s manifest ({@link #effective}) naming every repository a request for the member is
+     * asked of, the workspace root's first ({@link MemberSolve#repositories}).
      */
-    RepoGroup repositories(JkBuild eff, Cas cas) {
-        return repositories(eff, cas, jkd);
+    JkBuild asks(Members.Member m) {
+        return asks(m, effective(m));
     }
 
-    /** {@link #repositories(JkBuild, Cas)}, telling {@code stale} of a version list its repository did not answer for. */
-    RepoGroup repositories(JkBuild eff, Cas cas, JkdFetch.StaleList stale) {
-        return repositories(eff, cas, jkd, stale);
+    private JkBuild asks(Members.Member m, JkBuild eff) {
+        return MemberSolve.repositories(members, m, eff);
     }
 
-    /** {@link #repositories(JkBuild, Cas)} with every remote request through {@code through} (null: none). */
-    static RepoGroup repositories(JkBuild eff, Cas cas, JkdFetch.@Nullable Caller through) {
-        return repositories(eff, cas, through, null);
+    /**
+     * The repositories everything fetched for {@code m} is asked of: its dependencies, compilers,
+     * plugins and their tools, rule packs. The one way from a member to a fetch, so a repository the
+     * workspace root declares, and the groups it claims, count for each. They are merged as jk's
+     * engine does ({@link RepoGroupBuilder}): the manifests' {@code [java.repositories]} ({@link
+     * #asks}) over the user's config ({@code <jk home>/config.toml}) over jk's public baseline, each
+     * routed through the mirror that stands in for it ({@code mirror-of} tables, {@code
+     * settings.xml} mirrors), with their group bindings, policies and blocked entries, then this
+     * machine's installs. Nothing here holds a credential: each remote request goes through jkd,
+     * which adds its login for the repository's or mirror's id or host ({@link JkdFetch}); without
+     * jkd's fetch, requests go out anonymously.
+     */
+    RepoGroup repositories(Members.Member m) {
+        return repositories(m, null);
+    }
+
+    /** {@link #repositories(Members.Member)}, telling {@code stale} of a version list its repository did not answer for. */
+    RepoGroup repositories(Members.Member m, JkdFetch.@Nullable StaleList stale) {
+        return repositories(asks(m), JkStores.storeCas(), jkd, stale);
+    }
+
+    /** Where the files {@code m}'s lock rows pin are fetched from. */
+    RowRepositories from(Members.Member m) {
+        return new RowRepositories(() -> asks(m), eff -> repositories(eff, JkStores.storeCas(), jkd, null));
+    }
+
+    /**
+     * What the declared plugins of a member still being read are fetched through: {@link
+     * #repositories(Members.Member)} but for the other members' repositories, which may not be read yet.
+     */
+    static RepoGroup whileReading(Members members, String id, Path dir, JkBuild build) {
+        JkBuild eff = MemberSolve.repositories(members, id, dir, build, false);
+        members.reading(id, eff.repositories());
+        return repositories(eff, JkStores.storeCas(), JkdHttp.caller(), null);
+    }
+
+    /**
+     * What is looked up for a member about to be made in {@code dir} (a template's versions): the
+     * repositories of the workspace it joins, whose manifest is the nearest one above, over the user's.
+     */
+    static RepoGroup forNewMember(Path dir, JkdFetch.@Nullable Caller through) {
+        for (Path at = dir; at != null; at = at.getParent()) {
+            Path manifest = at.resolve(ManifestNames.MANIFEST);
+            if (!Files.isRegularFile(manifest)) continue;
+            try {
+                return repositories(JkBuildParser.parseShared(manifest), JkStores.storeCas(), through, null);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return withoutMember(through);
+    }
+
+    /** The repositories a request with no member in hand is asked of: the user's over the public baseline. */
+    static RepoGroup withoutMember(JkdFetch.@Nullable Caller through) {
+        return declared(List.of(), through);
+    }
+
+    /** As {@link #withoutMember}, under {@code repositories}, which a plan carried to a worker. */
+    static RepoGroup declared(List<RepositorySpec> repositories, JkdFetch.@Nullable Caller through) {
+        JkBuild none = JkBuildParser.parseLocal(
+                "name = \"tools\"\nversion = \"0.0.0\"\n", JkDirs.tmp().resolve(ManifestNames.MANIFEST));
+        return repositories(none.withRepositories(repositories), JkStores.storeCas(), through, null);
     }
 
     private static RepoGroup repositories(
@@ -1165,7 +1224,7 @@ final class Resolutions {
     }
 
     /** Lock rows as package files: one per row that names a jar (a checksum). */
-    private static List<Pkg> pkgs(Cas cas, JkBuild eff, List<Lockfile.Artifact> rows) throws IOException {
+    private static List<Pkg> pkgs(Cas cas, RowRepositories from, List<Lockfile.Artifact> rows) throws IOException {
         List<Pkg> out = new ArrayList<>();
         for (Lockfile.Artifact a : rows) {
             String hex = a.checksumHex();
@@ -1207,16 +1266,16 @@ final class Resolutions {
                     url = stored.toUri().toString();
                     size = Files.size(stored);
                 } else {
-                    RepositorySpec repo = repository(eff, a.source());
                     // Through the mirror this machine declares for it, as the solve was.
-                    URI base = RepoMirrors.urlFor(repo.name(), repo.url()).orElse(repo.url());
-                    String b = base.toString().endsWith("/") ? base.toString() : base + "/";
-                    url = reachable(b + g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file);
+                    RowRepositories.From at = from.of(g + ":" + n, a.version(), a.source());
+                    url = at == null
+                            ? null
+                            : reachable(at.base() + g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file);
+                    if (at != null) realm = at.realm();
                     if (Rpc.TIMINGS) {
                         Log.info("pack-host: " + id + "@" + a.version() + " from " + url + " (not in the store; " + m2
                                 + (Files.isRegularFile(m2) ? " has another digest)" : " absent)"));
                     }
-                    if (!repo.equals(RepositorySpec.MAVEN_CENTRAL)) realm = repo.name();
                 }
             }
             out.add(new Pkg(id, a.version(), a.source(), file, url, realm, "sha256:" + hex, size));
@@ -1297,35 +1356,5 @@ final class Resolutions {
         if (st.racy()) DIGESTS.remove(file);
         else DIGESTS.put(file, new Digested(st.text(), hex));
         return hex;
-    }
-
-    /** The repository a lock row came from: one the manifest declares by that id, else Maven Central. */
-    private static RepositorySpec repository(JkBuild eff, @Nullable String source) {
-        if (source != null) {
-            // jk's workspace lock writes a row's source as <name>+<url>.
-            String name = source.contains("+") ? source.substring(0, source.indexOf('+')) : source;
-            for (RepositorySpec r : eff.repositories()) {
-                if (name.equals(r.name())) return r;
-            }
-            if (source.contains("+")) {
-                String url = source.substring(source.indexOf('+') + 1);
-                // A row from Central, as its canonical host or the other that serves it directly.
-                if (RepositorySpec.isCentralHost(hostOf(url))) return RepositorySpec.MAVEN_CENTRAL;
-                try {
-                    return new RepositorySpec(name, URI.create(url));
-                } catch (RuntimeException e) {
-                    return RepositorySpec.MAVEN_CENTRAL;
-                }
-            }
-        }
-        return RepositorySpec.MAVEN_CENTRAL;
-    }
-
-    private static @Nullable String hostOf(String url) {
-        try {
-            return URI.create(url).getHost();
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
     }
 }

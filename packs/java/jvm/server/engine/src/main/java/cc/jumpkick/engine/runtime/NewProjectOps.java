@@ -28,6 +28,7 @@ import cc.jumpkick.http.ProxyEnvironment;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.Layout;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
+import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.scaffold.NewProjectSeed;
 import cc.jumpkick.scaffold.NewProjectStep;
@@ -43,6 +44,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -143,10 +145,17 @@ public final class NewProjectOps {
             String group,
             @Nullable String lang,
             String template,
-            Request req) {}
+            Request req,
+            Supplier<RepoGroup> repos) {}
 
+    /** {@link #create(Request, Supplier)} asking the user's repositories over the public ones. */
     public static Result create(Request req) throws IOException {
-        Prepared prep = prepare(req);
+        return create(req, () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
+    }
+
+    /** Writes the project; a template's {@code maven()} versions are asked of {@code repos}. */
+    public static Result create(Request req, Supplier<RepoGroup> repos) throws IOException {
+        Prepared prep = prepare(req, repos);
         boolean existedBefore = Files.isDirectory(prep.target());
         try {
             scaffoldInto(prep, prep.target());
@@ -181,7 +190,12 @@ public final class NewProjectOps {
      * files a create would wire are listed with the template's.
      */
     public static Preview preview(Request req) throws IOException {
-        Prepared prep = prepare(req);
+        return preview(req, () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
+    }
+
+    /** {@link #preview(Request)}, a template's {@code maven()} versions asked of {@code repos}. */
+    public static Preview preview(Request req, Supplier<RepoGroup> repos) throws IOException {
+        Prepared prep = prepare(req, repos);
         Path tmpRoot = JkDirs.tmp();
         OwnerOnlyFiles.createDirectories(tmpRoot);
         Path scratch = Files.createTempDirectory(tmpRoot, "jk-new-preview-");
@@ -283,7 +297,7 @@ public final class NewProjectOps {
                     templateRoot,
                     target,
                     bound,
-                    Giter8Maven.fromRepositories(() -> RepoGroupBuilder.buildDefault(JkStores.storeCas()), offline),
+                    Giter8Maven.fromRepositories(prep.repos(), offline),
                     JkRelease.live(offline));
         } catch (IOException e) {
             throw new IOException(
@@ -291,7 +305,7 @@ public final class NewProjectOps {
         }
     }
 
-    private static Prepared prepare(Request req) throws IOException {
+    private static Prepared prepare(Request req, Supplier<RepoGroup> repos) throws IOException {
         if (req == null) throw new IllegalArgumentException("missing body");
         String name = req.name() == null ? "" : req.name().strip();
         if (name.isEmpty()) throw new IllegalArgumentException("missing \"name\"");
@@ -344,7 +358,7 @@ public final class NewProjectOps {
 
         String cwdRaw = req.cwd() == null ? "" : req.cwd().strip();
         Path cwd = cwdRaw.isEmpty() ? parent : PathUtil.resolveUserPath(cwdRaw);
-        return new Prepared(name, parent, cwd, target, group, lang, template, req);
+        return new Prepared(name, parent, cwd, target, group, lang, template, req, repos);
     }
 
     /**

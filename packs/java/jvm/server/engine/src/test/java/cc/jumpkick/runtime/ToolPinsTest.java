@@ -321,11 +321,14 @@ class ToolPinsTest {
     }
 
     private static Map<String, Path> packagerTools(Path dir, JkBuild build, Lockfile lock) throws Exception {
-        return PluginBuild.fetchPackagerDependencies(build, dir, new Cas(dir.resolve("cas")), lock, null);
+        Cas cas = new Cas(dir.resolve("cas"));
+        return PluginBuild.fetchPackagerDependencies(
+                build, dir, cas, lock, RepoGroupBuilder.buildFor(build, null, cas));
     }
 
     private static Map<String, Path> stepTools(Path dir, JkBuild build, Lockfile lock) throws Exception {
-        return PluginBuild.stepTools(build, dir, new Cas(dir.resolve("cas")), lock, lock);
+        Cas cas = new Cas(dir.resolve("cas"));
+        return PluginBuild.stepTools(build, dir, cas, lock, lock, RepoGroupBuilder.buildFor(build, null, cas));
     }
 
     /** A Spring Boot module: 4.1.1 locked, 4.2.0 published beside it. */

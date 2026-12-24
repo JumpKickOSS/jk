@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * the mirror when one stands in for it ({@code ~/.jk/config.toml} or {@code settings.xml}), Central's mirror while Central is
  * refusing this host — with the credential that URL is asked with.
  *
- * <p>The action-key token names the declared set (repository names and their own URLs), never the
+ * <p>The action-key token names the declared set (repository names, their own URLs and the groups they claim), never the
  * routing or a credential: a mirror window opening or a token rotating re-runs nothing, a
  * repository added to {@code [java.repositories]} does.
  *
@@ -57,8 +57,12 @@ record PluginRepositories(
             if (group.isLocalInstall(repo)) continue;
             refuseRefusedMirror(repo);
             URI url = centralRoute.apply(repo.fetchBase());
-            routes.add(route(repo, url).through(proxyFor.apply(url)));
-            declared.append(repo.name()).append('|').append(repo.baseUrl()).append('\n');
+            RepositoryRoute route =
+                    route(repo, url).through(proxyFor.apply(url)).claiming(group.claims(repo));
+            routes.add(route);
+            declared.append(repo.name()).append('|').append(repo.baseUrl());
+            if (route.claimsText() != null) declared.append('|').append(route.claimsText());
+            declared.append('\n');
         }
         return new PluginRepositories(List.copyOf(routes), Hashing.sha256Hex(declared.toString()), null);
     }

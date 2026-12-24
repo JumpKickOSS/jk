@@ -79,16 +79,15 @@ public final class PluginBuild {
 
     /**
      * The packager's dependencies as {@code lock}, the module's, pins them, fetched over {@code
-     * given} (null: the project's own repositories).
+     * repos}.
      */
     public static Map<String, Path> fetchPackagerDependencies(
-            JkBuild project, Path moduleDir, Cas cas, Lockfile lock, @Nullable RepoGroup given)
+            JkBuild project, Path moduleDir, Cas cas, Lockfile lock, RepoGroup repos)
             throws IOException, InterruptedException {
         Map<String, Path> out = new LinkedHashMap<>();
         List<PluginContributions.PackagerDep> deps =
                 PluginContributions.packagerDependencies(project, moduleDir, lock.platformPins());
         if (deps.isEmpty()) return out;
-        RepoGroup repos = given != null ? given : RepoGroupBuilder.buildFor(project, null, cas);
         for (PluginContributions.PackagerDep dep : deps) {
             out.put(
                     dep.artifact(),
@@ -102,11 +101,12 @@ public final class PluginBuild {
      * {@code tool} rows are already in place — read with {@code view}'s platform pins: what a
      * plugin answering a lock closure receives as a step would.
      */
-    static Map<String, Path> stepTools(JkBuild project, Path moduleDir, Cas cas, Lockfile lock, Lockfile view)
+    static Map<String, Path> stepTools(
+            JkBuild project, Path moduleDir, Cas cas, Lockfile lock, Lockfile view, RepoGroup repos)
             throws IOException, InterruptedException {
         List<PluginContributions.StepDep> lane =
                 PluginContributions.stepDependencies(project, moduleDir, view.platformPins());
-        return fetchTools(lane, project, cas, lock, false, true);
+        return fetchTools(lane, cas, lock, repos);
     }
 
     /**
@@ -126,11 +126,17 @@ public final class PluginBuild {
          * ({@link LockClosures.Repo}). Empty when the plugin declares none.
          */
         public List<LockClosures.Repo> lockClosures(
-                JkBuild project, Path moduleDir, Cas cas, Lockfile lock, String pluginId, String consumer)
+                JkBuild project,
+                Path moduleDir,
+                Cas cas,
+                Lockfile lock,
+                String pluginId,
+                String consumer,
+                RepoGroup repos)
                 throws IOException {
             List<LockClosures.Repo> all = closures.get(pluginId);
             if (all == null) {
-                all = LockClosures.planned(project, moduleDir, moduleDir, pluginId, cas, lock);
+                all = LockClosures.planned(project, moduleDir, moduleDir, pluginId, cas, lock, repos);
                 List<LockClosures.Repo> raced = closures.putIfAbsent(pluginId, all);
                 if (raced != null) all = raced;
             }
@@ -177,31 +183,17 @@ public final class PluginBuild {
         }
 
         /**
-         * Fetch {@code deps} into the CAS, strictly, as {@code lock} pins them:
+         * Fetch {@code deps} over {@code repos} into the CAS, strictly, as {@code lock} pins them:
          * artifact name to path, in {@code deps} order. A tool this build fetched earlier is handed
          * back without a second resolve.
          */
-        public Map<String, Path> fetch(List<PluginContributions.StepDep> deps, JkBuild project, Cas cas, Lockfile lock)
-                throws IOException, InterruptedException {
-            return fetch(deps, project, cas, lock, null);
-        }
-
-        /**
-         * As {@link #fetch(List, JkBuild, Cas, Lockfile)} over {@code repos} instead of the project's
-         * own repositories (null: those): a caller that routes every request elsewhere hands its own.
-         */
-        public Map<String, Path> fetch(
-                List<PluginContributions.StepDep> deps,
-                JkBuild project,
-                Cas cas,
-                Lockfile lock,
-                @Nullable RepoGroup repos)
+        public Map<String, Path> fetch(List<PluginContributions.StepDep> deps, Cas cas, Lockfile lock, RepoGroup repos)
                 throws IOException, InterruptedException {
             List<PluginContributions.StepDep> missing = new ArrayList<>();
             for (PluginContributions.StepDep dep : deps) {
                 if (!fetched.containsKey(dep.artifact())) missing.add(dep);
             }
-            if (!missing.isEmpty()) fetched.putAll(fetchTools(missing, project, cas, lock, false, true, repos));
+            if (!missing.isEmpty()) fetched.putAll(fetchTools(missing, cas, lock, repos));
             Map<String, Path> out = new LinkedHashMap<>();
             for (PluginContributions.StepDep dep : deps) {
                 out.put(dep.artifact(), Objects.requireNonNull(fetched.get(dep.artifact()), dep.artifact()));
@@ -237,61 +229,27 @@ public final class PluginBuild {
      * the lock has no row for is refused, and so are bytes other than the pinned ones.
      */
     private static Map<String, Path> fetchTools(
-            List<PluginContributions.StepDep> deps,
-            JkBuild project,
-            Cas cas,
-            @Nullable Lockfile lock,
-            boolean lenient,
-            boolean unpackArchives)
-            throws IOException, InterruptedException {
-        return fetchTools(deps, project, cas, lock, lenient, unpackArchives, null);
-    }
-
-    private static Map<String, Path> fetchTools(
-            List<PluginContributions.StepDep> deps,
-            JkBuild project,
-            Cas cas,
-            @Nullable Lockfile lock,
-            boolean lenient,
-            boolean unpackArchives,
-            @Nullable RepoGroup given)
+            List<PluginContributions.StepDep> deps, Cas cas, Lockfile lock, RepoGroup repos)
             throws IOException, InterruptedException {
         Map<String, Path> out = new LinkedHashMap<>();
         if (deps.isEmpty()) return out;
-        RepoGroup repos = given;
-        if (deps.stream().anyMatch(d -> d.sdkComponent() == null && d.url() == null)) {
-            try {
-                if (repos == null) repos = RepoGroupBuilder.buildFor(project, null, cas);
-                prefetch(deps, repos, cas, lock);
-            } catch (RuntimeException e) {
-                if (!lenient) throw e;
-            }
-        }
+        if (deps.stream().anyMatch(d -> d.sdkComponent() == null && d.url() == null)) prefetch(deps, repos, cas, lock);
         for (PluginContributions.StepDep dep : deps) {
-            try {
-                if (dep.sdkComponent() != null) {
-                    out.put(dep.artifact(), SdkComponents.resolve(dep.sdkComponent(), dep.sdkPath()));
-                    continue;
-                }
-                Path fetched;
-                if (dep.url() != null) {
-                    fetched = UrlTools.fetch(dep.url(), cas, lockedUrlSha256(dep.url(), lock));
-                } else {
-                    if (repos == null) repos = RepoGroupBuilder.buildFor(project, null, cas);
-                    if (dep.transitive()) {
-                        out.put(dep.artifact(), ToolClosures.materialize(dep, repos, cas, lock));
-                        continue;
-                    }
-                    fetched = fetchPinned(
-                            repos, lockedCoordinate(Objects.requireNonNull(dep.coordinateSpec()), lock), lock);
-                }
-                out.put(
-                        dep.artifact(),
-                        dep.unpack() && unpackArchives ? ToolArchives.unpack(fetched, dep.unpackInclude()) : fetched);
-            } catch (IOException | RuntimeException e) {
-                if (!lenient) throw e;
-                // Best-effort: the command that needs this tool reports the miss itself.
+            if (dep.sdkComponent() != null) {
+                out.put(dep.artifact(), SdkComponents.resolve(dep.sdkComponent(), dep.sdkPath()));
+                continue;
             }
+            Path fetched;
+            if (dep.url() != null) {
+                fetched = UrlTools.fetch(dep.url(), cas, lockedUrlSha256(dep.url(), lock));
+            } else if (dep.transitive()) {
+                out.put(dep.artifact(), ToolClosures.materialize(dep, repos, cas, lock));
+                continue;
+            } else {
+                fetched =
+                        fetchPinned(repos, lockedCoordinate(Objects.requireNonNull(dep.coordinateSpec()), lock), lock);
+            }
+            out.put(dep.artifact(), dep.unpack() ? ToolArchives.unpack(fetched, dep.unpackInclude()) : fetched);
         }
         return out;
     }

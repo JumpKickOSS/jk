@@ -7,7 +7,6 @@ import cc.jumpkick.compat.ImportProgress;
 import cc.jumpkick.compat.ProjectImport;
 import cc.jumpkick.compat.ToolProvisioning;
 import cc.jumpkick.config.BuildEnv;
-import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.engine.runtime.NewProjectOps;
@@ -20,8 +19,8 @@ import cc.jumpkick.gradle.GradleModelQuery;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.mvn.PomImporter;
+import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.scaffold.NewGroupGuess;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -151,15 +150,17 @@ final class Projects {
                 dir.toString(),
                 J.str(p, "dir", parent.toString()),
                 null);
+        Supplier<RepoGroup> repos =
+                () -> standalone ? Tools.repositories(jkd.get()) : Resolutions.forNewMember(parent, jkd.get());
         if (J.bool(p, "dryRun")) {
-            NewProjectOps.Preview pv = offlineByPack(() -> NewProjectOps.preview(req));
+            NewProjectOps.Preview pv = offlineByPack(() -> NewProjectOps.preview(req, repos));
             return J.obj(
                     "dir", pv.path(),
                     "template", pv.template(),
                     "files", new ArrayList<Object>(pv.files()),
                     "manifest", pv.manifest());
         }
-        NewProjectOps.Result r = offlineByPack(() -> NewProjectOps.create(req));
+        NewProjectOps.Result r = offlineByPack(() -> NewProjectOps.create(req, repos));
         Path made = r.path();
         List<String> written = new ArrayList<>();
         PathUtil.forEachRegularFile(
@@ -211,10 +212,8 @@ final class Projects {
             if (android != null) return J.obj("exit", 1, "error", android);
         }
         Cas cas = JkStores.storeCas();
-        JkBuild none = JkBuildParser.parseLocal(
-                "name = \"import\"\nversion = \"0.0.0\"\n", projectDir.resolve(ManifestNames.MANIFEST));
-        PomImporter poms = new PomImporter(Resolutions.repositories(none, cas, jkd.get()), cas)
-                .activeProfiles(J.strs(p, "profiles"));
+        PomImporter poms =
+                new PomImporter(Resolutions.withoutMember(jkd.get()), cas).activeProfiles(J.strs(p, "profiles"));
         Path tmp = JkDirs.tmp();
         // Gradle's distribution comes through jkd (ToolDownloads), and Gradle keeps its caches and
         // daemon logs under this host's user home (HOME, as jkd gave it), not the account's.

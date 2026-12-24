@@ -528,12 +528,12 @@ final class Plugins {
         Map<String, Object> extras = new TreeMap<>();
         List<PluginContributions.StepDep> deps = tools.forConsumer(b, m.dir(), lock, step.name());
         for (Map.Entry<String, Path> t :
-                tools.fetch(deps, b, JkStores.storeCas(), lock, repos).entrySet()) {
+                tools.fetch(deps, JkStores.storeCas(), lock, repos).entrySet()) {
             extras.put(t.getKey(), t.getValue().toString());
             keyed.add("tool:" + t.getKey() + "=" + picked.readTool(t.getValue()));
         }
         for (LockClosures.Repo closure :
-                tools.lockClosures(b, m.dir(), JkStores.storeCas(), lock, plugin, step.name())) {
+                tools.lockClosures(b, m.dir(), JkStores.storeCas(), lock, plugin, step.name(), repos)) {
             Path repo = closure.materialize();
             picked.readToolDirectory(repo);
             extras.put(closure.extra(), repo.toString());

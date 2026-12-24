@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.quarkus;
 
+import cc.jumpkick.host.GroupClaims;
+import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.jsonl.JsonFields;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.plugin.RepositoryRoute;
@@ -44,10 +46,11 @@ final class RepositoryRoutes {
             String url,
             @Nullable String username,
             @Nullable String secret,
-            @Nullable String proxy) {
+            @Nullable String proxy,
+            List<Claim> claims) {
 
         Route(String id, String url, @Nullable String username, @Nullable String secret) {
-            this(id, url, username, secret, null);
+            this(id, url, username, secret, null, List.of());
         }
     }
 
@@ -56,6 +59,7 @@ final class RepositoryRoutes {
     private static final String USERNAME = "username";
     private static final String SECRET = "secret";
     private static final String PROXY = "proxy";
+    private static final String CLAIMS = "claims";
 
     private final List<Route> routes;
 
@@ -77,6 +81,7 @@ final class RepositoryRoutes {
                     .optionalString(USERNAME, r.username())
                     .optionalString(SECRET, r.secret())
                     .optionalString(PROXY, r.proxy() == null ? null : r.proxy().toString())
+                    .optionalString(CLAIMS, r.claimsText())
                     .finish());
         }
         Files.write(file, lines, StandardCharsets.UTF_8);
@@ -97,7 +102,13 @@ final class RepositoryRoutes {
             if (id == null || url == null) {
                 throw new IOException("repository route without id or url on line " + number);
             }
-            out.add(new Route(id, url, Jsonl.str(line, USERNAME), Jsonl.str(line, SECRET), Jsonl.str(line, PROXY)));
+            out.add(new Route(
+                    id,
+                    url,
+                    Jsonl.str(line, USERNAME),
+                    Jsonl.str(line, SECRET),
+                    Jsonl.str(line, PROXY),
+                    RepositoryRoute.parseClaims(Jsonl.str(line, CLAIMS))));
         }
         return new RepositoryRoutes(out);
     }
@@ -232,6 +243,44 @@ final class RepositoryRoutes {
             System.err.println(
                     "jk-quarkus: warning: repository " + r.id() + " bearer token not sent; asking anonymously");
         }
+    }
+
+    /** Whether a repository claims any group. */
+    boolean claim() {
+        return routes.stream().anyMatch(r -> !r.claims().isEmpty());
+    }
+
+    /**
+     * Whether the repository at {@code url} may be asked for {@code resource}, a path of Maven's
+     * layout: no repository claims the group it is of, or this one does.
+     */
+    boolean mayAsk(String url, String resource) {
+        if (!claim()) return true;
+        List<List<Claim>> claims = routes.stream().map(Route::claims).toList();
+        String at = trimSlash(url);
+        for (String group : groups(resource)) {
+            List<Integer> claimants = GroupClaims.claimants(claims, group);
+            if (!claimants.isEmpty()
+                    && claimants.stream()
+                            .noneMatch(i -> trimSlash(routes.get(i).url()).equals(at))) return false;
+        }
+        return true;
+    }
+
+    /**
+     * The groups {@code resource} may be of: {@code g/a/v/file} for an artifact's file, {@code
+     * g/a/maven-metadata.xml}, {@code g/a/v/maven-metadata.xml} or a plugin group's {@code
+     * g/maven-metadata.xml} for a version list, whose path does not say which it is.
+     */
+    private static List<String> groups(String resource) {
+        String path = resource.startsWith("/") ? resource.substring(1) : resource;
+        String[] parts = path.split("/");
+        List<String> out = new ArrayList<>();
+        boolean list = parts[parts.length - 1].startsWith("maven-metadata");
+        for (int less = list ? 1 : 3; less <= 3; less++) {
+            if (parts.length > less) out.add(String.join(".", List.of(parts).subList(0, parts.length - less)));
+        }
+        return out;
     }
 
     /** Aether's per-repository header table key ({@code ConfigurationProperties.HTTP_HEADERS}). */

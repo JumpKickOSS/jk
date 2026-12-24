@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
@@ -13,6 +12,7 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.run.SourceLocation;
@@ -162,7 +162,7 @@ final class Members {
      * What the workspace root's manifest gives member {@code m} for its solve and its POM, as the
      * root of jk's workspace merge ({@link WorkspaceMerge}): the version catalog the member's {@code
      * workspace = true} references name, the BOMs and managed pins folded into every member's graph,
-     * the repositories and {@code [java.resolve]}. The root as a member has its own already, but for
+     * and {@code [java.resolve]}. The root as a member has its own already, but for
      * the catalog. Named as no member is: a sibling is looked up by name.
      */
     JkBuild root(Member m) {
@@ -174,12 +174,32 @@ final class Members {
             none.workspace(shared.workspace());
             if (SourceDeps.ownId(m.id()).equals(".")) return none.build();
             return none.dependencies(shared.dependencies())
-                    .repositories(shared.repositories())
                     .build(shared.build())
                     .build();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** The manifest of the workspace root of member {@code id} in {@code dir} as its members read it, null when it has none. */
+    @Nullable
+    JkBuild shared(String id, Path dir) {
+        try {
+            return RootInheritance.shared(id, dir);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The repositories the members being read take their declared plugins from, for their logins. */
+    private final Map<String, List<RepositorySpec>> reading = new ConcurrentHashMap<>();
+
+    void reading(String id, List<RepositorySpec> repositories) {
+        reading.put(id, repositories);
+    }
+
+    List<RepositorySpec> reading() {
+        return reading.values().stream().flatMap(List::stream).toList();
     }
 
     private static final String ROOT = "jkd-workspace-root";
@@ -589,10 +609,7 @@ final class Members {
                 if (pass > 0
                         || build.plugins().isEmpty()
                         || !ThirdPartyPlugins.materialize(
-                                dir,
-                                build,
-                                () -> Resolutions.repositories(declaring, JkStores.storeCas(), JkdHttp.caller())))
-                    break;
+                                dir, build, () -> Resolutions.whileReading(this, id, dir, declaring))) break;
             }
         } catch (JkBuildParseException | IOException | IllegalStateException e) {
             // A battery's table jk's model refuses for want of the plugin (none is installed in

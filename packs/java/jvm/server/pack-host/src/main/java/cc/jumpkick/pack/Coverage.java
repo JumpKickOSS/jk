@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.DebugJvm;
 import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.CoverageTools;
 import cc.jumpkick.test.CoverageAgent;
 import java.io.IOException;
@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import org.jspecify.annotations.Nullable;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * {@code jk test -T} and {@code jk test -U}, as jk's engine runs them. Coverage: every JVM that
@@ -31,19 +31,21 @@ final class Coverage {
 
     static final String KIND = "java:coverage";
 
-    private static volatile CoverageTools.@Nullable Jacoco jacoco;
+    /** JaCoCo's jars by the repositories they were resolved through: another project's may serve others. */
+    private static final Map<String, CoverageTools.Jacoco> JACOCO = new ConcurrentHashMap<>();
 
     /** JaCoCo's jars, resolved once per host through {@code m}'s repositories. */
     static CoverageTools.Jacoco jacoco(Resolutions resolutions, Members.Member m) throws IOException {
-        CoverageTools.Jacoco j = jacoco;
+        RepoGroup repos = resolutions.repositories(m);
+        CoverageTools.Jacoco j = JACOCO.get(repos.processIdentity());
         if (j != null && Files.isRegularFile(j.agentJar()) && Files.isRegularFile(j.cliJar())) return j;
         try {
-            j = CoverageTools.resolve(resolutions.repositories(resolutions.effective(m), JkStores.storeCas()));
+            j = CoverageTools.resolve(repos);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("interrupted resolving JaCoCo", e);
         }
-        jacoco = j;
+        JACOCO.put(repos.processIdentity(), j);
         return j;
     }
 

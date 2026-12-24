@@ -33,10 +33,9 @@ public final class ScalaCompile {
     }
 
     /**
-     * Prepares the Scala compile, resolving the compiler from {@code repos} when given (a caller
-     * whose requests go through another fetcher), else from the project's repositories.
+     * Prepares the Scala compile, resolving the compiler from {@code repos}.
      */
-    public static Setup prepare(JkBuild project, Lockfile lock, Cas cas, @Nullable RepoGroup repos) throws IOException {
+    public static Setup prepare(JkBuild project, Lockfile lock, Cas cas, RepoGroup repos) throws IOException {
         String pinned = CompileToolchain.scalaVersionFor(lock, project);
         String version = version(project, lock);
         if (pinned == null || pinned.isBlank()) {
@@ -50,7 +49,6 @@ public final class ScalaCompile {
             }
         }
         try {
-            if (repos == null) repos = RepoGroupBuilder.buildFor(project, null, cas);
             List<Path> compilerCp = ScalaToolResolver.resolveClasspath(repos, cas, version);
             List<Path> libraryJars = ScalaToolResolver.libraryJars(compilerCp);
             if (libraryJars.isEmpty()) {

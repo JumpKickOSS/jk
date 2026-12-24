@@ -83,7 +83,7 @@ final class PluginProvided {
         for (PluginContributions.Provided p : entries) names.add(p.dependency());
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
         Map<String, Path> fetched =
-                tools.fetch(tools.named(b, m.dir(), r.lock(), names), b, JkStores.storeCas(), r.lock(), repos);
+                tools.fetch(tools.named(b, m.dir(), r.lock(), names), JkStores.storeCas(), r.lock(), repos);
         for (Path tool : fetched.values()) picked.readTool(tool);
         return split(entries, fetched, m.name());
     }

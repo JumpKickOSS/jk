@@ -80,20 +80,55 @@ final class MemberSolve {
     }
 
     /**
-     * {@code eff} with the repositories its workspace's lock resolves through, as the Java jk's
-     * did: the root's {@code [java.repositories]}, then the member's own, then every other
-     * member's (by id), one per id ({@link WorkspaceMerge#joinRepositories}).
+     * {@code eff}, a manifest of {@code m}, with the repositories every request for the member is
+     * asked of ({@link Resolutions#asks}): the workspace root's {@code [java.repositories]}, then the
+     * member's own, then every other member's (by id), one per id ({@link
+     * WorkspaceMerge#joinRepositories}). A project built from source ({@code @lib}) has a root of its
+     * own: its repositories count too, after the workspace's.
+     *
+     * <p>A claim ranks by who makes it: the workspace root, then an included project's root, then a
+     * member.
      */
     static JkBuild repositories(Members members, Members.Member m, JkBuild eff) {
-        JkBuild root = members.root(m);
-        List<JkBuild> modules = new ArrayList<>(List.of(eff));
-        new TreeMap<>(members.all()).forEach((id, o) -> {
-            if (!id.equals(m.id())) modules.add(o.build());
-        });
-        boolean others =
-                modules.stream().skip(1).anyMatch(b -> !b.repositories().isEmpty());
-        if (root.repositories().isEmpty() && !others) return eff;
-        return eff.withRepositories(WorkspaceMerge.joinRepositories(root, modules));
+        return repositories(members, m.id(), m.dir(), eff, true);
+    }
+
+    /**
+     * As {@link #repositories(Members, Members.Member, JkBuild)} for the member {@code id} in {@code
+     * dir}, which may still be being read; without {@code siblings}, whose reading may not be done
+     * either, only the roots' repositories join its own.
+     */
+    static JkBuild repositories(Members members, String id, Path dir, JkBuild eff, boolean siblings) {
+        TreeMap<String, Members.Member> others = new TreeMap<>(members.all());
+        others.remove(id);
+        boolean included = id.startsWith("@");
+        JkBuild own = members.shared(id, dir);
+        JkBuild workspace = included ? null : own;
+        Map<Path, JkBuild> includes = new TreeMap<>();
+        for (Members.Member o : others.values()) {
+            if (!o.id().startsWith("@")) {
+                if (workspace == null) workspace = members.shared(o.id(), o.dir());
+            } else {
+                Path root = RootInheritance.rootDir(o.id(), o.dir());
+                if (!includes.containsKey(root)) includes.put(root, members.shared(o.id(), o.dir()));
+            }
+        }
+        List<WorkspaceMerge.Declares> declaring = new ArrayList<>();
+        declare(declaring, workspace, 0);
+        if (included) {
+            includes.remove(RootInheritance.rootDir(id, dir));
+            declare(declaring, own, 1);
+        }
+        // A lone project, or a root as a member, claims as its root does.
+        declare(declaring, eff, !SourceDeps.ownId(id).equals(".") ? 2 : included ? 1 : 0);
+        for (JkBuild root : includes.values()) declare(declaring, root, 1);
+        if (siblings) others.values().forEach(o -> declare(declaring, o.build(), 2));
+        if (declaring.isEmpty()) return eff;
+        return eff.withRepositories(WorkspaceMerge.joinRepositories(declaring));
+    }
+
+    private static void declare(List<WorkspaceMerge.Declares> declaring, @Nullable JkBuild build, int rank) {
+        if (build != null && !build.repositories().isEmpty()) declaring.add(new WorkspaceMerge.Declares(build, rank));
     }
 
     /**

@@ -47,7 +47,10 @@ class FormatExclusionsPlanTest {
                 .isEmpty();
 
         Map<String, Object> plan = CheckVerbs.format(
-                J.obj("members", J.list(J.obj("member", "libs/app", "dir", app.toString()))), members, "code");
+                J.obj("members", J.list(J.obj("member", "libs/app", "dir", app.toString()))),
+                members,
+                new Resolutions(members),
+                "code");
 
         List<Map<String, Object>> actions = J.maps(plan, "actions");
         assertThat(actions).hasSize(1);

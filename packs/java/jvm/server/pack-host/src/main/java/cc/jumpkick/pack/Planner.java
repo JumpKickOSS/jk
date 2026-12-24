@@ -254,7 +254,7 @@ final class Planner {
             bound.put(J.str(b, "member", ""), J.str(b, "toolchain", ""));
             homes.put(J.str(b, "member", ""), J.str(b, "home", ""));
         }
-        if ("format".equals(J.str(p, "verb", ""))) return CheckVerbs.format(p, members, codeDigest());
+        if ("format".equals(J.str(p, "verb", ""))) return CheckVerbs.format(p, members, resolutions, codeDigest());
         if (Quality.LOCK_VERBS.contains(J.str(p, "verb", "")))
             return CheckVerbs.lockVerb(p, members, resolutions, codeDigest());
         if (Uninstall.VERB.equals(J.str(p, "verb", ""))) return Uninstall.plan(p, members, codeDigest());
@@ -534,9 +534,9 @@ final class Planner {
      * unplanned, so nothing of it and nothing of the plugin runs. The trust list and the declared
      * jars are the plan's reads, so a cached plan is made again when either moves.
      */
-    private static boolean pluginsMayRun(Members.Member m, Picked picked, List<Object> diags) {
+    private boolean pluginsMayRun(Members.Member m, Picked picked, List<Object> diags) {
         if (m.build().plugins().isEmpty()) return true;
-        ThirdPartyPlugins.Gate gate = ThirdPartyPlugins.gate(m);
+        ThirdPartyPlugins.Gate gate = ThirdPartyPlugins.gate(m, resolutions);
         synchronized (picked) {
             picked.readFiles.addAll(gate.reads());
         }
@@ -772,6 +772,7 @@ final class Planner {
         }
         Shipping.Context c = new Shipping.Context(
                 m,
+                resolutions,
                 members.shipped(m),
                 r,
                 toolchain,
@@ -793,7 +794,7 @@ final class Planner {
                 env == null ? ProcessEnv.all() : env,
                 picked);
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
-        RepoGroup repos = resolutions.repositories(resolutions.effective(m), JkStores.storeCas());
+        RepoGroup repos = resolutions.repositories(m);
         try {
             // The native executable (Natives), then the minified jar, the war and the OCI image (Bundles).
             if (picked.natives.contains(m.id())) Natives.plan(c, members, repos, request, diags, out);

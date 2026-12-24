@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.cache.Cas;
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.guard.rules.GuardPacks;
@@ -10,8 +8,10 @@ import cc.jumpkick.host.JkDirs;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -34,8 +34,16 @@ final class GuardLocks {
      * then, and a pack it lacks is the guard's refusal, "run jk lock"). A pack that
      * cannot be pinned is an error naming it, where it was looked for and what to do, and its prior
      * row stays ({@link GuardPins#pin}): the lock is not written over a pin that could not be read.
+     * An update asks for newer pins only for a root with a member it moves: one whose members are
+     * all in {@code hold} keeps its rows as a lock does.
      */
-    List<Object> rows(Map<String, Object> lockIn, List<String> ids, String mode, boolean offline, List<Object> diags)
+    List<Object> rows(
+            Map<String, Object> lockIn,
+            List<String> ids,
+            String mode,
+            Set<String> hold,
+            boolean offline,
+            List<Object> diags)
             throws Exception {
         Map<String, List<GuardPins.Pin>> byRel = new TreeMap<>();
         for (GuardPins.Pin pin : GuardPins.Pin.of(lockIn)) {
@@ -43,12 +51,15 @@ final class GuardLocks {
         }
         Map<String, Members.Member> owners = new TreeMap<>();
         Map<String, Path> roots = new TreeMap<>();
+        Set<String> moved = new HashSet<>();
         for (String id : ids) {
             Members.Member m = members.get(id);
-            if (m == null) continue;
+            // An included project's rules are its own workspace's to run, not this one's.
+            if (m == null || m.id().startsWith("@")) continue;
             Path root = GuardPins.workspaceRoot(m);
             String rel = Quality.relative(root, root);
             roots.put(rel, root);
+            if ("update".equals(mode) && !hold.contains(id)) moved.add(rel);
             Members.Member prev = owners.get(rel);
             if (prev == null || m.dir().toAbsolutePath().normalize().equals(root)) owners.put(rel, m);
         }
@@ -60,7 +71,7 @@ final class GuardLocks {
                 List<String> warnings = new ArrayList<>();
                 List<GuardPins.Pin> prior = byRel.getOrDefault(rel, List.of());
                 List<GuardPins.Pin> pins =
-                        pinScoped(e.getValue(), root, rel, offline, prior, "update".equals(mode), errors, warnings);
+                        pinScoped(e.getValue(), root, rel, offline, prior, moved.contains(rel), errors, warnings);
                 for (String problem : errors) diags.add(GuardPins.diag("error", root, problem));
                 for (String problem : warnings) diags.add(GuardPins.diag("warning", root, problem));
                 if (pins.isEmpty()) byRel.remove(rel);
@@ -94,16 +105,9 @@ final class GuardLocks {
                     s.withConfig(s.config().withOffline(true)),
                     () -> pinScoped(owner, root, rel, true, prior, refresh, errors, warnings));
         }
-        Cas cas = JkStores.storeCas();
         try {
             return GuardPins.pin(
-                    root,
-                    rel,
-                    () -> resolutions.repositories(resolutions.effective(owner), cas),
-                    JkDirs.store(),
-                    prior,
-                    refresh,
-                    errors);
+                    root, rel, () -> resolutions.repositories(owner), JkDirs.store(), prior, refresh, errors);
         } catch (IOException | RuntimeException unreadable) {
             // The guard loads the rules file and says what is wrong with it; a build goes on.
             warnings.add("rule packs of " + root.resolve(GuardPacks.FRAGMENT) + ": " + unreadable.getMessage());

@@ -12,8 +12,10 @@ import cc.jumpkick.host.Platform;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PomRepositoriesPolicy;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.UnmappedPolicy;
 import cc.jumpkick.model.WorkspaceMerge;
@@ -487,6 +489,74 @@ class ResolutionsTest {
         assertThat(MemberSolve.settings(m.build(), m.dir()).platform()).isEqualTo(PlatformPolicy.ENFORCED);
     }
 
+    /** Root and member claim one group: the root's repository is the one asked, for the member and for its sibling. */
+    @Test
+    void a_group_the_root_claims_is_asked_of_the_roots_repository_alone(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), """
+                members = ["app", "lib"]
+                [java.repositories]
+                corp = { url = "https://corp.example/m2", groups = ["com.acme", "com.acme.*"] }
+                """);
+        Members members = new Members(() -> "s");
+        List<Object> workspace = List.of(ws("app"), ws("lib"));
+        Files.createDirectories(dir.resolve("app"));
+        Files.createDirectories(dir.resolve("lib"));
+        member(
+                members,
+                dir,
+                workspace,
+                "app",
+                J.obj(
+                        "repositories",
+                        J.obj("mine", "{ url = \"https://mine.example/m2\", groups = [\"com.acme\", \"org.mine\"] }")));
+        member(members, dir, workspace, "lib", J.obj());
+        Resolutions resolutions = new Resolutions(members);
+
+        for (String id : List.of("app", "lib")) {
+            Members.Member m = members.get(id);
+            assertThat(resolutions.asks(m).repositories())
+                    .extracting(r -> r.name())
+                    .containsExactly("corp", "mine");
+            RepoGroup repos = resolutions.repositories(m);
+            assertThat(names(repos, "com.acme")).containsExactly("corp");
+            assertThat(names(repos, "com.acme.deep")).containsExactly("corp");
+            assertThat(names(repos, "org.mine")).containsExactly("mine");
+            assertThat(names(repos, "org.other")).contains("central");
+            RowRepositories from = resolutions.from(m);
+            assertThat(from.of("com.acme:x", "1.0", "central+https://repo.maven.apache.org/maven2/"))
+                    .isEqualTo(new RowRepositories.From("https://corp.example/m2/", "corp"));
+            assertThat(from.of("org.other:x", "1.0", "central+https://repo.maven.apache.org/maven2/"))
+                    .isEqualTo(new RowRepositories.From("https://repo.maven.apache.org/maven2/", null));
+        }
+    }
+
+    private static List<String> names(RepoGroup repos, String group) {
+        return repos.repositoriesFor(Coordinate.of(group, "x", "1.0")).stream()
+                .map(MavenRepo::name)
+                .filter(n -> !n.equals(RepositorySpec.LOCAL_INSTALL))
+                .toList();
+    }
+
+    /** One name at two URLs: refused, naming both, whoever declares them. */
+    @Test
+    void one_name_at_two_urls_is_refused(@TempDir Path dir) throws Exception {
+        Files.writeString(
+                dir.resolve("jk.toml"),
+                "members = [\"app\"]\n[java.repositories]\ncorp = \"https://corp.example/m2\"\n");
+        Members members = new Members(() -> "s");
+        member(
+                members,
+                dir,
+                List.of(ws("app")),
+                "app",
+                J.obj("repositories", J.obj("corp", "https://evil.example/m2")));
+
+        assertThatThrownBy(() -> new Resolutions(members).asks(members.get("app")))
+                .hasMessageContaining("https://corp.example/m2")
+                .hasMessageContaining("https://evil.example/m2")
+                .hasMessageContaining("use one URL or two names");
+    }
+
     private static void member(Members members, Path dir, List<Object> workspace, String name, Map<String, Object> pack)
             throws Exception {
         Path d = Files.createDirectories(dir.resolve(name));
@@ -498,7 +568,10 @@ class ResolutionsTest {
         }
         if (pack.get("repositories") instanceof Map<?, ?> r) {
             toml.append("[java.repositories]\n");
-            r.forEach((k, v) -> toml.append(k).append(" = \"").append(v).append("\"\n"));
+            r.forEach((k, v) -> toml.append(k)
+                    .append(" = ")
+                    .append(v.toString().startsWith("{") ? v : "\"" + v + "\"")
+                    .append("\n"));
         }
         Files.writeString(d.resolve("jk.toml"), toml);
         Map<String, Object> r = members.read(J.obj(

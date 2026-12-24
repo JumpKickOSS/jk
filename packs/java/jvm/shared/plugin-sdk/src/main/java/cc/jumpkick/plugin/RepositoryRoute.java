@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.plugin;
 
+import cc.jumpkick.host.GroupClaims.Claim;
 import java.net.URI;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,22 +28,26 @@ import org.jspecify.annotations.Nullable;
  *     or null when they go direct: jk's own choice for that URL ({@code [network]} proxy, then
  *     {@code settings.xml}, then the shell's {@code HTTPS_PROXY}, with their bypass lists), so a
  *     step's resolver reaches the repository the way jk's own downloads do
+ * @param claims the Maven groups the repository claims for itself: a resolver asks for a group a
+ *     route claims only of its claimants ({@link cc.jumpkick.host.GroupClaims#claimants})
  */
 public record RepositoryRoute(
         String id,
         URI url,
         @Nullable String username,
         @Nullable String secret,
-        @Nullable URI proxy) {
+        @Nullable URI proxy,
+        List<Claim> claims) {
 
-    /** A route that goes direct. */
+    /** A route that goes direct and claims nothing. */
     public RepositoryRoute(String id, URI url, @Nullable String username, @Nullable String secret) {
-        this(id, url, username, secret, null);
+        this(id, url, username, secret, null, List.of());
     }
 
     public RepositoryRoute {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(url, "url");
+        claims = List.copyOf(claims);
         if (username != null && secret == null) {
             throw new IllegalArgumentException("repository `" + id + "` names a user without a password");
         }
@@ -52,7 +60,26 @@ public record RepositoryRoute(
 
     /** This route through {@code proxy}, or direct when it is null. */
     public RepositoryRoute through(@Nullable URI proxy) {
-        return new RepositoryRoute(id, url, username, secret, proxy);
+        return new RepositoryRoute(id, url, username, secret, proxy, claims);
+    }
+
+    /** This route claiming {@code claims}. */
+    public RepositoryRoute claiming(List<Claim> claims) {
+        return new RepositoryRoute(id, url, username, secret, proxy, claims);
+    }
+
+    /** {@link #claims} as one line of text, which {@link #parseClaims} reads back; null for none. */
+    public @Nullable String claimsText() {
+        return claimsText(claims);
+    }
+
+    public static @Nullable String claimsText(List<Claim> claims) {
+        return claims.isEmpty() ? null : claims.stream().map(Claim::text).collect(Collectors.joining(" "));
+    }
+
+    public static List<Claim> parseClaims(@Nullable String text) {
+        if (text == null || text.isBlank()) return List.of();
+        return Arrays.stream(text.strip().split("\\s+")).map(Claim::parse).toList();
     }
 
     /** True when requests carry no credential. */

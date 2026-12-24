@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.model;
 
+import cc.jumpkick.host.GroupClaims;
+import cc.jumpkick.host.GroupClaims.Claim;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -374,9 +376,11 @@ public final class WorkspaceMerge {
                 mergedByScope.put(scope, new ArrayList<>(dedup.values()));
             }
         }
+        List<Declares> declaring = new ArrayList<>(List.of(new Declares(root, 0)));
+        for (JkBuild module : modules) declaring.add(new Declares(module, 1));
         // The root as written, with the folded dependencies and joined repositories: every other
         // table rides along unchanged.
-        return root.withDependencyScopes(mergedByScope).withRepositories(joinRepositories(root, modules));
+        return root.withDependencyScopes(mergedByScope).withRepositories(joinRepositories(declaring));
     }
 
     /**
@@ -407,32 +411,43 @@ public final class WorkspaceMerge {
         return out;
     }
 
+    /** A manifest whose repositories join a workspace's set, its claims at {@code rank}. */
+    public record Declares(JkBuild build, int rank) {}
+
     /**
-     * The workspace's one repository set: the root's {@code [java.repositories]} entries, then each
-     * member's in {@code [workspace] members} order, keyed by id — an id already declared adds
-     * nothing. One id at two URLs is refused naming both modules: the lock resolves every member
-     * against one set, so the two repositories need two ids or one URL. Two spellings of one origin
-     * are one URL — scheme or host case, an explicit default port, the trailing slash a Maven
-     * layout is asked with either way ({@link RepositorySpec#normalizedUrl}) — because a reactor's
-     * POMs spell the same repository several ways.
+     * The workspace's one repository set: the entries of each of {@code declaring} in order (the
+     * root first), keyed by id — an id already declared adds nothing but its {@code groups}. One id
+     * at two URLs is refused naming both modules: the lock resolves every member against one set, so
+     * the two repositories need two ids or one URL. Two spellings of one origin are one URL —
+     * scheme or host case, an explicit default port, the trailing slash a Maven layout is asked with
+     * either way ({@link RepositorySpec#normalizedUrl}) — because a reactor's POMs spell the same
+     * repository several ways.
+     *
+     * <p>Every claim ({@code groups}) counts for the whole set at the rank of the manifest that
+     * makes it ({@link GroupClaims}): a group the root claims is asked of the root's repository
+     * alone, whatever a member claims it for.
      */
-    public static List<RepositorySpec> joinRepositories(JkBuild root, Collection<JkBuild> modules) {
+    public static List<RepositorySpec> joinRepositories(List<Declares> declaring) {
         Map<String, RepositorySpec> byId = new LinkedHashMap<>();
         Map<String, String> declaredIn = new HashMap<>();
-        String rootCoord = coordinate(root);
-        for (RepositorySpec spec : root.repositories()) {
-            if (byId.putIfAbsent(spec.name(), spec) == null) declaredIn.put(spec.name(), rootCoord);
-        }
-        for (JkBuild module : modules) {
-            String coord = coordinate(module);
-            for (RepositorySpec spec : module.repositories()) {
-                RepositorySpec first = byId.putIfAbsent(spec.name(), spec);
+        for (Declares d : declaring) {
+            String coord = coordinate(d.build());
+            for (RepositorySpec spec : d.build().repositories()) {
+                List<Claim> claims = Claim.of(spec.groups(), d.rank());
+                RepositorySpec first = byId.putIfAbsent(spec.name(), spec.withClaims(claims));
                 if (first == null) {
                     declaredIn.put(spec.name(), coord);
                 } else if (!first.sameRepository(spec)) {
                     throw new IllegalStateException("[java.repositories] " + spec.name() + " is " + first.url() + " in "
                             + declaredIn.get(spec.name()) + " and " + spec.url() + " in " + coord
                             + "; use one URL or two names");
+                } else {
+                    List<Claim> joined = new ArrayList<>(first.claims());
+                    for (Claim c : claims) {
+                        if (joined.stream().noneMatch(j -> j.pattern().equals(c.pattern()) && j.rank() <= c.rank()))
+                            joined.add(c);
+                    }
+                    byId.put(spec.name(), first.withClaims(joined));
                 }
             }
         }

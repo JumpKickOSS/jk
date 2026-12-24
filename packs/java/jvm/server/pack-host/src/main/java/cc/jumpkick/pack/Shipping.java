@@ -87,6 +87,7 @@ final class Shipping {
      */
     record Context(
             Members.Member m,
+            Resolutions resolutions,
             JkBuild shipped,
             Resolutions.Resolved r,
             String toolchain,
@@ -107,6 +108,7 @@ final class Shipping {
         Context withMember(Members.Member other) {
             return new Context(
                     other,
+                    resolutions,
                     shipped,
                     r,
                     toolchain,
@@ -507,7 +509,8 @@ final class Shipping {
             throws IOException {
         Members.Member m = c.m();
         Map<String, Object> pub = J.map(request, "publish");
-        Target t = target(m, meta, J.str(pub, "repository"), J.bool(pub, "dryRun"));
+        Target t = target(
+                m, c.resolutions().asks(m).repositories(), meta, J.str(pub, "repository"), J.bool(pub, "dryRun"));
         if (t.refusal() != null) {
             diags.add(J.obj(
                     "severity",
@@ -627,16 +630,15 @@ final class Shipping {
     /**
      * jk's publish target ({@code PublishTarget.resolve}): {@code --repository}, else {@code
      * [java.publish] repository}: {@code central} (the Portal), a URL, or a {@code
-     * [java.repositories]} entry's {@code publish-url}, else its {@code url}. The realm jkd finds the
+     * [java.repositories]} entry's ({@code repos}, the workspace root's among them) {@code
+     * publish-url}, else its {@code url}. The realm jkd finds the
      * login by is the repository's name ({@code central} for the Portal). A dry run may name no
      * repository; Central needs every file signed.
      */
-    static Target target(Members.Member m, PomMetadata meta, @Nullable String override, boolean dryRun) {
+    static Target target(
+            Members.Member m, List<RepositorySpec> repos, PomMetadata meta, @Nullable String override, boolean dryRun) {
         String repository = override != null && !override.isBlank() ? override : meta.repository();
         String source = override != null && !override.isBlank() ? "--repository" : "[java.publish] repository";
-        // The member's repositories as jk's model read them ([java.repositories], with root
-        // inheritance in a jk workspace).
-        List<RepositorySpec> repos = m.build().repositories();
         boolean central = false;
         URI url = null;
         String realm = null;

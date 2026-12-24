@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.config.BuildEnv;
-import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Classpaths;
-import cc.jumpkick.host.JkDirs;
-import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jdk.JdkFingerprint;
-import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ToolCoordSpec;
-import cc.jumpkick.repo.HttpTransport;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.tool.ToolEnv;
@@ -96,20 +89,11 @@ final class Tools {
 
     /**
      * The repositories a tool resolves from, with no member in hand: jk's default (the user's over
-     * the public baseline), each remote one asked through jkd when jkd serves fetch/get (as the
-     * worker's {@code defaultRepositories}).
+     * the public baseline), each remote one asked through jkd when jkd serves fetch/get.
      */
     static RepoGroup repositories(JkdFetch.@Nullable Caller through) {
-        Cas cas = JkStores.storeCas();
-        if (through == null) return RepoGroupBuilder.buildDefault(cas);
-        JkBuild none = JkBuildParser.parseLocal(
-                "name = \"tools\"\nversion = \"0.0.0\"\n", JkDirs.tmp().resolve(ManifestNames.MANIFEST));
-        return RepoGroupBuilder.buildWithoutCredentials(
-                none,
-                cas,
-                BuildEnv.ambient(),
-                (id, own) -> own instanceof HttpTransport
-                        ? new JkdFetch(through, id, own, cas.root().resolve("metadata"))
-                        : own);
+        return through == null
+                ? RepoGroupBuilder.buildDefault(JkStores.storeCas())
+                : Resolutions.withoutMember(through);
     }
 }

@@ -453,6 +453,7 @@ public final class QuarkusAugmentMain {
         routes.attachMirrors(mvn.getSession());
         routes.attachProxies(mvn.getSession());
         routes.attachBearerTokens(mvn.getSession());
+        ClaimedGroups.attach(routes, mvn.getSession());
         return mvn;
     }
 }

@@ -211,8 +211,22 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   listed at all it is an error, and `jk update` changes nothing; when another repository, or a copy
   of the list from an earlier day, answered instead, or the repository is `optional`, it is a
   warning.
-- **Java: `jk outdated`, `jk update`, `jk why` and `jk add` without a version ask the repositories of
-  the workspace's root for a member's packages.** They asked only those the member itself declares.
+- **Security. Java: the repositories of the workspace's root count for every member and every
+  fetch.** A repository declared only at the root, and the `groups` it claims, reached a member's
+  dependencies and nothing else. Rule packs, compilers, plugins and their tools, KSP, JaCoCo, R8,
+  the native image's metadata, the formatter, IDE sources and a template's versions were asked of the
+  public repositories, which saw the private names and whose bytes a first lock pinned; `jk publish`
+  did not find the root's repository, nor did `jk outdated`, `jk update`, `jk why` and `jk add`. All of
+  them now ask the same repositories. If a claimed rule pack or tool was locked before, run
+  `jk update` and check the `jk-lock.toml` it writes.
+- **A claimed group stays with the strongest claim.** The root's and your configuration's `groups`
+  outrank a member's, which could claim the root's group for a repository of its own. A pinned file is
+  no longer asked of the repository its row names when another one claims its group, and Quarkus's
+  own resolver keeps to the claims too.
+- **Java: `jk-lock.toml` pins KSP** by digest, as it does the other compilers. Until `jk lock` is run,
+  a build of a member with Kotlin and processors warns that it is not pinned.
+- **`jk update -m` leaves the rule packs alone when no member of theirs moves**, and a project built
+  from source beside this one no longer drops this one's rule pack pins.
 
 ## 0.74.0
 

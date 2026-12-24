@@ -32,7 +32,8 @@ final class CheckVerbs {
      * in place, so it is never cached; with the request's {@code check}, it only reports. The spec
      * holds what the manifests exclude: a worker has no reading of jkd's manifests of its own.
      */
-    static Map<String, Object> format(Map<String, Object> p, Members members, String code) throws IOException {
+    static Map<String, Object> format(Map<String, Object> p, Members members, Resolutions resolutions, String code)
+            throws IOException {
         boolean check = J.bool(J.map(p, "request"), "check");
         Map<Path, Members.Member> roots = new LinkedHashMap<>();
         for (Map<String, Object> in : J.maps(p, "members")) {
@@ -82,6 +83,9 @@ final class CheckVerbs {
                                             "root", e.getKey().toString(),
                                             "exclusions", exclusions(e.getKey(), m, members),
                                             "check", check,
+                                            "repositories",
+                                                    RepositoryRows.of(
+                                                            resolutions.asks(m).repositories()),
                                             "javaStyle", styles.java(),
                                             "kotlinStyle", styles.kotlin(),
                                             "optimizeImports", styles.optimizeImports(),

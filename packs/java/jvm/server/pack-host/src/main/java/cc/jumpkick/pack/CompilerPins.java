@@ -9,6 +9,7 @@ import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
@@ -20,6 +21,7 @@ import cc.jumpkick.runtime.ScalaCompile;
 import cc.jumpkick.runtime.base.CompileToolchain;
 import cc.jumpkick.runtime.base.GroovyToolResolver;
 import cc.jumpkick.runtime.base.KotlinBtaResolver;
+import cc.jumpkick.runtime.base.KspResolver;
 import cc.jumpkick.scala.ScalaResolver;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -38,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  * its bytes. Its Kotlin compiler plugins (Spring's all-open, kotlinx.serialization) are {@code
  * plugin} rows, as jk lock pinned them, and a compile fetches each jar with the digest its row
  * names ({@link Langs#kotlinPlugins}). The compilers themselves (Kotlin's build-tools closure,
- * Groovy, Scala's compiler and bridge) are {@code tool} closure rows, each jar a row of its own,
+ * KSP's, Groovy, Scala's compiler and bridge) are {@code tool} closure rows, each jar a row of its own,
  * and the closure a compile loads is held to them before it is planned ({@link #check}). A row the
  * previous lock holds for the same coordinate and version is kept as it is.
  */
@@ -137,6 +139,11 @@ final class CompilerPins {
             String v = CompileToolchain.kotlinVersionFor(lock, b);
             String version = KotlinResolver.floored(v == null || v.isBlank() ? KotlinResolver.DEFAULT_VERSION : v);
             out.add(new Compiler("Kotlin", List.of(coordinate(KotlinBtaResolver.BTA_IMPL_MODULE, version))));
+        }
+        // KSP's round runs ahead of a Kotlin compile whose member has processors (Langs.ksp).
+        if ((main.kotlin() || test.kotlin())
+                && !b.dependencies().of(Scope.PROCESSOR).isEmpty()) {
+            out.add(new Compiler("KSP", List.of(coordinate(KspResolver.KSP_AA_MODULE, KspResolver.versionFor(b)))));
         }
         if (main.groovy() || test.groovy()) {
             String v = CompileToolchain.groovyVersionFor(lock, b);
@@ -336,12 +343,19 @@ final class CompilerPins {
             for (Path jar : tool.closure()) {
                 String sha = tool.shas().get(jar);
                 if (sha == null || !pinned.contains(sha)) {
-                    throw new IOException("the " + c.name() + " compiler's " + jar.getFileName() + " (sha256 " + sha
+                    throw new Unpinned("the " + c.name() + " compiler's " + jar.getFileName() + " (sha256 " + sha
                             + ") is not a jar jk-lock.toml pins for " + c.root().toGav() + "; run `jk lock`");
                 }
             }
         }
         return warnings;
+    }
+
+    /** A compiler jar the lock pins other bytes for. */
+    static final class Unpinned extends IOException {
+        Unpinned(String message) {
+            super(message);
+        }
     }
 
     private static Lockfile.@Nullable PluginEntry row(Lockfile lock, Coordinate c) {

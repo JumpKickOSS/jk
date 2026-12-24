@@ -4,6 +4,8 @@ package cc.jumpkick.repo;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Errors;
+import cc.jumpkick.host.GroupClaims;
+import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.host.HeldOpen;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.time.Clock;
@@ -145,10 +147,10 @@ public final class RepoGroup {
     private final List<MavenRepo> repos;
     /** The repositories this group asks, as a stable string — part of every process memo's key. */
     private final String repoIdentity;
-    /** Parallel to {@link #repos}: exclusive group patterns per repo (empty = no exclusive claim). */
-    private final List<List<String>> exclusiveGroups;
+    /** Parallel to {@link #repos}: the groups each repo claims for itself (empty = none). */
+    private final List<List<Claim>> exclusiveGroups;
     /** Parallel to {@link #repos}: routed group patterns per repo (empty = no routing claim). */
-    private final List<List<String>> routedGroups;
+    private final List<List<Claim>> routedGroups;
     /**
      * The first {@code priorityCount} repos are workspace-local materializations (path/git):
      * always eligible and always consulted first, even for exclusively-claimed groups — a
@@ -158,8 +160,7 @@ public final class RepoGroup {
 
     /**
      * The repositories the manifest declares {@code blocked = true}: known, never asked, named in
-     * the failure of a package nothing here serves. Not part of {@link #repoIdentity}, since they
-     * change no answer a memo holds.
+     * the failure of a package nothing here serves.
      */
     private final List<RepositorySpec> blocked;
 
@@ -182,7 +183,7 @@ public final class RepoGroup {
      * shorter lists are treated as no bindings for those entries
      */
     public RepoGroup(List<MavenRepo> repos, @Nullable List<List<String>> exclusiveGroups) {
-        this(repos, exclusiveGroups, null, 0);
+        this(repos, exclusiveGroups, null);
     }
 
     /**
@@ -194,21 +195,26 @@ public final class RepoGroup {
             List<MavenRepo> repos,
             @Nullable List<List<String>> exclusiveGroups,
             @Nullable List<List<String>> routedGroups) {
-        this(repos, exclusiveGroups, routedGroups, 0);
+        this(repos, claims(exclusiveGroups), claims(routedGroups), 0, List.of(), 0, Set.of());
+    }
+
+    /** As the constructor, each exclusive claim at the rank it was made at. */
+    public static RepoGroup claiming(
+            List<MavenRepo> repos, List<List<Claim>> exclusiveGroups, List<List<String>> routedGroups) {
+        return new RepoGroup(repos, exclusiveGroups, claims(routedGroups), 0, List.of(), 0, Set.of());
+    }
+
+    private static @Nullable List<List<Claim>> claims(@Nullable List<List<String>> patterns) {
+        if (patterns == null) return null;
+        List<List<Claim>> out = new ArrayList<>(patterns.size());
+        for (List<String> p : patterns) out.add(p == null ? List.of() : Claim.of(p, 0));
+        return out;
     }
 
     private RepoGroup(
             List<MavenRepo> repos,
-            @Nullable List<List<String>> exclusiveGroups,
-            @Nullable List<List<String>> routedGroups,
-            int priorityCount) {
-        this(repos, exclusiveGroups, routedGroups, priorityCount, List.of(), 0, Set.of());
-    }
-
-    private RepoGroup(
-            List<MavenRepo> repos,
-            @Nullable List<List<String>> exclusiveGroups,
-            @Nullable List<List<String>> routedGroups,
+            @Nullable List<List<Claim>> exclusiveGroups,
+            @Nullable List<List<Claim>> routedGroups,
             int priorityCount,
             List<RepositorySpec> blocked,
             int localInstalls,
@@ -233,13 +239,13 @@ public final class RepoGroup {
         for (int i = 0; i < this.repos.size(); i++) {
             if (i > 0) id.append(',');
             id.append(this.repos.get(i).fetchBase());
-            List<String> excl = this.exclusiveGroups.get(i);
-            if (!excl.isEmpty()) id.append('!').append(String.join(";", excl));
-            List<String> routed = this.routedGroups.get(i);
-            if (!routed.isEmpty()) id.append('>').append(String.join(";", routed));
+            for (Claim c : this.exclusiveGroups.get(i)) id.append('!').append(c.text());
+            for (Claim c : this.routedGroups.get(i)) id.append('>').append(c.text());
         }
         id.append("|p").append(priorityCount);
         if (localInstalls > 0) id.append("|l").append(localInstalls);
+        for (RepositorySpec b : this.blocked)
+            for (Claim c : b.claims()) id.append("|b").append(c.text());
         this.repoIdentity = id.toString();
     }
 
@@ -350,8 +356,8 @@ public final class RepoGroup {
     }
 
     /** {@code patterns} with {@code before} empty entries ahead of it and {@code after} behind it. */
-    private static List<List<String>> padded(int before, List<List<String>> patterns, int after) {
-        List<List<String>> out = new ArrayList<>(before + patterns.size() + after);
+    private static List<List<Claim>> padded(int before, List<List<Claim>> patterns, int after) {
+        List<List<Claim>> out = new ArrayList<>(before + patterns.size() + after);
         for (int i = 0; i < before; i++) out.add(List.of());
         out.addAll(patterns);
         for (int i = 0; i < after; i++) out.add(List.of());
@@ -470,8 +476,8 @@ public final class RepoGroup {
         if (holder != null) {
             candidates.add(holder);
         } else {
-            for (MavenRepo repo : repos) {
-                if (!isLocalInstall(repo) && repo.serves(coord.version())) candidates.add(repo);
+            for (MavenRepo repo : remotesFor(coord)) {
+                if (repo.serves(coord.version())) candidates.add(repo);
             }
         }
         for (MavenRepo repo : candidates) {
@@ -530,7 +536,11 @@ public final class RepoGroup {
         return tryFetchPinned(coord, expectedSha256Hex, null, NO_ABORT);
     }
 
-    /** Fetch a pinned file from its recorded source first and store it under that source. */
+    /**
+     * Fetch a pinned file from its recorded source first and store it under that source. A group a
+     * repository claims is asked of its claimants alone, whatever source the pin records: the
+     * coordinate is not another repository's to see, though its bytes would be refused.
+     */
     public Optional<RepoFetched> tryFetchPinned(
             Coordinate coord, String expectedSha256Hex, @Nullable MavenRepo source, BooleanSupplier abort)
             throws IOException, InterruptedException {
@@ -542,12 +552,13 @@ public final class RepoGroup {
         }
 
         MavenRepo holder = source == null ? pomHolder(coord) : source;
+        List<MavenRepo> remotes = remotesFor(coord);
         List<MavenRepo> candidates = new ArrayList<>();
-        if (holder != null) candidates.add(holder);
+        if (holder != null && (!claimed(coord) || isLocalInstall(holder) || sameSourceIn(remotes, holder)))
+            candidates.add(holder);
         for (boolean builtIn : List.of(false, true)) {
-            for (MavenRepo repo : repos) {
+            for (MavenRepo repo : remotes) {
                 if (builtIns.contains(repo.name()) == builtIn
-                        && !isLocalInstall(repo)
                         && repo.serves(coord.version())
                         && (holder == null || !sameSource(holder, repo))) {
                     candidates.add(repo);
@@ -594,6 +605,40 @@ public final class RepoGroup {
         if (mismatch != null) throw mismatch;
         failures.settle();
         return Optional.empty();
+    }
+
+    /** The repositories {@code coord}'s file may be asked of, in order, this machine's installs left out. */
+    private List<MavenRepo> remotesFor(Coordinate coord) {
+        List<MavenRepo> asked = claimed(coord) ? eligibleRepos(coord) : repos;
+        List<MavenRepo> out = new ArrayList<>(asked.size());
+        for (MavenRepo repo : asked) if (!isLocalInstall(repo)) out.add(repo);
+        return out;
+    }
+
+    /** Whether a repository claims {@code coord}'s group, so that its claimants alone are asked. */
+    public boolean claimed(Coordinate coord) {
+        return !claimants(coord).isEmpty();
+    }
+
+    /**
+     * The indices of the repositories that claim {@code coord}'s group, a blocked one's past the
+     * last of {@link #repos}: its claim holds, so nobody is asked for what it alone may serve.
+     */
+    private List<Integer> claimants(Coordinate coord) {
+        if (blocked.isEmpty()) return GroupClaims.claimants(exclusiveGroups, coord.group());
+        List<List<Claim>> all = new ArrayList<>(exclusiveGroups);
+        for (RepositorySpec b : blocked) all.add(b.claims());
+        return GroupClaims.claimants(all, coord.group());
+    }
+
+    /** The groups {@code repo}, one of this group's, claims for itself. */
+    public List<Claim> claims(MavenRepo repo) {
+        return exclusiveGroups.get(repos.indexOf(repo));
+    }
+
+    private static boolean sameSourceIn(List<MavenRepo> repos, MavenRepo repo) {
+        for (MavenRepo r : repos) if (sameSource(r, repo)) return true;
+        return false;
     }
 
     private static boolean sameSource(MavenRepo a, MavenRepo b) {
@@ -947,11 +992,11 @@ public final class RepoGroup {
         // Priority (path/git) repos always answer first — even for claimed groups
         // the workspace build outranks whatever a remote binding would serve.
         List<MavenRepo> out = new ArrayList<>(repos.subList(0, priorityCount));
-        List<Integer> claimants = ExclusiveGroups.claimantIndices(exclusiveGroups, coord.group());
-        if (claimants.isEmpty()) claimants = ExclusiveGroups.claimantIndices(routedGroups, coord.group());
+        List<Integer> claimants = claimants(coord);
+        if (claimants.isEmpty()) claimants = GroupClaims.claimants(routedGroups, coord.group());
         if (!claimants.isEmpty()) {
             for (int i : claimants) {
-                if (i >= priorityCount) out.add(repos.get(i));
+                if (i >= priorityCount && i < repos.size()) out.add(repos.get(i));
             }
             return out;
         }
@@ -983,7 +1028,7 @@ public final class RepoGroup {
      * not make those coordinates unresolvable.
      */
     private List<MavenRepo> lastResortRepos(Coordinate coord, List<MavenRepo> alreadyAsked) {
-        if (!ExclusiveGroups.claimantIndices(exclusiveGroups, coord.group()).isEmpty()) {
+        if (claimed(coord)) {
             return List.of();
         }
         List<MavenRepo> out = new ArrayList<>();
@@ -1243,8 +1288,8 @@ public final class RepoGroup {
     /** Abort supplier for fetch paths with no abort semantics (POM / metadata). */
     private static final BooleanSupplier NO_ABORT = () -> false;
 
-    private static List<List<String>> normalizePatterns(int n, @Nullable List<List<String>> raw) {
-        List<List<String>> out = new ArrayList<>(n);
+    private static List<List<Claim>> normalizePatterns(int n, @Nullable List<List<Claim>> raw) {
+        List<List<Claim>> out = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             if (raw != null
                     && i < raw.size()

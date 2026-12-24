@@ -98,7 +98,8 @@ class LockClosuresTest {
         Lockfile lock = lockWithRow(build, tmp);
         Cas cas = JkStores.storeCas();
 
-        List<LockClosures.Repo> planned = LockClosures.planned(build, tmp, tmp, "quarkus", cas, lock);
+        List<LockClosures.Repo> planned = LockClosures.planned(
+                build, tmp, tmp, "quarkus", cas, lock, RepoGroupBuilder.buildFor(build, null, cas));
         assertThat(planned)
                 .extracting(LockClosures.Repo::extra)
                 .containsExactly("lock-closure.deployment", "lock-closure.test-deployment");
@@ -123,12 +124,16 @@ class LockClosuresTest {
         assertThat(ToolClosures.complete(repo)).isTrue();
 
         http.clearRequests();
-        assertThat(LockClosures.withRepositories(Map.of(), LockClosures.planned(build, tmp, tmp, "quarkus", cas, lock)))
+        assertThat(LockClosures.withRepositories(
+                        Map.of(),
+                        LockClosures.planned(
+                                build, tmp, tmp, "quarkus", cas, lock, RepoGroupBuilder.buildFor(build, null, cas))))
                 .containsEntry("lock-closure.deployment", repo);
         assertThat(http.requested())
                 .as("a whole repository is found, not rebuilt")
                 .isEmpty();
-        assertThat(LockClosures.planned(build, tmp, tmp, "spring-boot", cas, lock))
+        assertThat(LockClosures.planned(
+                        build, tmp, tmp, "spring-boot", cas, lock, RepoGroupBuilder.buildFor(build, null, cas)))
                 .as("another plugin's steps receive none")
                 .isEmpty();
     }
@@ -141,7 +146,15 @@ class LockClosuresTest {
         Lockfile lock = lockWith(build, tmp, pinned);
 
         assertThatThrownBy(() -> LockClosures.withRepositories(
-                        Map.of(), LockClosures.planned(build, tmp, tmp, "quarkus", JkStores.storeCas(), lock)))
+                        Map.of(),
+                        LockClosures.planned(
+                                build,
+                                tmp,
+                                tmp,
+                                "quarkus",
+                                JkStores.storeCas(),
+                                lock,
+                                RepoGroupBuilder.buildFor(build, null, JkStores.storeCas()))))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("quarkus/deployment");
     }

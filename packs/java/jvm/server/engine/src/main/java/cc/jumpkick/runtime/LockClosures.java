@@ -3,7 +3,6 @@ package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.JkM2Config;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
@@ -41,7 +40,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -151,7 +149,7 @@ public final class LockClosures {
         private final Map<Coordinate, String> pinned;
         private final Path dir;
         private final Cas cas;
-        private final Supplier<RepoGroup> repos;
+        private final RepoGroup repos;
         private final boolean m2;
         private boolean built;
 
@@ -159,7 +157,7 @@ public final class LockClosures {
                 PluginContributions.LockClosureDep closure,
                 Map<Coordinate, String> pinned,
                 Cas cas,
-                Supplier<RepoGroup> repos,
+                RepoGroup repos,
                 boolean m2) {
             this.closure = closure;
             this.m2 = m2;
@@ -196,7 +194,7 @@ public final class LockClosures {
             }
             Path staging = Files.createTempDirectory(Files.createDirectories(dir.getParent()), ".repo-");
             try {
-                link(bytes(pinned, cas, repos.get(), true, m2), staging);
+                link(bytes(pinned, cas, repos, true, m2), staging);
                 ToolClosures.publish(staging, dir);
             } catch (IOException | RuntimeException e) {
                 PathUtil.deleteRecursively(staging);
@@ -215,21 +213,19 @@ public final class LockClosures {
      * lock pins them, planned and not built. A closure the lock answers nothing for is a stale lock.
      */
     static List<Repo> planned(
-            JkBuild build, Path lockDir, Path moduleDir, @Nullable String pluginId, Cas cas, Lockfile lock)
+            JkBuild build,
+            Path lockDir,
+            Path moduleDir,
+            @Nullable String pluginId,
+            Cas cas,
+            Lockfile lock,
+            RepoGroup repos)
             throws IOException {
         List<Repo> out = new ArrayList<>();
-        RepoGroup[] repos = {null};
-        Supplier<RepoGroup> group = () -> {
-            synchronized (repos) {
-                if (repos[0] == null)
-                    repos[0] = RepoGroupBuilder.buildFor(build, null, cas, BuildEnv.forModule(moduleDir));
-                return repos[0];
-            }
-        };
         for (PluginContributions.LockClosureDep closure : PluginContributions.lockClosures(build, moduleDir)) {
             if (pluginId != null && !closure.manifest().id().equals(pluginId)) continue;
             out.add(new Repo(
-                    closure, requireRow(closure, lockDir, moduleDir, lock).files(), cas, group, m2()));
+                    closure, requireRow(closure, lockDir, moduleDir, lock).files(), cas, repos, m2()));
         }
         return out;
     }
@@ -550,8 +546,8 @@ public final class LockClosures {
                 writer.testEntry(
                         e.fileName(), e.jar(), e.snapshot(), e.container(), e.group(), e.artifact(), e.version());
             }
-            for (var tool :
-                    PluginBuild.stepTools(build, dir, cas, asking.lock(), view).entrySet()) {
+            for (var tool : PluginBuild.stepTools(build, dir, cas, asking.lock(), view, repos)
+                    .entrySet()) {
                 writer.extra(tool.getKey(), tool.getValue());
             }
             writer.extra(extraName(closure.name()), seed);

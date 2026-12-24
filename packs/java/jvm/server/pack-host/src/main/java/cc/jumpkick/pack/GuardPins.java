@@ -302,7 +302,7 @@ final class GuardPins {
             if (!RepoArtifactStore.firstParty(store).isEmpty()) places.add("this machine's first-party shelf");
         }
         try {
-            for (var r : repos.get().repos()) {
+            for (var r : repos.get().repositoriesFor(Coordinate.of(c.group(), c.artifact(), c.version()))) {
                 places.add(r.name() + " (" + withoutUserInfo(r.baseUrl()) + ")");
             }
         } catch (IOException | RuntimeException e) {
