@@ -186,6 +186,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   file (`go.work`) one of the members it lists.
 - **`jk add -m <member>` and `jk remove -m <member>` lock the member they edited** from any
   directory. Run inside another member, they left the change out of the lock.
+- **`jk release` outside a git repository looks at the lock first.** Over a `jk-lock.toml` that does
+  not parse it installed and published the release, and only then refused. It now refuses before
+  anything is installed, published or moved.
 
 ## 0.74.0
 

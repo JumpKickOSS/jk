@@ -188,8 +188,8 @@ type formRefusal string
 func (e formRefusal) Error() string { return string(e) }
 
 // unusable is the error of a job that writes the lock and is not the whole workspace's jk lock (one
-// with -m or --update-lock, jk update, the relock after an edit or a release) over one that does not
-// parse, or nil: only jk lock alone, which resolves every member, writes over that.
+// with -m or --update-lock, jk update, the relock after an edit or a release, or the jobs of a release
+// before it) over one that does not parse, or nil: only jk lock alone, which resolves every member, writes over that.
 func (ls *lockState) unusable() error {
 	if ls.foreign == nil {
 		return nil

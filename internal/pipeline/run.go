@@ -334,7 +334,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Note{Text: n})
 	}
 	ls.replace = verb == "lock"
-	if verb == "lock" && !wholeLock {
+	// jk release's own jobs (Cut), with no commit whose lock they are held to (held): the relock that
+	// ends the release would refuse only once it is out.
+	cut := req.Cut && effect != takesBack && v.Checkout == ""
+	if verb == "lock" && !wholeLock || cut {
 		if err := ls.unusable(); err != nil {
 			return configFailure(emit, err), nil
 		}

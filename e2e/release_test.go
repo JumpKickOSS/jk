@@ -213,3 +213,46 @@ groups = ["com.corp.none"]
 		t.Errorf("the refused undo changed the tags: %q", got)
 	}
 }
+
+// With no git here jk release has no checkout to look at, so a lock that does not parse stops it
+// first: nothing is installed, published or moved.
+func TestJavaReleaseWithoutGitRefusesABrokenLock(t *testing.T) {
+	var stores javatest.Stores
+	e := javaEnvWith(t, func(dir string) javatest.Stores {
+		stores = javatest.Seed(t, dir, nil)
+		return stores
+	})
+	repo := newLoopbackRepo(t)
+	dir := bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n")
+	manifest, lock := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	e.stdin = shipPass
+	if r := e.jk(dir, "repo", "login", "corp", "--url", repo.srv.URL+"/maven", "-s", shipUser); r.code != 0 {
+		t.Fatalf("jk repo login: %s", r)
+	}
+	e.stdin = ""
+	was, good := read(t, manifest), read(t, lock)
+	broken := "<<<<<<< HEAD\n" + good
+	write(t, lock, broken)
+	for _, mode := range []string{"local", "none"} {
+		r := e.jk(dir, "release", "-S", "--publish", mode)
+		if r.code != protocol.ExitConfig || !strings.Contains(r.stdout+r.stderr, "jk-lock.toml does not parse at line 1") {
+			t.Errorf("--publish %s: want the refusal: %s", mode, r)
+		}
+		if got := repo.paths(); len(got) > 0 {
+			t.Errorf("--publish %s: published %v", mode, got)
+		}
+		if _, err := os.Stat(filepath.Join(stores.M2, "com", "example", "hello", "1.2.0")); err == nil {
+			t.Errorf("--publish %s: installed", mode)
+		}
+		if read(t, manifest) != was || read(t, lock) != broken {
+			t.Errorf("--publish %s: jk.toml or the lock moved", mode)
+		}
+	}
+	write(t, lock, good)
+	if r := e.jk(dir, "release", "-S", "--publish", "local"); r.code != 0 || len(repo.paths()) == 0 || !strings.Contains(read(t, manifest), "1.2.1") {
+		t.Errorf("a release over a lock that reads: %s\npublished %v", r, repo.paths())
+	}
+}
