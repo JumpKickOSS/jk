@@ -106,6 +106,9 @@ type Member struct {
 	warming map[string]chan struct{}
 	cgo     *bool // go env CGO_ENABLED, once read (hostCgo)
 	minor   int   // and GOVERSION's minor, -1 unknown
+
+	// keyed, in a test, is called between a pass's hashing of its files and its parsing of them.
+	keyed func()
 }
 
 // modAnswer is a module's last answer with the fingerprint of its inputs (modFingerprint).
@@ -151,6 +154,25 @@ func (m *Member) modFingerprint(mod string, want map[string]bool) (fp [32]byte, 
 		h.add(p, d)
 	}
 	return h.sum(), true
+}
+
+// modStamps are the stamps of the files modFingerprint reads, in its order; none for the member's
+// own module at dir, whose answer is not kept.
+func (m *Member) modStamps(mod string, want map[string]bool, dir string) []fstamp.Stamp {
+	if mod == dir {
+		return nil
+	}
+	paths := []string{filepath.Join(mod, "go.mod"), filepath.Join(mod, "go.sum"), filepath.Join(mod, "go.work")}
+	for _, p := range slices.Sorted(maps.Keys(want)) {
+		paths = append(paths, filepath.Join(m.Root, filepath.FromSlash(p)))
+	}
+	out := make([]fstamp.Stamp, len(paths))
+	for i, p := range paths {
+		if s, _, err := fstamp.Stat(p); err == nil {
+			out[i] = s
+		}
+	}
+	return out
 }
 
 // lookup is the cached entry for ck when its key is key, marked used.
@@ -320,6 +342,7 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 			r := &results[i]
 			// A nested module none of whose inputs changed answers as last time, without go list
 			// (its packages' cache entries are kept with it).
+			at := m.modStamps(mod, byModule[mod], dir)
 			fp, ok := m.modFingerprint(mod, byModule[mod])
 			if a := prev[mod]; ok && a != nil && a.fp == fp && mod != dir {
 				r.frags, r.diags = a.frags, a.diags
@@ -335,8 +358,9 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 			}
 			r.frags, r.diags, r.partial, r.err = m.module(ctx, mod, byModule[mod], hostOnly)
 			// The member's own module changes with every edit, and a partial answer is no answer
-			// to reuse: neither is kept.
-			if r.err == nil && ok && mod != dir && !r.partial {
+			// to reuse: neither is kept. Nor is one a file was written during: its facts may be of
+			// a text the fingerprint does not name.
+			if r.err == nil && ok && mod != dir && !r.partial && slices.Equal(at, m.modStamps(mod, byModule[mod], dir)) {
 				amu.Lock()
 				m.mods[mod] = &modAnswer{fp: fp, frags: r.frags, diags: r.diags}
 				amu.Unlock()
@@ -538,6 +562,7 @@ func targetsOf(roots []*packages.Package) ([]target, map[string]*packages.Packag
 type reads struct {
 	mu      sync.Mutex
 	digests map[string]string
+	moved   map[string]bool // files read after their digest was taken, with another content
 	stats   map[string]fstamp.Stamp
 	fset    *token.FileSet
 	parsed  map[parseKey]*parsed
@@ -556,7 +581,7 @@ type parsed struct {
 }
 
 func newReads() *reads {
-	return &reads{digests: map[string]string{}, stats: map[string]fstamp.Stamp{}, fset: token.NewFileSet(), parsed: map[parseKey]*parsed{}}
+	return &reads{digests: map[string]string{}, moved: map[string]bool{}, stats: map[string]fstamp.Stamp{}, fset: token.NewFileSet(), parsed: map[parseKey]*parsed{}}
 }
 
 // digest is the content digest of path ("" when unreadable).
@@ -575,6 +600,32 @@ func (r *reads) digest(path string) string {
 	r.digests[path] = d
 	r.mu.Unlock()
 	return d
+}
+
+// read is path's content, for facts kept under a key that holds its digest: a file written since
+// the digest was taken is noted (unmoved).
+func (r *reads) read(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	d := ""
+	if err == nil {
+		d = graph.Digest(b)
+	}
+	r.mu.Lock()
+	if want, ok := r.digests[path]; ok && want != d {
+		r.moved[path] = true
+	}
+	r.mu.Unlock()
+	return b, err
+}
+
+// unmoved reports whether what was read of p's files is what p's key was made of. If not, p's
+// facts are of a text the key does not name, and must not be kept under it: the text it names may
+// come back.
+func (r *reads) unmoved(p *packages.Package) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	moved := func(f string) bool { return r.moved[f] }
+	return !slices.ContainsFunc(p.CompiledGoFiles, moved) && !slices.ContainsFunc(p.GoFiles, moved)
 }
 
 // stat is path's stamp (zero when missing).
@@ -623,7 +674,7 @@ func (r *reads) parse(path string, comments bool) (*ast.File, []byte, error) {
 	}
 	r.mu.Unlock()
 	p.once.Do(func() {
-		p.src, p.err = os.ReadFile(path)
+		p.src, p.err = r.read(path)
 		if p.err != nil {
 			return
 		}
@@ -756,6 +807,12 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 		for _, f := range t.pkg.CompiledGoFiles {
 			h.add(f, rd.digest(f))
 		}
+		for _, f := range t.pkg.GoFiles {
+			// A cgo source: checked through the file cgo wrote for it, its digest the facts'.
+			if !slices.Contains(t.pkg.CompiledGoFiles, f) {
+				h.add(f, rd.digest(f))
+			}
+		}
 		paths := make([]string, 0, len(t.pkg.Imports))
 		for p := range t.pkg.Imports {
 			paths = append(paths, p)
@@ -780,6 +837,9 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 			}
 		}
 		need = append(need, j)
+	}
+	if m.keyed != nil {
+		m.keyed()
 	}
 	var ld *exportLoader
 	if len(need) > 0 {
@@ -815,7 +875,9 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 				}
 				c.frag = b
 			}
-			m.store(j.ck, c)
+			if rd.unmoved(j.t.pkg) {
+				m.store(j.ck, c)
+			}
 			stat.Checked++
 		}
 	}
@@ -971,7 +1033,7 @@ func (m *Member) checkExport(t target, ld *exportLoader, rd *reads, sizes types.
 	}
 	tp := types.NewPackage(t.pkg.PkgPath, t.pkg.Name)
 	_ = types.NewChecker(tc, rd.fset, tp, info).Files(files)
-	return ownFiles(t, tp, info, files, srcs, rd.fset, m.Root), diags
+	return ownFiles(t, tp, info, files, srcs, rd, m.Root), diags
 }
 
 // constrainedAway reports whether this configuration builds none of p's files, all of them
@@ -986,7 +1048,7 @@ func constrainedAway(p *packages.Package) bool {
 // them (x.cgo1.go: the source with C names rewritten, //line directives back to it) stands for
 // that source: its positions are the source's, its digest the source's bytes; the other files
 // cgo wrote are not facts (checkedPkg.cgo).
-func ownFiles(t target, tp *types.Package, info *types.Info, files []*ast.File, srcs [][]byte, fset *token.FileSet, root string) *checkedPkg {
+func ownFiles(t target, tp *types.Package, info *types.Info, files []*ast.File, srcs [][]byte, rd *reads, root string) *checkedPkg {
 	own := map[string]bool{}
 	for _, f := range t.pkg.GoFiles {
 		own[f] = true
@@ -994,14 +1056,14 @@ func ownFiles(t target, tp *types.Package, info *types.Info, files []*ast.File, 
 	rs := &runState{root: root}
 	cp := &checkedPkg{t: t, types: tp, info: info}
 	for i, f := range files {
-		tf := fset.File(f.Pos())
+		tf := rd.fset.File(f.Pos())
 		if tf == nil {
 			continue
 		}
 		name, src := tf.Name(), srcs[i]
 		if !own[name] {
-			orig := fset.Position(f.Package).Filename // through cgo's //line directive
-			b, err := os.ReadFile(orig)
+			orig := rd.fset.Position(f.Package).Filename // through cgo's //line directive
+			b, err := rd.read(orig)
 			if orig == name || !own[orig] || err != nil {
 				if cp.cgo == nil {
 					cp.cgo = map[string]bool{}
@@ -1470,6 +1532,9 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 		need = append(need, j)
 	}
 	stat.Packages = len(jobs)
+	if m.keyed != nil {
+		m.keyed()
+	}
 	if len(need) > 0 {
 		sizes := sizesFor(append(slices.Clone(m.Env), p.env...))
 		sl := &sourceLoader{rd: rd, sizes: sizes, cpu: cpu, pkgs: map[string]*srcPkg{}}
@@ -1516,7 +1581,9 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 			if err != nil {
 				continue
 			}
-			m.store(j.ck, &cached{key: j.key, frag: b, diags: j.diag})
+			if rd.unmoved(j.t.pkg) {
+				m.store(j.ck, &cached{key: j.key, frag: b, diags: j.diag})
+			}
 			stat.Checked++
 		}
 	}
@@ -1644,7 +1711,7 @@ func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, [
 	}}
 	tp := types.NewPackage(t.pkg.PkgPath, t.pkg.Name)
 	_ = types.NewChecker(tc, sl.rd.fset, tp, info).Files(files)
-	return ownFiles(t, tp, info, files, srcs, sl.rd.fset, root), diags
+	return ownFiles(t, tp, info, files, srcs, sl.rd, root), diags
 }
 
 // ---- cross-package implements ----

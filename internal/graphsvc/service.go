@@ -417,12 +417,17 @@ type PassProgress struct {
 	// Deferred: the rest of a background pass (memberRec.Deferred), which the next question
 	// starts; nothing runs until then.
 	Deferred bool
+	// Behind: the last pass read a file that was changing (memberRec.Behind); the next question
+	// runs it again, and nothing runs until then.
+	Behind bool
 }
 
 // String is the progress in words: "running 1.2s of about 4.1s", "starting, about 4.1s
 // expected" (queued behind another member's pass, or about to start).
 func (p PassProgress) String() string {
 	switch {
+	case p.Behind:
+		return "a file changed while it ran, the next question runs it again"
 	case p.Deferred:
 		return "the rest waits for a question (what no build compiled)"
 	case !p.Running && p.Expected > 0:
@@ -440,7 +445,7 @@ func (p PassProgress) String() string {
 
 // Remaining is the expected time left; 0 when unknown or overdue.
 func (p PassProgress) Remaining() time.Duration {
-	if p.Deferred {
+	if p.Deferred || p.Behind {
 		return 0
 	}
 	if !p.Running {

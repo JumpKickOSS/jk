@@ -119,9 +119,13 @@ func (d *rawDigest) UnmarshalText(b []byte) error {
 
 // memberRec is a member with an exact tier and its last exact pass.
 type memberRec struct {
-	Dir       string        `json:"dir"`
-	Packs     []string      `json:"packs"`
-	Pending   bool          `json:"pending,omitempty"`
+	Dir     string   `json:"dir"`
+	Packs   []string `json:"packs"`
+	Pending bool     `json:"pending,omitempty"`
+	// Behind: the last pass read a file whose content is not the one on record, and its facts
+	// were left out. The next refresh queues a pass whatever it finds: the file may have been put
+	// back, and is then no change.
+	Behind    bool          `json:"behind,omitempty"`
 	ExactAt   time.Time     `json:"exactAt,omitzero"`
 	ExactWall time.Duration `json:"exactWall,omitempty"`
 	// FirstWall is the last pass that was the first of its daemon (the pack's extractor then has
@@ -1453,7 +1457,8 @@ func (st *wsState) loadUnit(unit string, tier graph.Tier) (*graph.Fragment, erro
 }
 
 // syncMembers reconciles the members with an exact tier with w: new members, and members whose
-// exact packs changed, are queued; a member a touched file belongs to is queued; exact facts of a
+// exact packs changed, are queued; a member a touched file belongs to, or whose last pass read
+// another content than the one on record (memberRec.Behind), is queued; exact facts of a
 // pack no longer exact for the file's member are dropped. It reports whether facts changed.
 func (st *wsState) syncMembers(w Workspace, touched map[string]bool) bool {
 	want := map[string][]string{}
@@ -1484,6 +1489,9 @@ func (st *wsState) syncMembers(w Workspace, touched map[string]bool) bool {
 		if m := st.members[exactMemberOf(w, p)]; m != nil {
 			m.Pending = true
 		}
+	}
+	for _, m := range st.members {
+		m.Pending = m.Pending || m.Behind
 	}
 	if !reshaped {
 		return false
@@ -1967,10 +1975,10 @@ func (st *wsState) commit(snap, delta string, t []byte) bool {
 // progress is member d's pending pass, if any. Caller holds st.mu.
 func (st *wsState) progress(d string, now time.Time) (PassProgress, bool) {
 	m := st.members[d]
-	if m == nil || !m.Pending && !st.running[d] && !m.Deferred {
+	if m == nil || !m.Pending && !st.running[d] && !m.Deferred && !m.Behind {
 		return PassProgress{}, false
 	}
-	p := PassProgress{Member: d, First: m.ExactAt.IsZero(), Deferred: m.Deferred && !m.Pending && !st.running[d]}
+	p := PassProgress{Member: d, First: m.ExactAt.IsZero(), Deferred: m.Deferred && !m.Pending && !st.running[d], Behind: m.Behind && !m.Pending && !st.running[d]}
 	if t, ok := st.started[d]; ok && st.running[d] {
 		p.Running, p.Started, p.Elapsed = true, t, now.Sub(t)
 	}
@@ -2218,7 +2226,7 @@ func (st *wsState) status(w Workspace) Status {
 			ms.Tiers = append(ms.Tiers, "exact")
 		}
 		if r := st.members[d]; r != nil {
-			ms.Pending = r.Pending || st.running[d] || r.Deferred // a deferred rest: not exact yet
+			ms.Pending = r.Pending || st.running[d] || r.Deferred || r.Behind // a deferred rest: not exact yet
 			ms.ExactAt, ms.ExactWall, ms.ExactErr, ms.Diagnostics, ms.FirstDiag = r.ExactAt, r.ExactWall, r.Err, r.Diagnostics, r.FirstDiag
 			if r.Err != "" {
 				ms.Again = failedStatus(st.failedAgain(d, r, st.svc.buildsUnder(st.root), st.svc.cfg.Now()))

@@ -52,6 +52,12 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 		r.src.set(func(f *fakeSource) { f.gate = nil })
 		close(gate)
 		<-idle
+		if st.mu.Lock(); st.members["."].Behind {
+			if v := st.view(); v.Exact || len(v.Pending) != 1 {
+				t.Errorf("a pass left a file out: exact %v, pending %v", v.Exact, v.Pending)
+			}
+		}
+		st.mu.Unlock()
 	}
 	halfWritten := func(t *testing.T, r rig) { during(t, r, "b.go", bNew) }
 	created := func(t *testing.T, r rig) {
@@ -64,6 +70,11 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 		want []string
 	}{
 		{"a file written while the pass ran", halfWritten, []string{"Hi", "Earth"}},
+		{"a file edited while the pass ran and put back before anyone looked", func(t *testing.T, r rig) {
+			writeFile(t, r.root, "b.go", bNew) // the pass is for this edit too: no facts of it stand yet
+			during(t, r, "b.go", "package m\n\nfunc Mars() {}\n")
+			writeFile(t, r.root, "b.go", bNew)
+		}, []string{"Hi", "Earth"}},
 		{"a file created while the pass ran, which the call did not name", created, []string{"Hi", "World", "Mars"}},
 		{"and every file put back", func(t *testing.T, r rig) {
 			halfWritten(t, r)

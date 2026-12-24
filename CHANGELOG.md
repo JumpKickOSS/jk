@@ -90,6 +90,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   not the planned ones") and undone, and a question could miss uses in an answer it called complete.
   The code graph dropped the type-checked facts of files written after it had listed what changed
   and before it had read their package.
+- **Go: an edit undone within a second or two could leave a file without type-checked references**
+  until its next edit, while jk called its answers exact. It had to land while jk was reading the
+  file: the facts of the edited text were kept as those of the text put back. The pass now runs again.
 - **Go and Node: a failed test is located in a file that exists.** `go test` prints a file's base name
   alone, and jk put it in the module's directory (`server/api_test.go` for
   `server/internal/api/api_test.go`); a panic was located in the standard library. A Node failure had

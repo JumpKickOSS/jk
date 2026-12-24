@@ -368,7 +368,7 @@ func (st *wsState) takePending() []exactJob {
 			j.held[pack], j.heldBases[pack] = st.heldOf(j.heldFrom[pack], pack)
 		}
 		jobs = append(jobs, j)
-		m.Pending = false
+		m.Pending, m.Behind = false, false
 		st.running[d], st.runKeys[d] = true, j.key
 	}
 	slices.SortFunc(jobs, func(a, b exactJob) int { return strings.Compare(a.dir, b.dir) })
@@ -613,7 +613,8 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				continue
 			}
 			if d := part.Files[0].Digest; d != "" && d != rec.Digest {
-				continue // the file changed during the pass; it is pending again
+				m.Behind = true // the file changed during the pass
+				continue
 			}
 			unit := exactUnit(pr.pack, p)
 			if part.Unit != unit || problem[p] && !part.Files[0].Partial {
