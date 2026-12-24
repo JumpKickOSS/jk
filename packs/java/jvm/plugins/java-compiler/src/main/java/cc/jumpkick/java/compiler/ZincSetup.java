@@ -2,7 +2,6 @@
 package cc.jumpkick.java.compiler;
 
 import cc.jumpkick.host.PathUtil;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -146,7 +145,7 @@ final class ZincSetup {
             PathUtil.forEachRegularFile(
                     dir,
                     (file, attrs) -> entries.put(
-                            dir.relativize(file).toString().replace(File.separatorChar, '/'),
+                            PathUtil.slashedUnder(dir, file),
                             attrs.size() * 31 + attrs.lastModifiedTime().toMillis()));
             int h = 1;
             for (Map.Entry<String, Long> e : entries.entrySet()) {

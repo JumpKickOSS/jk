@@ -113,7 +113,7 @@ public final class ClasspathAbi {
         if (Files.isDirectory(abs)) {
             Path metaInf = abs.resolve("META-INF");
             PathUtil.forEachRegularFile(metaInf, (f, a) -> {
-                String rel = abs.relativize(f).toString().replace('\\', '/');
+                String rel = PathUtil.slashedUnder(abs, f);
                 if (rel.equals(BuildInfoKeys.BOOT_ENTRY)) {
                     found.put(rel, "stable:" + BuildInfoKeys.stableDigest(Files.readAllBytes(f)));
                 } else if (!rel.endsWith(".class")
@@ -189,8 +189,8 @@ public final class ClasspathAbi {
             TreeContent.forEach(abs, (rel, f, a) -> {
                 if (rel.endsWith(".class")) classes.add(f);
             });
-            classes.sort(Comparator.comparing(p -> abs.relativize(p).toString().replace('\\', '/')));
-            for (Path f : classes) sink.accept(abs.relativize(f).toString().replace('\\', '/'), Files.readAllBytes(f));
+            classes.sort(Comparator.comparing(p -> PathUtil.slashedUnder(abs, p)));
+            for (Path f : classes) sink.accept(PathUtil.slashedUnder(abs, f), Files.readAllBytes(f));
             return;
         }
         try (JarClassReader classes = JarClassReader.open(abs)) {

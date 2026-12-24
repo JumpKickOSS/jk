@@ -306,7 +306,7 @@ final class ZincWorkdir {
      * by size and mtime ({@link ContentHashes}), so an untouched file is read once per worker. A path
      * under {@code root} is spelled as {@link PortableAnalysis} spells it.
      */
-    private static String classpathDigest(List<Path> classpath, @Nullable Path root) throws IOException {
+    static String classpathDigest(List<Path> classpath, @Nullable Path root) throws IOException {
         MessageDigest digest = Hashing.newSha256();
         String rootText = root == null ? "" : root.toAbsolutePath().normalize().toString();
         for (Path entry : classpath) {
@@ -318,9 +318,7 @@ final class ZincWorkdir {
                 PathUtil.forEachRegularFile(
                         entry,
                         (file, attrs) ->
-                                listing.add(entry.relativize(file).toString().replace(File.separatorChar, '/')
-                                        + "\t"
-                                        + ContentHashes.of(file, attrs)));
+                                listing.add(PathUtil.slashedUnder(entry, file) + "\t" + ContentHashes.of(file, attrs)));
                 Collections.sort(listing);
                 for (String line : listing) digest.update((line + "\n").getBytes(StandardCharsets.UTF_8));
             } else if (Files.isRegularFile(entry)) {
