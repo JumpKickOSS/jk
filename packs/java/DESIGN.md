@@ -393,6 +393,11 @@ update` too); every other platform's gaps are one `info` diagnostic a job (`Reso
 A member solved again, since its graph reaches an included one, says and records what its last solve
 found alone.
 
+Another platform's tool (`ToolPins`) that no repository publishes is no row, and only a step that runs
+the tool is refused there, so it is no `unpublished` one. A tool that could not be asked for fails the
+lock, unless the replaced lock pins that version without the platform: then it is left out again with
+a warning.
+
 What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape
 (`Quality.lock`, `GuardLock`).

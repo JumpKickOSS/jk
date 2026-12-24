@@ -3,8 +3,8 @@ package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.Log;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
@@ -13,6 +13,7 @@ import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -103,7 +104,7 @@ public final class ToolPins {
         List<Supplier<@Nullable String>> digestWork = new ArrayList<>(wanted.size());
         for (Map.Entry<Coordinate, Boolean> e : wanted.entrySet()) {
             RepoGroup repos = Objects.requireNonNull(reposFor.get(e.getKey()));
-            digestWork.add(() -> toolDigest(e.getKey(), e.getValue(), previous, repos));
+            digestWork.add(() -> toolDigest(e.getKey(), e.getValue(), previous, repos, progress));
         }
         List<Supplier<@Nullable String>> wantedDigests = each(digestWork);
         int at = 0;
@@ -132,9 +133,15 @@ public final class ToolPins {
                 rows.add(new ToolEntry(head.module(), head.version(), head.type(), null, null, perPlatform));
             }
         }
+        // The lock before this one had this host's files of the same tools: another platform's URL it
+        // lacks is one that was not there.
+        boolean sameUrls = previous != null
+                && urls.entrySet().stream()
+                        .filter(Map.Entry::getValue)
+                        .allMatch(url -> ToolEntry.urlSha256In(previous.tools(), url.getKey()) != null);
         List<Supplier<@Nullable String>> urlWork = new ArrayList<>(urls.size());
         for (Map.Entry<String, Boolean> url : urls.entrySet()) {
-            urlWork.add(() -> urlDigest(url.getKey(), url.getValue(), previous, cas));
+            urlWork.add(() -> urlDigest(url.getKey(), url.getValue(), previous, sameUrls, cas, progress));
         }
         List<Supplier<@Nullable String>> urlDigests = each(urlWork);
         at = 0;
@@ -152,7 +159,7 @@ public final class ToolPins {
         }
         List<Supplier<@Nullable String>> jarWork = new ArrayList<>(jars.size());
         for (Map.Entry<Coordinate, RepoGroup> jar : jars) {
-            jarWork.add(() -> toolDigest(jar.getKey(), true, previous, jar.getValue()));
+            jarWork.add(() -> toolDigest(jar.getKey(), true, previous, jar.getValue(), progress));
         }
         List<Supplier<@Nullable String>> jarDigests = each(jarWork);
         for (int i = 0; i < jars.size(); i++) {
@@ -231,18 +238,27 @@ public final class ToolPins {
 
     /**
      * The sha256 hex of the file at {@code url}: the previous lock's pin when it has one, else the
-     * download's. Null for another platform's URL that does not answer: a build on that platform
-     * then fails naming the missing row. This host's URL is {@code required}.
+     * download's. Null for another platform's URL that serves no file: a build on that platform then
+     * fails naming the missing row. One that could not be asked is null, with a warning, only where the
+     * previous lock left it out of the same tools ({@code sameUrls}). This host's URL is {@code
+     * required}.
      */
-    private static @Nullable String urlDigest(String url, boolean required, @Nullable Lockfile previous, Cas cas) {
+    private static @Nullable String urlDigest(
+            String url,
+            boolean required,
+            @Nullable Lockfile previous,
+            boolean sameUrls,
+            Cas cas,
+            LockPipeline.Progress progress) {
         String kept = previous == null ? null : ToolEntry.urlSha256In(previous.tools(), url);
         if (kept != null) return kept;
         try {
             return Hashing.sha256Hex(UrlTools.download(url, cas));
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            if (!required && e instanceof IOException) {
-                Log.debug("urlDigest: " + url + " not pinned", e);
+            if (!required && e instanceof UrlTools.NotServedException) return null;
+            if (!required && sameUrls && SessionContext.current().offline()) {
+                progress.warn(LEFT_OUT, leftOut(url));
                 return null;
             }
             throw new IllegalStateException("tool " + url + ": " + e.getMessage(), e);
@@ -254,6 +270,14 @@ public final class ToolPins {
      * listed release no repository serves yet.
      */
     static final String UNSERVED = "version-unserved";
+
+    /** The {@link LockPipeline.Progress#warn} code of another platform's tool left out again offline. */
+    static final String LEFT_OUT = "tool-left-out";
+
+    private static String leftOut(String tool) {
+        return LockOrchestrator.NO_ROW + tool + ": it was not there when the lock before this one was written, and this"
+                + " run is offline; an online `jk lock` asks again";
+    }
 
     /**
      * {@code spec} as a concrete coordinate: a bare version is exact; a floating one keeps the version
@@ -288,12 +312,17 @@ public final class ToolPins {
 
     /**
      * The sha256 hex of {@code coord}'s bytes: the previous lock's pin when it has one, else the
-     * download's. Null for another platform's artifact the repositories do not serve (unpublished,
-     * or out of reach offline): a build on that platform then fails naming the missing row. This
-     * host's artifact is {@code required}.
+     * download's. Null for another platform's artifact no repository publishes: a build on that
+     * platform then fails naming the missing row. One that could not be asked for is null, with a
+     * warning, only where the previous lock pins the same version of the tool without it. This host's
+     * artifact is {@code required}.
      */
     private static @Nullable String toolDigest(
-            Coordinate coord, boolean required, @Nullable Lockfile previous, RepoGroup repos) {
+            Coordinate coord,
+            boolean required,
+            @Nullable Lockfile previous,
+            RepoGroup repos,
+            LockPipeline.Progress progress) {
         ToolEntry kept = previous == null ? null : previous.toolRow(coord);
         if (kept != null) return kept.sha256Hex(coord.classifier());
         try {
@@ -303,8 +332,12 @@ public final class ToolPins {
             throw new IllegalStateException("tool " + coord + " not found in any repo");
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            if (!required && e instanceof IOException) {
-                Log.debug("toolDigest: " + coord + " not pinned", e);
+            if (!required
+                    && SessionContext.current().offline()
+                    && previous != null
+                    && previous.tools().stream().anyMatch(row -> row.names(coord))) {
+                progress.warn(
+                        LEFT_OUT, leftOut(coord.module() + " " + coord.version() + " (" + coord.classifier() + ")"));
                 return null;
             }
             throw new IllegalStateException("tool " + coord + ": " + e.getMessage(), e);

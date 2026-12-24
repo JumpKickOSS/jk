@@ -63,6 +63,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   that it can move the project to a version that has it.
 - **Java: a plugin's warning while the lock asks it for its dependencies is shown** (Quarkus); it was
   dropped.
+- **Java: offline, `jk lock` no longer drops other platforms' tools** (`protoc`, `aapt2`) from the lock.
+  At another version of the tool it fails, naming the file it could not ask for; at the same version
+  it keeps the rows, and warns of a platform the lock before it had none for.
 - **A lock jk cannot read is never passed over in silence.** `jk deps`, `jk why`, `jk outdated`,
   `jk export` and `jk sync` warn that they resolved without it and name `jk lock`, and `jk toolchain
   list` that its pins do not bind. `jk lock` that cannot write the lock fails, naming the file in the

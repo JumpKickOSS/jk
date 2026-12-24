@@ -25,6 +25,13 @@ final class UrlTools {
 
     private UrlTools() {}
 
+    /** Thrown for a URL whose server says there is no such file, as it is not when it fails to say. */
+    static final class NotServedException extends IOException {
+        NotServedException(String message) {
+            super(message);
+        }
+    }
+
     /** The stored file for {@code url}, verified as {@code sha256Hex}: fetched when no copy is those bytes. */
     static Path fetch(String url, Cas cas, String sha256Hex) throws IOException, InterruptedException {
         Path file = file(url, cas);
@@ -66,6 +73,9 @@ final class UrlTools {
 
     private static byte[] get(String url) throws IOException, InterruptedException {
         HttpResponse<byte[]> response = new Http().get(URI.create(url));
+        if (response.statusCode() == 404 || response.statusCode() == 410) {
+            throw new NotServedException("fetching " + url + " returned " + response.statusCode());
+        }
         if (response.statusCode() != 200) {
             throw new IOException("fetching " + url + " returned " + response.statusCode());
         }

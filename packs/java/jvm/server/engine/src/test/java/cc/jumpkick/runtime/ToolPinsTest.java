@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.JkConfig;
+import cc.jumpkick.config.Session;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
@@ -13,6 +16,7 @@ import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.plugin.manifest.Interpolation;
 import cc.jumpkick.plugin.manifest.PluginDescriptors;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import cc.jumpkick.repo.RepoGroup;
@@ -334,6 +338,101 @@ class ToolPinsTest {
                 List.of(Scope.MAIN),
                 List.of(),
                 BOOT + ":spring-boot-dependencies:4.1.1")));
+    }
+
+    /**
+     * Offline, another platform's tool that is not on this machine: the row the lock had for it stays,
+     * and one it had none for is said to be left out; at another version nobody can say whether it is
+     * published, so the lock fails naming it. Online, one not published is no row.
+     */
+    @Test
+    void another_platforms_tool_is_never_dropped_for_want_of_an_answer(@TempDir Path tmp) throws Exception {
+        String here = Interpolation.Host.current().osArch();
+        List<String> others = Interpolation.Host.LOCKED.stream()
+                .map(h -> h.osArch())
+                .filter(c -> !c.equals(here))
+                .toList();
+        String unpublished = others.getFirst();
+        for (String v : List.of("1.0", "1.1")) {
+            upstream.pom(GEN, "gen-bin", v, MavenStub.emptyPom(GEN, "gen-bin", v));
+            upstream.bytes(MavenStub.path(GEN, "gen-bin", v, "-" + here + ".exe"), bytes(here + v));
+            for (String c : others) {
+                if (!c.equals(unpublished))
+                    upstream.bytes(MavenStub.path(GEN, "gen-bin", v, "-" + c + ".exe"), bytes(c + v));
+            }
+        }
+        Lockfile online = pin(tmp, binary(tmp, "1.0"), Lockfile.EMPTY, null);
+        assertThat(online.tools()).singleElement().satisfies(row -> assertThat(
+                        row.sha256().keySet())
+                .contains(here)
+                .containsAll(others.subList(1, others.size()))
+                .doesNotContain(unpublished));
+
+        // This host's own 1.1 is on this machine; no other platform's is.
+        RepoGroupBuilder.buildFor(binary(tmp, "1.1"), null, new Cas(tmp.resolve("cas")))
+                .tryFetchArtifact(new Coordinate(GEN, "gen-bin", "1.1", here, "exe"));
+        forgetFetches();
+        Session offline = SessionContext.current().withConfig(JkConfig.empty().withOffline(true));
+
+        Lockfile again = SessionContext.where(offline, () -> pin(tmp, binary(tmp, "1.0"), Lockfile.EMPTY, online));
+        assertThat(again.tools()).isEqualTo(online.tools());
+        assertThat(warned)
+                .singleElement()
+                .asString()
+                .contains("holds no row of " + GEN + ":gen-bin 1.0 (" + unpublished + ")", "this run is offline");
+
+        assertThatThrownBy(
+                        () -> SessionContext.where(offline, () -> pin(tmp, binary(tmp, "1.1"), Lockfile.EMPTY, online)))
+                .hasMessageContaining(GEN + ":gen-bin:1.1")
+                .hasMessageContaining("offline");
+    }
+
+    /** A URL that answers 404 is not published for that platform; one that fails otherwise is not known. */
+    @Test
+    void another_platforms_url_is_left_out_only_where_it_is_not_there(@TempDir Path tmp) throws Exception {
+        String here = Interpolation.Host.current().osArch();
+        PluginTableRegistry.putBuiltIn(
+                PluginDescriptors.parse("""
+            [plugin]
+            id      = "bin"
+            table   = "bin"
+            version = "1.0.0"
+
+            [[contribute.step-dependency]]
+            artifact = "bin"
+            url      = "%s/tool-${host.os-arch}.zip"
+            """.formatted(http.baseUrl().replaceAll("/$", "")), "bin"), null);
+        JkBuild build = module(tmp, "[java.bin]\n", GEN);
+        http.serve("/tool-" + here + ".zip", here);
+        Lockfile online = pin(tmp, build, Lockfile.EMPTY, null);
+        assertThat(online.tools()).hasSize(1);
+
+        Session offline = SessionContext.current().withConfig(JkConfig.empty().withOffline(true));
+        assertThatThrownBy(() -> SessionContext.where(offline, () -> pin(tmp, build, Lockfile.EMPTY, null)))
+                .hasMessageContaining("offline");
+        assertThat(SessionContext.where(offline, () -> pin(tmp, build, Lockfile.EMPTY, online))
+                        .tools())
+                .isEqualTo(online.tools());
+        assertThat(warned).allSatisfy(w -> assertThat(w).contains("holds no row of " + http.baseUrl()));
+        assertThat(warned).isNotEmpty();
+    }
+
+    /** A module of a plugin whose one step tool is an executable per operating system and architecture. */
+    private JkBuild binary(Path dir, String version) throws IOException {
+        PluginTableRegistry.putBuiltIn(PluginDescriptors.parse("""
+            [plugin]
+            id      = "bin"
+            table   = "bin"
+            version = "1.0.0"
+
+            [schema]
+            version = { type = "string", default = "1.0" }
+
+            [[contribute.step-dependency]]
+            artifact   = "bin"
+            coordinate = "com.example.gen:gen-bin:${config.version}:${host.os-arch}!exe"
+            """, "bin"), null);
+        return module(dir, "[java.bin]\nversion = \"" + version + "\"\n", GEN);
     }
 
     /** A module of a plugin whose one step tool is the closure of {@code gen-cli} over {@code gen-core}. */
