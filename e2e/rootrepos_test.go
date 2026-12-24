@@ -1,9 +1,11 @@
 package e2e
 
 import (
+	"context"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
 )
 
@@ -29,6 +32,8 @@ type claimRepo struct {
 	mu    sync.Mutex
 	asked []string
 	auth  []string
+	// sent are the paths a login came with.
+	sent []string
 	// bare is set when the repository publishes no checksums.
 	bare bool
 }
@@ -40,13 +45,19 @@ const (
 
 func newClaimRepo(t *testing.T, login bool, more string) *claimRepo {
 	t.Helper()
+	return newClaimRepoOver(t, httptest.NewServer, login, more)
+}
+
+func newClaimRepoOver(t *testing.T, serve func(http.Handler) *httptest.Server, login bool, more string) *claimRepo {
+	t.Helper()
 	r := &claimRepo{dir: t.TempDir()}
-	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+	r.srv = serve(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		u, p, ok := q.BasicAuth()
 		r.mu.Lock()
 		r.asked = append(r.asked, q.URL.Path)
 		if h := q.Header.Get("Authorization"); h != "" {
 			r.auth = append(r.auth, h)
+			r.sent = append(r.sent, q.URL.Path)
 		}
 		r.mu.Unlock()
 		if login && (!ok || u != claimUser || p != claimPass) {
@@ -95,7 +106,7 @@ func (r *claimRepo) of(group string) []string {
 func (r *claimRepo) forget() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.asked, r.auth = nil, nil
+	r.asked, r.auth, r.sent = nil, nil, nil
 }
 
 // claims is a workspace whose root alone declares a private repository, behind a login, claiming
@@ -768,13 +779,14 @@ func TestJavaUsersConfigBesideAProjects(t *testing.T) {
 		{"user claims central, member moves it", "", java("central", "%O", ""), user("central", central, claim), false, []string{two, "config.toml", lib}},
 		{"user claims google", java("google", "%O", ""), "", user("google", "https://dl.google.com/dl/android/maven2/", claim), false, []string{two, "config.toml"}},
 		{"user claims jumpkick", java("jumpkick", "%O", ""), "", user("jumpkick", "https://jumpkick.build/repo/", claim), false, []string{two, "config.toml"}},
+		{"user claims google, root asks it in clear", java("google", "http://maven.google.com/", "allow-insecure = true\n"), "", user("google", "https://maven.google.com/", claim), false, []string{two, "config.toml", root}},
 		{"root claims central, member moves it", java("central", central, claim), java("central", "%O", ""), "", false, []string{two, root, lib}},
 		{"member claims central, user moves it", "", java("central", central, claim), user("central", "%P", login), false, nil},
 		{"user spells central out, root moves it", java("central", "%P", login), "", user("central", central, ""), false, nil},
 		{"two proxies for central", java("central", "%O", ""), "", user("central", "%P", claim+"blocked = true\n"), false, []string{two, "mirror-of table in"}},
 		{"login for another path", java("corp", "%Ptwo/", ""), "", user("corp", "%Pone/", login), false, nil},
 		{"login for another path, member's", "", java("corp", "%Ptwo/", ""), user("corp", "%Pone/", login), false, nil},
-		{"login that claims", java("corp", "%Ptwo/", ""), "", user("corp", "%Pone/", login+claim), false, []string{two, "credential-only = true", "config.toml"}},
+		{"login that claims", java("corp", "%Ptwo/", ""), "", user("corp", "%Pone/", login+claim), false, []string{two, "config.toml"}},
 		{"login for another origin", java("corp", "%Ptwo/", ""), "", user("corp", "%Oone/", login), false, []string{two, "config.toml"}},
 		{"login lent alone", java("corp", "%Ptwo/", ""), "", user("corp", "%Pone/", login+"credential-only = true\n"), false, nil},
 		{"login lent alone that claims", java("corp", "%Ptwo/", ""), "", user("corp", "%Pone/", login+claim+"credential-only = true\n"), false, []string{"credential-only", "groups", "config.toml"}},
@@ -871,5 +883,88 @@ func TestJavaRepositoryURLPasswordIsNotShown(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// One login for a server serves every path of it, wherever it is kept: two projects that have the
+// user's repository at paths of their own are asked there with it, and no other server sees it.
+func TestJavaOneLoginForAServer(t *testing.T) {
+	parallel(t, jvmSlots)
+	const g = "com.claimed"
+	for _, scheme := range []string{"http", "https"} {
+		for _, kept := range []string{"inline", "jk repo login", "JK_REPO_CORP", "settings.xml"} {
+			t.Run(scheme+", "+kept, func(t *testing.T) {
+				c := newClaims(t)
+				more := "allow-insecure = true\n"
+				if scheme == "https" {
+					if runtime.GOOS != "linux" {
+						t.Skip("jkd is told of the test's certificate by SSL_CERT_FILE, which Go reads on Linux, not on macOS or Windows")
+					}
+					c.private, more = newClaimRepoOver(t, httptest.NewTLSServer, true, ""), ""
+				}
+				c.module(g, "dep", "1.0")
+				for _, at := range []string{"two", "three"} {
+					fixtureModule(t, filepath.Join(c.private.dir, at), g, "dep", "1.0", nil, nil)
+				}
+				e := c.home()
+				if scheme == "https" {
+					cert := filepath.Join(t.TempDir(), "ca.pem")
+					writeAll(t, cert, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.private.srv.Certificate().Raw})))
+					// A client starts jkd with none of its own variables, so the test starts it.
+					ctx, stop := context.WithCancel(context.Background())
+					jkd := e.command(ctx, t.TempDir(), []string{"SSL_CERT_FILE=" + cert}, filepath.Join(bin, exe("jk")), "daemon", "run")
+					if err := jkd.Start(); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { stop(); _ = jkd.Wait() })
+					for end := time.Now().Add(20 * time.Second); !fileExists(transport.Paths(e.home).Socket); time.Sleep(20 * time.Millisecond) {
+						if time.Now().After(end) {
+							t.Fatal("jkd did not start")
+						}
+					}
+				}
+				one := c.private.srv.URL + "/one/"
+				switch kept {
+				case "inline":
+					more += "username = \"" + claimUser + "\"\npassword = \"" + claimPass + "\"\n"
+				case "jk repo login":
+					e.stdin = claimPass
+					r := e.jk(t.TempDir(), "repo", "login", "corp", "--url", one, "-s", claimUser)
+					if e.stdin = ""; r.code != 0 {
+						t.Fatalf("jk repo login: %s", r)
+					}
+				case "JK_REPO_CORP":
+					e.vars = append(e.vars, "JK_REPO_CORP_USERNAME="+claimUser, "JK_REPO_CORP_PASSWORD="+claimPass)
+				case "settings.xml":
+					writeAll(t, filepath.Join(e.user, ".m2", "settings.xml"), "<settings><servers><server><id>corp</id><username>"+claimUser+"</username><password>"+claimPass+"</password></server></servers></settings>\n")
+				}
+				config := filepath.Join(e.home, "config.toml")
+				writeAll(t, config, read(t, config)+"\n[repositories.corp]\nurl = \""+one+"\"\n"+more)
+				for _, at := range []string{"two", "three"} {
+					c.private.forget()
+					dir := c.workspace("\n[java.repositories.corp]\nurl = \""+c.private.srv.URL+"/"+at+"/\"\n", "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+					r := e.jk(dir, "lock")
+					if r.code != 0 || !strings.Contains(read(t, filepath.Join(dir, "jk-lock.toml")), c.sha(g, "dep", "1.0")) {
+						t.Errorf("jk lock at %s does not pin the private repository's: %s", at, r)
+					}
+					c.private.mu.Lock()
+					sent := slices.Clone(c.private.sent)
+					c.private.mu.Unlock()
+					if !slices.Contains(sent, "/"+at+"/com/claimed/dep/1.0/dep-1.0.jar") {
+						t.Errorf("the jar under %s was not asked for with the login: %v", at, sent)
+					}
+					for _, p := range sent {
+						if !strings.HasPrefix(p, "/"+at+"/") {
+							t.Errorf("the login went to %s, the project's repository is at /%s/", p, at)
+						}
+					}
+				}
+				c.public.mu.Lock()
+				defer c.public.mu.Unlock()
+				if len(c.public.auth) > 0 {
+					t.Errorf("another server was sent the login: %v", c.public.sent)
+				}
+			})
+		}
 	}
 }

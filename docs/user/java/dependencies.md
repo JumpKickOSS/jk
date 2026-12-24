@@ -227,22 +227,17 @@ write. The rules, wherever the repositories are declared:
   name's own address out gives way to it, and its `groups`, `blocked` and every `false` go with the
   name. It gives way only to a place at least as strong (your configuration, then the root, an
   included project's root, a member): a project cannot move `central` away from what your
-  configuration claims for it, which is the error above. A table that says nothing but the address
-  gives way to any. This machine's own proxy is a `mirror-of` table, not another URL.
-- A table of `~/.jk/config.toml` with a login and no `groups`, `blocked` or other setting is a login:
-  where a project has the name at another path of the same server, the project's URL stands and the
-  login goes with it. At another server it is the error above. In a project that does not declare the
-  name it is a repository like any other, asked after the project's. `credential-only = true` makes
-  it a login everywhere, and never a repository; such a table takes no `groups` and no `blocked`:
-
-  ```toml
-  # ~/.jk/config.toml
-  [repositories.github]
-  url = "https://maven.pkg.github.com/acme/one"
-  username = "me"
-  password = "${GITHUB_TOKEN}"
-  credential-only = true
-  ```
+  configuration claims for it, which is the error above. A table that protects nothing (no `groups`,
+  no `blocked`, no key set to `false`) gives way to any. The own address is exact: `http`, another
+  port or another path is another URL. This machine's own proxy is a `mirror-of` table, not another
+  URL.
+- A login is for a server, whatever the path. A `[repositories.<name>]` table of
+  `~/.jk/config.toml` that protects nothing gives way to a project's URL for that name on the same
+  server, and your login for the name goes to the project's path, wherever you keep it: in the
+  table, from `jk repo login`, in `JK_REPO_<NAME>_*` or in `settings.xml`. What the table permits
+  (`allow-insecure`) is not the project's. A table that claims or blocks, or a project's URL on
+  another server, is the error above. In a project that does not declare the name, the table is a
+  repository, asked after the project's; `credential-only = true` keeps it from being one.
 - A claim holds over the lock: a row that another repository served before the claim is asked of the
   claimant, and other bytes than the row pins are refused. A rule pack pinned from elsewhere is a
   warning until `jk update`; so are a plugin's own files (Quarkus's) while `jk lock` is offline. `blocked = true` on the claimant leaves the group with no one to ask.

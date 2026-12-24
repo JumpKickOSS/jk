@@ -143,35 +143,94 @@ class WorkspaceMergeTest {
         return new RepositorySpec("corp", URI.create(url), new RepoCredential.Bearer("t"), null, List.of(groups));
     }
 
-    /** The user's table that only logs in is no second declaration at another path of its origin. */
+    /**
+     * A table of the user's that protects nothing is no second declaration at another path of the
+     * project's origin, a login in it or not; what it permits is not the project's.
+     */
     @Test
-    void a_users_login_for_the_same_origin_leaves_the_projects_url() {
-        RepositorySpec project = corp("https://corp.example/two");
-        assertThat(WorkspaceMerge.joinRepositories(
-                        List.of(at("jk.toml", 0, project), at("config.toml", USER, login("https://corp.example/one")))))
-                .containsExactly(project);
-        // Nobody else declares it: it is a repository.
-        assertThat(WorkspaceMerge.joinRepositories(List.of(at("config.toml", USER, login("https://corp.example/one")))))
-                .hasSize(1);
-        String oneOrTwo = "; use one URL or two names";
-        for (var refused : Map.of(
-                        login("https://other.example/one"),
-                        oneOrTwo,
-                        login("https://corp.example/one", "com.acme"),
-                        oneOrTwo + ", or credential-only = true in config.toml,",
-                        login("https://corp.example/one").withBlocked(),
-                        oneOrTwo + ", or credential-only = true in config.toml,",
-                        corp("https://corp.example/one"),
-                        oneOrTwo)
-                .entrySet()) {
-            assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(
-                            List.of(at("jk.toml", 0, project), at("config.toml", USER, refused.getKey()))))
-                    .hasMessageContaining(refused.getValue());
+    void a_users_table_that_protects_nothing_leaves_the_projects_url_on_its_origin() {
+        for (String origin : List.of("https://corp.example", "http://127.0.0.1:8081", "http://corp.example")) {
+            RepositorySpec project = corp(origin + "/two");
+            RepositorySpec bare = corp(origin + "/one");
+            RepositorySpec permissive = new RepositorySpec(
+                            "corp", bare.url(), new RepoCredential.Bearer("t"), null, List.of(), true, true)
+                    .withOptional();
+            for (RepositorySpec users : List.of(bare, login(origin + "/one"), permissive)) {
+                assertThat(WorkspaceMerge.joinRepositories(
+                                List.of(at("jk.toml", 0, project), at("config.toml", USER, users))))
+                        .containsExactly(project);
+                // Nobody else declares it: it is a repository.
+                assertThat(WorkspaceMerge.joinRepositories(List.of(at("config.toml", USER, users))))
+                        .containsExactly(users);
+            }
+            for (RepositorySpec refused : List.of(
+                    login("https://other.example/one"),
+                    login("https://corp.example:9/one"),
+                    login(origin + "/one", "com.acme"),
+                    bare.withBlocked(),
+                    bare.withPolicy(true, false),
+                    bare.withPolicy(false, true),
+                    permits(origin + "/one", false, null))) {
+                assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(
+                                List.of(at("jk.toml", 0, project), at("config.toml", USER, refused))))
+                        .as(refused.toString())
+                        .hasMessageEndingWith("; use one URL or two names");
+            }
         }
-        // A manifest's login is a declaration like any other.
-        assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(
-                        List.of(at("jk.toml", 0, project), at("lib/jk.toml", 2, login("https://corp.example/one")))))
-                .hasMessageEndingWith(oneOrTwo);
+        // A manifest's table is a declaration, whatever it says.
+        assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(List.of(
+                        at("jk.toml", 0, corp("https://corp.example/two")),
+                        at("lib/jk.toml", 2, login("https://corp.example/one")))))
+                .hasMessageEndingWith("; use one URL or two names");
+    }
+
+    /** Only the exact https address is a built-in's own: any other spelling is another URL. */
+    @Test
+    void a_weaker_place_cannot_spell_a_claimed_built_ins_address_its_own_way() {
+        for (var c : Map.of(
+                        RepositorySpec.GOOGLE_MAVEN,
+                        List.of(
+                                "http://maven.google.com/",
+                                "https://maven.google.com:8443/",
+                                "https://maven.google.com/x/",
+                                "http://dl.google.com/dl/android/maven2/"),
+                        RepositorySpec.MAVEN_CENTRAL,
+                        List.of(
+                                "https://repo1.maven.org:8443/x/",
+                                "https://repo1.maven.org/x/",
+                                "http://repo1.maven.org/maven2/",
+                                "http://repo.maven.apache.org/maven2/"),
+                        RepositorySpec.JUMPKICK,
+                        List.of("http://jumpkick.build/repo/", "https://jumpkick.build:8443/repo/"))
+                .entrySet()) {
+            RepositorySpec claimed =
+                    new RepositorySpec(c.getKey().name(), c.getKey().url()).withClaims(Claim.of(List.of("com.x"), 0));
+            for (String spelled : c.getValue()) {
+                RepositorySpec weaker =
+                        new RepositorySpec(claimed.name(), URI.create(spelled), null, null, List.of(), true, false);
+                for (int strong : new int[] {USER, 0}) {
+                    List<WorkspaceMerge.Declares> places =
+                            List.of(at("weak", 2, weaker), at("strong", strong, claimed));
+                    for (List<WorkspaceMerge.Declares> order : List.of(places, places.reversed())) {
+                        assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(order))
+                                .as(spelled)
+                                .hasMessageContaining("use one URL or two names");
+                    }
+                }
+            }
+        }
+        // The other host each is served from is the same repository.
+        for (RepositorySpec alias : List.of(
+                new RepositorySpec("central", URI.create("https://repo1.maven.org/maven2")),
+                new RepositorySpec("google", URI.create("https://maven.google.com")))) {
+            RepositorySpec own =
+                    alias.name().equals("google") ? RepositorySpec.GOOGLE_MAVEN : RepositorySpec.MAVEN_CENTRAL;
+            assertThat(WorkspaceMerge.joinRepositories(List.of(
+                            at("jk.toml", 0, alias),
+                            at("config.toml", USER, own.withClaims(Claim.of(List.of("com.x"), 0))))))
+                    .singleElement()
+                    .satisfies(r -> assertThat(r.groups()).containsExactly("com.x"));
+        }
     }
 
     @Test
@@ -183,12 +242,16 @@ class WorkspaceMergeTest {
     }
 
     private static RepositorySpec permits(@Nullable Boolean unverified, @Nullable Boolean optional) {
+        return permits("https://corp.example/m2", unverified, optional);
+    }
+
+    private static RepositorySpec permits(String url, @Nullable Boolean unverified, @Nullable Boolean optional) {
         Map<Permission, String> withheld = new HashMap<>();
         if (Boolean.FALSE.equals(unverified)) withheld.put(Permission.ALLOW_UNVERIFIED, "");
         if (Boolean.FALSE.equals(optional)) withheld.put(Permission.OPTIONAL, "");
         return new RepositorySpec(
                 "corp",
-                URI.create("https://corp.example/m2"),
+                URI.create(url),
                 null,
                 null,
                 List.of(),

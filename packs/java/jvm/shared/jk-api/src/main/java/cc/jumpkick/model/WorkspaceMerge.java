@@ -463,13 +463,13 @@ public final class WorkspaceMerge {
      *
      * <p>A built-in's id at the built-in's own address yields to a place at least as strong that gives
      * the id another URL, and its claims and refusals go with the id. To a weaker place it yields only
-     * when it says nothing but the address, which leaving it out would have said too; one that claims,
-     * blocks or sets a policy is refused, since a project could otherwise take what the user keeps for
-     * Central to an address of its own.
+     * when it {@linkplain RepositorySpec#protects protects} nothing; another is refused, since a project
+     * could otherwise take what the user keeps for Central to an address of its own.
      *
-     * <p>A table of the user's configuration that says nothing but a URL and a login is a login: where
-     * the project puts the id at another path of the same origin, the project's URL stands, and the
-     * login is found by id and origin when it is asked. At another origin it is refused as any other.
+     * <p>A table of the user's configuration that protects nothing binds the id to a server: where the
+     * project puts the id at another path of that origin, the project's URL stands with what the
+     * project says of it alone, and the user's login, wherever it is kept, is found by id and origin
+     * when it is asked. At another origin the table is refused as any other.
      *
      * <p>Every claim ({@code groups}) counts for the whole set at the rank of the place that
      * makes it ({@link GroupClaims}): a group the root claims is asked of the root's repository
@@ -496,13 +496,13 @@ public final class WorkspaceMerge {
         for (Table t : tables) {
             boolean refused = moved.contains(t)
                     ? !t.spec().sameRepository(at.spec())
-                    : !moved.isEmpty() && t.strength() < strongest && t.spec().saysPolicy();
+                    : !moved.isEmpty() && t.strength() < strongest && t.spec().protects();
             if (refused) throw twoUrls(tables.indexOf(t) < tables.indexOf(at) ? List.of(t, at) : List.of(at, t));
         }
         return united(at.spec(), tables);
     }
 
-    /** {@code tables} without the user's, when that is a login for another path of the project's origin. */
+    /** {@code tables} without the user's, when that protects nothing and is of the project's origin at another path. */
     private static List<Table> withoutLogins(List<Table> tables) {
         Optional<RepositorySpec> project = tables.stream()
                 .filter(t -> !t.users() && !t.spec().isBuiltInAddress())
@@ -511,15 +511,11 @@ public final class WorkspaceMerge {
         if (project.isEmpty()) return tables;
         return tables.stream()
                 .filter(t -> !t.users()
-                        || t.spec().saysPolicy()
-                        || !lendsLogin(t.spec(), project.get())
-                        || t.spec().sameRepository(project.get()))
+                        || t.spec().protects()
+                        || t.spec().sameRepository(project.get())
+                        || !RepositorySpec.sameOrigin(
+                                t.spec().url(), project.get().url()))
                 .toList();
-    }
-
-    /** Whether {@code spec} carries a login that {@code other} may be sent: one for its origin. */
-    private static boolean lendsLogin(RepositorySpec spec, RepositorySpec other) {
-        return spec.hasLogin() && RepositorySpec.sameOrigin(spec.url(), other.url());
     }
 
     private static IllegalStateException twoUrls(List<Table> two) {
@@ -527,11 +523,7 @@ public final class WorkspaceMerge {
         RepositorySpec other = two.getLast().spec();
         String remedy = "; use one URL or two names";
         for (Table t : two) {
-            if (!t.users()) continue;
-            if (lendsLogin(t.spec(), t.spec() == one ? other : one)) {
-                remedy += ", or credential-only = true in " + t.where()
-                        + ", without groups and blocked, for the login alone";
-            } else if (BUILT_INS.contains(one.name())) {
+            if (t.users() && BUILT_INS.contains(one.name())) {
                 remedy += "; this machine's proxy for " + one.name() + " is a mirror-of table in " + t.where();
             }
         }

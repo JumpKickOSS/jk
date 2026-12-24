@@ -110,6 +110,10 @@ public record RepositorySpec(
     public static final RepositorySpec MAVEN_CENTRAL =
             releasesOnly(new RepositorySpec(CENTRAL, URI.create("https://repo.maven.apache.org/maven2/")));
 
+    /** Maven Central on its other host, to know a manifest's spelling of it. */
+    private static final RepositorySpec MAVEN_CENTRAL_ALIAS =
+            new RepositorySpec(CENTRAL, URI.create("https://repo1.maven.org/maven2/"));
+
     /** True for either host that serves Maven Central directly. */
     public static boolean isCentralHost(@Nullable String host) {
         return MAVEN_CENTRAL.url().getHost().equalsIgnoreCase(host) || "repo1.maven.org".equalsIgnoreCase(host);
@@ -170,6 +174,10 @@ public record RepositorySpec(
      */
     public static final RepositorySpec GOOGLE_MAVEN =
             releasesOnly(new RepositorySpec(GOOGLE, URI.create("https://dl.google.com/dl/android/maven2/")));
+
+    /** {@link #GOOGLE_MAVEN} on its other host. */
+    private static final RepositorySpec GOOGLE_MAVEN_ALIAS =
+            new RepositorySpec(GOOGLE, URI.create("https://maven.google.com/"));
 
     /**
      * The one name the official first-party repository answers to inside jk — store directory,
@@ -445,31 +453,22 @@ public record RepositorySpec(
     }
 
     /**
-     * Whether the table says anything of the repository but where it is and how to log in: a claim,
-     * a block, a permission given or refused, a kind of version left out, a place to publish.
+     * Whether the table guards something that is lost with it: a claim, a block, a permission it
+     * refuses, a kind of version it leaves out. What it permits, or logs in with, guards nothing.
      */
-    boolean saysPolicy() {
-        return !claims.isEmpty()
-                || blocked
-                || allowInsecure
-                || allowUnverified
-                || optional
-                || !withheld.isEmpty()
-                || !releases
-                || !snapshots
-                || publishUrl != null;
+    boolean protects() {
+        return !claims.isEmpty() || blocked || !withheld.isEmpty() || !releases || !snapshots;
     }
 
-    /** Whether the table carries a login: a credential, or an object store's settings. */
-    boolean hasLogin() {
-        return (credential != null && !credential.isAnonymous()) || objectStore != null;
-    }
-
-    /** Whether this names one of jk's built-in repositories at that repository's own address. */
+    /**
+     * Whether this names one of jk's built-in repositories at that repository's own address: the https
+     * URL jk uses, or the one the same repository has on its other host. Another scheme, port or path
+     * is another URL.
+     */
     boolean isBuiltInAddress() {
         return switch (name) {
-            case CENTRAL -> isCentralHost(url.getHost());
-            case GOOGLE -> sameRepository(GOOGLE_MAVEN) || "maven.google.com".equalsIgnoreCase(url.getHost());
+            case CENTRAL -> sameRepository(MAVEN_CENTRAL) || sameRepository(MAVEN_CENTRAL_ALIAS);
+            case GOOGLE -> sameRepository(GOOGLE_MAVEN) || sameRepository(GOOGLE_MAVEN_ALIAS);
             case JUMPKICK_NAME -> sameRepository(JUMPKICK) || sameRepository(officialJumpKick());
             default -> false;
         };
