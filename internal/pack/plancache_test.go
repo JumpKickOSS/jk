@@ -1227,6 +1227,35 @@ func TestStampSetHoldersChangedDuringThePlan(t *testing.T) {
 	}
 }
 
+// A tree with a link back to a directory above it ends, and the tree is still seen to change.
+func TestStampSetTreeLinkCycle(t *testing.T) {
+	defer setRacyWindow(0)()
+	for _, to := range []string{"", "sub"} { // from sub/back: the root, and sub itself
+		t.Run("back to /"+to, func(t *testing.T) {
+			root := t.TempDir()
+			sub := filepath.Join(root, "sub")
+			if err := os.MkdirAll(filepath.Join(sub, "deep"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(root, to), filepath.Join(sub, "back")); err != nil {
+				t.Skipf("no links here: %v", err)
+			}
+			time.Sleep(20 * time.Millisecond)
+			st := newStampSet(time.Now(), "")
+			if why := st.addReported(&protocol.PlanReads{Trees: []string{root}}); why != "" {
+				t.Fatal(why)
+			}
+			if back := keptStampsOf(st).set(); !st.holds() || !back.holds() {
+				t.Fatalf("unchanged: holds %v, read back %v (moved: %s)", st.holds(), back.holds(), st.moved())
+			}
+			writeAt(t, filepath.Join(sub, "deep", "New.x"), "x")
+			if st.holds() {
+				t.Fatal("a file below the link was not seen")
+			}
+		})
+	}
+}
+
 // A reported tree that is a link made during the plan names a directory whose own times are old.
 func TestStampSetTreeLinkedDuringThePlan(t *testing.T) {
 	defer setRacyWindow(0)()

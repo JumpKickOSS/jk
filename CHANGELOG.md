@@ -107,9 +107,10 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **Java: a test suite added to a simple-layout project is run.** `jk test -A` or `-g` that had just
   passed went on passing without a new `integration/src`, and `jk test -s perf` went on calling the
   suite unknown after it was made, until something else in the project changed.
-- **Java: the first test in an empty `[java.test]` `extra-src` directory is run.** `jk test` that had
-  just passed went on passing without compiling it, in a module with no other tests; `jk test -S`
-  went on leaving out a module whose new test matched, and a first file in `fixtures` was missed too.
+- **Java: the first test in an `[java.test]` `extra-src` directory is run,** whether the directory was
+  empty or did not exist yet. `jk test` that had just passed went on passing without compiling it, in
+  a module with no other tests; `jk test -S` went on leaving out a module whose new test matched, and
+  a first file in `fixtures` was missed too.
 - **Java: `jk test -A` at a simple-layout workspace root no longer compiles its members as test
   suites of the root.**
 - **Java: a JVM that dies without a word is no longer blamed on `JAVA_TOOL_OPTIONS`.** The line a JVM

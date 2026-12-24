@@ -49,6 +49,7 @@ func TestJavaExtraTestSourcesThroughThePlanCache(t *testing.T) {
 			for _, c := range []struct{ what, table, root string }{
 				{"empty", "extra-src = [\"it\"]", "it"},
 				{"absent", "extra-src = [\"more/it\"]", "more/it"},
+				{"holding a link to itself", "extra-src = [\"it\"]", "it"},
 				{"outside the member", "extra-src = [\"../shared\"]", "../shared"},
 				{"fixtures", "fixtures = \"helpers\"", "helpers"},
 			} {
@@ -61,6 +62,11 @@ func TestJavaExtraTestSourcesThroughThePlanCache(t *testing.T) {
 					if c.what != "absent" {
 						if err := os.MkdirAll(root, 0o755); err != nil {
 							t.Fatal(err)
+						}
+					}
+					if c.what == "holding a link to itself" {
+						if err := os.Symlink(root, filepath.Join(root, "self")); err != nil {
+							t.Skipf("no links here: %v", err)
 						}
 					}
 					if r := firstJavaBuild(t, e, dir, "test"); r.code != 0 {

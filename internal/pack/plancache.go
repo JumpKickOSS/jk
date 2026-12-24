@@ -1047,6 +1047,8 @@ func (s *stampSet) addStampTree(root string) bool { return s.walkTree(root, true
 func (s *stampSet) walkTree(root string, exact bool) bool {
 	root = filepath.Clean(root)
 	n := 0
+	type identity struct{ dev, ino uint64 }
+	within := map[identity]bool{} // the directories the walk is in
 	var walk func(dir string) bool
 	walk = func(dir string) bool {
 		if d, ok := s.dirs[dir]; ok && !s.listed[dir] && (d.exact || !exact) {
@@ -1067,6 +1069,13 @@ func (s *stampSet) walkTree(root string, exact bool) bool {
 		}
 		if err != nil || !fi.IsDir() {
 			return false
+		}
+		if id := (identity{st.Dev, st.Ino}); id.ino != 0 {
+			if within[id] {
+				return true // a link back to a directory above it: the link is in its own directory's listing
+			}
+			within[id] = true
+			defer delete(within, id)
 		}
 		ents, err := os.ReadDir(dir)
 		if errors.Is(err, fs.ErrPermission) {
