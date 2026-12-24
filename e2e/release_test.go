@@ -256,3 +256,29 @@ func TestJavaReleaseWithoutGitRefusesABrokenLock(t *testing.T) {
 		t.Errorf("a release over a lock that reads: %s\npublished %v", r, repo.paths())
 	}
 }
+
+// The same lock committed: with git too nothing is installed, published, tagged or moved.
+func TestJavaReleaseWithGitRefusesABrokenLock(t *testing.T) {
+	e := javaEnv(t)
+	dir, _, repo := releaseApp(t, e, nil)
+	manifest, lock := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
+	was, broken := read(t, manifest), "<<<<<<< HEAD\n"+read(t, lock)
+	write(t, lock, broken)
+	releaseGit(t, e, dir, "add", "-A")
+	releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
+	releaseGit(t, e, dir, "commit", "-q", "-m", "a merge left as it was")
+	head := releaseGit(t, e, dir, "rev-parse", "HEAD")
+	r := e.jk(dir, "release", "-S", "--no-push", "--publish", "local")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "jk-lock.toml does not parse") {
+		t.Errorf("want the refusal: %s", r)
+	}
+	if got := repo.paths(); len(got) > 0 {
+		t.Errorf("published %v", got)
+	}
+	if tags := releaseGit(t, e, dir, "tag"); strings.TrimSpace(tags) != "" {
+		t.Errorf("tagged %q", tags)
+	}
+	if releaseGit(t, e, dir, "rev-parse", "HEAD") != head || read(t, manifest) != was || read(t, lock) != broken {
+		t.Error("the checkout moved")
+	}
+}
