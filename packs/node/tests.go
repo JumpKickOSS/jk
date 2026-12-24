@@ -570,9 +570,9 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	var err error
 	switch in.Format {
 	case ReportJUnit:
-		res, err = collectJUnit(label, dir, in.Reports, sel)
+		res, err = collectJUnit(label, in.Root, dir, in.Reports, sel)
 	case ReportJest:
-		res, err = collectJest(label, dir, in.Reports, sel)
+		res, err = collectJest(label, in.Root, dir, in.Reports, sel)
 	default:
 		return res, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the node pack's", in.Format)
 	}
@@ -701,8 +701,9 @@ type jestResults struct {
 // collectJest reads Jest's results files: one container per test file (relative to the member's
 // directory, as Vitest names its suites), one case per test, named by its describe
 // blocks and title joined with " > ". A file that failed to run is one failed case of its own
-// carrying Jest's message. A failed case carries the selector sel gives it (nil: none).
-func collectJest(label, dir string, files []string, sel selectFunc) (protocol.CollectResult, error) {
+// carrying Jest's message. A failed case carries the selector sel gives it (nil: none) and where
+// it failed: as its stack says (locateFailure, root the workspace's).
+func collectJest(label, root, dir string, files []string, sel selectFunc) (protocol.CollectResult, error) {
 	var out protocol.CollectResult
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -727,7 +728,7 @@ func collectJest(label, dir string, files []string, sel selectFunc) (protocol.Co
 				msg := strings.TrimSpace(t.Message)
 				first, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(msg, "●")), "\n")
 				r := protocol.TestResult{Test: protocol.TestID{Container: container, Case: "(test file)"}, Outcome: protocol.TestFailed,
-					Message: strings.TrimSpace(strings.TrimPrefix(first, "●")), Stack: msg, Location: &protocol.Location{File: t.Name}}
+					Message: strings.TrimSpace(strings.TrimPrefix(first, "●")), Stack: msg, Location: locateFailure(root, dir, t.Name, "")}
 				if sel != nil {
 					r.Selector = sel(t.Name, "")
 				}
@@ -747,8 +748,8 @@ func collectJest(label, dir string, files []string, sel selectFunc) (protocol.Co
 					r.Outcome = protocol.TestFailed
 					r.Stack = strings.TrimSpace(strings.Join(a.Failures, "\n"))
 					r.Message, _, _ = strings.Cut(r.Stack, "\n")
-					r.Location = &protocol.Location{File: t.Name}
-					if a.Location != nil {
+					r.Location = locateFailure(root, dir, t.Name, r.Stack)
+					if a.Location != nil && r.Location != nil && r.Location.Line == 0 {
 						r.Location.Line, r.Location.Col = a.Location.Line, a.Location.Column
 					}
 					if sel != nil {

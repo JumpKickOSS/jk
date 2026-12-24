@@ -30,7 +30,7 @@ func collectSurefire(r *Reactor, dirs []string) (protocol.CollectResult, error) 
 				return out, err
 			}
 			for _, s := range suites {
-				junit.Add(&out, []string{mod.POM.ArtifactID}, s, junit.Options{Locate: func(c junit.Case, stack string) *protocol.Location {
+				junit.Add(&out, []string{mod.POM.ArtifactID}, s, junit.Options{Locate: func(c junit.Case, _ []string, stack string) *protocol.Location {
 					return jvmtool.FrameLocation(r.Root, []string{path.Join(mod.Dir, "src/test/java")}, firstNonEmpty(c.Classname, s.Name), stack)
 				}})
 			}

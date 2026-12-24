@@ -19,16 +19,22 @@ const ReportJUnit = "junit"
 // file, as Vitest names it, or as node --test names its cases' file: relative to the member's
 // directory), below the member's label; one case per testcase. A failed case carries the selector
 // sel gives it (nil: none), from its test file (node --test's file attribute, else the suite: the
-// file Vitest names) and its name.
-func collectJUnit(label, dir string, files []string, sel selectFunc) (protocol.CollectResult, error) {
+// file Vitest names) and its name, and the location its stack says (locateFailure, root the
+// workspace's).
+func collectJUnit(label, root, dir string, files []string, sel selectFunc) (protocol.CollectResult, error) {
 	var out protocol.CollectResult
-	var o junit.Options
+	testFile := func(c junit.Case, container []string) string {
+		if c.File == "" && len(container) == 2 {
+			return container[1]
+		}
+		return c.File
+	}
+	o := junit.Options{Locate: func(c junit.Case, container []string, stack string) *protocol.Location {
+		return locateFailure(root, dir, testFile(c, container), stack)
+	}}
 	if sel != nil {
 		o.Select = func(c junit.Case, container []string, id string) *protocol.TestSelector {
-			file := c.File
-			if file == "" && len(container) == 2 {
-				file = container[1]
-			}
+			file := testFile(c, container)
 			if file == "" {
 				return &protocol.TestSelector{}
 			}

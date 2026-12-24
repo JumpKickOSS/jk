@@ -56,7 +56,7 @@ func collectResults(m *member, dirs []string) (protocol.CollectResult, error) {
 				return out, err
 			}
 			for _, s := range suites {
-				junit.Add(&out, []string{name}, s, junit.Options{CaseName: caseName, Locate: func(c junit.Case, stack string) *protocol.Location {
+				junit.Add(&out, []string{name}, s, junit.Options{CaseName: caseName, Locate: func(c junit.Case, _ []string, stack string) *protocol.Location {
 					return jvmtool.FrameLocation(m.build.Dir, roots, firstNonEmpty(c.Classname, s.Name), stack)
 				}})
 			}

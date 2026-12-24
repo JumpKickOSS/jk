@@ -90,6 +90,13 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   not the planned ones") and undone, and a question could miss uses in an answer it called complete.
   The code graph dropped the type-checked facts of files written after it had listed what changed
   and before it had read their package.
+- **Go and Node: a failed test is located in a file that exists.** `go test` prints a file's base name
+  alone, and jk put it in the module's directory (`server/api_test.go` for
+  `server/internal/api/api_test.go`); a panic was located in the standard library. A Node failure had
+  no location, and an agent read `file:///` URLs out of its stack.
+- **A Go package that does not compile is no longer counted as a failed test.** The headline could say
+  "10 of 9 failed"; it now counts tests alone and adds "2 test containers did not run", as do
+  `jk-results.md`, `jk history` and, as `failedContainers`, the records.
 - **Homebrew and Scoop install a small script in place of a second jk.** The package was a whole
   copy of jk (60 MB) that only started the one in `~/.jk`; it is now 19 KB. With Homebrew the first
   `jk`, whatever the command (plain `jk` printed help and installed nothing), installs jk into

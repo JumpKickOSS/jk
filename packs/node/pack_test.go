@@ -210,8 +210,8 @@ func TestCollectJUnit(t *testing.T) {
 	<testcase name="top" time="0.0002" classname="test" file="DIR/test/top.test.mjs"/>
 </testsuites>`
 	nodeTest = strings.ReplaceAll(nodeTest, "DIR", dir)
-	write(t, dir, map[string]string{"v.xml": vitest, "n.xml": nodeTest})
-	res, err := collectJUnit("web", dir, []string{filepath.Join(dir, "v.xml"), filepath.Join(dir, "n.xml"), filepath.Join(dir, "missing.xml")}, nil)
+	write(t, dir, map[string]string{"v.xml": vitest, "n.xml": nodeTest, "src/api.test.ts": ""})
+	res, err := collectJUnit("web", dir, dir, []string{filepath.Join(dir, "v.xml"), filepath.Join(dir, "n.xml"), filepath.Join(dir, "missing.xml")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +225,9 @@ func TestCollectJUnit(t *testing.T) {
 	}
 	if res.Cases[1].Message != "expected 1 to be 2" || !strings.Contains(res.Cases[1].Stack, "api.test.ts:9") || res.Cases[0].DurationMs != 2 {
 		t.Fatalf("case detail %+v", res.Cases[1])
+	}
+	if l := res.Cases[1].Location; l == nil || *l != (protocol.Location{File: "src/api.test.ts", Line: 9, Col: 3}) {
+		t.Fatalf("located at %+v", l)
 	}
 	if len(res.Containers) != 3 || res.Containers[0].Tests != 3 || res.Containers[0].Failed != 1 || res.Containers[0].Skipped != 1 {
 		t.Fatalf("containers %+v", res.Containers)

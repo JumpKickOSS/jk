@@ -78,7 +78,7 @@ func TestAdd(t *testing.T) {
 	located := 0
 	Add(&out, []string{"core"}, suites[0], Options{
 		CaseName: func(n string) string { return strings.TrimSuffix(n, "()") },
-		Locate: func(c Case, stack string) *protocol.Location {
+		Locate: func(c Case, _ []string, stack string) *protocol.Location {
 			located++
 			if c.Classname != "com.acme.GreeterTest" {
 				t.Errorf("located case %+v", c)

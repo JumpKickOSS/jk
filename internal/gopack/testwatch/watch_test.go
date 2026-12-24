@@ -289,7 +289,7 @@ func TestMainCutsAHungPackage(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("a hung package: exit 0\n%s\n%s", out.String(), errOut.String())
 	}
-	r, err := testjson.Parse(&out)
+	r, err := testjson.Parse(&out, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

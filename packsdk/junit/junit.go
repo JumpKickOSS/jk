@@ -115,8 +115,9 @@ func ReadFile(path string) ([]Suite, error) {
 type Options struct {
 	// CaseName is a testcase's case id from its name (nil: the name as written).
 	CaseName func(string) string
-	// Locate is where a failed case failed, from the case and its stack (nil: no location).
-	Locate func(c Case, stack string) *protocol.Location
+	// Locate is where a failed case failed, from the case, its container and its stack (nil: no
+	// location).
+	Locate func(c Case, container []string, stack string) *protocol.Location
 	// Select is how a selection runs a failed case again, from the case and its container
 	// (protocol.TestResult.Selector; nil: the container's first level does).
 	Select func(c Case, container []string, id string) *protocol.TestSelector
@@ -152,7 +153,7 @@ func Add(out *protocol.CollectResult, parent []string, s Suite, o Options) {
 				r.Message, _, _ = strings.Cut(r.Stack, "\n")
 			}
 			if o.Locate != nil {
-				r.Location = o.Locate(tc, r.Stack)
+				r.Location = o.Locate(tc, container, r.Stack)
 			}
 			if o.Select != nil {
 				r.Selector = o.Select(tc, container, id)

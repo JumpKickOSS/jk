@@ -1,7 +1,9 @@
 package nodepack
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -242,7 +244,19 @@ func TestRelatedTests(t *testing.T) {
 }
 
 func TestCollectJest(t *testing.T) {
-	res, err := collectJest("web", "/project", []string{"testdata/jest-results.json", "testdata/absent.json"}, nil)
+	// The report as Jest writes it for a project that is here.
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"test/math.test.js": "", "test/broken.test.js": ""})
+	data, err := os.ReadFile("testdata/jest-results.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted, _ := json.Marshal(filepath.ToSlash(dir))
+	report := filepath.Join(t.TempDir(), "r.json")
+	if err := os.WriteFile(report, bytes.ReplaceAll(data, []byte("/project"), bytes.Trim(quoted, `"`)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := collectJest("web", dir, dir, []string{report, "testdata/absent.json"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,10 +281,10 @@ func TestCollectJest(t *testing.T) {
 		t.Errorf("%d cases, want %d: %v", len(res.Cases), len(want), keys(byCase))
 	}
 	mul := byCase["web/test/math.test.js#math > multiplies"]
-	if !strings.Contains(mul.Stack, "Expected: 7") || mul.Location == nil || mul.Location.File != "/project/test/math.test.js" {
+	if !strings.Contains(mul.Stack, "Expected: 7") || mul.Location == nil || *mul.Location != (protocol.Location{File: "test/math.test.js", Line: 2, Col: 114}) {
 		t.Errorf("the failure %+v", mul)
 	}
-	if b := byCase["web/test/broken.test.js#(test file)"]; !strings.Contains(b.Message, "Test suite failed to run") {
+	if b := byCase["web/test/broken.test.js#(test file)"]; !strings.Contains(b.Message, "Test suite failed to run") || b.Location == nil || b.Location.File != "test/broken.test.js" {
 		t.Errorf("the broken file's message %q", b.Message)
 	}
 	for _, c := range res.Containers {
@@ -278,7 +292,7 @@ func TestCollectJest(t *testing.T) {
 			t.Errorf("math's counts %+v", c)
 		}
 	}
-	if _, err := collectJest("web", "", []string{"manager.go"}, nil); err == nil {
+	if _, err := collectJest("web", "", "", []string{"manager.go"}, nil); err == nil {
 		t.Error("a file that is not Jest's results is read")
 	}
 }
@@ -435,7 +449,7 @@ func TestCollectJUnitSelectors(t *testing.T) {
 	}
 	got := map[string]*protocol.TestSelector{}
 	for _, f := range []struct{ report, runner string }{{"n.xml", runnerNode}, {"v.xml", runnerVitest}} {
-		res, err := collectJUnit("web", dir, []string{filepath.Join(dir, f.report)}, sel(f.runner))
+		res, err := collectJUnit("web", dir, dir, []string{filepath.Join(dir, f.report)}, sel(f.runner))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -474,7 +488,7 @@ func TestCollectJUnitLeavesOutFileRuns(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			write(t, dir, map[string]string{"r.xml": "<testsuites>" + c.cases + "</testsuites>"})
-			res, err := collectJUnit("web", dir, []string{file("r.xml")}, nil)
+			res, err := collectJUnit("web", dir, dir, []string{file("r.xml")}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
