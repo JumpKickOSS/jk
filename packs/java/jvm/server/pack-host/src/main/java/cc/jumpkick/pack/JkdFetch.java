@@ -19,6 +19,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -141,6 +142,23 @@ final class JkdFetch implements RepoTransport {
         } catch (IOException notKept) {
             // Only a request saved next time is lost.
         }
+    }
+
+    /** A checksum's own miss goes with its file's alone: beside a file that is there it is no news. */
+    @Override
+    public void forgetMiss(URI uri, Instant asOf) {
+        Path miss = missFile(uri);
+        if (miss == null) return;
+        try {
+            if (!Files.getLastModifiedTime(miss).toInstant().isBefore(asOf)) return;
+        } catch (IOException notRemembered) {
+            return;
+        }
+        for (String suffix : SIDECARS) {
+            Path beside = missFile(URI.create(uri + suffix));
+            if (beside != null) keepMiss(beside, false);
+        }
+        keepMiss(miss, false);
     }
 
     private static boolean fresh(Path body) throws IOException {

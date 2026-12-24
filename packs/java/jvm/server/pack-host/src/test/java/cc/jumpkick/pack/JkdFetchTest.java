@@ -184,6 +184,31 @@ class JkdFetchTest {
         assertThat(jkd.asked).hasSize(3);
     }
 
+    /** A miss from before an instant goes with its checksums' own, by whichever process kept it; a later one stays. */
+    @Test
+    void aMissFromBeforeAnInstantIsForgottenWithItsChecksums(@TempDir Path tmp) throws Exception {
+        Path metadata = tmp.resolve("store/metadata");
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        URI jar = URI.create("https://repo.example.org/g/a/1/a-1.jar");
+        URI sha256 = URI.create(jar + ".sha256");
+        jkd.missing.addAll(List.of(jar.toString(), sha256.toString()));
+        RepoCredential anon = new RepoCredential.Anonymous();
+        JkdFetch before = new JkdFetch(jkd, "r", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+        assertThat(before.fetch(sha256, anon)).isEmpty();
+        assertThat(before.fetch(jar, anon)).isEmpty();
+        Instant asked = Instant.now();
+
+        JkdFetch fetch = new JkdFetch(jkd, "r", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+        fetch.forgetMiss(jar, asked.minus(Duration.ofHours(1)));
+        assertThat(fetch.fetch(jar, anon)).isEmpty();
+        assertThat(jkd.asked).as("a miss since then stands").hasSize(2);
+
+        fetch.forgetMiss(jar, asked.plus(Duration.ofSeconds(1)));
+        assertThat(fetch.fetch(sha256, anon)).isEmpty();
+        assertThat(fetch.fetch(jar, anon)).isEmpty();
+        assertThat(jkd.asked).containsExactly(sha256.toString(), jar.toString(), sha256.toString(), jar.toString());
+    }
+
     private static CentralMirror noMirror(Path tmp) {
         return CentralMirror.isolated(tmp.resolve("mirror-off"), false);
     }

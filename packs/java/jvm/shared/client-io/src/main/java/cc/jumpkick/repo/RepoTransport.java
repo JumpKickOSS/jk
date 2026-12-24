@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Optional;
 
 /**
@@ -66,6 +67,12 @@ public interface RepoTransport {
     default Optional<Body> fetchBody(URI uri, RepoCredential credential) throws IOException, InterruptedException {
         return fetchStream(uri, credential).map(in -> new Body(in, -1L));
     }
+
+    /**
+     * Forget that {@code uri}, or a checksum beside it, was not found, when a transport that remembers
+     * such answers has one from before {@code asOf}: the next fetch sends the request.
+     */
+    default void forgetMiss(URI uri, Instant asOf) {}
 
     /**
      * Upload {@code body} to {@code uri} and return a status code — the HTTP status for {@link

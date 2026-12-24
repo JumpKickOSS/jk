@@ -5,6 +5,7 @@ import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.model.RepositorySpec;
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -46,8 +47,10 @@ final class RepoMisses {
 
     private final Duration ttl;
 
-    /** URL → the monotonic nanosecond reading at which the miss stops being trusted. */
-    private final ConcurrentHashMap<String, Long> misses = new ConcurrentHashMap<>();
+    /** A miss answered at {@code at}, trusted until the monotonic nanosecond reading {@code expiresAt}. */
+    private record Miss(long expiresAt, Instant at) {}
+
+    private final ConcurrentHashMap<String, Miss> misses = new ConcurrentHashMap<>();
 
     private RepoMisses(Duration ttl) {
         this.ttl = ttl;
@@ -61,10 +64,10 @@ final class RepoMisses {
     /** True when {@code uri} answered not-found within {@link #ttl}. */
     boolean known(URI uri) {
         String key = uri.toString();
-        Long expiresAt = misses.get(key);
-        if (expiresAt == null) return false;
-        if (Clock.SYSTEM.nanos() - expiresAt >= 0) {
-            misses.remove(key, expiresAt);
+        Miss miss = misses.get(key);
+        if (miss == null) return false;
+        if (Clock.SYSTEM.nanos() - miss.expiresAt() >= 0) {
+            misses.remove(key, miss);
             return false;
         }
         return true;
@@ -84,12 +87,17 @@ final class RepoMisses {
         if (!memoizes(uri)) return;
         String key = uri.toString();
         if (misses.size() >= MAX && !misses.containsKey(key)) return;
-        misses.put(key, Clock.SYSTEM.nanos() + ttl.toNanos());
+        misses.put(key, new Miss(Clock.SYSTEM.nanos() + ttl.toNanos(), Clock.SYSTEM.instant()));
     }
 
     /** Forget a miss: {@code uri} answered after all (a forced session asked past the memo). */
     void forget(URI uri) {
         misses.remove(uri.toString());
+    }
+
+    /** Forget a miss answered before {@code asOf}. */
+    void forgetBefore(URI uri, Instant asOf) {
+        misses.computeIfPresent(uri.toString(), (key, miss) -> miss.at().isBefore(asOf) ? null : miss);
     }
 
     /** Drop every miss in both memos. */

@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -60,6 +61,9 @@ public final class MavenRepo {
      */
     private static final SingleFlight<Fetched> FLIGHTS =
             new SingleFlight<>(failure -> failure instanceof FetchAbortedException);
+
+    /** As {@link #FLIGHTS}, for a published checksum: the members of a workspace want the same ones at once. */
+    private static final SingleFlight<Optional<RepoTransport.Answer>> CHECKSUMS = new SingleFlight<>(failure -> false);
 
     private final String name;
     private final URI baseUrl;
@@ -669,9 +673,20 @@ public final class MavenRepo {
         if (local() || offlineRemote()) return Optional.empty();
         reachability.refuseIfUnreachable();
         URI uri = fetchBase.resolve(sourcePath(MavenLayout.artifactPath(coord)) + ".sha256");
-        Optional<RepoTransport.Answer> answer =
-                DownloadLeg.rateLimited(uri, () -> transport.fetchAnswer(uri, credential));
+        Optional<RepoTransport.Answer> answer = CHECKSUMS.run(
+                Arrays.asList(repoStore.root(), uri, credential),
+                () -> DownloadLeg.rateLimited(uri, () -> transport.fetchAnswer(uri, credential)));
         return answer.flatMap(a -> Hashing.checksumFromSidecar(new String(a.body(), StandardCharsets.UTF_8), 64));
+    }
+
+    /** See {@link RepoGroup#forgetMiss}. */
+    void forgetMiss(Coordinate coord, Instant asOf) {
+        if (local()) return;
+        URI uri = fetchBase.resolve(MavenLayout.artifactPath(coord));
+        transport.forgetMiss(uri, asOf);
+        URI routed = centralMirror.routeForDownload(uri);
+        if (!routed.equals(uri)) transport.forgetMiss(routed, asOf);
+        RepoMisses.FETCHES.forgetBefore(uri, asOf);
     }
 
     /**

@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -479,6 +480,17 @@ public final class RepoGroup {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Have the repositories asked for {@code coord}'s artifact again where all that is known is that
+     * they had none before {@code asOf}: a lock that is to say nobody publishes it says so of now, not
+     * of the day a miss is remembered. What was answered since {@code asOf} stands, so the members of a
+     * workspace, locked together, ask once between them. Offline nothing is forgotten.
+     */
+    public void forgetMiss(Coordinate coord, Instant asOf) {
+        if (SessionContext.current().config().offlineOr(false)) return;
+        for (MavenRepo repo : repos) repo.forgetMiss(coord, asOf);
     }
 
     /** A digest {@code repo} publishes for an artifact this group did not download. */

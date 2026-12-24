@@ -15,6 +15,7 @@ import cc.jumpkick.testing.MavenStub;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
@@ -140,6 +141,30 @@ class RepoMissesTest {
         assertThat(emptyRemote.requestsFor(POM)).isEqualTo(1);
         assertThat(emptyRemote.requestsFor(JAR)).isEqualTo(1);
         assertThat(RepoMisses.FETCHES.size()).isEqualTo(2);
+    }
+
+    /** A lock is to say nobody publishes a file now: what was found before it began is asked again, once. */
+    @Test
+    void a_miss_from_before_an_instant_is_forgotten_and_a_later_one_stands(@TempDir Path tmp) throws Exception {
+        RepoGroup group = remoteGroup(tmp);
+        assertThatThrownBy(() -> emptyRemote.repo(tmp, "empty").fetchArtifact(LIB))
+                .isInstanceOf(MavenRepo.ArtifactNotFoundException.class);
+        Instant begun = Instant.now().plusMillis(1);
+        while (!Instant.now().isAfter(begun)) Thread.onSpinWait();
+
+        SessionContext.installConfig(JkConfig.empty().withOffline(true));
+        group.forgetMiss(LIB, begun);
+        assertThat(RepoMisses.FETCHES.size())
+                .as("offline nobody can be asked again")
+                .isEqualTo(1);
+        SessionContext.reset();
+        for (int member = 0; member < 2; member++) {
+            group.forgetMiss(LIB, begun);
+            assertThatThrownBy(() -> emptyRemote.repo(tmp, "empty").fetchArtifact(LIB))
+                    .isInstanceOf(MavenRepo.ArtifactNotFoundException.class);
+        }
+
+        assertThat(emptyRemote.requestsFor(JAR)).isEqualTo(2);
     }
 
     @Test
