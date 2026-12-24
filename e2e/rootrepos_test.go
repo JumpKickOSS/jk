@@ -120,6 +120,9 @@ type claims struct {
 func newClaims(t *testing.T) *claims {
 	javaPacks(t)
 	m2 := javatest.RealPaths().M2
+	if launcher := filepath.Join(m2, "org/junit/platform/junit-platform-launcher"); !fileExists(launcher) {
+		t.Fatalf("the public repository of this test serves the Maven repository %s, which has no JUnit launcher: packs/java/test-seed.sh <build home> --templates puts it there", m2)
+	}
 	return &claims{t: t, private: newClaimRepo(t, true, ""), public: newClaimRepo(t, false, m2)}
 }
 

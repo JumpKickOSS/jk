@@ -598,10 +598,11 @@ jobs:
             jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
-      # there jkd fetches from Maven Central.
+      # there jkd fetches from Maven Central. --templates fills the home's Maven repository, which
+      # the tests with a loopback repository of their own serve as the public one.
       - name: Seed the tests' stores
         shell: bash
-        run: packs/java/test-seed.sh "$JK_PACK_BUILD_HOME" | tee -a "$GITHUB_ENV"
+        run: packs/java/test-seed.sh "$JK_PACK_BUILD_HOME" --templates | tee -a "$GITHUB_ENV"
       - uses: ./.github/actions/node-seed
       # The suite once with the network, without -tags slow: the slow tests and the long kill
       # campaigns are the slow and campaigns jobs', which need no network, and here they ran again in the
