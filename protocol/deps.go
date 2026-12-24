@@ -23,6 +23,8 @@ type DepsParams struct {
 	// Package is what deps/why asks about: a package id, or a name the pack matches (a Maven
 	// group:artifact, an artifact alone, an npm name).
 	Package string `json:"package,omitempty"`
+	// Packages narrows deps/outdated to these (jk update's, spelled as Package); empty: every one.
+	Packages []string `json:"packages,omitempty"`
 	// Lock is the pack's lock section (jkd → pack), as deps/resolve gets it.
 	Lock json.RawMessage `json:"lock,omitempty"`
 	// Features names optional capabilities of the members' manifests to turn on beside their

@@ -33,6 +33,13 @@
           "type": "string",
           "description": "deps/why: the package asked about, or a name the pack matches."
         },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "deps/outdated: only these packages, spelled as package is; empty: every one."
+        },
         "lock": {
           "description": "The pack's lock section (jkd → pack)."
         },

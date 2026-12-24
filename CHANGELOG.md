@@ -189,6 +189,10 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **`jk release` outside a git repository looks at the lock first.** Over a `jk-lock.toml` that does
   not parse it installed and published the release, and only then refused. It now refuses before
   anything is installed, published or moved.
+- **`jk outdated` and `jk update` name a repository they could not ask.** They passed over it, and
+  said that every dependency was at its newest version. When a package's versions could not be
+  listed at all it is an error, and `jk update` changes nothing; when another repository, or a copy
+  of the list from an earlier day, answered instead, it is a warning.
 
 ## 0.74.0
 

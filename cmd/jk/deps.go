@@ -81,11 +81,11 @@ func (c *client) depsProblems(con *tui.Console, inv *args.Invocation, ds []proto
 }
 
 // depsAnswered reports whether an answer with no row means there is none: no pack failed to answer
-// or answers nothing of the kind. A warning beside an answer (a lock that was not read) is no such
-// thing.
+// or answers nothing of the kind, and no registry went unasked. Another warning beside an answer (a
+// lock that was not read) is no such thing.
 func depsAnswered(ds []protocol.Diagnostic) bool {
 	return !slices.ContainsFunc(ds, func(d protocol.Diagnostic) bool {
-		return d.Severity == protocol.SeverityError || protocol.IsRefusal(d.Code)
+		return d.Severity == protocol.SeverityError || protocol.IsRefusal(d.Code) || protocol.IsUnanswered(d.Code)
 	})
 }
 
@@ -178,11 +178,12 @@ func (c *client) cmdDepsWhy(ctx context.Context, inv *args.Invocation) int {
 	return tui.ExitOK
 }
 
-// outdated asks deps/outdated; update says that jk update asks, whose lock job comes next.
-func (c *client) outdated(ctx context.Context, inv *args.Invocation, title string, update bool) (protocol.DepsResult, output.Decision, *tui.Console, int, bool) {
+// outdated asks deps/outdated, of the packages named or of every one; update says that jk update
+// asks, whose lock job comes next.
+func (c *client) outdated(ctx context.Context, inv *args.Invocation, title string, update bool, packages ...string) (protocol.DepsResult, output.Decision, *tui.Console, int, bool) {
 	var r protocol.DepsResult
 	d, con, code, ok := c.depsCall(ctx, inv, title, "deps/outdated", func(dir string) any {
-		return protocol.DepsParams{Dir: dir, Env: envMap(c.environ()), Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline"), Update: update}
+		return protocol.DepsParams{Dir: dir, Env: envMap(c.environ()), Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline"), Update: update, Packages: packages}
 	}, &r)
 	return r, d, con, code, ok
 }
@@ -279,7 +280,7 @@ func (c *client) cmdDepsRemove(ctx context.Context, inv *args.Invocation) int {
 // cmdDepsUpdate moves each exact pin to its newest version on its major (--major: the newest),
 // member by member, then relocks moving those packages (or every one when none is named).
 func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
-	r, _, con, code, ok := c.outdated(ctx, inv, "Update", true)
+	r, _, con, code, ok := c.outdated(ctx, inv, "Update", true, inv.Positionals()...)
 	if !ok {
 		con.Close()
 		return code

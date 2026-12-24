@@ -1118,15 +1118,25 @@ final class Resolutions {
         return repositories(eff, cas, jkd);
     }
 
+    /** {@link #repositories(JkBuild, Cas)}, telling {@code stale} of a version list its repository did not answer for. */
+    RepoGroup repositories(JkBuild eff, Cas cas, JkdFetch.StaleList stale) {
+        return repositories(eff, cas, jkd, stale);
+    }
+
     /** {@link #repositories(JkBuild, Cas)} with every remote request through {@code through} (null: none). */
     static RepoGroup repositories(JkBuild eff, Cas cas, JkdFetch.@Nullable Caller through) {
+        return repositories(eff, cas, through, null);
+    }
+
+    private static RepoGroup repositories(
+            JkBuild eff, Cas cas, JkdFetch.@Nullable Caller through, JkdFetch.@Nullable StaleList stale) {
         return RepoGroupBuilder.buildWithoutCredentials(
                 eff,
                 cas,
                 BuildEnv.ambient(),
                 (id, own) -> through == null || !(own instanceof HttpTransport)
                         ? own
-                        : new JkdFetch(through, id, own, cas.root().resolve("metadata")));
+                        : new JkdFetch(through, id, own, cas.root().resolve("metadata"), stale));
     }
 
     /** The rows of {@code runRows} only the test platform jk adds reaches, in classpath order. */

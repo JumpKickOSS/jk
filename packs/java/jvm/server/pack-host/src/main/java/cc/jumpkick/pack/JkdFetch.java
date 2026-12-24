@@ -58,6 +58,13 @@ final class JkdFetch implements RepoTransport {
     private final RepoTransport own;
     /** jk's version-list cache ({@code <store>/metadata}, as {@link MavenMetadataCache}), or null. */
     private final @Nullable Path metadata;
+    /** Told of each version list answered from a copy older than a day because its repository was not heard from. */
+    interface StaleList {
+        void answered(String realm, IOException refused);
+    }
+
+    private final @Nullable StaleList stale;
+
     /** jk's Maven Central failover window ({@link CentralMirror#standard()}). */
     private final CentralMirror mirror;
 
@@ -71,13 +78,29 @@ final class JkdFetch implements RepoTransport {
         this(jkd, realm, own, metadata, CentralMirror.standard());
     }
 
+    /** As above, telling {@code stale} of a version list its repository did not answer for. */
+    JkdFetch(Caller jkd, String realm, RepoTransport own, @Nullable Path metadata, @Nullable StaleList stale) {
+        this(jkd, realm, own, metadata, CentralMirror.standard(), stale);
+    }
+
     /** As above, failing over to {@code mirror} when Maven Central refuses (a test's isolated one). */
     JkdFetch(Caller jkd, String realm, RepoTransport own, @Nullable Path metadata, CentralMirror mirror) {
+        this(jkd, realm, own, metadata, mirror, null);
+    }
+
+    JkdFetch(
+            Caller jkd,
+            String realm,
+            RepoTransport own,
+            @Nullable Path metadata,
+            CentralMirror mirror,
+            @Nullable StaleList stale) {
         this.jkd = jkd;
         this.realm = realm;
         this.own = own;
         this.metadata = metadata;
         this.mirror = mirror;
+        this.stale = stale;
     }
 
     /** The cached body file of {@code uri}, when it is a version list this cache may hold. */
@@ -192,8 +215,9 @@ final class JkdFetch implements RepoTransport {
         try {
             p = get(asked);
         } catch (IOException refused) {
-            if (Files.isRegularFile(body) && Files.size(body) > 0) return Optional.of(Files.readAllBytes(body));
-            throw refused;
+            if (!Files.isRegularFile(body) || Files.size(body) == 0) throw refused;
+            if (stale != null) stale.answered(realm, refused);
+            return Optional.of(Files.readAllBytes(body));
         }
         // Central's refusal of this very request sent it to the mirror (route): the mirror's answer.
         URI answered = mirror.route(asked);

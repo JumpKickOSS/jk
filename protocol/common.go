@@ -48,6 +48,13 @@ func IsRefusal(code string) bool {
 	return ok && kind == "unsupported"
 }
 
+// IsUnanswered reports whether code says a registry could not be asked, on a warning too: its kind
+// is "unanswered". The answer beside it is not the whole one, so nothing is called up to date on it.
+func IsUnanswered(code string) bool {
+	_, kind, ok := strings.Cut(code, ":")
+	return ok && kind == "unanswered"
+}
+
 // Snippet is source lines around a diagnostic.
 type Snippet struct {
 	Start int      `json:"start"`
@@ -60,7 +67,8 @@ type Diagnostic struct {
 	Message  string   `json:"message"`
 	// Code is "<namespace>:<kind>" (core:plan, a pack's own). The kind "unsupported" on an error
 	// (IsRefusal) is a refusal: what is asked for is not built by this release, on purpose,
-	// rather than a failure to build it.
+	// rather than a failure to build it. The kind "unanswered" (IsUnanswered) is a registry that
+	// could not be asked.
 	Code     string    `json:"code,omitempty"`
 	Key      string    `json:"key,omitempty"`
 	Location *Location `json:"location,omitempty"`

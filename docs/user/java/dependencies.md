@@ -170,7 +170,7 @@ lock to get past a conflict.
 |---|---|---|
 | `jk deps` | `graph()`\* (`transitive=true`) | The resolved tree per member |
 | `jk why <pkg>` | `why(package=…)`\* | Every path to a package and the rule that picked its version |
-| `jk outdated` | `outdated()`\* | Dependencies with newer versions |
+| `jk outdated` | `outdated()`\* | Dependencies with newer versions. A repository that could not be asked is named: an error (exit 1) when a package's versions could not be listed at all, else a warning. `jk update` stops at such an error before it changes `jk.toml` |
 | `jk audit` (`--severity`, `--vex <file>`) | | Locked rows against OSV advisories; `[audit] ignore` with expiry. Refused offline |
 | `jk deny` | | Locked rows against `[java.deny]` (licence and source policy) |
 

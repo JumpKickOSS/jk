@@ -132,15 +132,17 @@ func (m mcpDeps) Outdated(ctx context.Context, dir string, all bool) (map[string
 // manifest (to the newest on its major; with Major, the newest); a range or latest floats on the
 // relock alone.
 func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpdatePlan, error) {
-	r, err := m.p.Deps(ctx, "deps/outdated", protocol.DepsParams{Env: mcp.EnvOf(ctx), Dir: u.Dir, Update: true})
+	r, err := m.p.Deps(ctx, "deps/outdated", protocol.DepsParams{Env: mcp.EnvOf(ctx), Dir: u.Dir, Packages: u.Packages, Update: true})
 	if err != nil {
 		return tools.DepsUpdatePlan{}, err
 	}
 	var plan tools.DepsUpdatePlan
-	if diag, failed := problems(r.Diagnostics); failed {
+	diag, failed := problems(r.Diagnostics)
+	if failed {
 		plan.Error = strings.Join(diag, "\n")
 		return plan, nil
 	}
+	plan.Notes = diag
 	wants := func(pkg string) bool {
 		if len(u.Packages) == 0 {
 			return true

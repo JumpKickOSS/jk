@@ -242,3 +242,14 @@ func TestAgentEnv(t *testing.T) {
 		})
 	}
 }
+
+// A registry that did not answer is in what the update tool says, so it never answers that every
+// pin is at its newest version.
+func TestMCPUpdateNamesARegistryThatDidNotAnswer(t *testing.T) {
+	d := mcpDeps{&fakeDepsPipeline{r: protocol.DepsResult{Members: []protocol.MemberDeps{{Member: "app"}},
+		Diagnostics: []protocol.Diagnostic{{Severity: protocol.SeverityWarning, Code: "fake:unanswered", Message: "registry corp could not be asked"}}}}}
+	plan, err := d.Update(context.Background(), tools.DepsUpdate{Dir: "/w", Preview: true})
+	if err != nil || plan.Error != "" || !slices.Equal(plan.Notes, []string{"warning: registry corp could not be asked"}) {
+		t.Errorf("plan %+v (%v)", plan, err)
+	}
+}

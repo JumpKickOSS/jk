@@ -4,7 +4,9 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkBuildEditor;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -22,7 +24,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -192,22 +196,26 @@ final class Deps {
 
     Map<String, Object> outdated(Map<String, Object> p) throws Exception {
         List<Object> out = new ArrayList<>();
+        List<String> only = J.strs(p, "packages");
+        Unasked unasked = new Unasked(J.bool(p, "offline"));
         for (String id : J.strs(p, "members")) {
             Members.Member m = member(id);
             Resolutions.Resolved r = resolved(m, p);
             JkBuild eff = resolutions.effective(m);
             LockGraph g = LockGraph.of(eff, r.lock(), m.dir(), features(p));
-            RepoGroup repos = resolutions.repositories(eff, JkStores.storeCas());
+            Map<String, IOException> stale = Collections.synchronizedMap(new LinkedHashMap<>());
+            RepoGroup repos = resolutions.repositories(eff, JkStores.storeCas(), stale::putIfAbsent);
             List<Object> updates = new ArrayList<>();
             for (String root : new TreeSet<>(g.declaredRoots())) {
                 Lockfile.Artifact a = g.artifact(root);
-                if (a == null) continue;
-                List<String> versions;
-                try {
-                    versions = repos.availableVersions(Coordinate.of(a.moduleGroup(), a.moduleArtifact(), a.version()));
-                } catch (IOException e) {
-                    continue; // a repository that cannot list it: nothing to say about it
-                }
+                if (a == null || !only.isEmpty() && only.stream().noneMatch(q -> matches(a, q))) continue;
+                stale.clear();
+                RepoGroup.Listing listing =
+                        repos.listing(Coordinate.of(a.moduleGroup(), a.moduleArtifact(), a.version()));
+                List<String> versions = listing.versions();
+                boolean none = versions.isEmpty();
+                listing.silent().forEach((repo, why) -> unasked.add(repo.name(), why, pkg(root), none));
+                stale.forEach((repo, why) -> unasked.add(repo, why, pkg(root), false));
                 String latest = newest(versions, null);
                 String compatible = newest(versions, major(a.version()));
                 if (latest == null || Versions.compare(latest, a.version()) <= 0) continue;
@@ -223,7 +231,56 @@ final class Deps {
             }
             out.add(J.obj("member", id, "pack", "java", "updates", updates));
         }
-        return J.obj("members", out);
+        return J.obj("members", out, "diagnostics", unasked.diagnostics());
+    }
+
+    /**
+     * The repositories {@code deps/outdated} could not ask, one diagnostic each: an error when that
+     * left a package with no version list at all, a warning when another repository or an older copy
+     * of the list answered, or the asker is offline and so asked for none.
+     */
+    private static final class Unasked {
+
+        /** How many packages a message names before it counts them; its data lists every one. */
+        private static final int NAMED = 3;
+
+        private record Silence(IOException why, Set<String> packages, Set<String> unlisted) {}
+
+        private final boolean offline;
+        private final Map<String, Silence> silences = new LinkedHashMap<>();
+
+        Unasked(boolean offline) {
+            this.offline = offline;
+        }
+
+        void add(String repository, IOException why, String pkg, boolean unlisted) {
+            Silence s = silences.computeIfAbsent(repository, r -> new Silence(why, new TreeSet<>(), new TreeSet<>()));
+            s.packages().add(pkg);
+            if (unlisted && !offline && Errors.inChain(why, OfflineException.class) == null) {
+                s.unlisted().add(pkg);
+            }
+        }
+
+        List<Object> diagnostics() {
+            List<Object> out = new ArrayList<>();
+            silences.forEach((repository, s) -> {
+                List<String> all = List.copyOf(s.packages());
+                String named = all.size() <= NAMED
+                        ? String.join(", ", all)
+                        : String.join(", ", all.subList(0, NAMED)) + " and " + (all.size() - NAMED) + " more";
+                out.add(J.obj(
+                        "severity",
+                        s.unlisted().isEmpty() ? "warning" : "error",
+                        "code",
+                        "java:unanswered",
+                        "message",
+                        "repository " + repository + " could not be asked for newer versions of " + named + ": "
+                                + s.why().getMessage(),
+                        "data",
+                        J.obj("repository", repository, "packages", all)));
+            });
+            return out;
+        }
     }
 
     /** The first numeric segment of a Maven version, or null when it has none. */

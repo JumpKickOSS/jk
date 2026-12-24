@@ -8,11 +8,13 @@ import cc.jumpkick.host.HeldOpen;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.ConnectFaults;
+import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,6 +23,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -651,6 +654,33 @@ public final class RepoGroup {
      */
     public List<String> availableVersions(Coordinate coord, Set<String> wanted, boolean snapshots)
             throws IOException, InterruptedException {
+        return availableVersions(coord, wanted, snapshots, null);
+    }
+
+    /**
+     * The release versions the repositories list of a {@code group:artifact}, and the repositories
+     * that were asked for them and gave no answer, each with its failure, in the order asked.
+     */
+    public record Listing(List<String> versions, Map<MavenRepo, IOException> silent) {}
+
+    /**
+     * {@link #availableVersions(Coordinate)} for a caller that says which repositories did not
+     * answer: none stops the walk, one that got no answer and one that answered an error alike, and
+     * no list of versions remembered from an earlier ask hides either.
+     */
+    public Listing listing(Coordinate coord) throws InterruptedException {
+        Map<MavenRepo, IOException> silent = new LinkedHashMap<>();
+        try {
+            return new Listing(availableVersions(coord, Set.of(), false, silent), silent);
+        } catch (IOException unread) {
+            throw new UncheckedIOException(unread); // none of a repository's: silent takes those
+        }
+    }
+
+    /** As above; {@code silent}, when given, takes each repository that did not answer. */
+    private List<String> availableVersions(
+            Coordinate coord, Set<String> wanted, boolean snapshots, @Nullable Map<MavenRepo, IOException> silent)
+            throws IOException, InterruptedException {
         // The session's offline flag changes what MavenRepo.availableVersions even measures for a
         // remote repository (local store listing vs remote metadata), so it is part of the question:
         // an --offline session's [] must not poison an online session for the TTL, nor may
@@ -662,7 +692,7 @@ public final class RepoGroup {
         // repository's answer speaks for the process that holds the port right now.
         boolean force = MavenMetadataCache.forceRevalidate()
                 || SessionContext.current().config().forceOr(false);
-        boolean memoable = !force && memoizesEveryRepo();
+        boolean memoable = !force && silent == null && memoizesEveryRepo();
         List<MavenRepo> eligible = eligibleRepos(coord);
         List<MavenRepo> candidates = new ArrayList<>(eligible);
         candidates.addAll(lastResortRepos(coord, eligible));
@@ -727,6 +757,10 @@ public final class RepoGroup {
                 } catch (MavenRepo.RepositoryUnreachableException dead) {
                     // Nothing answers there: the resolve stops, as on the POM leg, unless the
                     // repository is one it goes on without.
+                    if (silent != null) {
+                        silent.put(repo, dead);
+                        continue;
+                    }
                     if (!repo.passedOver()) throw dead;
                     passOver(repo);
                     passedOver = true;
@@ -735,6 +769,10 @@ public final class RepoGroup {
                     // One remote's 429, 5xx or reset is that remote's problem, not an answer about the
                     // coordinate: the remaining candidates are still asked. Said once per run per
                     // repository, because a warm multi-repo lock asks this hundreds of times.
+                    if (silent != null) {
+                        silent.put(repo, transport);
+                        continue;
+                    }
                     if (firstFailure == null) firstFailure = transport;
                     said.add(FetchFanOut.answer(repo, transport));
                     RunNotices.warnOnce(
@@ -743,6 +781,8 @@ public final class RepoGroup {
                                     + "); trying the others");
                     continue;
                 }
+                // Offline a remote repository's versions are those the store holds of it: it was not asked.
+                if (silent != null && offline && !repo.local()) silent.put(repo, new OfflineException(repo.baseUrl()));
                 if (found.isEmpty()) said.add(FetchFanOut.answer(repo, null));
                 fold(found, repo, snapshots, union);
                 releaseFound |= union.stream().anyMatch(v -> !Versions.isSnapshot(v));

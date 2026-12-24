@@ -69,7 +69,14 @@ class JkdFetchTest {
     void aVersionListIsKeptForADayAndAStaleOneAnswersARefusal(@TempDir Path tmp) throws Exception {
         Path metadata = tmp.resolve("store/metadata");
         FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
-        JkdFetch fetch = new JkdFetch(jkd, "central", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+        List<String> stale = new ArrayList<>();
+        JkdFetch fetch = new JkdFetch(
+                jkd,
+                "central",
+                RepoTransport.class.cast(null),
+                metadata,
+                noMirror(tmp),
+                (realm, why) -> stale.add(realm + ": " + why.getMessage()));
 
         // The first ask goes to jkd and is kept under jk's key; the second is answered from disk.
         assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>fresh</metadata>");
@@ -80,9 +87,11 @@ class JkdFetchTest {
 
         // A day later the list is asked again; a refusal (Central's rate limit) answers the stale copy.
         Files.setLastModifiedTime(body, FileTime.from(Instant.now().minus(Duration.ofHours(25))));
+        assertThat(stale).isEmpty();
         jkd.refuse = true;
         assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>fresh</metadata>");
         assertThat(jkd.asked).hasSize(2);
+        assertThat(stale).singleElement().asString().startsWith("central: ").contains("HTTP 429");
 
         // Without a copy the refusal is the answer.
         Files.delete(body);

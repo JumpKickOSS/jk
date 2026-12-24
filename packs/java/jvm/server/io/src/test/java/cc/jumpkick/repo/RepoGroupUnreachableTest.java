@@ -196,6 +196,32 @@ class RepoGroupUnreachableTest {
         assertThat(dead.unreachableFault()).contains("Connection refused");
     }
 
+    /**
+     * A listing names the repository that did not answer, whatever the others list and whatever an
+     * earlier ask left in the memo; when none answered it is empty, and not a failure.
+     */
+    @Test
+    void a_listing_names_each_repository_that_did_not_answer(@TempDir Path tmp) throws Exception {
+        Cas cas = new Cas(tmp.resolve("cas"));
+        Coordinate lib = Coordinate.of("com.example", "lib", "0");
+        MavenRepo good = good(tmp, cas);
+        for (boolean optional : new boolean[] {true, false}) {
+            MavenRepo dead = dead(new Refusing(), cas).withOptional(optional);
+            RepoGroup both = new RepoGroup(List.of(dead, good));
+            if (optional) both.availableVersions(lib);
+            RepoGroup.Listing listing = both.listing(lib);
+            assertThat(listing.versions()).containsExactly("1.0");
+            assertThat(listing.silent()).containsOnlyKeys(dead);
+
+            RepoGroup.Listing alone = new RepoGroup(List.of(dead)).listing(lib);
+            assertThat(alone.versions()).isEmpty();
+            assertThat(alone.silent()).containsOnlyKeys(dead);
+        }
+        RepoGroup.Listing answered = new RepoGroup(List.of(good)).listing(lib);
+        assertThat(answered.versions()).containsExactly("1.0");
+        assertThat(answered.silent()).isEmpty();
+    }
+
     /** A loopback repository is a developer's local Nexus: passable without saying so, like an optional one. */
     @Test
     void a_loopback_repository_that_refuses_the_connection_is_passed_over(@TempDir Path tmp) throws Exception {
