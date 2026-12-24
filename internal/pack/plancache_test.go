@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1253,6 +1254,42 @@ func TestStampSetTreeLinkCycle(t *testing.T) {
 				t.Fatal("a file below the link was not seen")
 			}
 		})
+	}
+}
+
+// Two links side by side to one directory are no cycle: the tree below each is stamped.
+func TestStampSetTreeSharedByLinks(t *testing.T) {
+	defer setRacyWindow(0)()
+	root, shared := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(shared, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"a", "b"} {
+		if err := os.Symlink(shared, filepath.Join(root, n)); err != nil {
+			t.Skipf("no links here: %v", err)
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	st := newStampSet(time.Now(), "")
+	if why := st.addReported(&protocol.PlanReads{Trees: []string{root}}); why != "" {
+		t.Fatal(why)
+	}
+	for _, rel := range []string{"a", "a/deep", "b", "b/deep"} {
+		if !st.dirs[filepath.Join(root, rel)].exists {
+			t.Errorf("%s is not stamped", rel)
+		}
+	}
+}
+
+// A file system that gives no identity, or the one that stands for none, says nothing of cycles.
+func TestIdentityOf(t *testing.T) {
+	for _, c := range []struct {
+		ino uint64
+		ok  bool
+	}{{0, false}, {math.MaxUint64, false}, {1, true}, {math.MaxUint64 - 1, true}} {
+		if id, ok := identityOf(fstamp.Stamp{Dev: 7, Ino: c.ino}); ok != c.ok || ok && id != (identity{7, c.ino}) {
+			t.Errorf("identityOf(ino %d) = %v, %v; want %v", c.ino, id, ok, c.ok)
+		}
 	}
 }
 

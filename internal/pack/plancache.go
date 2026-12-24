@@ -10,6 +10,7 @@ import (
 	"hash"
 	"io/fs"
 	"maps"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1047,10 +1048,9 @@ func (s *stampSet) addStampTree(root string) bool { return s.walkTree(root, true
 func (s *stampSet) walkTree(root string, exact bool) bool {
 	root = filepath.Clean(root)
 	n := 0
-	type identity struct{ dev, ino uint64 }
 	within := map[identity]bool{} // the directories the walk is in
-	var walk func(dir string) bool
-	walk = func(dir string) bool {
+	var walk func(dir string, linked bool) bool
+	walk = func(dir string, linked bool) bool {
 		if d, ok := s.dirs[dir]; ok && !s.listed[dir] && (d.exact || !exact) {
 			return true
 		}
@@ -1070,12 +1070,14 @@ func (s *stampSet) walkTree(root string, exact bool) bool {
 		if err != nil || !fi.IsDir() {
 			return false
 		}
-		if id := (identity{st.Dev, st.Ino}); id.ino != 0 {
-			if within[id] {
-				return true // a link back to a directory above it: the link is in its own directory's listing
+		if id, ok := identityOf(st); ok {
+			if linked && within[id] {
+				return true // a link back to a directory above it: its own directory's listing holds the link
 			}
-			within[id] = true
-			defer delete(within, id)
+			if !within[id] {
+				within[id] = true
+				defer delete(within, id)
+			}
 		}
 		ents, err := os.ReadDir(dir)
 		if errors.Is(err, fs.ErrPermission) {
@@ -1096,13 +1098,22 @@ func (s *stampSet) walkTree(root string, exact bool) bool {
 			if s.skip != "" && sub == s.skip {
 				continue
 			}
-			if !walk(sub) {
+			if !walk(sub, !e.IsDir()) {
 				return false
 			}
 		}
 		return true
 	}
-	return walk(root)
+	return walk(root, false)
+}
+
+// identity is which directory a path names, whatever links lead there.
+type identity struct{ dev, ino uint64 }
+
+// identityOf is the identity a stamp gives, false where the file system gives none: 0, or all ones,
+// which Windows answers for a file whose ID does not fit in 64 bits (ReFS).
+func identityOf(st fstamp.Stamp) (identity, bool) {
+	return identity{st.Dev, st.Ino}, st.Ino != 0 && st.Ino != math.MaxUint64
 }
 
 // refusal is the stamp of a directory that may not be read.
