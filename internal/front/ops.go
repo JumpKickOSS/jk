@@ -114,6 +114,9 @@ func (o mcpOps) AffectedTests(ctx context.Context, dir, since string, limit int)
 		members = append(members, m.Member)
 	}
 	out := map[string]any{"files": len(r.Files), "members": members, "tests": tests, "note": r.Note}
+	if lines, _ := problems(r.Diagnostics); len(lines) > 0 {
+		out["warnings"] = lines
+	}
 	if len(r.Tests) > limit {
 		out["more"] = len(r.Tests) - limit
 	}

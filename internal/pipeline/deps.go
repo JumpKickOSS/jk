@@ -204,8 +204,13 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 		return out, err
 	}
 	if !in.DryRun {
-		all, edges := p.readMembers(ctx, e)
-		out.Relock = relockMembers(w, memberGraph(all, edges), id, whole)
+		_, uses, unread := p.readMembers(ctx, e)
+		out.Relock = relockMembers(w, usersToLock(uses, []string{id}, unread), id, whole)
+		for _, u := range unread {
+			if !in.Update && !slices.Contains(out.Relock, u.id) { // jk update's lock job says it
+				out.Diagnostics = append(out.Diagnostics, u.warning(notLocked))
+			}
+		}
 	}
 	manifests := map[string]bool{}
 	for _, mid := range w.IDs() {
@@ -231,18 +236,29 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	return out, nil
 }
 
+// notLocked is what a member not read means to a lock job.
+const notLocked = "its rows stay as they are, and if it uses what moved, run `jk lock` once it reads"
+
+// usersToLock is the members a lock job resolves beside ids for using one of them: those that were
+// read, and none a project outside the workspace has, which every job includes by itself.
+func usersToLock(uses memberUses, ids []string, unread []unreadMember) []string {
+	return slices.DeleteFunc(uses.users(ids...), func(id string) bool {
+		return workspace.IsIncluded(id) || slices.ContainsFunc(unread, func(u unreadMember) bool { return u.id == id })
+	})
+}
+
 // relockMembers is what the lock job after an edit of member id resolves beside its own scope: id,
-// every member that uses id (by uses, the members' graph), whose locks hold what it brings them, and
-// where the lock was whole, every other member of id's pack, so that it stays whole (a lock not all of
-// a pack's members answered for is out of date to a CI).
-func relockMembers(w *workspace.Workspace, uses *workspace.Graph, id string, whole bool) []string {
+// its users, whose locks hold what it brings them, and where the lock was whole, every other member of
+// id's pack, so that it stays whole (a lock not all of a pack's members answered for is out of date to
+// a CI).
+func relockMembers(w *workspace.Workspace, users []string, id string, whole bool) []string {
 	out := []string{id}
 	add := func(m string) {
 		if !slices.Contains(out, m) {
 			out = append(out, m)
 		}
 	}
-	for _, m := range uses.Dependents(out) {
+	for _, m := range users {
 		add(m)
 	}
 	if whole {

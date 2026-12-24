@@ -338,8 +338,6 @@ final class Resolutions {
                 ev.emit("progress", J.obj("done", ++done[0], "total", ids.size()));
             });
         }
-        Object behind = Behind.warning(Behind.of(hold, members, solved, lockIn));
-        if (behind != null) diags.add(behind);
         List<Object> guards = guardLocks.rows(sectionIn, ids, mode, offline, diags);
         // A frozen resolve moves nothing: the section goes back as it came, its rows in the order a merge
         // left them.
@@ -362,13 +360,16 @@ final class Resolutions {
         long errors = diags.stream()
                 .filter(d -> d instanceof Map<?, ?> m && "error".equals(m.get("severity")))
                 .count();
+        boolean whole = errors <= refused[0];
+        Object behind = whole ? Behind.warning(Behind.of(hold, members, solved, lockIn)) : null;
+        if (behind != null) diags.add(behind); // a section not written leaves nobody behind
         return J.obj(
                 "packages",
                 new ArrayList<Object>(packages.values()),
                 "changes",
                 changes.isEmpty() ? null : changes,
                 "lock",
-                section.isEmpty() || errors > refused[0] ? null : section,
+                whole && !section.isEmpty() ? section : null,
                 "diagnostics",
                 diags,
                 "reads",

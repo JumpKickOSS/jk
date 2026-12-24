@@ -121,9 +121,10 @@ published artifact.
 
 `-m <member>` edits that member from any directory of the workspace, and locks it with the members
 that use it; a lock that was up to date is so for every member after it. `jk update` in one member,
-or with `-m`, moves the versions of that member and of those it depends on; the others keep theirs. One of them
-that uses a member moved can then run a library older than that member now compiles against: `jk
-update` warns, naming the member, the library, both versions and the `jk update -m` that moves it too.
+or with `-m`, moves the versions of that member and of those it depends on; the others keep theirs.
+One of them that uses a member moved can then run a library older than that member now compiles
+against: `jk update` warns, naming the member, the library, both versions and the `jk update -m`
+that moves it too, or the selector, managed version or BOM that holds it.
 
 Edits keep the file's comments and land in the right `[java.*-dependencies]` table. `deps` replies
 with what the manifest now declares, then the lock's verdict; no separate lock step is needed

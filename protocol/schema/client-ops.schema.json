@@ -42,6 +42,13 @@
     "AffectedResult": {
       "additionalProperties": false,
       "properties": {
+        "diagnostics": {
+          "description": "A warning for each member that could not be read: what it uses is not known, so any change selects it.",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Diagnostic"
+          },
+          "type": "array"
+        },
         "everything": {
           "type": "boolean"
         },

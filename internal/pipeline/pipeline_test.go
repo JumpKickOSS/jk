@@ -119,6 +119,36 @@ func TestSelectMembers(t *testing.T) {
 	}
 }
 
+// What uses a member is found through a loop, and past an id no member has.
+func TestMemberUses(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"jk.toml":        "name = \"ws\"\n[workspace]\nmembers = [\"lib\", \"kit\", \"app\", \"top\", \"other\"]\n",
+		"lib/go.mod":     "module example.com/lib\n\ngo 1.25\n",
+		"kit/go.mod":     "module example.com/kit\n\ngo 1.25\n",
+		"app/go.mod":     "module example.com/app\n\ngo 1.25\n",
+		"top/go.mod":     "module example.com/top\n\ngo 1.25\n",
+		"top/jk.toml":    "[uses]\napp = \"library\"\n",
+		"other/go.mod":   "module example.com/other\n\ngo 1.25\n",
+		"other/other.go": "package other\n",
+	})
+	claims, err := workspace.ClaimsFromDescriptors(nil, gopack.New(gopack.Options{}).Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := workspace.Load(root, workspace.LoadOptions{Claims: claims})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uses := usesOf(w, map[string][]string{"lib": {"kit"}, "kit": {"lib"}, "app": {"@gone", "lib"}, "gone": {"lib"}})
+	if got := uses.users("lib"); !slices.Equal(got, []string{"kit", "app", "top"}) {
+		t.Errorf("lib is used by %v", got)
+	}
+	if got := uses.closure("top"); !slices.Equal(got, []string{"top", "app", "lib", "kit"}) {
+		t.Errorf("top uses %v", got)
+	}
+}
+
 // The lock job after an edit resolves the member edited and every member that uses it, and where the
 // lock was whole every member of the pack.
 func TestRelockMembers(t *testing.T) {
@@ -149,7 +179,7 @@ func TestRelockMembers(t *testing.T) {
 		{"lib", false, []string{"lib", "app"}}, // app's lock holds what lib brings it
 		{"lib", true, []string{"lib", "app", ".", "tools"}},
 	} {
-		if got := relockMembers(w, w.Graph(), c.edited, c.whole); !slices.Equal(got, c.want) {
+		if got := relockMembers(w, usesOf(w, nil).users(c.edited), c.edited, c.whole); !slices.Equal(got, c.want) {
 			t.Errorf("%s edited: %v, want %v", c.edited, got, c.want)
 		}
 	}

@@ -624,6 +624,11 @@ func (c *client) affected(ctx context.Context, inv *args.Invocation) (protocol.A
 	d, con, code, ok := c.opsCall(ctx, inv, "Selective", "build/affected", func(dir string) any {
 		return protocol.AffectedParams{Dir: dir, Since: since, Files: inv.Values("files")}
 	}, &r)
+	if ok && !(d.Machine && inv.Command != nil && inv.Command.Name == "resolve") { // its record holds them
+		for _, w := range r.Diagnostics {
+			con.Diagnostic(w, c.boolSetting(inv, "verbose"))
+		}
+	}
 	return r, d, con, code, ok
 }
 

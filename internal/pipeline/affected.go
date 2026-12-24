@@ -17,6 +17,7 @@ import (
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -41,7 +42,7 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 	if err != nil {
 		return protocol.AffectedResult{}, err
 	}
-	w, extra := p.readMembers(ctx, e)
+	w, uses, unread := p.readMembers(ctx, e)
 	res := protocol.AffectedResult{Root: loc.Root}
 	files := in.Files
 	if len(files) == 0 {
@@ -119,10 +120,20 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 	for _, id := range ids {
 		res.Members = append(res.Members, protocol.AffectedMember{Member: id, Changed: true})
 	}
-	g := memberGraph(w, extra)
-	for _, id := range g.Dependents(ids) {
+	if len(ids) > 0 {
+		// A member not read may use any that changed: it is selected, with those that use it.
+		for _, u := range unread {
+			res.Diagnostics = append(res.Diagnostics, u.warning("it is selected, whatever changed"))
+			if w.Member(u.id) != nil && !changed[u.id] {
+				changed[u.id] = true
+				ids = append(ids, u.id)
+				res.Members = append(res.Members, protocol.AffectedMember{Member: u.id})
+			}
+		}
+	}
+	for _, id := range uses.users(ids...) {
 		via := ""
-		for _, d := range g.Closure([]string{id}) {
+		for _, d := range uses.closure(id) {
 			if changed[d] && d != id {
 				via = d
 				break
@@ -222,33 +233,93 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 	return res, nil
 }
 
-// memberGraph is w's members' graph over their manifests' edges and those their packs report (extra,
-// readMembers'); the manifests' alone where the two make a cycle.
-func memberGraph(w *workspace.Workspace, extra map[string][]string) *workspace.Graph {
-	if len(extra) > 0 {
-		if g, err := w.GraphWith(extra); err == nil {
-			return g
+// memberUses is what each member of a workspace uses directly: its manifest's [uses] and what its
+// pack reports of it (member/read's dependsOn). Members may use each other in a loop (one's tests the
+// other), and an id no member has is no edge: a git repository's project that only a job included.
+type memberUses struct {
+	order []string // every member, included ones last
+	uses  map[string][]string
+}
+
+func usesOf(w *workspace.Workspace, reported map[string][]string) memberUses {
+	u := memberUses{uses: map[string][]string{}}
+	for _, m := range w.Members() {
+		u.order = append(u.order, m.ID)
+		for _, x := range m.Uses {
+			u.uses[m.ID] = append(u.uses[m.ID], x.Member)
+		}
+		for _, id := range reported[m.ID] {
+			if w.Member(id) != nil {
+				u.uses[m.ID] = append(u.uses[m.ID], id)
+			}
 		}
 	}
-	return w.Graph()
+	return u
+}
+
+// reach is ids and every member along edges from them, nearest first.
+func reach(ids []string, edges map[string][]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(ids []string) {
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	add(ids)
+	for i := 0; i < len(out); i++ {
+		add(edges[out[i]])
+	}
+	return out
+}
+
+// closure is ids and every member they use, directly or not, nearest first.
+func (u memberUses) closure(ids ...string) []string { return reach(ids, u.uses) }
+
+// users is every member that uses one of ids, directly or not, ids excluded, in the members' order.
+func (u memberUses) users(ids ...string) []string {
+	usedBy := map[string][]string{}
+	for id, uses := range u.uses {
+		for _, used := range uses {
+			usedBy[used] = append(usedBy[used], id)
+		}
+	}
+	reached := reach(ids, usedBy)
+	return slices.DeleteFunc(slices.Clone(u.order), func(id string) bool {
+		return slices.Contains(ids, id) || !slices.Contains(reached, id)
+	})
+}
+
+// unreadMember is a member whose pack did not read it, or refused its manifest: what it uses is not
+// known.
+type unreadMember struct{ id, why string }
+
+// warning says so, and what is made of it.
+func (u unreadMember) warning(so string) protocol.Diagnostic {
+	return protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:member-unread",
+		Message: fmt.Sprintf("member %s could not be read, so what it uses is not known: %s: %s", u.id, so, u.why)}
 }
 
 // readMembers reads e's members through their packs (member/read, through the plan cache) once
-// for each workspace e holds (a reload after an edit to a manifest or lock is a new one): the edges the packs report (dependsOn) and the
-// projects on disk the members build from source, which join e's workspace as a build's plan has
-// them join (included members, read in turn). A fresh daemon so maps a change as one that has
-// built. A read that fails leaves what it would have said out. It answers the workspace and the
-// member edges a change is mapped over.
-func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Workspace, map[string][]string) {
+// for each workspace e holds (a reload after an edit to a manifest or lock is a new one): the edges
+// the packs report (dependsOn) and the projects on disk the members build from source, which join e's
+// workspace as a build's plan has them join (included members, read in turn). A fresh daemon so maps a
+// change as one that has built. It answers the workspace, what its members use, and those that could
+// not be read, which are read again the next time.
+func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Workspace, memberUses, []unreadMember) {
 	e.mu.Lock()
 	w0, mgr := e.w, e.mgr
 	if e.readW == w0 || mgr == nil {
 		defer e.mu.Unlock()
-		return w0, maps.Clone(e.dependsOn)
+		return w0, usesOf(w0, e.dependsOn), nil
 	}
 	e.mu.Unlock()
 	w := w0
-	deps := map[string][]string{}
+	var deps map[string][]string
+	var unread []unreadMember
 	opts := workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers}
 	for range 8 {
 		held := map[string]bool{}
@@ -258,23 +329,17 @@ func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Work
 			}
 		}
 		var incs []protocol.Include
+		deps, unread = map[string][]string{}, nil
 		for _, m := range w.Members() {
-			id := m.ID
 			if m.Primary == "" {
 				continue
 			}
-			if _, err := mgr.Host(m.Primary); err != nil {
-				continue
-			}
-			params, err := w.MemberRead(id, m.Primary)
+			rd, err := readMember(ctx, w, mgr, m)
 			if err != nil {
+				unread = append(unread, unreadMember{m.ID, err.Error()})
 				continue
 			}
-			rd, err := mgr.ReadMember(ctx, m.Primary, params)
-			if err != nil {
-				continue
-			}
-			deps[id] = rd.DependsOn
+			deps[m.ID] = rd.DependsOn
 			for _, in := range rd.Includes {
 				if d := filepath.Clean(in.Dir); in.Git == "" && filepath.IsAbs(d) && !held[d] && w.MemberAt(d) == "" {
 					held[d] = true
@@ -287,6 +352,9 @@ func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Work
 		}
 		w2, err := w.Include(incs, opts)
 		if err != nil {
+			for _, in := range incs {
+				unread = append(unread, unreadMember{in.Name, err.Error()})
+			}
 			break
 		}
 		w = w2
@@ -308,9 +376,31 @@ func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Work
 		e.dependsOn[id] = slices.Clone(d)
 	}
 	if e.w == w0 { // else a job or a reload moved the workspace meanwhile: this answer still reads w
-		e.w, e.readW = w, w
+		e.w = w
+		if len(unread) == 0 {
+			e.readW = w
+		}
 	}
-	return w, maps.Clone(e.dependsOn)
+	return w, usesOf(w, e.dependsOn), unread
+}
+
+// readMember is what m's pack reads of it; a manifest the pack refuses is an error, as what it answers
+// beside one leaves out what m uses.
+func readMember(ctx context.Context, w *workspace.Workspace, mgr *pack.Manager, m *workspace.Member) (protocol.MemberReadResult, error) {
+	params, err := w.MemberRead(m.ID, m.Primary)
+	if err != nil {
+		return protocol.MemberReadResult{}, err
+	}
+	rd, err := mgr.ReadMember(ctx, m.Primary, params)
+	if err != nil {
+		return rd, err
+	}
+	for _, d := range rd.Diagnostics {
+		if d.Severity == protocol.SeverityError {
+			return rd, errors.New(d.Message)
+		}
+	}
+	return rd, nil
 }
 
 // includedRoots are the roots of the projects on disk w's members build from source (not those

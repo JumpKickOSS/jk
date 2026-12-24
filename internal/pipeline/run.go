@@ -273,10 +273,16 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		if len(moving) > 0 {
 			// What uses a member that moves is locked beside it, as it is, for its pack to say what
 			// stays behind.
-			var edges map[string][]string
-			w, edges = p.readMembers(pack.WithJobEnv(ctx, job.Request.Env), e)
-			g := memberGraph(w, edges)
-			reached = append(slices.Clone(reached), g.Dependents(g.Closure(moving))...)
+			var uses memberUses
+			var unread []unreadMember
+			w, uses, unread = p.readMembers(pack.WithJobEnv(ctx, job.Request.Env), e)
+			moved := uses.closure(moving...)
+			reached = append(slices.Clone(reached), usersToLock(uses, moved, unread)...)
+			for _, u := range unread {
+				if !slices.Contains(moved, u.id) && !slices.Contains(reached, u.id) { // one the job plans says so itself
+					emit(&protocol.DiagnosticEvent{Diagnostic: u.warning(notLocked)})
+				}
+			}
 		}
 		for _, id := range reached {
 			if w.Member(id) == nil {

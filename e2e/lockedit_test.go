@@ -431,7 +431,7 @@ func TestJavaUpdateSaysWhoStaysBehind(t *testing.T) {
 		t.Fatalf("jk lock: %s", r)
 	}
 	behind := func(member, version, uses, moved string) string {
-		return member + " keeps " + g + ":ranged " + version + " and uses " + uses + ", which now compiles against " + moved
+		return member + " keeps " + g + ":ranged " + version + " but uses " + uses + " as now compiled against " + moved
 	}
 	for _, c := range []struct {
 		publish string
@@ -459,7 +459,7 @@ func TestJavaUpdateSaysWhoStaysBehind(t *testing.T) {
 				t.Errorf("jk %v says %d times, want once: %s\n%s", c.args, strings.Count(out, w), w, r)
 			}
 		}
-		if n := strings.Count(out, "now compiles against"); n != len(c.want) && c.want == nil {
+		if n := strings.Count(out, "as now compiled against"); n != len(c.want) && c.want == nil {
 			t.Errorf("jk %v says a member stays behind: %s", c.args, r)
 		}
 		if strings.Contains(out, "other keeps") {

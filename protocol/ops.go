@@ -293,6 +293,9 @@ type AffectedResult struct {
 	// member.
 	Everything bool   `json:"everything,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Diagnostics warn of each member that could not be read: what it uses is not known, so any
+	// change selects it.
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
 }
 
 // AffectedMember is one member a change reaches.
