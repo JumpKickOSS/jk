@@ -202,6 +202,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   listed at all it is an error, and `jk update` changes nothing; when another repository, or a copy
   of the list from an earlier day, answered instead, or the repository is `optional`, it is a
   warning.
+- **Java: `jk outdated`, `jk update`, `jk why` and `jk add` without a version ask the repositories of
+  the workspace's root for a member's packages.** They asked only those the member itself declares.
 
 ## 0.74.0
 

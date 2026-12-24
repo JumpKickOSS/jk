@@ -55,6 +55,11 @@ final class Deps {
         this.resolutions = resolutions;
     }
 
+    /** {@code m}'s manifest with the repositories its lock resolves through, the workspace root's among them. */
+    private JkBuild asks(Members.Member m) {
+        return MemberSolve.repositories(members, m, resolutions.effective(m));
+    }
+
     /** The resolution of {@code id}: the one deps/resolve made, else read from the lock section given. */
     private Resolutions.Resolved resolved(Members.Member m, Map<String, Object> p) throws Exception {
         Resolutions.Resolved r = resolutions.get(m.id());
@@ -150,7 +155,7 @@ final class Deps {
                     List<Object> chain = new ArrayList<>();
                     for (Provenance.Task t : path.steps()) chain.add(pkg(t.module()) + "@" + t.version());
                     if (edges == null)
-                        edges = new EdgeSelectors(resolutions.repositories(eff, JkStores.storeCas()), r.lock());
+                        edges = new EdgeSelectors(resolutions.repositories(asks(m), JkStores.storeCas()), r.lock());
                     paths.add(J.obj("chain", chain, "scope", scopes(a), "rule", rule(g, edges, path, a)));
                 }
             }
@@ -204,7 +209,7 @@ final class Deps {
             JkBuild eff = resolutions.effective(m);
             LockGraph g = LockGraph.of(eff, r.lock(), m.dir(), features(p));
             Map<String, IOException> stale = Collections.synchronizedMap(new LinkedHashMap<>());
-            RepoGroup repos = resolutions.repositories(eff, JkStores.storeCas(), stale::putIfAbsent);
+            RepoGroup repos = resolutions.repositories(asks(m), JkStores.storeCas(), stale::putIfAbsent);
             List<Object> updates = new ArrayList<>();
             for (String root : new TreeSet<>(g.declaredRoots())) {
                 Lockfile.Artifact a = g.artifact(root);
@@ -381,7 +386,7 @@ final class Deps {
             String version = J.str(add, "version");
             if (version == null || version.isBlank()) version = n.version();
             if (version == null || version.isBlank() || version.equals("latest")) {
-                if (repos == null) repos = resolutions.repositories(resolutions.effective(m), JkStores.storeCas());
+                if (repos == null) repos = resolutions.repositories(asks(m), JkStores.storeCas());
                 version = StableVersions.newest(repos, n.group(), n.artifact());
             }
             String table = scope.tomlTable();
