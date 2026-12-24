@@ -300,6 +300,35 @@ func relock(t *testing.T, m *earlyMirror, dir, gate string, hold, fail bool) {
 	}
 }
 
+// A member's compiles start ahead of the rest of a resolve only where a build may follow it: not on main
+// rows that already say this machine cannot build from the lock.
+func TestJavaNoEarlyCompileOfARefusedLock(t *testing.T) {
+	m := newEarlyMirror(t)
+	for _, ga := range [][2]string{{"org.junit.platform", "junit-platform-launcher"}, {"org.junit.jupiter", "junit-jupiter"}} {
+		m.publish(t, ga[0], ga[1])
+		m.metadata(ga[0], ga[1])
+	}
+	e, trace := earlyEnvOf(t, m)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	nativeModule(t, repo)
+	other := "darwin-arm64"
+	if hostPlatform() == other {
+		other = "linux-amd64"
+	}
+	for _, c := range []struct {
+		name, platform string
+		early          int
+	}{{"covered", hostPlatform(), 1}, {"refused", other, 0}} {
+		dir := nativeProject(t, root, c.name, repo, "\n[java.resolve]\nlock-platforms = [\""+c.platform+"\"]\n")
+		trace.next()
+		r := e.jk(dir, "build", "-S")
+		if n := count(trace.since("early.event"), "early.event"); (r.code == 0) != (c.early > 0) || n != c.early {
+			t.Errorf("jk build of the %s project: want %d early resolutions, got %d: %s", c.name, c.early, n, r)
+		}
+	}
+}
+
 func TestJavaEarlyCompiles(t *testing.T) {
 	m := newEarlyMirror(t)
 	m.publish(t, "com.fake", "alpha", "com/fake/Alpha")

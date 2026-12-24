@@ -341,6 +341,8 @@ final class Resolutions {
             Object lacking = lacking(made);
             if (lacking != null) diags.add(lacking);
             if (!leftOut.isEmpty() && !offline) diags.add(lackingTools(leftOut));
+            Object elsewhere = ask.builds() ? null : elsewhere(made);
+            if (elsewhere != null) diags.add(elsewhere);
             if (!leftOut.isEmpty()
                     || made.stream().anyMatch(l -> !l.unpublished().isEmpty()))
                 reads.put("uncacheable", "what nobody publishes yet is asked for again");
@@ -363,17 +365,25 @@ final class Resolutions {
                 reads);
     }
 
+    private static Map<String, Object> info(String message) {
+        return J.obj("severity", "info", "code", "java:lock", "message", message);
+    }
+
+    /** That no build on this machine may use {@code locks}, made for other platforms, or null: a build says it as its error. */
+    private static @Nullable Map<String, Object> elsewhere(Collection<Lockfile> locks) {
+        for (Lockfile lock : locks) {
+            FrozenCoverage.Gap gap = FrozenCoverage.otherPlatforms(lock, Platform.host());
+            if (gap != null)
+                return info("a build on this machine is refused by this lock: " + gap.what() + "; " + gap.remedy());
+        }
+        return null;
+    }
+
     /** The tools other platforms' rows go without, as {@link #lacking} says the artifacts. */
     private static Map<String, Object> lackingTools(Set<String> tools) {
-        return J.obj(
-                "severity",
-                "info",
-                "code",
-                "java:lock",
-                "message",
-                "nobody publishes the " + (tools.size() == 1 ? "tool " : "tools ") + String.join("; ", tools)
-                        + ": a step that runs it on that platform is refused; an online `jk lock` takes it if"
-                        + " somebody does by then");
+        return info("nobody publishes the " + (tools.size() == 1 ? "tool " : "tools ") + String.join("; ", tools)
+                + ": a step that runs it on that platform is refused; an online `jk lock` takes it if"
+                + " somebody does by then");
     }
 
     /**
@@ -399,13 +409,7 @@ final class Resolutions {
         if (platforms.isEmpty()) return null;
         List<String> each = new ArrayList<>();
         platforms.forEach((what, where) -> each.add(what + " for " + String.join(", ", where)));
-        return J.obj(
-                "severity",
-                "info",
-                "code",
-                "java:lock",
-                "message",
-                "no repository publishes " + String.join("; ", each) + ": a build there is refused");
+        return info("no repository publishes " + String.join("; ", each) + ": a build there is refused");
     }
 
     /** An observer that hands a solve's warnings to {@code warn}. */
@@ -645,7 +649,10 @@ final class Resolutions {
                     repos, m, applied, siblingModules(m), MemberSolve.settings(members, m, eff), tools);
             if (keep != null && !ask.updates()) {
                 JkBuild solved = eff;
-                lo.withMainDecided(rows -> keep.kept(m, solved, rows));
+                lo.withMainDecided(rows -> {
+                    // A lock no build here may follow is refused at its end: nothing starts on it.
+                    if (FrozenCoverage.platform(rows) == null) keep.kept(m, solved, rows);
+                });
             }
             boolean some = ask.updates() && !update.isEmpty();
             ResolveObserver warning = warning(warn);

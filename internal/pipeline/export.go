@@ -61,6 +61,9 @@ func (p *Pipeline) ProjectExport(ctx context.Context, in protocol.ExportParams) 
 	if err != nil {
 		return out, err
 	}
+	for _, d := range plan.Diagnostics {
+		out.Diagnostics = append(out.Diagnostics, d.Diagnostic)
+	}
 	byPack := map[string][]string{}
 	var packs []string
 	for _, m := range members {

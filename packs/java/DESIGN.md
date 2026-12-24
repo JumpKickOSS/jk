@@ -398,8 +398,8 @@ found alone.
 What nobody publishes today may be published tomorrow. A lock's answer that lacks anything, a tool
 included, is `uncacheable`, so jkd asks for it again, and a "not found" remembered from before the
 resolve began (`RepoMisses`, and `JkdFetch`'s on disk) is forgotten for just the platform's artifact
-or tool being asked for (`RepoGroup.forgetMiss`): one asking a lock (its
-checksum, then the file), whatever the members, and none for a build that reads the lock.
+or tool being asked for (`RepoGroup.forgetMiss`): once a lock for each repository it is asked of (its
+checksum, then the file), whatever the members, and never for a build that reads the lock.
 
 Another platform's tool (`ToolPins`) that no repository publishes is no row, and only a step that runs
 the tool is refused there, so it is no `unpublished` one; an online lock names it in one `info`

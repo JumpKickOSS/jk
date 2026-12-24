@@ -57,7 +57,7 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   for which of them. A build on a platform without its jar is refused by any lock, whichever machine
   wrote it, naming the jar, what needs it and the `exclude` that leaves it out on every platform;
   before, some built without the jar and said nothing. The build that makes such a lock is refused
-  too, and writes it. `jk tree`, `jk why` and `jk ide` answer all the same. Each online `jk lock` asks
+  too, and writes it. `jk tree`, `jk why`, `jk outdated`, `jk export` and `jk ide` answer, with a warning. Each online `jk lock` asks
   again for what the lock says nobody publishes, so a jar published since is taken. `jk lock` warns when the jar is this machine's
   own, or when one the lock held is published no more; `-v` and `-O jsonl` tell of the others. A
   platform added to `[java.resolve] lock-platforms` offline fails like a new dependency.

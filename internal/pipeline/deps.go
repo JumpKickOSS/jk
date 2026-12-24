@@ -76,7 +76,8 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 		return out, err
 	}
 	for _, d := range plan.Diagnostics {
-		if d.Severity == protocol.SeverityError {
+		// What the answer lacks, or what jk update's lock job is about to say itself.
+		if d.Severity == protocol.SeverityError || !in.Update {
 			out.Diagnostics = append(out.Diagnostics, d.Diagnostic)
 		}
 	}

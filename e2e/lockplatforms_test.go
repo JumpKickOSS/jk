@@ -404,7 +404,8 @@ tcnative = "org.demo:tcnative:1.0"
 
 // A build refuses the lock it just made for the reason, and in the words, the next one refuses it: this
 // machine is not on its list, or nobody publishes this machine's jar. The lock is written all the same,
-// as jk lock writes it, and what only asks about the project is answered, with that lock or with none.
+// as jk lock writes it, and what only asks about the project is answered, with that lock or with none,
+// saying in every output mode what the answer lacks.
 func TestJavaBuildRefusesTheLockItJustMade(t *testing.T) {
 	e := javaEnv(t)
 	root := t.TempDir()
@@ -427,10 +428,15 @@ func TestJavaBuildRefusesTheLockItJustMade(t *testing.T) {
 			manifest, lockFile := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
 			asks := func(when string) {
 				t.Helper()
-				for _, args := range [][]string{{"tree"}, {"why", "org.demo:tcnative"}, {"ide", "--print-model"}} {
-					if r := e.jk(dir, args...); r.code != 0 {
-						t.Errorf("jk %v with %s: %s", args, when, r)
+				for _, args := range [][]string{{"tree"}, {"why", "org.demo:tcnative"}, {"outdated"}, {"export", "maven", "--dry-run"}} {
+					for _, mode := range [][]string{nil, {"--no-ansi"}, {"-O", "jsonl"}} {
+						if r := e.jk(dir, append(slices.Clone(mode), args...)...); r.code != 0 || strings.Count(r.stdout+r.stderr, c.want) != 1 {
+							t.Errorf("jk %v %v with %s: want an answer, saying once %q, got %s", mode, args, when, c.want, r)
+						}
 					}
+				}
+				if r := e.jk(dir, "ide", "--print-model"); r.code != 0 {
+					t.Errorf("jk ide with %s: %s", when, r)
 				}
 			}
 			if r := e.jk(dir, "tree"); r.code != 0 {
@@ -441,6 +447,17 @@ func TestJavaBuildRefusesTheLockItJustMade(t *testing.T) {
 				t.Fatalf("jk lock: %s", r)
 			}
 			lock := read(t, lockFile)
+			if c.name == "narrowed" {
+				// Meant, more often than not: a fact for agents, and for a person who asks.
+				for _, l := range []struct {
+					args []string
+					said int
+				}{{[]string{"lock"}, 0}, {[]string{"lock", "-v"}, 1}, {[]string{"lock", "-O", "jsonl"}, 1}} {
+					if r := e.jk(dir, l.args...); r.code != 0 || strings.Count(r.stdout+r.stderr, c.want) != l.said {
+						t.Errorf("jk %v: want %d times %q, got %s", l.args, l.said, c.want, r)
+					}
+				}
+			}
 			asks("a lock builds here are refused over")
 			for _, args := range [][]string{{"build"}, {"test"}, {"run"}} {
 				_ = os.Remove(lockFile)
