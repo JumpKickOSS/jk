@@ -110,7 +110,7 @@ type Stores struct {
 // package directory's files from the real Maven repository (jars, POMs, checksums), its records
 // from the real store's central repository when present, and the store's library registry. It
 // skips t, naming them, when packages are not on this machine (an offline test could not resolve
-// them), unless JK_E2E_NETWORK=1 lets jkd fetch them. A package that is not in the Maven repository
+// them; under CI it fails), unless JK_E2E_NETWORK=1 lets jkd fetch them. A package that is not in the Maven repository
 // is taken from the store's repositories (repos/<id>/), where jk keeps what it fetched. Nothing is linked: the private copies share no file with the real stores.
 func Seed(t testing.TB, dir string, packages []string) Stores {
 	t.Helper()
@@ -189,7 +189,12 @@ func seed(t testing.TB, dir string, packages []string, fetches bool) Stores {
 	}
 	if len(missing) > 0 {
 		if !fetches {
-			t.Skipf("the fixtures' packages are not all on this machine (offline tests cannot fetch them; `env $(packs/java/test-seed.sh <build home>) go test …` seeds them); missing:\n  %s", strings.Join(missing, "\n  "))
+			// A CI job without its seed skipped 215 of its 233 tests and passed.
+			stop := t.Skipf
+			if os.Getenv("CI") != "" {
+				stop = t.Fatalf
+			}
+			stop("the fixtures' packages are not all on this machine (offline tests cannot fetch them; `env $(packs/java/test-seed.sh <build home>) go test …` seeds them); missing:\n  %s", strings.Join(missing, "\n  "))
 		}
 		// An e2e run that may reach the network (a clean machine, a fresh CI runner): jkd fetches them.
 		t.Logf("the fixtures' packages not on this machine are fetched by jkd:\n  %s", strings.Join(missing, "\n  "))

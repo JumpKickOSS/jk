@@ -204,8 +204,8 @@ jobs:
         shell: bash
         run: scripts/ci/e2e.sh -v
 
-  # The Java pack, assembled from its Java source (packs/java/jvm) for every job that needs it:
-  # the e2e suite with the pack, the Maven tests, the batteries, the network tests and self-host.
+  # The Java pack, assembled from its Java source (packs/java/jvm) for the Maven tests, the
+  # batteries, the network tests and self-host.
   # It runs no test, so those start as soon as there is a pack.
   java:
     name: java pack (ubuntu)
@@ -258,7 +258,7 @@ jobs:
       - name: The pack is ready
         id: kept
         run: echo "pack=ready" >>"$GITHUB_OUTPUT"
-      # The Maven tests' seed, made here on a miss, for the java-e2e and maven jobs.
+      # The Maven tests' seed, made here on a miss, for the maven job.
       - uses: ./.github/actions/maven-seed
         with:
           build: "true"
@@ -272,11 +272,13 @@ jobs:
 
   # The end-to-end suite and the pack's Go suites with the pack, in two halves side by side: about
   # 11,000 s of tests, which one 4-CPU runner did in the suite's whole 40 minutes. One half runs the
-  # tests of a pattern and the other skips that pattern, so together they run every test.
+  # tests of a pattern and the other skips that pattern, so together they run every test. Each
+  # assembles the pack itself: java-pack.sh also puts the packages the offline tests copy into the
+  # build home, which is too big to pass on, and they fail under CI without them.
   java-e2e:
     name: java pack e2e (${{ matrix.part }})
-    needs: java
-    if: ${{ !cancelled() && needs.java.outputs.pack == 'ready' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    needs: checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -298,14 +300,32 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # The pinned jk's private build home: short and outside the checkout, because the pack's own
+      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
+      # home with a five-digit pid) and some assert their temp directory is in no repository.
+      - name: Where the build home lives
+        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
+      - name: Restore the build home
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: java-pack
-          path: ${{ runner.temp }}
-      - name: Unpack the Java pack
-        run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
+          path: |
+            ${{ env.JK_PACK_BUILD_HOME }}
+            !${{ env.JK_PACK_BUILD_HOME }}/tmp
+            !${{ env.JK_PACK_BUILD_HOME }}/download
+            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
+          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+          restore-keys: |
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      # Built from packs/java/jvm by the released jk packs/java/build-jk.sha256 pins, downloaded into
+      # a private build home: no installed jk.
+      - name: Assemble the Java pack
+        shell: bash
+        run: scripts/ci/java-pack.sh
       - uses: ./.github/actions/node-seed
       - uses: ./.github/actions/maven-seed
+        with:
+          build: "true"
       - name: Pack suites and the end-to-end suite with the pack
         shell: bash
         run: scripts/ci/e2e.sh -v ${{ matrix.select }} '^TestJava[A-S]'
