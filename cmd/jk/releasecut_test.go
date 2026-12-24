@@ -941,3 +941,90 @@ func TestInterruptHoldClosesWithNoGap(t *testing.T) {
 	}
 	hold.release()
 }
+
+// failing has jk's git fail, as one that did not start does, at any command with an argument like
+// arg while the file .git/broken is there.
+func (b *cutBench) failing(arg string) {
+	b.t.Helper()
+	b.before(arg, "if [ -e .git/broken ]; then echo 'fatal: git is broken' >&2; exit 128; fi")
+}
+
+// A git command that fails while a release is taken back is said, and nothing is half done: the
+// record stays, and --undo, once git answers, leaves the checkout as it was. A failed read is
+// never taken for "not there".
+func TestReleaseTakenBackOverAFailingGit(t *testing.T) {
+	for _, arg := range []string{"ls-files -s", "ls-tree --full-tree", "diff-tree -r", "reset -q", "log -g",
+		"rev-parse -q --verify HEAD", "rev-parse -q --verify refs/tags/v1.2.0"} {
+		t.Run(arg, func(t *testing.T) {
+			b := newCutBench(t)
+			head := b.git(b.dir, "rev-parse", "HEAD")
+			b.on["lock"] = b.writes(relock)
+			started := filepath.Join(t.TempDir(), "started")
+			// The hook commits a file of its own too, which --undo has to drop with the commit.
+			b.hook("pre-commit", "echo x > hooked.txt; git add hooked.txt; touch .git/broken '"+filepath.ToSlash(started)+"'; sleep 1 >/dev/null 2>&1")
+			b.failing(arg)
+			go func() {
+				for t.Context().Err() == nil {
+					if _, err := os.Stat(started); err == nil {
+						b.sigs <- syscall.SIGINT
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+			code, said := b.release("--no-push")
+			if code != tui.ExitInterrupted {
+				t.Errorf("exit %d", code)
+			}
+			b.says("a failing git", said, "not all of it could be taken back", "git is broken", "run `jk release --undo`")
+			if err := os.Remove(b.at(".git/broken")); err != nil {
+				t.Fatal(err)
+			}
+			if code, said := b.release("--undo"); code != 0 {
+				t.Errorf("undo: exit %d: %s", code, said)
+			}
+			b.asBefore(head, "")
+		})
+	}
+}
+
+// The same for --undo of a whole release: a tag that could not be read is not a tag that is gone.
+func TestReleaseUndoOverAFailingGit(t *testing.T) {
+	for _, arg := range []string{"rev-parse -q --verify refs/tags/v1.2.0", "rev-parse -q --verify HEAD", "reset -q"} {
+		t.Run(arg, func(t *testing.T) {
+			b := newCutBench(t)
+			head := b.git(b.dir, "rev-parse", "HEAD")
+			if code, said := b.release("--no-push"); code != 0 {
+				t.Fatalf("exit %d: %s", code, said)
+			}
+			b.failing(arg)
+			b.put(b.at(".git/broken"), "")
+			code, said := b.release("--undo")
+			if code == 0 || !strings.Contains(said, "git is broken") {
+				t.Errorf("exit %d: %s", code, said)
+			}
+			if err := os.Remove(b.at(".git/broken")); err != nil {
+				t.Fatal(err)
+			}
+			if code, said := b.release("--undo"); code != 0 {
+				t.Errorf("undo: exit %d: %s", code, said)
+			}
+			b.asBefore(head, "")
+		})
+	}
+}
+
+// An index that could not be read after the version commit is a warning, not an index that agrees.
+func TestReleaseWarnsOfAnIndexItCouldNotRead(t *testing.T) {
+	for _, arg := range []string{"ls-files -s", "ls-tree --full-tree"} {
+		b := newCutBench(t)
+		b.on["lock"] = b.writes(relock)
+		b.hook("pre-commit", "touch .git/broken")
+		b.failing(arg)
+		code, said := b.release("--no-push")
+		if code != 0 {
+			t.Errorf("%s: exit %d: %s", arg, code, said)
+		}
+		b.says(arg, said, "git's index is behind the version commit", "git is broken", "Released 1.2.0")
+	}
+}

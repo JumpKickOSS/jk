@@ -175,12 +175,48 @@ func (g gitRunner) output(args ...string) (string, bool) {
 	return strings.TrimSpace(out), err == nil
 }
 
+// ask is the trimmed answer to a question git may answer with "there is none", which it says by
+// exit status 1: yes is false then. A git that failed any other way, or did not start, answered
+// nothing, and is the error.
+func (g gitRunner) ask(args ...string) (answer string, yes bool, err error) {
+	out, said, err := g.exec(args...)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return strings.TrimSpace(out), true, nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return "", false, nil
+	}
+	return "", false, fmt.Errorf("git %s: %w", gitVerb(args), gitError(out, said, err))
+}
+
+// object is the id of the object rev names, "" for none.
+func (g gitRunner) object(rev string) (string, error) {
+	id, _, err := g.ask("rev-parse", "-q", "--verify", rev)
+	return id, err
+}
+
+// gitVerb is the subcommand among args.
+func gitVerb(args []string) string {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			return a
+		}
+	}
+	return ""
+}
+
 // run is nil on success, else git's own explanation.
 func (g gitRunner) run(args ...string) error {
 	out, errOut, err := g.exec(args...)
 	if err == nil {
 		return nil
 	}
+	return gitError(out, errOut, err)
+}
+
+// gitError is what a git that failed with err said of why.
+func gitError(out, errOut string, err error) error {
 	msg := strings.TrimSpace(errOut)
 	if msg == "" {
 		msg = strings.TrimSpace(out)
@@ -347,12 +383,20 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 			return fail(tui.ExitConfig, why)
 		}
 		defer unlock()
-		head, _ = git.output("rev-parse", "-q", "--verify", "HEAD")
+		if head, err = git.object("HEAD"); err != nil {
+			return fail(tui.ExitConfig, err.Error())
+		}
 		rec, err := findRelease(git, c.jkHome(), top, dir, head)
 		if err != nil {
 			return fail(tui.ExitConfig, err.Error())
 		}
-		if rec != nil && rec.open() {
+		open := false
+		if rec != nil {
+			if open, err = rec.open(); err != nil {
+				return fail(tui.ExitConfig, err.Error())
+			}
+		}
+		if open {
 			return fail(tui.ExitConfig, "releasing "+rec.Version+" was cut off half way; run `jk release --undo` to take it back, then release again")
 		}
 		if rec != nil {
@@ -440,8 +484,8 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 		con.Warn(releaseTitle, "changed outside this checkout, and not in the version commit: "+strings.Join(out, ", "))
 	}
 	if plan.Push {
-		if cut.tagGone() {
-			return fail(tui.ExitConfig, "released "+version+" locally, but tag "+tag+" is no longer the one jk made: nothing was pushed or uploaded")
+		if why := cut.tagLost(); why != "" {
+			return fail(tui.ExitConfig, "released "+version+" locally, but "+why+": nothing was pushed or uploaded")
 		}
 		if err := git.run("push", "--follow-tags"); err != nil {
 			cut.rec.done()
@@ -458,8 +502,8 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 		line += "; push with `git push --follow-tags`"
 	}
 	if mode == "local" {
-		if cut.tagGone() {
-			return fail(tui.ExitConfig, "released "+version+", but tag "+tag+" is no longer the one jk made: nothing was uploaded")
+		if why := cut.tagLost(); why != "" {
+			return fail(tui.ExitConfig, "released "+version+", but "+why+": nothing was uploaded")
 		}
 		// On record before a byte goes: an upload is never taken back, whatever becomes of this one.
 		cut.rec.Publishing = ships
@@ -497,7 +541,9 @@ func releasePreflight(git gitRunner, tag string) string {
 	if dirty != "" {
 		return "the working tree has uncommitted changes; commit or stash them first:\n" + dirty
 	}
-	if _, ok := git.output("rev-parse", "-q", "--verify", "refs/tags/"+tag); ok {
+	if at, err := git.object("refs/tags/" + tag); err != nil {
+		return err.Error()
+	} else if at != "" {
 		return "tag " + tag + " already exists; raise the version in jk.toml or delete the tag"
 	}
 	return ""

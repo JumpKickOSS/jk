@@ -181,34 +181,43 @@ type releaseRecord struct {
 }
 
 // open reports whether something of a release with no version commit is still there to take back.
-func (r *releaseRecord) open() bool {
+func (r *releaseRecord) open() (bool, error) {
 	if r.Commit != "" {
-		return false
+		return false, nil
 	}
-	id, _ := r.madeTag()
-	return id != "" || slices.ContainsFunc(r.Files, func(f *cutFile) bool { return f.jks() && f.now() != f.Before.sum() })
+	id, _, err := r.madeTag()
+	if err != nil {
+		return false, err
+	}
+	return id != "" || slices.ContainsFunc(r.Files, func(f *cutFile) bool { return f.jks() && f.now() != f.Before.sum() }), nil
 }
 
 // madeTag is the id of the tag jk made while it still is that one, else "" and whether another tag
 // stands under the name. A record cut off right after the tag was made has no object: then the tag
 // is jk's when its message carries the release's ID.
-func (r *releaseRecord) madeTag() (id string, other bool) {
-	at, ok := r.git.output("rev-parse", "-q", "--verify", "refs/tags/"+r.Tag)
+func (r *releaseRecord) madeTag() (id string, other bool, err error) {
+	at, err := r.git.object("refs/tags/" + r.Tag)
 	switch {
-	case !ok || at == "":
-		return "", false
+	case err != nil || at == "":
+		return "", false, err
 	case r.TagID != "":
 		if at == r.TagID {
-			return at, false
+			return at, false, nil
 		}
-		return "", true
+		return "", true, nil
 	}
-	kind, _ := r.git.output("cat-file", "-t", at)
-	text, _ := r.git.output("cat-file", "-p", at)
+	kind, _, err := r.git.ask("cat-file", "-t", at)
+	if err != nil {
+		return "", false, err
+	}
+	text, _, err := r.git.ask("cat-file", "-p", at)
+	if err != nil {
+		return "", false, err
+	}
 	if r.ID != "" && kind == "tag" && slices.Contains(strings.Split(text, "\n"), r.mark()) {
-		return at, false
+		return at, false, nil
 	}
-	return "", true
+	return "", true, nil
 }
 
 // mark is the line of the tag's message that says whose it is.
@@ -219,14 +228,14 @@ func (r *releaseRecord) reflogAction() string { return "jk release " + r.ID }
 
 // madeCommit is the version commit git made of this release, by HEAD's reflog; "" for none, or
 // where no reflog is kept.
-func (r *releaseRecord) madeCommit() string {
-	out, _ := r.git.output("log", "-g", "-n", "50", "--format=%H %gs", "HEAD")
+func (r *releaseRecord) madeCommit() (string, error) {
+	out, _, err := r.git.ask("log", "-g", "-n", "50", "--format=%H %gs", "HEAD")
 	for _, l := range strings.Split(out, "\n") {
 		if id, said, ok := strings.Cut(l, " "); ok && r.ID != "" && strings.HasPrefix(said, r.reflogAction()+":") {
-			return id
+			return id, nil
 		}
 	}
-	return ""
+	return "", err
 }
 
 // done records that nothing of the release is left to do, or to say.
@@ -346,13 +355,15 @@ func staleRecord(git gitRunner, head, tag string) string {
 	return "this commit was released as " + tag + " before, and the record of it is still there: delete " + file + " to release it again"
 }
 
+var errNoGitDir = errors.New("git names no directory of its own here")
+
 // save writes the record, synced: what it says is there before what it says it of. first makes it,
 // and refuses where one is there.
 func (r *releaseRecord) save(first bool) error {
 	if first {
 		dir, ok := recordsDir(r.git)
 		if !ok {
-			return errors.New("git names no directory of its own here")
+			return errNoGitDir
 		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
@@ -387,11 +398,17 @@ func (r *releaseRecord) drop() { _ = os.Remove(r.file) }
 // back are dropped; one of head, or of the commit before it, that does not read is an error. The
 // caller holds the checkout's release lock.
 func findRelease(git gitRunner, home, top, dir, head string) (*releaseRecord, error) {
-	recs, ok := recordsDir(git)
-	if !ok || head == "" {
+	if head == "" {
 		return nil, nil
 	}
-	before, _ := git.output("rev-parse", "-q", "--verify", head+"^")
+	recs, ok := recordsDir(git)
+	if !ok {
+		return nil, errNoGitDir
+	}
+	before, err := git.object(head + "^")
+	if err != nil {
+		return nil, err
+	}
 	git.apart, git.dir = true, top
 	var found *releaseRecord
 	files, _ := filepath.Glob(filepath.Join(recs, "*.json"))
@@ -414,8 +431,14 @@ func findRelease(git gitRunner, home, top, dir, head string) (*releaseRecord, er
 		if r.Dir != projectIn(top, dir) {
 			continue
 		}
-		if r.Commit != "" && r.Parent == head && !r.onABranch() {
-			r.Head, r.Commit, r.Parent = r.Parent, "", "" // dropped, by an undo cut off or by hand
+		if r.Commit != "" && r.Parent == head {
+			on, err := r.onABranch()
+			if err != nil {
+				return nil, err
+			}
+			if !on {
+				r.Head, r.Commit, r.Parent = r.Parent, "", "" // dropped, by an undo cut off or by hand
+			}
 		}
 		if r.Commit != "" && r.Commit != head {
 			continue
@@ -426,60 +449,88 @@ func findRelease(git gitRunner, home, top, dir, head string) (*releaseRecord, er
 			}
 		}
 		r.claimLock(home)
-		if r.Commit == "" && r.Head != head && !r.adopt(head) {
-			continue
+		if r.Commit == "" && r.Head != head {
+			if its, err := r.adopt(head); err != nil {
+				return nil, err
+			} else if !its {
+				continue
+			}
 		}
-		if r.Commit == "" && !r.open() {
-			r.drop()
-			continue
+		if r.Commit == "" {
+			if open, err := r.open(); err != nil {
+				return nil, err
+			} else if !open {
+				r.drop()
+				continue
+			}
 		}
 		found = r
 	}
 	return found, nil
 }
 
-// onABranch reports whether a branch still holds the version commit, or git cannot say.
-func (r *releaseRecord) onABranch() bool {
-	on, ok := r.git.output("for-each-ref", "--contains", r.Commit, "--format=%(refname)", "refs/heads", "refs/remotes")
-	return !ok || on != ""
+// onABranch reports whether a branch still holds the version commit.
+func (r *releaseRecord) onABranch() (bool, error) {
+	on, _, err := r.git.ask("for-each-ref", "--contains", r.Commit, "--format=%(refname)", "refs/heads", "refs/remotes")
+	return on != "", err
 }
 
 // adopt takes head for the release's version commit, where git made it and no jk lived to record
 // it: the reflog says so, or, where none is kept, it follows the commit released and every file in
 // it is as jk wrote it.
-func (r *releaseRecord) adopt(head string) bool {
-	if r.madeCommit() == head {
-		parent, _ := r.git.output("rev-parse", "-q", "--verify", head+"^")
+func (r *releaseRecord) adopt(head string) (bool, error) {
+	made, err := r.madeCommit()
+	if err != nil {
+		return false, err
+	}
+	parent, err := r.git.object(head + "^")
+	if err != nil {
+		return false, err
+	}
+	if made == head {
+		if parent == "" {
+			return false, nil
+		}
+		// Before it is recorded: an index that could not be settled is settled by the next look.
 		r.Commit, r.Parent = head, parent
-		_ = r.settleIndex(r.wrote())
+		if err := r.settleIndex(r.wrote()); err != nil {
+			return false, err
+		}
 		r.Files, r.Added = nil, nil
-		return parent != "" && r.save(false) == nil
+		return true, r.save(false)
 	}
-	if parent, _ := r.git.output("rev-parse", "-q", "--verify", head+"^"); parent != r.Head {
-		return false
+	if parent != r.Head {
+		return false, nil
 	}
-	out, _, err := r.git.exec("diff-tree", "-r", "-z", "--no-commit-id", "--no-renames", "--name-only", head)
-	if err != nil || out == "" {
-		return false
+	paths, err := r.committed(head)
+	if err != nil || len(paths) == 0 {
+		return false, err
 	}
-	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+	for _, p := range paths {
 		f := r.at(filepath.Join(r.top, filepath.FromSlash(p)))
 		if f == nil || !f.jks() {
-			return false
+			return false, nil
 		}
-		in, there := r.git.output("rev-parse", "-q", "--verify", head+":"+p)
+		in, err := r.git.object(head + ":" + p)
+		if err != nil {
+			return false, err
+		}
 		if f.After == "" {
-			if there {
-				return false
+			if in != "" {
+				return false, nil
 			}
 			continue
 		}
-		if id, _ := r.git.output("hash-object", "--", p); id == "" || id != in {
-			return false
+		id, _, err := r.git.ask("hash-object", "--", p)
+		if err != nil {
+			return false, err
+		}
+		if id != in {
+			return false, nil
 		}
 	}
 	r.Commit, r.Parent, r.Files, r.Added = head, r.Head, nil, nil
-	return r.save(false) == nil
+	return true, r.save(false)
 }
 
 // claimLock takes the relocked lock for jk's where no job lived to say so: its bytes are the last
@@ -696,7 +747,9 @@ func (r *releaseCut) run(ctx context.Context, inv *args.Invocation, offline bool
 	if why := releasePreflight(r.git, r.rec.Tag); why != "" {
 		return tui.ExitConfig, "the checkout changed during the build" + nothing + ": " + why
 	}
-	if now, _ := r.git.output("rev-parse", "-q", "--verify", "HEAD"); now != r.rec.Head {
+	if now, err := r.git.object("HEAD"); err != nil {
+		return tui.ExitConfig, err.Error() + nothing
+	} else if now != r.rec.Head {
 		return tui.ExitConfig, "HEAD moved during the build" + nothing + ": run `jk release` again"
 	}
 	for _, m := range moves {
@@ -723,9 +776,13 @@ func (r *releaseCut) run(ctx context.Context, inv *args.Invocation, offline bool
 	asked.ctx = stepCtx
 	err = asked.run("tag", "-a", r.rec.Tag, "-m", "Release "+r.rec.Version, "-m", r.rec.mark(), r.rec.Head)
 	done()
-	r.rec.TagID, _ = r.rec.madeTag()
+	id, _, unread := r.rec.madeTag()
+	r.rec.TagID = id
 	if err != nil {
 		return r.undone(tui.ExitConfig, "could not tag "+r.rec.Tag+": "+err.Error())
+	}
+	if unread != nil {
+		return r.undone(tui.ExitConfig, "could not read tag "+r.rec.Tag+": "+unread.Error())
 	}
 	if r.rec.TagID == "" {
 		return r.undone(tui.ExitConfig, "tag "+r.rec.Tag+" was changed as it was made")
@@ -775,10 +832,16 @@ func (r *releaseCut) run(ctx context.Context, inv *args.Invocation, offline bool
 	return tui.ExitOK, ""
 }
 
-// tagGone reports whether the tag is no longer the object jk made.
-func (r *releaseCut) tagGone() bool {
-	id, _ := r.rec.madeTag()
-	return id == ""
+// tagLost is why the tag cannot be taken for the object jk made, "" when it still is that one.
+func (r *releaseCut) tagLost() string {
+	id, _, err := r.rec.madeTag()
+	switch {
+	case err != nil:
+		return "tag " + r.rec.Tag + " could not be read (" + err.Error() + ")"
+	case id == "":
+		return "tag " + r.rec.Tag + " is no longer the one jk made"
+	}
+	return ""
 }
 
 // wrote is the paths in the checkout of the files jk wrote.
@@ -864,8 +927,16 @@ func (r *releaseCut) commit() error {
 			r.left = append(r.left, f.Path)
 			continue
 		}
-		if known, _ := git.output("--literal-pathspecs", "ls-files", "--cached", "--", rel); known == "" {
-			if _, ignored := git.output("check-ignore", "-q", "--", rel); ignored || f.After == "" {
+		known, _, err := git.ask("--literal-pathspecs", "ls-files", "--cached", "--", rel)
+		if err != nil {
+			return failed(err)
+		}
+		if known == "" {
+			_, ignored, err := git.ask("check-ignore", "-q", "--", rel)
+			if err != nil {
+				return failed(err)
+			}
+			if ignored || f.After == "" {
 				continue // git is not told of it, as before the release
 			}
 			r.rec.Added = append(r.rec.Added, rel)
@@ -883,7 +954,9 @@ func (r *releaseCut) commit() error {
 			return failed(err)
 		}
 	}
-	if now, _ := git.output("rev-parse", "-q", "--verify", "HEAD"); now != r.rec.Head {
+	if now, err := git.object("HEAD"); err != nil {
+		return failed(err)
+	} else if now != r.rec.Head {
 		return errMeanwhile
 	}
 	asked := r.git
@@ -892,17 +965,27 @@ func (r *releaseCut) commit() error {
 	defer done()
 	asked.ctx = ctx
 	err := asked.run(append([]string{"--literal-pathspecs", "commit", "-q", "-m", "Start " + r.rec.Next, "--only", "--"}, paths...)...)
-	// Whatever git answered, a commit it made is there; and one somebody else made is not jk's.
-	now, _ := git.output("rev-parse", "-q", "--verify", "HEAD")
-	made := r.rec.madeCommit()
+	// Whatever git answered, a commit it made is there; and one somebody else made is not jk's. What
+	// cannot be read here, the take-back reads again before it changes anything.
+	now, unread := git.object("HEAD")
+	if unread != nil {
+		return failed(unread)
+	}
+	made, unread := r.rec.madeCommit()
+	if unread != nil {
+		return failed(unread)
+	}
 	if made == "" && err == nil {
 		made = now // no reflog is kept
 	}
 	if made == "" {
 		return failed(err)
 	}
-	r.rec.Commit = made
-	r.rec.Parent, _ = git.output("rev-parse", "-q", "--verify", made+"^")
+	parent, unread := git.object(made + "^")
+	if unread != nil {
+		return failed(unread)
+	}
+	r.rec.Commit, r.rec.Parent = made, parent
 	if now != made || r.rec.Parent != r.rec.Head {
 		return errMeanwhile
 	}
@@ -927,38 +1010,58 @@ func (r *releaseRecord) settleIndex(ours []string) error {
 	}
 	var behind []string
 	for _, p := range paths {
-		staged := r.staged(p)
-		if staged != r.inTree(r.Commit, p) && (slices.Contains(ours, p) || staged == r.inTree(r.Parent, p)) {
-			behind = append(behind, p)
+		staged, err := r.staged(p)
+		if err != nil {
+			return err
 		}
+		now, err := r.inTree(r.Commit, p)
+		if err != nil {
+			return err
+		}
+		if staged == now {
+			continue
+		}
+		if !slices.Contains(ours, p) {
+			if was, err := r.inTree(r.Parent, p); err != nil {
+				return err
+			} else if staged != was {
+				continue
+			}
+		}
+		behind = append(behind, p)
 	}
 	return r.resetIndex(behind)
 }
 
 // committed is the paths commit changed.
 func (r *releaseRecord) committed(commit string) ([]string, error) {
-	out, _, err := r.git.exec("diff-tree", "-r", "-z", "--no-commit-id", "--no-renames", "--name-only", commit)
-	if err != nil || out == "" {
-		return nil, err
+	out, said, err := r.git.exec("diff-tree", "-r", "-z", "--no-commit-id", "--no-renames", "--name-only", commit)
+	if err != nil {
+		return nil, fmt.Errorf("git diff-tree: %w", gitError(out, said, err))
+	}
+	if out == "" {
+		return nil, nil
 	}
 	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
 }
 
 // staged is the blob the index holds at path, "" for none; inTree the one commit does.
-func (r *releaseRecord) staged(path string) string {
+func (r *releaseRecord) staged(path string) (string, error) {
 	// "<mode> <id> 0\t<path>"
-	if f := strings.Fields(first(r.git.output("--literal-pathspecs", "ls-files", "-s", "--", path))); len(f) > 1 {
-		return f[1]
+	out, _, err := r.git.ask("--literal-pathspecs", "ls-files", "-s", "--", path)
+	if f := strings.Fields(out); len(f) > 1 {
+		return f[1], err
 	}
-	return ""
+	return "", err
 }
 
-func (r *releaseRecord) inTree(commit, path string) string {
+func (r *releaseRecord) inTree(commit, path string) (string, error) {
 	// "<mode> blob <id>\t<path>"
-	if f := strings.Fields(first(r.git.output("--literal-pathspecs", "ls-tree", "--full-tree", commit, "--", path))); len(f) > 2 {
-		return f[2]
+	out, _, err := r.git.ask("--literal-pathspecs", "ls-tree", "--full-tree", commit, "--", path)
+	if f := strings.Fields(out); len(f) > 2 {
+		return f[2], err
 	}
-	return ""
+	return "", err
 }
 
 // resetIndex has the index hold paths as HEAD does.
@@ -978,8 +1081,13 @@ func (r *releaseCut) outside() []string { return r.left }
 // undone takes the release back and is what the person is told: why, what was undone, what was
 // left. An interrupt's exit code stands over the step's it ended.
 func (r *releaseCut) undone(code int, why string) (int, string) {
-	tagID, _ := r.rec.madeTag()
-	back, left, failed := r.takeBack()
+	var back, left []string
+	tagID, _, failed := r.rec.madeTag()
+	if failed == nil {
+		back, left, failed = r.takeBack()
+	} else {
+		_ = r.rec.save(false)
+	}
 	remote := r.stillOnRemote(tagID)
 	if r.hold.pressed() {
 		if code = tui.ExitInterrupted; why == "" {
@@ -997,12 +1105,14 @@ func (r *releaseCut) undone(code int, why string) (int, string) {
 	}
 	msg += remote
 	now, _ := r.rec.git.output("log", "-1", "--format=%h (%s)", "HEAD")
-	id, _ := r.rec.git.output("rev-parse", "-q", "--verify", "HEAD")
+	id, unread := r.rec.git.object("HEAD")
 	switch {
 	case failed != nil:
 		return code, msg + "; not all of it could be taken back (" + failed.Error() + "): run `jk release --undo`"
 	case len(left) > 0:
 		return code, msg
+	case unread != nil:
+		return code, msg + "; where HEAD is could not be read (" + unread.Error() + ")"
 	case id != r.rec.Head:
 		return code, msg + "; HEAD stays at " + now + ", which jk did not make: run `jk release` again to release it"
 	}
@@ -1040,27 +1150,61 @@ func andList(names []string) string {
 
 // takeBack undoes a release that is not whole: its version commit when HEAD still is it, what jk
 // wrote where it still is what jk wrote, and the tag while it still names what jk made. failed is
-// what stopped it, and then the record stays.
+// what stopped it, and then the record stays. All that git has to say is read before the first
+// change, and the index moves with HEAD or HEAD stays: what is left is then a release --undo takes
+// back whole.
 func (r *releaseCut) takeBack() (back, left []string, failed error) {
 	git := r.rec.git
+	stop := func(err error) ([]string, []string, error) {
+		_ = r.rec.save(false)
+		return nil, nil, err
+	}
+	head, err := git.object("HEAD")
+	if err != nil {
+		return stop(err)
+	}
+	if r.rec.Commit == "" && head != r.rec.Head {
+		// A commit git made and the release could not read to be its own.
+		made, err := r.rec.madeCommit()
+		if err != nil {
+			return stop(err)
+		}
+		if made != "" && made == head {
+			if r.rec.Parent, err = git.object(head + "^"); err != nil {
+				return stop(err)
+			}
+			r.rec.Commit = head
+		}
+	}
+	id, other, err := r.rec.madeTag()
+	if err != nil {
+		return stop(err)
+	}
 	if r.rec.Commit != "" {
+		held, err := r.rec.stagedAs(r.rec.Commit)
+		if err != nil {
+			return stop(err)
+		}
 		if err := git.run("update-ref", "-m", "jk release: taken back", "HEAD", r.rec.Parent, r.rec.Commit); err != nil {
-			if now, _ := git.output("rev-parse", "-q", "--verify", "HEAD"); now != r.rec.Commit {
+			now, unread := git.object("HEAD")
+			if unread == nil && now != r.rec.Commit {
 				r.rec.Files, r.rec.Added = nil, nil
 				_ = r.rec.save(false)
 				return nil, []string{"tag " + r.rec.Tag, "the version commit (HEAD moved on from it)"}, nil
 			}
-			return nil, nil, fmt.Errorf("the version commit: %v", err)
+			return stop(fmt.Errorf("the version commit: %v", err))
 		}
-		if err := r.unstage(r.rec.Commit); err != nil {
-			failed = errors.Join(failed, err)
+		if err := r.rec.resetIndex(held); err != nil {
+			if again := git.run("update-ref", "-m", "jk release: not taken back", "HEAD", r.rec.Commit, r.rec.Parent); again != nil {
+				err = errors.Join(err, fmt.Errorf("the version commit: %v", again))
+			}
+			return stop(err)
 		}
 		r.rec.Commit, r.rec.Parent = "", ""
 		back = append(back, "the version commit")
 	}
 	files, kept, err := r.takeBackFiles()
 	failed = errors.Join(failed, err)
-	id, other := r.rec.madeTag()
 	switch {
 	case other:
 		kept = append(kept, "tag "+r.rec.Tag+" (it is not the one jk made)")
@@ -1079,14 +1223,28 @@ func (r *releaseCut) takeBack() (back, left []string, failed error) {
 	return append(back, files...), kept, failed
 }
 
-// unstage has the index of the paths commit changed as HEAD has them, where it holds commit's: one
-// a person staged since stays.
-func (r *releaseCut) unstage(commit string) error {
-	paths, err := r.rec.committed(commit)
+// stagedAs is the paths commit changed that the index holds as commit does: those are unstaged with
+// it, and one a person staged since stays.
+func (r *releaseRecord) stagedAs(commit string) ([]string, error) {
+	paths, err := r.committed(commit)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return r.rec.resetIndex(slices.DeleteFunc(paths, func(p string) bool { return r.rec.staged(p) != r.rec.inTree(commit, p) }))
+	var held []string
+	for _, p := range paths {
+		staged, err := r.staged(p)
+		if err != nil {
+			return nil, err
+		}
+		in, err := r.inTree(commit, p)
+		if err != nil {
+			return nil, err
+		}
+		if staged == in {
+			held = append(held, p)
+		}
+	}
+	return held, nil
 }
 
 // unstageOwn takes out of the index what somebody staged of the files as jk wrote them, after a
@@ -1098,10 +1256,14 @@ func (r *releaseCut) unstageOwn() error {
 		if !ok || !f.jks() {
 			continue
 		}
-		if _, clean := git.output("--literal-pathspecs", "diff", "--cached", "--quiet", "--", rel); clean {
+		if _, clean, err := git.ask("--literal-pathspecs", "diff", "--cached", "--quiet", "--", rel); err != nil {
+			return err
+		} else if clean {
 			continue
 		}
-		if _, same := git.output("--literal-pathspecs", "diff", "--quiet", "--", rel); !same {
+		if _, same, err := git.ask("--literal-pathspecs", "diff", "--quiet", "--", rel); err != nil {
+			return err
+		} else if !same {
 			continue // another version of it is staged, or none (add -N)
 		}
 		if err := git.run("--literal-pathspecs", "reset", "-q", "--", rel); err != nil {
@@ -1115,14 +1277,16 @@ func (r *releaseCut) unstageOwn() error {
 var emptyBlobs = []string{"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"}
 
 // takeBackFiles puts back every file that still holds what jk wrote, last written first; one
-// that does not is left, and named with why.
+// that does not is left, and named with why. The entries `git add -N` made go first: with a file
+// gone and its entry there, --undo would take the file for one a person removed.
 func (r *releaseCut) takeBackFiles() (back, left []string, failed error) {
-	git := r.rec.git
 	for _, rel := range r.rec.Added {
-		if s := strings.Fields(first(git.output("--literal-pathspecs", "ls-files", "-s", "--", rel))); len(s) > 1 && slices.Contains(emptyBlobs, s[1]) {
-			if err := git.run("update-index", "--force-remove", "--", rel); err != nil {
-				failed = errors.Join(failed, err)
-			}
+		staged, err := r.rec.staged(rel)
+		if err == nil && slices.Contains(emptyBlobs, staged) {
+			err = r.rec.git.run("update-index", "--force-remove", "--", rel)
+		}
+		if err != nil {
+			return nil, nil, err
 		}
 	}
 	for _, f := range slices.Backward(r.rec.Files) {
@@ -1151,8 +1315,6 @@ func (r *releaseCut) takeBackFiles() (back, left []string, failed error) {
 	return back, left, failed
 }
 
-func first(s string, _ bool) string { return s }
-
 // releaseUndo takes back the release cut at HEAD and never pushed: whole, its version commit; cut
 // off half way, what jk wrote of it; then its installed artifacts and its tag. The record jk
 // release made says what is its own: a tag or a commit someone else made is never touched.
@@ -1168,7 +1330,10 @@ func (c *client) releaseUndo(ctx context.Context, inv *args.Invocation, git gitR
 		return fail(tui.ExitConfig, busy)
 	}
 	defer unlock()
-	head, _ := git.output("rev-parse", "-q", "--verify", "HEAD")
+	head, err := git.object("HEAD")
+	if err != nil {
+		return fail(tui.ExitConfig, err.Error())
+	}
 	rec, err := findRelease(git, c.jkHome(), top, dir, head)
 	if err != nil {
 		return fail(tui.ExitConfig, err.Error())
@@ -1178,6 +1343,12 @@ func (c *client) releaseUndo(ctx context.Context, inv *args.Invocation, git gitR
 	}
 	r := &releaseCut{c: c, git: git, top: top, dir: dir, home: c.jkHome(), rec: *rec}
 	r.git.dir, r.rec.git.dir = top, top
+	if !dryRun && r.rec.Commit != "" && len(r.rec.Files) > 0 {
+		// Its take-back was stopped, maybe before the index was seen to hold what a hook committed.
+		if err := r.rec.settleIndex(r.rec.wrote()); err != nil {
+			return fail(tui.ExitConfig, err.Error())
+		}
+	}
 	foreign, err := r.foreign()
 	if err != nil {
 		return fail(tui.ExitConfig, "git status: "+err.Error())
@@ -1185,7 +1356,10 @@ func (c *client) releaseUndo(ctx context.Context, inv *args.Invocation, git gitR
 	if len(foreign) > 0 {
 		return fail(tui.ExitConfig, "the working tree has uncommitted changes that are not the release's; commit or stash them first:\n"+strings.Join(foreign, "\n"))
 	}
-	tagID, other := r.rec.madeTag()
+	tagID, other, err := r.rec.madeTag()
+	if err != nil {
+		return fail(tui.ExitConfig, err.Error())
+	}
 	// Whatever became of the tag here: one deleted or moved in this checkout is on the remote yet.
 	if why := releasePushed(git, &r.rec); why != "" {
 		return fail(tui.ExitConfig, why)
@@ -1209,7 +1383,9 @@ func (c *client) releaseUndo(ctx context.Context, inv *args.Invocation, git gitR
 	}
 	var did []string
 	if whole {
-		if now, _ := git.output("rev-parse", "-q", "--verify", "HEAD"); now != r.rec.Commit {
+		if now, err := git.object("HEAD"); err != nil {
+			return fail(tui.ExitConfig, err.Error()+"; nothing was taken back")
+		} else if now != r.rec.Commit {
 			return fail(tui.ExitConfig, "HEAD moved meanwhile; nothing was taken back")
 		}
 		// --keep refuses rather than drop an edit made meanwhile of a file the commit changed.
@@ -1218,10 +1394,10 @@ func (c *client) releaseUndo(ctx context.Context, inv *args.Invocation, git gitR
 		}
 		r.rec.Head, r.rec.Commit, r.rec.Parent = r.rec.Parent, "", ""
 		did = append(did, "the version commit dropped")
-	} else {
-		if err := r.unstageOwn(); err != nil {
-			return fail(tui.ExitConfig, "could not unstage "+rec.Version+"'s changes: "+err.Error())
-		}
+	} else if err := r.unstageOwn(); err != nil {
+		return fail(tui.ExitConfig, "could not unstage "+rec.Version+"'s changes: "+err.Error())
+	}
+	if len(r.rec.Files) > 0 { // one with a version commit has them when its take-back was stopped
 		back, left, err := r.takeBackFiles()
 		if err == nil && len(left) > 0 {
 			err = errors.New("left as they are: " + andList(left))

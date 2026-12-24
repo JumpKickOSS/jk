@@ -177,6 +177,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **Java: resolving no longer leaves files in the store.** Each version list read from a repository
   left a `.put-*.tmp` file in `~/.jk/store/repos` for good. Downloads now also delete those older
   than six hours, as a killed jk leaves.
+- **`jk release` that could not ask git something while taking a release back says so,** and
+  `jk release --undo` finishes it. It took a failed git command for "not there" and could leave the
+  version commit's files staged, or the tag behind with nothing left to undo.
 
 ## 0.74.0
 
