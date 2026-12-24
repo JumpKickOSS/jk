@@ -50,8 +50,8 @@ final class FrozenCoverage {
             return new Gap(
                     what,
                     "no repository published it for " + platform + " when the lock was written, so `jk lock` adds it"
-                            + " only once one does; where nothing needs it, leave it out with `exclude = [\"" + ga
-                            + "\"]` on the dependency that brings it");
+                            + " only once one does; where nothing needs it, leave it out on every platform with"
+                            + " `exclude = [\"" + ga + "\"]` on the dependency that brings it");
         }
     }
 

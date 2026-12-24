@@ -544,6 +544,7 @@ final class Resolutions {
                 lo.withMainDecided(rows -> keep.kept(m, solved, rows));
             }
             boolean some = "update".equals(mode) && !update.isEmpty();
+            ResolveObserver warning = warning(warn);
             if (locked != null && ("lock".equals(mode) || some)) {
                 Lockfile prior = locked;
                 if (some) {
@@ -554,15 +555,15 @@ final class Resolutions {
                     prior = prior.withArtifacts(kept);
                 }
                 if (!anew) lo.withHeldRows(prior);
-                lock = lo.lockConservative(Variants.unionDependencies(eff), prior, List.of(), true, warning(warn));
+                lock = lo.lockConservative(Variants.unionDependencies(eff), prior, List.of(), true, warning);
             } else if (locked != null && "update".equals(mode)) {
                 // jk update moves forward: the lock it replaces is a floor, never a preference, and
                 // the repositories' version lists are asked afresh, as jk update's were.
-                lock = MavenMetadataCache.withForceRevalidate(() -> lo.lockFloating(
-                        Variants.unionDependencies(eff), locked, List.of(), true, ResolveObserver.NOOP));
+                lock = MavenMetadataCache.withForceRevalidate(
+                        () -> lo.lockFloating(Variants.unionDependencies(eff), locked, List.of(), true, warning));
             } else {
                 // Every variant value's dependencies at once: one lock serves each selection.
-                lock = lo.lock(Variants.unionDependencies(eff));
+                lock = lo.lock(Variants.unionDependencies(eff), List.of(), true, warning);
             }
             PhaseTrace.mark("pack/resolve-solve", started, "member", m.id());
             lock = MemberSolve.stamped(lock, tools);

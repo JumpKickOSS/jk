@@ -334,7 +334,7 @@ class LockPlatformsTest {
                     .contains(
                             "no row of org.demo:tcnative " + v + " (" + DETECTED.get(host) + ") for " + host + ",",
                             "no repository publishes",
-                            "`exclude = [\"org.demo:tcnative\"]`");
+                            "on every platform with `exclude = [\"org.demo:tcnative\"]`");
         }
 
         String other = host.equals("darwin-arm64") ? "linux-amd64" : "darwin-arm64";

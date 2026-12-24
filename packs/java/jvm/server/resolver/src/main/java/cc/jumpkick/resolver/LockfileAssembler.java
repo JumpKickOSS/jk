@@ -519,8 +519,8 @@ final class LockfileAssembler {
                     String ga = coord.group() + ":" + coord.artifact();
                     lackedHere.add(LockOrchestrator.NO_ROW + ga + " " + coord.version() + " (" + coord.classifier()
                             + ") for " + here + ", this machine's platform: no repository publishes it, so a"
-                            + " build here lacks it; where nothing needs it, leave it out with `exclude = [\"" + ga
-                            + "\"]` on the dependency that brings it");
+                            + " build here lacks it; where nothing needs it, leave it out on every platform with"
+                            + " `exclude = [\"" + ga + "\"]` on the dependency that brings it");
                 }
                 Log.info("no repository publishes " + coord + " (for " + String.join(", ", platforms)
                         + "); the lock holds no row for it");

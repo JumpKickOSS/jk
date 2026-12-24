@@ -324,6 +324,68 @@ api = %s
 	}
 }
 
+// This machine's own platform's jar that no repository publishes is said, once, by whichever verb makes
+// the lock: a project's first jk lock, its first jk build, and a jk update that moves to such a version.
+func TestJavaLockSaysThisPlatformsMissingArtifact(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	host := hostPlatform()
+	module := func(repo string) string { return filepath.Join(repo, "org/demo/tcnative") }
+	lacking, moving := filepath.Join(root, "lacking"), filepath.Join(root, "moving")
+	for _, repo := range []string{lacking, moving} {
+		nativeModule(t, repo)
+	}
+	if err := os.Remove(filepath.Join(module(lacking), "1.0", "tcnative-1.0-"+platformClassifiers[host]+".jar")); err != nil {
+		t.Fatal(err)
+	}
+	project := func(name, repo string) string {
+		dir := filepath.Join(root, name)
+		writeAll(t, filepath.Join(dir, "jk.toml"), fmt.Sprintf(`name = %q
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.repositories.fixtures]
+url = %q
+groups = ["org.demo"]
+
+[java.dependencies]
+tcnative = "org.demo:tcnative:1.0"
+`, name, fileURL(repo)))
+		writeAll(t, filepath.Join(dir, "src/main/java/app/Main.java"), "package app;\n\npublic final class Main {}\n")
+		return dir
+	}
+	said := func(dir, version string, args ...string) {
+		t.Helper()
+		r := e.jk(dir, args...)
+		want := "holds no row of org.demo:tcnative " + version + " (" + platformClassifiers[host] + ") for " + host + ", this machine's platform"
+		if n := strings.Count(r.stdout+r.stderr, want); r.code != 0 || n != 1 {
+			t.Errorf("jk %s in %s: want success, saying once that nobody publishes %s's jar; it says it %d times: %s", strings.Join(args, " "), filepath.Base(dir), host, n, r)
+		}
+	}
+	said(project("locked", lacking), "1.0", "lock")
+	said(project("built", lacking), "1.0", "build")
+	said(project("records", lacking), "1.0", "lock", "-O", "jsonl")
+
+	updated := project("updated", moving)
+	if r := e.jk(updated, "lock"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "holds no row") {
+		t.Fatalf("jk lock with every platform published: %s", r)
+	}
+	old, next := filepath.Join(module(moving), "1.0"), filepath.Join(module(moving), "1.1")
+	writeAll(t, filepath.Join(next, "tcnative-1.1.pom"), strings.ReplaceAll(read(t, filepath.Join(old, "tcnative-1.0.pom")), "<version>1.0<", "<version>1.1<"))
+	writeAll(t, filepath.Join(next, "tcnative-1.1.jar"), read(t, filepath.Join(old, "tcnative-1.0.jar")))
+	for platform, c := range platformClassifiers {
+		if platform != host {
+			writeAll(t, filepath.Join(next, "tcnative-1.1-"+c+".jar"), read(t, filepath.Join(old, "tcnative-1.0-"+c+".jar")))
+		}
+	}
+	metadata := filepath.Join(module(moving), "maven-metadata.xml")
+	writeAll(t, metadata, strings.Replace(read(t, metadata), "<version>1.0</version>", "<version>1.0</version><version>1.1</version>", 1))
+	said(updated, "1.1", "update")
+}
+
 // remoteRepository serves the Maven layout under repo, with a .sha256 beside each file, to e's children
 // as http://repo.example.invalid/, a remote repository reached through the server as a proxy: what jk
 // remembers of a loopback one goes with its port. The returned func lists the paths asked for.

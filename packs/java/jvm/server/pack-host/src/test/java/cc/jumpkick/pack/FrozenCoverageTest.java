@@ -172,8 +172,8 @@ class FrozenCoverageTest {
     @Test
     void a_gap_locking_again_does_not_close_names_the_exclusion() {
         String excluded = "no repository published it for windows-amd64 when the lock was written, so `jk lock` adds it"
-                + " only once one does; where nothing needs it, leave it out with `exclude = [\"g:ssl\"]` on the"
-                + " dependency that brings it";
+                + " only once one does; where nothing needs it, leave it out on every platform with"
+                + " `exclude = [\"g:ssl\"]` on the dependency that brings it";
         Platform windows = Platform.parse("windows-amd64");
         Lockfile.Artifact win = platformJar("g:fx:jar:win", List.of("windows-amd64"), "g:ssl:jar:windows-x86_64@1.0");
         assertThat(refused(new Lockfile(List.of(win)), windows))
