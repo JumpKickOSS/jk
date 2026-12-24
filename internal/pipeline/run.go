@@ -348,6 +348,17 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			}})
 		defer early.Stop() // a plan that failed, or a job that ended before its schedule
 	}
+	// settle writes the lock of a plan this job may write one of, and says so.
+	settle := func(plan *pack.Plan) (bool, error) {
+		// The project's form is not moved by a job at a release's checkout, whatever its verb, nor by one
+		// that uploads: the lock's form line and the wiring would differ from the commit, and the publish
+		// after a build or a dry run be refused for it. The next job off the release moves it. A lock of a
+		// form jk does not read as it is has to be written anew for an upload that writes one.
+		move := !sealed && (!ls.ships || ls.stale)
+		return p.settleLock(ctx, w.Root, ls, plan, move, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },
+			func() { emit(lockNote(verb, true)) })
+	}
+	releases := v.Checkout != "" && effect != takesBack
 	var plan *pack.Plan
 	for round := 0; ; round++ {
 		// jk lock -F asks every pack again: no resolution is answered from the plan cache.
@@ -364,7 +375,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			// A release is made only from the lock its commit holds (lockState.held). A verb that
 			// makes none for others (jk test at the tag) runs all the same, planned again as a
 			// snapshot, so what it packages on the way carries no release's name.
-			ls.release = v.Checkout != "" && req.Release && effect != takesBack
+			ls.release = releases && req.Release
 			if ls.release && effect == checksOnly && !req.Cut {
 				if f := ls.fault(plan); f.state != "" {
 					if verb == job.Verb { // the format pass before a guard's rules leaves it to them
@@ -439,6 +450,15 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			for _, prob := range pe.Problems {
 				r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: prob, Code: "core:plan"})
 			}
+			if pe.Resolved != nil && len(pe.Resolved.Locks) > 0 {
+				// A pack made its lock and refuses to build from it here: the lock is written, for the
+				// next run and for other machines, by a job that would have written it going on.
+				ls.release = releases && req.Release
+				ls.ships = ls.release || shipping(verb, pe.Resolved)
+				if ls.held(pe.Resolved) == nil {
+					_, _ = settle(pe.Resolved) // only jk lock, which plans nothing, fails for the lock
+				}
+			}
 			emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: plural(r.errors, "error")})
 			out := protocol.JobOutcome{Status: protocol.JobFailed, Errors: r.errors}
 			for _, d := range pe.Diagnostics {
@@ -482,13 +502,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: err.Error()})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
-	// The project's form is not moved by a job at a release's checkout, whatever its verb, nor by one
-	// that uploads: the lock's form line and the wiring would differ from the commit, and the publish
-	// after a build or a dry run be refused for it. The next job off the release moves it. A lock of a
-	// form jk does not read as it is has to be written anew for an upload that writes one.
-	move := !sealed && (!ls.ships || ls.stale)
-	wroteLock, err := p.settleLock(ctx, w.Root, ls, plan, move, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },
-		func() { emit(lockNote(verb, true)) })
+	wroteLock, err := settle(plan)
 	if err != nil {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: LockCode})
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: workspace.LockName + " was not written"})

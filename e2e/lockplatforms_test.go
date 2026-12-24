@@ -341,8 +341,8 @@ api = %s
 	}
 }
 
-// This machine's own platform's jar that no repository publishes is said, once, by whichever verb makes
-// the lock: a project's first jk lock, its first jk build, and a jk update that moves to such a version.
+// This machine's own platform's jar that no repository publishes is said, once, by a verb that makes the
+// lock and builds nothing: a project's first jk lock, and a jk update that moves to such a version.
 func TestJavaLockSaysThisPlatformsMissingArtifact(t *testing.T) {
 	e := javaEnv(t)
 	root := t.TempDir()
@@ -383,7 +383,6 @@ tcnative = "org.demo:tcnative:1.0"
 		}
 	}
 	said(project("locked", lacking), "1.0", "lock")
-	said(project("built", lacking), "1.0", "build")
 	said(project("records", lacking), "1.0", "lock", "-O", "jsonl")
 
 	updated := project("updated", moving)
@@ -401,6 +400,150 @@ tcnative = "org.demo:tcnative:1.0"
 	metadata := filepath.Join(module(moving), "maven-metadata.xml")
 	writeAll(t, metadata, strings.Replace(read(t, metadata), "<version>1.0</version>", "<version>1.0</version><version>1.1</version>", 1))
 	said(updated, "1.1", "update")
+}
+
+// A build refuses the lock it just made for the reason, and in the words, the next one refuses it: this
+// machine is not on its list, or nobody publishes this machine's jar. The lock is written all the same,
+// as jk lock writes it, and what only asks about the project is answered, with that lock or with none.
+func TestJavaBuildRefusesTheLockItJustMade(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	host, other := hostPlatform(), "darwin-arm64"
+	if host == other {
+		other = "linux-amd64"
+	}
+	whole, lacking := filepath.Join(root, "whole"), filepath.Join(root, "lacking")
+	nativeModule(t, whole)
+	nativeModule(t, lacking)
+	if err := os.Remove(filepath.Join(lacking, "org/demo/tcnative/1.0", "tcnative-1.0-"+platformClassifiers[host]+".jar")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, repo, rest, want string }{
+		{"narrowed", whole, "\n[java.resolve]\nlock-platforms = [\"" + other + "\"]\n", "it was made for " + other + ", not for " + host + ", and org.demo:tcnative is published per platform"},
+		{"lacking", lacking, "", unpublished("tcnative", "1.0", host)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := nativeProject(t, root, c.name, c.repo, c.rest)
+			manifest, lockFile := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
+			asks := func(when string) {
+				t.Helper()
+				for _, args := range [][]string{{"tree"}, {"why", "org.demo:tcnative"}, {"ide", "--print-model"}} {
+					if r := e.jk(dir, args...); r.code != 0 {
+						t.Errorf("jk %v with %s: %s", args, when, r)
+					}
+				}
+			}
+			if r := e.jk(dir, "tree"); r.code != 0 {
+				t.Errorf("jk tree with no lock: %s", r)
+			}
+			_ = os.Remove(lockFile)
+			if r := e.jk(dir, "lock"); r.code != 0 {
+				t.Fatalf("jk lock: %s", r)
+			}
+			lock := read(t, lockFile)
+			asks("a lock builds here are refused over")
+			for _, args := range [][]string{{"build"}, {"test"}, {"run"}} {
+				_ = os.Remove(lockFile)
+				for _, when := range []string{"makes the lock", "reads it"} {
+					if r := e.jk(dir, args...); r.code == 0 || strings.Count(r.stdout+r.stderr, c.want) != 1 || strings.Contains(r.stdout+r.stderr, "holds no row") {
+						t.Errorf("jk %v that %s: want it refused, saying once %q, got %s", args, when, c.want, r)
+					}
+					if _, err := os.Stat(lockFile); err != nil || read(t, lockFile) != lock {
+						t.Fatalf("jk %v left another lock than jk lock's (%v)", args, err)
+					}
+				}
+			}
+			// A key of [java] moves the lock's inputs.
+			writeAll(t, manifest, strings.Replace(read(t, manifest), "\nversion = 25", "\nversion = 24", 1))
+			if r := e.jk(dir, "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, c.want) || read(t, lockFile) == lock {
+				t.Errorf("jk build over an edited [java] table: want the lock made again and refused, got %s", r)
+			}
+			if r := e.jk(dir, "add", "org.demo:tcnative:1.0"); r.code != 0 {
+				t.Errorf("jk add: %s", r)
+			}
+		})
+	}
+}
+
+// The lock names two platforms' jars nobody publishes, taken by two members. Each jk lock asks for them
+// again, each file and its checksum once, whatever is remembered of the last answer, and a build that reads the lock asks nothing:
+// one published since is in the next lock, whether the daemon and its pack still run or start anew.
+func TestJavaLockTakesAnArtifactPublishedSince(t *testing.T) {
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=0")
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	nativeModule(t, repo)
+	var others []string
+	for _, platform := range []string{"windows-arm64", "darwin-amd64", "windows-amd64"} {
+		if platform != hostPlatform() && len(others) < 2 {
+			others = append(others, platform)
+		}
+	}
+	jar := func(platform string) string {
+		return filepath.Join(repo, "org/demo/tcnative/1.0", "tcnative-1.0-"+platformClassifiers[platform]+".jar")
+	}
+	jars := map[string]string{}
+	for _, platform := range others {
+		jars[platform] = read(t, jar(platform))
+		if err := os.Remove(jar(platform)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, requested := remoteRepository(t, e, repo)
+	ws := filepath.Join(root, "ws")
+	writeAll(t, filepath.Join(ws, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[workspace]\nmembers = [\"one\", \"two\"]\n")
+	for _, name := range []string{"one", "two"} {
+		file := filepath.Join(nativeProject(t, ws, name, repo, ""), "jk.toml")
+		writeAll(t, file, strings.Replace(read(t, file), fmt.Sprintf("url = %q", fileURL(repo)), "url = \"http://repo.example.invalid/\"\nallow-insecure = true", 1))
+	}
+	lockFile := filepath.Join(ws, "jk-lock.toml")
+	jk := func(args ...string) []string {
+		t.Helper()
+		before := len(requested())
+		if r := e.jk(ws, args...); r.code != 0 {
+			t.Fatalf("jk %v: %s", args, r)
+		}
+		return requested()[before:]
+	}
+	jk("lock")
+	for i, platform := range others {
+		if n := strings.Count(read(t, lockFile), "[[pack.java.unpublished]]"); n == 0 {
+			t.Fatalf("the lock does not say %s's jar is unpublished:\n%s", platform, read(t, lockFile))
+		}
+		if i > 0 {
+			e.stopDaemon()
+		}
+		again := map[string]int{}
+		for _, p := range jk("lock") {
+			again[p]++
+		}
+		if n := again["/org/demo/tcnative/1.0/"+filepath.Base(jar(platform))]; n != 1 {
+			t.Errorf("jk lock asked %d times for %s's jar, want once: %v", n, platform, again)
+		}
+		for p, n := range again {
+			if n != 1 {
+				t.Errorf("jk lock asked %d times for %s", n, p)
+			}
+		}
+		if got := jk("build"); len(got) != 0 {
+			t.Errorf("a build that reads the lock asked for %v", got)
+		}
+		writeAll(t, jar(platform), jars[platform])
+		writeAll(t, jar(platform)+".sha256", sha256File(t, jar(platform)))
+		if i > 0 {
+			e.stopDaemon()
+		}
+		jk("lock")
+		for _, name := range []string{"one", "two"} {
+			if s := lockSection(t, read(t, lockFile), name); !strings.Contains(s, `"org.demo:tcnative:jar:`+platformClassifiers[platform]+`"`) || strings.Count(s, `platforms = ["`+platform+`"]`) != 1 {
+				t.Errorf("jk lock left %s's jar out of %s after it was published:\n%s", platform, name, s)
+			}
+		}
+	}
+	if strings.Contains(read(t, lockFile), "[[pack.java.unpublished]]") {
+		t.Errorf("the lock still says something is unpublished:\n%s", read(t, lockFile))
+	}
 }
 
 // unpublished is how a build on platform refuses org.demo:name's jar of it that the lock says nobody

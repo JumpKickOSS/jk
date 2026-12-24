@@ -94,8 +94,7 @@ class ResolutionsTest {
 
     /**
      * Members solve together, and what the resolve says comes out in member order as a
-     * one-at-a-time pass says it: each member's diagnostic at its place, the lock's sections in
-     * member order, one progress event per solved member, counted in order.
+     * one-at-a-time pass says it: each member's diagnostic at its place, one progress event per solved member, counted in order.
      */
     @Test
     void a_resolves_diagnostics_sections_and_progress_follow_member_order(@TempDir Path dir) throws Exception {
@@ -121,7 +120,9 @@ class ResolutionsTest {
                         "jk-lock.toml does not cover d's jk.toml: it has no entries for the member; run `jk lock` to complete it");
         assertThat(said)
                 .containsExactly("label resolving 7 members", "progress 1", "progress 2", "progress 3", "progress 4");
-        assertThat(J.map(answer, "lock")).isEqualTo(section);
+        assertThat(answer.get("lock"))
+                .as("a section beside an error is whole, and these members have no rows")
+                .isNull();
     }
 
     /**

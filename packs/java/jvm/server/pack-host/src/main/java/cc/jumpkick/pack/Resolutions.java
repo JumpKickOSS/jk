@@ -79,7 +79,8 @@ import org.jspecify.annotations.Nullable;
  * <p>Modes, as the pack contract defines them: {@code frozen} answers from the lock alone and
  * refuses a member it does not cover; {@code lock} keeps the lock's versions as preferences
  * ({@link LockOrchestrator#lockConservative}) and solves what changed; {@code update} solves
- * afresh.
+ * afresh. A resolve a build follows ({@code builds}) also refuses the lock it made where no build on
+ * this machine may use it, and answers that lock all the same: it is right, and others need it.
  *
  * <p>Package files are what jkd fetches: a {@code file:} URL when the jar is already on this
  * machine with the locked digest (jk's content store, the copy jk's store keeps of the repository
@@ -275,6 +276,9 @@ final class Resolutions {
         // The compilers whose versions are known before a solve start now (CompilerWarm), not at
         // their members' turns: never for a frozen or offline resolve, which pin nothing new.
         boolean warmable = !"frozen".equals(mode) && !offline;
+        LockAsk ask = new LockAsk(mode, offline, J.strs(p, "update"), J.bool(p, "builds"), Clock.SYSTEM.instant());
+        Set<String> leftOut = new TreeSet<>();
+        int[] refused = {0};
         try (CompilerWarm warm =
                 warmable ? CompilerWarm.walking(w -> warmCompilers(ids, lockIn, changed, mode, w)) : CompilerWarm.OFF) {
             // Each member's graph is its own solve, reading the others' manifests, never their
@@ -287,7 +291,8 @@ final class Resolutions {
             for (String id : ids) {
                 Members.Member m = members.get(id);
                 if (m == null) {
-                    jobs.add(new MemberSolves.Job<>(0, () -> new MemberTurn(id, null, null, null, List.of())));
+                    jobs.add(new MemberSolves.Job<>(
+                            0, () -> new MemberTurn(id, null, null, null, List.of(), List.of())));
                     continue;
                 }
                 Lockfile prior = lockIn.get(id);
@@ -298,16 +303,7 @@ final class Resolutions {
                                 m,
                                 prior,
                                 mode,
-                                warn -> resolveMember(
-                                        m,
-                                        prior,
-                                        changed.contains(id),
-                                        mode,
-                                        offline,
-                                        J.strs(p, "update"),
-                                        warm,
-                                        keep,
-                                        warn))));
+                                told -> resolveMember(m, prior, changed.contains(id), ask, warm, keep, told))));
             }
             MemberSolves solves =
                     "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
@@ -324,10 +320,10 @@ final class Resolutions {
                     if (line == null || !line.startsWith(LockOrchestrator.NO_ROW) || said.add(line)) diags.add(w);
                 }
                 Resolved r = turn.resolved();
-                if (r == null) {
-                    if (turn.diagnostic() != null) diags.add(turn.diagnostic());
-                    return;
-                }
+                if (turn.diagnostic() != null) diags.add(turn.diagnostic());
+                if (r == null) return;
+                if (turn.diagnostic() != null) refused[0]++;
+                leftOut.addAll(turn.leftOut());
                 byMember.put(id, r);
                 lockOut.put(id, r.lock());
                 MemberTurn.list(packages, id, listed(m, r));
@@ -338,23 +334,46 @@ final class Resolutions {
         // A frozen resolve moves nothing: the section goes back as it came, its rows in the order a merge
         // left them.
         Map<String, Object> section = "frozen".equals(mode) ? sectionIn : LockSection.of(lockOut);
-        Object lacking = "frozen".equals(mode)
-                ? null
-                : lacking(
-                        ids.stream().map(lockOut::get).filter(Objects::nonNull).toList());
-        if (lacking != null) diags.add(lacking);
+        Map<String, Object> reads = reads(ids);
+        if (!"frozen".equals(mode)) {
+            List<Lockfile> made =
+                    ids.stream().map(lockOut::get).filter(Objects::nonNull).toList();
+            Object lacking = lacking(made);
+            if (lacking != null) diags.add(lacking);
+            if (!leftOut.isEmpty() && !offline) diags.add(lackingTools(leftOut));
+            if (!leftOut.isEmpty()
+                    || made.stream().anyMatch(l -> !l.unpublished().isEmpty()))
+                reads.put("uncacheable", "what nobody publishes yet is asked for again");
+        }
         if (!"frozen".equals(mode) && !guards.isEmpty()) section.put("guards", guards);
+        // The section is the answer only where it is whole: not beside a member that did not resolve.
+        long errors = diags.stream()
+                .filter(d -> d instanceof Map<?, ?> m && "error".equals(m.get("severity")))
+                .count();
         return J.obj(
                 "packages",
                 new ArrayList<Object>(packages.values()),
                 "changes",
                 changes.isEmpty() ? null : changes,
                 "lock",
-                section.isEmpty() ? null : section,
+                section.isEmpty() || errors > refused[0] ? null : section,
                 "diagnostics",
                 diags,
                 "reads",
-                reads(ids));
+                reads);
+    }
+
+    /** The tools other platforms' rows go without, as {@link #lacking} says the artifacts. */
+    private static Map<String, Object> lackingTools(Set<String> tools) {
+        return J.obj(
+                "severity",
+                "info",
+                "code",
+                "java:lock",
+                "message",
+                "nobody publishes the " + (tools.size() == 1 ? "tool " : "tools ") + String.join("; ", tools)
+                        + ": a step that runs it on that platform is refused; an online `jk lock` takes it if"
+                        + " somebody does by then");
     }
 
     /**
@@ -523,23 +542,22 @@ final class Resolutions {
             // An early plan uses the early resolutions or refuses: never a second solve of a member.
             throw new IllegalStateException("no early resolution of " + m.name());
         }
+        Consumer<String> log = line -> Log.info("pack-host: " + line);
         return resolveMember(
                 m,
                 locked,
                 false,
-                mode,
-                offline,
-                update,
+                LockAsk.question(mode, offline, update),
                 CompilerWarm.OFF,
                 null,
-                line -> Log.info("pack-host: " + line));
+                new LockAsk.Said(log, log, tool -> {}));
     }
 
     /**
      * {@link #resolveMember(Members.Member, Lockfile, String, boolean, List)}; its compilers' closures
-     * are {@code warm}'s when that walker started them ({@link CompilerWarm}), and {@code warn} is
-     * told what the person should know of the lock it pinned (a floating tool that passed over a
-     * release no repository serves yet). With {@code anew}, {@code locked}'s rows are not the ones jk
+     * are {@code warm}'s when that walker started them ({@link CompilerWarm}), and {@code told} hears
+     * what the person should know of the lock it pinned (a floating tool that passed over a
+     * release no repository serves yet) and why a build may not use it. With {@code anew}, {@code locked}'s rows are not the ones jk
      * wrote: its versions are preferences, and the closures its plugins, tools and compilers run on
      * are resolved again, never copied, since a list that lost a line reads as a whole one.
      */
@@ -547,27 +565,26 @@ final class Resolutions {
             Members.Member m,
             @Nullable Lockfile locked,
             boolean anew,
-            String mode,
-            boolean offline,
-            List<String> update,
+            LockAsk ask,
             CompilerWarm warm,
             EarlyResolutions.@Nullable Keep keep,
-            Consumer<String> warn)
+            LockAsk.Said told)
             throws Exception {
         // Offline for this call alone (Rpc.scoped binds a request's own setting): installing it
         // on the process's session would leave every later request of this host offline.
-        if (offline && !SessionContext.current().config().offlineOr(false)) {
+        if (ask.offline() && !SessionContext.current().config().offlineOr(false)) {
             Session s = SessionContext.current();
             return SessionContext.where(
                     s.withConfig(s.config().withOffline(true)),
-                    () -> resolveMember(m, locked, anew, mode, true, update, warm, null, warn));
+                    () -> resolveMember(m, locked, anew, ask.whileOffline(), warm, null, told));
         }
         List<String> said = Collections.synchronizedList(new ArrayList<>());
+        Set<String> leftOut = new TreeSet<>();
         Solved solved;
         try {
-            solved = solve(m, locked, anew, mode, offline, update, warm, keep, said::add);
+            solved = solve(m, locked, anew, ask, warm, keep, said::add, leftOut::add);
         } catch (Exception e) {
-            said.forEach(warn);
+            said.forEach(told.warn());
             throw e;
         }
         List<List<SourceDeps.Provider>> reached = reached(m, solved.lock());
@@ -576,9 +593,17 @@ final class Resolutions {
             // it as a sibling (classes, dependencies) and resolves again with it. What this solve
             // warned of went with its lock.
             Members.Member with = members.reach(m.id(), reached.get(0), reached.get(1));
-            return resolveMember(with, locked, anew, mode, offline, update, warm, keep, warn);
+            return resolveMember(with, locked, anew, ask, warm, keep, told);
         }
-        said.forEach(warn);
+        FrozenCoverage.Gap gap = ask.builds() && !ask.frozen()
+                ? FrozenCoverage.gap(solved.lock(), solved.manifest(), m.dir(), served(m))
+                : null;
+        if (gap != null) {
+            said.removeIf(line -> FrozenCoverage.repeats(line, gap));
+            told.refuse().accept(FrozenCoverage.refusal(m.name(), gap));
+        }
+        said.forEach(told.warn());
+        leftOut.forEach(told.leftOut());
         return rows(JkStores.storeCas(), solved.lock(), solved.manifest(), m);
     }
 
@@ -590,39 +615,43 @@ final class Resolutions {
             Members.Member m,
             @Nullable Lockfile locked,
             boolean anew,
-            String mode,
-            boolean offline,
-            List<String> update,
+            LockAsk ask,
             CompilerWarm warm,
             EarlyResolutions.@Nullable Keep keep,
-            Consumer<String> warn)
+            Consumer<String> warn,
+            Consumer<String> leftOut)
             throws Exception {
+        List<String> update = ask.update();
         Cas cas = JkStores.storeCas();
         WorkspaceMerge.Applied applied = applied(m);
         JkBuild eff = MemberSolve.repositories(members, m, applied.manifest());
         Lockfile lock;
-        if (locked != null && "frozen".equals(mode)) {
+        if (locked != null && ask.frozen()) {
             lock = locked;
-            FrozenCoverage.Gap gap = FrozenCoverage.gap(lock, eff, m.dir(), served(m));
+            FrozenCoverage.Gap here = FrozenCoverage.platform(lock);
+            FrozenCoverage.Gap gap =
+                    here != null && ask.builds() ? here : FrozenCoverage.damaged(lock, eff, m.dir(), served(m));
             if (gap != null) throw new IllegalStateException(FrozenCoverage.refusal(m.name(), gap));
+            if (here != null) warn.accept(FrozenCoverage.refusal(m.name(), here));
         } else {
             RepoGroup repos = repositories(eff, cas);
             // The lock a lock-mode solve keeps (its compiler and metadata pins included); none on update.
-            Lockfile pins = "update".equals(mode) ? null : locked;
+            Lockfile pins = ask.updates() ? null : locked;
             long started = PhaseTrace.start();
             LanguageRuntimeInject.ToolVersions tools = MemberSolve.tools(eff, pins, repos);
             PhaseTrace.mark("pack/resolve-tools", started, "member", m.id());
             started = PhaseTrace.start();
             LockOrchestrator lo = MemberSolve.orchestrator(
                     repos, m, applied, siblingModules(m), MemberSolve.settings(members, m, eff), tools);
-            if (keep != null && !"update".equals(mode)) {
+            if (keep != null && !ask.updates()) {
                 JkBuild solved = eff;
                 lo.withMainDecided(rows -> keep.kept(m, solved, rows));
             }
-            boolean some = "update".equals(mode) && !update.isEmpty();
+            boolean some = ask.updates() && !update.isEmpty();
             ResolveObserver warning = warning(warn);
+            lo.withAskedSince(ask.begun());
             if (locked != null && !anew) lo.withReplaced(locked);
-            if (locked != null && ("lock".equals(mode) || some)) {
+            if (locked != null && ("lock".equals(ask.mode()) || some)) {
                 Lockfile prior = locked;
                 if (some) {
                     List<Lockfile.Artifact> kept = new ArrayList<>();
@@ -633,7 +662,7 @@ final class Resolutions {
                 }
                 if (!anew) lo.withHeldRows(prior);
                 lock = lo.lockConservative(Variants.unionDependencies(eff), prior, List.of(), true, warning);
-            } else if (locked != null && "update".equals(mode)) {
+            } else if (locked != null && ask.updates()) {
                 // jk update moves forward: the lock it replaces is a floor, never a preference, and
                 // the repositories' version lists are asked afresh, as jk update's were.
                 lock = MavenMetadataCache.withForceRevalidate(
@@ -648,7 +677,7 @@ final class Resolutions {
             // forks with, each jar by its digest (data only: nothing of a plugin runs to lock it).
             // A pin the lock holds keeps its bytes; only jk update (all, or the plugin named) moves them.
             if (!eff.plugins().isEmpty()) {
-                boolean updating = "update".equals(mode);
+                boolean updating = ask.updates();
                 lock = ThirdPartyPlugins.pin(
                         lock,
                         locked,
@@ -670,10 +699,16 @@ final class Resolutions {
                         m.dir(),
                         Map.of(m.dir(), eff),
                         (build, dir) -> repositories(build, cas),
+                        ask.begun(),
                         new LockPipeline.Progress() {
                             @Override
                             public void warn(String code, String message) {
                                 warn.accept(message);
+                            }
+
+                            @Override
+                            public void leftOut(String tool) {
+                                leftOut.accept(tool);
                             }
                         });
                 // The closures a carried plugin resolves for the lock (Quarkus's extensions'
@@ -691,7 +726,7 @@ final class Resolutions {
                                 eff,
                                 build -> repositories(build, cas),
                                 PluginShapes.asker(this::login),
-                                offline || offlineByEnv(),
+                                ask.offline() || offlineByEnv(),
                                 warn);
                     } finally {
                         closureForks.unlock();
@@ -706,7 +741,7 @@ final class Resolutions {
             // jk lock pins it for a member that builds a native image; none when it builds none.
             // A pin that cannot be resolved now (offline) is left out: the native image's plan says so.
             try {
-                if (!offline) {
+                if (!ask.offline()) {
                     lock = LockPipeline.withNativePin(m.dir(), lock, pins, repos, LockPipeline.Progress.SILENT);
                 } else if (pins != null && pins.nativeMetadata() != null) {
                     lock = lock.withNativeMetadata(pins.nativeMetadata());

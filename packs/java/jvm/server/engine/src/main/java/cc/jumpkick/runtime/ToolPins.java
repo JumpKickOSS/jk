@@ -17,6 +17,7 @@ import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -38,6 +39,8 @@ public final class ToolPins {
      * directory); their requests go through jkd. What {@code previous} pins for a tool is kept;
      * with {@code anew} (its rows are not the ones jk wrote) a closure is resolved again at the
      * versions its row names, never copied: a jar its list lost would be a jar the tool runs without.
+     * Another platform's tool that is not there has no row, and {@code progress} is told ({@link
+     * LockPipeline.Progress#leftOut}): it was asked for no earlier than {@code begun}.
      */
     public static Lockfile pin(
             Lockfile lock,
@@ -46,6 +49,7 @@ public final class ToolPins {
             Path lockDir,
             Map<Path, JkBuild> modules,
             BiFunction<JkBuild, Path, RepoGroup> repositories,
+            Instant begun,
             LockPipeline.Progress progress) {
         Cas cas = JkStores.storeCas();
         // coordinate -> must exist (it is this host's); first module that asks owns the repositories
@@ -104,14 +108,17 @@ public final class ToolPins {
         List<Supplier<@Nullable String>> digestWork = new ArrayList<>(wanted.size());
         for (Map.Entry<Coordinate, Boolean> e : wanted.entrySet()) {
             RepoGroup repos = Objects.requireNonNull(reposFor.get(e.getKey()));
-            digestWork.add(() -> toolDigest(e.getKey(), e.getValue(), previous, repos, progress));
+            digestWork.add(() -> toolDigest(e.getKey(), e.getValue(), previous, repos, begun, progress));
         }
         List<Supplier<@Nullable String>> wantedDigests = each(digestWork);
         int at = 0;
         for (Map.Entry<Coordinate, Boolean> e : wanted.entrySet()) {
             Coordinate coord = e.getKey();
             String hex = wantedDigests.get(at++).get();
-            if (hex == null) continue; // not published for that platform
+            if (hex == null) { // not published for that platform
+                progress.leftOut(named(coord));
+                continue;
+            }
             String group = coord.toGav() + "!" + coord.type();
             groupHead.putIfAbsent(group, coord);
             digests.computeIfAbsent(group, k -> new LinkedHashMap<>()).put(coord.classifier(), hex);
@@ -148,6 +155,7 @@ public final class ToolPins {
         for (Map.Entry<String, Boolean> url : urls.entrySet()) {
             String hex = urlDigests.get(at++).get();
             if (hex != null) rows.add(ToolEntry.atUrl(url.getKey(), hex));
+            else progress.leftOut(url.getKey());
         }
         rows.addAll(closures);
         // Each closure jar no row pins yet, its bytes fetched at once; taken in order, a jar a row
@@ -159,7 +167,7 @@ public final class ToolPins {
         }
         List<Supplier<@Nullable String>> jarWork = new ArrayList<>(jars.size());
         for (Map.Entry<Coordinate, RepoGroup> jar : jars) {
-            jarWork.add(() -> toolDigest(jar.getKey(), true, previous, jar.getValue(), progress));
+            jarWork.add(() -> toolDigest(jar.getKey(), true, previous, jar.getValue(), begun, progress));
         }
         List<Supplier<@Nullable String>> jarDigests = each(jarWork);
         for (int i = 0; i < jars.size(); i++) {
@@ -274,6 +282,10 @@ public final class ToolPins {
     /** The {@link LockPipeline.Progress#warn} code of another platform's tool left out again offline. */
     static final String LEFT_OUT = "tool-left-out";
 
+    private static String named(Coordinate coord) {
+        return coord.module() + " " + coord.version() + " (" + coord.classifier() + ")";
+    }
+
     private static String leftOut(String tool) {
         return LockOrchestrator.NO_ROW + tool + ": it was not there when the lock before this one was written, and this"
                 + " run is offline; an online `jk lock` asks again";
@@ -322,9 +334,11 @@ public final class ToolPins {
             boolean required,
             @Nullable Lockfile previous,
             RepoGroup repos,
+            Instant begun,
             LockPipeline.Progress progress) {
         ToolEntry kept = previous == null ? null : previous.toolRow(coord);
         if (kept != null) return kept.sha256Hex(coord.classifier());
+        repos.forgetMiss(coord, begun);
         try {
             var fetched = repos.tryFetchArtifact(coord);
             if (fetched.isPresent()) return fetched.get().fetched().sha256();
@@ -336,8 +350,7 @@ public final class ToolPins {
                     && SessionContext.current().offline()
                     && previous != null
                     && previous.tools().stream().anyMatch(row -> row.names(coord))) {
-                progress.warn(
-                        LEFT_OUT, leftOut(coord.module() + " " + coord.version() + " (" + coord.classifier() + ")"));
+                progress.warn(LEFT_OUT, leftOut(named(coord)));
                 return null;
             }
             throw new IllegalStateException("tool " + coord + ": " + e.getMessage(), e);

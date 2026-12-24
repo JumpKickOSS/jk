@@ -284,7 +284,9 @@ the platforms it was made for, and as `[[pack.java.unpublished]]` each artifact 
 them needs and no repository publishes (OpenJFX has none for `windows-arm64`). A build on such a
 platform fails, naming the artifact, what depends on it, and the `exclude` that leaves it out; so
 does one on a platform the lock was not made for, where anything in it is published per platform,
-naming `lock-platforms`. `jk lock` warns when the platform it runs on lacks an artifact. A platform
+naming `lock-platforms`. The build that makes the lock is refused as the next one is, and leaves the
+lock written; what builds nothing (`jk tree`, `jk why`, `jk ide`, `jk add`) is not. An online
+`jk lock` asks again for each artifact the lock lacks. `jk lock` warns when the platform it runs on lacks an artifact. A platform
 added to the list is resolved like a new dependency, so `jk lock --offline` fails when it cannot ask
 for that platform's artifacts. Another platform's row pins the SHA-256 its repository publishes beside the artifact
 (`.sha256`) without downloading it, and downloads it to digest it when there is none. A project

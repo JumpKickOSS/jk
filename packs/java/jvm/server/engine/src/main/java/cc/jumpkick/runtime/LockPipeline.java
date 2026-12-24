@@ -52,6 +52,9 @@ public final class LockPipeline {
         default void warn(String code, String message) {
             RunNotices.warnOnce("lock-warning:" + code + "\0" + message, () -> code + ": " + message);
         }
+
+        /** Another platform's {@code tool} that is not there, or was not when it could last be asked for. */
+        default void leftOut(String tool) {}
     }
 
     /**

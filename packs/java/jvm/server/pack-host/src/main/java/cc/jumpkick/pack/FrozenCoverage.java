@@ -8,6 +8,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.plugin.manifest.PluginContributions;
+import cc.jumpkick.resolver.LockOrchestrator;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -16,10 +17,12 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Whether a lock a member resolves frozen from covers what its manifest asks for. jkd resolves
+ * Whether the lock a build is planned from covers what its member's manifest asks for: the one it
+ * resolves frozen from, and the one its own resolve just made. jkd resolves
  * frozen while the manifests' digest matches the one the lock was written for, so what a build
  * lacks is what the lock itself says: an artifact no repository published for this platform, or
- * that it was made for other platforms ({@code [java.resolve] lock-platforms}). A lock jk wrote
+ * that it was made for other platforms ({@code [java.resolve] lock-platforms}). Neither stands in the
+ * way of a question that builds nothing. A lock jk wrote
  * without a row it should hold (by a resolve that failed part-way; one changed since is refused
  * where it is read, {@code LockSection}) is otherwise found late and named wrongly: a class missing
  * at compile, a step the plan never made. The plan refuses each at once instead, naming what is
@@ -49,10 +52,20 @@ final class FrozenCoverage {
      * which have no row of their own.
      */
     static @Nullable Gap gap(Lockfile lock, JkBuild eff, Path dir, Set<String> siblings) {
+        Gap here = platform(lock);
+        return here != null ? here : damaged(lock, eff, dir, siblings);
+    }
+
+    /** What a build on this machine's platform lacks by {@code lock}'s own word, or null. */
+    static @Nullable Gap platform(Lockfile lock) {
         Platform host = Platform.host();
-        Gap row = unpublished(lock, host);
-        if (row == null) row = otherPlatforms(lock, host);
-        if (row == null) row = missingRow(lock, siblings);
+        Gap gap = unpublished(lock, host);
+        return gap != null ? gap : otherPlatforms(lock, host);
+    }
+
+    /** What {@code lock} should hold for any platform and does not, or null ({@link #gap}'s parameters). */
+    static @Nullable Gap damaged(Lockfile lock, JkBuild eff, Path dir, Set<String> siblings) {
+        Gap row = missingRow(lock, siblings);
         if (row == null) row = missingPlugin(lock, eff, dir);
         if (row != null || !PluginShapes.anyLockClosure(eff, dir)) return row;
         List<PluginContributions.LockClosureDep> carried = new ArrayList<>();
@@ -157,7 +170,15 @@ final class FrozenCoverage {
         return parts.length >= 2 ? parts[0] + ":" + parts[1] : name;
     }
 
-    /** The error of a frozen resolve whose lock does not cover {@code member}'s manifest. */
+    /** Whether {@code warning}, a solve's, says of this machine's artifact what {@code gap} refuses a build for. */
+    static boolean repeats(String warning, Gap gap) {
+        int end = warning.indexOf(", this machine's platform");
+        return end > 0
+                && warning.startsWith(LockOrchestrator.NO_ROW)
+                && gap.what().contains(warning.substring(LockOrchestrator.NO_ROW.length(), end));
+    }
+
+    /** The error of a build whose lock does not cover {@code member}'s manifest. */
     static String refusal(String member, Gap gap) {
         return "jk-lock.toml does not cover " + member + "'s jk.toml: " + gap.what() + "; " + gap.remedy();
     }

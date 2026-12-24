@@ -165,6 +165,10 @@ type PlanError struct {
 	// the error is about (a toolchain role staged until its stage runs) reads which stages the
 	// actions run and plans again. Nil when planning stopped before actions.
 	Planned *Plan
+	// Resolved is the members and their packs' lock sections when planning stopped only on what a pack
+	// said of a resolution: a caller that writes the lock writes those (protocol.ResolveResult), though
+	// it plans nothing from them. Nil when it stopped for anything else.
+	Resolved *Plan
 }
 
 func (e *PlanError) Error() string {
@@ -404,7 +408,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			mode = protocol.ResolveFrozen
 		}
 		params := protocol.ResolveParams{
-			Mode: mode, Members: byPack[p], Update: req.Update, Lock: req.Locks[p], Repair: req.Repair, Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
+			Mode: mode, Members: byPack[p], Update: req.Update, Lock: req.Locks[p], Repair: req.Repair, Builds: !req.ResolveOnly, Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
 		}
 		var r protocol.ResolveResult
 		onEvent := packEvents(req.OnEvent, p)
@@ -427,7 +431,10 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			return len(r.Changes) > 0 || len(r.Lock) > 0 && !sameAnswer(r.Lock, params.Lock)
 		}
 		reused, err := m.planCall(ps, hosts[p], descs[p], idents[p], "deps/resolve", memberDirs(plan.Members, byPack[p]), params, &r,
-			mode != protocol.ResolveUpdate, func() bool { return mode != protocol.ResolveUpdate && !moved() },
+			mode != protocol.ResolveUpdate, func() bool {
+				// A resolve that failed may do better when it asks again; one from the lock alone will not.
+				return mode == protocol.ResolveFrozen || mode == protocol.ResolveLock && !moved() && !failed(r.Diagnostics)
+			},
 			func() (err error) {
 				live := params
 				live.Early = early && req.Early.open()
@@ -501,7 +508,13 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 	}
 	if hasErrors(plan.Diagnostics) || len(problems) > 0 {
-		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Missing: missing}
+		refused := &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Missing: missing}
+		if len(problems) == 0 && !slices.ContainsFunc(plan.Diagnostics, func(d PackDiagnostic) bool {
+			return d.Severity == protocol.SeverityError && d.Phase != PhaseResolve
+		}) {
+			refused.Resolved = plan
+		}
+		return nil, refused
 	}
 
 	// plan/actions, in rounds (planRounds): each call plans members whose other-pack dependencies
@@ -910,6 +923,10 @@ func hasErrors(ds []PackDiagnostic) bool {
 		}
 	}
 	return false
+}
+
+func failed(ds []protocol.Diagnostic) bool {
+	return slices.ContainsFunc(ds, func(d protocol.Diagnostic) bool { return d.Severity == protocol.SeverityError })
 }
 
 // node turns a planned action into a scheduler node: its deps are its declared deps plus the

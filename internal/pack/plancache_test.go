@@ -1024,6 +1024,30 @@ func TestPlanCacheResolveModes(t *testing.T) {
 	}
 }
 
+// A pack that refuses to build from the lock it made hands the lock over with its error; the same
+// resolve with no plan to follow is answered, and a lock-mode answer with an error is asked for again.
+func TestALockAPackRefusesToBuildFromIsHandedOver(t *testing.T) {
+	w, calls := planCacheWS(t, `{}`, withEnv("JK_TOY_RESOLVE=1", "JK_TOY_RESOLVE_REFUSED=lib"))
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	made := json.RawMessage(`{"made":true}`)
+	req := PlanRequest{Verb: "build", Members: []Member{lib}, ResolveMode: protocol.ResolveLock, Locks: map[string]json.RawMessage{"toy": made}}
+	for range 2 {
+		hostCalls(t, calls)
+		_, err := w.m.Plan(context.Background(), req)
+		var pe *PlanError
+		if !errors.As(err, &pe) || pe.Resolved == nil || string(pe.Resolved.Locks["toy"]) != string(made) || !strings.Contains(err.Error(), "lib cannot be built here") {
+			t.Fatalf("a refused build: %v, want the refusal and the lock", err)
+		}
+		if got := strings.Join(hostCalls(t, calls), " "); !strings.Contains(got, "deps/resolve:lock") || strings.Contains(got, "plan/actions") {
+			t.Fatalf("calls %q, want the resolve asked for and no plan", got)
+		}
+	}
+	req.ResolveOnly = true
+	if p := w.planReq(req); string(p.Locks["toy"]) != string(made) {
+		t.Fatalf("a resolve nothing is built from: locks %s", p.Locks)
+	}
+}
+
 // A reported listing stamps one directory's entries: an entry added or removed is seen, a file
 // changed or added below a subdirectory is not its business; an absent directory that appears is
 // seen; and a tree over a directory first stamped as a listing still walks below it.

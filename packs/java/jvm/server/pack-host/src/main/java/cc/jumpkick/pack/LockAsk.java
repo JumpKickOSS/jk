@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.host.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * What one resolve asks of each member's solve.
+ *
+ * @param mode {@code frozen}, {@code lock} or {@code update} ({@link Resolutions})
+ * @param update the packages an update names, none for every one
+ * @param builds whether a plan follows: a lock a build on this machine cannot use is then refused
+ * @param begun when the resolve began, for what was found missing before it ({@code
+ *     LockOrchestrator#withAskedSince})
+ */
+record LockAsk(String mode, boolean offline, List<String> update, boolean builds, Instant begun) {
+
+    /** Of a question about the project, which plans nothing. */
+    static LockAsk question(String mode, boolean offline, List<String> update) {
+        return new LockAsk(mode, offline, update, false, Clock.SYSTEM.instant());
+    }
+
+    boolean frozen() {
+        return "frozen".equals(mode);
+    }
+
+    boolean updates() {
+        return "update".equals(mode);
+    }
+
+    LockAsk whileOffline() {
+        return new LockAsk(mode, true, update, builds, begun);
+    }
+
+    /**
+     * Where a solve says what goes with its answer: a warning, why no build may follow though the lock
+     * is right, and a tool another platform's rows go without.
+     */
+    record Said(Consumer<String> warn, Consumer<String> refuse, Consumer<String> leftOut) {}
+}

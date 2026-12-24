@@ -934,7 +934,12 @@ type ResolveParams struct {
 	// merge or an edit having broken it, is resolved and written again with a warning, what of it
 	// still reads kept as preferences. Without it
 	// such a section is an error diagnostic in every mode, and nothing is resolved in its place.
-	Repair  bool `json:"repair,omitempty"`
+	Repair bool `json:"repair,omitempty"`
+	// Builds is that the request goes on to plan actions from the answer. A resolution this machine
+	// cannot build from is then an error diagnostic in every mode, beside the section it was made
+	// with; without it (a question about the project, a lock made and nothing more) it is at most a
+	// warning.
+	Builds  bool `json:"builds,omitempty"`
 	Offline bool `json:"offline"`
 	// Early asks the pack to keep, per member, the resolution of what the member's early actions
 	// read (StepKindDecl.Early) as soon as it is decided, fetch and verify those packages first,
@@ -944,7 +949,9 @@ type ResolveParams struct {
 	Early bool `json:"early,omitempty"`
 }
 
-// ResolveResult is the resolved packages and the pack's lock section.
+// ResolveResult is the resolved packages and the pack's lock section. Beside an error diagnostic the
+// section is there only where it is whole, resolved for every member asked for: jkd writes it then
+// too, though the request fails.
 type ResolveResult struct {
 	Packages    []ResolvedPackage `json:"packages,omitempty"`
 	Lock        json.RawMessage   `json:"lock,omitempty"`

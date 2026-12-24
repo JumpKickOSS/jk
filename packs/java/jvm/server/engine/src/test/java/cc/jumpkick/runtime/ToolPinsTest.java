@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -57,6 +58,9 @@ class ToolPinsTest {
 
     /** What the pinning warned, as {@link LockPipeline.Progress#warn} hears it. */
     private final List<String> warned = Collections.synchronizedList(new ArrayList<>());
+
+    /** The other platforms' tools the pinning found nobody to serve. */
+    private final List<String> leftOut = Collections.synchronizedList(new ArrayList<>());
 
     private @Nullable String wasStore;
 
@@ -302,10 +306,16 @@ class ToolPinsTest {
                 dir,
                 Map.of(dir, build),
                 (b, d) -> RepoGroupBuilder.buildFor(b, null, cas),
+                Instant.now(),
                 new LockPipeline.Progress() {
                     @Override
                     public void warn(String code, String message) {
                         warned.add(message);
+                    }
+
+                    @Override
+                    public void leftOut(String tool) {
+                        leftOut.add(tool);
                     }
                 });
     }
@@ -367,6 +377,7 @@ class ToolPinsTest {
                 .contains(here)
                 .containsAll(others.subList(1, others.size()))
                 .doesNotContain(unpublished));
+        assertThat(leftOut).containsExactly(GEN + ":gen-bin 1.0 (" + unpublished + ")");
 
         // This host's own 1.1 is on this machine; no other platform's is.
         RepoGroupBuilder.buildFor(binary(tmp, "1.1"), null, new Cas(tmp.resolve("cas")))

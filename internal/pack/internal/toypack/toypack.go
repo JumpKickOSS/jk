@@ -40,6 +40,7 @@
 //	JK_TOY_EARLY_LEVEL the key material level an early plan gives its compiles (default the
 //	                   real plan's): another keys them otherwise
 //	JK_TOY_RESOLVE_ERROR a member whose resolve fails (an error diagnostic, after the wait)
+//	JK_TOY_RESOLVE_REFUSED a member the lock made is right for and no plan follows of
 //	JK_TOY_DESCRIBE_GATE a file the host's pack/describe waits for (10 s at most) before it answers
 //	JK_TOY_SHUTDOWN_GATE a file the host's pack/shutdown waits for (10 s at most) before it answers
 //	JK_TOY_NO_FACTS    1: a compile of a member with graph facts writes none (its output is optional)
@@ -590,6 +591,16 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			if bad := os.Getenv("JK_TOY_RESOLVE_ERROR"); bad != "" {
 				r.Diagnostics = append(r.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Code: "toy:resolve",
 					Message: "resolving " + bad + ": no version of toy-lib matches"})
+			}
+			if refused := os.Getenv("JK_TOY_RESOLVE_REFUSED"); refused != "" {
+				r.Lock = p.Lock
+				if p.Mode != protocol.ResolveFrozen {
+					r.Lock = json.RawMessage(`{"made":true}`)
+				}
+				if p.Builds {
+					r.Diagnostics = append(r.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Code: "toy:resolve",
+						Message: refused + " cannot be built here"})
+				}
 			}
 			return r, nil
 		},

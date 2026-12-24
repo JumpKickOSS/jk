@@ -19,6 +19,7 @@ import cc.jumpkick.repo.Pom;
 import cc.jumpkick.repo.RepoGroup;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -81,6 +82,9 @@ public final class LockOrchestrator {
 
     /** See {@link #withReplaced}. */
     private Lockfile replaced = Lockfile.EMPTY;
+
+    /** See {@link #withAskedSince}. */
+    private Instant askedSince = Instant.EPOCH;
 
     /** The {@code group:artifact}s a standalone solve holds only through a sibling; see {@link #withCarriedFloors}. */
     private Set<String> carriedFloors = Set.of();
@@ -271,6 +275,15 @@ public final class LockOrchestrator {
      */
     public LockOrchestrator withReplaced(Lockfile replaced) {
         this.replaced = replaced;
+        return this;
+    }
+
+    /**
+     * When the lock was begun: what it says nobody publishes for a platform was asked no earlier
+     * ({@link RepoGroup#forgetMiss}).
+     */
+    public LockOrchestrator withAskedSince(Instant begun) {
+        this.askedSince = begun;
         return this;
     }
 
@@ -931,6 +944,7 @@ public final class LockOrchestrator {
                 solve.source() != null ? solve.source()::platformsOf : pkg -> null);
         assembler.held(heldRows);
         assembler.replaced(replaced);
+        assembler.askedSince(askedSince);
         return assembler.assemble(project, solve.solved(), solve.roots().fileDeps(), progress);
     }
 }

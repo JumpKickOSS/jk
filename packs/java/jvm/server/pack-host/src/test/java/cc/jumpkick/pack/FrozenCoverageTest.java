@@ -8,6 +8,7 @@ import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginContributions;
+import cc.jumpkick.resolver.LockOrchestrator;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -124,6 +125,20 @@ class FrozenCoverageTest {
         if (gap == null) gap = FrozenCoverage.otherPlatforms(lock, host);
         if (gap == null) gap = FrozenCoverage.missingRow(lock, Set.of());
         return gap == null ? null : FrozenCoverage.refusal("app", gap);
+    }
+
+    /** The refusal says what the solve warned of this machine's artifact, and nothing of another's. */
+    @Test
+    void a_refusal_repeats_the_warning_of_the_same_artifact() {
+        FrozenCoverage.Gap gap = FrozenCoverage.Gap.of(
+                "no repository published g:lib 1.0 (linux-x86_64) for linux-amd64 when the lock was written");
+        String same = LockOrchestrator.NO_ROW
+                + "g:lib 1.0 (linux-x86_64) for linux-amd64, this machine's platform: no repository publishes it";
+
+        assertThat(FrozenCoverage.repeats(same, gap)).isTrue();
+        assertThat(FrozenCoverage.repeats(same.replace("g:lib", "g:other"), gap))
+                .isFalse();
+        assertThat(FrozenCoverage.repeats("a tool passed over a release", gap)).isFalse();
     }
 
     private static @Nullable String what(FrozenCoverage.@Nullable Gap gap) {

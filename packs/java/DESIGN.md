@@ -385,7 +385,9 @@ An artifact no repository publishes for a platform is an `unpublished` row, neve
 `PlatformGaps` walks the solved graph once per platform from the member's roots, so a jar two
 platforms share, whose own dependency one of them lacks, is a gap of that one alone, and one that no
 build on the platform reaches is no gap. `FrozenCoverage` refuses from that record and from
-`platforms`; it infers nothing from the rows. Offline, a gap the replaced lock records for every
+`platforms`; it infers nothing from the rows. A resolve a plan follows (`builds`) has the same said of
+the lock it just made, which it answers beside the error, so jkd writes it and every later build says
+the same; a question that plans nothing gets a warning. Offline, a gap the replaced lock records for every
 platform that needs it is recorded again, with a warning; any other artifact that could not be asked
 for, a platform added to `lock-platforms` included, fails the lock, and so does this host's own. `jk
 lock` warns of this host's own gap and of a platform's artifact the replaced lock had a row for (`jk
@@ -393,8 +395,15 @@ update` too); every other platform's gaps are one `info` diagnostic a job (`Reso
 A member solved again, since its graph reaches an included one, says and records what its last solve
 found alone.
 
+What nobody publishes today may be published tomorrow. A lock's answer that lacks anything, a tool
+included, is `uncacheable`, so jkd asks for it again, and a "not found" remembered from before the
+resolve began (`RepoMisses`, and `JkdFetch`'s on disk) is forgotten for just the platform's artifact
+or tool being asked for (`RepoGroup.forgetMiss`): one asking a lock (its
+checksum, then the file), whatever the members, and none for a build that reads the lock.
+
 Another platform's tool (`ToolPins`) that no repository publishes is no row, and only a step that runs
-the tool is refused there, so it is no `unpublished` one. A tool that could not be asked for fails the
+the tool is refused there, so it is no `unpublished` one; an online lock names it in one `info`
+diagnostic. A tool that could not be asked for fails the
 lock, unless the replaced lock pins that version without the platform: then it is left out again with
 a warning.
 

@@ -21,6 +21,7 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.SpdxLicenses;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -82,6 +83,8 @@ final class LockfileAssembler {
 
     /** The platforms the replaced lock says lack an artifact, by {@code <package key>@<version>}. */
     private Map<String, List<String>> heldGaps = Map.of();
+
+    private Instant askedSince = Instant.EPOCH;
 
     /**
      * @param reposFor the group a package's artifact is fetched from: {@code repos} plus the
@@ -148,6 +151,11 @@ final class LockfileAssembler {
         Map<String, List<String>> gaps = new HashMap<>();
         for (Lockfile.Unpublished gap : lock.unpublished()) gaps.put(gap.name() + "@" + gap.version(), gap.platforms());
         this.heldGaps = gaps;
+    }
+
+    /** See {@link LockOrchestrator#withAskedSince}. */
+    void askedSince(Instant begun) {
+        this.askedSince = begun;
     }
 
     private Lockfile.@Nullable Artifact heldRow(Resolution.ResolvedModule mod, Coordinate coord, RepoGroup group) {
@@ -522,6 +530,7 @@ final class LockfileAssembler {
         Platform host = Platform.host();
         boolean ours = host != null && platforms.contains(host.word());
         Lockfile.Artifact kept = ours ? null : heldRow(mod, coord, group);
+        if (kept == null) group.forgetMiss(coord, askedSince);
         Optional<RepoGroup.RepoPublished> published =
                 ours || kept != null ? Optional.empty() : group.tryPublishedSha256(coord);
         if (kept != null) {

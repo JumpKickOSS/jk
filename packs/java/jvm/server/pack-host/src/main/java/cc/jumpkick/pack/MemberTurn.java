@@ -16,18 +16,20 @@ import org.jspecify.annotations.Nullable;
  * One member's turn of a resolve ({@link Resolutions#resolve}): its member (null when it was not
  * read), and what its solve came to: its resolution, or the
  * diagnostic that took its place, and the warnings it said on the way (as diagnostics, in the
- * order said). Members solve together; their turns are taken in member order.
+ * order said), and the tools another platform's rows go without. A build's answer can hold both a
+ * resolution, which the lock records, and the diagnostic that refuses to build from it. Members solve together; their turns are taken in member order.
  */
 record MemberTurn(
         String id,
         Members.@Nullable Member member,
         Resolutions.@Nullable Resolved resolved,
         @Nullable Map<String, Object> diagnostic,
-        List<Map<String, Object>> warnings) {
+        List<Map<String, Object>> warnings,
+        List<String> leftOut) {
 
-    /** A member's solve, as {@link Resolutions} runs it, saying a warning to {@code warn}. */
+    /** A member's solve, as {@link Resolutions} runs it. */
     interface Solve {
-        Resolutions.Resolved solve(Consumer<String> warn) throws Exception;
+        Resolutions.Resolved solve(LockAsk.Said said) throws Exception;
     }
 
     /**
@@ -65,20 +67,23 @@ record MemberTurn(
                                 "java:lock",
                                 FrozenCoverage.refusal(
                                         m.name(), FrozenCoverage.Gap.of("it has no entries for the member"))),
+                        List.of(),
                         List.of());
             }
             long started = PhaseTrace.start();
-            Resolutions.Resolved r = solve.solve(warn);
+            List<String> refused = new ArrayList<>();
+            List<String> leftOut = new ArrayList<>();
+            Resolutions.Resolved r = solve.solve(new LockAsk.Said(warn, refused::add, leftOut::add));
             PhaseTrace.mark("pack/resolve-member", started, "member", id, "mode", mode);
-            return new MemberTurn(id, m, r, null, List.copyOf(warnings));
+            Map<String, Object> refusal = refused.isEmpty() ? null : failed(m, refused.getFirst());
+            return new MemberTurn(id, m, r, refusal, List.copyOf(warnings), leftOut);
         } catch (Exception e) {
-            return new MemberTurn(
-                    id,
-                    m,
-                    null,
-                    diagnostic(m, "error", "java:resolve", "resolving " + m.name() + ": " + J.why(e)),
-                    List.copyOf(warnings));
+            return new MemberTurn(id, m, null, failed(m, J.why(e)), List.copyOf(warnings), List.of());
         }
+    }
+
+    private static Map<String, Object> failed(Members.Member m, String why) {
+        return diagnostic(m, "error", "java:resolve", "resolving " + m.name() + ": " + why);
     }
 
     private static Map<String, Object> diagnostic(Members.Member m, String severity, String code, String message) {

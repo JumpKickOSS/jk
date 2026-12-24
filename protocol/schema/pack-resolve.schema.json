@@ -455,6 +455,10 @@
           "type": "boolean",
           "description": "The request writes the lock itself (jk lock): a section the pack cannot use (a merge or an edit broke it) is resolved and written again, with a warning. Without it such a section is an error diagnostic in every mode, naming jk lock, and nothing is resolved in its place."
         },
+        "builds": {
+          "type": "boolean",
+          "description": "The request goes on to plan actions from the answer: a resolution this machine cannot build from is an error diagnostic in every mode, beside the lock section it was made with. Without it such a resolution is at most a warning."
+        },
         "offline": {
           "type": "boolean"
         },

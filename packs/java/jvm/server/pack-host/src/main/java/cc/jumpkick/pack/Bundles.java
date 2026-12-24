@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -216,6 +217,7 @@ final class Bundles {
                     m.dir(),
                     Map.of(m.dir(), b),
                     (build, d) -> seams.repos(),
+                    Instant.EPOCH,
                     LockPipeline.Progress.SILENT);
             for (Map.Entry<String, Path> t : PluginBuild.fetchPackagerDependencies(
                             b, m.dir(), JkStores.storeCas(), lock, seams.repos())
