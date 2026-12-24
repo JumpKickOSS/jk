@@ -702,7 +702,7 @@ public final class PackWorkerMain {
             sb.append("\ncontent:");
             for (Path f : files) {
                 sb.append('\n')
-                        .append(classes.relativize(f).toString().replace('\\', '/'))
+                        .append(PathUtil.slashedUnder(classes, f))
                         .append(' ')
                         .append(Hashing.sha256Hex(f));
             }
@@ -762,11 +762,10 @@ public final class PackWorkerMain {
                 }
             }
             if (rel == null) {
-                String name = cwd.relativize(file).toString().replace('\\', '/');
-                if (!rootFiles.contains(name)) continue;
-                rel = Path.of(name);
+                rel = cwd.relativize(file);
+                if (!rootFiles.contains(PathUtil.slashedUnder(cwd, file))) continue;
             }
-            Path to = classes.resolve(rel.toString());
+            Path to = classes.resolve(rel);
             if (made.add(to.getParent())) Files.createDirectories(to.getParent());
             if (filter != null && from != null && filtered.contains(from)) {
                 Set<String> unresolved = new TreeSet<>();
@@ -1081,7 +1080,7 @@ public final class PackWorkerMain {
             for (Map<String, Object> in : J.maps(params, "inputs")) {
                 String name = J.str(in, "name");
                 if (role.equals(J.str(in, "role")) && name != null)
-                    out.putIfAbsent(name, Path.of(J.str(in, "path", "")));
+                    out.putIfAbsent(name, PathUtil.ofUtf8(J.str(in, "path", "")));
             }
             return out;
         }
@@ -1090,7 +1089,7 @@ public final class PackWorkerMain {
         List<Path> inputs(String role) {
             List<Path> out = new ArrayList<>();
             for (Map<String, Object> in : J.maps(params, "inputs")) {
-                if (role.equals(J.str(in, "role"))) out.add(Path.of(J.str(in, "path", "")));
+                if (role.equals(J.str(in, "role"))) out.add(PathUtil.ofUtf8(J.str(in, "path", "")));
             }
             return out;
         }

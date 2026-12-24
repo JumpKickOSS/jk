@@ -315,8 +315,7 @@ final class AotCacheTrainer {
 
     private static Set<String> snapshotRelative(Path root) throws IOException {
         Set<String> out = new TreeSet<>();
-        PathUtil.forEachRegularFile(
-                root, (f, attrs) -> out.add(root.relativize(f).toString().replace('\\', '/')));
+        PathUtil.forEachRegularFile(root, (f, attrs) -> out.add(PathUtil.slashedUnder(root, f)));
         return out;
     }
 

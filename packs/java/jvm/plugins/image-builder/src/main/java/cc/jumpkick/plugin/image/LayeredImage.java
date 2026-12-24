@@ -152,7 +152,7 @@ public final class LayeredImage {
                 layer.src(), dir -> ".bin".equals(String.valueOf(dir.getFileName())), (file, attrs) -> files.add(file));
         files.sort(null);
         for (Path file : files) {
-            String rel = layer.src().relativize(file).toString().replace('\\', '/');
+            String rel = PathUtil.slashedUnder(layer.src(), file);
             b.addEntry(
                     file,
                     AbsoluteUnixPath.get(dest + "/" + rel),

@@ -57,7 +57,7 @@ public final class PackagedTree {
     /** Write every entry under {@code dir}, a file with its modification time. */
     public void copyInto(Path dir) throws IOException {
         for (Entry e : entries()) {
-            Path target = dir.resolve(e.name());
+            Path target = PathUtil.resolveSlashed(dir, e.name());
             Path parent = target.getParent();
             if (parent != null) Files.createDirectories(parent);
             Path file = e.file();

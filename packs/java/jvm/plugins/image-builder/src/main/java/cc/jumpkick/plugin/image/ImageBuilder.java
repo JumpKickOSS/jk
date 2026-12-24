@@ -21,7 +21,6 @@ import com.google.cloud.tools.jib.api.buildplan.FileEntry;
 import com.google.cloud.tools.jib.api.buildplan.FilePermissions;
 import com.google.cloud.tools.jib.api.buildplan.Platform;
 import com.google.cloud.tools.jib.api.buildplan.Port;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -239,8 +238,7 @@ public final class ImageBuilder {
         for (Path file : files) {
             layer.addEntry(
                     file,
-                    AbsoluteUnixPath.get(AotCacheTrainer.APP_DIR + "/"
-                            + src.relativize(file).toString().replace('\\', '/')),
+                    AbsoluteUnixPath.get(AotCacheTrainer.APP_DIR + "/" + PathUtil.slashedUnder(src, file)),
                     FilePermissions.DEFAULT_FILE_PERMISSIONS,
                     AotCacheTrainer.LAYER_TIME.toInstant());
         }
@@ -303,7 +301,7 @@ public final class ImageBuilder {
         PathUtil.forEachRegularFile(root, (file, attrs) -> files.add(file));
         files.sort(null);
         for (Path file : files) {
-            String rel = root.relativize(file).toString().replace('\\', '/');
+            String rel = PathUtil.slashedUnder(root, file);
             if (!aot.stagedFiles().contains(rel)) continue;
             int index = release.contains(rel) ? 0 : snapshot.contains(rel) ? 1 : 2;
             counts[index]++;
@@ -626,9 +624,9 @@ public final class ImageBuilder {
         List<Path> files = new ArrayList<>();
         // // Attributes from the walk instead of a stat per entry (via's owner).
         PathUtil.forEachRegularFile(classesDir, (file, attrs) -> files.add(file));
-        files.sort(Comparator.comparing(p -> classesDir.relativize(p).toString()));
+        files.sort(Comparator.comparing(p -> PathUtil.slashedUnder(classesDir, p)));
         for (Path file : files) {
-            String rel = classesDir.relativize(file).toString().replace(File.separatorChar, '/');
+            String rel = PathUtil.slashedUnder(classesDir, file);
             if (!TreeContent.isContent(rel)) continue;
             layer.addEntry(file, target.resolve(rel));
         }

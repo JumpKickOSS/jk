@@ -181,17 +181,24 @@ class PathUtilCopyTreeTest {
         assertThat(Files.readString(to.resolve("src/main/A.java"))).isEqualTo("class A {}");
     }
 
-    /**
-     * An archive's name for a file: its path as it reads, but where the locale cannot spell it (a
-     * test JVM of any locale makes the name from its bytes) the UTF-8 the bytes are.
-     */
+    /** An archive's name for a file is its UTF-8 bytes, however this JVM's locale reads them. */
     @Test
-    void a_file_is_named_under_its_root_by_what_the_disk_holds(@TempDir Path tmp) throws IOException {
-        Path plain = tmp.resolve("a+b %20").resolve("c.txt");
-        assertThat(PathUtil.slashedUnder(tmp, plain)).isEqualTo("a+b %20/c.txt");
+    void a_file_is_named_under_its_root_by_what_the_disk_holds(@TempDir Path tmp) {
+        assertThat(PathUtil.slashedUnder(tmp, tmp.resolve("a+b %20").resolve("c.txt")))
+                .isEqualTo("a+b %20/c.txt");
         assumeTrue(File.separatorChar == '/', "a Windows path is text, never bytes");
-        Path spelled = Path.of(URI.create(tmp.toUri() + "%C3%A9t%C3%A9+/donn%C3%A9es.json"));
-        assertThat(PathUtil.slashedUnder(tmp, spelled)).isEqualTo("\u00e9t\u00e9+/donn\u00e9es.json");
+        String dir = "\u00e9t\u00e9+ %";
+        Path file = PathUtil.byBytes(tmp + "/" + dir + "/donn\u00e9es.json");
+        assertThat(file.toUri().getRawPath()).endsWith("%C3%A9t%C3%A9+%20%25/donn%C3%A9es.json");
+        assertThat(PathUtil.resolveBytes(tmp, dir + "/donn\u00e9es.json")).isEqualTo(file);
+        assertThat(PathUtil.resolveBytes(tmp, "a/b.txt")).isEqualTo(tmp.resolve("a/b.txt"));
+        for (String asRead : new String[] {"\uFFFD\uFFFDt", "\u00c3\u00a9t\u00c3\u00a9"}) {
+            assertThat(PathUtil.utf8Name(tmp.relativize(file), file, asRead)).isEqualTo(dir + "/donn\u00e9es.json");
+        }
+        // A name in Latin-1 bytes is no UTF-8: it stays as the JVM reads it.
+        Path latin = Path.of(URI.create(tmp.toUri() + "%E9.txt"));
+        assertThat(PathUtil.utf8Name(tmp.relativize(latin), latin, "\u00e9.txt"))
+                .isEqualTo("\u00e9.txt");
     }
 
     @Test

@@ -3,7 +3,6 @@ package cc.jumpkick.compile;
 
 import cc.jumpkick.host.BuildStamps;
 import cc.jumpkick.host.PathUtil;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -70,7 +69,7 @@ public final class WarPackager {
             String prefix = entry.getValue();
             List<String> paths = new ArrayList<>();
             PathUtil.forEachRegularFile(root, (file, attrs) -> {
-                String relative = root.relativize(file).toString().replace(File.separatorChar, '/');
+                String relative = PathUtil.slashedUnder(root, file);
                 paths.add(prefix.isEmpty() ? relative : prefix + "/" + relative);
             });
             paths.sort(null);

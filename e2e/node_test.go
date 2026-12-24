@@ -416,21 +416,30 @@ func TestNodeFrontEndNonASCIIName(t *testing.T) {
 		}
 	}
 	parallel(t, jvmSlots)
+	const plain = "[java.dependencies]\n"
+	const boot = "[java.spring-boot]\nversion = \"4.1.2\"\n\n" + plain + "spring-boot = { group = \"org.springframework.boot\" }\n"
 	for _, c := range []struct {
-		name   string
-		locale []string
+		name, deps string
+		env        func(*testing.T) *env
+		classes    string // where the jar holds the classes
+		locale     []string
 	}{
-		{"C", []string{"LC_ALL=C"}},
-		{"no locale", nil}, // a test's environment holds no LANG and no LC_
-		{"UTF-8", []string{"LC_ALL=C.UTF-8"}},
+		{"C", plain, javaEnv, "", []string{"LC_ALL=C"}},
+		{"no locale", plain, javaEnv, "", nil}, // a test's environment holds no LANG and no LC_
+		{"UTF-8", plain, javaEnv, "", []string{"LC_ALL=C.UTF-8"}},
+		{"Boot, no locale", boot, springBootEnv, "BOOT-INF/classes/", nil},
+		{"Boot, UTF-8", boot, springBootEnv, "BOOT-INF/classes/", []string{"LC_ALL=C.UTF-8"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			e := javaEnv(t)
+			e := c.env(t)
 			log := filepath.Join(t.TempDir(), "builds.log")
 			e.vars = append(append(e.vars, "JK_E2E_NODE_LOG="+log), c.locale...)
 			dir := nodeShop(t, log)
+			app := filepath.Join(dir, "app/jk.toml")
+			write(t, app, strings.Replace(read(t, app), plain, c.deps, 1))
 			mjs := filepath.Join(dir, "web/build.mjs")
-			write(t, mjs, read(t, mjs)+"fs.mkdirSync(\"dist/été\", { recursive: true });\nfs.writeFileSync(\"dist/été/données.json\", \"{}\\n\");\n")
+			// Two names that would read alike where neither can be spelled.
+			write(t, mjs, read(t, mjs)+"fs.mkdirSync(\"dist/été\", { recursive: true });\nfor (const n of [\"données\", \"donnèes\"]) fs.writeFileSync(`dist/été/${n}.json`, \"{}\\n\");\n")
 			if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
 				t.Fatalf("jk build: %s", r)
 			}
@@ -438,8 +447,10 @@ func TestNodeFrontEndNonASCIIName(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !zipHas(t, b, "static/été/données.json") {
-				t.Errorf("the jar has no static/été/données.json: %q", zipNames(t, b))
+			for _, n := range []string{"données", "donnèes"} {
+				if entry := c.classes + "static/été/" + n + ".json"; !zipHas(t, b, entry) {
+					t.Errorf("the jar has no %s: %q", entry, zipNames(t, b))
+				}
 			}
 		})
 	}

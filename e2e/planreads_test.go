@@ -3,6 +3,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,55 @@ func TestJavaPackageJarThroughThePlanCache(t *testing.T) {
 	write(t, src, read(t, src)+"\n// edited\n")
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Errorf("after the store lost %s (%d copies): %s", jar, gone, r)
+	}
+}
+
+// TestJavaNonASCIINamesInAnyLocale: a resource whose name the locale cannot spell, or spells
+// otherwise, is in the Boot jar and the war under its own name, as in a UTF-8 build's.
+func TestJavaNonASCIINamesInAnyLocale(t *testing.T) {
+	parallel(t, jvmSlots)
+	want := map[string][]string{}
+	for _, c := range []struct {
+		name   string
+		locale []string
+	}{
+		{"UTF-8", []string{"LC_ALL=C.UTF-8"}},
+		{"no locale", nil}, // a test's environment holds no LANG and no LC_
+		{"Latin-1", []string{"LC_ALL=en_US.ISO-8859-1"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, p := range []struct {
+				env             func(*testing.T) *env
+				jar, entry, dir string
+			}{
+				{springBootEnv, "sb-1.0.0-SNAPSHOT.jar", "BOOT-INF/classes/été/données.json", fixture(t, "javaboot")},
+				{javaEnv, "hello-1.2.0-SNAPSHOT.war", "WEB-INF/classes/été/données.json", bundleApp(t, "\n[java.war]\n")},
+			} {
+				e := p.env(t)
+				e.vars = append(e.vars, c.locale...)
+				// Two names that would read alike where neither can be spelled.
+				for _, f := range []string{"données.json", "donnèes.json"} {
+					writeFile(t, filepath.Join(p.dir, "src/main/resources/été", f), "{}\n")
+				}
+				if r := firstJavaBuild(t, e, p.dir, "build", "-S"); r.code != 0 {
+					t.Errorf("%s: %s", p.jar, r)
+					continue
+				}
+				b, err := os.ReadFile(findOut(t, p.dir, p.jar))
+				if err != nil {
+					t.Fatal(err)
+				}
+				names := zipNames(t, b)
+				if !zipHas(t, b, p.entry) {
+					t.Errorf("%s has no %s: %q", p.jar, p.entry, names)
+				}
+				if want[p.jar] == nil {
+					want[p.jar] = names
+				} else if !slices.Equal(names, want[p.jar]) {
+					t.Errorf("%s holds %q, a UTF-8 build's %q", p.jar, names, want[p.jar])
+				}
+			}
+		})
 	}
 }
 

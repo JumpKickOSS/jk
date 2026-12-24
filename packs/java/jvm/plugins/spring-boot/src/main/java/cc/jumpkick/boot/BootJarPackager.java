@@ -4,7 +4,6 @@ package cc.jumpkick.boot;
 import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.TreeContent;
-import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.Reader;
@@ -274,7 +273,7 @@ public final class BootJarPackager {
     }
 
     private static String normalize(Path root, Path file) {
-        return root.relativize(file).toString().replace(File.separatorChar, '/');
+        return PathUtil.slashedUnder(root, file);
     }
 
     /**

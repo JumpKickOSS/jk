@@ -365,7 +365,7 @@ final class MinifiedJarPackager {
         });
         classes.sort(Comparator.naturalOrder());
         for (Path file : classes) {
-            String name = classesDir.relativize(file).toString().replace('\\', '/');
+            String name = PathUtil.slashedUnder(classesDir, file);
             String fqcn = name.substring(0, name.length() - ".class".length()).replace('/', '.');
             pro.append("-keep class ").append(fqcn).append(" { *; }\n");
             kept++;
@@ -395,7 +395,7 @@ final class MinifiedJarPackager {
         try (OutputStream out = DeterministicZip.archiveStream(jar);
                 JarOutputStream jos = new JarOutputStream(out)) {
             for (Path file : files) {
-                String name = classesDir.relativize(file).toString().replace('\\', '/');
+                String name = PathUtil.slashedUnder(classesDir, file);
                 if (!TreeContent.isContent(name)) continue;
                 ZIP.writeEntry(jos, name, file);
             }

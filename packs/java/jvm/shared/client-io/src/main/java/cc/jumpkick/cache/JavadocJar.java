@@ -41,7 +41,7 @@ public final class JavadocJar {
             PathUtil.forEachRegularFile(docRoot, (file, attrs) -> entries.add(file));
             Collections.sort(entries);
             for (Path file : entries) {
-                ZIP.writeEntry(jos, docRoot.relativize(file).toString().replace('\\', '/'), file);
+                ZIP.writeEntry(jos, PathUtil.slashedUnder(docRoot, file), file);
             }
         }
     }

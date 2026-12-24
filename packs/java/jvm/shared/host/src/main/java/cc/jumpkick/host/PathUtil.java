@@ -7,11 +7,15 @@ import java.io.IOException;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.net.URI;
 import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
+import java.nio.file.FileSystems;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -650,16 +654,74 @@ public final class PathUtil {
     }
 
     /**
-     * {@code file}'s path under {@code root}, {@code /}-separated: what an archive calls it. Where the
-     * locale cannot spell a name, the name is read as UTF-8 from the bytes the file system holds.
+     * Whether this JVM turns paths into text, and text into paths, in another encoding than the UTF-8
+     * the names on disk are in: under no locale, or one of an older character set. Never on Windows,
+     * whose names are text.
+     */
+    private static final boolean FOREIGN_NAMES = File.separatorChar == '/'
+            && !StandardCharsets.UTF_8.name().equalsIgnoreCase(System.getProperty("sun.jnu.encoding"));
+
+    /**
+     * {@code file}'s path under {@code root}, {@code /}-separated: what an archive calls it, in any
+     * locale. Where this JVM reads names in another encoding, the name is its bytes read as UTF-8;
+     * bytes that are none are named as the JVM reads them.
      */
     public static String slashedUnder(Path root, Path file) {
         Path rel = root.relativize(file);
         String name = rel.toString().replace(File.separatorChar, '/');
-        if (name.indexOf('\uFFFD') < 0) return name;
+        return FOREIGN_NAMES ? utf8Name(rel, file, name) : name;
+    }
+
+    /** The last names of {@code file}, as many as {@code rel} has, by their bytes; {@code name} when not UTF-8. */
+    static String utf8Name(Path rel, Path file, String name) {
+        if (isAscii(name) || file.getFileSystem() != FileSystems.getDefault()) return name;
         String[] raw = file.toUri().getRawPath().split("/");
         String held = String.join("/", Arrays.asList(raw).subList(raw.length - rel.getNameCount(), raw.length));
-        return URLDecoder.decode(held.replace("+", "%2B"), StandardCharsets.UTF_8);
+        // Percent-decoded to one char per byte, then the bytes read strictly.
+        byte[] bytes = URLDecoder.decode(held.replace("+", "%2B"), StandardCharsets.ISO_8859_1)
+                .getBytes(StandardCharsets.ISO_8859_1);
+        try {
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString();
+        } catch (CharacterCodingException other) {
+            return name;
+        }
+    }
+
+    /**
+     * The path {@code path} names on disk, in any locale: a path that reached this JVM as text (jkd's,
+     * in UTF-8) and may hold a name {@link Path#of} refuses or spells in other bytes here.
+     */
+    public static Path ofUtf8(String path) {
+        return FOREIGN_NAMES ? byBytes(path) : Path.of(path);
+    }
+
+    /** The file under {@code dir} that {@link #slashedUnder} calls {@code rel}, in any locale. */
+    public static Path resolveSlashed(Path dir, String rel) {
+        return FOREIGN_NAMES ? resolveBytes(dir, rel) : dir.resolve(rel);
+    }
+
+    static Path resolveBytes(Path dir, String rel) {
+        if (isAscii(rel)) return dir.resolve(rel);
+        return dir.resolve(Path.of("/").relativize(byBytes("/" + rel)));
+    }
+
+    /** {@code path} by the UTF-8 bytes of its text. */
+    static Path byBytes(String path) {
+        if (isAscii(path) || !path.startsWith("/")) return Path.of(path);
+        StringBuilder uri = new StringBuilder("file://");
+        for (byte b : path.getBytes(StandardCharsets.UTF_8)) {
+            boolean plain = b == '/' || b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z';
+            if (plain) uri.append((char) b);
+            else uri.append('%').append(Hashing.hex(new byte[] {b}));
+        }
+        return Path.of(URI.create(uri.toString()));
+    }
+
+    private static boolean isAscii(String s) {
+        return s.chars().allMatch(c -> c < 0x80);
     }
 
     /**

@@ -2,6 +2,7 @@
 package cc.jumpkick.quarkus;
 
 import cc.jumpkick.host.DeterministicZip;
+import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.TreeContent;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -48,7 +49,7 @@ final class AppJar {
         TreeMap<String, Path> byName = new TreeMap<>();
         try (Stream<Path> files = Files.find(dir, Integer.MAX_VALUE, (p, attrs) -> attrs.isRegularFile())) {
             files.forEach(file -> {
-                String name = dir.relativize(file).toString().replace('\\', '/');
+                String name = PathUtil.slashedUnder(dir, file);
                 if (TreeContent.isContent(name)) byName.put(name, file);
             });
         }
