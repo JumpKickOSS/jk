@@ -913,3 +913,26 @@ func TestLocalBackendAnswersAsAStore(t *testing.T) {
 		t.Fatal("a record whose blobs are gone is served whole")
 	}
 }
+
+// The record a task's pointer names is looked for on this machine alone: its key may be one that
+// never leaves it.
+func TestLastForAsksNoRemote(t *testing.T) {
+	remote := newMemRemote()
+	f := newFixture(t, WithRemote(remote))
+	r, err := f.cache.StoreVerdict(ctx, f.spec("t@1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cache.PointAt(r); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.cache.LastFor(ctx, r.Task); err != nil || got == nil {
+		t.Fatalf("LastFor = %v, %v", got, err)
+	}
+	if err := os.Remove(f.cache.Local().RecordPath(r.Key)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.cache.LastFor(ctx, r.Task); got != nil || remote.asked != 0 {
+		t.Errorf("LastFor = %v, the remote asked %d times", got, remote.asked)
+	}
+}

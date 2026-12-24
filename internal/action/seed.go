@@ -43,6 +43,9 @@ func DeriveEnvSeal(seed []byte, scope string) *EnvSeal {
 	return &EnvSeal{key: m.Sum(nil)}
 }
 
+// sealed starts a token made under a seed.
+const sealed = "hmac:"
+
 // Seal is value's token in a key: "hmac:<hex>" under the seed, else its plain digest.
 func (s *EnvSeal) Seal(name, value string) string {
 	if s == nil {
@@ -52,7 +55,7 @@ func (s *EnvSeal) Seal(name, value string) string {
 	m.Write([]byte(name))
 	m.Write([]byte{0})
 	m.Write([]byte(value))
-	return "hmac:" + hex.EncodeToString(m.Sum(nil))
+	return sealed + hex.EncodeToString(m.Sum(nil))
 }
 
 // String never shows the key.
@@ -101,7 +104,7 @@ func (c *Cache) EnvSeal(ctx context.Context) *EnvSeal {
 	if s.asked && c.now().Sub(s.askedAt) < issuedKeep {
 		return s.seal
 	}
-	s.asked, s.askedAt, s.seal = true, c.now(), nil
+	s.asked, s.askedAt = true, c.now()
 	ks, ok := c.remote.(KeySeeder)
 	if !ok {
 		return nil
@@ -111,9 +114,15 @@ func (c *Cache) EnvSeal(ctx context.Context) *EnvSeal {
 	id, seed, err := ks.KeySeed(ctx)
 	if err != nil {
 		s.askedAt = c.now().Add(time.Minute - issuedKeep) // asked again in a minute
+		if s.seal != nil {
+			// The one it issued before still holds: without it every key over a value would move
+			// each time the service is out of reach.
+			return s.seal
+		}
 		c.logf("jk: remote cache %s: no key seed (%v): results keyed on variables' values stay on this host", c.remote.Name(), err)
 		return nil
 	}
+	s.seal = nil
 	if len(seed) >= 32 {
 		s.seal = DeriveEnvSeal(seed, "issued\x00"+c.remote.Name()+"\x00"+id)
 	}

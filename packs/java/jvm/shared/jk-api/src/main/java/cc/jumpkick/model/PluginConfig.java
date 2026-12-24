@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Schema-validated plugin-owned {@code jk.toml} table on the project model. Values: String,
@@ -20,8 +21,10 @@ import java.util.Optional;
  *     signing.store-password} for one in a named group): never in {@link #values}, so never in a
  *     describe request, a config token or {@link #toString}; a step or packager of this plugin alone
  *     receives them
+ * @param env the caller's variables whose values stand in {@link #values} ({@code env:NAME} in a
+ *     key that is no secret): a key made of the values says so
  */
-public record PluginConfig(String id, Map<String, Object> values, Map<String, String> secrets) {
+public record PluginConfig(String id, Map<String, Object> values, Map<String, String> secrets, Set<String> env) {
 
     public PluginConfig {
         Objects.requireNonNull(id, "id");
@@ -31,11 +34,17 @@ public record PluginConfig(String id, Map<String, Object> values, Map<String, St
         secrets = secrets == null || secrets.isEmpty()
                 ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(secrets));
+        env = env == null ? Set.of() : Set.copyOf(env);
     }
 
-    /** A config with no secrets. */
+    /** A config with no secrets that took nothing from the environment. */
     public PluginConfig(String id, Map<String, Object> values) {
-        this(id, values, Map.of());
+        this(id, values, Map.of(), Set.of());
+    }
+
+    /** This config with other values made of its own. */
+    public PluginConfig withValues(Map<String, Object> changed) {
+        return new PluginConfig(id, changed, secrets, env);
     }
 
     /** The id and values; a secret shows by its key alone. */

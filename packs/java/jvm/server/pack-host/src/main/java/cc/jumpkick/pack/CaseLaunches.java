@@ -321,7 +321,7 @@ final class CaseLaunches {
 
     private static Map<String, Object> testKey(
             MemberActions a, TestPick.Launch launch, TestPick pick, TestInputs.Plan reads, Jvms jvms) {
-        return Planner.key(
+        Map<String, Object> key = Planner.key(
                 a.code,
                 "excludeTags",
                 String.join(",", Planner.defaultSuiteExcludes(a.b)),
@@ -354,6 +354,7 @@ final class CaseLaunches {
                 // The report's format: a result cached in another one replays nothing.
                 "report",
                 Planner.REPORT_FORMAT);
+        return Planner.tookEnv(key, "env", TestInputs.taken(a.b, jvms.fixedEnv()));
     }
 
     private static Map<String, Object> testSpec(

@@ -436,13 +436,14 @@ func (c *Cache) fetchMissing(ctx context.Context, r *Record) bool {
 	return true
 }
 
-// LastFor returns the record task's pointer names, or nil.
+// LastFor returns the record task's pointer names, or nil when this machine no longer holds it (a
+// remote is not asked: the key may be one that stays here).
 func (c *Cache) LastFor(ctx context.Context, task string) (*Record, error) {
 	key, ok, err := c.PointerOf(task)
 	if err != nil || !ok {
 		return nil, err
 	}
-	return c.Lookup(ctx, key, Want{})
+	return c.Lookup(ctx, key, Want{LocalOnly: true})
 }
 
 // PointerOf returns the key task's pointer names, reading no record; ok false when it names none.

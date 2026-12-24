@@ -215,6 +215,8 @@ func TestRemoteCacheSharesTestResultsWithoutReads(t *testing.T) {
 	srv := cachetest.New()
 	defer srv.Close()
 	srv.Token = "tok"
+	// The homes set JAVA_TOOL_OPTIONS (privateUserEnv), which keys a Java test: shared under a seed.
+	srv.Seed, srv.SeedID = []byte(strings.Repeat("team seed ", 4)), "s1"
 	remote := func(e *env, writes bool) {
 		e.vars = append(e.vars, "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_TOKEN=tok")
 		if writes {

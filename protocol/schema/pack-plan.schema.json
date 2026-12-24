@@ -686,6 +686,13 @@
         },
         "digest": {
           "$ref": "common.schema.json#/$defs/Digest"
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "required": [

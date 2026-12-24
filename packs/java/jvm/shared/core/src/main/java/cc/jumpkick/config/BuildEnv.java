@@ -201,7 +201,7 @@ public final class BuildEnv {
     }
 
     /** Whether {@code name} is one of {@link #locale()}'s. */
-    static boolean localeName(String name) {
+    public static boolean localeName(String name) {
         return name.equals("LANG") || name.equals("LANGUAGE") || name.startsWith("LC_");
     }
 

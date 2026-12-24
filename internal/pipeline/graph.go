@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"jumpkick.build/jk/internal/action"
@@ -326,15 +327,25 @@ func (p *Pipeline) reportKey(e *wsEntry, id, output string) string {
 			return ""
 		}
 	}
-	return pack.ReportKey(k, output).String()
+	key := pack.ReportKey(k, output).String()
+	// The report's key is made of the action's: it may be asked of a remote cache when that may.
+	if r, err := p.cache.Lookup(context.Background(), k, action.Want{LocalOnly: true}); err != nil || r == nil || r.HostOnly {
+		return homeKey + key
+	}
+	return key
 }
+
+// homeKey starts a report key (reportKey) that never leaves this machine: the action's record
+// says so, or is gone and says nothing.
+const homeKey = "home:"
 
 // openReport opens the report the record key holds, from a remote cache when this host lacks it
 // (graphsvc.Workspace.OpenReport: the graph refreshes only a graph-active workspace).
 func (p *Pipeline) openReport(ctx context.Context, key string) (io.ReadCloser, time.Time, error) {
+	key, home := strings.CutPrefix(key, homeKey)
 	k, err := action.ParseKey(key)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	return pack.OpenReport(ctx, p.cache, k, true)
+	return pack.OpenReport(ctx, p.cache, k, !home)
 }

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,6 +26,9 @@ class TokenTest {
         System.out.println("header is " + System.getenv("API_KEY_HEADER"));
         System.err.println("pem is " + System.getenv("SIGNING_KEY"));
         System.out.println("flag is " + System.getenv("KEY_CHECKS"));
+        System.out.println("aws is " + System.getenv("AWS_SHARED_CREDENTIALS_FILE"));
+        System.out.println("home is " + System.getenv("HOME") + "!");
+        System.out.println("cache is " + System.getenv("CACHE_KEY"));
         assertEquals("ok", Files.readString(Path.of("src/test/data/verdict.txt")).strip(),
                 "login with " + System.getenv("API_TOKEN") + " refused");
     }
@@ -52,13 +56,13 @@ func TestCredentialsOfTheTestEnvironmentAreMasked(t *testing.T) {
 	// None of the shell's names reads as a credential: only the manifest says what they become.
 	write(t, manifest, string(b)+`
 [test]
-env = [{ API_TOKEN = "${E2E_CI}", API_KEY_HEADER = "Bearer ${E2E_AUTH}", SIGNING_KEY = "${E2E_PEM}", KEY_CHECKS = "${E2E_FLAG}" }]
+env = [{ API_TOKEN = "${E2E_CI}", API_KEY_HEADER = "Bearer ${E2E_AUTH}", SIGNING_KEY = "${E2E_PEM}", KEY_CHECKS = "${E2E_FLAG}", AWS_SHARED_CREDENTIALS_FILE = "${HOME}/.aws/test", CACHE_KEY = "v1-${E2E_REL}" }]
 `)
 	write(t, filepath.Join(dir, "src/test/java/com/example/TokenTest.java"), testEnvSecretTest)
 	verdict := filepath.Join(dir, "src/test/data/verdict.txt")
 	writeAll(t, verdict, "ok\n")
 	values := []string{"fake-ci-value-81", "fake-auth-value-82", "fakepemlineone83", "fakepemlinetwo84"}
-	caller := []string{"E2E_CI=" + values[0], "E2E_AUTH=" + values[1], "E2E_PEM=" + values[2] + "\n" + values[3], "E2E_FLAG=true"}
+	caller := []string{"E2E_CI=" + values[0], "E2E_AUTH=" + values[1], "E2E_PEM=" + values[2] + "\n" + values[3], "E2E_FLAG=true", "E2E_REL=2026.12.1"}
 	jk := filepath.Join(bin, exe("jk"))
 	clean := func(what, text string) {
 		t.Helper()
@@ -94,10 +98,14 @@ env = [{ API_TOKEN = "${E2E_CI}", API_KEY_HEADER = "Bearer ${E2E_AUTH}", SIGNING
 	if st := stepStatuses(t, r.stdout)[". app:java:test"]; r.code != 0 || st != "succeeded" {
 		t.Fatalf("first run: java:test %q: %s", st, tail(r.String(), 20))
 	}
-	for _, want := range []string{"token is ***", "header is ***", "pem is ***", "flag is true"} {
+	for _, want := range []string{"token is ***", "header is ***", "pem is ***", "flag is true", "aws is ***", "cache is v1-2026.12.1"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("the first run does not say %q", want)
 		}
+	}
+	// The home a credential's file lies in is none: every path stays as it is.
+	if home, _ := json.Marshal("home is " + e.user + "!"); !strings.Contains(r.stdout, string(home[1:len(home)-1])) {
+		t.Errorf("the first run does not say where the home is")
 	}
 	r = run("the replay", "-O", "jsonl", "test")
 	if st := stepStatuses(t, r.stdout)[". app:java:test"]; st != "cached" {
@@ -133,5 +141,98 @@ env = [{ API_TOKEN = "${E2E_CI}", API_KEY_HEADER = "Bearer ${E2E_AUTH}", SIGNING
 	}
 	if srv.Records() == 0 {
 		t.Errorf("nothing was uploaded, so the test shows nothing: %v", srv.Calls)
+	}
+}
+
+const testEnvValueTest = `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+import org.junit.jupiter.api.Test;
+
+class UrlTest {
+    @Test
+    void hasWhatItWasGiven() {
+        assertNotNull(System.getenv("DATABASE_URL"));
+    }
+}
+`
+
+// TestWhatTheTestEnvironmentTakesIsInNoRecord: the value of a shell's variable that [test] env
+// puts into a setting is in no action record, here or on a remote cache, whatever the setting is
+// called and however short the value. Under the team's key seed the test's result is shared and
+// another home with the same shell replays it; without one it stays home.
+func TestWhatTheTestEnvironmentTakesIsInNoRecord(t *testing.T) {
+	parallel(t, jvmSlots)
+	values := []string{"fake-pw-81", "fake-auth-82", "zq9x7"}
+	caller := []string{"E2E_X=" + values[0], "E2E_Y=" + values[1], "E2E_Z=" + values[2]}
+	for _, seeded := range []bool{true, false} {
+		t.Run(map[bool]string{true: "a seed", false: "no seed"}[seeded], func(t *testing.T) {
+			srv := cachetest.New()
+			defer srv.Close()
+			if seeded {
+				srv.Seed, srv.SeedID = []byte(strings.Repeat("team seed ", 4)), "s1"
+			}
+			user := "" // one user home for both: a suite's own reads of HOME key its result too
+			home := func(write string) (*env, string) {
+				e := javaEnv(t)
+				if user == "" {
+					user = e.user
+				}
+				e.vars, e.user = append(e.vars, privateUserEnv(t, user)...), user
+				e.vars = append(e.vars, "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_WRITE="+write)
+				dir := fixture(t, "javaapp")
+				manifest := filepath.Join(dir, "jk.toml")
+				b, err := os.ReadFile(manifest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := string(b) + `
+[test]
+env = [{ DATABASE_URL = "postgres://u:${E2E_X}@db", DB_PWD = "${E2E_X}", BASIC_AUTH = "${E2E_Y}", PRIVATE_PEM = "${E2E_Y}", API_TOKEN = "${E2E_Z}" }]
+`
+				writeAll(t, manifest, text)
+				writeAll(t, filepath.Join(dir, "src/test/java/com/example/UrlTest.java"), testEnvValueTest)
+				return e, dir
+			}
+			clean := func(what, text string) {
+				t.Helper()
+				for _, v := range values {
+					if i := strings.Index(text, v); i >= 0 {
+						t.Errorf("%s holds %s: …%s", what, v, text[max(0, i-120):min(len(text), i+60)])
+					}
+				}
+			}
+			a, dir := home("1")
+			r := firstJavaBuildEnv(t, a, dir, caller, "-O", "jsonl", "test")
+			if st := stepStatuses(t, r.stdout)[". app:java:test"]; r.code != 0 || st != "succeeded" {
+				t.Fatalf("first run: java:test %q: %s", st, tail(r.String(), 20))
+			}
+			a.stopDaemon() // flushes the uploads
+			_ = filepath.WalkDir(filepath.Join(a.home, "cache", "actions"), func(p string, d fs.DirEntry, err error) error {
+				if err == nil && d.Type().IsRegular() {
+					if b, err := os.ReadFile(p); err == nil {
+						clean(p, string(b))
+					}
+				}
+				return nil
+			})
+			shared := false
+			for _, k := range srv.RecordKeys() {
+				rec := srv.Record(k)
+				clean("the remote cache's record", rec)
+				shared = shared || strings.Contains(rec, "KIND java:test\n")
+			}
+			if shared != seeded || srv.Records() == 0 {
+				t.Errorf("the test's result shared: %v, want %v (%d records)", shared, seeded, srv.Records())
+			}
+
+			b, dirB := home("0")
+			r = b.run(dirB, caller, filepath.Join(bin, exe("jk")), "-O", "jsonl", "test")
+			want := map[bool]string{true: "cached", false: "succeeded"}[seeded]
+			if st := stepStatuses(t, r.stdout)[". app:java:test"]; r.code != 0 || st != want {
+				t.Errorf("another home: java:test %q, want %q: %s", st, want, tail(r.String(), 20))
+			}
+		})
 	}
 }

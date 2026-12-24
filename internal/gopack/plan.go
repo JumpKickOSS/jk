@@ -617,9 +617,21 @@ func (pc *planCtx) goEnvItems() []protocol.KeyItem {
 		return nil
 	}
 	str := func(s string) *string { return &s }
-	items := []protocol.KeyItem{{Name: "goenv", Digest: "sha256:" + pc.goenv.digest}}
+	// The keyed settings the job's environment gives, not a default or go env -w (an empty one is
+	// unset to go).
+	var set []string
+	for _, n := range sortedKeys(pc.jobEnv) {
+		if _, ok := pc.goenv.keyed[n]; ok && pc.jobEnv[n] != "" {
+			set = append(set, n)
+		}
+	}
+	items := []protocol.KeyItem{{Name: "goenv", Digest: "sha256:" + pc.goenv.digest, Env: set}}
 	if pc.goenv.cc != "" {
-		items = append(items, protocol.KeyItem{Name: "cc", Value: str(pc.goenv.cc + "@" + pc.goenv.ccTag)})
+		cc := protocol.KeyItem{Name: "cc", Value: str(pc.goenv.cc + "@" + pc.goenv.ccTag)}
+		if slices.Contains(set, "CC") {
+			cc.Env = []string{"CC"}
+		}
+		items = append(items, cc)
 	}
 	return items
 }

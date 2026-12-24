@@ -96,16 +96,21 @@ so.
 
 ## What never leaves the machine
 
-- The value of any environment variable. A record says which variables a step read and holds no
-  value or digest of one.
+- The value of any environment variable, in a record or a key. A record says which variables a step
+  read and holds no value or digest of one, nor of a setting made of one (`[test] env = [{ URL =
+  "db://${CI_X}" }]`). What a step itself writes is its output, and is shared as it is: an archive a build puts a
+  variable's value into holds it, and so does the report of a passing test that prints one.
 - A key over a variable's value is shared only under a key seed. The value enters such a key as
   an HMAC under the seed, which the team holds and a reader of the service without it does not, so
   nobody can recover a short value from the key by trying candidates. With no seed, a result keyed
-  on a variable that was set stays on the machine (a variable that was unset holds no value, and
-  shares).
+  on a variable that was set stays on the machine, and the service is not asked for it (a variable
+  that was unset holds no value, and shares). So without a seed one harmless `${CI_BUILD}` in a
+  module's `[test] env` keeps that module's test results from the team, and an exported `GOFLAGS` or
+  `CGO_ENABLED` its Go steps'; the module's other steps still share. With a seed they all do.
 - Results keyed on a variable whose name reads as a credential (it contains `TOKEN`, `SECRET`,
-  `KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or `CREDENTIAL`) or that the workspace's `.env`
-  declares, seed or not.
+  `KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or `CREDENTIAL`; a final `KEY` after `CACHE`,
+  `FOREIGN`, `INDEX`, `LOOKUP`, `PARTITION`, `PRIMARY`, `PUBLIC`, `ROUTING`, `SHARD` or `SORT` does not
+  count) or that the workspace's `.env` declares, seed or not.
 - Results keyed on a file outside the workspace (it names your machine, and keys alike nowhere
   else).
 - The credential and the key seed: jkd reads them and no pack host, worker, test or app gets them.

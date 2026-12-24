@@ -134,10 +134,7 @@ final class Natives {
             Map<String, Object> rest = new LinkedHashMap<>(config.values());
             rest.remove(set.getKey());
             ActivePlugin without = new ActivePlugin(
-                    framework.manifest(),
-                    new PluginConfig(config.id(), rest, config.secrets()),
-                    framework.moduleDir(),
-                    framework.declaration());
+                    framework.manifest(), config.withValues(rest), framework.moduleDir(), framework.declaration());
             PluginCode code = PluginCode.bundled(framework.manifest().id());
             if (Plugins.describe(without, b, code).step(step) != null)
                 return "[" + table + "] " + set.getKey() + " = false turns off";

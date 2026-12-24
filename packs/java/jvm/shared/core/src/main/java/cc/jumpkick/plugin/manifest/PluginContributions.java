@@ -841,7 +841,7 @@ public final class PluginContributions {
             if (values == null) values = new LinkedHashMap<>(config.values());
             values.put(key, version);
         }
-        return values == null ? config : new PluginConfig(config.id(), values, config.secrets());
+        return values == null ? config : config.withValues(values);
     }
 
     /** The {@code key} of a segment that is exactly {@code ${config.<key>}}, else null. */

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
@@ -22,6 +23,9 @@ public final class TestEnvValues {
 
     /** The module directory itself. */
     private static final String MODULE = "module";
+
+    /** The references that are directories of the build, not variables. */
+    public static final Set<String> DIRECTORIES = Set.of(TARGET, MODULE);
 
     private TestEnvValues() {}
 

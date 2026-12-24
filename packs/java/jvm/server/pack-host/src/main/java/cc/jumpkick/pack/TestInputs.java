@@ -2,7 +2,9 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.BuildEnv;
+import cc.jumpkick.config.Interpolation;
 import cc.jumpkick.config.RequestShell;
+import cc.jumpkick.config.TestEnvValues;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ProcessEnv;
@@ -267,6 +269,35 @@ final class TestInputs {
             if (why != null) return why;
         }
         return null;
+    }
+
+    /**
+     * The caller's variables whose values {@code fixed} (what {@code b}'s test JVMs get set) took: a
+     * declared value's references, a name forwarded or inherited at a value of its own (a {@code
+     * .env} file's, this process's), an inherited locale or time zone.
+     */
+    static Set<String> taken(JkBuild b, Map<String, Object> fixed) {
+        Set<String> out = new TreeSet<>();
+        List<EnvDecl> decls = new ArrayList<>(b.build().env().decls());
+        decls.addAll(b.build().testEnv());
+        for (EnvDecl d : decls) {
+            if (d instanceof EnvDecl.Set set) {
+                out.addAll(Interpolation.references(set.value()));
+            } else if (fixed.containsKey(d.name())) {
+                out.add(d.name());
+            }
+        }
+        out.removeAll(TestEnvValues.DIRECTORIES);
+        Map<String, String> callers = new LinkedHashMap<>(BuildEnv.machine());
+        // The locale is jk's own unless inherited, though the caller's may read the same.
+        callers.keySet().removeIf(BuildEnv::localeName);
+        if (b.build().testJvm().inheritsLocale()) callers.putAll(BuildEnv.locale());
+        if (b.build().testJvm().inheritsTimezone() && BuildEnv.timeZone() != null)
+            callers.put("TZ", BuildEnv.timeZone());
+        callers.forEach((k, v) -> {
+            if (v.equals(fixed.get(k))) out.add(k);
+        });
+        return out;
     }
 
     /** The fixed environment as key material: each value with this host's sandbox directories as stand-ins. */

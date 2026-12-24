@@ -108,7 +108,7 @@ final class PackageActions {
                 "toolchain",
                 a.toolchain,
                 "key",
-                Planner.key(a.code, "packager", packaging.key()),
+                Planner.tookEnv(Planner.key(a.code, "packager", packaging.key()), "packager", packaging.env()),
                 "cost",
                 J.obj("childBytes", Plugins.STEP_CHILD_BYTES),
                 "run",

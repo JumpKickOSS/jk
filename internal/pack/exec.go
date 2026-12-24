@@ -901,8 +901,16 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 	}
 	p := &prepared{env: map[string]string{}, byName: map[string][]string{}, tcToken: pa.Toolchain,
 		checks: map[string]inputCheck{}}
-	hidden := secretsOf(ctx)
 	kb := action.NewKey(pa.Kind).Task(pa.ID).Producer(pa.Key.Version)
+	env := x.envKeys(ctx, pa)
+	seal := func(name, value string, vars []string) string {
+		tok, home := env.token(name, value, vars)
+		if home {
+			kb.HostOnly()
+		}
+		return tok
+	}
+	kb.SealEnv(func(name, value string) string { return seal(name, value, []string{name}) })
 	var soft []action.Toolchain
 	if pa.Toolchain != "" {
 		tc, err := action.ParseToolchain(pa.Toolchain)
@@ -1072,9 +1080,6 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 			p.envIn = append(p.envIn, in.Env)
 			if v, ok := x.opts.LookupEnv(in.Env); ok {
 				kb.Env(in.Env, v)
-				if hidden.In(v) {
-					kb.HostOnly()
-				}
 				p.env[in.Env] = v
 			} else {
 				kb.EnvUnset(in.Env)
@@ -1091,11 +1096,9 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 		}
 	}
 	for _, k := range pa.Key.Material {
-		if k.Value != nil && hidden.In(*k.Value) {
-			// A process's environment as the pack expanded it: a record never holds a secret.
-			sum := sha256.Sum256([]byte(*k.Value))
-			kb.InputToken("key", k.Name, "sha256:"+hex.EncodeToString(sum[:]))
-			kb.HostOnly()
+		if len(k.Env) > 0 || k.Value != nil && env.hidden.In(*k.Value) {
+			// It took a value from the environment: a record never holds one.
+			kb.InputToken("key", k.Name, seal("key:"+k.Name, itemText(k), k.Env))
 		} else if k.Value != nil {
 			kb.Value(k.Name, *k.Value)
 		} else {

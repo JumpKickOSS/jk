@@ -3,6 +3,9 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.RequestShell;
+import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.test.SuiteEnvReads;
 import cc.jumpkick.test.SuiteReads;
 import java.nio.file.Files;
@@ -76,6 +79,36 @@ class TestReadsTest {
                 .isEqualTo(Map.of("material", List.of(TestInputs.ENV_NAMES)));
         assertThat(TestReads.reported(SuiteEnvReads.Record.NONE, Set.of(), ws, Map.of(), List.of(), null))
                 .isNull();
+    }
+
+    @Test
+    void theFixedEnvironmentNamesTheCallersVariablesItTook(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), """
+                name = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [test]
+                env = ["FROM_FILE", "CALLERS", { URL = "db://${CI_X}:${env:CI_Y}@${target}/${module}", MODE = "fast" }]
+                """);
+        JkBuild b = JkBuildParser.parse(dir.resolve("jk.toml"));
+        Map<String, String> shell = Map.of("HOME", "/home/someone", "LANG", "C.UTF-8", "CALLERS", "v");
+        // CALLERS is an env input of its own, so jk fixes no value for it; LANG is jk's own, though
+        // the caller's reads the same.
+        Map<String, Object> fixed =
+                Map.of("FROM_FILE", "x", "URL", "db://a:b@/t/m", "MODE", "fast", "LANG", "C.UTF-8", "HOME", "/sandbox");
+        assertThat(RequestShell.where(shell, () -> TestInputs.taken(b, fixed)))
+                .containsExactly("CI_X", "CI_Y", "FROM_FILE");
+
+        Map<String, Object> key = Planner.tookEnv(
+                Planner.key("sha256:c0de", "env", "URL=db", "network", "false"), "env", Set.of("CI_Y", "CI_X"));
+        assertThat(J.maps(key, "material"))
+                .contains(
+                        Map.of("name", "env", "value", "URL=db", "env", List.of("CI_X", "CI_Y")),
+                        Map.of("name", "network", "value", "false"));
     }
 
     @Test

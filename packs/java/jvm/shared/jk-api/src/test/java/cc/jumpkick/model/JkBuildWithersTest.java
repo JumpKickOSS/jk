@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class JkBuildWithersTest {
 
     private static PluginConfig config(String id) {
-        return new PluginConfig(id, Map.of("k", id), Map.of());
+        return new PluginConfig(id, Map.of("k", id));
     }
 
     private static final JkBuild BASE = JkBuild.builder(
@@ -47,7 +47,7 @@ class JkBuildWithersTest {
 
     @Test
     void a_plugin_config_is_replaced_in_place_and_removed_by_id() {
-        PluginConfig replaced = new PluginConfig("first", Map.of("k", "again"), Map.of());
+        PluginConfig replaced = new PluginConfig("first", Map.of("k", "again"));
 
         JkBuild with = BASE.withPluginConfig(replaced);
         assertThat(with.pluginConfigs().keySet()).containsExactly("first", "second");

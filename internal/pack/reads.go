@@ -20,7 +20,6 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/fstamp"
-	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -95,9 +94,9 @@ func (x *Executor) readsValued(pa *PlannedAction, spec action.Spec, rs *protocol
 			return action.Spec{}, "its run read key material " + m + " its plan did not give"
 		}
 		k := pa.Key.Readable[i]
-		tok := k.Digest
-		if k.Value != nil {
-			tok = "value:" + *k.Value
+		tok := itemText(k)
+		if len(k.Env) > 0 {
+			tok = seal.Seal("readable:"+k.Name, tok)
 		}
 		inputs["readable:"+m] = tok
 	}
@@ -238,7 +237,9 @@ func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable ac
 			x.m.lastReads.Store(stable.Key, []byte(raw))
 			return r, spec
 		}
-		cands = append(cands, candidate{spec: spec, raw: raw})
+		if _, ok := x.toShared(pa, &rs); ok { // else its key says a value of this machine's
+			cands = append(cands, candidate{spec: spec, raw: raw})
+		}
 	}
 	if !c.HasRemote() || want.LocalOnly {
 		return nil, action.Spec{}
@@ -254,7 +255,7 @@ func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable ac
 			continue
 		}
 		spec, why := x.readsWithMemo(pa, stable, rs, time.Time{}, memo)
-		if why != "" {
+		if _, ok := x.toShared(pa, rs); why != "" || !ok {
 			continue
 		}
 		cands = append(cands, candidate{spec: spec, raw: raw, remote: true})
@@ -306,10 +307,16 @@ func (x *Executor) toShared(pa *PlannedAction, rs *protocol.ExecReads) ([]byte, 
 		}
 		return filepath.ToSlash(r), true
 	}
+	for _, k := range pa.Key.Readable {
+		if len(k.Env) > 0 && slices.Contains(rs.Material, k.Name) {
+			return nil, false // the plan knows whose values it holds, a read set names no variable for it
+		}
+	}
 	out := protocol.ExecReads{Material: rs.Material}
 	seal := x.envSeal()
+	secretName := secretNames(pa)
 	for _, n := range rs.Env {
-		if secretName(pa, n) {
+		if secretName(n) {
 			return nil, false
 		}
 		if _, set := x.opts.LookupEnv(n); set && seal == nil {
@@ -361,8 +368,9 @@ func (x *Executor) fromShared(pa *PlannedAction, shared []byte) (*protocol.ExecR
 		return filepath.Join(base, filepath.FromSlash(p)), true
 	}
 	out := protocol.ExecReads{Material: rs.Material}
+	secretName := secretNames(pa)
 	for _, n := range rs.Env {
-		if n == "" || strings.ContainsAny(n, "=\x00") || secretName(pa, n) {
+		if n == "" || strings.ContainsAny(n, "=\x00") || secretName(n) {
 			return nil, "it names the variable " + strconv.Quote(n)
 		}
 		out.Env = append(out.Env, n)
@@ -382,23 +390,6 @@ func (x *Executor) fromShared(pa *PlannedAction, shared []byte) (*protocol.ExecR
 		out.Dirs = append(out.Dirs, protocol.ReadDir{Path: a, Except: d.Except})
 	}
 	return &out, ""
-}
-
-// secretName says whether a variable's name reads as a credential, or the workspace's (or the
-// member's) .env declares it: its value keys a result on this machine only.
-func secretName(pa *PlannedAction, name string) bool {
-	if secrets.LooksSecret(name) {
-		return true
-	}
-	for _, d := range []string{pa.Root, pa.Dir} {
-		if d == "" {
-			continue
-		}
-		if _, ok := secrets.ReadDotEnv(filepath.Join(d, ".env"))[name]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 // newestReadsKey is the key the newest read set of the stable key gives now, or the stable key

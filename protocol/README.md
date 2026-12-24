@@ -277,7 +277,8 @@ line, an event or the journal. Files are not unpacked (a `.tgz` or `.nupkg` is l
 
 **Actions.** jkd computes an action's key from its kind, toolchain token, optional target platform,
 the digests of its inputs with their roles, and the pack's key material (a key-scheme `version` plus
-named values or digests). The key holds the toolchain's exact identity by default, and for an action
+named values or digests; one that took a variable's value names the variable in `env`, and jkd seals it
+as it seals an env input). The key holds the toolchain's exact identity by default, and for an action
 on a worker whose pool runs on a toolchain of its own, the identity of the install that worker runs
 on (a test's verdict and a linked binary depend on the patch release that made them);
 `toolchainSoft` lets any install of the kind the key material admits build the action and take its

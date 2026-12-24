@@ -1070,7 +1070,8 @@ actions running on a shared worker (the Java pack's javac pool) are not stopped,
 soft memory limit is set at start (GOMEMLIMIT, else `--memory-limit`, else a sixteenth of host
 memory within 768 MiB..2 GiB). A job's declared secrets (every name a `.env` file of the root or a
 member declares, the `[env]` names that read the environment, what a manifest's credential-named
-settings take from it, values of 6 characters or more) are masked as `***` where its events are appended (`internal/secrets`,
+settings take from it, values of 6 characters or more, no variable that says a place and no directory
+above the workspace or the homes) are masked as `***` where its events are appended (`internal/secrets`,
 `daemon.Job`), so clients, the journal's record, details and results never hold them; jkd's own
 log, a record's arguments and credentials jkd resolves itself are not masked. `/api/history`
 reads pages until its limit of records match. 2a (delegating whole builds to the Java engine) was
@@ -1148,7 +1149,10 @@ of eight write-once slot records of the planned key, beside its result; a machin
 locally gets the slots in the planned key's own remote lookup, values each set with its own
 variables and files, and asks for every candidate key in one more lookup; a read set that names a
 path outside the workspace or a credential's variable is refused, and the result's key is always
-made locally. Values enter a shared key as an HMAC under the seed (`JK_CACHE_KEY_SEED`, `[cache]
+made locally. The same rule holds for the planned key: an env input's value, and key material a pack
+marks as made of variables' values (`KeyItem.env`), enter it sealed, and with no seed or a
+credential's variable the action is host-only: neither uploaded nor asked for
+(`internal/pack/envkeys.go`). Values enter a shared key as an HMAC under the seed (`JK_CACHE_KEY_SEED`, `[cache]
 key-seed-file`, else the service's `GET /v0/key-seed`); read-set files are pruned with the last
 record naming them (`READS`) (`internal/action/remotereads.go`, `seed.go`,
 `TestReadKeyedResultsShareThroughTheRemote`, `TestRemoteCacheSharesReadKeyedTestResults`; user

@@ -617,6 +617,22 @@ func TestPlanKeysTheEffectiveGoEnv(t *testing.T) {
 	}
 }
 
+// The key item that holds the effective go environment names the variables of the job's it took a
+// value from: not a setting go env -w or a default gives, one that keys nothing, or an empty one.
+func TestTheGoEnvItemNamesTheJobsVariables(t *testing.T) {
+	res, _ := planFixtureEnv(t, "build", nil, "", map[string]string{"GOFLAGS": "-tags=foo", "CC": "/nonexistent/cc", "GOAMD64": "", "GOPROXY": "off", "PATH": "/usr/bin"},
+		map[string]string{"GOFLAGS": "-tags=foo", "CGO_ENABLED": "1", "CC": "/nonexistent/cc"})
+	a := actionByID(res, "planmod:go:build")
+	if a == nil {
+		t.Fatalf("no link in %v", ids(res))
+	}
+	for _, k := range a.Key.Material {
+		if k.Name == "goenv" && !slices.Equal(k.Env, []string{"CC", "GOFLAGS"}) {
+			t.Errorf("goenv names %v, want CC and GOFLAGS", k.Env)
+		}
+	}
+}
+
 // Files of a local replace outside the member are digested once while their stamps hold, and
 // again when one moves (review P2).
 func TestTreeDigestRemembersByStamp(t *testing.T) {

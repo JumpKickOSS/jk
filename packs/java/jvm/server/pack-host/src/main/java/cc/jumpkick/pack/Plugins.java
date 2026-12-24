@@ -920,16 +920,20 @@ final class Plugins {
                 "toolchain",
                 toolchain,
                 "key",
-                Planner.key(
-                        packCode,
-                        "plugin",
-                        id + "@" + code.digest(),
+                Planner.tookEnv(
+                        Planner.key(
+                                packCode,
+                                "plugin",
+                                id + "@" + code.digest(),
+                                "spec",
+                                Hashing.sha256Hex(
+                                        String.join("\n", head.lines()).getBytes(StandardCharsets.UTF_8)),
+                                "tools",
+                                String.join("\n", keyed),
+                                "more",
+                                more == null ? null : MiniJson.write(more)),
                         "spec",
-                        Hashing.sha256Hex(String.join("\n", head.lines()).getBytes(StandardCharsets.UTF_8)),
-                        "tools",
-                        String.join("\n", keyed),
-                        "more",
-                        more == null ? null : MiniJson.write(more)),
+                        a.config().env()),
                 "cost",
                 J.obj("childBytes", STEP_CHILD_BYTES),
                 "reports",
@@ -1092,6 +1096,7 @@ final class Plugins {
             List<Object> inputs,
             List<Object> outputs,
             String key,
+            Set<String> env,
             boolean program,
             boolean scansMain,
             String extension,
@@ -1214,7 +1219,16 @@ final class Plugins {
         List<Object> outs = new ArrayList<>();
         for (String dir : besideJar(a)) outs.add(J.obj("name", outputName(dir), "path", dir, "kind", "dir"));
         return new Packaging(
-                id, run, ins, outs, key, program, scanMain, PluginShapes.extension(shape), PluginShapes.runArgs(shape));
+                id,
+                run,
+                ins,
+                outs,
+                key,
+                a.config().env(),
+                program,
+                scanMain,
+                PluginShapes.extension(shape),
+                PluginShapes.runArgs(shape));
     }
 
     /**

@@ -30,6 +30,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -953,6 +954,20 @@ final class Planner {
             material.add(J.obj("name", nameValues[i], "value", nameValues[i + 1]));
         }
         return J.obj("version", KEY_VERSION, "material", material);
+    }
+
+    /**
+     * {@code key} saying that its material {@code item} took the values of the caller's variables
+     * {@code names} ({@code KeyItem.env}): jkd then records no text of it and shares nothing keyed
+     * on it as a plain digest. Unchanged when there are none.
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> tookEnv(Map<String, Object> key, String item, Collection<String> names) {
+        if (names.isEmpty()) return key;
+        for (Map<String, Object> m : (List<Map<String, Object>>) key.get("material")) {
+            if (item.equals(m.get("name"))) m.put("env", new ArrayList<Object>(new TreeSet<>(names)));
+        }
+        return key;
     }
 
     /**

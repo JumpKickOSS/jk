@@ -709,8 +709,9 @@ const Withheld = "-"
 // wrapping ErrRefused when it is not Shareable. It keeps TASK, KEY, the header, OUTPUT and EXEC
 // lines and the INPUT lines that name nothing of this machine; an input whose name or value is
 // an absolute path or holds the user's home stays here, and so does every SAID line (a tool's
-// message names files by absolute path). ENV lines keep their names and withhold their values.
-// No key hashes any of this, so the hit it serves is the same.
+// message names files by absolute path). ENV lines, and INPUT lines a value
+// was sealed into (EnvSeal), keep their names and withhold their values. No key hashes any of this,
+// so the hit it serves is the same.
 func (r *Record) Shared(known Namespaces) (*Record, error) {
 	if !r.Shareable(known) {
 		return nil, refused("a %q record of kind %q that this jk would not replay does not leave the machine", r.Writes, r.Kind)
@@ -722,6 +723,9 @@ func (r *Record) Shared(known Namespaces) (*Record, error) {
 	for k, v := range r.Inputs {
 		if namesMachinePath(k, home) || namesMachinePath(v, home) {
 			continue
+		}
+		if strings.HasPrefix(v, sealed) {
+			v = Withheld
 		}
 		c.Inputs[k] = v
 	}

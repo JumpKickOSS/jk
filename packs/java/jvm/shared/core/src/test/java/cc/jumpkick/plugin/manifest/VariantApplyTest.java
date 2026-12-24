@@ -48,6 +48,35 @@ class VariantApplyTest {
     }
 
     @Test
+    void a_value_taken_from_the_environment_leaves_its_variables_name(@TempDir Path dir) throws Exception {
+        JkBuild build = parse(dir, """
+                [java.variants.build-type.release.android]
+                signing = "release"
+
+                [java.android.signing.release]
+                store-file     = "/tmp/ks.jks"
+                store-password = "env:TEST_STORE_PASSWORD"
+                key-alias      = "env:TEST_ALIAS"
+                """);
+        PluginConfig config = VariantApply.apply(
+                        build,
+                        dir,
+                        Variants.Selection.parse("release"),
+                        Map.of("TEST_STORE_PASSWORD", "s3cret", "TEST_ALIAS", "upload"))
+                .pluginConfig("android")
+                .orElseThrow();
+        assertThat(config.string("signing.key-alias")).isEqualTo("upload");
+        // The secret is in no value, so no key made of the values holds it.
+        assertThat(config.env()).containsExactly("TEST_ALIAS");
+        assertThat(config.withValues(Map.of("a", "b")).env()).containsExactly("TEST_ALIAS");
+        assertThat(VariantApply.applyDefaults(build, dir)
+                        .pluginConfig("android")
+                        .orElseThrow()
+                        .env())
+                .isEmpty();
+    }
+
+    @Test
     void release_overlay_wins_and_flattens_signing_with_secrets(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
                 [java.variants.build-type.release.android]

@@ -1443,6 +1443,11 @@ type KeyItem struct {
 	Name   string  `json:"name"`
 	Value  *string `json:"value,omitempty"`
 	Digest string  `json:"digest,omitempty"`
+	// Env names the variables of the job's environment (or of a .env file) whose values the item
+	// took, or its digest covers. jkd keys such an item as it keys an env input: under the team's
+	// key seed, or by a digest that stays on this machine with the result, and never records the
+	// value. A pack must name them: jkd cannot tell a value that came from the environment.
+	Env []string `json:"env,omitempty"`
 }
 
 // Run says how an action executes: on a worker pool or as a plain process.

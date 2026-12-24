@@ -255,7 +255,11 @@ final class Bundles {
                 "inputs", ins,
                 "outputs", J.list(J.obj("name", "jar", "path", stem + "-min.jar", "kind", "file")),
                 "toolchain", c.toolchain(),
-                "key", Planner.key(c.code(), "op", "minified", "packager", key),
+                "key",
+                        Planner.tookEnv(
+                                Planner.key(c.code(), "op", "minified", "packager", key),
+                                "packager",
+                                a.config().env()),
                 "cost", J.obj("childBytes", MINIFIED_CHILD_BYTES),
                 "run",
                         J.obj(

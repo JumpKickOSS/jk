@@ -213,7 +213,8 @@ func (s *seededRemote) KeySeed(context.Context) (string, []byte, error) {
 // A variable's value enters a key under the seed: alike for two caches of one team (the team's
 // seed, or the one the store issues), unlike its plain digest, and unlike under another seed. With
 // no remote tier, a store that issues none, a short team seed or off, there is none. The issued
-// seed is asked once per issuedKeep; a failure is asked again a minute later.
+// seed is asked once per issuedKeep; a failure is asked again a minute later, the seed
+// issued before holding until then.
 func TestKeySeeds(t *testing.T) {
 	seed := []byte(strings.Repeat("s", 32))
 	now := time.Now()
@@ -236,6 +237,14 @@ func TestKeySeeds(t *testing.T) {
 	a.cache.EnvSeal(ctx)
 	if issued.asked != 2 {
 		t.Errorf("an issued seed past its keep was not asked again (%d)", issued.asked)
+	}
+	// Out of reach, the seed issued before still holds: no key over a value moves.
+	outage := &seededRemote{memRemote: newMemRemote(), id: "1", seed: seed}
+	o := newFixture(t, WithRemote(outage), clock)
+	was := o.cache.EnvSeal(ctx).Seal("V", "x")
+	outage.err, now = ErrUnavailable, now.Add(issuedKeep+time.Second)
+	if s := o.cache.EnvSeal(ctx); outage.asked != 2 || s.Seal("V", "x") != was {
+		t.Errorf("with the service out of reach the seal is %v (asked %d)", s, outage.asked)
 	}
 	team := newFixture(t, WithRemote(issued), WithKeySeed([]byte("a team seed, long enough"), false))
 	if st := team.cache.EnvSeal(ctx); st == nil || st.Seal("V", "x") == sa.Seal("V", "x") || issued.asked != 2 {

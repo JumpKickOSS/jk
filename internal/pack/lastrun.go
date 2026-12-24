@@ -115,6 +115,9 @@ func (x *Executor) lookupNewest(ctx context.Context, pa *PlannedAction, p *prepa
 		if spec, w = x.readsWith(pa, stable, &rs, time.Time{}); w != "" {
 			return nil, action.Spec{}, w
 		}
+		if _, ok := x.toShared(pa, &rs); !ok {
+			want.LocalOnly = true // the key says a value of this machine's
+		}
 	}
 	if spec.Key != lr.Key {
 		return nil, action.Spec{}, movedReads(lr.Values, readValues(stable, spec))

@@ -15,6 +15,8 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -135,6 +137,7 @@ public final class VariantApply {
             Path moduleDir) {
         Map<String, Object> values = new LinkedHashMap<>();
         Map<String, String> secrets = new LinkedHashMap<>(config.secrets());
+        Set<String> env = new TreeSet<>(config.env());
         for (Map.Entry<String, Object> e : config.values().entrySet()) {
             // Group DEFINITIONS never ride flat; a same-named string REFERENCE does.
             if (manifest.subTables().containsKey(e.getKey()) && e.getValue() instanceof Map) continue;
@@ -202,11 +205,14 @@ public final class VariantApply {
                     if (kept != null) values.put(flatKey, kept);
                     continue;
                 }
-                if (value instanceof String s) value = resolveEnv(s, clientEnv, moduleDir, where + e.getKey());
+                if (value instanceof String s) {
+                    if (s.startsWith(EnvRead.PLUGIN_PREFIX)) env.add(envName(s));
+                    value = resolveEnv(s, clientEnv, moduleDir, where + e.getKey());
+                }
                 values.put(flatKey, value);
             }
         }
-        return new PluginConfig(config.id(), values, secrets);
+        return new PluginConfig(config.id(), values, secrets, env);
     }
 
     /**
@@ -258,6 +264,11 @@ public final class VariantApply {
         return keys;
     }
 
+    /** The variable an {@code env:NAME} value names. */
+    private static String envName(String raw) {
+        return raw.substring(EnvRead.PLUGIN_PREFIX.length()).trim();
+    }
+
     /**
      * {@code env:NAME} indirection via {@link BuildEnv} (request env + {@code .env} files).
      * An unresolvable reference fails loudly — a signing config must never silently sign with an
@@ -266,7 +277,7 @@ public final class VariantApply {
     private static String resolveEnv(
             String raw, @Nullable Map<String, String> clientEnv, Path moduleDir, String where) {
         if (!raw.startsWith(EnvRead.PLUGIN_PREFIX)) return raw;
-        String name = raw.substring(EnvRead.PLUGIN_PREFIX.length()).trim();
+        String name = envName(raw);
         // Prefer the client-shipped map (caller's shell) then BuildEnv (.env + session + process).
         String v = clientEnv == null ? null : clientEnv.get(name);
         if (v == null && moduleDir != null) {
