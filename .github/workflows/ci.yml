@@ -19,8 +19,8 @@
 # cache) is cached one per OS and architecture, keyed on the script (.github/actions/node-seed).
 # Every job that runs the Node tests restores it, and they fail under CI without it rather than
 # skip. It is made, from npm's registry and GitHub, only by the job every other job of its OS runs
-# after: the checks job on Linux, and the node-seed job, beside it, on macOS and Windows; the rest
-# fail on a miss and never reach the network for it.
+# after, node-seed (and the push-time checks job, which waits for none); the rest fail on a miss and
+# never reach the network for it.
 # Every action is pinned by commit (its release tag in the comment). The scripts the jobs run are
 # in scripts/ci and run the same on a workstation.
 name: ci
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # Linux's seed: this job is in every run and every other Linux job runs after it.
+      # Makes the seed on a miss: a push has no node-seed job to wait for.
       - uses: ./.github/actions/node-seed
         with:
           build: "true"
@@ -135,16 +135,12 @@ jobs:
             !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
           key: ${{ steps.home.outputs.cache-primary-key }}
 
-  # The Node seed of macOS and Windows, where no push-time job runs: made on a miss beside the Linux
-  # checks, which the jobs that restore it wait for anyway.
+  # Linux's Node seed for the daily jobs, seconds on a hit, so they wait for it and not for the
+  # checks, which every push to main has run.
   node-seed:
-    name: node seed (${{ matrix.os }})
+    name: node seed (linux)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,42 +150,28 @@ jobs:
         with:
           build: "true"
 
-  # The same checks on the slower runners: daily and on request only.
+  # The checks and the end-to-end suite on macOS and Windows, each OS after its own Node seed alone:
+  # no job of one waits for a runner of the other.
   platforms:
-    name: checks (${{ matrix.os }})
-    needs: [checks, node-seed]
-    # After the seed jobs whatever they did: an OS whose seed is missing fails at its restore, and
-    # the other OSes still run.
-    if: ${{ !cancelled() && needs.checks.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    name: ${{ matrix.os }}
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - uses: ./.github/actions/node-seed
-      - name: Checks
-        shell: bash
-        run: scripts/ci/checks.sh
+    uses: ./.github/workflows/ci-platform.yml
+    with:
+      os: ${{ matrix.os }}
 
   e2e:
-    name: e2e (${{ matrix.os }})
-    needs: [checks, node-seed]
-    # After the seed jobs whatever they did: an OS whose seed is missing fails at its restore, and
-    # the other OSes still run.
-    if: ${{ !cancelled() && needs.checks.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    name: e2e (linux, ${{ matrix.part }})
+    needs: node-seed
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        part: [1/2, 2/2]
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -202,14 +184,13 @@ jobs:
       # Without an assembled Java pack the Java tests skip, each saying so; the java-e2e job runs them.
       - name: End-to-end suite
         shell: bash
-        run: scripts/ci/e2e.sh -v
+        run: scripts/ci/e2e.sh --part ${{ matrix.part }} -v
 
   # The Java pack, assembled from its Java source (packs/java/jvm) for the Maven tests, the
   # batteries, the network tests and self-host.
   # It runs no test, so those start as soon as there is a pack.
   java:
     name: java pack (ubuntu)
-    needs: checks
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -270,23 +251,18 @@ jobs:
           path: ${{ runner.temp }}/maven-seed.tar.gz
           retention-days: 7
 
-  # The end-to-end suite and the pack's Go suites with the pack, in two halves side by side: about
-  # 11,000 s of tests, which one 4-CPU runner did in the suite's whole 40 minutes. One half runs the
-  # tests of a pattern and the other skips that pattern, so together they run every test. Each
-  # assembles the pack itself: java-pack.sh also puts the packages the offline tests copy into the
-  # build home, which is too big to pass on, and they fail under CI without them.
+  # The end-to-end suite and the pack's Go suites with the pack, about 11,000 s of tests, in parts side
+  # by side (scripts/ci/e2e.sh --part: each test is in one). Each assembles the pack itself:
+  # java-pack.sh also puts the packages the offline tests copy into the build home, which is too big
+  # to pass on, and they fail under CI without them.
   java-e2e:
     name: java pack e2e (${{ matrix.part }})
-    needs: checks
+    needs: node-seed
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - part: TestJavaA to S
-            select: -run
-          - part: the rest
-            select: -skip
+        part: [1/4, 2/4, 3/4, 4/4]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -328,7 +304,7 @@ jobs:
           build: "true"
       - name: Pack suites and the end-to-end suite with the pack
         shell: bash
-        run: scripts/ci/e2e.sh -v ${{ matrix.select }} '^TestJava[A-S]'
+        run: scripts/ci/e2e.sh --part ${{ matrix.part }} -v
 
   # The Maven tests (an unmodified Maven project built through its own Maven, packs/maven) on
   # macOS and Windows: they need the Java pack's JDK kind, so they take the pack the java job
@@ -383,7 +359,6 @@ jobs:
   # runner's 16 GiB. Then it saves the build home for the next day's jobs and the push-time guard.
   java-tests:
     name: java pack's own suite (ubuntu)
-    needs: checks
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -446,9 +421,13 @@ jobs:
           key: ${{ steps.home.outputs.cache-primary-key }}
 
   slow:
-    name: slow tests (ubuntu)
-    needs: checks
+    name: slow tests (${{ matrix.part }})
+    needs: node-seed
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -459,16 +438,31 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/node-seed
-      # The long campaigns (TestKill*: three times the rounds under -tags slow, each within a time
-      # budget; TestOffSwitchOverALongDaemonLife: four minutes of builds) run here only, alone
-      # after the suite: beside it they held both general slots of the 4-CPU runner for minutes
-      # each, starving the timing-held tests (TestCodeGraphOnRepository's exact passes) and
-      # running a third of their rounds. No other job runs their long form.
+      # The long campaigns are the job's below.
       - name: End-to-end suite with the slow tests
         shell: bash
-        run: scripts/ci/e2e.sh --slow -v -skip '^TestKill|^TestOffSwitchOverALongDaemonLife$'
+        run: scripts/ci/e2e.sh --slow --part ${{ matrix.part }} -v -skip '^TestKill|^TestOffSwitchOverALongDaemonLife$'
+
+  # The long campaigns (TestKill*: three times the rounds under -tags slow, each within a time
+  # budget; TestOffSwitchOverALongDaemonLife: four minutes of builds) run here only, one
+  # at a time: beside the suite they held both general slots of the 4-CPU runner for minutes
+  # each, starving the timing-held tests (TestCodeGraphOnRepository's exact passes) and
+  # running a third of their rounds. No other job runs their long form.
+  campaigns:
+    name: long campaigns (linux)
+    needs: node-seed
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/node-seed
       - name: Long campaigns, one at a time
-        if: ${{ !cancelled() }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/jk-kills"
@@ -479,7 +473,7 @@ jobs:
   # overlay and mapped-base runs, the real package CAS. 78 s on the workstation.
   units:
     name: unit tests in full (ubuntu)
-    needs: checks
+    needs: node-seed
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -560,21 +554,14 @@ jobs:
 
   network:
     name: network-gated tests (${{ matrix.part }})
-    needs: java
+    needs: [java, node-seed]
     if: ${{ !cancelled() && needs.java.outputs.pack == 'ready' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    # Two parts side by side: one run of all of it passed go test's 40 minutes on a slow runner.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - part: java
-            select: -run ^TestJava
-            skip: ^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)
-          - part: rest
-            select: ""
-            skip: ^TestJava|^TestKill
+        part: [1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -617,7 +604,7 @@ jobs:
         run: packs/java/test-seed.sh "$JK_PACK_BUILD_HOME" | tee -a "$GITHUB_ENV"
       - uses: ./.github/actions/node-seed
       # The suite once with the network, without -tags slow: the slow tests and the long kill
-      # campaigns are the slow job's, which need no network, and here they ran again in the
+      # campaigns are the slow and campaigns jobs', which need no network, and here they ran again in the
       # suite's slots until it passed go test's 40 minutes (TestKill* 130 s each at the long
       # form, TestOffSwitchOverALongDaemonLife, a release built for a second platform). The kill
       # campaigns' short form runs in every e2e job; it needs no network either.
@@ -625,15 +612,14 @@ jobs:
         shell: bash
         env:
           JK_E2E_NETWORK: "1"
-          SELECT: ${{ matrix.select }}
-          SKIP: ${{ matrix.skip }}
-        run: |
-          # shellcheck disable=SC2086 # two words, or none
-          scripts/ci/e2e.sh -v $SELECT -skip "$SKIP"
-      # The one slow test that needs the assembled Java pack, which the slow job lacks: alone, after
+        # The batteries' tests are the job's above.
+        run: >-
+          scripts/ci/e2e.sh --part ${{ matrix.part }} -v
+          -skip '^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)|^TestKill'
+      # The one slow test that needs the assembled Java pack, which the slow jobs lack: alone, after
       # the suite.
       - name: The release with the Java pack
-        if: ${{ !cancelled() && matrix.part == 'rest' }}
+        if: ${{ !cancelled() && matrix.part == '1/4' }}
         shell: bash
         env:
           JK_E2E_NETWORK: "1"

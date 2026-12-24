@@ -1,0 +1,71 @@
+# The daily jobs of one OS, macOS or Windows (ci.yml's platforms job calls this once for each): the
+# checks and the end-to-end suite, in parts side by side, after that OS's Node seed.
+name: ci-platform
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: The runner
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+  JK_FORGE_CLI: "0"
+
+jobs:
+  node-seed:
+    name: node seed
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/node-seed
+        with:
+          build: "true"
+
+  checks:
+    name: checks
+    needs: node-seed
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/node-seed
+      - name: Checks
+        shell: bash
+        run: scripts/ci/checks.sh
+
+  e2e:
+    name: e2e (${{ matrix.part }})
+    needs: node-seed
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/node-seed
+      # Without an assembled Java pack the Java tests skip, each saying so; the java-e2e job runs them.
+      - name: End-to-end suite
+        shell: bash
+        run: scripts/ci/e2e.sh --part ${{ matrix.part }} -v

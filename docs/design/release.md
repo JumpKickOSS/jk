@@ -280,24 +280,27 @@ is never held up by slow runners:
 - `guard`: `scripts/ci/gate.sh guard`: the pinned release's `jk guard` over `packs/java/jvm` (house
   rules, size caps; with `CI` set an unformatted file fails it).
 
-Once a day and on request it runs everything else:
-- the checks on macOS and Windows;
+Once a day and on request it runs everything else, side by side. No job waits for the push-time
+checks, and none for another OS's runner. The end-to-end suites are divided among jobs by
+`scripts/ci/e2e.sh --part i/n`: every n-th name of go's own list of tests, so each test is in exactly
+one part.
+- macOS and Windows (`ci-platform.yml`, once for each): the checks, and the e2e suite in three parts;
 - `scripts/ci/units.sh`: every package but e2e without `-short` and without the race detector (the
   whole-tree graph tests, the syntactic tier's recall on this repository, the long overlay and
   mapped-base runs);
 - `scripts/ci/e2e.sh`: the budgeted walls of the small builds in a step of their own, every test
-  alone (`JK_E2E_PERF=1`, `e2e/walls_test.go`), then the e2e suite in parallel on all three, then
+  alone (`JK_E2E_PERF=1`, `e2e/walls_test.go`; part 1 runs it), then the e2e suite in parallel, then
   `e2e/perfgate` over the metrics both recorded;
 - the Java job: assembles the pack (`scripts/ci/java-pack.sh`) and passes it on as an artifact;
-- the e2e and pack Go suites with it, in two jobs side by side: one runs the tests of a name pattern,
-  the other skips that pattern;
+- the e2e and pack Go suites with it, in four parts, each assembling its own pack;
 - the pack's own Java suite (`scripts/ci/gate.sh packtests`, `scripts/ci/java-pack-tests.sh`) under
   `JK_WORKER_MEMORY`, the leases the pinned jk admits its test JVMs and compilers by, so it fits a
   hosted runner's 16 GiB;
 - the plugin batteries (`JK_E2E_NETWORK=1`, the e2e tests named `TestJavaQuarkus`,
   `TestJavaHibernate`, `TestJavaJavaFX`, `TestJavaLint`, `TestJavaThirdPartyPlugin`,
   `TestJavaGrails` and `TestJavaPlugin*`, chosen by that pattern);
-- the slow tests (`-tags slow`) and the other network-gated tests;
+- the slow tests (`-tags slow`) in three parts, the long kill campaigns in a job of their own, one
+  at a time, and the other network-gated tests in four parts;
 - the self-host build of jk's tree with the performance gate (`scripts/ci/selfhost-perf.sh`, given
   the commit the newest earlier daily run whose self-host job passed measured, found in the
   workflow's own run history, so the run names the commits it covers). Its budgets are in
