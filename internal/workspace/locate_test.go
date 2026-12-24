@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"jumpkick.build/jk/internal/osfile"
@@ -107,6 +108,63 @@ func TestOpenStopsAtAGroupRoot(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The user's home bounds the search: a native file lying there is no project of the folders below
+// it, nor is anything above it. The home's own jk.toml is one, chosen by name, and so is its native
+// workspace for the members that lists.
+func TestOpenStopsAtTheUsersHome(t *testing.T) {
+	c, err := NewClaims(nil, PackClaim{Pack: "web", NativeFiles: []NativeFile{
+		{Pattern: "package.json", Role: RoleMarker}, {Pattern: "ws.list", Role: RoleWorkspace}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func(string, string, string) ([]string, error) { return []string{"src/mod"}, nil }
+	for _, tt := range []struct {
+		name         string
+		home         map[string]string // the files in the home
+		start        string
+		root, member string // "~" is the home, "" none
+	}{
+		{"a stray native file", map[string]string{"package.json": "{}"}, "~/work/plain", "", ""},
+		{"started in the home itself", map[string]string{"package.json": "{}"}, "~", "~", "."},
+		{"a project below it", map[string]string{"package.json": "{}"}, "~/src/mod/deep", "~/src/mod", "."},
+		{"nothing in it, a native file above", nil, "~/work/plain", "", ""},
+		{"a jk.toml project", map[string]string{"jk.toml": "name = \"dots\"\n", "package.json": "{}"}, "~/work/plain", "~", "."},
+		{"a native workspace, in none of its members", map[string]string{"ws.list": "src/mod"}, "~/work/plain", "", ""},
+		{"a native workspace, in a member", map[string]string{"ws.list": "src/mod"}, "~/src/mod/deep", "~", "src/mod"},
+		{"a jk.toml of settings beside a native workspace", map[string]string{"ws.list": "src/mod", "jk.toml": "[uses]\n"}, "~/work/plain", "~", ""},
+		{"outside the home", nil, "~/../srv/x", "~/..", "."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			top := t.TempDir()
+			home := filepath.Join(top, "home")
+			writeTree(t, top, map[string]string{"package.json": "{}", "srv/x/a.txt": ""})
+			writeTree(t, home, map[string]string{"work/plain/a.txt": "", "src/mod/package.json": "{}", "src/mod/deep/a.txt": ""})
+			writeTree(t, home, tt.home)
+			at := func(p string) string {
+				if p == "" {
+					return ""
+				}
+				return filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(p, "~")))
+			}
+			loc, err := Locate(at(tt.start), LocateOptions{Load: LoadOptions{Claims: c, NativeMembers: list}, Ceilings: []string{filepath.Dir(top)}, Home: home})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if loc.Root != at(tt.root) || loc.Member != tt.member {
+				t.Errorf("root %q member %q, want %q %q", loc.Root, loc.Member, at(tt.root), tt.member)
+			}
+		})
+	}
+	// A home named through a link is the directory it leads to.
+	real, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
+	real = osfile.RealPath(real)
+	osfiletest.DirLink(t, real, link)
+	writeTree(t, real, map[string]string{"package.json": "{}", "plain/a.txt": ""})
+	if loc, err := Locate(filepath.Join(real, "plain"), LocateOptions{Load: LoadOptions{Claims: c}, Ceilings: []string{filepath.Dir(real)}, Home: link}); err != nil || loc.Root != "" {
+		t.Errorf("a home through a link: root %q, %v", loc.Root, err)
 	}
 }
 

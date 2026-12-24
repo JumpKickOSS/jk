@@ -180,6 +180,10 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **`jk release` that could not ask git something while taking a release back says so,** and
   `jk release --undo` finishes it. It took a failed git command for "not there" and could leave the
   version commit's files staged, or the tag behind with nothing left to undo.
+- **A stray `package.json` or `go.mod` in your home directory is no project of the folders below it.**
+  `jk agents` in a folder of no project wrote `AGENTS.md`, `CLAUDE.md` and the agents' settings into
+  the home. A `jk.toml` there still makes the home a project of what is below, and a native workspace
+  file (`go.work`) one of the members it lists.
 
 ## 0.74.0
 

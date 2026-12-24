@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -247,4 +248,40 @@ func TestAgentsRemoveLeavesNothing(t *testing.T) {
 		t.Fatalf("jk agents --global --remove: %s", r)
 	}
 	diff("home", homeBefore, snap(home))
+}
+
+// A stray package.json in the user's home makes no project of the folders below it: jk agents in
+// one of them wires that folder and writes nothing into the home. In the home itself it wires the
+// home, as asked.
+func TestAgentsLeaveTheHomeAlone(t *testing.T) {
+	e := newEnv(t)
+	plain := filepath.Join(e.user, "work", "plain")
+	if err := os.MkdirAll(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(e.user, "package.json"), "{}\n")
+	wiring := []string{"AGENTS.md", "CLAUDE.md", ".mcp.json", ".claude/settings.json"}
+	wired := func(dir string) (out []string) {
+		for _, f := range wiring {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err == nil {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	if r := e.jk(plain, "agents", "--all"); r.code != 0 {
+		t.Fatalf("jk agents --all below the home: %s", r)
+	}
+	if got := wired(e.user); len(got) > 0 {
+		t.Errorf("jk agents below the home wired the home: %v", got)
+	}
+	if got := wired(plain); !slices.Equal(got, wiring) {
+		t.Errorf("the folder it ran in holds %v, want %v", got, wiring)
+	}
+	if r := e.jk(e.user, "agents", "--all"); r.code != 0 {
+		t.Fatalf("jk agents --all in the home: %s", r)
+	}
+	if got := wired(e.user); !slices.Equal(got, wiring) {
+		t.Errorf("the home holds %v after jk agents in it, want %v", got, wiring)
+	}
 }

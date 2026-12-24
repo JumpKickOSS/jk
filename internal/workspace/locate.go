@@ -47,6 +47,33 @@ func above(dir string, ceilings []string) string {
 	return parent
 }
 
+// homeAbove is the ancestor of dir that is the user's home, "" when none is (dir is the home, or
+// outside it, or the environment names none).
+func homeAbove(dir, home string) string {
+	if !filepath.IsAbs(home) {
+		return ""
+	}
+	spellings := []string{filepath.Clean(home)}
+	if real, err := osfile.EvalLinks(home); err == nil {
+		spellings = append(spellings, real)
+	}
+	isHome := func(d string) bool {
+		return slices.ContainsFunc(spellings, func(h string) bool { rel, err := filepath.Rel(h, d); return err == nil && rel == "." })
+	}
+	if isHome(dir) {
+		return ""
+	}
+	for {
+		up := filepath.Dir(dir)
+		if up == dir {
+			return ""
+		}
+		if dir = up; isHome(dir) {
+			return dir
+		}
+	}
+}
+
 // Location is where a directory sits: in a member of a workspace, in a workspace root outside
 // every member, in a group root, or nowhere.
 type Location struct {
@@ -66,6 +93,11 @@ type LocateOptions struct {
 	Load LoadOptions
 	// Ceilings stop the upward search (Ceilings(os.Getenv(CeilingEnv))).
 	Ceilings []string
+	// Home is the user's home as the environment names it, "" for none: a search that starts below
+	// it ends in it, and takes it for the root only by its own jk.toml, or by a native workspace
+	// file that lists the member Start is in. A native file lying there (a stray package.json) makes
+	// no project of what is below.
+	Home string
 }
 
 // Open finds the workspace that holds start and loads it. The Workspace is nil when Start is in
@@ -91,8 +123,12 @@ func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
 	var groups []string
 	probe := newClimbProbe(ClimbNames(claims))
 	ask := opts.Load.NativeMembers != nil
+	home := homeAbove(abs, opts.Home)
 climb:
 	for dir := abs; dir != ""; dir = above(dir, opts.Ceilings) {
+		if home != "" && !within(dir, home) {
+			break climb
+		}
 		names := probe.names(dir)
 		hasManifest := slices.Contains(names, ManifestName)
 		kind := ""
@@ -113,7 +149,7 @@ climb:
 				wsRoot = dir
 			}
 		}
-		if project == "" && wsRoot == "" && nativeRoot == "" && (hasManifest || hasMarker(claims, names)) {
+		if project == "" && wsRoot == "" && nativeRoot == "" && (hasManifest || dir != home && hasMarker(claims, names)) {
 			project = dir
 		}
 		settingsOnly := func() bool {
@@ -144,6 +180,9 @@ climb:
 		if id := w.memberAt(abs); id != "" {
 			ws, loc.Root, loc.Member = w, root, id
 			break
+		}
+		if root == home && root != wsRoot && project != home {
+			continue // a native file in the home holds the members it lists, and nothing else
 		}
 		outside = append(outside, w)
 	}

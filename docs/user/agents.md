@@ -4,6 +4,11 @@
 (`agents/setup`), from the tools it serves and the parts the project's harnesses ship. The code is
 `internal/agents`.
 
+The project is the nearest one at or above the directory. In no project, the directory itself is
+wired. The search ends at your home directory: a `package.json` or `go.mod` lying there makes no
+project of the folders below it, a `jk.toml` does, and a `go.work` one of the modules it lists. Run
+in the home itself, `jk agents` wires the home.
+
 | Flag | What |
 |---|---|
 | (none) | Wire the agents detected: their CLI on `PATH` (`claude`, `cursor-agent`, `gemini`, `opencode`, `agy`, `codex`), Claude Code's own shell (`CLAUDECODE`), or the project already holding that agent's files |

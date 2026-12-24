@@ -27,6 +27,7 @@ import (
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/toolchain"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -629,7 +630,7 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 		}
 	}
 	w, loc, err := workspace.Open(dir, workspace.LocateOptions{Load: workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers},
-		Ceilings: workspace.Ceilings(p.getenv("JK_CEILING_DIRECTORIES"))})
+		Ceilings: workspace.Ceilings(p.getenv("JK_CEILING_DIRECTORIES")), Home: p.getenv(transport.UserHomeVar())})
 	if err != nil {
 		return nil, loc, err
 	}

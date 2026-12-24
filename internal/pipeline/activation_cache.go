@@ -485,6 +485,7 @@ func OfflineActivation(ctx context.Context, home, dir string, environ []string, 
 	w, loc, err := workspace.Open(realDir, workspace.LocateOptions{
 		Load:     workspace.LoadOptions{Claims: claims},
 		Ceilings: workspace.Ceilings(getenv("JK_CEILING_DIRECTORIES")),
+		Home:     getenv(transport.UserHomeVar()),
 	})
 	if err != nil || w == nil || loc.Root == "" {
 		return nil, nil
