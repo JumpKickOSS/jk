@@ -326,6 +326,13 @@ func (b *KeyBuilder) SealEnv(seal func(name, value string) string) *KeyBuilder {
 	return b
 }
 
+// HostOnly marks the key as one no other machine may see (Spec.HostOnly): what it is made of
+// holds a secret, so neither the result nor the key is offered to a shared store.
+func (b *KeyBuilder) HostOnly() *KeyBuilder {
+	b.spec.HostOnly = true
+	return b
+}
+
 // Build computes the key and returns the Spec.
 func (b *KeyBuilder) Build() (Spec, error) {
 	if b.err != nil {

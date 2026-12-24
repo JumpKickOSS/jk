@@ -36,7 +36,7 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	}
 	// Whether what the job stores goes to the remote cache is the job's own (remote.go), and
 	// why it does not under a CI set by hand is an info fact, once.
-	ctx, note := p.jobUploads(ctx, job)
+	ctx, note := p.jobUploads(pack.WithSecrets(ctx, job.Secrets()), job)
 	if note != "" {
 		emit(&protocol.Note{Text: note})
 	}

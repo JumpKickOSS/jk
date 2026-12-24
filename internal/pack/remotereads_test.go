@@ -11,6 +11,9 @@ import (
 	"jumpkick.build/jk/internal/action/httpcache"
 	"jumpkick.build/jk/internal/action/httpcache/cachetest"
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/secrets"
+	"jumpkick.build/jk/protocol"
 )
 
 // withRemote gives the workspace's cache a remote tier at url (its runs upload when write, as a
@@ -194,6 +197,53 @@ func TestReadsOfSecretsOrOutsideStayHome(t *testing.T) {
 			if text := srv.Record(k); strings.Contains(text, "READS ") || strings.Contains(text, "read-set") {
 				t.Errorf("%s: uploaded\n%s", reads, text)
 			}
+		}
+		srv.Close()
+	}
+}
+
+// Key material and an env input that hold one of the job's secrets enter the record as a digest,
+// and the result stays on this machine, seed or none: neither the record nor its key's lookup
+// reaches the service. The same run without the secret declared is shared, value and all.
+func TestAKeyThatHoldsASecretStaysHome(t *testing.T) {
+	const secret = "fake-value-91"
+	for _, declared := range []bool{true, false} {
+		srv := cachetest.New()
+		srv.Seed, srv.SeedID = []byte(strings.Repeat("team seed ", 4)), "s1"
+		w := newWS(t, []string{"toy"}, withRemote(srv.URL, true))
+		lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n"})
+		p := w.plan(lib)
+		text := "API_TOKEN=" + secret + "\n"
+		for _, pa := range p.Actions {
+			pa.Key.Material = append(pa.Key.Material, protocol.KeyItem{Name: "env", Value: &text})
+		}
+		ctx := action.Uploading(context.Background(), w.uploads)
+		if declared {
+			ctx = WithSecrets(ctx, secrets.New(secret))
+		}
+		for _, want := range []string{"succeeded", "cache-hit"} {
+			r, err := w.m.Run(ctx, w.s, "job", p, RunOptions{Sink: w}, nil, sched.KeepGoing)
+			if err != nil || !r.Success || statuses(r)["lib:toy:compile"] != want {
+				t.Fatalf("declared %v: %v %v, want %s", declared, err, statuses(r), want)
+			}
+		}
+		flushUploads(t, w.cache)
+		if declared && (srv.Records() != 0 || srv.Count("records/lookup") != 0) {
+			t.Errorf("the service holds %d records and answered %d lookups, want none", srv.Records(), srv.Count("records/lookup"))
+		}
+		if !declared && srv.Records() == 0 {
+			t.Error("nothing was shared without a secret: the test shows nothing")
+		}
+		held := false
+		_ = filepath.WalkDir(filepath.Join(w.root, ".cache", "actions"), func(f string, d os.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() {
+				b, _ := os.ReadFile(f)
+				held = held || strings.Contains(string(b), secret)
+			}
+			return nil
+		})
+		if held == declared {
+			t.Errorf("declared %v: a local record holds the value: %v", declared, held)
 		}
 		srv.Close()
 	}

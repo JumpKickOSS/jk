@@ -1,0 +1,39 @@
+package workspace
+
+import (
+	"strings"
+
+	"jumpkick.build/jk/internal/secrets"
+)
+
+// EnvUses is what the manifest takes from the environment by its shape, whichever table says it and
+// whoever owns that table: refs are the strings that hold a ${NAME} or ${env:NAME}, each under the
+// key it is set by (a variable's name, a login's key; an array's element is under the array's key),
+// and forwarded the names an array under a key `env` lists. What [env] require and optional name is
+// in Env.
+func (m *Manifest) EnvUses() (refs []secrets.Setting, forwarded []string) {
+	if m == nil || m.doc == nil {
+		return nil, nil
+	}
+	var walk func(key string, v any, inArray bool)
+	walk = func(key string, v any, inArray bool) {
+		switch t := v.(type) {
+		case string:
+			if strings.Contains(t, "${") {
+				refs = append(refs, secrets.Setting{Name: key, Value: t})
+			} else if inArray && key == "env" {
+				forwarded = append(forwarded, strings.TrimSpace(t))
+			}
+		case []any:
+			for _, e := range t {
+				walk(key, e, true)
+			}
+		case map[string]any:
+			for k, e := range t {
+				walk(k, e, false)
+			}
+		}
+	}
+	walk("", m.doc.root, false)
+	return refs, forwarded
+}

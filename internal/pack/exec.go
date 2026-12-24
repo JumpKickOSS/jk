@@ -353,7 +353,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 		return false, nil
 	}
 	tPrep = time.Now()
-	want := action.Want{Toolchains: p.spec.Toolchains}
+	want := action.Want{Toolchains: p.spec.Toolchains, LocalOnly: p.spec.HostOnly}
 	var r *action.Record
 	if pa.Tests != nil {
 		// A test action's newest run under its stable key answers, or nothing does (lastrun.go).
@@ -901,6 +901,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 	}
 	p := &prepared{env: map[string]string{}, byName: map[string][]string{}, tcToken: pa.Toolchain,
 		checks: map[string]inputCheck{}}
+	hidden := secretsOf(ctx)
 	kb := action.NewKey(pa.Kind).Task(pa.ID).Producer(pa.Key.Version)
 	var soft []action.Toolchain
 	if pa.Toolchain != "" {
@@ -1071,6 +1072,9 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 			p.envIn = append(p.envIn, in.Env)
 			if v, ok := x.opts.LookupEnv(in.Env); ok {
 				kb.Env(in.Env, v)
+				if hidden.In(v) {
+					kb.HostOnly()
+				}
 				p.env[in.Env] = v
 			} else {
 				kb.EnvUnset(in.Env)
@@ -1087,7 +1091,12 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 		}
 	}
 	for _, k := range pa.Key.Material {
-		if k.Value != nil {
+		if k.Value != nil && hidden.In(*k.Value) {
+			// A process's environment as the pack expanded it: a record never holds a secret.
+			sum := sha256.Sum256([]byte(*k.Value))
+			kb.InputToken("key", k.Name, "sha256:"+hex.EncodeToString(sum[:]))
+			kb.HostOnly()
+		} else if k.Value != nil {
 			kb.Value(k.Name, *k.Value)
 		} else {
 			kb.InputToken("key", k.Name, k.Digest)

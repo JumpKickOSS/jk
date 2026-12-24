@@ -113,7 +113,13 @@ func jdkHome() string {
 // fixture's packages.
 func firstJavaBuild(t *testing.T, e *env, dir string, args ...string) result {
 	t.Helper()
-	r := e.jk(dir, args...)
+	return firstJavaBuildEnv(t, e, dir, nil, args...)
+}
+
+// firstJavaBuildEnv is firstJavaBuild with env over the environment's variables.
+func firstJavaBuildEnv(t *testing.T, e *env, dir string, env []string, args ...string) result {
+	t.Helper()
+	r := e.run(dir, env, filepath.Join(bin, exe("jk")), args...)
 	if r.code == protocol.ExitResolve && os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skipf("the fixture's packages are not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
 	}

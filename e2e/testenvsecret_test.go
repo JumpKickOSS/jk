@@ -1,0 +1,137 @@
+package e2e
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/action/httpcache/cachetest"
+)
+
+const testEnvSecretTest = `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+
+class TokenTest {
+    @Test
+    void printsWhatItWasGiven() throws Exception {
+        System.out.println("token is " + System.getenv("API_TOKEN"));
+        System.out.println("header is " + System.getenv("API_KEY_HEADER"));
+        System.err.println("pem is " + System.getenv("SIGNING_KEY"));
+        System.out.println("flag is " + System.getenv("KEY_CHECKS"));
+        assertEquals("ok", Files.readString(Path.of("src/test/data/verdict.txt")).strip(),
+                "login with " + System.getenv("API_TOKEN") + " refused");
+    }
+}
+`
+
+// TestCredentialsOfTheTestEnvironmentAreMasked: a credential-named variable [test] env sets from
+// one only the caller's shell has is masked in everything a run says and keeps: the terminal, the
+// plain and the jsonl stream, the transcript, the record and the results file, jk details and
+// results, and what an agent reads over MCP; in a run, in its replay from the cache and in a
+// failure. A value of several lines is masked line by line, a short one (true) is not. No action
+// record holds a value, and neither the result nor a value goes to a remote cache.
+func TestCredentialsOfTheTestEnvironmentAreMasked(t *testing.T) {
+	srv := cachetest.New()
+	defer srv.Close()
+	srv.Seed, srv.SeedID = []byte(strings.Repeat("team seed ", 4)), "s1"
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_WRITE=1")
+	dir := fixture(t, "javaapp")
+	manifest := filepath.Join(dir, "jk.toml")
+	b, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// None of the shell's names reads as a credential: only the manifest says what they become.
+	write(t, manifest, string(b)+`
+[test]
+env = [{ API_TOKEN = "${E2E_CI}", API_KEY_HEADER = "Bearer ${E2E_AUTH}", SIGNING_KEY = "${E2E_PEM}", KEY_CHECKS = "${E2E_FLAG}" }]
+`)
+	write(t, filepath.Join(dir, "src/test/java/com/example/TokenTest.java"), testEnvSecretTest)
+	verdict := filepath.Join(dir, "src/test/data/verdict.txt")
+	writeAll(t, verdict, "ok\n")
+	values := []string{"fake-ci-value-81", "fake-auth-value-82", "fakepemlineone83", "fakepemlinetwo84"}
+	caller := []string{"E2E_CI=" + values[0], "E2E_AUTH=" + values[1], "E2E_PEM=" + values[2] + "\n" + values[3], "E2E_FLAG=true"}
+	jk := filepath.Join(bin, exe("jk"))
+	clean := func(what, text string) {
+		t.Helper()
+		for _, v := range values {
+			if i := strings.Index(text, v); i >= 0 {
+				t.Errorf("%s holds %s: …%s", what, v, text[max(0, i-120):min(len(text), i+60)])
+			}
+		}
+	}
+	run := func(what string, args ...string) result {
+		t.Helper()
+		r := e.run(dir, caller, jk, args...)
+		clean(what, r.stdout+r.stderr)
+		return r
+	}
+	kept := func(what string) {
+		t.Helper()
+		for _, root := range []string{filepath.Join(e.home, "journal"), filepath.Join(e.home, "cache", "actions"), filepath.Join(e.home, "cache", "plan"),
+			filepath.Join(e.home, "daemon"), e.out(dir, "jk-results.md")} {
+			_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+				if err == nil && d.Type().IsRegular() {
+					if b, err := os.ReadFile(p); err == nil {
+						clean(what+": "+p, string(b))
+					}
+				}
+				return nil
+			})
+		}
+	}
+
+	r := firstJavaBuildEnv(t, e, dir, caller, "-O", "jsonl", "test")
+	clean("the first run", r.stdout+r.stderr)
+	if st := stepStatuses(t, r.stdout)[". app:java:test"]; r.code != 0 || st != "succeeded" {
+		t.Fatalf("first run: java:test %q: %s", st, tail(r.String(), 20))
+	}
+	for _, want := range []string{"token is ***", "header is ***", "pem is ***", "flag is true"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("the first run does not say %q", want)
+		}
+	}
+	r = run("the replay", "-O", "jsonl", "test")
+	if st := stepStatuses(t, r.stdout)[". app:java:test"]; st != "cached" {
+		t.Errorf("second run: java:test %q, want cached", st)
+	}
+	kept("after a pass and its replay")
+
+	write(t, verdict, "no\n")
+	for _, mode := range [][]string{{"-O", "jsonl", "test"}, {"--no-ansi", "test"}, {"test", "-v"}} {
+		r = run("a failure under "+strings.Join(mode, " "), mode...)
+		if r.code != 4 || !strings.Contains(r.stdout+r.stderr, "login with *** refused") {
+			t.Errorf("%v: want exit 4 and the masked message: %s", mode, tail(r.String(), 20))
+		}
+	}
+	run("jk results", "results")
+	run("jk details", "details")
+	kept("after a failure")
+	c := e.agentMCP(t, dir, caller...)
+	text, _ := c.tool("build", map[string]any{"kind": "test"})
+	clean("the agent's build", text)
+	if !strings.Contains(text, "login with *** refused") {
+		t.Errorf("the agent's build does not say why it failed: %s", text)
+	}
+
+	e.stopDaemon() // flushes the uploads
+	kept("after the daemon stopped")
+	for _, k := range srv.RecordKeys() {
+		rec := srv.Record(k)
+		clean("the remote cache's record", rec)
+		if strings.Contains(rec, "KIND java:test\n") {
+			t.Errorf("the test result went to the remote cache:\n%s", rec)
+		}
+	}
+	if srv.Records() == 0 {
+		t.Errorf("nothing was uploaded, so the test shows nothing: %v", srv.Calls)
+	}
+}

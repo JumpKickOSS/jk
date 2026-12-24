@@ -22,6 +22,8 @@ func TestString(t *testing.T) {
 		{"overlapping secrets mask together", []string{"abcdef12", "ef123456"}, "x abcdef123456 y", "x *** y"},
 		{"one inside another", []string{"inner1", "outer-inner1-x"}, "outer-inner1-x and inner1", "*** and ***"},
 		{"empty", []string{"abcdefgh"}, "", ""},
+		{"a value of several lines, whole", []string{"line-one-x\nline-two-y\n"}, "a line-one-x\nline-two-y\n b", "a *** b"},
+		{"a value of several lines, one line at a time", []string{"line-one-x\r\n  line-two-y\nend\n"}, "line-two-y, line-one-x, end", "***, ***, end"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := New(tc.secrets...).String(tc.in); got != tc.want {
@@ -106,5 +108,36 @@ func TestParseDotEnv(t *testing.T) {
 		if got[k] != v {
 			t.Errorf("%s = %q, want %q", k, got[k], v)
 		}
+	}
+}
+
+// A credential-named setting's expanded value is secret, and what it is made of where that is the
+// credential; a setting of another name gives only a credential-named variable.
+func TestExpanded(t *testing.T) {
+	env := map[string]string{"CI_TOKEN": "fake-token-1", "CI_VALUE": "fake-value-2", "REGION": "eu-west-1", "EMPTY": ""}
+	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	for _, tc := range []struct {
+		name  string
+		s     Setting
+		wants []string
+	}{
+		{"one reference", Setting{"API_TOKEN", "${CI_VALUE}"}, []string{"fake-value-2", "fake-value-2"}},
+		{"the env: spelling", Setting{"API_TOKEN", "${env:CI_VALUE}"}, []string{"fake-value-2", "fake-value-2"}},
+		{"text around it", Setting{"API_KEY", "Bearer ${CI_VALUE}"}, []string{"Bearer fake-value-2", "fake-value-2"}},
+		{"several: the whole, and the credential among them", Setting{"API_KEY", "${REGION}:${CI_TOKEN}"}, []string{"eu-west-1:fake-token-1", "fake-token-1"}},
+		{"several plain ones: the whole", Setting{"API_KEY", "${REGION}/${CI_VALUE}"}, []string{"eu-west-1/fake-value-2"}},
+		{"a reference only its owner knows", Setting{"API_KEY", "${module}/${CI_VALUE}"}, []string{"fake-value-2"}},
+		{"a plain name, a credential's variable", Setting{"URL", "https://x/?t=${CI_TOKEN}&r=${REGION}"}, []string{"fake-token-1"}},
+		{"a plain name, plain variables", Setting{"GREETING", "hello ${CI_VALUE}"}, nil},
+		{"a literal is the file's own", Setting{"API_TOKEN", "written-here"}, nil},
+		{"unset", Setting{"API_TOKEN", "${NOT_SET}"}, nil},
+		{"another vocabulary's placeholder", Setting{"API_TOKEN", "${module.dir}/${CI_VALUE}"}, []string{"${module.dir}/fake-value-2", "fake-value-2"}},
+		{"unclosed", Setting{"API_TOKEN", "${CI_TOKEN"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Expanded([]Setting{tc.s}, lookup); !slices.Equal(got, tc.wants) {
+				t.Errorf("Expanded(%v) = %q, want %q", tc.s, got, tc.wants)
+			}
+		})
 	}
 }

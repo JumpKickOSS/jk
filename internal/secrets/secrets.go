@@ -5,8 +5,8 @@
 // said so. A name a .env file declares is a secret name, and its effective value is secret
 // whichever layer supplied it (the environment shadowing the file is the usual CI shape, and the
 // shadowing value is the one that reaches the output). A name a manifest declares for a process to
-// take from the environment is secret when the name reads as a credential (LooksSecret). Nothing
-// undeclared is guessed at.
+// take from the environment is secret when the name reads as a credential (LooksSecret), and so is
+// what a manifest's credential-named setting expands to (Expanded). Nothing undeclared is guessed at.
 package secrets
 
 import (
@@ -31,12 +31,21 @@ type Set struct {
 	escaped [][]byte // each value as it appears inside a JSON string
 }
 
-// New is the set of values at least MinLength long; nil when there are none.
+// New is the set of values at least MinLength long; nil when there are none. A value of several
+// lines is masked whole and by each of its lines: output is recorded a line at a time.
 func New(values ...string) *Set {
 	var keep []string
 	for _, v := range values {
 		if len(v) >= MinLength {
 			keep = append(keep, v)
+		}
+		if !strings.ContainsAny(v, "\r\n") {
+			continue
+		}
+		for line := range strings.FieldsFuncSeq(v, func(r rune) bool { return r == '\r' || r == '\n' }) {
+			if line = strings.TrimSpace(line); len(line) >= MinLength {
+				keep = append(keep, line)
+			}
 		}
 	}
 	if len(keep) == 0 {
@@ -127,6 +136,11 @@ func (s *Set) JSON(data []byte) []byte {
 // InJSON reports whether a secret appears inside data, as it would inside a JSON string.
 func (s *Set) InJSON(data []byte) bool { return s != nil && s.inJSON(data) }
 
+// In reports whether a secret appears in text.
+func (s *Set) In(text string) bool {
+	return s != nil && slices.ContainsFunc(s.values, func(v string) bool { return strings.Contains(text, v) })
+}
+
 func (s *Set) inJSON(data []byte) bool {
 	for _, e := range s.escaped {
 		if bytes.Contains(data, e) {
@@ -184,6 +198,65 @@ func Declared(dirs, forwarded []string, lookup func(string) (string, bool)) []st
 	for _, name := range forwarded {
 		if v, ok := lookup(name); ok && LooksSecret(name) {
 			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// Setting is a manifest's value that refers to environment variables: Name is the key it is set
+// under (the variable a process gets, a login's key), Value the text with its ${NAME} or
+// ${env:NAME} references.
+type Setting struct {
+	Name, Value string
+}
+
+// Expanded is the secret values of settings against lookup. A setting whose name LooksSecret makes
+// its expanded value secret; the value of a variable it refers to is secret when that variable's
+// own name LooksSecret, or when it is the setting's only reference (the credential with text around
+// it: "Bearer ${CI_AUTH}"), or when the whole cannot be expanded here (a reference that is no
+// variable, such as a directory only the setting's owner knows). In a setting of any other name
+// only a variable whose name LooksSecret is.
+func Expanded(settings []Setting, lookup func(string) (string, bool)) []string {
+	var out []string
+	for _, s := range settings {
+		type ref struct {
+			name, value string
+			set         bool
+		}
+		var refs []ref
+		var whole strings.Builder
+		complete, rest := true, s.Value
+		for {
+			i := strings.Index(rest, "${")
+			if i < 0 {
+				break
+			}
+			end := strings.IndexByte(rest[i:], '}')
+			if end < 0 {
+				break
+			}
+			name := strings.TrimPrefix(rest[i+2:i+end], "env:")
+			if !validEnvKey(name) { // another vocabulary's placeholder: text
+				whole.WriteString(rest[:i+1])
+				rest = rest[i+1:]
+				continue
+			}
+			v, ok := lookup(name)
+			refs = append(refs, ref{name, v, ok})
+			complete = complete && ok
+			whole.WriteString(rest[:i])
+			whole.WriteString(v)
+			rest = rest[i+end+1:]
+		}
+		whole.WriteString(rest)
+		named := LooksSecret(s.Name)
+		if named && complete && len(refs) > 0 {
+			out = append(out, whole.String())
+		}
+		for _, r := range refs {
+			if r.set && (LooksSecret(r.name) || named && (len(refs) == 1 || !complete)) {
+				out = append(out, r.value)
+			}
 		}
 	}
 	return out

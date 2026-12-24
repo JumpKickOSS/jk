@@ -794,7 +794,7 @@ func TestPlanCacheKeepsOnlyWhatItCanJudge(t *testing.T) {
 			defer m.Shutdown(context.Background())
 			h := &Host{m: m, name: "toy", disk: &Descriptor{PlanCache: &protocol.PlanCacheDecl{UncachedKinds: c.kinds}}}
 			var r protocol.PlanResult
-			_, err := m.planCall(&planSession{deferred: map[string][]deferredCall{}}, h, protocol.Descriptor{}, "id", "plan/actions", nil, struct{}{}, &r,
+			_, err := m.planCall(context.Background(), &planSession{deferred: map[string][]deferredCall{}}, h, protocol.Descriptor{}, "id", "plan/actions", nil, struct{}{}, &r,
 				true, func() bool { return true }, func() error {
 					r = *pc
 					r.Reads, r.UnknownSuites = c.reads, c.lacks

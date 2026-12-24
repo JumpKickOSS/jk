@@ -163,6 +163,11 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   `target/<member>/classes` and `test-classes` under the workspace root. It named
   `<member>/target/classes`, which no build fills. Build servers (`jk bsp`) and the VS Code extension
   read the same.
+- **A credential the test environment takes from the shell is masked in output.** With
+  `[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`, a test that printed the token had it shown and
+  recorded, unless `CI_VALUE` was in a `.env` or named in `[env]`. Such a test's result also no longer
+  goes to a remote cache, and its cache record holds a digest where it held the value: delete
+  `~/.jk/cache` and `~/.jk/journal` to be rid of older ones.
 
 ## 0.74.0
 

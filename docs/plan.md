@@ -1069,8 +1069,8 @@ to their process groups; thread suspension on Windows, vetted only) besides star
 actions running on a shared worker (the Java pack's javac pool) are not stopped, they finish. A
 soft memory limit is set at start (GOMEMLIMIT, else `--memory-limit`, else a sixteenth of host
 memory within 768 MiB..2 GiB). A job's declared secrets (every name a `.env` file of the root or a
-member declares, the `[env]` names that read the environment, values of 6 characters or more, as
-the Java engine decides) are masked as `***` where its events are appended (`internal/secrets`,
+member declares, the `[env]` names that read the environment, what a manifest's credential-named
+settings take from it, values of 6 characters or more) are masked as `***` where its events are appended (`internal/secrets`,
 `daemon.Job`), so clients, the journal's record, details and results never hold them; jkd's own
 log, a record's arguments and credentials jkd resolves itself are not masked. `/api/history`
 reads pages until its limit of records match. 2a (delegating whole builds to the Java engine) was

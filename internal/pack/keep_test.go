@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -219,12 +220,31 @@ func readHeader(t *testing.T, path string) keepHeader {
 // An answer that holds a secret of the request's environment is reused in memory and never
 // written: the next daemon asks the host for it, the other answers come from the file.
 func TestPlanCacheKeepsNoSecret(t *testing.T) {
+	const value = "s3cret-value-123"
+	t.Run("a credential of the environment", func(t *testing.T) {
+		planKeepsNoSecret(t, context.Background(), "API_TOKEN", value)
+	})
+	// What a credential-named setting takes from a variable of any name.
+	t.Run("a value the job declares", func(t *testing.T) {
+		planKeepsNoSecret(t, WithSecrets(context.Background(), secrets.New(value)), "CI_VALUE", value)
+	})
+}
+
+func planKeepsNoSecret(t *testing.T, ctx context.Context, name, value string) {
+	t.Helper()
 	defer setRacyWindow(0)()
-	w, calls := keptWS(t, keptDecl, withEnv("JK_TOY_PLANENV=API_TOKEN"))
+	w, calls := keptWS(t, keptDecl, withEnv("JK_TOY_PLANENV="+name))
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n", "jk.toml": "[toy]\n"})
-	req := PlanRequest{Verb: "build", Members: []Member{lib}, Env: map[string]string{"API_TOKEN": "s3cret-value-123"}}
-	w.planReq(req)
-	if p := w.planReq(req); p.Asked != 0 {
+	req := PlanRequest{Verb: "build", Members: []Member{lib}, Env: map[string]string{name: value}}
+	plan := func() *Plan {
+		p, err := w.m.Plan(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	plan()
+	if p := plan(); p.Asked != 0 {
 		t.Fatalf("in memory the answer is reused: asked %d", p.Asked)
 	}
 	w.restart()
@@ -232,11 +252,11 @@ func TestPlanCacheKeepsNoSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(b, []byte("s3cret-value-123")) {
+	if bytes.Contains(b, []byte(value)) {
 		t.Fatal("the plan cache's file holds the secret")
 	}
 	hostCalls(t, calls)
-	if p := w.planReq(req); p.Asked == 0 || p.Reused == 0 {
+	if p := plan(); p.Asked == 0 || p.Reused == 0 {
 		t.Fatalf("after the restart: asked %d reused %d; want the plan asked again, the member read reused", p.Asked, p.Reused)
 	}
 	if got := hostCalls(t, calls); !strings.Contains(strings.Join(got, " "), "plan/actions") {

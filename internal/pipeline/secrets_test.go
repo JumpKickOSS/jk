@@ -55,3 +55,30 @@ func TestSecretsAreWhatTheWorkspaceDeclares(t *testing.T) {
 		})
 	}
 }
+
+// What a manifest's settings take from the environment as a credential is secret whichever table
+// says it, a member's test environment and a harness's own table alike, before any plan is made.
+func TestSecretsOfTheSettingsThatTakeOne(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"jk.toml": "name = \"ws\"\n[workspace]\nmembers = [\"app\"]\n",
+		".env":    "FROM_FILE=file-value-7\n",
+		"app/jk.toml": "name = \"app\"\n[test]\nenv = [\"PLAIN_NAME\", \"SMTP_PASSWORD\", { API_TOKEN = \"${CI_VALUE}\", KEY_CHECKS = \"${CI_FLAG}\", MODE = \"${CI_MODE}\" }]\n" +
+			"[test.suites.it]\nenv = [{ DB_PASSWORD = \"${CI_DB}-${FROM_FILE}\" }]\n",
+	})
+	p, err := New(Config{Home: filepath.Join(root, ".home"), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	got := p.Secrets(&daemon.Job{Verb: "test", Dir: root, Request: protocol.SubmitParams{Env: map[string]string{
+		"CI_VALUE": "fake-value-1", "CI_FLAG": "true", "CI_MODE": "plain-mode", "CI_DB": "fake-db-2",
+		"PLAIN_NAME": "plain-value", "SMTP_PASSWORD": "fake-smtp-3", "CI_TOKEN": "undeclared-token",
+	}}})
+	slices.Sort(got)
+	got = slices.Compact(got)
+	// true is under the length a mask takes (secrets.MinLength): the set drops it, not this list.
+	if want := []string{"fake-db-2-file-value-7", "fake-smtp-3", "fake-value-1", "file-value-7", "true"}; !slices.Equal(got, want) {
+		t.Errorf("Secrets = %q, want %q", got, want)
+	}
+}

@@ -269,7 +269,7 @@ func (m *Manager) ReadMember(ctx context.Context, pack string, params protocol.M
 		ident = m.packIdentity(h, d)
 	}
 	ps := &planSession{bypass: m.cfg.NoPlanCache, deferred: map[string][]deferredCall{}}
-	_, err = m.planCall(ps, h, d, ident, "member/read", []string{params.Dir}, params, &r,
+	_, err = m.planCall(ctx, ps, h, d, ident, "member/read", []string{params.Dir}, params, &r,
 		true, func() bool { return true }, func() (err error) { r, err = h.ReadMember(ctx, params); return err },
 		func() *protocol.PlanReads { return r.Reads })
 	return r, err
@@ -347,7 +347,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
 		}
 		var r protocol.MemberReadResult
-		reused, err := m.planCall(ps, h, descs[mem.Pack], idents[mem.Pack], "member/read", []string{mem.Dir}, params, &r,
+		reused, err := m.planCall(ctx, ps, h, descs[mem.Pack], idents[mem.Pack], "member/read", []string{mem.Dir}, params, &r,
 			true, func() bool { return true }, func() (err error) { r, err = h.ReadMember(ctx, params); return err },
 			func() *protocol.PlanReads { return r.Reads })
 		if err != nil {
@@ -430,7 +430,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		moved := func() bool {
 			return len(r.Changes) > 0 || len(r.Lock) > 0 && !sameAnswer(r.Lock, params.Lock)
 		}
-		reused, err := m.planCall(ps, hosts[p], descs[p], idents[p], "deps/resolve", memberDirs(plan.Members, byPack[p]), params, &r,
+		reused, err := m.planCall(ctx, ps, hosts[p], descs[p], idents[p], "deps/resolve", memberDirs(plan.Members, byPack[p]), params, &r,
 			mode != protocol.ResolveUpdate, func() bool {
 				// A resolve that failed may do better when it asks again; one from the lock alone will not.
 				return mode == protocol.ResolveFrozen || mode == protocol.ResolveLock && !moved() && !failed(r.Diagnostics)
@@ -554,7 +554,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			}
 		}
 		var r protocol.PlanResult
-		reused, err := m.planCall(ps, hosts[p], descs[p], idents[p], "plan/actions", memberDirs(plan.Members, ids), params, &r,
+		reused, err := m.planCall(ctx, ps, hosts[p], descs[p], idents[p], "plan/actions", memberDirs(plan.Members, ids), params, &r,
 			frozen[p], func() bool { return frozen[p] }, func() (err error) { r, err = hosts[p].PlanActions(ctx, params, packEvents(req.OnEvent, p)); return err },
 			func() *protocol.PlanReads { return r.Reads }, memberReads(plan.Members, ids)...)
 		if err != nil {

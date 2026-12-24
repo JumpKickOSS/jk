@@ -396,7 +396,7 @@ func (e *errStaleCache) Error() string {
 // from its reading of it, so an answer built on that reading depends on what it read too. lookup
 // says whether a stored answer may be used for this request, keep (after a live call) whether its
 // answer may be stored. It reports whether the answer came from the cache.
-func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, ident, method string, dirs []string,
+func (m *Manager) planCall(ctx context.Context, ps *planSession, h *Host, d protocol.Descriptor, ident, method string, dirs []string,
 	params, result any, lookup bool, keep func() bool, call func() error, reads func() *protocol.PlanReads, read ...*protocol.PlanReads) (bool, error) {
 	if phases.On() {
 		inner, t0 := call, time.Now()
@@ -494,7 +494,8 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 	if err != nil {
 		return false, nil
 	}
-	m.memo.put(key, b, st, now, secretIn(params, b, append([]string{m.cfg.WorkspaceRoot}, dirs...)))
+	private := secretsOf(ctx).InJSON(b) || secretIn(params, b, append([]string{m.cfg.WorkspaceRoot}, dirs...))
+	m.memo.put(key, b, st, now, private)
 	return false, nil
 }
 
@@ -635,7 +636,7 @@ func (m *Manager) collectCall(ctx context.Context, h *Host, p protocol.CollectPa
 		return err
 	}
 	if b, err := json.Marshal(r); err == nil {
-		m.memo.put(key, b, nil, now, false)
+		m.memo.put(key, b, nil, now, secretsOf(ctx).InJSON(b)) // a report's text may hold one
 	}
 	return nil
 }

@@ -11,6 +11,7 @@ import (
 
 type packKey struct{}
 type jobEnvKey struct{}
+type secretsKey struct{}
 type notesKey struct{}
 
 // WithNotes carries a job's notes on ctx: what jkd does on the job's behalf that the user should
@@ -97,6 +98,22 @@ func WithJobEnv(ctx context.Context, env map[string]string) context.Context {
 		}
 	}
 	return context.WithValue(ctx, jobEnvKey{}, env)
+}
+
+// WithSecrets carries the job's secret values on ctx: a planning answer that holds one is kept in
+// memory only, and key material that holds one enters the record as its digest, the result staying
+// on this machine. A nil set changes nothing.
+func WithSecrets(ctx context.Context, set *secrets.Set) context.Context {
+	if set == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, secretsKey{}, set)
+}
+
+// secretsOf is the set WithSecrets carried, or nil.
+func secretsOf(ctx context.Context) *secrets.Set {
+	s, _ := ctx.Value(secretsKey{}).(*secrets.Set)
+	return s
 }
 
 // JobEnvOf is the environment WithJobEnv carried, or nil.

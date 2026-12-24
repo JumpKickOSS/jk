@@ -99,12 +99,15 @@ yours once made.
   - project files from `new`, `import` and `export`;
   - agent host files from `jk agents`.
 
-**Masks.** Output (events, the journal, `target/jk-results.md`) masks the values a `.env` declares
-and those of credential-named variables a manifest takes from the environment, six characters or
-longer. Another secret in your environment that a test prints is recorded as printed. Cache keys
-hold a digest of each variable a step read, never its value. A record uploaded to the remote cache
-names the variables and holds no digest of them; its key holds them only as an HMAC under the
-team's key seed (above).
+**Masks.** Output (events, the journal, `target/jk-results.md`) masks these values, six characters or
+longer: those a `.env` declares; those of credential-named variables a manifest takes from the
+environment; and what a credential-named setting of a manifest takes from it, whatever that variable
+is called (`[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`). A value of several lines is masked line
+by line. Another secret in your environment that a test prints is recorded as printed. Cache keys
+hold a digest of each variable a step read, never its value, and so they do of a process's expanded
+environment that holds a masked value: that step's result stays on this machine, and jk does not ask
+the remote cache for it. A record uploaded to the remote cache names the variables and holds no
+digest of them; its key holds them only as an HMAC under the team's key seed (above).
 
 **Repository logins.** A repository's login (jkd's store, `<home>/creds`, then what the Java pack
 looks up: the user configuration's inline credential, `JK_REPO_<ID>_*` from the shell that ran
