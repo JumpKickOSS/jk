@@ -82,7 +82,7 @@ final class PlatformGaps {
     /**
      * The gaps on {@code platforms}, by the key an edge names each by: those of {@code without} (such
      * keys) a platform reaches, and each reached module's dependencies whose classifier has no value
-     * there.
+     * there. One nothing but the project itself asks for is needed by no module.
      */
     Map<String, Lockfile.Unpublished> on(Collection<String> platforms, Set<String> without) {
         boolean valueless =
@@ -93,9 +93,12 @@ final class PlatformGaps {
             Set<String> reached = new HashSet<>();
             walk(roots, platform, without, reached);
             for (String key : reached) {
-                if (without.contains(key)) continue;
                 Resolution.ResolvedModule mod = modules.get(key);
                 if (mod == null) continue;
+                if (without.contains(key)) {
+                    if (roots.contains(key)) add(found, mod.module(), mod.version(), platform, null);
+                    continue;
+                }
                 for (String dep : mod.deps()) {
                     if (!without.contains(dep) || !reached.contains(dep)) continue;
                     Resolution.ResolvedModule lacked = modules.get(dep);
@@ -117,10 +120,14 @@ final class PlatformGaps {
     private record Gap(String name, String version, Set<String> platforms, Set<String> neededBy) {}
 
     private static void add(
-            Map<String, Gap> found, String name, String version, String platform, Resolution.ResolvedModule by) {
+            Map<String, Gap> found,
+            String name,
+            String version,
+            String platform,
+            Resolution.@Nullable ResolvedModule by) {
         Gap gap = found.computeIfAbsent(
                 name + "@" + version, k -> new Gap(name, version, new TreeSet<>(), new TreeSet<>()));
         gap.platforms().add(platform);
-        gap.neededBy().add(by.module());
+        if (by != null) gap.neededBy().add(by.module());
     }
 }
