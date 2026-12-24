@@ -275,7 +275,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			// stays behind.
 			var uses memberUses
 			var unread []unreadMember
-			w, uses, unread = p.readMembers(pack.WithJobEnv(ctx, job.Request.Env), e)
+			w, uses, unread = p.readMembers(pack.WithJobEnv(ctx, job.Request.Env), e, func(w *workspace.Workspace) {
+				held.Add(p.declaredSecrets(w, env.lookup))
+			})
 			moved := uses.closure(moving...)
 			reached = append(slices.Clone(reached), usersToLock(uses, moved, unread)...)
 			for _, d := range notLocked(uses, unread, slices.Concat(moved, reached)) {

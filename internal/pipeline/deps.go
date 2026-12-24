@@ -176,7 +176,7 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if err != nil {
 		return out, err
 	}
-	ctx, _ = p.questionSecrets(ctx, w, env)
+	ctx, grow := p.questionSecrets(ctx, w, env)
 	if _, err := mgr.Plan(ctx, pack.PlanRequest{Verb: "deps", Members: members, ReadOnly: true}); err != nil {
 		var pe *pack.PlanError
 		if errors.As(err, &pe) {
@@ -204,7 +204,7 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 		return out, err
 	}
 	if !in.DryRun {
-		_, uses, unread := p.readMembers(ctx, e)
+		_, uses, unread := p.readMembers(ctx, e, grow)
 		out.Relock = relockMembers(w, usersToLock(uses, []string{id}, unread), id, whole)
 		if !in.Update { // jk update's lock job says it
 			out.Diagnostics = append(out.Diagnostics, notLocked(uses, unread, out.Relock)...)

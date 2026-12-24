@@ -42,7 +42,9 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 	if err != nil {
 		return protocol.AffectedResult{}, err
 	}
-	w, uses, unread := p.readMembers(ctx, e)
+	w, _ := e.current()
+	ctx, grow := p.questionSecrets(ctx, w, nil)
+	w, uses, unread := p.readMembers(ctx, e, grow)
 	res := protocol.AffectedResult{Root: loc.Root}
 	files := in.Files
 	if len(files) == 0 {
@@ -314,13 +316,16 @@ func (u unreadMember) warning(so string) protocol.Diagnostic {
 // the packs report (dependsOn) and the projects on disk the members build from source, which join e's
 // workspace as a build's plan has them join (included members, read in turn). A fresh daemon so maps a
 // change as one that has built. It answers the workspace, what its members use, and those that could
-// not be read, which are read again the next time.
-func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Workspace, memberUses, []unreadMember) {
+// not be read, which are read again the next time. grow is told the workspace before a pack is asked
+// about it, as it is and with each project that joined it: what the job or question holds secret.
+func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry, grow func(*workspace.Workspace)) (*workspace.Workspace, memberUses, []unreadMember) {
 	e.mu.Lock()
 	w0, mgr := e.w, e.mgr
 	if e.readW == w0 || mgr == nil {
-		defer e.mu.Unlock()
-		return w0, usesOf(w0, e.dependsOn), nil
+		uses := usesOf(w0, e.dependsOn)
+		e.mu.Unlock()
+		grow(w0)
+		return w0, uses, nil
 	}
 	e.mu.Unlock()
 	w := w0
@@ -330,6 +335,7 @@ func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Work
 	var builders map[string][]string  // by a project's directory: the members that build it
 	opts := workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers}
 	for range 8 {
+		grow(w)
 		held := map[string]bool{}
 		for _, m := range w.Members() {
 			if m.From != nil {

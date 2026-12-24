@@ -201,7 +201,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **`jk selective`, the affected tests and the lock after an edit never leave a member out in
   silence.** Where two members used each other through their tests, or one built a git project, only
   `[uses]` counted and the members that use a changed one were not selected. A member whose
-  `jk.toml` could not be read is now selected with those that use it, and a warning names it.
+  `jk.toml` could not be read is now selected with those that use it, and a warning names it, as it
+  does a project built from source that could not be included.
 - **`jk release` outside a git repository looks at the lock first.** Over a `jk-lock.toml` that does
   not parse it installed and published the release, and only then refused. It now refuses before
   anything is installed, published or moved.

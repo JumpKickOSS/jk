@@ -2,6 +2,8 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -9,6 +11,7 @@ import (
 
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -222,4 +225,69 @@ func TestSecretsAreNoDirectoryOfTheJob(t *testing.T) {
 	if out := set.String(diag + " 2026.12.1"); out != diag+" 2026.12.1" {
 		t.Errorf("a file of the workspace reads %q", out)
 	}
+}
+
+// A read of the members through their packs, by a lock job, an edit or a question of what a change
+// reaches, holds what an included project declares secret before a pack is asked about that project.
+func TestSecretsOfAProjectAReadIncludes(t *testing.T) {
+	base := t.TempDir()
+	writeFiles(t, base, map[string]string{
+		"ws/jk.toml":  "name = \"ws\"\n",
+		"ws/a.incl":   "",
+		"inc/jk.toml": "name = \"inc\"\n[test]\nenv = [{ API_TOKEN = \"${CI_VALUE}\" }]\n",
+		"inc/a.incl":  "",
+	})
+	held := secrets.New()
+	var asked []string
+	host := &includingHost{d: protocol.Descriptor{Pack: "incl", Version: "1", Contract: protocol.ContractVersion, Depth: protocol.DepthIntercept, Resolution: "none",
+		NativeFiles: []protocol.NativeFile{{Pattern: "a.incl", Role: "marker"}}, Methods: []string{"member/read"}}}
+	host.read = func(p protocol.MemberReadParams) (r protocol.MemberReadResult) {
+		asked = append(asked, p.Member)
+		if p.Member == "." {
+			r.Includes = []protocol.Include{{Name: "inc", Dir: filepath.Join(base, "inc")}}
+		} else if !held.In("fake-value-1") {
+			t.Errorf("%s is asked about before its credential is held", p.Member)
+		}
+		return r
+	}
+	p, err := New(Config{Home: filepath.Join(base, ".home"), HelperDir: t.TempDir(), InProcess: []InProcessPack{{Descriptor: host.d, New: func() InProcessHost { return host }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	e, _, err := p.workspace(filepath.Join(base, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(k string) (string, bool) { return "fake-value-1", k == "CI_VALUE" }
+	grow := func(w *workspace.Workspace) { held.Add(p.declaredSecrets(w, lookup)) }
+	if _, _, unread := p.readMembers(pack.WithSecrets(context.Background(), held), e, grow); len(unread) != 0 || !slices.Equal(asked, []string{".", ".", "@inc"}) && !slices.Equal(asked, []string{".", "@inc"}) {
+		t.Fatalf("asked about %v, not read: %v", asked, unread)
+	}
+	// Read already, another job's or question's set takes in the project all the same.
+	held = secrets.New()
+	if p.readMembers(context.Background(), e, grow); !held.In("fake-value-1") {
+		t.Error("a second read's set does not hold the included project's credential")
+	}
+}
+
+// includingHost is an in-process host that answers member/read with read.
+type includingHost struct {
+	d    protocol.Descriptor
+	read func(protocol.MemberReadParams) protocol.MemberReadResult
+}
+
+func (h *includingHost) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
+	mux := rpc.NewMux()
+	mux.Register("pack/describe", rpc.Typed(func(context.Context, protocol.DescribeParams) (protocol.Descriptor, error) { return h.d, nil }))
+	mux.Register("pack/shutdown", rpc.Typed(func(context.Context, json.RawMessage) (struct{}, error) { return struct{}{}, nil }))
+	mux.Register("member/read", rpc.Typed(func(_ context.Context, p protocol.MemberReadParams) (protocol.MemberReadResult, error) {
+		return h.read(p), nil
+	}))
+	conn := rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
+	select {
+	case <-conn.Done():
+	case <-ctx.Done():
+	}
+	return nil
 }
