@@ -169,6 +169,46 @@ func TestOutsidePaths(t *testing.T) {
 	}
 }
 
+// A directory of the job is one however it is spelled: through a link to it or to a directory above
+// it, with a trailing separator or a step back, or when it is the job's own spelling that has the
+// link. What lies in it, and a link to somewhere else, are not.
+func TestOutsidePathsInAnySpelling(t *testing.T) {
+	base := t.TempDir()
+	ws := filepath.Join(base, "real", "ws")
+	if err := os.MkdirAll(filepath.Join(ws, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	above, to, inside := filepath.Join(base, "above"), filepath.Join(base, "to"), filepath.Join(base, "inside")
+	for link, target := range map[string]string{above: filepath.Join(base, "real"), to: ws, inside: filepath.Join(ws, "src")} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("no links here: %v", err)
+		}
+	}
+	real, err := filepath.EvalSymlinks(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sep := string(filepath.Separator)
+	keep := []string{inside, filepath.Join(to, "key.pem"), filepath.Join(ws, "src")}
+	paths := []string{ws, real, above, to, filepath.Join(above, "ws"), to + sep, filepath.Join(above, "ws") + sep, ws + sep + "src" + sep + "..", filepath.ToSlash(to)}
+	for _, dir := range []string{ws, real, to, filepath.Join(above, "ws"), filepath.Join(to, "not", "made", "yet")} {
+		if got := OutsidePaths(slices.Concat(paths, keep), dir); !slices.Equal(got, keep) {
+			t.Errorf("under %s: %q, want %q", dir, got, keep)
+		}
+	}
+}
+
+func TestWithoutNamespace(t *testing.T) {
+	for p, want := range map[string]string{
+		`\\?\C:\w`: `C:\w`, `//?/C:/w`: `C:/w`, `\??\C:\w`: `C:\w`, `C:\w`: `C:\w`,
+		`\\?\UNC\host\share`: `\\?\UNC\host\share`, `\\host\share`: `\\host\share`, `\\.\COM1`: `\\.\COM1`, `\\?\`: `\\?\`, "": "",
+	} {
+		if got := withoutNamespace(p); got != want {
+			t.Errorf("withoutNamespace(%q) = %q, want %q", p, got, want)
+		}
+	}
+}
+
 // A .env file that says where the home is makes no path of the output a secret.
 func TestDeclaredLeavesPlacesOut(t *testing.T) {
 	dir := t.TempDir()

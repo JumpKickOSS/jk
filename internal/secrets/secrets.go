@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -21,6 +22,8 @@ import (
 	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Mask is what a secret becomes.
@@ -276,19 +279,62 @@ var placeNames = []string{
 func namesPlace(name string) bool { return slices.Contains(placeNames, strings.ToUpper(name)) }
 
 // OutsidePaths is values without those that are one of dirs or a directory above one: masked, they
-// would leave no path of the output readable.
+// would leave no path of the output readable. A value names a directory in any of its spellings:
+// through a link, by Windows' short names, in another letter case there, with either separator, or
+// under \\?\.
 func OutsidePaths(values []string, dirs ...string) []string {
-	spell := func(p string) string {
-		p = strings.TrimRight(strings.ReplaceAll(strings.TrimSpace(p), `\`, "/"), "/")
-		if runtime.GOOS == "windows" {
-			p = strings.ToLower(p)
+	var held []string
+	for _, d := range dirs {
+		if d != "" {
+			held = append(held, spellings(d)...)
 		}
-		return p
 	}
 	return slices.DeleteFunc(slices.Clone(values), func(v string) bool {
-		v = spell(v)
-		return slices.ContainsFunc(dirs, func(d string) bool { return d != "" && strings.HasPrefix(spell(d)+"/", v+"/") })
+		return slices.ContainsFunc(spellings(v), func(v string) bool {
+			return slices.ContainsFunc(held, func(d string) bool { return strings.HasPrefix(d+"/", v+"/") })
+		})
 	})
+}
+
+// spellings is p as a path to compare, as it is written and as the system resolves it. Only an
+// absolute path on this machine is looked up: any other text is no path, and a share's or a mapped
+// drive's would have jk ask its server.
+func spellings(p string) []string {
+	p = strings.TrimSpace(p)
+	if runtime.GOOS == "windows" {
+		p = withoutNamespace(p)
+	}
+	out := []string{comparablePath(p)}
+	if filepath.IsAbs(p) && osfile.RemoteVolume(p) == "" && !osfile.NetworkDrive(p) {
+		if r := comparablePath(osfile.RealPath(p)); r != out[0] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// comparablePath is p with forward slashes and none at its end, and in lower case on Windows.
+func comparablePath(p string) string {
+	if p == "" {
+		return ""
+	}
+	p = strings.TrimRight(path.Clean(strings.ReplaceAll(p, `\`, "/")), "/")
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+	}
+	return p
+}
+
+// withoutNamespace is a Windows path of a drive without the \\?\ or \??\ before it (\\?\C:\x is
+// C:\x), in either separator; any other text is as it was.
+func withoutNamespace(p string) string {
+	if len(p) < 6 {
+		return p
+	}
+	if ns := strings.ReplaceAll(p[:4], "/", `\`); (ns == `\\?\` || ns == `\??\`) && p[5] == ':' {
+		return p[4:]
+	}
+	return p
 }
 
 // Declared is the secret values of work in dirs whose environment is lookup: the effective value

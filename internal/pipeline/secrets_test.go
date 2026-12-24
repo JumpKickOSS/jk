@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/secrets"
@@ -203,7 +205,21 @@ func TestSecretsOfAManifestEditedWhileTheJobWaited(t *testing.T) {
 // not the home, whose value stands in every path of the output; nor does a variable of any name
 // that holds the workspace's, the home's or jk's directory, or one above.
 func TestSecretsAreNoDirectoryOfTheJob(t *testing.T) {
-	base := t.TempDir()
+	t.Run("as they are", func(t *testing.T) { noDirectoryOfTheJob(t, t.TempDir()) })
+	t.Run("through a link", func(t *testing.T) {
+		base := t.TempDir()
+		if err := os.Mkdir(filepath.Join(base, "real"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(base, "link")
+		if err := os.Symlink(filepath.Join(base, "real"), link); err != nil {
+			t.Skipf("no links here: %v", err)
+		}
+		noDirectoryOfTheJob(t, link)
+	})
+}
+
+func noDirectoryOfTheJob(t *testing.T, base string) {
 	root, home := filepath.Join(base, "someone", "ws"), filepath.Join(base, "someone")
 	writeFiles(t, root, map[string]string{
 		"jk.toml": "name = \"app\"\n[test]\nenv = [{ SHARED_CREDENTIALS_FILE = \"${HOME}/.aws/test\", KEY_ROOT = \"${CI_DIR}\", KEY_BASE = \"${CI_BASE}\", CACHE_KEY = \"v1-${CI_REL}\" }]\n",
@@ -221,9 +237,11 @@ func TestSecretsAreNoDirectoryOfTheJob(t *testing.T) {
 		t.Errorf("Secrets = %q, want %q", got, want)
 	}
 	set := secrets.New(got...)
-	diag := filepath.Join(root, "src", "A.java")
-	if out := set.String(diag + " 2026.12.1"); out != diag+" 2026.12.1" {
-		t.Errorf("a file of the workspace reads %q", out)
+	for _, dir := range []string{root, osfile.RealPath(root)} {
+		diag := filepath.Join(dir, "src", "A.java")
+		if out := set.String(diag + " 2026.12.1"); out != diag+" 2026.12.1" {
+			t.Errorf("a file of the workspace reads %q", out)
+		}
 	}
 }
 
