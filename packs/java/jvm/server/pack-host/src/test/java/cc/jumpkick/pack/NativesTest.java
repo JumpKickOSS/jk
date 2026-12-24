@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -266,7 +265,7 @@ class NativesTest {
     }
 
     private static NativeTool.Found tool(Shipping.Context c) throws Exception {
-        return NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
+        return NativeTool.find(Path.of(c.jdk().home()), c.env(), c.picked().readFiles);
     }
 
     /** The worker's spec of {@code action}. */
@@ -336,7 +335,7 @@ class NativesTest {
                 List.of(),
                 List.of(),
                 Map.of(),
-                new TreeSet<>());
+                new Planner.Picked(TestPick.of(Map.of()), new ArrayList<>()));
     }
 
     private void read(String name, String body) throws Exception {

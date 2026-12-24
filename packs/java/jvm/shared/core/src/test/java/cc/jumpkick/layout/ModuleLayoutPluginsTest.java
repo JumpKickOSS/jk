@@ -36,15 +36,14 @@ class ModuleLayoutPluginsTest {
         Files.writeString(Files.createDirectories(tmp.resolve("one")).resolve("Parser.java"), "class Parser {}");
         JkBuild build = JkBuildParser.parse(tmp.resolve("jk.toml"));
 
-        assertThat(ModuleLayoutPlugins.declaredRoots(tmp, build, false))
+        assertThat(ModuleLayoutPlugins.declaredRoots(tmp, build))
+                .as("one that is not there yet is a root as the others are")
                 .containsExactly(
                         tmp.resolve("grails-app/services"),
+                        tmp.resolve("missing"),
                         tmp.resolve("shared-tests/java"),
                         tmp.resolve("one/Parser.java"),
                         tmp.resolve("fixtures/java"));
-        assertThat(ModuleLayoutPlugins.declaredRoots(tmp, build, true))
-                .as("test-tier roots are left out of a skip-tests fingerprint")
-                .containsExactly(tmp.resolve("grails-app/services"));
     }
 
     /** A build-logic task keys on each input once: the layout's trees, then the declared roots outside them. */
@@ -65,7 +64,7 @@ class ModuleLayoutPluginsTest {
         Files.createDirectories(tmp.resolve("grails-app/services"));
         Files.createDirectories(tmp.resolve("src/main/java/demo"));
 
-        List<Path> roots = ModuleLayoutPlugins.fingerprintRoots(tmp, false);
+        List<Path> roots = ModuleLayoutPlugins.fingerprintRoots(tmp);
         assertThat(roots).contains(tmp.resolve("grails-app/services"));
         assertThat(roots.stream().filter(tmp.resolve("src/main/java/demo")::startsWith))
                 .as("already under a layout tree, walked once")

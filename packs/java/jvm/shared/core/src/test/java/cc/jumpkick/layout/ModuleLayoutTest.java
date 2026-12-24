@@ -34,13 +34,25 @@ class ModuleLayoutTest {
         Files.createDirectories(tmp.resolve("integration/resources"));
         Files.writeString(tmp.resolve("integration/resources/f.txt"), "f");
 
-        List<Path> dirs = ModuleLayout.fingerprintDirs(tmp, false);
-        assertThat(dirs).anyMatch(p -> p.endsWith("integration") || p.toString().contains("integration"));
-        assertThat(dirs).anyMatch(p -> p.endsWith("resources"));
-        assertThat(dirs).anyMatch(p -> p.endsWith("test") || p.toString().contains("test/src"));
+        List<Path> dirs = ModuleLayout.fingerprintDirs(tmp);
         assertThat(dirs)
-                .anyMatch(p ->
-                        p.toString().contains("integration") && p.toString().contains("resources"));
+                .containsExactly(
+                        tmp.resolve("src"), tmp.resolve("resources"), tmp.resolve("test"), tmp.resolve("integration"));
+    }
+
+    /** A root that is not there yet is one all the same: what is keyed on it sees it appear. */
+    @Test
+    void fingerprint_dirs_name_the_roots_that_are_not_there(@TempDir Path tmp) throws Exception {
+        writeToml(tmp);
+        Files.createDirectories(tmp.resolve("src/main/java"));
+        assertThat(ModuleLayout.fingerprintDirs(tmp)).containsExactly(tmp.resolve("src"));
+        Files.createDirectories(tmp.resolve("simple"));
+        Files.writeString(
+                tmp.resolve("simple/jk.toml"),
+                "name = \"s\"\nversion = \"1\"\n\n[java]\ngroup = \"t\"\nlayout = \"simple\"\n");
+        assertThat(ModuleLayout.fingerprintDirs(tmp.resolve("simple")))
+                .containsExactly(
+                        tmp.resolve("simple/src"), tmp.resolve("simple/resources"), tmp.resolve("simple/test"));
     }
 
     /**
@@ -70,8 +82,8 @@ class ModuleLayoutTest {
             Files.writeString(tmp.resolve(member).resolve("src/M.java"), "class M {}");
         }
 
-        List<Path> dirs = ModuleLayout.fingerprintDirs(tmp, false);
-        assertThat(dirs).contains(tmp.resolve("src"), tmp.resolve("test/src"), tmp.resolve("test"));
+        List<Path> dirs = ModuleLayout.fingerprintDirs(tmp);
+        assertThat(dirs).containsExactly(tmp.resolve("src"), tmp.resolve("resources"), tmp.resolve("test"));
         assertThat(dirs).noneMatch(p -> p.startsWith(tmp.resolve("core")) || p.startsWith(tmp.resolve("libs")));
         assertThat(TestSuites.discover(tmp, ModuleLayout.isCompact(tmp))).containsExactly("test");
         assertThat(ModuleLayout.roots(tmp).stream().map(ModuleLayout.Root::relative))

@@ -199,7 +199,8 @@ final class Quality {
             Map<String, Object> request,
             String code,
             List<Object> diags,
-            Resolutions resolutions)
+            Resolutions resolutions,
+            Planner.Picked picked)
             throws Exception {
         Map<Path, List<Planned>> byRoot = new LinkedHashMap<>();
         if (!planned.isEmpty()) byRoot.put(workspaceRoot.toAbsolutePath().normalize(), new ArrayList<>(planned));
@@ -222,18 +223,18 @@ final class Quality {
                 Path dir = m.dir().toAbsolutePath().normalize();
                 if (!dir.startsWith(root)) continue;
                 Path toml = dir.resolve(ManifestNames.MANIFEST);
-                if (Files.isRegularFile(toml)) manifests.put(toml.toString(), digest(toml));
+                manifest(toml, manifests, picked);
             }
             List<Path> frontEndsHere = new ArrayList<>();
             for (Path dir : frontEnds) {
                 if (!dir.startsWith(root) || dir.equals(root)) continue;
                 frontEndsHere.add(dir);
                 Path toml = dir.resolve(ManifestNames.MANIFEST);
-                if (Files.isRegularFile(toml)) manifests.put(toml.toString(), digest(toml));
+                manifest(toml, manifests, picked);
             }
             warnPartial(root, later, all, diags);
             Path rootToml = root.resolve(ManifestNames.MANIFEST);
-            if (Files.isRegularFile(rootToml)) manifests.put(rootToml.toString(), digest(rootToml));
+            manifest(rootToml, manifests, picked);
             List<Object> inputs = new ArrayList<>();
             List<Object> modules = new ArrayList<>();
             Members.Member owner = e.getValue().getFirst().m();
@@ -314,6 +315,17 @@ final class Quality {
                     J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT))));
         }
         return out;
+    }
+
+    /** {@code toml}'s digest into {@code manifests} when it is there, and reported as read either way. */
+    private static void manifest(Path toml, Map<String, Object> manifests, Planner.Picked picked) throws IOException {
+        if (!Files.isRegularFile(toml)) {
+            picked.readFiles.add(toml.toString());
+            return;
+        }
+        String digest = digest(toml);
+        manifests.put(toml.toString(), digest);
+        picked.read(toml, digest);
     }
 
     private static String digest(Path file) throws IOException {

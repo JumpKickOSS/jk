@@ -37,57 +37,38 @@ public final class ModuleLayoutPlugins {
     }
 
     /**
-     * Every input the manifest declares outside the layout's fixed trees, resolved against the
-     * module dir and present on disk: {@code [java.build] extra-src}, plugin-contributed roots, and —
-     * unless {@code skipTests} — {@code [java.test] extra-src} (a directory or a single source file)
-     * and the {@code [java.test] fixtures} root. Absolute and normalized, declaration order.
+     * Every input the manifest declares beside the layout's fixed trees, resolved against the module
+     * dir, whether it is there or not: {@code [java.build] extra-src}, the roots plugins add (not
+     * those a plugin generates), {@code [java.test] extra-src} and the {@code [java.test] fixtures}
+     * root, each a directory or a single source file. Absolute and normalized, declaration order.
      */
-    public static List<Path> declaredRoots(Path moduleDir, JkBuild build, boolean skipTests) {
-        LinkedHashSet<Path> out = new LinkedHashSet<>();
-        for (String rel : build.build().extraSrc()) addDir(out, moduleDir, rel);
+    public static List<Path> declaredRoots(Path moduleDir, JkBuild build) {
+        LinkedHashSet<String> rels = new LinkedHashSet<>(build.build().extraSrc());
         for (PluginContributions.SourceRoot root : PluginContributions.sourceRoots(build, moduleDir)) {
-            addDir(out, moduleDir, root.dir());
+            if (!root.generated()) rels.add(root.dir());
         }
-        if (!skipTests) {
-            for (String rel : build.build().testExtraSrc()) {
-                Path p = moduleDir.resolve(rel);
-                if (Files.isDirectory(p) || Files.isRegularFile(p))
-                    out.add(p.toAbsolutePath().normalize());
-            }
-            String fixtures = build.build().fixtures();
-            if (fixtures != null) addDir(out, moduleDir, fixtures);
-        }
-        return List.copyOf(out);
+        rels.addAll(build.build().testExtraSrc());
+        String fixtures = build.build().fixtures();
+        if (fixtures != null) rels.add(fixtures);
+        return rels.stream()
+                .map(rel -> moduleDir.resolve(rel).toAbsolutePath().normalize())
+                .distinct()
+                .toList();
     }
 
     /**
-     * Every root a module's inputs live under, each walked once: the layout's trees
-     * ({@link ModuleLayout#fingerprintDirs}) plus the manifest's declared roots outside them
-     * ({@link #declaredRoots}). A declared root under a layout root (a variant's
-     * {@code src/demo/kotlin}) is already covered; a {@code [java.test] extra-src} entry may be a
-     * single file rather than a directory. The preflight memo and a build-logic task's cache key
-     * both read this list, so an edit under any of these roots moves both.
+     * Every root a module's inputs live under, each once and there or not: the layout's trees
+     * ({@link ModuleLayout#fingerprintDirs}) plus the declared roots outside them ({@link
+     * #declaredRoots}). A build-logic task's cache key reads this list, so an edit under any of these
+     * roots moves it.
      */
-    public static List<Path> fingerprintRoots(Path moduleDir, boolean skipTests) throws IOException {
-        List<Path> roots = new ArrayList<>(ModuleLayout.fingerprintDirs(moduleDir, skipTests));
+    public static List<Path> fingerprintRoots(Path moduleDir) throws IOException {
+        List<Path> roots = new ArrayList<>(ModuleLayout.fingerprintDirs(moduleDir));
         Path toml = ManifestPaths.manifestIn(moduleDir);
         if (!Files.isRegularFile(toml)) return List.copyOf(roots);
-        JkBuild manifest = JkBuildParser.parse(toml);
-        for (Path declared : declaredRoots(moduleDir, manifest, skipTests)) {
-            boolean covered = false;
-            for (Path r : roots) {
-                if (declared.startsWith(r)) {
-                    covered = true;
-                    break;
-                }
-            }
-            if (!covered) roots.add(declared);
+        for (Path declared : declaredRoots(moduleDir, JkBuildParser.parse(toml))) {
+            if (roots.stream().noneMatch(declared::startsWith)) roots.add(declared);
         }
         return List.copyOf(roots);
-    }
-
-    private static void addDir(LinkedHashSet<Path> out, Path moduleDir, String rel) {
-        Path p = moduleDir.resolve(rel);
-        if (Files.isDirectory(p)) out.add(p.toAbsolutePath().normalize());
     }
 }

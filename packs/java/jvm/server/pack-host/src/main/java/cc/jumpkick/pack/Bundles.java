@@ -18,7 +18,6 @@ import cc.jumpkick.runtime.PluginBuild;
 import cc.jumpkick.runtime.ToolPins;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -223,7 +222,7 @@ final class Bundles {
                             b, m.dir(), JkStores.storeCas(), lock, seams.repos())
                     .entrySet()) {
                 extras.put(t.getKey(), t.getValue().toString());
-                keyed.add("tool:" + t.getKey() + "=" + Plugins.toolDigest(t.getValue()));
+                keyed.add("tool:" + t.getKey() + "=" + c.picked().readTool(t.getValue()));
             }
         } catch (IOException | RuntimeException e) {
             diags.add(J.obj(
@@ -352,7 +351,7 @@ final class Bundles {
                                         "op",
                                         BundleOps.OP_WAR,
                                         "webapp",
-                                        inside && Files.isDirectory(webDir) ? webDir.toString() : null,
+                                        inside ? webDir.toString() : null,
                                         "entries",
                                         entrySpecs(entries),
                                         Unshipped.SPEC,

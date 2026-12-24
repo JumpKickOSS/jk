@@ -325,7 +325,8 @@ final class Planner {
                     J.map(p, "request"),
                     codeDigest(),
                     diags,
-                    resolutions));
+                    resolutions,
+                    picked));
         }
         if (want.runTests()) selectionDiagnostics(picked, diags);
         soften(actions);
@@ -453,6 +454,7 @@ final class Planner {
                 ? new Jdk(toolchain, home)
                 : new Jdk(ownToolchain, own.toString());
         ev.emit("label", J.obj("text", "planning " + m.name()));
+        seams.picked().readDeclared(m);
         if (!buildable(m, verb, want.runTests(), diags)) return;
         if (!pluginsMayRun(m, seams.picked(), diags)) return;
         Want wantHere = want;
@@ -640,6 +642,26 @@ final class Planner {
             (Files.isRegularFile(p) ? readFiles : readTrees).add(p.toString());
         }
 
+        /**
+         * Reports the source roots {@code m}'s manifest and plugins name beside its layout's ({@link
+         * Members#declaredRoots}): whether one is there, and what lies in it, decides what is planned.
+         */
+        void readDeclared(Members.Member m) {
+            for (String root : Members.declaredRoots(m)) readRoot(m.dir(), root);
+        }
+
+        /**
+         * Reports a tool the plan names by its path in jk's store, and answers its digest: once the
+         * store has lost it the plan is made again, and the tool with it. A directory is an archive
+         * or a closure unpacked under a name of its content, so its listing stands for it.
+         */
+        String readTool(Path tool) throws IOException {
+            String digest = Plugins.toolDigest(tool);
+            if (Files.isDirectory(tool)) readListings.add(tool.toString());
+            else read(tool, digest);
+            return digest;
+        }
+
         /** The members {@code jk image} builds an image of ({@link Images#choose}). */
         final Set<String> images = new TreeSet<>();
 
@@ -756,7 +778,7 @@ final class Planner {
                 gates,
                 siblingClasspath(m),
                 env == null ? ProcessEnv.all() : env,
-                picked.readFiles);
+                picked);
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
         RepoGroup repos = resolutions.repositories(resolutions.effective(m), JkStores.storeCas());
         try {

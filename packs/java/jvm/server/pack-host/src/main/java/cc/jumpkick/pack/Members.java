@@ -697,6 +697,21 @@ final class Members {
     }
 
     /**
+     * The source and resource roots {@code m}'s manifest and plugins name beside its layout's, there
+     * or not, each a directory or one file: the {@code extra-src} entries, the fixtures and what
+     * plugins add.
+     */
+    static Set<String> declaredRoots(Member m) {
+        Set<String> out = new LinkedHashSet<>(m.build().build().extraSrc());
+        out.addAll(m.build().build().testExtraSrc());
+        String fixtures = m.build().build().fixtures();
+        if (fixtures != null) out.add(fixtures);
+        out.addAll(PluginRoots.of(m, false));
+        out.addAll(PluginRoots.of(m, true));
+        return out;
+    }
+
+    /**
      * The filters over {@link #sourceRoots}: the declared source includes and excludes ({@link
      * JavaSources.Filter}) of the main roots and their {@code extra-src}, and of the test roots
      * and theirs, as globs under each root over its {@code .java} files. A Java file a root's

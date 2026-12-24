@@ -489,7 +489,8 @@ final class Resolutions {
      * repositories and {@code mirror-of} tables), absent ones included, so adding one makes a kept
      * answer stale. The user config is named by the home this JVM runs with, which need not be the
      * home jkd's declaration resolves against. And the members' build-logic directories: a Groovy
-     * script there lists the script host's jars.
+     * script there lists the script host's jars; and the source roots their manifests and plugins
+     * name: the first source of a language there needs its compiler.
      */
     Map<String, Object> reads(List<String> ids) {
         List<Object> files = new ArrayList<>();
@@ -497,7 +498,16 @@ final class Resolutions {
             files.add(f.toAbsolutePath().normalize().toString());
         }
         files.add(JkDirs.userConfigFile().toAbsolutePath().normalize().toString());
-        return J.obj("files", files, "dirs", BuildLogic.readDirs(members, ids, null));
+        List<Object> trees = new ArrayList<>();
+        for (String id : ids) {
+            Members.Member m = members.get(id);
+            if (m == null) continue;
+            for (String root : Members.declaredRoots(m)) {
+                Path p = SiblingGraph.norm(m.dir().resolve(root));
+                (Files.isRegularFile(p) ? files : trees).add(p.toString());
+            }
+        }
+        return J.obj("files", files, "trees", trees, "dirs", BuildLogic.readDirs(members, ids, null));
     }
 
     /**

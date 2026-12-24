@@ -281,7 +281,7 @@ final class MemberActions {
         Plugins.Packaging packaging = pluginSteps(args.plugged(), siblingClasspath, ins, out);
         ins.addAll(provided.compile().inputs());
         SourceTemplates.plan(m, prefix, code, toolchain, ins, out);
-        BuildLogic.plan(m, prefix, code, toolchain, ins, out);
+        BuildLogic.plan(m, prefix, code, toolchain, seams.picked(), ins, out);
         // Kotlin, Groovy or Scala sources beside the Java (Langs): a compile ahead of javac, or a
         // joint Scala compile in its place.
         Langs.Tool scalaMain = langs(false, release, ins, null, out);
@@ -415,7 +415,7 @@ final class MemberActions {
         Plugins.Packaging packaging = null;
         try {
             if (plugged && want.jar()) {
-                packaging = Plugins.packager(m, b, r, jdk.home(), seams.members(), repositories());
+                packaging = Plugins.packager(m, b, r, jdk.home(), seams.members(), repositories(), seams.picked());
             }
             steps = plugged
                     ? Plugins.plan(
@@ -427,6 +427,7 @@ final class MemberActions {
                             code,
                             seams.members(),
                             repositories(),
+                            seams.picked(),
                             siblingClasspath,
                             want.tests(),
                             want.runTests(),
@@ -436,7 +437,8 @@ final class MemberActions {
                     : Plugins.Planned.NONE;
             if (plugged) {
                 try {
-                    provided = PluginProvided.plan(m, b, r, repositories(), want.tests() && want.runTests());
+                    provided = PluginProvided.plan(
+                            m, b, r, repositories(), seams.picked(), want.tests() && want.runTests());
                 } catch (IOException | RuntimeException e) {
                     diags.add(diagnostic("error", "java:plugin", m.name() + ": " + e.getMessage()));
                 }

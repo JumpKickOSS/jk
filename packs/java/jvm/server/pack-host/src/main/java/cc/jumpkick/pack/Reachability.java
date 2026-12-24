@@ -82,10 +82,18 @@ final class Reachability {
         }
         StringBuilder joined = new StringBuilder();
         StringBuilder digest = new StringBuilder();
+        // Built without metadata only for want of the extracted release: once it is there, plan again.
+        if (pin != null) {
+            c.picked()
+                    .readFiles
+                    .add(ReachabilityMetadata.repositoryRoot(JkStores.store(), pin.version())
+                            .resolve(".complete")
+                            .toString());
+        }
         for (Path d : ReachabilityMetadata.dirs(configs)) {
             if (joined.length() > 0) joined.append(',');
             joined.append(d.toAbsolutePath());
-            digest.append(Plugins.toolDigest(d)).append(';');
+            digest.append(c.picked().readTool(d)).append(';');
         }
         List<String> out = new ArrayList<>();
         if (joined.length() > 0) {

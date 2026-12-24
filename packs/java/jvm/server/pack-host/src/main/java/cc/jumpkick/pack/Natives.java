@@ -152,7 +152,7 @@ final class Natives {
     private static NativeTool.@Nullable Found tool(Shipping.Context c, List<Object> diags) {
         Members.Member m = c.m();
         try {
-            NativeTool.Found found = NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
+            NativeTool.Found found = NativeTool.find(Path.of(c.jdk().home()), c.env(), c.picked().readFiles);
             int java = Planner.feature(found.home());
             if (java != 0 && java < m.release()) {
                 diags.add(error(

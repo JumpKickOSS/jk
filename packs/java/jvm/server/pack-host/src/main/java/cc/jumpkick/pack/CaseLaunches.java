@@ -119,7 +119,11 @@ final class CaseLaunches {
         for (TestPick.Launch launch : launches) {
             Map<String, Object> action = testAction(a, pick, launch, new ArrayList<>(common));
             out.add(action);
-            if (pick.coverage && jacoco == null) jacoco = Coverage.jacoco(a.seams.resolutions(), m);
+            if (pick.coverage && jacoco == null) {
+                jacoco = Coverage.jacoco(a.seams.resolutions(), m);
+                picked.readTool(jacoco.agentJar());
+                picked.readTool(jacoco.cliJar());
+            }
             if (pick.coverage || pick.debug != null) {
                 underAgents(action, m, pick, jacoco);
                 testIds.add(J.str(action, "id"));

@@ -49,6 +49,22 @@ class LangsToolReadsTest {
                         Map.entry(library.toString(), "sha256:" + Hashing.sha256Hex(library)));
     }
 
+    /** A plugin's tool, named by its path in the store: a jar by its content, an unpacked one by its listing. */
+    @Test
+    void aToolThePlanNamesByItsPathIsReported() throws Exception {
+        Path jar = Files.writeString(dir.resolve("tool.jar"), "tool");
+        Path unpacked = Files.createDirectories(dir.resolve("unpacked"));
+        Files.writeString(unpacked.resolve("a.txt"), "a");
+        Planner.Picked picked = new Planner.Picked(TestPick.of(Map.of()), new ArrayList<>());
+
+        assertThat(picked.readTool(jar)).isEqualTo(Hashing.sha256Hex(jar));
+        picked.readTool(unpacked);
+
+        assertThat(picked.readDigests).containsOnly(Map.entry(jar.toString(), "sha256:" + Hashing.sha256Hex(jar)));
+        assertThat(picked.readFiles).containsExactly(jar.toString());
+        assertThat(picked.readListings).containsExactly(unpacked.toString());
+    }
+
     @Test
     void aClosureWithAJarGoneIsNotServedFromTheMemo() throws Exception {
         Path compiler = dir.resolve("compiler.jar"), bridge = dir.resolve("bridge.jar");

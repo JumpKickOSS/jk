@@ -42,6 +42,8 @@ func TestGlobFiles(t *testing.T) {
 		{pattern: "**/*.txt", want: []string{"other/e.txt", "src/a.txt", "src/link.txt", "src/x/c.txt", "src/x/y/d.txt", "top.txt"}},
 		{pattern: "src/x/**", want: []string{"src/x/c.txt", "src/x/y/d.txt"}},
 		{pattern: "top.txt", want: []string{"top.txt"}},
+		{pattern: "top.txt/**", want: []string{"top.txt"}}, // a file or a directory: a pack need not ask which
+		{pattern: "absent/**"},
 		{pattern: "missing/*.txt"},
 		{pattern: "src/?.go", want: []string{"src/b.go"}},
 	}

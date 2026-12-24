@@ -82,12 +82,13 @@ final class BundleOps {
                 jars.add(named);
             }
             String webapp = J.str(spec, "webapp");
+            Path web = webapp == null ? null : Path.of(webapp);
             Map<String, String> attributes = new LinkedHashMap<>();
             J.map(spec, "attributes").forEach((k, v) -> attributes.put(k, String.valueOf(v)));
             WarPackager.War packaged = new WarPackager()
                     .packageWar(new WarPackager.WarRequest(
                             x.inputs("classes").getFirst(),
-                            webapp == null ? null : Path.of(webapp),
+                            web != null && Files.isDirectory(web) ? web : null,
                             jars,
                             scratch.resolve("exploded"),
                             war,

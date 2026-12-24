@@ -196,39 +196,20 @@ public final class ModuleLayout {
     }
 
     /**
-     * Directories to walk for preflight dirty fingerprints: every root the build consumes,
-     * deduplicated. When {@code skipTests}, omits test / test-resource roots.
+     * The directories every source and resource of the module lies under in its layout, whether
+     * they are there or not: one a build keys on absent is seen once it appears. In the simple
+     * layout a suite of its own is one only while its directory holds sources.
      */
-    public static List<Path> fingerprintDirs(Path moduleDir, boolean skipTests) {
-        boolean compact = isCompact(moduleDir);
-        LinkedHashSet<Path> dirs = new LinkedHashSet<>();
-        if (compact) {
-            addDir(dirs, moduleDir.resolve("src"));
-            addDir(dirs, mainResourcesDir(moduleDir, true));
-        } else {
-            addDir(dirs, moduleDir.resolve("src"));
+    public static List<Path> fingerprintDirs(Path moduleDir) {
+        LinkedHashSet<String> dirs = new LinkedHashSet<>(List.of("src"));
+        if (isCompact(moduleDir)) {
+            dirs.add("resources");
+            dirs.add(TestSuites.DEFAULT);
+            dirs.addAll(TestSuites.discover(moduleDir, true));
         }
-        if (!skipTests) {
-            if (compact) {
-                LinkedHashSet<String> suites = new LinkedHashSet<>(TestSuites.discover(moduleDir, true));
-                suites.add(TestSuites.DEFAULT);
-                for (String suite : suites) {
-                    for (Path r : TestSuites.javaRoots(moduleDir, true, suite)) addDir(dirs, r);
-                    for (Path r : TestSuites.kotlinRoots(moduleDir, true, suite)) addDir(dirs, r);
-                    for (Path r : TestSuites.groovyRoots(moduleDir, true, suite)) addDir(dirs, r);
-                    for (Path r : TestSuites.scalaRoots(moduleDir, true, suite)) addDir(dirs, r);
-                    addDir(dirs, suiteResourcesDir(moduleDir, true, suite));
-                    // Also walk the suite module dir so new files under test/ are noticed even
-                    // when only resources exist (test/resources).
-                    if (TestSuites.DEFAULT.equals(suite)) {
-                        addDir(dirs, moduleDir.resolve("test"));
-                    } else {
-                        addDir(dirs, moduleDir.resolve(suite));
-                    }
-                }
-            }
-        }
-        return List.copyOf(dirs);
+        return dirs.stream()
+                .map(d -> moduleDir.resolve(d).toAbsolutePath().normalize())
+                .toList();
     }
 
     private static boolean hasDefaultSuiteDir(Path moduleDir, boolean compact) {
@@ -245,10 +226,6 @@ public final class ModuleLayout {
             if (Files.isDirectory(r)) return true;
         }
         return false;
-    }
-
-    private static void addDir(LinkedHashSet<Path> dirs, Path p) {
-        if (p != null && Files.isDirectory(p)) dirs.add(p.toAbsolutePath().normalize());
     }
 
     private static void addIfDir(List<Root> out, LinkedHashSet<String> seen, Path moduleDir, String rel, Kind kind) {

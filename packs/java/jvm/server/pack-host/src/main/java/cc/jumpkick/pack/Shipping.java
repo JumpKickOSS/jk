@@ -81,8 +81,8 @@ final class Shipping {
 
     /**
      * The parts of one member's plan the shipping actions read. {@code env} is the caller's
-     * environment; the files a plan looks at in the machine's own places (a GraalVM) go to {@code
-     * reads}, so a kept plan is made again when one moves. {@code runtimeDeps} is the runtime class
+     * environment; what a plan looks at in the machine's own places (a GraalVM, jk's store) goes to
+     * {@code picked}, so a kept plan is made again when one moves. {@code runtimeDeps} is the runtime class
      * path that ships, the member itself apart.
      */
     record Context(
@@ -101,7 +101,7 @@ final class Shipping {
             List<Object> testGates,
             List<Object> siblingClasspath,
             Map<String, String> env,
-            Set<String> reads) {
+            Planner.Picked picked) {
 
         /** This context planning {@code other}, the same member under another model. */
         Context withMember(Members.Member other) {
@@ -121,7 +121,7 @@ final class Shipping {
                     testGates,
                     siblingClasspath,
                     env,
-                    reads);
+                    picked);
         }
 
         /** The packages of the member's runtime class path that ship ({@link Unshipped}). */

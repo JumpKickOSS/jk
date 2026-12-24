@@ -65,7 +65,13 @@ final class PluginProvided {
      * What {@code m}'s carried plugins provide, fetched through {@code repos} as its lock pins the
      * tools; the {@code test-runtime} entries only when {@code testsRun}.
      */
-    static Jars plan(Members.Member m, JkBuild b, Resolutions.Resolved r, RepoGroup repos, boolean testsRun)
+    static Jars plan(
+            Members.Member m,
+            JkBuild b,
+            Resolutions.Resolved r,
+            RepoGroup repos,
+            Planner.Picked picked,
+            boolean testsRun)
             throws IOException, InterruptedException {
         if (!Plugins.anyActive(b, m.dir())) return Jars.NONE;
         List<PluginContributions.Provided> entries = new ArrayList<>();
@@ -78,6 +84,7 @@ final class PluginProvided {
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
         Map<String, Path> fetched =
                 tools.fetch(tools.named(b, m.dir(), r.lock(), names), b, JkStores.storeCas(), r.lock(), repos);
+        for (Path tool : fetched.values()) picked.readTool(tool);
         return split(entries, fetched, m.name());
     }
 

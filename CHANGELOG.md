@@ -150,6 +150,11 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **Java: a JVM that dies without a word is no longer blamed on `JAVA_TOOL_OPTIONS`.** The line a JVM
   prints about that variable, `_JAVA_OPTIONS` or `JDK_JAVA_OPTIONS` stood as the reason a test JVM,
   a build script or a Gradle import failed; it is left out.
+- **Java: a build that just passed sees what a manifest or a plugin names once it is there.** Until
+  something else changed, jk went on without the first Kotlin, Groovy or Scala source in a directory
+  a build plugin adds, the war's `webapp` made after the first build, the sources of a new
+  `extra-src` directory in the sources jar, and what a build script read there. A plugin's tool that
+  jk's store had lost failed the build until then too.
 - **Java: a front end's files with names outside ASCII are packaged where no locale is set.**
   `données.json` in a Node member's output failed the build of the member that ships it.
 - **Java: `jk ide --print-model` names the class directories the build writes,**

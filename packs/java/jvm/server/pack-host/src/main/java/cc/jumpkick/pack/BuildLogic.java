@@ -65,6 +65,7 @@ final class BuildLogic {
             String prefix,
             String code,
             String toolchain,
+            Planner.Picked picked,
             List<Object> compileInputs,
             List<Object> out)
             throws IOException {
@@ -93,7 +94,7 @@ final class BuildLogic {
                                 jar.version()));
                     }
                 }
-                reads(m, ins);
+                reads(m, picked, ins);
                 Map<String, Object> a = J.obj(
                         "id",
                         id,
@@ -155,13 +156,17 @@ final class BuildLogic {
 
     /**
      * What a script may read, by content: the module's source and resource roots (jk's {@code
-     * fingerprintRoots}: the layout's, {@code extra-src}, fixtures) and its manifest and lock.
+     * fingerprintRoots}: the layout's, {@code extra-src}, fixtures) and its manifest and lock. As
+     * globs, whether they are there or not and a file or a directory: what is there is judged when
+     * the script runs, so nothing of it is the plan's to go stale. Which directories are suites, in
+     * the simple layout, is.
      */
-    private static void reads(Members.Member m, List<Object> ins) throws IOException {
+    private static void reads(Members.Member m, Planner.Picked picked, List<Object> ins) throws IOException {
         Path dir = m.dir().toAbsolutePath().normalize();
         List<Path> roots;
         try {
-            roots = ModuleLayoutPlugins.fingerprintRoots(m.dir(), false);
+            picked.suiteRoots(m, s -> List.of());
+            roots = ModuleLayoutPlugins.fingerprintRoots(m.dir());
         } catch (IOException | RuntimeException e) {
             roots = List.of(dir.resolve("src"));
         }
@@ -169,10 +174,10 @@ final class BuildLogic {
             Path abs = root.toAbsolutePath().normalize();
             if (!abs.startsWith(dir) || abs.equals(dir)) continue;
             String rel = dir.relativize(abs).toString().replace('\\', '/');
-            ins.add(J.obj("role", ROLE_READS, "glob", Files.isRegularFile(abs) ? rel : rel + "/**"));
+            ins.add(J.obj("role", ROLE_READS, "glob", rel + "/**"));
         }
         for (String f : List.of(ManifestNames.MANIFEST, ManifestNames.LOCK)) {
-            if (Files.isRegularFile(dir.resolve(f))) ins.add(J.obj("role", ROLE_READS, "glob", f));
+            ins.add(J.obj("role", ROLE_READS, "glob", f));
         }
     }
 

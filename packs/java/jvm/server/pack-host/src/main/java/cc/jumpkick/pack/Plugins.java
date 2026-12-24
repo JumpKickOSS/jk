@@ -370,6 +370,7 @@ final class Plugins {
             String packCode,
             Members members,
             RepoGroup repos,
+            Planner.Picked picked,
             List<Object> compileClasspathInputs,
             boolean tests,
             boolean runsTests,
@@ -452,7 +453,7 @@ final class Plugins {
                 List<String> keyed = new ArrayList<>(in.keyed());
                 Map<String, Object> extras;
                 try {
-                    extras = stepTools(tools, m, b, id, step, r.lock(), repos, keyed);
+                    extras = stepTools(tools, m, b, id, step, r.lock(), repos, picked, keyed);
                 } catch (IOException | RuntimeException e) {
                     errors.add("[" + a.manifest().path() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
@@ -519,6 +520,7 @@ final class Plugins {
             TaskDecl step,
             Lockfile lock,
             RepoGroup repos,
+            Planner.Picked picked,
             List<String> keyed)
             throws IOException, InterruptedException {
         Map<String, Object> extras = new TreeMap<>();
@@ -526,11 +528,13 @@ final class Plugins {
         for (Map.Entry<String, Path> t :
                 tools.fetch(deps, b, JkStores.storeCas(), lock, repos).entrySet()) {
             extras.put(t.getKey(), t.getValue().toString());
-            keyed.add("tool:" + t.getKey() + "=" + toolDigest(t.getValue()));
+            keyed.add("tool:" + t.getKey() + "=" + picked.readTool(t.getValue()));
         }
         for (LockClosures.Repo closure :
                 tools.lockClosures(b, m.dir(), JkStores.storeCas(), lock, plugin, step.name())) {
-            extras.put(closure.extra(), closure.materialize().toString());
+            Path repo = closure.materialize();
+            picked.readListings.add(repo.toString());
+            extras.put(closure.extra(), repo.toString());
             keyed.add("tool:" + closure.token());
         }
         return extras;
@@ -601,7 +605,8 @@ final class Plugins {
                 c.siblingClasspath(),
                 repos);
         List<String> keyed = new ArrayList<>(in.keyed());
-        Map<String, Object> extras = stepTools(new PluginBuild.StepTools(), m, b, id, step, c.r().lock(), repos, keyed);
+        Map<String, Object> extras =
+                stepTools(new PluginBuild.StepTools(), m, b, id, step, c.r().lock(), repos, c.picked(), keyed);
         String home = c.jdk().home();
         if (main == null) in.ins().add(mainFound(c));
         String stepId = Planner.prefix(m) + "java:plugin:" + step.name();
@@ -1012,14 +1017,15 @@ final class Plugins {
 
     /**
      * A file, directory or glob below {@code base} the step reads, by content: a glob as written,
-     * an existing file by path, anything else as the tree below it. Below the member it is
+     * anything else as {@code <path>/**}, which is the file of that name too. What is there is not
+     * asked: jkd reads the glob when the step runs, and a kept plan holds whichever comes. Below the member it is
      * member-relative; below a sibling, workspace-relative.
      */
     static void projectInput(List<Object> ins, Members.Member m, Path base, String rel, String role) {
         String r = rel.replace('\\', '/');
         if (r.equals(".")) r = "";
         String glob;
-        if (r.contains("*") || Files.isRegularFile(base.resolve(r))) glob = r;
+        if (r.contains("*")) glob = r;
         else glob = r.isEmpty() ? "**" : r + "/**";
         Path member = m.dir().toAbsolutePath().normalize();
         Path b = base.toAbsolutePath().normalize();
@@ -1099,7 +1105,13 @@ final class Plugins {
      * them), its tools the packager lane the lock pins.
      */
     static @Nullable Packaging packager(
-            Members.Member m, JkBuild b, Resolutions.Resolved r, String javaHome, Members members, RepoGroup repos)
+            Members.Member m,
+            JkBuild b,
+            Resolutions.Resolved r,
+            String javaHome,
+            Members members,
+            RepoGroup repos,
+            Planner.Picked picked)
             throws IOException, InterruptedException {
         bundled();
         var found = ActivePlugins.packager(b, m.dir());
@@ -1138,7 +1150,7 @@ final class Plugins {
                         b, m.dir(), JkStores.storeCas(), r.lock(), repos)
                 .entrySet()) {
             extras.put(t.getKey(), t.getValue().toString());
-            keyed.add("tool:" + t.getKey() + "=" + toolDigest(t.getValue()));
+            keyed.add("tool:" + t.getKey() + "=" + picked.readTool(t.getValue()));
         }
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_PACKAGE, null, id)
