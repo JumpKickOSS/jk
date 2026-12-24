@@ -218,6 +218,29 @@ class JkdFetchTest {
         assertThat(jkd.asked).containsExactly(sha256.toString(), jar.toString(), sha256.toString(), jar.toString());
     }
 
+    /** Two members forget one file: what the first has asked since is not asked again for the second. */
+    @Test
+    void aChecksumAskedSinceAnInstantStaysWhenItsFilesOlderMissIsForgotten(@TempDir Path tmp) throws Exception {
+        Path metadata = tmp.resolve("store/metadata");
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        URI jar = URI.create("https://repo.example.org/g/a/1/a-1.jar");
+        URI sha256 = URI.create(jar + ".sha256");
+        jkd.missing.addAll(List.of(jar.toString(), sha256.toString()));
+        RepoCredential anon = new RepoCredential.Anonymous();
+        JkdFetch fetch = new JkdFetch(jkd, "r", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+        assertThat(fetch.fetch(sha256, anon)).isEmpty();
+        assertThat(fetch.fetch(jar, anon)).isEmpty();
+        Instant now = Instant.now();
+        Files.setLastModifiedTime(
+                metadata.resolve("misses").resolve(Hashing.sha256Hex(jar.toString())),
+                FileTime.from(now.minus(Duration.ofHours(1))));
+
+        fetch.forgetMiss(jar, now.minus(Duration.ofMinutes(30)));
+        assertThat(fetch.fetch(sha256, anon)).isEmpty();
+        assertThat(fetch.fetch(jar, anon)).isEmpty();
+        assertThat(jkd.asked).containsExactly(sha256.toString(), jar.toString(), jar.toString());
+    }
+
     private static CentralMirror noMirror(Path tmp) {
         return CentralMirror.isolated(tmp.resolve("mirror-off"), false);
     }

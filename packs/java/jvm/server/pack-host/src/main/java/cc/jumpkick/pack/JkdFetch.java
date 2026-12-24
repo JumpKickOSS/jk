@@ -153,8 +153,20 @@ final class JkdFetch implements RepoTransport {
         }
     }
 
+    /**
+     * Held while a miss is written or judged and deleted: members resolved side by side forget and ask
+     * for one file.
+     */
+    private static final Object MISSES = new Object();
+
     /** Record {@code miss} when the repository answered not found, else forget it. */
     private static void keepMiss(Path miss, boolean notFound) {
+        synchronized (MISSES) {
+            writeMiss(miss, notFound);
+        }
+    }
+
+    private static void writeMiss(Path miss, boolean notFound) {
         try {
             if (notFound) {
                 Files.createDirectories(miss.getParent());
@@ -167,21 +179,31 @@ final class JkdFetch implements RepoTransport {
         }
     }
 
-    /** A checksum's own miss goes with its file's alone: beside a file that is there it is no news. */
+    /**
+     * A checksum's own miss goes with its file's alone: beside a file that is there it is no news. One
+     * answered since {@code asOf} stays, whatever its file's says: another member just asked.
+     */
     @Override
     public void forgetMiss(URI uri, Instant asOf) {
         Path miss = missFile(uri);
         if (miss == null) return;
+        synchronized (MISSES) {
+            if (!answeredBefore(miss, asOf)) return;
+            for (String suffix : SIDECARS) {
+                Path beside = missFile(URI.create(uri + suffix));
+                if (beside != null && answeredBefore(beside, asOf)) writeMiss(beside, false);
+            }
+            writeMiss(miss, false);
+        }
+    }
+
+    /** Whether {@code miss} is remembered from before {@code asOf}. */
+    private static boolean answeredBefore(Path miss, Instant asOf) {
         try {
-            if (!Files.getLastModifiedTime(miss).toInstant().isBefore(asOf)) return;
+            return Files.getLastModifiedTime(miss).toInstant().isBefore(asOf);
         } catch (IOException notRemembered) {
-            return;
+            return false;
         }
-        for (String suffix : SIDECARS) {
-            Path beside = missFile(URI.create(uri + suffix));
-            if (beside != null) keepMiss(beside, false);
-        }
-        keepMiss(miss, false);
     }
 
     private static boolean fresh(Path body) throws IOException {
