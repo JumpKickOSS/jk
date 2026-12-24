@@ -194,6 +194,10 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   directory. Run inside another member, `-m` left the change out of the lock; the members that use
   the edited one kept their old rows; and a CI called the lock out of date after any edit made in
   one member of several.
+- **`jk update` of one member (`-m`, or run inside it) moves that member and those it uses, no other,**
+  a project another member builds from source included. Java: it warns when a member left as it is
+  runs a library older than one it uses now compiles against, naming both versions and the
+  `jk update -m` that moves it too.
 - **`jk release` outside a git repository looks at the lock first.** Over a `jk-lock.toml` that does
   not parse it installed and published the release, and only then refused. It now refuses before
   anything is installed, published or moved.

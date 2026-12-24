@@ -222,6 +222,14 @@ func TestJavaEditRelocksTheMembersThatUseIt(t *testing.T) {
 			t.Errorf("jk lock after jk %v in %s has more to write: %s\n%s\nwas\n%s", c.args, c.in, r, read(t, filepath.Join(dir, workspace.LockName)), lock)
 		}
 	}
+	// Over a lock tools' own manifest has left behind, the members that use lib are locked all the same.
+	writeAll(t, filepath.Join(dir, "tools", "jk.toml"), "name = \"tools\"\n\n[java.dependencies]\nother = \""+g+":other:1.0.0\"\n")
+	if r := e.jk(filepath.Join(dir, "lib"), "add", "--scope", "export", g+":other@1.1.0"); r.code != 0 {
+		t.Fatalf("jk add: %s", r)
+	}
+	if got := lockedVersions(lockSection(t, read(t, filepath.Join(dir, workspace.LockName)), "app"), g+":other"); len(got) != 1 || got[0] != "1.1.0" {
+		t.Errorf("jk add in lib leaves app, which uses it, at %v", got)
+	}
 }
 
 // jk update of one member moves no version of another that uses nothing of it: tools' range has a
@@ -326,6 +334,7 @@ func TestJavaUpdateOfOneMemberKeepsWhatAnotherLacks(t *testing.T) {
 		}
 	}
 	nativeRelease(t, native, "")
+	ageVersionLists(t, e, "tcnative")
 	update := func(v string) {
 		t.Helper()
 		fixtureModule(t, repo, g, "pinned", v, nil, nil)
@@ -354,5 +363,107 @@ func TestJavaUpdateOfOneMemberKeepsWhatAnotherLacks(t *testing.T) {
 	}
 	if !slices.ContainsFunc(lockedPlatforms(now), func(row string) bool { return strings.Contains(row, platformClassifiers[other]) }) {
 		t.Errorf("jk update -m lib did not take the jar published since for %s:\n%s", other, now)
+	}
+}
+
+// jk update of one member holds the project another builds from source too, whether or not a job
+// before it read that project.
+func TestJavaUpdateOfOneMemberHoldsAnIncludeOfAnother(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo, dir := filepath.Join(root, "repo"), filepath.Join(root, "ws")
+	const g = "com.example.g"
+	ranged := "ranged = \"" + g + ":ranged:^1.0.0\"\n"
+	repos := "[java.repositories.local]\nurl = \"" + fileURL(repo) + "/\"\ngroups = [\"" + g + "\"]\n"
+	fixtureModule(t, repo, g, "ranged", "1.0.0", nil, nil)
+	writeAll(t, filepath.Join(root, "tool", "jk.toml"), "name = \"tool\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example.tool\"\nversion = 25\n\n"+repos+"\n[java.dependencies]\n"+ranged)
+	writeAll(t, filepath.Join(root, "tool", "src/main/java/tool/Use.java"), "package tool;\n\npublic final class Use {}\n")
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"lib\", \"tools\"]\n\n"+repos)
+	for name, dep := range map[string]string{"lib": ranged, "tools": "tool = { path = \"../../tool\" }\n"} {
+		writeAll(t, filepath.Join(dir, name, "jk.toml"), "name = \""+name+"\"\n\n[java.dependencies]\n"+dep)
+		writeAll(t, filepath.Join(dir, name, "src/main/java", name, "Use.java"), "package "+name+";\n\npublic final class Use {}\n")
+	}
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	lock := filepath.Join(dir, workspace.LockName)
+	for _, c := range []struct {
+		v    string
+		warm bool // a job of this daemon read the include
+	}{{"1.1.0", true}, {"1.2.0", false}} {
+		if c.warm {
+			if r := e.jk(dir, "lock"); r.code != 0 {
+				t.Fatalf("a second jk lock: %s", r)
+			}
+		} else {
+			e.stopDaemon()
+		}
+		fixtureModule(t, repo, g, "ranged", c.v, nil, nil)
+		if r := e.jk(dir, "update", "-m", "lib"); r.code != 0 {
+			t.Fatalf("jk update -m lib: %s", r)
+		}
+		text := read(t, lock)
+		for member, want := range map[string]string{"lib": c.v, "@tool": "1.0.0"} {
+			if got := lockedVersions(lockSection(t, text, member), g+":ranged"); len(got) != 1 || got[0] != want {
+				t.Errorf("jk update -m lib locks ranged of %s at %v, want %s", member, got, want)
+			}
+		}
+	}
+}
+
+// A member jk update leaves as it is runs what it uses with its own older version: said once, in every
+// output mode, naming both and the update that moves it. An update that moves nothing says nothing.
+func TestJavaUpdateSaysWhoStaysBehind(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo, dir := filepath.Join(root, "repo"), filepath.Join(root, "ws")
+	const g = "com.example.g"
+	publish := func(v string) { fixtureModule(t, repo, g, "ranged", v, nil, nil) }
+	publish("1.0.0")
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"app\", \"core\", \"lib\", \"other\", \"side\", \"top\"]\n\n"+
+		"[java.repositories.local]\nurl = \""+fileURL(repo)+"/\"\ngroups = [\""+g+"\"]\n")
+	ranged := "ranged = \"" + g + ":ranged:^1.0.0\""
+	for name, dep := range map[string]string{"core": ranged, "lib": ranged + "\ncore.workspace = true", "side": "core.workspace = true", "app": "lib.workspace = true", "top": "app.workspace = true", "other": ranged} {
+		writeAll(t, filepath.Join(dir, name, "jk.toml"), "name = \""+name+"\"\n\n[java.dependencies]\n"+dep+"\n")
+		writeAll(t, filepath.Join(dir, name, "src/main/java", name, "Use.java"), "package "+name+";\n\npublic final class Use {}\n")
+	}
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	behind := func(member, version, uses, moved string) string {
+		return member + " keeps " + g + ":ranged " + version + " and uses " + uses + ", which now compiles against " + moved
+	}
+	for _, c := range []struct {
+		publish string
+		args    []string
+		want    []string // what is said, once each
+		remedy  string
+	}{
+		{"1.1.0", []string{"--no-ansi", "update", "-m", "lib"}, []string{behind("app", "1.0.0", "lib", "1.1.0"), behind("top", "1.0.0", "lib", "1.1.0"), behind("side", "1.0.0", "core", "1.1.0")}, "`jk update -m app,side,top`"},
+		{"", []string{"update", "-m", "lib"}, nil, ""},
+		{"1.2.0", []string{"-O", "jsonl", "update", "-m", "app"}, []string{behind("top", "1.0.0", "app", "1.2.0"), behind("side", "1.0.0", "core", "1.2.0")}, "`jk update -m side,top`"},
+		{"1.3.0", []string{"-q", "update", "-m", "lib", "ranged"}, []string{behind("app", "1.2.0", "lib", "1.3.0"), behind("top", "1.0.0", "lib", "1.3.0"), behind("side", "1.0.0", "core", "1.3.0")}, "`jk update -m app,side,top`"},
+		{"1.4.0", []string{"update", "-m", "top,side"}, nil, ""},
+		{"1.5.0", []string{"update"}, nil, ""},
+	} {
+		if c.publish != "" {
+			publish(c.publish)
+		}
+		r := e.jk(dir, c.args...)
+		out := strings.Join(strings.Fields(r.stdout+r.stderr), " ")
+		if r.code != 0 {
+			t.Fatalf("jk %v: %s", c.args, r)
+		}
+		for _, w := range append(c.want, c.remedy) {
+			if w != "" && strings.Count(out, w) != 1 {
+				t.Errorf("jk %v says %d times, want once: %s\n%s", c.args, strings.Count(out, w), w, r)
+			}
+		}
+		if n := strings.Count(out, "now compiles against"); n != len(c.want) && c.want == nil {
+			t.Errorf("jk %v says a member stays behind: %s", c.args, r)
+		}
+		if strings.Contains(out, "other keeps") {
+			t.Errorf("jk %v names a member that uses nothing the update moved: %s", c.args, r)
+		}
 	}
 }

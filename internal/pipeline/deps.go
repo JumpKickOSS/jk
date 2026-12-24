@@ -203,7 +203,10 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if err := h.Call(ctx, "deps/edit", params, &out); err != nil {
 		return out, err
 	}
-	out.Relock = relockMembers(w, id, whole)
+	if !in.DryRun {
+		all, edges := p.readMembers(ctx, e)
+		out.Relock = relockMembers(w, memberGraph(all, edges), id, whole)
+	}
 	manifests := map[string]bool{}
 	for _, mid := range w.IDs() {
 		manifests[filepath.Join(w.Member(mid).Dir, workspace.ManifestName)] = true
@@ -229,17 +232,17 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 }
 
 // relockMembers is what the lock job after an edit of member id resolves beside its own scope: id,
-// every member that uses id, whose locks hold what it brings them, and where the lock was whole,
-// every other member of id's pack, so that it stays whole (a lock not all of a pack's members
-// answered for is out of date to a CI).
-func relockMembers(w *workspace.Workspace, id string, whole bool) []string {
+// every member that uses id (by uses, the members' graph), whose locks hold what it brings them, and
+// where the lock was whole, every other member of id's pack, so that it stays whole (a lock not all of
+// a pack's members answered for is out of date to a CI).
+func relockMembers(w *workspace.Workspace, uses *workspace.Graph, id string, whole bool) []string {
 	out := []string{id}
 	add := func(m string) {
 		if !slices.Contains(out, m) {
 			out = append(out, m)
 		}
 	}
-	for _, m := range w.Graph().Dependents(out) {
+	for _, m := range uses.Dependents(out) {
 		add(m)
 	}
 	if whole {

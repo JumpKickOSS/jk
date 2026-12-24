@@ -99,26 +99,7 @@ func TestJavaOutdatedNamesARepositoryAnOldCopyAnswersFor(t *testing.T) {
 		t.Fatalf("jk outdated online: %s", r)
 	}
 	srv.Close()
-	aged := 0
-	old := time.Now().Add(-48 * time.Hour)
-	store := ""
-	for _, kv := range e.vars {
-		if v, ok := strings.CutPrefix(kv, "JK_STORE_DIR="); ok {
-			store = v
-		}
-	}
-	_ = filepath.WalkDir(store, func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && filepath.Base(filepath.Dir(p)) == "metadata" {
-			if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), "<artifactId>one</artifactId>") {
-				aged++
-				return os.Chtimes(p, old, old)
-			}
-		}
-		return nil
-	})
-	if aged == 0 {
-		t.Fatal("no version list was kept: the case tests nothing")
-	}
+	ageVersionLists(t, e, "one")
 	if r := e.jk(dir, "outdated"); r.code != 0 || strings.Contains(r.stdout, newest) || !strings.Contains(r.stdout+r.stderr, "repository fixtures could not be asked") {
 		t.Errorf("jk outdated over an old copy: %s", r)
 	}
@@ -155,5 +136,31 @@ func TestJavaUpdateGoesOnWithoutAnOptionalRepository(t *testing.T) {
 	}
 	if v := lockedVersions(read(t, filepath.Join(dir, "jk-lock.toml")), h+":two"); len(v) != 1 || v[0] != "1.1.0" {
 		t.Errorf("the lock holds two at %v", v)
+	}
+}
+
+// ageVersionLists makes the copies e's store keeps of artifact's version list, asked for once a day,
+// two days old.
+func ageVersionLists(t *testing.T, e *env, artifact string) {
+	t.Helper()
+	aged := 0
+	old := time.Now().Add(-48 * time.Hour)
+	store := ""
+	for _, kv := range e.vars {
+		if v, ok := strings.CutPrefix(kv, "JK_STORE_DIR="); ok {
+			store = v
+		}
+	}
+	_ = filepath.WalkDir(store, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && filepath.Base(filepath.Dir(p)) == "metadata" {
+			if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), "<artifactId>"+artifact+"</artifactId>") {
+				aged++
+				return os.Chtimes(p, old, old)
+			}
+		}
+		return nil
+	})
+	if aged == 0 {
+		t.Fatal("no version list was kept: the case tests nothing")
 	}
 }

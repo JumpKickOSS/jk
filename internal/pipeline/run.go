@@ -264,12 +264,21 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if wholeLock {
 		picked = w.IDs()
 	}
-	var moving []string // the members a freshened lock moves; empty: every one
-	if verb == "lock" && len(req.LockMembers) > 0 {
-		if freshen {
-			moving = w.Graph().Closure(picked)
+	var moving []string // the members a freshened lock moves, with those they depend on; none: every one
+	if freshen {
+		moving = movingOf(w, picked)
+	}
+	if verb == "lock" {
+		reached := req.LockMembers
+		if len(moving) > 0 {
+			// What uses a member that moves is locked beside it, as it is, for its pack to say what
+			// stays behind.
+			var edges map[string][]string
+			w, edges = p.readMembers(pack.WithJobEnv(ctx, job.Request.Env), e)
+			g := memberGraph(w, edges)
+			reached = append(slices.Clone(reached), g.Dependents(g.Closure(moving))...)
 		}
-		for _, id := range req.LockMembers {
+		for _, id := range reached {
 			if w.Member(id) == nil {
 				return configFailure(emit, fmt.Errorf("no member %s", id)), nil
 			}
@@ -636,6 +645,17 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		out.Run = cmd
 	}
 	return out, nil
+}
+
+// movingOf is the members an update of picked moves, picked and what they depend on, or none where
+// picked is the whole workspace: every member then moves, those it includes too.
+func movingOf(w *workspace.Workspace, picked []string) []string {
+	for _, id := range w.IDs() {
+		if !slices.Contains(picked, id) {
+			return w.Graph().Closure(picked)
+		}
+	}
+	return nil
 }
 
 // withIncluded is ids and every member w included from outside it (workspace.Include): a project

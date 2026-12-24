@@ -252,7 +252,7 @@ final class Resolutions {
     }
 
     /** The first {@code most} of {@code all}, and how many more there are. */
-    private static String some(List<String> all, int most) {
+    static String some(List<String> all, int most) {
         String first = String.join(", ", all.subList(0, Math.min(most, all.size())));
         return all.size() <= most ? first : first + " and " + (all.size() - most) + " more";
     }
@@ -283,6 +283,7 @@ final class Resolutions {
         LockAsk ask = new LockAsk(mode, offline, J.strs(p, "update"), J.bool(p, "builds"), Clock.SYSTEM.instant());
         Set<String> leftOut = new TreeSet<>();
         int[] refused = {0};
+        Map<String, Resolved> solved = new LinkedHashMap<>();
         try (CompilerWarm warm = warmable
                 ? CompilerWarm.walking(w -> warmCompilers(ids, lockIn, changed, modeOf, w))
                 : CompilerWarm.OFF) {
@@ -331,11 +332,14 @@ final class Resolutions {
                 if (turn.diagnostic() != null) refused[0]++;
                 leftOut.addAll(turn.leftOut());
                 byMember.put(id, r);
+                solved.put(id, r);
                 lockOut.put(id, r.lock());
                 MemberTurn.list(packages, id, listed(m, r));
                 ev.emit("progress", J.obj("done", ++done[0], "total", ids.size()));
             });
         }
+        Object behind = Behind.warning(Behind.of(hold, members, solved, lockIn));
+        if (behind != null) diags.add(behind);
         List<Object> guards = guardLocks.rows(sectionIn, ids, mode, offline, diags);
         // A frozen resolve moves nothing: the section goes back as it came, its rows in the order a merge
         // left them.

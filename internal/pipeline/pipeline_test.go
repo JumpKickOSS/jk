@@ -149,7 +149,7 @@ func TestRelockMembers(t *testing.T) {
 		{"lib", false, []string{"lib", "app"}}, // app's lock holds what lib brings it
 		{"lib", true, []string{"lib", "app", ".", "tools"}},
 	} {
-		if got := relockMembers(w, c.edited, c.whole); !slices.Equal(got, c.want) {
+		if got := relockMembers(w, w.Graph(), c.edited, c.whole); !slices.Equal(got, c.want) {
 			t.Errorf("%s edited: %v, want %v", c.edited, got, c.want)
 		}
 	}

@@ -119,12 +119,7 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 	for _, id := range ids {
 		res.Members = append(res.Members, protocol.AffectedMember{Member: id, Changed: true})
 	}
-	g := w.Graph()
-	if len(extra) > 0 {
-		if gw, err := w.GraphWith(extra); err == nil {
-			g = gw
-		}
-	}
+	g := memberGraph(w, extra)
 	for _, id := range g.Dependents(ids) {
 		via := ""
 		for _, d := range g.Closure([]string{id}) {
@@ -227,6 +222,17 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 	return res, nil
 }
 
+// memberGraph is w's members' graph over their manifests' edges and those their packs report (extra,
+// readMembers'); the manifests' alone where the two make a cycle.
+func memberGraph(w *workspace.Workspace, extra map[string][]string) *workspace.Graph {
+	if len(extra) > 0 {
+		if g, err := w.GraphWith(extra); err == nil {
+			return g
+		}
+	}
+	return w.Graph()
+}
+
 // readMembers reads e's members through their packs (member/read, through the plan cache) once
 // for each workspace e holds (a reload after an edit to a manifest or lock is a new one): the edges the packs report (dependsOn) and the
 // projects on disk the members build from source, which join e's workspace as a build's plan has
@@ -288,7 +294,12 @@ func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Work
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for id, d := range deps {
-		if _, planned := e.dependsOn[id]; planned || len(d) == 0 {
+		// A plan of a workspace since replaced may have noted other edges; one of a newer has the truth.
+		if _, planned := e.dependsOn[id]; planned && e.w != w0 {
+			continue
+		}
+		if len(d) == 0 {
+			delete(e.dependsOn, id)
 			continue
 		}
 		if e.dependsOn == nil {
