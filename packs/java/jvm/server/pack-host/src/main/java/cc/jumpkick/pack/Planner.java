@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -601,14 +602,33 @@ final class Planner {
         final Map<String, List<Object>> searchedForSrc = new TreeMap<>();
 
         /**
-         * Searches {@code dir}, once and before anything is decided from what it holds: jkd searches
-         * it again after the answer, so what comes or goes between the two is seen.
+         * What {@code resolve} answers of the suite roots of {@code m}, and what it read reported: in
+         * the simple layout which directories of the member are suites is outside the trees the
+         * descriptor names. The search comes first: jkd searches again after the answer, so what
+         * comes or goes between the two is seen.
          */
-        void searchForSrc(Path dir) {
+        List<String> suiteRoots(Members.Member m, Function<Members.Member, List<String>> resolve) {
+            if (m.simpleLayout()) {
+                Path dir = SiblingGraph.norm(m.dir());
+                searchForSrc(dir);
+                for (String n : TestSuites.simpleCandidates(dir)) {
+                    Path src = TestSuites.simpleSuiteSrc(dir, n);
+                    if (Files.isDirectory(src)) readTrees.add(src.toString());
+                }
+            }
+            return resolve.apply(m);
+        }
+
+        /**
+         * Searches {@code dir}, once. A name outside ASCII is passed over: it names no suite, and
+         * where the locale cannot spell it, it is no path either.
+         */
+        private void searchForSrc(Path dir) {
             searchedForSrc.computeIfAbsent(dir.toString(), d -> {
                 List<Object> held = new ArrayList<>();
                 for (String n : InputTrees.childDirectoryNames(dir)) {
-                    if (Files.isDirectory(dir.resolve(n).resolve("src"))) held.add(n);
+                    if (n.chars().allMatch(c -> c < 0x80)
+                            && Files.isDirectory(dir.resolve(n).resolve("src"))) held.add(n);
                 }
                 return held;
             });

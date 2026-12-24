@@ -3,8 +3,11 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,6 +33,32 @@ class TestPickTest {
         // jk test -T: coverage is honoured (the JaCoCo agent on the test JVMs), not refused.
         assertThat(q.unsupported).isEmpty();
         assertThat(q.coverage).isTrue();
+    }
+
+    /**
+     * What the pack says it found beside a simple layout's sources is from before it resolves the
+     * suites: one that comes in between is resolved and not said, so jkd, which finds it, drops the
+     * answer.
+     */
+    @Test
+    void theSearchForSuitesComesBeforeTheyAreResolved(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), "name = \"app\"\n[java]\nlayout = \"simple\"\n");
+        Files.writeString(Files.createDirectories(dir.resolve("perf/src")).resolve("P.java"), "class P {}\n");
+        Members members = new Members(() -> "s");
+        members.read(J.obj("member", ".", "dir", dir.toString()));
+        Planner.Picked picked =
+                new Planner.Picked(TestPick.of(J.obj("tests", J.obj("allSuites", true))), new ArrayList<>());
+        List<String> roots = picked.suiteRoots(members.get("."), m -> {
+            try {
+                Files.writeString(
+                        Files.createDirectories(dir.resolve("late/src")).resolve("L.java"), "class L {}\n");
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return picked.pick().extraSuiteRoots(m);
+        });
+        assertThat(roots).containsExactlyInAnyOrder("perf/src", "late/src");
+        assertThat(picked.searchedForSrc.values()).containsExactly(List.of("perf"));
     }
 
     /**

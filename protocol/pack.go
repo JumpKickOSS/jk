@@ -168,11 +168,12 @@ type PlanReads struct {
 // PlanHolders is a search for the directories directly in Dir, links to one among them, that hold a
 // directory named Entry: any directory beside a project's sources that holds a "src", say. The
 // pack searches before it decides anything from what is there and jkd searches again after the
-// answer, which is kept only when both found the same.
+// answer, which is kept only when both found the same. A name outside ASCII is left out of Held, as
+// a pack may not be able to spell it; jkd sees such a directory come and go all the same.
 type PlanHolders struct {
 	Dir   string   `json:"dir"`            // absolute; one that does not exist holds none
 	Entry string   `json:"entry"`          // one name
-	Held  []string `json:"held,omitempty"` // the names of the directories that held it, in any order
+	Held  []string `json:"held,omitempty"` // the ASCII names of the directories that held it, in any order
 }
 
 // ManifestUse says what the core reads of the pack's jk.toml table. A pack owns exactly one

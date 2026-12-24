@@ -1125,6 +1125,8 @@ func TestStampSetHolders(t *testing.T) {
 			}
 			mkdir("b/src")(t, root)
 		}},
+		{name: "one of a name outside ASCII", edit: mkdir("donn\u00e9es/src")},
+		{name: "beside one of a name outside ASCII", before: mkdir("re\u0301sume\u0301s/src"), edit: mkdir("out"), holds: true},
 		{name: "one that loses it", edit: func(t *testing.T, root string) {
 			if err := os.RemoveAll(filepath.Join(root, "a", "src")); err != nil {
 				t.Fatal(err)
@@ -1172,10 +1174,10 @@ func TestStampSetHoldersChangedDuringThePlan(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		name   string
-		during func(t *testing.T, root, elsewhere string)
-		held   []string // by the pack's search
-		why    string   // "" when the answer is kept
+		name           string
+		before, during func(t *testing.T, root, elsewhere string)
+		held           []string // by the pack's search
+		why            string   // "" when the answer is kept
 	}{
 		{name: "nothing", during: func(*testing.T, string, string) {}, held: []string{"b", "a"}},
 		{name: "one made", during: func(t *testing.T, root, _ string) {
@@ -1187,6 +1189,14 @@ func TestStampSetHoldersChangedDuringThePlan(t *testing.T) {
 			link(t, elsewhere, filepath.Join(root, "c"))
 		}, held: []string{"a", "b"}, why: "hold src changed"},
 		{name: "one linked in before the search", during: func(t *testing.T, root, elsewhere string) {
+			link(t, elsewhere, filepath.Join(root, "c"))
+		}, held: []string{"a", "b", "c"}, why: "changed during the plan"},
+		{name: "a link pointed elsewhere", before: func(t *testing.T, root, elsewhere string) {
+			link(t, filepath.Join(root, "a"), filepath.Join(root, "c"))
+		}, during: func(t *testing.T, root, elsewhere string) {
+			if err := os.Remove(filepath.Join(root, "c")); err != nil {
+				t.Fatal(err)
+			}
 			link(t, elsewhere, filepath.Join(root, "c"))
 		}, held: []string{"a", "b", "c"}, why: "changed during the plan"},
 		{name: "one removed after the search", during: func(t *testing.T, root, _ string) {
@@ -1201,6 +1211,9 @@ func TestStampSetHoldersChangedDuringThePlan(t *testing.T) {
 				if err := os.MkdirAll(filepath.Join(d, "src"), 0o755); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if c.before != nil {
+				c.before(t, root, elsewhere)
 			}
 			time.Sleep(20 * time.Millisecond)
 			st := newStampSet(time.Now(), "")

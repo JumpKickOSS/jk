@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
@@ -1129,8 +1130,13 @@ type search struct{ dir, entry string }
 // found is what a search found.
 type found struct {
 	digest cas.Digest
-	held   []string // the directories that hold the entry, sorted
+	held   []string // the directories that hold the entry, sorted: of ASCII names, as a pack says them
 	paths  []string // what the answer rests on: each such directory and its entry
+}
+
+// isASCII reports whether name is spelled the same in every encoding and normal form.
+func isASCII(name string) bool {
+	return !strings.ContainsFunc(name, func(r rune) bool { return r >= utf8.RuneSelf })
 }
 
 // run searches. A directory that refuses to say is told from one that holds the entry and from one
@@ -1159,7 +1165,9 @@ func (q search) run() (found, error) {
 		} else if err != nil || !fi.IsDir() {
 			continue
 		} else {
-			f.held = append(f.held, e.Name())
+			if isASCII(e.Name()) {
+				f.held = append(f.held, e.Name())
+			}
 		}
 		b = append(append(b, e.Name()...), 0, state)
 		f.paths = append(f.paths, dir, at)

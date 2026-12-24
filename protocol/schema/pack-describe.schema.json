@@ -1123,7 +1123,7 @@
           "items": {
             "type": "string"
           },
-          "description": "The names of the directories that held it when the pack searched, before it decided anything from them."
+          "description": "The names, those in ASCII alone, of the directories that held it when the pack searched, before it decided anything from them."
         }
       },
       "required": [

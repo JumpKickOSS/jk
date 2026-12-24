@@ -11,7 +11,6 @@ import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
-import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
@@ -676,20 +675,9 @@ final class MemberActions {
         return Planner.hasFiles(s.dir(), root, ".java");
     }
 
-    /**
-     * {@link TestPick#extraSuiteRoots}, and what it read reported: in the simple layout which
-     * directories of the member are suites is outside the trees the descriptor names.
-     */
+    /** {@link TestPick#extraSuiteRoots}, and what it read reported. */
     private List<String> extraSuiteRoots(Members.Member s) {
-        if (s.simpleLayout()) {
-            Path dir = s.dir().toAbsolutePath().normalize();
-            seams.picked().searchForSrc(dir);
-            for (String n : TestSuites.simpleCandidates(dir)) {
-                Path src = TestSuites.simpleSuiteSrc(dir, n);
-                if (Files.isDirectory(src)) seams.picked().readTrees.add(src.toString());
-            }
-        }
-        return seams.picked().pick().extraSuiteRoots(s);
+        return seams.picked().suiteRoots(s, seams.picked().pick()::extraSuiteRoots);
     }
 
     /** The member whose action {@code action} is ({@code <prefix>kind}), or null. */

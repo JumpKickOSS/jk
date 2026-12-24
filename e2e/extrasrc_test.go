@@ -102,6 +102,42 @@ func TestJavaExtraTestSourcesThroughThePlanCache(t *testing.T) {
 	}
 }
 
+// TestJavaSimpleLayoutBesideNonASCII: a directory beside the sources whose name the locale cannot
+// spell, composed or decomposed, is no suite and no failure, and the plan beside it is kept.
+func TestJavaSimpleLayoutBesideNonASCII(t *testing.T) {
+	parallel(t, jvmSlots)
+	for _, c := range []struct {
+		name   string
+		locale []string
+	}{
+		{"C", []string{"LC_ALL=C"}},
+		{"no locale", nil}, // a test's environment holds no LANG and no LC_
+		{"UTF-8", []string{"LC_ALL=C.UTF-8"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := javaEnv(t)
+			e.vars = append(e.vars, "JK_PLAN_CACHE_DEBUG=1")
+			e.vars = append(e.vars, c.locale...)
+			dir := t.TempDir()
+			write := func(rel, body string) { writeFile(t, filepath.Join(dir, rel), body) }
+			write("jk.toml", "name = \"app\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\nlayout = \"simple\"\n")
+			write("src/A.java", "/** A. */\npublic final class A {\n    private A() {}\n}\n")
+			write("donn\u00e9es/src/notes.txt", "x\n")
+			write("re\u0301sume\u0301s/src/notes.txt", "x\n")
+			for _, args := range [][]string{{"build"}, {"test"}, {"test", "-A"}} {
+				if r := firstJavaBuild(t, e, dir, args...); r.code != 0 {
+					t.Fatalf("jk %v: %s", args, r)
+				}
+				keptPlan(t, e, dir, 0, args...)
+			}
+			write("perf/src/Broken.java", "class Broken {\n")
+			if r := e.jk(dir, "test", "-A"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Broken.java") {
+				t.Errorf("a suite made beside them was not compiled: %s", r)
+			}
+		})
+	}
+}
+
 // TestJavaSuiteCreatedLaterMixed: in a workspace of two packs, an answer that knows no such suite
 // is kept like any other, by the daemon and across a restart, and starts no host; the suite is
 // noticed once it is there, whichever selection runs it.
