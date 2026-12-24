@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/action/httpcache/cachetest"
@@ -16,9 +17,9 @@ import (
 
 // Key material that took a value from the environment, and an env input, keep the value out of
 // every record whatever the setting or the variable is called and however short the value is, with
-// nothing declared secret. Under the team's seed the result is shared and a second machine
-// replays it; with no seed, or of a credential's or a .env file's variable, it stays on this
-// machine and nothing asks the service about its key.
+// no value masked. Under the team's seed the result is shared and a second machine replays it; with
+// no seed, or of a variable that is a credential by its name or by what the job makes of it, it
+// stays on this machine and nothing asks the service about its key.
 func TestWhatTookTheEnvironmentIsSealedOrStaysHome(t *testing.T) {
 	const step = "lib:toy:compile"
 	item := func(name, text string, env ...string) func(*PlannedAction) {
@@ -34,18 +35,23 @@ func TestWhatTookTheEnvironmentIsSealedOrStaysHome(t *testing.T) {
 	input := func(name string) func(*PlannedAction) {
 		return func(pa *PlannedAction) { pa.Inputs = append(pa.Inputs, protocol.Input{Role: "env", Env: name}) }
 	}
-	env := map[string]string{"CI_X": "zq9x7", "CI_PASSWORD": "zq9x7", "FROM_FILE": "zq9x7"}
+	personal := func(pa *PlannedAction) {
+		pa.Key.Material = append(pa.Key.Material, protocol.KeyItem{Name: "user-config", Digest: action.EnvDigest("zq9x7"), Personal: true})
+	}
+	env := map[string]string{"CI_X": "zq9x7", "CI_PASSWORD": "zq9x7", "CI_VALUE": "zq9x7"}
 	for _, tc := range []struct {
 		name   string
 		mark   func(*PlannedAction)
 		shared bool // under a seed
 	}{
 		{"a url", item("env", "DATABASE_URL=postgres://u:zq9x7@db\n", "CI_X"), true},
-		{"a short token", item("env", "API_TOKEN=zq9x7\n", "CI_X"), true},
+		{"a short token", item("env", "API_TOKEN=zq9x7\n", "CI_VALUE"), false},
+		{"a digest over a token", digest("zq9x7", "CI_X", "CI_VALUE"), false},
+		{"a token's variable, read by itself", input("CI_VALUE"), false},
+		{"a file that may hold a login", personal, true},
 		{"a digest", digest("zq9x7", "CI_X"), true},
 		{"an env input", input("CI_X"), true},
 		{"several, one a credential's", item("env", "A=zq9x7 B=zq9x7", "CI_X", "CI_PASSWORD"), false},
-		{"a .env file's", item("env", "A=zq9x7", "FROM_FILE"), false},
 		{"a credential's env input", input("CI_PASSWORD"), false},
 	} {
 		for _, seeded := range []bool{true, false} {
@@ -57,12 +63,12 @@ func TestWhatTookTheEnvironmentIsSealedOrStaysHome(t *testing.T) {
 				}
 				home := func(write bool) (*ws, func() string) {
 					w := newWS(t, []string{"toy"}, withRemote(srv.URL, write))
-					lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n", ".env": "FROM_FILE=other\n"})
+					lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n"})
 					p := w.plan(lib)
 					tc.mark(p.Actions[step])
 					return w, func() string {
 						r, err := w.m.Run(action.Uploading(context.Background(), w.uploads), w.s, "job", p,
-							RunOptions{Sink: w, LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}, nil, sched.KeepGoing)
+							RunOptions{Sink: w, Credentials: []string{"CI_VALUE"}, LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}, nil, sched.KeepGoing)
 						if err != nil || !r.Success {
 							t.Fatalf("run: %v %v", err, statuses(r))
 						}
@@ -122,5 +128,39 @@ func TestAKeyOverReadsIsAskedOfTheServiceOnlyUnderASeed(t *testing.T) {
 			t.Errorf("seed %v: %d lookups", seeded, n)
 		}
 		srv.Close()
+	}
+}
+
+// A variable the job takes a credential from is one for every module: a read set that names it
+// neither leaves this machine nor is taken from the service, under a seed too.
+func TestAReadSetOverACredentialStaysHome(t *testing.T) {
+	root := t.TempDir()
+	pa := &PlannedAction{Root: root, Dir: filepath.Join(root, "b")}
+	for _, credentials := range [][]string{nil, {"CI_VALUE"}} {
+		x := &Executor{opts: RunOptions{Credentials: credentials, LookupEnv: func(string) (string, bool) { return "", false }}}
+		_, leaves := x.toShared(pa, &protocol.ExecReads{Env: []string{"CI_VALUE"}})
+		_, why := x.fromShared(pa, []byte(`{"env":["CI_VALUE"]}`))
+		if want := credentials == nil; leaves != want || (why == "") != want {
+			t.Errorf("credentials %q: leaves %v, refused %q", credentials, leaves, why)
+		}
+	}
+}
+
+// A run asks for the key seed once: its keys are all made alike, though the seed is issued anew
+// while it runs.
+func TestARunHasOneSeal(t *testing.T) {
+	srv := cachetest.New()
+	defer srv.Close()
+	srv.Seed, srv.SeedID = []byte(strings.Repeat("team seed ", 4)), "s1"
+	now := time.Now()
+	w := newWS(t, []string{"toy"}, withRemote(srv.URL, false), func(_ *ws, cfg *Config) { action.WithClock(func() time.Time { return now })(cfg.Cache) })
+	x := w.m.Executor(nil, RunOptions{})
+	was := x.envSeal().Seal("V", "x")
+	srv.Seed, srv.SeedID, now = []byte(strings.Repeat("next seed ", 4)), "s2", now.Add(2*time.Hour)
+	if got := x.envSeal().Seal("V", "x"); got != was || srv.Count("key-seed") != 1 {
+		t.Errorf("the run's seal moved from %s to %s (%d requests)", was, got, srv.Count("key-seed"))
+	}
+	if got := w.m.Executor(nil, RunOptions{}).envSeal().Seal("V", "x"); got == was {
+		t.Error("the next run keeps the old seal")
 	}
 }

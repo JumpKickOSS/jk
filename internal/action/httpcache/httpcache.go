@@ -275,7 +275,7 @@ func (b *Backend) capabilitiesOf(ctx context.Context) (*capabilities, error) {
 }
 
 // KeySeed asks for the seed the service issues this client (action.KeySeeder): none when it
-// answers 404. The seed is never logged; an answer that is not one is an error that names no byte
+// answers 404, action.ErrSeedRefused when it refuses the client. The seed is never logged; an answer that is not one is an error that names no byte
 // of it.
 func (b *Backend) KeySeed(ctx context.Context) (string, []byte, error) {
 	var ans struct {
@@ -287,6 +287,9 @@ func (b *Backend) KeySeed(ctx context.Context) (string, []byte, error) {
 		var p *problem
 		if errors.As(err, &p) && p.Status == http.StatusNotFound {
 			return "", nil, nil
+		}
+		if p != nil && (p.Status == http.StatusUnauthorized || p.Status == http.StatusForbidden) {
+			return "", nil, fmt.Errorf("%w: %v", action.ErrSeedRefused, err)
 		}
 		return "", nil, err
 	}

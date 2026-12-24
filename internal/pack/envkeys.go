@@ -2,9 +2,8 @@ package pack
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
-	"sync"
+	"strings"
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/secrets"
@@ -19,8 +18,8 @@ type envKeys struct {
 	seal   func() *action.EnvSeal
 }
 
-func (x *Executor) envKeys(ctx context.Context, pa *PlannedAction) envKeys {
-	return envKeys{hidden: secretsOf(ctx), secret: secretNames(pa), seal: sync.OnceValue(x.envSeal)}
+func (x *Executor) envKeys(ctx context.Context) envKeys {
+	return envKeys{hidden: secretsOf(ctx), secret: x.credential, seal: x.envSeal}
 }
 
 // token is value's token under name, value having come from the variables vars. home says that the
@@ -43,22 +42,24 @@ func itemText(k protocol.KeyItem) string {
 	return k.Digest
 }
 
-// secretNames says of a variable whether its name reads as a credential, or the workspace's (or
-// the member's) .env declares it: its value keys a result on this machine only.
-func secretNames(pa *PlannedAction) func(name string) bool {
-	declared := sync.OnceValue(func() []map[string]string {
-		var out []map[string]string
-		for _, d := range []string{pa.Root, pa.Dir} {
-			if d != "" {
-				out = append(out, secrets.ReadDotEnv(filepath.Join(d, ".env")))
-			}
+// sealed reports whether k may enter a key or a record only as envKeys.token makes it.
+func sealed(k protocol.KeyItem) bool { return len(k.Env) > 0 || k.Personal }
+
+// credential says of a variable whether its value keys a result on this machine only, whatever the
+// value and whichever module reads it: its name reads as a credential, or the job takes one from it
+// (RunOptions.Credentials).
+func (x *Executor) credential(name string) bool {
+	return secrets.LooksSecret(name) || slices.ContainsFunc(x.opts.Credentials, func(c string) bool { return strings.EqualFold(c, name) })
+}
+
+// envSeal is how a variable's value enters a key: under the remote cache's key seed when there is
+// one (action.EnvSeal), else as its plain digest (nil). It is asked for once in a run, so a run's
+// keys are all made alike.
+func (x *Executor) envSeal() *action.EnvSeal {
+	x.sealOnce.Do(func() {
+		if x.m != nil && x.m.cfg.Cache != nil {
+			x.seal = x.m.cfg.Cache.EnvSeal(context.Background())
 		}
-		return out
 	})
-	return func(name string) bool {
-		return secrets.LooksSecret(name) || slices.ContainsFunc(declared(), func(env map[string]string) bool {
-			_, ok := env[name]
-			return ok
-		})
-	}
+	return x.seal
 }

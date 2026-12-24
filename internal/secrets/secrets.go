@@ -169,26 +169,34 @@ func (s *Set) value(v any) any {
 	return v
 }
 
-// secretWords mark a declared name as a credential.
+// secretWords mark a declared name as a credential wherever they stand in it.
 var secretWords = []string{"TOKEN", "SECRET", "KEY", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL"}
 
+// shortWords mark one only as a word of its own (BASIC_AUTH, npm_config__auth, DB_PWD, SENTRY_DSN):
+// within a longer word they say something else (AUTHOR).
+var shortWords = []string{"AUTH", "PWD", "DSN"}
+
 // lookupWords stand before a final KEY that opens nothing: what a cache, a table or a queue files
-// a thing under, or the public half of a pair.
-var lookupWords = []string{"CACHE", "FOREIGN", "INDEX", "LOOKUP", "PARTITION", "PRIMARY", "PUBLIC", "ROUTING", "SHARD", "SORT"}
+// a thing under, or the public half of a pair. A word credentials use too (a routing key, a primary
+// key) is not one: a harmless value taken for a secret costs less than the reverse.
+var lookupWords = []string{"CACHE", "FOREIGN", "INDEX", "PARTITION", "PUBLIC", "SHARD", "SORT"}
 
 // LooksSecret reports whether a declared variable name reads as a credential: it says token,
-// secret, key, password, passwd, passphrase or credential, in any case. A name whose one such word
-// is a final KEY after one of lookupWords does not (CACHE_KEY, sort-key, publicKey).
+// secret, key, password, passwd, passphrase or credential, or has auth, pwd or dsn as a word of its
+// own, in any case. A name whose one such word is a final KEY after one of lookupWords does not
+// (CACHE_KEY, sort-key, publicKey), but the key of a remote cache does; nor does one of placeNames
+// (PWD).
 func LooksSecret(name string) bool {
-	return saysSecret(name) && !namesLookupKey(name)
+	if namesPlace(name) {
+		return false
+	}
+	words := nameWords(name)
+	return saysSecret(words) && !namesLookupKey(words)
 }
 
-func saysSecret(name string) bool {
-	upper := strings.ToUpper(name)
-	return slices.ContainsFunc(secretWords, func(w string) bool { return strings.Contains(upper, w) })
-}
-
-func namesLookupKey(name string) bool {
+// nameWords are name's words in upper case: what separators part, and a capital after a small
+// letter.
+func nameWords(name string) []string {
 	var words []string
 	start, prev := 0, rune(0)
 	for i, r := range name + "_" {
@@ -204,9 +212,20 @@ func namesLookupKey(name string) bool {
 		}
 		prev = r
 	}
+	return words
+}
+
+func saysSecret(words []string) bool {
+	return slices.ContainsFunc(words, func(word string) bool {
+		return slices.Contains(shortWords, word) ||
+			slices.ContainsFunc(secretWords, func(w string) bool { return strings.Contains(word, w) })
+	})
+}
+
+func namesLookupKey(words []string) bool {
 	n := len(words)
 	return n >= 2 && words[n-1] == "KEY" && slices.Contains(lookupWords, words[n-2]) &&
-		!saysSecret(strings.Join(words[:n-1], "_"))
+		!(n >= 3 && words[n-2] == "CACHE" && words[n-3] == "REMOTE") && !saysSecret(words[:n-1])
 }
 
 // placeNames are the variables that say which machine this is, who is on it and where things are.
@@ -216,7 +235,7 @@ var placeNames = []string{
 	"XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME",
 	"USERPROFILE", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
 	"PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE", "SYSTEMROOT", "WINDIR", "PUBLIC",
-	"JK_HOME",
+	"JK_HOME", "SSH_AUTH_SOCK",
 }
 
 // namesPlace reports whether a variable is one of placeNames, in any case (Windows spells them so).
@@ -270,6 +289,69 @@ type Setting struct {
 	Name, Value string
 }
 
+// settingRef is a variable a setting refers to, before the text that follows it.
+type settingRef struct {
+	name, text string
+}
+
+// parse is the setting's value as the text before its first reference, and the references.
+func (s Setting) parse() (head string, refs []settingRef) {
+	var text strings.Builder
+	settle := func() {
+		if len(refs) == 0 {
+			head = text.String()
+		} else {
+			refs[len(refs)-1].text = text.String()
+		}
+		text.Reset()
+	}
+	rest := s.Value
+	for {
+		i := strings.Index(rest, "${")
+		if i < 0 {
+			break
+		}
+		end := strings.IndexByte(rest[i:], '}')
+		if end < 0 {
+			break
+		}
+		name := strings.TrimPrefix(rest[i+2:i+end], "env:")
+		if !validEnvKey(name) { // another vocabulary's placeholder: text
+			text.WriteString(rest[:i+1])
+			rest = rest[i+1:]
+			continue
+		}
+		text.WriteString(rest[:i])
+		settle()
+		refs = append(refs, settingRef{name: name})
+		rest = rest[i+end+1:]
+	}
+	text.WriteString(rest)
+	settle()
+	return head, refs
+}
+
+// takesSecret reports whether a variable the setting refers to is taken as a credential: the
+// setting's name or its own LooksSecret, and it is no place.
+func (s Setting) takesSecret(variable string) bool {
+	return !namesPlace(variable) && (LooksSecret(s.Name) || LooksSecret(variable))
+}
+
+// CredentialVars are the variables settings take a credential from, whatever they are called and
+// whether or not they are set: what is made of one is a credential however short its value.
+func CredentialVars(settings []Setting) []string {
+	var out []string
+	for _, s := range settings {
+		_, refs := s.parse()
+		for _, r := range refs {
+			if s.takesSecret(r.name) {
+				out = append(out, r.name)
+			}
+		}
+	}
+	return out
+}
+
 // Expanded is the secret values of settings against lookup. A setting whose name LooksSecret makes
 // its expanded value secret, when every reference in it has a value here, and with it the value of
 // each variable it refers to. In a setting of any other name only a variable whose own name
@@ -278,46 +360,25 @@ type Setting struct {
 func Expanded(settings []Setting, lookup func(string) (string, bool)) []string {
 	var out []string
 	for _, s := range settings {
-		type ref struct {
-			name, value string
-			set         bool
+		whole, refs := s.parse()
+		if len(refs) == 0 {
+			continue
 		}
-		var refs []ref
-		var whole strings.Builder
-		complete, rest := true, s.Value
-		for {
-			i := strings.Index(rest, "${")
-			if i < 0 {
-				break
-			}
-			end := strings.IndexByte(rest[i:], '}')
-			if end < 0 {
-				break
-			}
-			name := strings.TrimPrefix(rest[i+2:i+end], "env:")
-			if !validEnvKey(name) { // another vocabulary's placeholder: text
-				whole.WriteString(rest[:i+1])
-				rest = rest[i+1:]
-				continue
-			}
-			v, ok := lookup(name)
-			refs = append(refs, ref{name, v, ok})
-			complete = complete && ok
-			whole.WriteString(rest[:i])
-			whole.WriteString(v)
-			rest = rest[i+end+1:]
-		}
-		whole.WriteString(rest)
-		named := LooksSecret(s.Name)
-		alone := len(refs) == 1 && whole.String() == refs[0].value // nothing but the variable
-		if named && complete && len(refs) > 0 && !(alone && namesPlace(refs[0].name)) {
-			out = append(out, whole.String())
-		}
+		bare := len(refs) == 1 && whole == "" && refs[0].text == "" // nothing but the variable
+		complete := true
+		var parts []string
 		for _, r := range refs {
-			if r.set && !namesPlace(r.name) && (named || LooksSecret(r.name)) {
-				out = append(out, r.value)
+			v, ok := lookup(r.name)
+			complete = complete && ok
+			whole += v + r.text
+			if ok && s.takesSecret(r.name) {
+				parts = append(parts, v)
 			}
 		}
+		if LooksSecret(s.Name) && complete && !(bare && namesPlace(refs[0].name)) {
+			out = append(out, whole)
+		}
+		out = append(out, parts...)
 	}
 	return out
 }

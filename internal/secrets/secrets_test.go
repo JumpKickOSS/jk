@@ -62,6 +62,14 @@ func TestLooksSecret(t *testing.T) {
 		"HOME": false, "PATH": false, "NODE_ENV": false, "": false,
 		// A key that is looked up, or public, opens nothing.
 		"CACHE_KEY": false, "CI_CACHE_KEY": false, "sort-key": false, "publicKey": false, "PARTITION_KEY": false,
+		// These open something, whatever word stands before the key.
+		"PAGERDUTY_ROUTING_KEY": true, "AZURE_STORAGE_PRIMARY_KEY": true, "COSMOS_PRIMARY_KEY": true, "ENCRYPTION_LOOKUP_KEY": true,
+		"REMOTE_CACHE_KEY": true, "remoteCacheKey": true, "AUTH_CACHE_KEY": true,
+		// auth, pwd and dsn count as words of their own.
+		"BASIC_AUTH": true, "npm_config__auth": true, "_auth": true, "basicAuth": true, "AUTH": true, "DB_PWD": true, "SENTRY_DSN": true,
+		"AUTHOR": false, "GIT_AUTHOR_NAME": false, "XAUTHORITY": false, "DSNAME": false,
+		// Places.
+		"PWD": false, "OLDPWD": false, "SSH_AUTH_SOCK": false,
 	} {
 		if got := LooksSecret(name); got != want {
 			t.Errorf("LooksSecret(%q) = %v", name, got)
@@ -169,5 +177,17 @@ func TestDeclaredLeavesPlacesOut(t *testing.T) {
 	got := Declared([]string{dir}, nil, func(string) (string, bool) { return "", false })
 	if !slices.Equal(got, []string{"fake-value-1"}) {
 		t.Errorf("Declared = %q", got)
+	}
+}
+
+// The variables a setting takes a credential from are named whether or not they are set, and
+// however short what they hold; a place is none.
+func TestCredentialVars(t *testing.T) {
+	got := CredentialVars([]Setting{
+		{"API_TOKEN", "${CI_VALUE}"}, {"API_KEY", "${REGION}/${env:CI_OTHER}"}, {"URL", "https://${HOST}/?t=${CI_TOKEN}"},
+		{"SHARED_CREDENTIALS_FILE", "${HOME}/.aws/test"}, {"CACHE_KEY", "v1-${CI_REL}"}, {"API_TOKEN", "written-here"},
+	})
+	if want := []string{"CI_VALUE", "REGION", "CI_OTHER", "CI_TOKEN"}; !slices.Equal(got, want) {
+		t.Errorf("CredentialVars = %q, want %q", got, want)
 	}
 }

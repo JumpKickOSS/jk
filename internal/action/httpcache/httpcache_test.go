@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -162,5 +164,21 @@ func TestNoWriteScopeSaidOnlyWhenUploading(t *testing.T) {
 	}
 	if srv.Records() != 0 {
 		t.Fatal("a record was stored")
+	}
+}
+
+// A service that refuses the client's credential (401, 403) gives it no seed any more; one that is
+// overloaded says nothing of the seed it gave before.
+func TestKeySeedRefused(t *testing.T) {
+	for status, refused := range map[int]bool{401: true, 403: true, 429: false, 503: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		b, err := httpcache.New(httpcache.Config{URL: srv.URL, Version: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, seed, err := b.KeySeed(context.Background()); err == nil || seed != nil || errors.Is(err, action.ErrSeedRefused) != refused {
+			t.Errorf("%d: %v, want refused %v", status, err, refused)
+		}
+		srv.Close()
 	}
 }

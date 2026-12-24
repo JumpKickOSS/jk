@@ -8,6 +8,7 @@ import (
 
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/secrets"
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -81,6 +82,26 @@ func TestSecretsOfTheSettingsThatTakeOne(t *testing.T) {
 	// true is under the length a mask takes (secrets.MinLength): the set drops it, not this list.
 	if want := []string{"fake-db-2", "fake-db-2-file-value-7", "fake-smtp-3", "fake-value-1", "file-value-7", "true"}; !slices.Equal(got, want) {
 		t.Errorf("Secrets = %q, want %q", got, want)
+	}
+}
+
+// The variables the job takes a credential from are known by name, whatever module's manifest or
+// .env file says so and whether or not they are set.
+func TestCredentialVars(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"jk.toml":     "name = \"ws\"\n[workspace]\nmembers = [\"app\", \"lib\"]\n",
+		".env":        "ROOT_FILE=x\n",
+		"app/jk.toml": "name = \"app\"\n[test]\nenv = [{ API_TOKEN = \"${CI_VALUE}\", MODE = \"${CI_MODE}\", KEY_FILE = \"${HOME}/k\" }]\n",
+		"lib/jk.toml": "name = \"lib\"\n",
+		"lib/.env":    "LIB_FILE=y\n",
+	})
+	w, err := workspace.Load(root, workspace.LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := credentialVars(w), []string{"CI_VALUE", "LIB_FILE", "ROOT_FILE"}; !slices.Equal(got, want) {
+		t.Errorf("credentialVars = %q, want %q", got, want)
 	}
 }
 

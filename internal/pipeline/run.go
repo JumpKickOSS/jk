@@ -278,6 +278,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 
 	env := newJobEnv(maps.Clone(job.Request.Env), p.cfg.Env()).withoutSecrets(verb)
+	credentials := credentialVars(w)
 	r := newRun(p, job, w, emit)
 	planStart := time.Now()
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }, jobEnv: job.Request.Env}
@@ -334,7 +335,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	var early *pack.Early
 	if p.runsEarly(req) {
 		early = mgr.NewEarly(pack.WithJobEnv(ctx, env.vars), pack.EarlyOptions{
-			Options: pack.RunOptions{LookupEnv: env.lookup, Env: env.environ(), Force: req.Force, Packages: fetcher, OnProcess: procs.add},
+			Options: pack.RunOptions{LookupEnv: env.lookup, Env: env.environ(), Credentials: credentials, Force: req.Force, Packages: fetcher, OnProcess: procs.add},
 			Run: func(ctx context.Context, sj sched.Job) (*sched.Result, error) {
 				sj.ID, sj.MaxParallel = "job-"+strconv.FormatInt(job.ID, 10)+"-early", req.Workers
 				run := sj.Runner
@@ -541,7 +542,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	early.Wait()
 	p.prefetchPackages(ctx, plan, fetcher)
-	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
+	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Credentials: credentials, Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
 		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root), ContainerTimes: p.containerTimes(w.Root),
 		// A submitter that streams only failed cases needs no replayed passing case: the

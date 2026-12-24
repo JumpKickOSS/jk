@@ -425,7 +425,9 @@ func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env
 	material := []protocol.KeyItem{
 		value("command", mgr.Name+" "+strings.Join(args, " ")), value("manager", pm.identity), value("platform", platform)}
 	for _, rc := range userConfigs(mgr, jobEnv, plat) {
-		material = append(material, value("user-config "+filepath.Base(rc), fileDigest(rc)))
+		item := value("user-config "+filepath.Base(rc), fileDigest(rc))
+		item.Personal = *item.Value != "absent" // it may hold a login
+		material = append(material, item)
 	}
 	outputs, why := installOutputs(m, marker)
 	return protocol.Action{

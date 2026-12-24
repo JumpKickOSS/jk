@@ -285,6 +285,14 @@ func TestMemberAction(t *testing.T) {
 			}
 		})
 	}
+	// The person's settings may hold a login: marked so, when they are there.
+	write(t, user, map[string]string{".m2/settings.xml": "<settings/>"})
+	a, _, _ := memberAction(&member{id: ".", dir: root, label: "reactor", reactor: r}, tok, plat, "build", nil, env)
+	for _, k := range a.Key.Material {
+		if want := k.Name == "user-settings"; k.Personal != want {
+			t.Errorf("%s: personal %v, want %v", k.Name, k.Personal, want)
+		}
+	}
 	// Refusals: Android, jk run, a verb Maven is not driven for, no Maven.
 	for _, c := range []struct {
 		name, verb, core string

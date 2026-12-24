@@ -29,6 +29,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // Ref is the reference a manifest names: a tag, a branch or a commit (rev).
@@ -348,14 +350,14 @@ func (s *Store) command(ctx context.Context, env []string, db string, args ...st
 }
 
 // Env is base (nil: this process's) as git runs in it here: the account's configuration files
-// and prompts off, no credential helper, and no variable of the caller's that would move what git
-// reads or where it writes.
+// and prompts off, no credential helper, none of jk's own secrets, and no variable of the caller's
+// that would move what git reads or where it writes.
 func Env(base []string) []string {
 	if base == nil {
 		base = os.Environ()
 	}
 	out := make([]string, 0, len(base)+4)
-	for _, kv := range base {
+	for _, kv := range secrets.WithoutOwn(base, nil) {
 		name, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(strings.ToUpper(name), "GIT_") {
 			continue

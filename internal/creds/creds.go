@@ -142,18 +142,15 @@ func (s Store) Lookup(realm, rawURL string) (c Credential, ok bool, err error) {
 
 // read parses one file; bound is the origin a file that names none is bound to ("" none).
 func (s Store) read(path, bound, origin string) (Credential, bool, error) {
-	fi, err := os.Stat(path)
+	_, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Credential{}, false, nil
 	}
 	if err != nil {
 		return Credential{}, false, fmt.Errorf("credential %s: %w", path, err)
 	}
-	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
-		return Credential{}, false, fmt.Errorf("credential %s: %w (chmod 600 it)", path, ErrInsecure)
-	}
-	if err := othersMayRead(path); err != nil {
-		return Credential{}, false, fmt.Errorf("credential %s: %w: %v (%s)", path, ErrInsecure, err, osfile.OwnerOnlyAdvice(path))
+	if err := OwnerOnly(path); err != nil {
+		return Credential{}, false, fmt.Errorf("credential %s: %w", path, err)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -337,10 +334,8 @@ func (s Store) List() ([]Stored, error) {
 			}
 			st := Stored{Kind: kind, Name: e.Name()}
 			path := filepath.Join(s.Dir, kind, e.Name())
-			if fi, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
-				st.Problem = "readable by other users (chmod 600 it)"
-			} else if err := othersMayRead(path); err != nil {
-				st.Problem = "readable by other users: " + err.Error() + " (" + osfile.OwnerOnlyAdvice(path) + ")"
+			if err := OwnerOnly(path); err != nil {
+				st.Problem = err.Error()
 			}
 			b, err := os.ReadFile(path)
 			if err != nil {
@@ -361,13 +356,23 @@ func (s Store) List() ([]Stored, error) {
 	return out, nil
 }
 
-// othersMayRead is, on Windows, where mode bits mean nothing, the refusal of a file another
-// principal may read or that someone else owns (osfile.OpenToOthers); nil elsewhere, where the
-// mode is checked. jk writes logins owner-only (a protected DACL); a file made by hand under a home
-// outside the user's profile inherits Authenticated Users' access from C:\.
-func othersMayRead(path string) error {
-	if runtime.GOOS != "windows" {
+// OwnerOnly is ErrInsecure, saying what to do, when a user other than its owner can read the file
+// at path; on Windows, when its ACL lets another principal or someone else owns it (jk writes logins
+// owner-only, but a file made by hand outside the user's profile inherits Authenticated Users' access
+// from C:\). A file that is not there is no error.
+func OwnerOnly(path string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
 		return nil
 	}
-	return osfile.OpenToOthers(path, osfile.ReadAccess|osfile.WriteAccess)
+	if runtime.GOOS == "windows" {
+		if err := osfile.OpenToOthers(path, osfile.ReadAccess|osfile.WriteAccess); err != nil {
+			return fmt.Errorf("%w: %v (%s)", ErrInsecure, err, osfile.OwnerOnlyAdvice(path))
+		}
+		return nil
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%w (chmod 600 it)", ErrInsecure)
+	}
+	return nil
 }

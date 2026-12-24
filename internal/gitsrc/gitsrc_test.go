@@ -130,9 +130,9 @@ func TestParseRef(t *testing.T) {
 }
 
 func TestEnvDropsTheCallersGit(t *testing.T) {
-	got := Env([]string{"PATH=/bin", "GIT_DIR=/x", "git_work_tree=/y", "HOME=/h", "GIT_CONFIG_GLOBAL=/home/me/.gitconfig"})
+	got := Env([]string{"PATH=/bin", "GIT_DIR=/x", "git_work_tree=/y", "HOME=/h", "GIT_CONFIG_GLOBAL=/home/me/.gitconfig", "JK_CACHE_KEY_SEED=fake-seed"})
 	for _, kv := range got {
-		if kv == "GIT_DIR=/x" || kv == "git_work_tree=/y" || kv == "GIT_CONFIG_GLOBAL=/home/me/.gitconfig" {
+		if kv == "GIT_DIR=/x" || kv == "git_work_tree=/y" || kv == "JK_CACHE_KEY_SEED=fake-seed" || kv == "GIT_CONFIG_GLOBAL=/home/me/.gitconfig" {
 			t.Errorf("Env kept %s", kv)
 		}
 	}

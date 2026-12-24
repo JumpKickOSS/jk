@@ -16,6 +16,8 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // Runner runs a go command. Tests substitute recorded output; the default runs the real binary.
@@ -62,9 +64,10 @@ func (ExecRunner) Run(ctx context.Context, goBin, dir string, env []string, args
 // has, and a go of one release running another's compiler fails ("compile: version go1.27.3
 // does not match go tool version go1.27.4"). A bare name is the go the environment finds, so
 // the environment's GOROOT stays. The pack runs go with GOTOOLCHAIN=local; a go that switches
-// toolchains sets GOROOT for the one it starts itself.
+// toolchains sets GOROOT for the one it starts itself. jk's own secrets are taken out, as they are
+// of every process jkd starts.
 func CommandEnv(goBin string, env []string) []string {
-	return commandEnv(goBin, env, runtime.GOOS == "windows")
+	return commandEnv(goBin, secrets.WithoutOwn(env, nil), runtime.GOOS == "windows")
 }
 
 // commandEnv is CommandEnv with the platform's rule for names: fold says names ignore case.

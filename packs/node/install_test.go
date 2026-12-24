@@ -111,6 +111,11 @@ func TestInstallKeyedOnWhatDecidesTheTree(t *testing.T) {
 		if a == nil {
 			t.Fatalf("no install: %+v", res.Diagnostics)
 		}
+		for _, k := range a.Key.Material { // the person's settings may hold a login; a file that is not there holds none
+			if want := strings.HasPrefix(k.Name, "user-config ") && *k.Value != "absent"; k.Personal != want {
+				t.Errorf("%s %s: personal %v", k.Name, *k.Value, k.Personal)
+			}
+		}
 		return installPrint(t, a, w.dir, w.env)
 	}
 	cases := []struct {

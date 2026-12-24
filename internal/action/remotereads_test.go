@@ -214,7 +214,7 @@ func (s *seededRemote) KeySeed(context.Context) (string, []byte, error) {
 // seed, or the one the store issues), unlike its plain digest, and unlike under another seed. With
 // no remote tier, a store that issues none, a short team seed or off, there is none. The issued
 // seed is asked once per issuedKeep; a failure is asked again a minute later, the seed
-// issued before holding until then.
+// issued before holding until then, unless the service refused this client.
 func TestKeySeeds(t *testing.T) {
 	seed := []byte(strings.Repeat("s", 32))
 	now := time.Now()
@@ -245,6 +245,11 @@ func TestKeySeeds(t *testing.T) {
 	outage.err, now = ErrUnavailable, now.Add(issuedKeep+time.Second)
 	if s := o.cache.EnvSeal(ctx); outage.asked != 2 || s.Seal("V", "x") != was {
 		t.Errorf("with the service out of reach the seal is %v (asked %d)", s, outage.asked)
+	}
+	// Refused, this client may no longer use it.
+	outage.err, now = fmt.Errorf("%w: 401", ErrSeedRefused), now.Add(time.Minute+time.Second)
+	if s := o.cache.EnvSeal(ctx); outage.asked != 3 || s != nil {
+		t.Errorf("a client the service refuses keeps the seal %v (asked %d)", s, outage.asked)
 	}
 	team := newFixture(t, WithRemote(issued), WithKeySeed([]byte("a team seed, long enough"), false))
 	if st := team.cache.EnvSeal(ctx); st == nil || st.Seal("V", "x") == sa.Seal("V", "x") || issued.asked != 2 {

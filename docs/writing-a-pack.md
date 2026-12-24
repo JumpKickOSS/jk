@@ -201,7 +201,9 @@ processes. That is what makes `npm` (a `#!/usr/bin/env node` script) run on the 
 member, a declared kind (`node:install`), inputs, outputs, key material (`key.version` plus named
 values or digests: bump the version whenever the pack's own logic changes what an action
 produces; an item made of a variable's value, or a digest over one, names the variable in `env`, or
-the value reaches the cache's records and a guessable digest of it a shared cache), and how it runs: `exec` (any argv) or `worker` (a pool of yours and an opaque spec).
+the value reaches the cache's records and a guessable digest of it a shared cache; one over a file of
+the person's that may hold a login says `personal`, for the same reason), and how it runs: `exec`
+(any argv) or `worker` (a pool of yours and an opaque spec).
 
 **Inputs** come from exactly one source. Paths and globs are member-relative by default; with
 `"base": "workspace"` they are relative to the workspace root: the root `pnpm-lock.yaml`,

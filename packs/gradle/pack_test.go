@@ -452,6 +452,10 @@ func TestMemberAction(t *testing.T) {
 		out := map[string]string{}
 		for _, k := range a.Key.Material {
 			out[k.Name] = *k.Value
+			// A file of the person's may hold a login; one that is not there holds none.
+			if want := strings.HasPrefix(k.Name, "user-") && *k.Value != "absent"; k.Personal != want {
+				t.Errorf("%s %s: personal %v", k.Name, *k.Value, k.Personal)
+			}
 		}
 		return out
 	}

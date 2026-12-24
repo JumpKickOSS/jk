@@ -95,21 +95,12 @@ func (x *Executor) readsValued(pa *PlannedAction, spec action.Spec, rs *protocol
 		}
 		k := pa.Key.Readable[i]
 		tok := itemText(k)
-		if len(k.Env) > 0 {
+		if sealed(k) {
 			tok = seal.Seal("readable:"+k.Name, tok)
 		}
 		inputs["readable:"+m] = tok
 	}
 	return spec.WithReads(inputs, env), ""
-}
-
-// envSeal is how a variable's value enters a read key: under the remote cache's key seed when
-// there is one (action.EnvSeal), else as its plain digest (nil).
-func (x *Executor) envSeal() *action.EnvSeal {
-	if x.m == nil || x.m.cfg.Cache == nil {
-		return nil
-	}
-	return x.m.cfg.Cache.EnvSeal(context.Background())
 }
 
 // readToken is a read file's token, its content's digest (absent, or unreadable), and when it
@@ -291,9 +282,8 @@ func readsBase(pa *PlannedAction) string {
 
 // toShared is rs (as a run reported it, paths absolute) as it may leave the machine: paths
 // relative to readsBase, as JSON. ok is false when it may not: a path outside the workspace
-// (it names this machine, and keys alike nowhere else), a variable whose name reads as a
-// credential or that the workspace's .env declares, a variable set in the job with no key seed in
-// force (its value would enter the shared key as a plain digest, which a reader of the store could
+// (it names this machine, and keys alike nowhere else), a variable that is a credential
+// (Executor.credential), a variable set in the job with no key seed in force (its value would enter the shared key as a plain digest, which a reader of the store could
 // search for a short value: action.EnvSeal), or a set over action.MaxSharedReadSet.
 func (x *Executor) toShared(pa *PlannedAction, rs *protocol.ExecReads) ([]byte, bool) {
 	base := readsBase(pa)
@@ -308,15 +298,14 @@ func (x *Executor) toShared(pa *PlannedAction, rs *protocol.ExecReads) ([]byte, 
 		return filepath.ToSlash(r), true
 	}
 	for _, k := range pa.Key.Readable {
-		if len(k.Env) > 0 && slices.Contains(rs.Material, k.Name) {
+		if sealed(k) && slices.Contains(rs.Material, k.Name) {
 			return nil, false // the plan knows whose values it holds, a read set names no variable for it
 		}
 	}
 	out := protocol.ExecReads{Material: rs.Material}
 	seal := x.envSeal()
-	secretName := secretNames(pa)
 	for _, n := range rs.Env {
-		if secretName(n) {
+		if x.credential(n) {
 			return nil, false
 		}
 		if _, set := x.opts.LookupEnv(n); set && seal == nil {
@@ -368,9 +357,8 @@ func (x *Executor) fromShared(pa *PlannedAction, shared []byte) (*protocol.ExecR
 		return filepath.Join(base, filepath.FromSlash(p)), true
 	}
 	out := protocol.ExecReads{Material: rs.Material}
-	secretName := secretNames(pa)
 	for _, n := range rs.Env {
-		if n == "" || strings.ContainsAny(n, "=\x00") || secretName(n) {
+		if n == "" || strings.ContainsAny(n, "=\x00") || x.credential(n) {
 			return nil, "it names the variable " + strconv.Quote(n)
 		}
 		out.Env = append(out.Env, n)

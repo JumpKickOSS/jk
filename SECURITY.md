@@ -105,14 +105,15 @@ environment; and what a credential-named setting of a manifest takes from it, wh
 is called (`[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`, or `password = "env:CI_VALUE"` in a
 plugin's table): the setting's expanded value and the value of each variable in it. A value of
 several lines is masked line by line. A name is a credential's when it contains `TOKEN`, `SECRET`,
-`KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or `CREDENTIAL`, unless that is only a final `KEY` after
-`CACHE`, `FOREIGN`, `INDEX`, `LOOKUP`, `PARTITION`, `PRIMARY`, `PUBLIC`, `ROUTING`, `SHARD` or `SORT`
-(`CACHE_KEY`).
+`KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or `CREDENTIAL`, or has `AUTH`, `PWD` or `DSN` as a word of
+its own (`BASIC_AUTH`, `npm_config__auth`, `DB_PWD`; not `AUTHOR`), unless that is only a final `KEY`
+after `CACHE`, `FOREIGN`, `INDEX`, `PARTITION`, `PUBLIC`, `SHARD` or `SORT` (`CACHE_KEY`, but not
+`REMOTE_CACHE_KEY`).
 
 Not masked:
 
-- the bare value of a variable that says who or where you are (`HOME`, `USER`, `PATH`, `PWD`, `TMPDIR`
-  and their like, Windows' included), and any value that is the workspace's directory, your home or
+- the bare value of a variable that says who or where you are (`HOME`, `USER`, `PATH`, `PWD`, `TMPDIR`,
+  `SSH_AUTH_SOCK` and their like, Windows' included), and any value that is the workspace's directory, your home or
   jk's, or a directory above one: every path would be unreadable. Of `KEY_FILE = "${HOME}/keys/a"` the
   whole path is masked;
 - what a setting of another name expands to (`DATABASE_URL = "postgres://u:${CI_X}@db"`), unless the
@@ -125,14 +126,19 @@ Not masked:
 **What cache records hold.** This does not depend on what is masked. No action's record holds, as text,
 the value of a variable a step took, whether jk passed it on or a manifest's setting was made of it
 and whatever either is called: it holds a digest, or an HMAC under the team's key seed. With no seed,
-or when the variable's name is a credential's or a `.env` declares it, the result stays on this
-machine and jk does not ask the remote cache for it. Under a seed the result may be shared: its key
+or when the variable is a credential, the result stays on this machine and jk does not ask the remote
+cache for it. A variable is one, for every module of the workspace and however short its value, when
+its name is a credential's, when a `.env` of the root or a member declares it, or when a
+credential-named setting takes it (`CI_VALUE` above). Under a seed the result may be shared: its key
 holds the value only as that HMAC, and the uploaded record names the variables and holds neither
 digest nor HMAC of them. On your own machine, someone who can read `<home>` can guess a short value from
 its digest in a record, and the plans kept in `<home>/cache/plan` (readable by you alone) hold
 expanded settings as text, unless one holds a value that is masked. A pack names the variables whose
-values its key material took (`KeyItem.env`); jk's own packs do, and a third-party pack that does not
-is not covered.
+values its key material took (`KeyItem.env`), and marks a file of yours that may hold a login
+(`KeyItem.personal`: your `.npmrc`, Maven's `settings.xml`, Gradle's `gradle.properties` and init
+scripts), whose digest is kept as a value's is; jk's own packs do, and a third-party pack that does
+not is not covered. The settings of an installed Maven or Gradle itself are keyed by plain digest:
+keep logins out of them.
 
 **Repository logins.** A repository's login (jkd's store, `<home>/creds`, then what the Java pack
 looks up: the user configuration's inline credential, `JK_REPO_<ID>_*` from the shell that ran

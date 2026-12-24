@@ -178,7 +178,9 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	}
 	// Settings outside the tree that change what Maven resolves or how: keyed by content.
 	for _, f := range settingsFiles(tool, env, plat) {
-		a.Key.Material = append(a.Key.Material, value(f.name, f.digest))
+		item := value(f.name, f.digest)
+		item.Personal = strings.HasPrefix(f.name, "user-") && f.digest != "absent" // it may hold a login
+		a.Key.Material = append(a.Key.Material, item)
 	}
 	// What runs, for the agent channels (info: a person sees it under -v).
 	what := "Maven " + tool.Version + " (" + tool.Exe + ")"

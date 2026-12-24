@@ -73,8 +73,9 @@ Do not share a jk home between pull-request jobs and trusted ones: a pull reques
 shared local cache would be uploaded by the next trusted job that reuses it.
 
 Set the seed the same way on every machine of the team (a CI secret, a file on each developer
-machine). A seed that is too short, or a seed file that cannot be read, is not used, and jk says
-so.
+machine that only you can read: `chmod 600`). A seed that is too short, or a seed file that cannot be
+read, is not used; one that other users can read is used. jkd's log warns of each. When the service
+refuses your credential, the seed it issued before is no longer used; while it is out of reach, it is.
 
 ## What is shared
 
@@ -104,13 +105,26 @@ so.
   an HMAC under the seed, which the team holds and a reader of the service without it does not, so
   nobody can recover a short value from the key by trying candidates. With no seed, a result keyed
   on a variable that was set stays on the machine, and the service is not asked for it (a variable
-  that was unset holds no value, and shares). So without a seed one harmless `${CI_BUILD}` in a
-  module's `[test] env` keeps that module's test results from the team, and an exported `GOFLAGS` or
-  `CGO_ENABLED` its Go steps'; the module's other steps still share. With a seed they all do.
-- Results keyed on a variable whose name reads as a credential (it contains `TOKEN`, `SECRET`,
-  `KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or `CREDENTIAL`; a final `KEY` after `CACHE`,
-  `FOREIGN`, `INDEX`, `LOOKUP`, `PARTITION`, `PRIMARY`, `PUBLIC`, `ROUTING`, `SHARD` or `SORT` does not
-  count) or that the workspace's `.env` declares, seed or not.
+  that was unset holds no value, and shares). Without a seed these stay home, and other steps share:
+  - every Go test result (a Go test's key holds every variable of the shell), and a Go step's when a
+    variable that go reads is set (`GOFLAGS`, `CGO_ENABLED`, `CPATH`);
+  - a Java test result when `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS` or `JDK_JAVA_OPTIONS` is set, when
+    the module's `[test] env` takes a variable (one harmless `${CI_BUILD}` is enough), or when the
+    suite read a variable that is set (`HOME`, say); and a guard's when `CI` is set;
+  - any other step whose settings take a variable (a plugin's, a package's), and an npm, Maven or
+    Gradle step when a variable it reads is set (`NODE_ENV`, `MAVEN_OPTS`, `GRADLE_OPTS`) or you have
+    a settings file it reads that may hold a login (`~/.npmrc`, `~/.m2/settings.xml`,
+    `~/.gradle/gradle.properties`).
+
+  With a seed all of these are shared, but those of the next point.
+- Results keyed on a variable that is a credential, seed or not and however short its value. It is one
+  when its name reads so: it contains `TOKEN`, `SECRET`, `KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or
+  `CREDENTIAL`, or has `AUTH`, `PWD` or `DSN` as a word of its own (a final `KEY` after `CACHE`,
+  `FOREIGN`, `INDEX`, `PARTITION`, `PUBLIC`, `SHARD` or `SORT` does not count, but `REMOTE_CACHE_KEY`
+  does); when a `.env` of the workspace declares it; or when a setting with such a name takes it, in
+  any module (`API_TOKEN = "${CI_VALUE}"` makes `CI_VALUE` one everywhere). So no Go test result is
+  shared from a shell that has such a variable set, a `GITHUB_TOKEN` for one: run the tests that should
+  be shared without it.
 - Results keyed on a file outside the workspace (it names your machine, and keys alike nowhere
   else).
 - The credential and the key seed: jkd reads them and no pack host, worker, test or app gets them.

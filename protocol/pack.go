@@ -1448,6 +1448,10 @@ type KeyItem struct {
 	// key seed, or by a digest that stays on this machine with the result, and never records the
 	// value. A pack must name them: jkd cannot tell a value that came from the environment.
 	Env []string `json:"env,omitempty"`
+	// Personal says the item covers a file of the person's own, outside the workspace, that may
+	// hold a login (a package manager's user configuration): jkd keys it as one with Env, for a
+	// plain digest of it could be searched for a short password.
+	Personal bool `json:"personal,omitempty"`
 }
 
 // Run says how an action executes: on a worker pool or as a plain process.

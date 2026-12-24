@@ -693,6 +693,10 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "personal": {
+          "type": "boolean",
+          "description": "The item covers a file of the person's own that may hold a login: keyed under the team's key seed, or on this machine only."
         }
       },
       "required": [

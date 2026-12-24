@@ -13,7 +13,6 @@ import (
 	"time"
 	"unicode"
 
-	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
 )
 
@@ -218,18 +217,15 @@ var ErrKeychain = errors.New("the token is in an OS keychain, which this jk does
 // read is refused, as the repository logins are.
 func (s ForgeStore) Read(host string) (string, bool, error) {
 	p := s.path(host)
-	st, err := os.Stat(p)
+	_, err := os.Stat(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
 	}
-	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
-		return "", false, fmt.Errorf("forge login %s: %w (chmod 600 it)", p, ErrInsecure)
-	}
-	if err := othersMayRead(p); err != nil {
-		return "", false, fmt.Errorf("forge login %s: %w: %v (%s)", p, ErrInsecure, err, osfile.OwnerOnlyAdvice(p))
+	if err := OwnerOnly(p); err != nil {
+		return "", false, fmt.Errorf("forge login %s: %w", p, err)
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {

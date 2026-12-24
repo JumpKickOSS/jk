@@ -2,20 +2,23 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"jumpkick.build/jk/internal/action/httpcache/cachetest"
+	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/gopack"
 	"jumpkick.build/jk/protocol"
 )
 
 // The team's key seed: JK_CACHE_KEY_SEED, else the file [cache] key-seed-file names; off takes
-// none; a short one, or a file that cannot be read, takes none and says why (never the seed).
+// none; one other users can read is used, with a warning; a short one, or a file that cannot be read, takes none and says why (never the seed).
 func TestRemoteKeySeedSettings(t *testing.T) {
 	home := t.TempDir()
 	seedFile := filepath.Join(home, "seed")
@@ -55,6 +58,14 @@ func TestRemoteKeySeedSettings(t *testing.T) {
 	config("[cache]\nkey-seed-file = \"" + filepath.ToSlash(seedFile) + "\"\n")
 	if s, err := ReadRemote(home, env(remote)); err != nil || string(s.KeySeed) != "a seed from a file, long enough" {
 		t.Errorf("the file's seed: %v", err)
+	}
+	if runtime.GOOS != "windows" { // one other users can read is used, and said
+		if err := os.Chmod(seedFile, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if s, err := ReadRemote(home, env(remote)); s.KeySeed == nil || !errors.Is(err, creds.ErrInsecure) || !strings.Contains(err.Error(), "key-seed-file") || strings.Contains(err.Error(), "long enough") {
+			t.Errorf("a seed file others can read: seed %v, err %v", s.KeySeed != nil, err)
+		}
 	}
 	config("[cache]\nkey-seed-file = \"" + filepath.ToSlash(filepath.Join(home, "absent")) + "\"\n")
 	if s, err := ReadRemote(home, env(remote)); !s.SeedOff || err == nil {

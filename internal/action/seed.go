@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"sync"
 	"time"
 )
@@ -114,6 +115,9 @@ func (c *Cache) EnvSeal(ctx context.Context) *EnvSeal {
 	id, seed, err := ks.KeySeed(ctx)
 	if err != nil {
 		s.askedAt = c.now().Add(time.Minute - issuedKeep) // asked again in a minute
+		if errors.Is(err, ErrSeedRefused) {
+			s.seal = nil // no longer this client's to use
+		}
 		if s.seal != nil {
 			// The one it issued before still holds: without it every key over a value would move
 			// each time the service is out of reach.

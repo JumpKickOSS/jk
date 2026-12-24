@@ -186,6 +186,16 @@ func TestCommandEnv(t *testing.T) {
 	}
 }
 
+// None of jk's own secrets is in the environment of a go command, whichever go it is.
+func TestCommandEnvHoldsNoneOfJksSecrets(t *testing.T) {
+	for _, goBin := range []string{"", "go", filepath.Join("opt", "go", "bin", "go")} {
+		got := CommandEnv(goBin, []string{"HOME=/h", "JK_CACHE_KEY_SEED=fake-seed", "JK_CACHE_REMOTE_TOKEN=fake-token", "JK_REPO_CORP_PASSWORD=fake-pw", "GITHUB_TOKEN=the-shells"})
+		if s := strings.Join(got, "\n"); strings.Contains(s, "fake-") || !strings.Contains(s, "HOME=/h") || !strings.Contains(s, "GITHUB_TOKEN=the-shells") {
+			t.Errorf("CommandEnv(%q) = %q", goBin, got)
+		}
+	}
+}
+
 // TestExecRunnerIgnoresAnotherInstallsGOROOT: a go binary run where GOROOT names another install
 // (seen: jk chose go1.27.4 from the module cache's toolchains while the shell's GOROOT named
 // go1.27.3, and every listing failed on the compiler's version) still runs its own compiler and

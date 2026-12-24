@@ -70,6 +70,29 @@ func (p *Pipeline) Secrets(j *daemon.Job) []string {
 	return secrets.OutsidePaths(append(secrets.Declared(dirs, forwarded, env.lookup), expanded...), places...)
 }
 
+// credentialVars are the variables w's work takes a credential from, set or not and however short
+// what they hold: what a .env file of the root or a member declares, and the variables the settings
+// of its jk.toml files take as one (secrets.CredentialVars). One whose own name reads as a
+// credential need not be here.
+func credentialVars(w *workspace.Workspace) []string {
+	var out []string
+	add := func(dir string, m *workspace.Manifest) {
+		for name := range secrets.ReadDotEnv(filepath.Join(dir, ".env")) {
+			out = append(out, name)
+		}
+		refs, _ := m.EnvUses()
+		out = append(out, secrets.CredentialVars(refs)...)
+	}
+	add(w.Root, w.Manifest)
+	for _, m := range w.Members() {
+		if m.Dir != w.Root {
+			add(m.Dir, m.Manifest)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // withDotEnv is lookup, then the .env file of each of dirs in turn: the environment a manifest's
 // ${NAME} is read from.
 func withDotEnv(lookup func(string) (string, bool), dirs ...string) func(string) (string, bool) {

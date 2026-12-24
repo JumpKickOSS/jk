@@ -203,7 +203,9 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	}
 	// Settings outside the tree that change what Gradle builds or how: keyed by content.
 	for _, f := range settingsFiles(tool, env, plat) {
-		a.Key.Material = append(a.Key.Material, value(f.name, f.digest))
+		item := value(f.name, f.digest)
+		item.Personal = strings.HasPrefix(f.name, "user-") && f.digest != "absent" // it may hold a login
+		a.Key.Material = append(a.Key.Material, item)
 	}
 	what := "Gradle " + tool.Version + " (" + tool.Exe + ")"
 	if tool.Wrapper {

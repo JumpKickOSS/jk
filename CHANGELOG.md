@@ -165,11 +165,14 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   read the same.
 - **A credential the test environment takes from the shell is masked in output.** With
   `[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`, a test that printed the token had it shown and
-  recorded, unless `CI_VALUE` was in a `.env` or named in `[env]`.
+  recorded, unless `CI_VALUE` was in a `.env` or named in `[env]`. Names with `AUTH`, `PWD` or `DSN` as a
+  word (`BASIC_AUTH`, `DB_PWD`, `SENTRY_DSN`) count as credentials too.
+- **`go list` and `git` no longer get jk's own secrets** (the remote cache's token and key seed,
+  `JK_REPO_*`), as other processes a build starts do not.
 - **No cache record holds a value a setting takes from the environment.** Records held it as text, and a
   build that uploads sent it to the remote cache (`DATABASE_URL = "postgres://u:${CI_X}@db"`). A
-  result keyed on a variable's value is now shared only under the team's key seed, and a
-  credential's never. Older records keep what they hold: purge the remote cache, change the
+  result keyed on a variable's value, or on your own `.npmrc`, Maven or Gradle settings, is now shared
+  only under the team's key seed, and a credential's never. Older records keep what they hold: purge the remote cache, change the
   credentials that went into such settings, and delete `~/.jk/cache` and `~/.jk/journal`.
 - **Java: resolving no longer leaves files in the store.** Each version list read from a repository
   left a `.put-*.tmp` file in `~/.jk/store/repos` for good. Downloads now also delete those older

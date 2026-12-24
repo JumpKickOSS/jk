@@ -110,9 +110,13 @@ func ReadRemote(home string, getenv func(string) string) (RemoteSettings, error)
 	}
 	s.FileWrite = file.Cache.RemoteWrite
 	seed, from := strings.TrimSpace(getenv("JK_CACHE_KEY_SEED")), "JK_CACHE_KEY_SEED"
-	if seed == "" && strings.TrimSpace(file.Cache.KeySeedFile) != "" {
+	if path := strings.TrimSpace(file.Cache.KeySeedFile); seed == "" && path != "" {
 		from = "config.toml [cache] key-seed-file"
-		b, err := os.ReadFile(strings.TrimSpace(file.Cache.KeySeedFile))
+		if err := creds.OwnerOnly(path); err != nil {
+			// Still the team's seed: said, and used.
+			fileErr = errors.Join(fileErr, fmt.Errorf("%s: %s is %w", from, path, err))
+		}
+		b, err := os.ReadFile(path)
 		if err != nil {
 			// No seed this machine was told to use: none at all, rather than one other machines lack.
 			s.SeedOff, s.SeedFrom = true, from

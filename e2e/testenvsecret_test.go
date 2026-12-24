@@ -161,16 +161,20 @@ class UrlTest {
 // TestWhatTheTestEnvironmentTakesIsInNoRecord: the value of a shell's variable that [test] env
 // puts into a setting is in no action record, here or on a remote cache, whatever the setting is
 // called and however short the value. Under the team's key seed the test's result is shared and
-// another home with the same shell replays it; without one it stays home.
+// another home with the same shell replays it; without one, or with a credential among the
+// settings, it stays home.
 func TestWhatTheTestEnvironmentTakesIsInNoRecord(t *testing.T) {
 	parallel(t, jvmSlots)
 	values := []string{"fake-pw-81", "fake-auth-82", "zq9x7"}
 	caller := []string{"E2E_X=" + values[0], "E2E_Y=" + values[1], "E2E_Z=" + values[2]}
-	for _, seeded := range []bool{true, false} {
-		t.Run(map[bool]string{true: "a seed", false: "no seed"}[seeded], func(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		seeded, credential bool
+	}{{"a seed", true, false}, {"a seed and a short credential", true, true}, {"no seed", false, false}} {
+		t.Run(tc.name, func(t *testing.T) {
 			srv := cachetest.New()
 			defer srv.Close()
-			if seeded {
+			if tc.seeded {
 				srv.Seed, srv.SeedID = []byte(strings.Repeat("team seed ", 4)), "s1"
 			}
 			user := "" // one user home for both: a suite's own reads of HOME key its result too
@@ -189,8 +193,11 @@ func TestWhatTheTestEnvironmentTakesIsInNoRecord(t *testing.T) {
 				}
 				text := string(b) + `
 [test]
-env = [{ DATABASE_URL = "postgres://u:${E2E_X}@db", DB_PWD = "${E2E_X}", BASIC_AUTH = "${E2E_Y}", PRIVATE_PEM = "${E2E_Y}", API_TOKEN = "${E2E_Z}" }]
+env = [{ DATABASE_URL = "postgres://u:${E2E_X}@db", DB_USER = "${E2E_X}", PRIVATE_PEM = "${E2E_Y}", BUILD = "${E2E_Z}" }]
 `
+				if tc.credential {
+					text = strings.Replace(text, "BUILD =", "API_TOKEN =", 1)
+				}
 				writeAll(t, manifest, text)
 				writeAll(t, filepath.Join(dir, "src/test/java/com/example/UrlTest.java"), testEnvValueTest)
 				return e, dir
@@ -223,13 +230,13 @@ env = [{ DATABASE_URL = "postgres://u:${E2E_X}@db", DB_PWD = "${E2E_X}", BASIC_A
 				clean("the remote cache's record", rec)
 				shared = shared || strings.Contains(rec, "KIND java:test\n")
 			}
-			if shared != seeded || srv.Records() == 0 {
-				t.Errorf("the test's result shared: %v, want %v (%d records)", shared, seeded, srv.Records())
+			if want := tc.seeded && !tc.credential; shared != want || srv.Records() == 0 {
+				t.Errorf("the test's result shared: %v, want %v (%d records)", shared, want, srv.Records())
 			}
 
 			b, dirB := home("0")
 			r = b.run(dirB, caller, filepath.Join(bin, exe("jk")), "-O", "jsonl", "test")
-			want := map[bool]string{true: "cached", false: "succeeded"}[seeded]
+			want := map[bool]string{true: "cached", false: "succeeded"}[tc.seeded && !tc.credential]
 			if st := stepStatuses(t, r.stdout)[". app:java:test"]; r.code != 0 || st != want {
 				t.Errorf("another home: java:test %q, want %q: %s", st, want, tail(r.String(), 20))
 			}

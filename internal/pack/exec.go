@@ -60,8 +60,11 @@ type RunOptions struct {
 	// submitting client's. Every variable an action takes as an input is removed from it and only
 	// the keyed value put back, so a variable keyed as unset is unset in the process. Nil takes
 	// the manager's base environment (Config.Env), the one hosts and workers get.
-	Env      []string
-	Packages PackageFetcher
+	Env []string
+	// Credentials are the variables the job takes a credential from, whatever they are called: a
+	// result keyed on the value of one stays on this machine (Executor.credential).
+	Credentials []string
+	Packages    PackageFetcher
 	// Force runs every action, storing the results, without consulting the cache.
 	Force bool
 	// Offline is the job's setting: every execution is told (ExecuteParams.Offline), and jkd
@@ -148,6 +151,9 @@ type Executor struct {
 	// is resolved with it (WithJobEnv), so a home the client's environment names is found.
 	envOnce sync.Once
 	envMap  map[string]string
+	// seal is envSeal's answer, asked for once.
+	sealOnce sync.Once
+	seal     *action.EnvSeal
 	// keepWorkers: the run trims no worker process when its pools are done (an early run, whose
 	// workers the job's real schedule goes on with).
 	keepWorkers bool
@@ -902,7 +908,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 	p := &prepared{env: map[string]string{}, byName: map[string][]string{}, tcToken: pa.Toolchain,
 		checks: map[string]inputCheck{}}
 	kb := action.NewKey(pa.Kind).Task(pa.ID).Producer(pa.Key.Version)
-	env := x.envKeys(ctx, pa)
+	env := x.envKeys(ctx)
 	seal := func(name, value string, vars []string) string {
 		tok, home := env.token(name, value, vars)
 		if home {
@@ -1096,7 +1102,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 		}
 	}
 	for _, k := range pa.Key.Material {
-		if len(k.Env) > 0 || k.Value != nil && env.hidden.In(*k.Value) {
+		if sealed(k) || k.Value != nil && env.hidden.In(*k.Value) {
 			// It took a value from the environment: a record never holds one.
 			kb.InputToken("key", k.Name, seal("key:"+k.Name, itemText(k), k.Env))
 		} else if k.Value != nil {

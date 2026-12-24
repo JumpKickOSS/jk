@@ -80,6 +80,8 @@ var (
 	ErrSkipped = errors.New("action backend: skipped")
 	// ErrUnavailable: the store could not take a put now; the writer may retry it later.
 	ErrUnavailable = errors.New("action backend: unavailable")
+	// ErrSeedRefused: the store does not give this client a key seed (KeySeeder), or no longer does.
+	ErrSeedRefused = errors.New("action backend: no key seed for this client")
 	// ErrWritesRefused: the store takes no write from this caller for the rest of the build
 	// (forbidden, read-only, unauthenticated); reads go on.
 	ErrWritesRefused = errors.New("action backend: writes refused")
