@@ -138,14 +138,11 @@ func TestFailuresNameFilesOfTheWorkspace(t *testing.T) {
 					seen[c.Test.Case] = true
 					switch {
 					case w.file == "":
-						if c.Location != nil || !strings.Contains(c.Message, "dep.go:5: dep") {
-							t.Errorf("%s: %+v %q, want no location and the file in the message", c.Test.Case, c.Location, c.Message)
+						if c.Location != nil || c.Message != "dep.go:5: dep" {
+							t.Errorf("%s: %+v %q, want no location and the file's name in the message", c.Test.Case, c.Location, c.Message)
 						}
 					case c.Location == nil || c.Location.File != w.file || c.Location.Line != w.line:
 						t.Errorf("%s: located at %+v, want %s:%d", c.Test.Case, c.Location, w.file, w.line)
-					}
-					if flags == nil && strings.Contains(c.Output, filepath.ToSlash(root)+"/") && c.Exception == "" {
-						t.Errorf("%s: its output names its file by path, go test by name: %q", c.Test.Case, c.Output)
 					}
 				}
 				if len(seen) != len(wants) {
@@ -186,6 +183,112 @@ func TestStackFilesOfTheWorkspace(t *testing.T) {
 	}
 }
 
+// TestModulesInOddDirectories: a module of the workspace may be below a hidden directory, or one
+// named as a module cache's or a vendored dependency's; what is below its own is told apart.
+func TestModulesInOddDirectories(t *testing.T) {
+	root := t.TempDir()
+	put := func(name, text string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("go.work", "go 1.25\n\nuse (\n\t./.github/tools\n\t./tools@v2\n\t./app\n)\n")
+	put(".github/tools/go.mod", "module example.com/tools\n\ngo 1.25\n")
+	put("tools@v2/go.mod", "module example.com/tools/v2\n\ngo 1.25\n")
+	put("app/go.mod", "module example.com/app\n\ngo 1.25\n\nreplace example.com/r => ../third/vendor/r\n")
+	for _, c := range []struct{ member, file, want string }{
+		{".github/tools", ".github/tools/a/a.go", "a/a.go"},
+		{"tools@v2", "tools@v2/a/a.go", "a/a.go"},
+		{"app", ".github/tools/a/a.go", "../.github/tools/a/a.go"},
+		{"app", "tools@v2/a/a.go", "../tools@v2/a/a.go"},
+		{"app", "third/vendor/r/r.go", "../third/vendor/r/r.go"},
+		{".github/tools", ".github/tools/vendor/d/d.go", ""},
+		{".github/tools", ".github/tools/.cache/d.go", ""},
+		{"tools@v2", "tools@v2/mod/d@v1.0.0/d.go", ""},
+		{"app", ".cache/d.go", ""},
+	} {
+		put(c.file, "package p\n")
+		if got := newSources(root, filepath.Join(root, filepath.FromSlash(c.member))).locate(filepath.Join(root, filepath.FromSlash(c.file)), 1); got != c.want {
+			t.Errorf("%s from %s: located %q, want %q", c.file, c.member, got, c.want)
+		}
+	}
+}
+
+// TestReportReadInAnotherCheckout: a kept report names its files for the checkout it is read in,
+// and no directory of the machine it was written on.
+func TestReportReadInAnotherCheckout(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	one := locatedTree(t)
+	env, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := filepath.Join(one, "server")
+	cmd := exec.Command("go", slices.Concat(goTest, []string{"./..."})...)
+	cmd.Dir = server
+	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK="+filepath.Join(one, "go.work"))
+	out, _ := cmd.Output() // its tests fail
+	dirs := testjson.NewDirs(server, strings.TrimSpace(string(env)), "")
+	var kept []byte
+	for line := range bytes.Lines(out) {
+		kept = append(kept, dirs.Portable(line)...)
+	}
+	report := filepath.Join(t.TempDir(), "r.jsonl")
+	if err := os.WriteFile(report, kept, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := func(root string) map[string]protocol.TestResult {
+		t.Helper()
+		res, err := New(Options{}).collect(context.Background(), protocol.CollectParams{Root: root, Member: "server", Format: FormatTestJSON, Reports: []string{report}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		by := map[string]protocol.TestResult{}
+		for _, c := range res.Cases {
+			if c.Exception == "" { // a panic's stack is the program's own text
+				by[c.Test.Case] = c
+			}
+		}
+		return by
+	}
+	two := filepath.Join(t.TempDir(), "elsewhere", "two")
+	if err := os.CopyFS(two, os.DirFS(one)); err != nil {
+		t.Fatal(err)
+	}
+	a, b := read(one), read(two)
+	for _, name := range []string{"TestTop", "TestSkip", "one", "TestUtil", "TestOther", "TestExternal"} {
+		x, y := a[name], b[name]
+		if x.Location == nil || y.Location == nil || *x.Location != *y.Location {
+			t.Errorf("%s: located at %+v there, %+v here", name, x.Location, y.Location)
+			continue
+		}
+		at := func(root string) string {
+			return "    " + filepath.ToSlash(filepath.Join(root, "server", filepath.FromSlash(x.Location.File))) + ":"
+		}
+		if !strings.Contains(x.Output, at(one)) || !strings.Contains(y.Output, at(two)) {
+			t.Errorf("%s: output there %q\nhere %q", name, x.Output, y.Output)
+		}
+	}
+	for name, c := range b {
+		if all := c.Message + c.Output; strings.Contains(all, filepath.ToSlash(filepath.Dir(one))) {
+			t.Errorf("%s names the other checkout: %q", name, all)
+		}
+	}
+	if c := b["TestDep"]; c.Message != "dep.go:5: dep" || !strings.Contains(c.Output, "    dep.go:5: dep") {
+		t.Errorf("a file outside the workspace that is not here: %q %q", c.Message, c.Output)
+	}
+	if c := a["TestDep"]; c.Message != "dep.go:5: dep" || !strings.Contains(c.Output, "/dep/dep.go:5: dep") {
+		t.Errorf("a file outside the workspace: %q %q", c.Message, c.Output)
+	}
+}
+
 // TestRaceLineIsNoLocation: the line the testing package adds to a test the race detector failed
 // names testing.go, wherever its toolchain is.
 func TestRaceLineIsNoLocation(t *testing.T) {
@@ -200,7 +303,7 @@ func TestRaceLineIsNoLocation(t *testing.T) {
 {"Action":"fail","Package":"p","Test":"TestR"}
 {"Action":"fail","Package":"p"}
 `, "    "+name+":1867: race detected during execution of test\n")
-		r, err := testjson.Parse(strings.NewReader(stream), newSources(root, root).locate)
+		r, err := testjson.Parse(strings.NewReader(stream), root, newSources(root, root).locate)
 		if err != nil {
 			t.Fatal(err)
 		}

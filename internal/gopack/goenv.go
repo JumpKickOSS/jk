@@ -54,6 +54,8 @@ type goEnv struct {
 	listKey string
 	cc      string // the C compiler found on PATH ("" when cgo is off or none is found)
 	ccTag   string // the compiler's stamp, folded: an upgrade in place changes it
+	// goroot and modcache are where the toolchain and the module cache are.
+	goroot, modcache string
 }
 
 // passed are the keyed values a go process is handed explicitly: all but the ones the go command
@@ -122,7 +124,7 @@ func (c *goEnvCache) resolve(ctx context.Context, r golist.Runner, goBin, dir st
 	if err := json.Unmarshal(out, &all); err != nil {
 		return nil, fmt.Errorf("go env -json: %w", err)
 	}
-	ge := &goEnv{keyed: map[string]string{}}
+	ge := &goEnv{keyed: map[string]string{}, goroot: all["GOROOT"], modcache: all["GOMODCACHE"]}
 	for k, v := range all {
 		if !unkeyedGoEnv[k] {
 			ge.keyed[k] = v

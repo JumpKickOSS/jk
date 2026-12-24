@@ -1,11 +1,13 @@
-// Package testwatch is `jk gotest`: it runs a go test -json command, passing its stream through
-// unchanged, and takes a package's test binary for hung when it runs far longer than the package
-// took before.
+// Package testwatch is `jk gotest`: it runs a go test -json command, passing its stream through,
+// and takes a package's test binary for hung when it runs far longer than the package took before.
+//
+// The stream is kept as the run's result and may be read in another checkout or on another machine,
+// so the one thing changed in it is the file a testing.T line starts with under -fullpath
+// (testjson.Portable).
 //
 // go test is run as the caller wrote it: no -timeout is added, so go's own test cache keeps the
 // key a plain go test run has (it keys a package's cached result on -timeout), and a -timeout the
-// caller set still applies. The Go pack runs a test action through it unless the caller bounds
-// the run itself (a -timeout in the request's flags or GOFLAGS).
+// caller set still applies: the Go pack then asks for no watch (-unwatched).
 //
 // The watch reads the stream as go test writes it: a package's "start" (written as its test
 // binary starts: what the go command compiled before it is not the package's time), the tests
@@ -106,6 +108,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("jk "+Command, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	timesFile := fs.String("times", "", "a TestTimes file: what each package took before")
+	unwatched := fs.Bool("unwatched", false, "cut no package: the command bounds its own run")
+	goroot := fs.String("goroot", "", "the toolchain's GOROOT")
+	modcache := fs.String("modcache", "", "the module cache (GOMODCACHE)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -136,8 +141,14 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	w := newWatch(stdout, times.Containers, Floor(), osProcs{parent: cmd.Process.Pid, end: func() { _ = cmd.Process.Kill() }})
+	if wd, err := os.Getwd(); err == nil {
+		w.dirs = testjson.NewDirs(wd, *goroot, *modcache)
+	}
 	done := make(chan struct{})
 	go func() {
+		if *unwatched {
+			return
+		}
 		tick := time.NewTicker(250 * time.Millisecond)
 		defer tick.Stop()
 		for {
@@ -199,6 +210,7 @@ type watch struct {
 	order  []string
 	ended  bool
 	exeExt string
+	dirs   *testjson.Dirs // nil: files as go names them
 }
 
 type pkgRun struct {
@@ -230,11 +242,11 @@ type event struct {
 	Output  string
 }
 
-// line passes one line of the stream through and follows it.
+// line passes one line of the stream through (its files portable: dirs) and follows it.
 func (w *watch) line(b []byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	_, _ = w.out.Write(b)
+	_, _ = w.out.Write(w.dirs.Portable(b))
 	var ev event
 	if len(b) == 0 || b[0] != '{' || json.Unmarshal(b, &ev) != nil || ev.Package == "" {
 		return

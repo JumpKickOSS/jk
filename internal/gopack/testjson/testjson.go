@@ -24,6 +24,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -50,6 +51,8 @@ type Event struct {
 	// running then with how long it had run (ms).
 	BoundMs int64            `json:",omitempty"`
 	Running map[string]int64 `json:",omitempty"`
+	// FromMember: the file Output starts with is relative to the member's directory (Portable).
+	FromMember bool `json:",omitempty"`
 }
 
 // CutAction is the event jk's watch of a go test run (jk gotest) writes into the stream when a
@@ -105,9 +108,10 @@ type Locate func(file string, line int) string
 // asPrinted is every file as the test printed it.
 func asPrinted(file string, _ int) string { return file }
 
-// Parse reads a go test -json stream. locate finds the files its tests name (nil: as printed); a
-// file it does not find is no case's location.
-func Parse(r io.Reader, locate Locate) (*Result, error) {
+// Parse reads a go test -json stream of the member at directory member ("" for a stream not written
+// portable, Dirs). locate finds the files its tests name (nil: as printed); a file it does not find
+// is no case's location.
+func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
 	if locate == nil {
 		locate = asPrinted
 	}
@@ -218,7 +222,8 @@ func Parse(r io.Reader, locate Locate) (*Result, error) {
 		}
 		switch ev.Action {
 		case "output":
-			t.output.WriteString(shown(ev.Output))
+			ev.Output = ev.local(member)
+			t.output.WriteString(ev.Output)
 			switch ev.OutputType {
 			case "frame":
 			case "error", "error-continue":
@@ -366,15 +371,6 @@ var fileLine = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`^\s+((?:[A-Za-z]:)?[\\/].*?\.go|[^\s:]+\.go):(\d+): ?(.*)$`)
 })
 
-// fullPath is the directory in the first line of a testing.T message under -fullpath.
-var fullPath = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`^(    )(?:[A-Za-z]:)?[\\/](?:.*?[\\/])??([^\\/]+?\.go:\d+: )`)
-})
-
-// shown is a line of a test's output as go test prints it without -fullpath, which jk adds: the
-// file's base name alone.
-func shown(line string) string { return fullPath().ReplaceAllString(line, "$1$2") }
-
 // raceLine is what the testing package reports, at a line of its own, of a test the race detector
 // failed.
 const raceLine = "race detected during execution of test"
@@ -426,7 +422,7 @@ func caseOf(t *testState, container []string, leaf string, outcome protocol.Test
 
 // messageOf joins the lines of the first reported error ("    f_test.go:12: msg" and its
 // indented continuation lines) and returns its location. A file in does not find stays in the
-// message, as printed.
+// message by its base name.
 func messageOf(lines []string, in Locate) (string, *protocol.Location) {
 	var msg []string
 	var loc *protocol.Location
@@ -445,7 +441,8 @@ func messageOf(lines []string, in Locate) (string, *protocol.Location) {
 				loc = &protocol.Location{File: file, Line: line}
 				msg = append(msg, m[3])
 			} else {
-				msg = append(msg, strings.TrimSpace(l))
+				// Its base name reads well; the output has the path.
+				msg = append(msg, path.Base(strings.ReplaceAll(m[1], `\`, "/"))+":"+m[2]+": "+m[3])
 			}
 			continue
 		}
@@ -542,7 +539,7 @@ func ParseCompilerOutput(text string) []protocol.Diagnostic {
 // ParseBuildJSON reads go build -json (BuildEvents; non-JSON lines are build output too) into
 // diagnostics keyed "go:build:<import path>".
 func ParseBuildJSON(r io.Reader) ([]protocol.Diagnostic, error) {
-	res, err := Parse(r, nil)
+	res, err := Parse(r, "", nil)
 	if err != nil {
 		return nil, err
 	}

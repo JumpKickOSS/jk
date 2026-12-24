@@ -23,7 +23,7 @@ import (
 )
 
 // KeyVersion is the pack's key scheme; bump it to invalidate every Go action.
-const KeyVersion = "go-1"
+const KeyVersion = "go-2"
 
 // Plan granularity (why so few actions)
 //
@@ -659,12 +659,22 @@ func goArgv(args ...string) []string { return append([]string{"${toolchain}/bin/
 // testArgv runs go test with args under jk gotest (testwatch), which takes a package's test binary
 // for hung when it runs far longer than the package took before (${testTimes}). go test itself
 // is run as written: no -timeout is added, so its cache keys a package's result as a plain run's.
-// A -timeout the request or GOFLAGS gives is the caller's bound, and the run is not watched.
+// A -timeout the request or GOFLAGS gives is the caller's bound, and the run is not watched. jk
+// gotest also writes the report portable, which is why it runs then too.
 func (pc *planCtx) testArgv(args []string) []string {
-	if pc.watch == "" || boundsTimeout(pc.req.TestFlags) || boundsTimeout(pc.goFlags()) {
+	if pc.watch == "" {
 		return goArgv(args...)
 	}
-	return append([]string{pc.watch, testwatch.Command, "-times", "${testTimes}", "--"}, goArgv(args...)...)
+	argv := []string{pc.watch, testwatch.Command}
+	if boundsTimeout(pc.req.TestFlags) || boundsTimeout(pc.goFlags()) {
+		argv = append(argv, "-unwatched")
+	} else {
+		argv = append(argv, "-times", "${testTimes}")
+	}
+	if pc.goenv != nil {
+		argv = append(argv, "-goroot", pc.goenv.goroot, "-modcache", pc.goenv.modcache)
+	}
+	return append(append(argv, "--"), goArgv(args...)...)
 }
 
 // captured is an exec that writes both of the go command's streams to one declared report

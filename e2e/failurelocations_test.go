@@ -3,11 +3,86 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// A passed run replayed in another checkout of the same files (the same content and times: cp -a)
+// names that checkout's files, not those of the one that ran it.
+func TestReplayedTestIsLocatedInItsOwnCheckout(t *testing.T) {
+	e := newEnv(t)
+	top := t.TempDir()
+	one, two := filepath.Join(top, "one"), filepath.Join(top, "two")
+	for name, text := range map[string]string{
+		"jk.toml":              "name = \"p\"\nversion = \"0.1.0\"\n",
+		"go.mod":               "module example.com/p\n\ngo 1.25\n",
+		"internal/a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestLater(t *testing.T) { t.Skip(\"later\") }\n",
+	} {
+		p := filepath.Join(one, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, p, text)
+	}
+	for i, dir := range []string{one, two} {
+		if dir == two {
+			copyWithTimes(t, one, two)
+		}
+		r := e.jk(dir, "-O", "jsonl", "test")
+		if r.code != 0 {
+			t.Fatalf("test: %s", r)
+		}
+		found := false
+		for _, l := range strings.Split(r.stdout, "\n") {
+			var ev struct{ Result map[string]any }
+			if json.Unmarshal([]byte(l), &ev) != nil || jobj(ev.Result["test"])["case"] != "TestLater" {
+				continue
+			}
+			found = true
+			at := jobj(ev.Result["location"])
+			if at["file"] != "internal/a/a_test.go" || jnum(at["line"]) != 5 || ev.Result["message"] != "later" {
+				t.Errorf("checkout %d: %v", i+1, ev.Result)
+			}
+			if i == 1 && ev.Result["replayedFrom"] == nil {
+				t.Errorf("the second checkout ran the test: this shows nothing: %v", ev.Result)
+			}
+			if out := fmt.Sprint(ev.Result["output"]); i == 1 && strings.Contains(out, filepath.ToSlash(one)) {
+				t.Errorf("the second checkout shows the first's path: %q", out)
+			}
+		}
+		if !found {
+			t.Fatalf("no TestLater: %s", r)
+		}
+	}
+}
+
+// copyWithTimes is cp -a of a tree of files and directories.
+func copyWithTimes(t *testing.T, from, to string) {
+	t.Helper()
+	if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+		t.Fatal(err)
+	}
+	err := filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, p)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if err := os.Chmod(filepath.Join(to, rel), info.Mode().Perm()); err != nil {
+			return err
+		}
+		return os.Chtimes(filepath.Join(to, rel), info.ModTime(), info.ModTime())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 // Failed tests are located in files that exist, relative to the workspace, in every channel an
 // agent reads: the -O jsonl events, jk-results.md and the MCP verdict. The Go failures are in a

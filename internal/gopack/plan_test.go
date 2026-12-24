@@ -792,9 +792,11 @@ func TestTestStepRerun(t *testing.T) {
 // TestTestStepWatch: the test step runs go test under jk gotest, which bounds a hung test from
 // what the packages took before (${testTimes}); go test's own arguments are the caller's, with no
 // -timeout added, so its cache keys a package's result as a plain run's. A -timeout the request
-// or GOFLAGS gives is the caller's bound: go test runs alone.
+// or GOFLAGS gives is the caller's bound: jk gotest then cuts nothing, and only keeps the report
+// portable.
 func TestTestStepWatch(t *testing.T) {
-	watch := []string{filepath.Join("${pack}", "jk"), "gotest", "-times", "${testTimes}", "--"}
+	watch := []string{filepath.Join("${pack}", "jk"), "gotest", "-times", "${testTimes}"}
+	unwatched := []string{filepath.Join("${pack}", "jk"), "gotest", "-unwatched"}
 	for _, c := range []struct {
 		name     string
 		req      *protocol.BuildRequest
@@ -821,9 +823,14 @@ func TestTestStepWatch(t *testing.T) {
 			if got := slices.Equal(argv[:min(len(watch), len(argv))], watch); got != c.watched {
 				t.Errorf("argv %q: watched %v, want %v", argv, got, c.watched)
 			}
-			if c.watched {
-				argv = argv[len(watch):]
+			if !c.watched && !slices.Equal(argv[:min(len(unwatched), len(argv))], unwatched) {
+				t.Errorf("argv %q: want jk gotest without its watch", argv)
 			}
+			end := slices.Index(argv, "--")
+			if end < 0 || !slices.Contains(argv[:end], "-goroot") || !slices.Contains(argv[:end], "-modcache") {
+				t.Fatalf("argv %q", argv)
+			}
+			argv = argv[end+1:]
 			if argv[0] != "${toolchain}/bin/go" || argv[1] != "test" || argv[2] != "-json" {
 				t.Errorf("go test argv %q", argv)
 			}

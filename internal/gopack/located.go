@@ -12,8 +12,7 @@ import (
 
 // goTest is every go test's start. -fullpath has testing.T print a file's path, not its base name
 // alone, which names no file once two packages, or a dependency, have one of that name; the go
-// command caches a test's result under it as without it. What a person is shown keeps the base
-// name (testjson).
+// command caches a test's result under it as without it. The path is kept portable (testwatch).
 var goTest = []string{"test", "-json", "-fullpath"}
 
 // sources finds the file a go test run names in a member: by its absolute path, or with -trimpath
@@ -24,16 +23,25 @@ type sources struct {
 	// modules are the workspace's modules a -trimpath build may name: the member's and its go.work's,
 	// the longest path first.
 	modules []module
+	// dirs are the directories of the workspace's own modules: the member's, its go.work's and
+	// those it replaces modules with.
+	dirs []string
 }
 
 type module struct{ path, dir string }
 
 func newSources(root, dir string) *sources {
-	s := &sources{root: root, dir: dir}
+	s := &sources{root: root, dir: dir, dirs: []string{dir}}
 	add := func(dir string) {
 		if b, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
 			if mf, err := ParseModFile("go.mod", b); err == nil && mf.Module != "" {
 				s.modules = append(s.modules, module{mf.Module, dir})
+				s.dirs = append(s.dirs, dir)
+				for _, r := range mf.Replace {
+					if r.IsLocal() {
+						s.dirs = append(s.dirs, joined(dir, r.New))
+					}
+				}
 			}
 		}
 	}
@@ -42,10 +50,7 @@ func newSources(root, dir string) *sources {
 		if b, err := os.ReadFile(filepath.Join(d, "go.work")); err == nil {
 			if mf, err := ParseModFile("go.work", b); err == nil {
 				for _, use := range mf.Use {
-					if use = filepath.FromSlash(use); !filepath.IsAbs(use) {
-						use = filepath.Join(d, use)
-					}
-					add(use)
+					add(joined(d, use))
 				}
 			}
 			break
@@ -84,7 +89,7 @@ func (s *sources) relative(abs string) string {
 	if st, err := os.Stat(abs); err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
-	if r, ok := under(s.root, s.dir, abs); ok {
+	if r, ok := under(s.root, s.dir, s.dirs, abs); ok {
 		return r
 	}
 	// The go command names files by their real path, the workspace may be asked for by a link.
@@ -94,17 +99,30 @@ func (s *sources) relative(abs string) string {
 	if err1 != nil || err2 != nil || err3 != nil {
 		return ""
 	}
-	r, _ := under(root, dir, real)
+	dirs := make([]string, 0, len(s.dirs))
+	for _, d := range s.dirs {
+		if d, err := osfile.EvalLinks(d); err == nil {
+			dirs = append(dirs, d)
+		}
+	}
+	r, _ := under(root, dir, dirs, real)
 	return r
 }
 
 // under is abs relative to dir when it is a file of the workspace's own below root: not one in a
 // directory that holds others' code there, a vendored dependency, a module cache's
-// module@version, or a hidden directory (a tool's home, with a toolchain or a cache in it).
-func under(root, dir, abs string) (string, bool) {
+// module@version, or a hidden directory (a tool's home, with a toolchain or a cache in it). Only
+// the directories below the module the file is in count (of own, the workspace's modules' ones): a
+// module of the workspace may itself be in .github/tools, or tools@v2.
+func under(root, dir string, own []string, abs string) (string, bool) {
 	r, err := filepath.Rel(root, abs)
 	if err != nil || !filepath.IsLocal(r) {
 		return "", false
+	}
+	for _, d := range own {
+		if in, err := filepath.Rel(d, abs); err == nil && filepath.IsLocal(in) && len(in) < len(r) {
+			r = in
+		}
 	}
 	dirs := strings.Split(filepath.ToSlash(filepath.Dir(r)), "/")
 	if slices.ContainsFunc(dirs, func(d string) bool {
@@ -114,6 +132,14 @@ func under(root, dir, abs string) (string, bool) {
 	}
 	r, err = filepath.Rel(dir, abs)
 	return filepath.ToSlash(r), err == nil
+}
+
+// joined is path, as a go.mod or go.work in dir writes it.
+func joined(dir, path string) string {
+	if path = filepath.FromSlash(path); filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(dir, path)
 }
 
 // hasLine reports whether file has a line n.

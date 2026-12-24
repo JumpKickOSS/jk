@@ -610,7 +610,7 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 		}
 		switch format {
 		case FormatTestJSON:
-			r, err := testjson.Parse(strings.NewReader(string(data)), src.locate)
+			r, err := testjson.Parse(strings.NewReader(string(data)), src.dir, src.locate)
 			if err != nil {
 				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
 			}

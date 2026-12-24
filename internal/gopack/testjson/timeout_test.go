@@ -126,7 +126,7 @@ func TestPausedTestIsStoppedNotFailed(t *testing.T) {
 {"Action":"output","Package":"p","Test":"TestHang","Output":"panic: test timed out after 1s\n\trunning tests:\n\t\tTestHang (1s)\n\ngoroutine 6 [select (no cases)]:\np.TestHang(0x1)\n\t/src/p/h_test.go:5 +0x1\ntesting.tRunner(0x1, 0x2)\n\t/go/src/testing/testing.go:1690 +0xf4\n"}
 {"Action":"fail","Package":"p","Elapsed":1.0}
 `
-	r, err := Parse(strings.NewReader(in), nil)
+	r, err := Parse(strings.NewReader(in), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestWatchCutsTheRunningTests(t *testing.T) {
 		{"ended", noDump.String(), "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r, err := Parse(strings.NewReader(c.stream), nil)
+			r, err := Parse(strings.NewReader(c.stream), "", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -221,7 +221,7 @@ func TestCutThatLostTheRaceIsNoCut(t *testing.T) {
 `, true, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r, err := Parse(strings.NewReader(c.stream), nil)
+			r, err := Parse(strings.NewReader(c.stream), "", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
