@@ -454,10 +454,6 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 		// that was missing. The price is the host's answer at every ask, of a build or of an
 		// editor that reads a broken member, until the error is mended.
 		return notKept("it holds an error")
-	case unknownSuites(result):
-		// The request fails for it unless another pack has the suite, and what would make it
-		// known is where the pack found nothing to report.
-		return notKept("it does not know a suite asked for")
 	case r != nil && r.Uncacheable != "":
 		return notKept("uncacheable: " + r.Uncacheable)
 	case !keep():
@@ -511,12 +507,6 @@ func answerFailed(result any) bool {
 		return anyError(r.Diagnostics)
 	}
 	return false
-}
-
-// unknownSuites reports whether a planning answer names suites it was asked for and does not know.
-func unknownSuites(result any) bool {
-	r, ok := result.(*protocol.PlanResult)
-	return ok && len(r.UnknownSuites) > 0
 }
 
 func anyError(ds []protocol.Diagnostic) bool {

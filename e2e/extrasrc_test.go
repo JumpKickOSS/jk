@@ -102,6 +102,99 @@ func TestJavaExtraTestSourcesThroughThePlanCache(t *testing.T) {
 	}
 }
 
+// TestJavaSuiteCreatedLaterMixed: in a workspace of two packs, an answer that knows no such suite
+// is kept like any other, by the daemon and across a restart, and starts no host; the suite is
+// noticed once it is there, whichever selection runs it.
+func TestJavaSuiteCreatedLaterMixed(t *testing.T) {
+	parallel(t, jvmSlots)
+	needNode(t)
+	for _, c := range []struct{ name, layout, main, test, suite string }{
+		{"traditional", "", "src/main/java/", "src/test/java/", "src/perf/java/"},
+		{"simple", "layout = \"simple\"\n", "src/", "test/src/", "perf/src/"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := javaEnv(t)
+			e.vars = append(e.vars, "JK_PLAN_CACHE_DEBUG=1")
+			dir := t.TempDir()
+			write := func(rel, body string) { writeFile(t, filepath.Join(dir, rel), body) }
+			write("jk.toml", "name = \"shop\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"a\", \"b\", \"web\"]\n")
+			for _, m := range []string{"a", "b"} {
+				write(m+"/jk.toml", "name = \""+m+"\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n"+c.layout+
+					"\n[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n")
+				write(m+"/"+c.main+"A.java", "/** A. */\npublic final class A {\n    private A() {}\n}\n")
+				write(m+"/"+c.test+"ATest.java", junitClass("ATest", ""))
+			}
+			write("web/jk.toml", "name = \"web\"\npack = \"node\"\n\n[node]\nversion = 18\n")
+			write("web/package.json", `{ "name": "web", "version": "1.0.0", "private": true, "scripts": { "test": "node --test" } }`+"\n")
+			write("web/package-lock.json", `{ "name": "web", "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": { "": { "name": "web", "version": "1.0.0" } } }`+"\n")
+			write("web/test/web.test.mjs", "import test from \"node:test\";\ntest(\"passes\", () => {});\n")
+
+			// kept runs jk test with args until the Java pack's plan comes from the cache. The node
+			// pack keeps none, so the plan's label does not say it; jkd's log does.
+			asked := func() int { return strings.Count(planCacheLog(e), "pack java: plan/actions not ") }
+			kept := func(code int, args ...string) {
+				t.Helper()
+				time.Sleep(fstamp.DefaultRacyWindow + 200*time.Millisecond)
+				for range 4 {
+					before := asked()
+					r := e.jk(dir, append([]string{"test"}, args...)...)
+					if r.code != code {
+						t.Fatalf("jk test %v: want exit %d: %s", args, code, r)
+					}
+					if asked() == before {
+						return
+					}
+				}
+				t.Fatalf("the plan of jk test %v is never kept; jkd's plan cache said:\n%s", args, planCacheLog(e))
+			}
+			restart := func() {
+				t.Helper()
+				if r := e.jk(dir, "daemon", "stop"); r.code != 0 {
+					t.Fatalf("daemon stop: %s", r)
+				}
+			}
+			named, all, guard := []string{"-s", "perf"}, []string{"-A"}, []string{"-g"}
+			routes := [][]string{named, all, guard}
+			if r := firstJavaBuild(t, e, dir, "test", "-A"); r.code != 0 {
+				t.Fatalf("first run: %s", r)
+			}
+			for _, stopped := range []bool{false, true} {
+				kept(2, named...)
+				kept(0, all...)
+				kept(0, guard...)
+				if stopped {
+					restart()
+					before, started := asked(), hostStarts(e)
+					if r := e.jk(dir, append([]string{"test"}, named...)...); r.code != 2 || !strings.Contains(r.stdout+r.stderr, "unknown test suite perf") {
+						t.Errorf("after a restart: want the suite refused: %s", r)
+					}
+					if asked() != before || hostStarts(e) != started {
+						t.Errorf("after a restart the refusal asked the host; jkd's plan cache said:\n%s", planCacheLog(e))
+					}
+					restart()
+				}
+				write("a/"+c.suite+"Broken.java", "class Broken {\n")
+				for _, args := range routes {
+					if r := e.jk(dir, append([]string{"test"}, args...)...); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Broken.java") {
+						t.Errorf("jk test %v (daemon restarted: %v) did not compile the new suite: %s", args, stopped, r)
+					}
+				}
+				if err := os.RemoveAll(filepath.Join(dir, "a", strings.SplitAfter(c.suite, "perf")[0])); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// One member has the suite, the other gets it.
+			write("a/"+c.suite+"FlowTest.java", junitClass("FlowTest", ""))
+			kept(0, named...)
+			write("b/"+c.suite+"Broken.java", "class Broken {\n")
+			if r := e.jk(dir, append([]string{"test"}, named...)...); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Broken.java") {
+				t.Errorf("a second member's new suite was not compiled: %s", r)
+			}
+		})
+	}
+}
+
 // junitClass is a JUnit class of one test whose body is body.
 func junitClass(name, body string) string {
 	return "import org.junit.jupiter.api.Test;\n\nclass " + name + " {\n    @Test\n    void t() {\n        " + body + "\n    }\n}\n"

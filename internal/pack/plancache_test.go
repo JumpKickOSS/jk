@@ -785,7 +785,7 @@ func TestPlanCacheKeepsOnlyWhatItCanJudge(t *testing.T) {
 		{name: "reads reported", reads: &protocol.PlanReads{}, kept: true},
 		{name: "a warning", reads: &protocol.PlanReads{}, diag: protocol.SeverityWarning, kept: true},
 		{name: "an error", reads: &protocol.PlanReads{}, diag: protocol.SeverityError, kept: false},
-		{name: "a suite asked for and not there", reads: &protocol.PlanReads{}, lacks: []string{"perf"}, kept: false},
+		{name: "a suite asked for and not there", reads: &protocol.PlanReads{}, lacks: []string{"perf"}, kept: true},
 		{name: "uncached kind", reads: &protocol.PlanReads{}, kinds: []string{"toy:compile"}, kept: false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
