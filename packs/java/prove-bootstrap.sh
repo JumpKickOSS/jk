@@ -9,8 +9,8 @@
 # <scratch> (default a new directory under /var/tmp, removed on success) gets stage 2's checkout.
 set -eu
 : "${JK_PACK_BUILD_HOME:?set JK_PACK_BUILD_HOME=/var/tmp/<dir>, the home the pack was built in}"
-here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/../.." && pwd)
+here=$(cd "$(dirname "$0")" && pwd -P) # jkd names real paths
+root=$(cd "$here/../.." && pwd -P)
 [ -f "$here/describe.json" ] || { echo "prove-bootstrap.sh: assemble the pack first (packs/java/assemble.sh)" >&2; exit 2; }
 keep=${1:-}
 work=${keep:-$(mktemp -d /var/tmp/jk-stage2.XXXXXX)}
@@ -34,6 +34,8 @@ buildenv=$("$here/build-home.sh" "$JK_PACK_BUILD_HOME")
 trap '"$here/build-home.sh" "$JK_PACK_BUILD_HOME" --stop || true' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# One a killed run left could answer with another pack.
+"$here/build-home.sh" "$JK_PACK_BUILD_HOME" --stop
 jk=$(printf '%s\n' "$buildenv" | sed -n 's/^JK_HOME=//p')/bin/jk
 relock() {
     # shellcheck disable=SC2086 # one VAR=value per word is wanted
@@ -80,7 +82,19 @@ if ! diff "$work/pins.committed" "$work/pins.stage2"; then
     echo "prove-bootstrap.sh: this pack locks other files than packs/java/jvm/jk-lock.toml pins" >&2
     exit 1
 fi
-JK_PACK_BUILT_BY="$work/packs" "$work/src/packs/java/assemble.sh"
+# Which jars each plugin is laid down with: the released pack's answer on the checkout, whose lock
+# pins the same files as the copy's (just compared). The pack under proof builds here, but the
+# released jk does not send the outputRoot its ide/model needs. So ide/model is outside this proof
+# until the pin moves to a release that sends it: then delete this step and JK_PACK_MODEL.
+# shellcheck disable=SC2086 # one VAR=value per word is wanted
+(cd "$here/jvm" && env $buildenv "$jk" ide --print-model --no-sources) > "$work/model.released"
+"$here/build-home.sh" "$JK_PACK_BUILD_HOME" --stop # started without the pack under proof
+sed "s|$here/jvm|$tree|g" "$work/model.released" > "$work/model.json"
+if ! grep -qF "\"wsRoot\":\"$tree\"" "$work/model.json" || grep -qF "$here/jvm" "$work/model.json"; then
+    echo "prove-bootstrap.sh: the released pack's model does not name $tree: its plugins would be stage 1's" >&2
+    exit 1
+fi
+JK_PACK_MODEL="$work/model.json" JK_PACK_BUILT_BY="$work/packs" "$work/src/packs/java/assemble.sh"
 differ=0
 for d in lib plugins; do
     # lib/SOURCE names the checkout a pack was built in.

@@ -12,6 +12,8 @@
 #   JK_PACK_HOST_TREE   the Java tree to build (default: jvm/ beside this script)
 #   JK_PACK_BUILT_BY    a directory of packs (<dir>/java/pack.json) the jk builds with instead of its
 #                       release's own (prove-bootstrap.sh: the pack rebuilt by itself)
+#   JK_PACK_MODEL       what the build resolves, when it is known (prove-bootstrap.sh): the file is
+#                       taken in place of asking the jk that builds
 #   JK_PACK_PLUGINS     the jk plugins laid down in plugins/ (default: the ones the pack's plugin
 #                       bridge carries, and jk's Kotlin and Groovy compilers); "none" lays down none
 #   JAVA_HOME           the JDK (25 or later) that builds the pack and runs the host once to
@@ -33,6 +35,7 @@ java=${JAVA_HOME:+$JAVA_HOME/bin/}java
 if [ -n "${JK_PACK_BUILD_HOME:-}" ]; then
     buildenv=$("$here/build-home.sh" "$JK_PACK_BUILD_HOME")
     trap '"$here/build-home.sh" "$JK_PACK_BUILD_HOME" --stop' EXIT
+    "$here/build-home.sh" "$JK_PACK_BUILD_HOME" --stop # one a killed run left could hold another pack
     # shellcheck disable=SC2086 # one VAR=value per word is wanted
     run() { env $buildenv ${JK_PACK_BUILT_BY:+"JK_PACKS=$JK_PACK_BUILT_BY"} "$@"; }
     jk=$(printf '%s\n' "$buildenv" | sed -n 's/^JK_HOME=//p')/bin/jk
@@ -50,7 +53,12 @@ if [ "${JK_PACK_NO_BUILD:-}" != 1 ]; then
     set -- -m server/pack-host
     for p in $plugins; do set -- "$@" -m "plugins/$p"; done
     # A pack that builds itself is no proof when its jars come from the cache: -F runs every action.
-    (cd "$tree" && run "$jk" build -S ${JK_PACK_BUILT_BY:+-F} "$@" && run "$jk" ide --print-model --no-sources > "$model")
+    (cd "$tree" && run "$jk" build -S ${JK_PACK_BUILT_BY:+-F} "$@")
+    if [ -n "${JK_PACK_MODEL:-}" ]; then
+        cp "$JK_PACK_MODEL" "$model"
+    else
+        (cd "$tree" && run "$jk" ide --print-model --no-sources > "$model")
+    fi
 fi
 if [ ! -f "$target/jk-pack-host.jar" ] || [ ! -d "$target/lib" ]; then
     echo "assemble.sh: $target has no jk-pack-host.jar and lib/; build server/pack-host first" >&2
