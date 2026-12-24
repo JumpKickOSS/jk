@@ -5,33 +5,30 @@ import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Whether a lock a member resolves frozen from covers what its manifest asks for. jkd resolves
- * frozen while the manifests' digest matches the one the lock was written for, so a lock jk wrote
- * without a row it should hold (by a resolve that failed part-way, or for other platforms; one
- * changed since is refused where it is read, {@code LockSection}) is otherwise found late and named
- * wrongly: a class missing at compile, a step the plan never made. The plan refuses it at once
- * instead, naming what the lock lacks and {@code jk lock}, which completes it.
+ * frozen while the manifests' digest matches the one the lock was written for, so what a build
+ * lacks is what the lock itself says: an artifact no repository published for this platform, or
+ * that it was made for other platforms ({@code [java.resolve] lock-platforms}). A lock jk wrote
+ * without a row it should hold (by a resolve that failed part-way; one changed since is refused
+ * where it is read, {@code LockSection}) is otherwise found late and named wrongly: a class missing
+ * at compile, a step the plan never made. The plan refuses each at once instead, naming what is
+ * lacking and the way out.
  *
- * <p>What is checked costs a walk of the lock's rows: every artifact a row depends on has a row,
- * every edge whose classifier names the platform has a row for the platform this host builds for
- * (a lock covers the platforms its manifest names, every release platform by default), every
- * declared plugin has its {@code plugin} row at the bytes it declares with its closure, and
- * every closure a carried plugin resolves for the lock (Quarkus's extensions' deployment
- * closure) has its {@code tool} row.
+ * <p>What is checked beside that costs a walk of the lock's rows: every artifact a row depends on
+ * has a row, every declared plugin has its {@code plugin} row at the bytes it declares with its
+ * closure, and every closure a carried plugin resolves for the lock (Quarkus's extensions'
+ * deployment closure) has its {@code tool} row.
  */
 final class FrozenCoverage {
 
@@ -44,15 +41,6 @@ final class FrozenCoverage {
         static Gap of(String what) {
             return new Gap(what, "run `jk lock` to complete it");
         }
-
-        /** {@code ga}'s artifact for {@code platform}, which the lock was made for: no repository had it. */
-        static Gap unpublished(String what, String ga, String platform) {
-            return new Gap(
-                    what,
-                    "no repository published it for " + platform + " when the lock was written, so `jk lock` adds it"
-                            + " only once one does; where nothing needs it, leave it out on every platform with"
-                            + " `exclude = [\"" + ga + "\"]` on the dependency that brings it");
-        }
     }
 
     /**
@@ -62,8 +50,9 @@ final class FrozenCoverage {
      */
     static @Nullable Gap gap(Lockfile lock, JkBuild eff, Path dir, Set<String> siblings) {
         Platform host = Platform.host();
-        Gap row = missingRow(lock, siblings, host);
-        if (row == null) row = missingPlatform(lock, host);
+        Gap row = unpublished(lock, host);
+        if (row == null) row = otherPlatforms(lock, host);
+        if (row == null) row = missingRow(lock, siblings);
         if (row == null) row = missingPlugin(lock, eff, dir);
         if (row != null || !PluginShapes.anyLockClosure(eff, dir)) return row;
         List<PluginContributions.LockClosureDep> carried = new ArrayList<>();
@@ -86,74 +75,60 @@ final class FrozenCoverage {
         return null;
     }
 
-    /**
-     * The first artifact a row of {@code lock} that a build for {@code host} takes depends on that has
-     * no row, said, or null. Another platform's row may name one no repository publishes: that is that
-     * platform's gap. A row several platforms take may name one for each: it lacks the host's alone,
-     * which {@link #missingPlatform} says while another of them has a row. One platform's row needs
-     * every artifact it names.
-     */
-    static @Nullable Gap missingRow(Lockfile lock, Set<String> siblings, @Nullable Platform host) {
-        String word = host == null ? null : host.word();
-        Set<String> names = new HashSet<>();
-        Set<String> perPlatform = new HashSet<>();
-        for (Lockfile.Artifact a : lock.artifacts()) {
-            names.add(a.name());
-            if (!a.platforms().isEmpty()) perPlatform.add(a.name());
-        }
-        for (Lockfile.Artifact a : lock.artifacts()) {
-            if (!a.takenOn(word)) continue;
-            Set<String> elsewhere = new HashSet<>();
-            if (a.platforms().size() > 1) {
-                for (String dep : a.deps()) if (perPlatform.contains(name(dep))) elsewhere.add(ga(name(dep)));
-            }
-            for (String dep : a.deps()) {
-                String name = name(dep);
-                if (names.contains(name) || siblings.contains(ga(name)) || elsewhere.contains(ga(name))) continue;
-                if (word != null && !a.platforms().isEmpty()) {
-                    String what = "it holds no " + word + " artifact of " + ga(name) + " (" + name + "), which "
-                            + a.name() + " " + a.version() + " depends on there";
-                    return Gap.unpublished(what, ga(name), word);
-                }
-                return Gap.of("it has no row for " + ga(name) + ", which " + ga(a.name()) + " " + a.version()
-                        + " depends on");
-            }
+    /** The first artifact {@code lock} says no repository published for {@code host}, or null. */
+    static @Nullable Gap unpublished(Lockfile lock, @Nullable Platform host) {
+        if (host == null) return null;
+        for (Lockfile.Unpublished gap : lock.unpublished()) {
+            if (!gap.platforms().contains(host.word())) continue;
+            PackageId id = PackageId.parse(gap.name());
+            String by = gap.neededBy().isEmpty()
+                    ? ""
+                    : ", which " + ga(gap.neededBy().getFirst()) + " depends on there";
+            return new Gap(
+                    "no repository published " + id.ga() + " " + gap.version() + " (" + id.classifier() + ") for "
+                            + host.word() + " when the lock was written" + by,
+                    "an online `jk lock` takes it if one does now; where nothing needs it, leave it out on every"
+                            + " platform with `exclude = [\"" + id.ga() + "\"]` on the dependency that brings it");
         }
         return null;
     }
 
     /**
-     * The first edge whose classifier names the platform that has no row for {@code host}, said, or
-     * null: a row's edges onto another platform-marked artifact of one {@code group:artifact} hold
-     * one for each platform the lock covers, and the host's is missing when the lock was made for
-     * other platforms ({@code [java.resolve] lock-platforms}) or no repository publishes it. Another
-     * row of the host's platform shows that the lock was made for it.
+     * That {@code lock} was made for other platforms than {@code host} while something in it is
+     * published per platform, or null: a lock of rows every platform takes serves any host.
      */
-    static @Nullable Gap missingPlatform(Lockfile lock, @Nullable Platform host) {
-        Map<String, Lockfile.Artifact> byName = new HashMap<>();
-        for (Lockfile.Artifact a : lock.artifacts()) byName.put(a.name(), a);
-        String word = host == null ? null : host.word();
+    static @Nullable Gap otherPlatforms(Lockfile lock, @Nullable Platform host) {
+        if (host != null && lock.platforms().contains(host.word())) return null;
+        String name = lock.artifacts().stream()
+                .filter(a -> !a.platforms().isEmpty())
+                .map(Lockfile.Artifact::name)
+                .findFirst()
+                .orElseGet(() -> lock.unpublished().isEmpty()
+                        ? null
+                        : lock.unpublished().getFirst().name());
+        if (name == null) return null;
+        String made = "it was made for " + String.join(", ", lock.platforms());
+        String each = ", and " + ga(name) + " is published per platform";
+        if (host == null) {
+            return new Gap(
+                    made + each + "; this host is no platform a lock covers (" + Platform.words(Platform.ALL) + ")",
+                    "build on one of those");
+        }
+        return new Gap(
+                made + ", not for " + host.word() + each,
+                "add " + host.word() + " to [java.resolve] lock-platforms and run `jk lock`");
+    }
+
+    /** The first artifact a row of {@code lock} depends on that has no row, said, or null. */
+    static @Nullable Gap missingRow(Lockfile lock, Set<String> siblings) {
+        Set<String> names = new HashSet<>();
+        for (Lockfile.Artifact a : lock.artifacts()) names.add(a.name());
         for (Lockfile.Artifact a : lock.artifacts()) {
-            if (!a.takenOn(word)) continue;
-            // group:artifact → the platforms its platform-marked rows among a's edges cover
-            Map<String, Set<String>> covered = new TreeMap<>();
             for (String dep : a.deps()) {
-                Lockfile.Artifact target = byName.get(name(dep));
-                if (target == null || target.platforms().isEmpty()) continue;
-                covered.computeIfAbsent(ga(target.name()), k -> new TreeSet<>()).addAll(target.platforms());
-            }
-            for (var e : covered.entrySet()) {
-                if (word != null && e.getValue().contains(word)) continue;
-                String needed = " " + e.getKey() + ", which " + ga(a.name()) + " " + a.version()
-                        + " depends on per platform (it holds " + String.join(", ", e.getValue()) + "'s";
-                if (word != null
-                        && lock.artifacts().stream().anyMatch(r -> r.platforms().contains(word))) {
-                    return Gap.unpublished("it holds no " + word + " artifact of" + needed + ")", e.getKey(), word);
-                }
-                String which = word == null
-                        ? "this host is no platform a lock covers (" + Platform.words(Platform.ALL) + "), and"
-                        : "it holds no " + word + " artifact of";
-                return Gap.of(which + needed + "; [java.resolve] lock-platforms names the platforms a lock covers)");
+                String name = name(dep);
+                if (names.contains(name) || siblings.contains(ga(name))) continue;
+                return Gap.of("it has no row for " + ga(name) + ", which " + ga(a.name()) + " " + a.version()
+                        + " depends on");
             }
         }
         return null;

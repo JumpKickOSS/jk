@@ -168,14 +168,8 @@ public final class MavenPackageSource implements PackageSource {
      */
     private final Map<String, Set<String>> platformReached = new ConcurrentHashMap<>();
 
-    /** Package key → every package key the expression that reached it stands for; see {@link #familyOf}. */
-    private final Map<String, Set<String>> platformFamilies = new ConcurrentHashMap<>();
-
     /** Package keys any other edge reached: such a package is every platform's. */
     private final Set<String> plainReached = ConcurrentHashMap.newKeySet();
-
-    /** One sentence per platform edge that has no artifact on a covered platform; see {@link #platformNotes}. */
-    private final Set<String> platformNotes = ConcurrentHashMap.newKeySet();
 
     /** The repositories dependency POMs declare, granted per subtree; see {@link DeclaredRepositories}. */
     private final DeclaredRepositories declared;
@@ -555,22 +549,20 @@ public final class MavenPackageSource implements PackageSource {
     }
 
     /**
-     * The packages the classifier expression that reached {@code pkg} names, one per platform it has a
-     * value for, {@code pkg} among them; empty for a package no such edge reached. A module's jars
-     * under two expressions ({@code ${os.detected.classifier}} and one with a suffix) are two families.
+     * {@code dep} of {@code pkg}, whose classifier names the platform, where {@code spelled} has no
+     * value for some platform the lock covers (OpenJFX publishes nothing for Windows on arm64); null
+     * when it has one for each, an exclusion prunes the edge, or the workspace builds the module.
      */
-    public Set<String> familyOf(String pkg) {
-        return Set.copyOf(platformFamilies.getOrDefault(pkg, Set.of()));
-    }
-
-    /**
-     * One sentence per edge whose classifier names the platform and has no value on a platform the
-     * lock covers (OpenJFX publishes nothing for Windows on arm64), sorted: a build there lacks it.
-     */
-    public List<String> platformNotes() {
-        List<String> out = new ArrayList<>(platformNotes);
-        out.sort(null);
-        return List.copyOf(out);
+    Resolution.@Nullable Valueless valueless(String pkg, Pom.Dep dep, EffectivePom.PlatformClassifier spelled) {
+        String version = dep.version();
+        if (version == null || substituted().containsKey(dep.module())) return null;
+        List<String> none = lockPlatforms.stream()
+                .map(Platform::word)
+                .filter(word -> !spelled.byPlatform().containsKey(word))
+                .toList();
+        String name = packageKey(dep, spelled.expression());
+        if (none.isEmpty() || isExcluded(name, exclusions.exclusionsFor(pkg))) return null;
+        return new Resolution.Valueless(name, version.trim(), none);
     }
 
     private VersionSet governedOrOwn(String parentPkg, String parentVersion, RawEdge edge) {
@@ -918,9 +910,7 @@ public final class MavenPackageSource implements PackageSource {
             Set<String> edgeExcl = modulesOf(dep.exclusions());
             String edgeVersion = dep.version().trim();
             EffectivePom.PlatformClassifier spelled = pom.platformClassified().get(dep.module());
-            List<String> depPkgs = spelled == null
-                    ? List.of(packageKey(dep))
-                    : platformPackages(PackageId.parse(pkg).ga() + " " + version, dep, spelled);
+            List<String> depPkgs = spelled == null ? List.of(packageKey(dep)) : platformPackages(dep, spelled);
             for (String depPkg : depPkgs) {
                 if (spelled == null) plainReached.add(depPkg);
                 if (MavenMetaversion.of(edgeVersion) != null) {
@@ -1021,40 +1011,22 @@ public final class MavenPackageSource implements PackageSource {
     }
 
     /**
-     * The packages an edge of {@code from} onto {@code dep}, whose classifier names the platform,
-     * stands for: one per classifier the lock's platforms value it to, each recorded with the
-     * platforms that take it. A covered platform it has no value for is said in a note.
+     * The packages an edge onto {@code dep}, whose classifier names the platform, stands for: one per
+     * classifier the lock's platforms value it to, each recorded with the platforms that take it.
+     * {@link #valueless} says which it has no value for.
      */
-    private List<String> platformPackages(String from, Pom.Dep dep, EffectivePom.PlatformClassifier spelled) {
-        Map<String, List<String>> byClassifier = new LinkedHashMap<>();
-        List<String> none = new ArrayList<>();
+    private List<String> platformPackages(Pom.Dep dep, EffectivePom.PlatformClassifier spelled) {
+        Set<String> out = new LinkedHashSet<>();
         for (Platform platform : lockPlatforms) {
             String classifier = spelled.byPlatform().get(platform.word());
-            if (classifier == null) {
-                none.add(platform.word());
-            } else {
-                byClassifier.computeIfAbsent(classifier, c -> new ArrayList<>()).add(platform.word());
-            }
-        }
-        if (!none.isEmpty()) {
-            platformNotes.add(from + " depends on " + dep.module() + " with classifier `" + spelled.expression()
-                    + "`, which names no artifact for " + String.join(", ", none) + "; a build there lacks it");
-        }
-        List<String> family = spelled.byPlatform().values().stream()
-                .map(classifier -> packageKey(dep, classifier))
-                .toList();
-        List<String> out = new ArrayList<>(byClassifier.size());
-        byClassifier.forEach((classifier, platforms) -> {
+            if (classifier == null) continue;
             String depPkg = packageKey(dep, classifier);
             platformReached
                     .computeIfAbsent(depPkg, k -> ConcurrentHashMap.newKeySet())
-                    .addAll(platforms);
-            platformFamilies
-                    .computeIfAbsent(depPkg, k -> ConcurrentHashMap.newKeySet())
-                    .addAll(family);
+                    .add(platform.word());
             out.add(depPkg);
-        });
-        return out;
+        }
+        return List.copyOf(out);
     }
 
     /** A packaging that is still one library on the classpath keys as the default type. */

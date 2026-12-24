@@ -59,15 +59,28 @@ class LockSectionPropertyTest {
                 artifacts().list().ofMaxSize(6).map(LockSectionPropertyTest::dedupeByName);
         Arbitrary<@Nullable String> kotlin = Arbitraries.of("2.4.10", "2.3.0").injectNull(0.6);
         Arbitrary<@Nullable String> digest = hex(64).injectNull(0.5);
-        Arbitrary<Lockfile> lock = Combinators.combine(arts, kotlin, digest)
-                .as((a, k, d) -> new Lockfile(
+        Arbitrary<List<String>> platforms = Arbitraries.of("linux-amd64", "darwin-arm64", "windows-amd64")
+                .list()
+                .uniqueElements()
+                .ofMaxSize(3);
+        Arbitrary<List<Lockfile.Unpublished>> gaps = Arbitraries.of("g:a:jar:mac", "g:b:jar:${x}")
+                .list()
+                .uniqueElements()
+                .ofMaxSize(2)
+                .map(names -> names.stream()
+                        .map(n -> new Lockfile.Unpublished(n, "1.0", List.of("darwin-arm64"), List.of("g:c:jar:")))
+                        .toList());
+        Arbitrary<Lockfile> lock = Combinators.combine(arts, kotlin, digest, platforms, gaps)
+                .as((a, k, d, on, un) -> new Lockfile(
                         k,
                         null,
                         a,
                         List.of(),
                         List.of(),
                         d == null ? null : new Lockfile.NativeMetadata("0.3.33", "sha256:" + d),
-                        null));
+                        null,
+                        on,
+                        un));
         return Arbitraries.maps(Arbitraries.of(".", "app", "lib", "plugins/x"), lock)
                 .ofMaxSize(4);
     }

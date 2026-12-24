@@ -818,7 +818,6 @@ public final class LockOrchestrator {
         for (String line : scopeSolves.overrides()) observer.onOverride(line);
         if (sharedSource != null) {
             for (String line : sharedSource.governingOverrides()) observer.onOverride(line);
-            for (String line : sharedSource.platformNotes()) observer.onNote(line);
             for (String line : sharedSource.workspaceSubstitutionNotes()) observer.onNote(line);
             declaredRepositories.putAll(sharedSource.declaredRepositoriesByUrl());
         }
@@ -914,8 +913,10 @@ public final class LockOrchestrator {
                 repos, reposFor, solve.kmp(), pomBuilderFor, solve.constraints(), activatedFeatures);
         if (solve.source() != null) {
             assembler.workspaceModules(solve.source().workspaceModules());
-            assembler.platforms(solve.source()::platformsOf, solve.source()::familyOf);
         }
+        assembler.platforms(
+                lockPlatforms.stream().map(Platform::word).toList(),
+                solve.source() != null ? solve.source()::platformsOf : pkg -> null);
         assembler.held(heldRows);
         return assembler.assemble(project, solve.solved(), solve.roots().fileDeps(), progress);
     }

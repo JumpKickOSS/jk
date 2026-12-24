@@ -327,7 +327,8 @@ the solve expands the edge once per classifier the lock's platforms give it (`Ma
 its edges onto other platforms' rows dropped. `cc.jumpkick.host.Platform` is the vocabulary
 (`linux|darwin|windows`-`amd64|arm64`, `JK_PACK_JAVA_PLATFORM` sets it for a test), the
 classpath walk passes over rows another platform takes (`ClasspathResolver.selected`),
-`FrozenCoverage.missingPlatform` refuses a frozen build on a platform the lock has no row for, and
+`FrozenCoverage` refuses a frozen build on a platform the lock records as lacking an artifact
+(`[[pack.java.unpublished]]`) or was not made for (`platforms`; `packs/java/DESIGN.md`, "Lock"), and
 `[java.resolve] lock-platforms` narrows the set (all six by default; `docs/manifest.md`). Another
 platform's row pins the repository's `.sha256` without the jar, the jar downloaded when there is
 none (OpenJFX, netty publish none). Plugin tools (`[[tool]]`, `Interpolation.Host.LOCKED`) follow

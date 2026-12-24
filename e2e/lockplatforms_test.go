@@ -134,7 +134,7 @@ public final class Main {
 	if r := e.jk(dir, "lock"); r.code != 0 {
 		t.Fatalf("jk lock with lock-platforms: %s", r)
 	}
-	if lock := read(t, filepath.Join(dir, "jk-lock.toml")); strings.Count(lock, "platforms = [") != 1 {
+	if lock := read(t, filepath.Join(dir, "jk-lock.toml")); !strings.Contains(lock, "platforms = [\""+hostPlatform()+"\"]") || len(lockedPlatforms(lock)) != 1 {
 		t.Errorf("a lock narrowed to %s holds other platforms' rows:\n%s", hostPlatform(), lock)
 	}
 	other := "darwin-arm64"
@@ -144,8 +144,8 @@ public final class Main {
 	as(other)
 	r := e.jk(dir, "build")
 	out := r.stdout + r.stderr
-	if r.code == 0 || !strings.Contains(out, "it holds no "+other+" artifact of org.demo:tcnative") || !strings.Contains(out, "jk lock") {
-		t.Errorf("a frozen build on %s with a lock narrowed to %s: want a refusal naming the artifact and `jk lock`, got %s", other, hostPlatform(), r)
+	if r.code == 0 || !strings.Contains(out, "it was made for "+hostPlatform()+", not for "+other+", and org.demo:tcnative is published per platform; add "+other+" to [java.resolve] lock-platforms and run `jk lock`") {
+		t.Errorf("a frozen build on %s with a lock narrowed to %s: want a refusal naming both platforms, the artifact and what to do, got %s", other, hostPlatform(), r)
 	}
 }
 
@@ -225,8 +225,8 @@ tcnative = "org.demo:tcnative:1.0"
 	e.stopDaemon()
 	e.vars = append(e.vars, "JK_PACK_JAVA_PLATFORM="+missing)
 	r = e.jk(dir, "build", "--offline")
-	if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, "it holds no "+missing+" artifact of org.demo:tcnative") {
-		t.Errorf("a build on %s, which the lock leaves out: want a refusal naming the artifact, got %s", missing, r)
+	if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, unpublished("tcnative", "1.0", missing)) {
+		t.Errorf("a build on %s, whose jar nobody published: want a refusal naming it, got %s", missing, r)
 	}
 	// Nor does the build there that locks again run without the jar.
 	writeAll(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "\nversion = 25", "\nversion = 23", 1))
@@ -240,8 +240,8 @@ tcnative = "org.demo:tcnative:1.0"
 }
 
 // api takes fx's jar of each platform, whose POM takes ssl's of the same one, and ssl has none for one
-// platform: the lock holds that platform's fx row with its edge onto the missing jar, so a build there
-// is refused naming ssl and the exclusion that leaves it out, and every other platform's builds.
+// platform: the lock says so, a build there is refused naming ssl, what needs it and the exclusion that
+// leaves it out, and every other platform's builds. The lock job tells an agent, and a person under -v.
 func TestJavaLockNamesAPlatformsMissingArtifact(t *testing.T) {
 	e := javaEnv(t)
 	root := t.TempDir()
@@ -290,8 +290,21 @@ api = %s
 	}
 	manifest(`"org.demo:api:1.0"`)
 	writeAll(t, filepath.Join(dir, "src/main/java/app/Main.java"), "package app;\n\npublic final class Main {}\n")
-	if r := e.jk(dir, "lock"); r.code != 0 {
-		t.Fatalf("jk lock: %s", r)
+	lockFile := filepath.Join(dir, "jk-lock.toml")
+	note := "no repository publishes org.demo:ssl 1.0 (" + platformClassifiers[missing] + ") for " + missing + ": a build there is refused"
+	for _, c := range []struct {
+		args []string
+		said int
+	}{{[]string{"lock"}, 0}, {[]string{"lock", "-v"}, 1}, {[]string{"lock", "-O", "jsonl"}, 1}} {
+		_ = os.Remove(lockFile)
+		r := e.jk(dir, c.args...)
+		if n := strings.Count(r.stdout+r.stderr, note); r.code != 0 || n != c.said {
+			t.Errorf("jk %v says %d times what another platform lacks, want %d: %s", c.args, n, c.said, r)
+		}
+	}
+	lock := read(t, lockFile)
+	if r := e.jk(dir, "lock"); r.code != 0 || read(t, lockFile) != lock {
+		t.Errorf("a second jk lock moved the lock: %s\n%s\nwas:\n%s", r, read(t, lockFile), lock)
 	}
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("jk build on this host: %s", r)
@@ -302,12 +315,16 @@ api = %s
 		e.stopDaemon()
 		e.vars = append(slices.Clone(base), "JK_PACK_JAVA_PLATFORM="+platform)
 		r := e.jk(dir, "build")
-		refused := strings.Contains(r.stdout+r.stderr, "it holds no "+missing+" artifact of org.demo:ssl")
+		refused := strings.Contains(r.stdout+r.stderr, unpublished("ssl", "1.0", missing)+", which org.demo:fx depends on there; an online `jk lock` takes it if one does now")
 		if platform == missing && (r.code == 0 || !refused || !strings.Contains(r.stdout+r.stderr, exclude)) {
 			t.Errorf("a build on %s, whose ssl nobody publishes: want a refusal naming it and %s, got %s", platform, exclude, r)
 		}
 		if platform != missing && r.code != 0 {
 			t.Errorf("a build on %s: %s", platform, r)
+		}
+		// Whichever platform's machine locks, the lock is the same.
+		if r := e.jk(dir, "lock"); r.code != 0 || read(t, lockFile) != lock {
+			t.Errorf("jk lock on %s moved the lock: %s\n%s\nwas:\n%s", platform, r, read(t, lockFile), lock)
 		}
 	}
 
@@ -384,6 +401,79 @@ tcnative = "org.demo:tcnative:1.0"
 	metadata := filepath.Join(module(moving), "maven-metadata.xml")
 	writeAll(t, metadata, strings.Replace(read(t, metadata), "<version>1.0</version>", "<version>1.0</version><version>1.1</version>", 1))
 	said(updated, "1.1", "update")
+}
+
+// unpublished is how a build on platform refuses org.demo:name's jar of it that the lock says nobody
+// published.
+func unpublished(name, version, platform string) string {
+	return "no repository published org.demo:" + name + " " + version + " (" + platformClassifiers[platform] + ") for " + platform + " when the lock was written"
+}
+
+// lockedPlatforms are the org.demo:tcnative classifiers a lock has a row of.
+func lockedPlatforms(lock string) []string {
+	return regexp.MustCompile(`name = "org\.demo:tcnative:jar:[^"]+"`).FindAllString(lock, -1)
+}
+
+// nativeProject is a project under root that takes org.demo:tcnative:1.0 from repo, with rest in its
+// manifest before the dependencies.
+func nativeProject(t *testing.T, root, name, repo, rest string) string {
+	t.Helper()
+	dir := filepath.Join(root, name)
+	writeAll(t, filepath.Join(dir, "jk.toml"), fmt.Sprintf(`name = %q
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.repositories.fixtures]
+url = %q
+groups = ["org.demo"]
+%s
+[java.dependencies]
+tcnative = "org.demo:tcnative:1.0"
+`, name, fileURL(repo), rest))
+	writeAll(t, filepath.Join(dir, "src/main/java/app/Main.java"), "package app;\n\npublic final class Main {}\n")
+	return dir
+}
+
+// [java.resolve] lock-platforms is part of what a lock is made of: changed, the lock is out of date for
+// each verb that says so, a member's own narrower list too, and the next build that may writes it.
+func TestJavaLockPlatformsMakeTheLockStale(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	nativeModule(t, repo)
+	host := hostPlatform()
+	ws := filepath.Join(root, "ws")
+	writeAll(t, filepath.Join(ws, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[workspace]\nmembers = [\"one\", \"two\"]\n")
+	narrow := "\n[java.resolve]\nlock-platforms = [\"" + host + "\"]\n"
+	nativeProject(t, ws, "one", repo, "")
+	nativeProject(t, ws, "two", repo, "")
+	if r := e.jk(ws, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	lockFile := filepath.Join(ws, "jk-lock.toml")
+	wide := read(t, lockFile)
+	nativeProject(t, ws, "two", repo, narrow)
+	for _, args := range [][]string{{"-O", "jsonl", "build"}, {"-O", "jsonl", "sync"}, {"-O", "jsonl", "test"}} {
+		if r := e.runEnv(ws, []string{"CI=true"}, args...); !strings.Contains(r.stdout, "jk-lock.toml is out of date") {
+			t.Errorf("jk %v after a member narrowed its platforms: want the lock said to be out of date, got %s", args, r)
+		}
+	}
+	if read(t, lockFile) != wide {
+		t.Fatal("a CI job wrote the lock")
+	}
+	if r := e.jk(ws, "build"); r.code != 0 {
+		t.Fatalf("jk build: %s", r)
+	}
+	lock := read(t, lockFile)
+	if one, two := lockSection(t, lock, "one"), lockSection(t, lock, "two"); lock == wide || len(lockedPlatforms(one)) != 6 || len(lockedPlatforms(two)) != 1 {
+		t.Errorf("one takes every platform and two %s alone:\n%s", host, lock)
+	}
+	if r := e.jk(ws, "lock"); r.code != 0 || read(t, lockFile) != lock {
+		t.Errorf("a second jk lock moved the lock: %s", r)
+	}
 }
 
 // remoteRepository serves the Maven layout under repo, with a .sha256 beside each file, to e's children

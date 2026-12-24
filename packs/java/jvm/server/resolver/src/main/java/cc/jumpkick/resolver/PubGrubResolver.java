@@ -202,6 +202,7 @@ public final class PubGrubResolver implements Resolver {
         // Edge ref → the selector the POM wrote for it, so the lock can show what was asked for
         // beside what was picked. KMP and relocation edges are the resolver's own, not a POM's.
         Map<String, Map<String, String>> declaredOn = new HashMap<>();
+        Map<String, List<Resolution.Valueless>> valueless = new HashMap<>();
         for (Map.Entry<String, String> e : decisions.entrySet()) {
             Set<String> deps = new LinkedHashSet<>();
             Map<String, String> declared = new LinkedHashMap<>();
@@ -259,6 +260,13 @@ public final class PubGrubResolver implements Resolver {
                                     .stream()
                                             .map(c -> MavenPackageSource.packageKey(d, c))
                                             .toList();
+                    if (spelled != null && source instanceof MavenPackageSource mps) {
+                        Resolution.Valueless none = mps.valueless(e.getKey(), d, spelled);
+                        if (none != null)
+                            valueless
+                                    .computeIfAbsent(e.getKey(), k -> new ArrayList<>())
+                                    .add(none);
+                    }
                     for (String childPkg : childPkgs) {
                         if (!decisions.containsKey(childPkg)) continue;
                         String ref = childPkg + "@" + decisions.get(childPkg);
@@ -288,7 +296,8 @@ public final class PubGrubResolver implements Resolver {
                             e.getValue(),
                             new ArrayList<>(dependsOn.getOrDefault(e.getKey(), Set.of())),
                             declaredOn.getOrDefault(e.getKey(), Map.of()),
-                            excluded));
+                            excluded,
+                            valueless.getOrDefault(e.getKey(), List.of())));
         }
         return new Resolution(out);
     }

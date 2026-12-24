@@ -32,9 +32,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentSkipListMap;
-import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -62,22 +62,23 @@ final class LockfileAssembler {
     /** The package keys the manifest declares: every platform's whatever else reaches them. */
     private Set<String> declaredKeys = Set.of();
 
-    /** Packages of some platforms that no repository publishes, left out of the lock, and those platforms. */
-    private final Map<String, List<String>> unpublished = new ConcurrentHashMap<>();
+    /** The platforms the lock is made for. */
+    private List<String> covered = List.of();
 
-    /** {@code <group>:<artifact> <version>} to the platforms left without a row, as nobody could be asked. */
-    private final Map<String, Set<String>> notAsked = new ConcurrentSkipListMap<>();
+    /**
+     * A package only some platforms take without an artifact: no repository publishes it, or with
+     * {@code unasked} none could be asked.
+     */
+    private record Missing(@Nullable IOException unasked) {}
 
-    /** As {@link #notAsked}, for rows the replaced lock held that no repository publishes any more. */
-    private final Map<String, Set<String>> gone = new ConcurrentSkipListMap<>();
-
-    /** Warnings of this machine's own platform's artifacts that no repository publishes. */
-    private final Set<String> lackedHere = new ConcurrentSkipListSet<>();
-
-    private Function<String, Set<String>> familyOf = pkg -> Set.of();
+    /** The missing ones, by {@code <package key>@<version>}: left out of the rows, and see {@link #gaps}. */
+    private final Map<String, Missing> missing = new ConcurrentHashMap<>();
 
     /** The replaced lock's rows that pin a file, by {@code <package key>@<version>}. */
     private Map<String, Lockfile.Artifact> held = Map.of();
+
+    /** The platforms the replaced lock says lack an artifact, by {@code <package key>@<version>}. */
+    private Map<String, List<String>> heldGaps = Map.of();
 
     /**
      * @param reposFor the group a package's artifact is fetched from: {@code repos} plus the
@@ -107,21 +108,21 @@ final class LockfileAssembler {
     }
 
     /**
-     * Which platforms take each package ({@link MavenPackageSource#platformsOf}): a row only edges
-     * whose classifier names the platform reach is marked with them, and its digest is the one the
-     * repository publishes when this host's build never takes it. {@code familyOf} gives the
-     * packages one classifier expression stands for ({@link MavenPackageSource#familyOf}).
+     * The platforms the lock is made for, and which of them take each package ({@link
+     * MavenPackageSource#platformsOf}): a row only edges whose classifier names the platform reach is
+     * marked with them, and its digest is the one the repository publishes when this host's build
+     * never takes it.
      */
-    void platforms(Function<String, @Nullable List<String>> platformsOf, Function<String, Set<String>> familyOf) {
+    void platforms(List<String> covered, Function<String, @Nullable List<String>> platformsOf) {
+        this.covered = covered;
         this.platformsOf = platformsOf;
-        this.familyOf = familyOf;
     }
 
     /**
      * The lock being replaced. Another platform's row, and one of a {@code pom}-packaged module that
      * holds a jar, keep the digest and source it has for the same package at the same version, as
      * long as that repository is still asked for it: the file is normally not on this machine, and
-     * offline nobody can say its digest again.
+     * offline nobody can say its digest again, nor whether one it lacks is published now.
      */
     void held(Lockfile lock) {
         Map<String, Lockfile.Artifact> rows = new HashMap<>();
@@ -129,6 +130,9 @@ final class LockfileAssembler {
             if (row.checksum() != null) rows.putIfAbsent(row.name() + "@" + row.version(), row);
         }
         this.held = rows;
+        Map<String, List<String>> gaps = new HashMap<>();
+        for (Lockfile.Unpublished gap : lock.unpublished()) gaps.put(gap.name() + "@" + gap.version(), gap.platforms());
+        this.heldGaps = gaps;
     }
 
     private Lockfile.@Nullable Artifact heldRow(Resolution.ResolvedModule mod, Coordinate coord, RepoGroup group) {
@@ -141,23 +145,6 @@ final class LockfileAssembler {
             if (sourceOf(group, repo).equals(row.source())) return row;
         }
         return null;
-    }
-
-    /**
-     * Whether the replaced lock covers this package at this version for other platforms and holds
-     * nothing for {@code platforms}: no repository published theirs when it was made, or it was not
-     * made for them (its rows do not say which). Only the rows of the same classifier expression
-     * count: a module's jars under another are published on their own.
-     */
-    private boolean heldForOthersOnly(Resolution.ResolvedModule mod, List<String> platforms) {
-        boolean others = false;
-        for (String pkg : familyOf.apply(mod.module())) {
-            Lockfile.Artifact row = held.get(pkg + "@" + mod.version());
-            if (row == null || row.platforms().isEmpty()) continue;
-            if (row.platforms().stream().anyMatch(platforms::contains)) return false;
-            others = true;
-        }
-        return others;
     }
 
     /** Rows in declaration order: Maven rows first, then the file dependencies. */
@@ -214,37 +201,24 @@ final class LockfileAssembler {
                 new ArtifactMaterializer((mod, tags, abort) -> toArtifact(mod, tags, fallbackSource, abort), progress);
         Map<String, List<String>> addedByKey = solved.addedBy();
         for (Lockfile.Artifact row : materializer.materialize(new ArrayList<>(modByKey.entrySet()), tagsByKey)) {
-            if (unpublished.containsKey(row.name())) continue;
+            if (missing.containsKey(row.name() + "@" + row.version())) continue;
             List<String> addedBy = addedByKey.get(row.name());
             packages.add(addedBy == null ? row : row.withAddedBy(addedBy));
         }
-        notAsked.forEach((what, platforms) -> progress.warning(LockOrchestrator.NO_ROW + what + " for "
-                + String.join(", ", platforms)
-                + ": the lock before this one held none, and this run is offline; an online `jk lock` asks for them"
-                + " again"));
-        gone.forEach((what, platforms) -> progress.warning(LockOrchestrator.NO_ROW + what + " for "
-                + String.join(", ", platforms)
-                + ": the lock before this one held it, and no repository publishes it now; a build there fails until"
-                + " one does and `jk lock` runs again"));
-        lackedHere.forEach(progress::warning);
+        List<Lockfile.Unpublished> gaps = gaps(modByKey, progress);
         Map<String, List<String>> platformsByName = new HashMap<>();
         for (Lockfile.Artifact row : packages) {
             if (!row.platforms().isEmpty()) platformsByName.put(row.name(), row.platforms());
         }
-        if (!unpublished.isEmpty() || !platformsByName.isEmpty()) {
-            // An edge every platform takes, onto the artifact of one that no repository publishes, goes
-            // with its row: the platform's build finds the others' rows and none of its own, and says
-            // so (FrozenCoverage). A row of that platform keeps its edge, which alone tells its build
-            // what is missing. A platform's row keeps no edge onto another platform's (the POM its
-            // classified jars share names every platform's): no build takes both.
+        if (!missing.isEmpty() || !platformsByName.isEmpty()) {
+            // An edge goes with the row it leads to. A platform's row keeps no edge onto another
+            // platform's (the POM its classified jars share names every platform's): no build takes both.
             packages.replaceAll(row -> {
                 List<String> kept = new ArrayList<>(row.deps().size());
                 for (String dep : row.deps()) {
+                    if (missing.containsKey(dep)) continue;
                     int at = dep.lastIndexOf('@');
-                    String name = at < 0 ? dep : dep.substring(0, at);
-                    List<String> without = unpublished.get(name);
-                    if (without != null && row.platforms().isEmpty()) continue;
-                    List<String> theirs = without != null ? without : platformsByName.get(name);
+                    List<String> theirs = platformsByName.get(at < 0 ? dep : dep.substring(0, at));
                     if (theirs != null
                             && !row.platforms().isEmpty()
                             && theirs.stream().noneMatch(row.platforms()::contains)) {
@@ -278,7 +252,63 @@ final class LockfileAssembler {
                     List.of(),
                     null));
         }
-        return new Lockfile(packages);
+        return new Lockfile(packages).withPlatforms(covered, gaps);
+    }
+
+    /**
+     * What a build on some covered platform needs and no repository publishes, which the lock records
+     * for {@code FrozenCoverage} to refuse. This host's own is a warning now, and so is another's that
+     * the replaced lock had a row for. One that could not be asked for offline stays one where the
+     * replaced lock says so for every platform that needs it, with a warning; any other, and this
+     * host's own, fails, naming it.
+     */
+    private List<Lockfile.Unpublished> gaps(Map<String, Resolution.ResolvedModule> modules, LockProgress progress)
+            throws IOException {
+        Map<String, Lockfile.Unpublished> gaps = new PlatformGaps(
+                        modules, declaredKeys, pkg -> declaredKeys.contains(pkg) ? null : platformsOf.apply(pkg))
+                .on(covered, missing.keySet());
+        Platform host = Platform.host();
+        String here = host == null ? null : host.word();
+        Map<String, Set<String>> notAsked = new TreeMap<>();
+        Map<String, Set<String>> gone = new TreeMap<>();
+        List<String> lackedHere = new ArrayList<>();
+        for (var e : gaps.entrySet()) {
+            Lockfile.Unpublished gap = e.getValue();
+            Missing of = missing.get(e.getKey());
+            boolean ours = here != null && gap.platforms().contains(here);
+            String what = PackageId.parse(gap.name()).ga() + " " + gap.version();
+            if (of != null && of.unasked() != null) {
+                if (ours || !heldGaps.getOrDefault(e.getKey(), List.of()).containsAll(gap.platforms()))
+                    throw of.unasked();
+                notAsked.computeIfAbsent(what, k -> new TreeSet<>()).addAll(gap.platforms());
+                continue;
+            }
+            Lockfile.Artifact had = held.get(e.getKey());
+            for (String platform : gap.platforms()) {
+                if (had != null && had.platforms().contains(platform) && !platform.equals(here))
+                    gone.computeIfAbsent(what, k -> new TreeSet<>()).add(platform);
+            }
+            if (ours) {
+                lackedHere.add(LockOrchestrator.NO_ROW + what + " (" + classifier(gap) + ") for " + here
+                        + ", this machine's platform: no repository publishes it, so a build here fails; where nothing"
+                        + " needs it, leave it out on every platform with `exclude = [\""
+                        + PackageId.parse(gap.name()).ga() + "\"]` on the dependency that brings it");
+            }
+        }
+        notAsked.forEach((what, platforms) -> progress.warning(LockOrchestrator.NO_ROW + what + " for "
+                + String.join(", ", platforms)
+                + ": no repository published it when the lock before this one was written, and this run is offline; an"
+                + " online `jk lock` asks again"));
+        gone.forEach((what, platforms) -> progress.warning(LockOrchestrator.NO_ROW + what + " for "
+                + String.join(", ", platforms)
+                + ": the lock before this one held it, and no repository publishes it now; a build there fails until"
+                + " one does and `jk lock` runs again"));
+        lackedHere.forEach(progress::warning);
+        return List.copyOf(gaps.values());
+    }
+
+    private static String classifier(Lockfile.Unpublished gap) {
+        return PackageId.parse(gap.name()).classifier();
     }
 
     /**
@@ -326,10 +356,7 @@ final class LockfileAssembler {
             if (declarer == null || declarer.deps().contains(j.dependency())) continue;
             List<String> deps = new ArrayList<>(declarer.deps());
             deps.add(j.dependency());
-            modByKey.put(
-                    j.declarer(),
-                    new Resolution.ResolvedModule(
-                            declarer.module(), declarer.version(), deps, declarer.declared(), declarer.excluded()));
+            modByKey.put(j.declarer(), declarer.withDeps(deps));
         }
     }
 
@@ -464,12 +491,8 @@ final class LockfileAssembler {
      * The row of a package only {@code platforms} take. This host's build takes it: its artifact is
      * downloaded, as every row's is. Another platform's: the digest the replaced lock holds ({@link
      * #held}), else the one its repository publishes beside it ({@code .sha256}) when there is one,
-     * else the artifact is downloaded to digest it. One no repository publishes is noted and left out
-     * ({@link #unpublished}): that platform's build lacks it, and says so. This host's
-     * own is a warning here too, as a lock that holds no other platform's either shows its build
-     * nothing. One that cannot be asked for offline is left out with a warning when the replaced
-     * lock left it out too ({@link #heldForOthersOnly}); any other, and this host's own, fails,
-     * naming it.
+     * else the artifact is downloaded to digest it. One no repository publishes, or none could be
+     * asked for, is noted and left out ({@link #gaps}).
      */
     private Lockfile.Artifact platformRow(
             Resolution.ResolvedModule mod,
@@ -482,8 +505,7 @@ final class LockfileAssembler {
         String source;
         @Nullable String checksum;
         Platform host = Platform.host();
-        String here = host == null ? null : host.word();
-        boolean ours = here != null && platforms.contains(here);
+        boolean ours = host != null && platforms.contains(host.word());
         Lockfile.Artifact kept = ours ? null : heldRow(mod, coord, group);
         Optional<RepoGroup.RepoPublished> published =
                 ours || kept != null ? Optional.empty() : group.tryPublishedSha256(coord);
@@ -494,36 +516,16 @@ final class LockfileAssembler {
             source = sourceOf(group, published.get().repo());
             checksum = "sha256:" + published.get().sha256();
         } else {
-            RepoGroup.RepoFetched hit;
+            RepoGroup.RepoFetched hit = null;
+            IOException unasked = null;
             try {
                 hit = group.tryFetchArtifact(coord, abort).orElse(null);
             } catch (IOException e) {
-                // This host's own is never left out so: the build that follows would run without it.
-                boolean unasked = e.getCause() instanceof MavenRepo.NotAskedException;
-                if (ours || !unasked || !heldForOthersOnly(mod, platforms)) throw e;
-                unpublished.put(mod.module(), platforms);
-                left(notAsked, coord, platforms);
-                return new Lockfile.Artifact(mod.module(), mod.version(), "", null, null, List.of());
+                if (!(e.getCause() instanceof MavenRepo.NotAskedException)) throw e;
+                unasked = e;
             }
             if (hit == null) {
-                unpublished.put(mod.module(), platforms);
-                Lockfile.Artifact had = held.get(mod.module() + "@" + mod.version());
-                if (had != null) {
-                    List<String> lost = platforms.stream()
-                            .filter(had.platforms()::contains)
-                            .filter(p -> !p.equals(here))
-                            .toList();
-                    if (!lost.isEmpty()) left(gone, coord, lost);
-                }
-                if (ours) {
-                    String ga = coord.group() + ":" + coord.artifact();
-                    lackedHere.add(LockOrchestrator.NO_ROW + ga + " " + coord.version() + " (" + coord.classifier()
-                            + ") for " + here + ", this machine's platform: no repository publishes it, so a"
-                            + " build here lacks it; where nothing needs it, leave it out on every platform with"
-                            + " `exclude = [\"" + ga + "\"]` on the dependency that brings it");
-                }
-                Log.info("no repository publishes " + coord + " (for " + String.join(", ", platforms)
-                        + "); the lock holds no row for it");
+                missing.put(mod.module() + "@" + mod.version(), new Missing(unasked));
                 return new Lockfile.Artifact(mod.module(), mod.version(), "", null, null, List.of());
             }
             source = sourceOf(group, hit.repo());
@@ -542,11 +544,6 @@ final class LockfileAssembler {
                         mod.excluded())
                 .withLicenses(licensesOf(coord, pomBuilderFor.apply(mod.module())))
                 .withPlatforms(platforms);
-    }
-
-    private static void left(Map<String, Set<String>> without, Coordinate coord, List<String> platforms) {
-        String what = coord.group() + ":" + coord.artifact() + " " + coord.version();
-        without.computeIfAbsent(what, k -> new ConcurrentSkipListSet<>()).addAll(platforms);
     }
 
     /** The licences {@code coord}'s effective POM declares, as SPDX ids where they map; null when it cannot be read. */

@@ -52,11 +52,13 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   a compiler's or a plugin's jar missing from this machine, `jk lock` pinned the closure without it;
   it fails now, naming the jar. So it does where no repository serves the plugin SDK a plugin needs.
   A compiler it cannot resolve at all it leaves unpinned, and warns. A lock written again offline keeps
-  the rows of other platforms, and leaves out a platform the lock before it left out, with a warning;
-  it fails when this machine's own jar is not here. A platform's row that is lost as no repository
-  publishes its jar any more is a warning too, and so is this machine's own that none publishes. A
-  build that lacks such a jar names it and the `exclude` that leaves it out on every platform, as
-  `jk lock` would not help.
+  the rows of other platforms; it fails when this machine's own jar is not here.
+- **Java: the lock says which platforms it was made for,** and which artifacts no repository publishes
+  for which of them. A build on a platform without its jar is refused by any lock, whichever machine
+  wrote it, naming the jar, what needs it and the `exclude` that leaves it out on every platform;
+  before, some built without the jar and said nothing. `jk lock` warns when the jar is this machine's
+  own, or when one the lock held is published no more; `-v` and `-O jsonl` tell of the others. A
+  platform added to `[java.resolve] lock-platforms` offline fails like a new dependency.
 - **A lock jk cannot read is never passed over in silence.** `jk deps`, `jk why`, `jk outdated`,
   `jk export` and `jk sync` warn that they resolved without it and name `jk lock`, and `jk toolchain
   list` that its pins do not bind. `jk lock` that cannot write the lock fails, naming the file in the

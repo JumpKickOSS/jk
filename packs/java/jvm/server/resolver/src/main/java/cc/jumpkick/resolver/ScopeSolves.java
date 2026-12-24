@@ -330,10 +330,7 @@ final class ScopeSolves {
             if (declarer == null || declarer.deps().contains(dependency.coord())) continue;
             List<String> deps = new ArrayList<>(declarer.deps());
             deps.add(dependency.coord());
-            modules.put(
-                    a.declarer(),
-                    new Resolution.ResolvedModule(
-                            declarer.module(), declarer.version(), deps, declarer.declared(), declarer.excluded()));
+            modules.put(a.declarer(), declarer.withDeps(deps));
         }
         return new Resolution(modules);
     }

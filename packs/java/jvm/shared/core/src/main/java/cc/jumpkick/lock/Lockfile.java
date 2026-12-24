@@ -30,7 +30,11 @@ public record Lockfile(
         /** Resolved {@code [native] metadata-repository} pin; null when the module builds no native image. */
         @Nullable NativeMetadata nativeMetadata,
         /** The build JDK the Gradle variants were chosen for; null when the module declares {@code java} or none depended on it. */
-        @Nullable VariantJdk variants) {
+        @Nullable VariantJdk variants,
+        /** The platforms ({@code darwin-arm64}) the rows were resolved for, sorted. */
+        List<String> platforms,
+        /** What a build on some of {@link #platforms} needs and no repository published. */
+        List<Unpublished> unpublished) {
 
     /** A lock that pins nothing. */
     public static final Lockfile EMPTY = new Lockfile(List.of());
@@ -42,6 +46,22 @@ public record Lockfile(
      * above stand for no bound.
      */
     public record VariantJdk(int jdk, int lowest, int highest) {}
+
+    /**
+     * An artifact no repository published when the lock was made, which has no row: a build on one
+     * of {@code platforms} lacks it. {@code name} is spelled as a row's; where the classifier has no
+     * value on those platforms it ends in the expression the POM writes ({@code ${javafx.platform}}).
+     *
+     * @param neededBy the rows' names whose dependency it is there
+     */
+    public record Unpublished(String name, String version, List<String> platforms, List<String> neededBy) {
+        public Unpublished {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(version, "version");
+            platforms = platforms.stream().sorted().distinct().toList();
+            neededBy = neededBy.stream().sorted().distinct().toList();
+        }
+    }
 
     /**
      * The GraalVM reachability-metadata repository release a native build reads, resolved from
@@ -69,46 +89,53 @@ public record Lockfile(
         artifacts = List.copyOf(artifacts);
         plugins = List.copyOf(plugins);
         tools = List.copyOf(tools);
+        platforms = platforms.stream().sorted().distinct().toList();
+        unpublished = List.copyOf(unpublished);
     }
 
-    /** A lock of artifact rows alone. */
+    /** A lock of artifact rows alone, made for no platform. */
     public Lockfile(List<Artifact> artifacts) {
-        this(null, null, artifacts, List.of(), List.of(), null, null);
+        this(null, null, artifacts, List.of(), List.of(), null, null, List.of(), List.of());
     }
 
     /** This lock with {@code artifacts} in place of its rows. */
     public Lockfile withArtifacts(List<Artifact> artifacts) {
-        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants);
+        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
     }
 
     /** This lock with the resolved reachability-metadata repository pin. */
     public Lockfile withNativeMetadata(@Nullable NativeMetadata nativeMetadata) {
-        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants);
+        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
     }
 
     /** This lock with the build JDK its Gradle variants were chosen for (null clears it). */
     public Lockfile withVariants(@Nullable VariantJdk variants) {
-        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants);
+        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
     }
 
     /** This lock with the resolved Kotlin compiler version. */
     public Lockfile withKotlin(@Nullable String kotlin) {
-        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants);
+        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
     }
 
     /** This lock with the resolved Scala 3 compiler version. */
     public Lockfile withScala(@Nullable String scala) {
-        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants);
+        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
     }
 
     /** This lock with {@code plugins} in place of its plugin rows. */
     public Lockfile withPlugins(List<PluginEntry> plugins) {
-        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants);
+        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
     }
 
     /** This lock with {@code tools} in place of its tool rows. */
     public Lockfile withTools(List<ToolEntry> tools) {
-        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants);
+        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
+    }
+
+    /** This lock made for {@code platforms}, those in {@code unpublished} lacking what it names. */
+    public Lockfile withPlatforms(List<String> platforms, List<Unpublished> unpublished) {
+        return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
     }
 
     /** The {@code tool} row that pins {@code coord}'s bytes, or null when none does. */

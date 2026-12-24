@@ -13,6 +13,7 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
@@ -49,6 +50,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,6 +60,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -334,6 +337,11 @@ final class Resolutions {
         // A frozen resolve moves nothing: the section goes back as it came, its rows in the order a merge
         // left them.
         Map<String, Object> section = "frozen".equals(mode) ? sectionIn : LockSection.of(lockOut);
+        Object lacking = "frozen".equals(mode)
+                ? null
+                : lacking(
+                        ids.stream().map(lockOut::get).filter(Objects::nonNull).toList());
+        if (lacking != null) diags.add(lacking);
         if (!"frozen".equals(mode) && !guards.isEmpty()) section.put("guards", guards);
         return J.obj(
                 "packages",
@@ -346,6 +354,38 @@ final class Resolutions {
                 diags,
                 "reads",
                 reads(ids));
+    }
+
+    /**
+     * What builds on other platforms than this machine's lack in {@code locks}, one fact for the
+     * agents' channels, or null: nobody here can act on it, and a build there is refused over it.
+     * This machine's own is the solve's warning.
+     */
+    static @Nullable Map<String, Object> lacking(Collection<Lockfile> locks) {
+        Platform host = Platform.host();
+        Map<String, Set<String>> platforms = new TreeMap<>();
+        for (Lockfile lock : locks) {
+            for (Lockfile.Unpublished gap : lock.unpublished()) {
+                PackageId id = PackageId.parse(gap.name());
+                for (String platform : gap.platforms()) {
+                    if (host != null && platform.equals(host.word())) continue;
+                    platforms
+                            .computeIfAbsent(
+                                    id.ga() + " " + gap.version() + " (" + id.classifier() + ")", k -> new TreeSet<>())
+                            .add(platform);
+                }
+            }
+        }
+        if (platforms.isEmpty()) return null;
+        List<String> each = new ArrayList<>();
+        platforms.forEach((what, where) -> each.add(what + " for " + String.join(", ", where)));
+        return J.obj(
+                "severity",
+                "info",
+                "code",
+                "java:lock",
+                "message",
+                "no repository publishes " + String.join("; ", each) + ": a build there is refused");
     }
 
     /** An observer that hands a solve's warnings to {@code warn}. */

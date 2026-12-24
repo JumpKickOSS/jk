@@ -31,8 +31,11 @@ import org.jspecify.annotations.Nullable;
  *       in anything else (an edge, an exclusion, what pinned the version) have a row each, so what a
  *       member reads back is exactly what it locked.
  *   <li>{@code plugin} and {@code tool}: likewise, {@code members} being the list of ids.
- *   <li>{@code members}: a table per locked member, its compilers' versions and its other pins, and
- *       {@code digest}: over all of that and every row that names the member, with its scopes.
+ *   <li>{@code platforms}: what the members' rows were resolved for, all of theirs; and {@code
+ *       unpublished}, likewise a row per artifact that some of them lack.
+ *   <li>{@code members}: a table per locked member, its compilers' versions and its other pins, its
+ *       own {@code platforms} where they are fewer, and {@code digest}: over all of that and every
+ *       row that names the member, with its scopes.
  *   <li>{@code guards}: the rule packs a guard root extends, which are the workspace's and no member's.
  * </ul>
  *
@@ -60,6 +63,8 @@ public final class LockSection {
     private static final String ARTIFACT = "artifact";
     private static final String PLUGIN = "plugin";
     private static final String TOOL = "tool";
+    private static final String UNPUBLISHED = "unpublished";
+    private static final String PLATFORMS = "platforms";
     private static final String MEMBERS = "members";
     private static final String GUARDS = "guards";
     private static final String DIGEST = "digest";
@@ -168,6 +173,7 @@ public final class LockSection {
         private final Map<Key, Shared<Lockfile.Artifact, Map<String, EnumSet<Scope>>>> artifacts = new TreeMap<>();
         private final Map<Key, Shared<Lockfile.PluginEntry, Set<String>>> plugins = new TreeMap<>();
         private final Map<Key, Shared<ToolEntry, Set<String>>> tools = new TreeMap<>();
+        private final Map<Key, Shared<Lockfile.Unpublished, Set<String>>> unpublished = new TreeMap<>();
 
         static Rows held(Map<String, Lockfile> members) {
             Rows out = new Rows();
@@ -176,6 +182,7 @@ public final class LockSection {
                 for (Lockfile.Artifact a : lock.artifacts()) take(out.shared(a), id, a.scopes());
                 for (Lockfile.PluginEntry p : lock.plugins()) out.shared(p).add(id);
                 for (ToolEntry t : lock.tools()) out.shared(t).add(id);
+                for (Lockfile.Unpublished u : lock.unpublished()) out.shared(u).add(id);
             });
             return out;
         }
@@ -189,10 +196,13 @@ public final class LockSection {
         }
 
         private void read(Table top) {
+            List<String> platforms = new ArrayList<>();
+            part(() -> platforms.addAll(top.strings(PLATFORMS)));
             part(() -> {
                 Table members = top.table(MEMBERS);
                 if (members == null) return;
-                for (String id : members.keys()) part(() -> member(id, Objects.requireNonNull(members.table(id))));
+                for (String id : members.keys())
+                    part(() -> member(id, Objects.requireNonNull(members.table(id)), platforms));
             });
             rows(top, ARTIFACT, this::artifactRow);
             rows(top, PLUGIN, t -> {
@@ -207,6 +217,12 @@ public final class LockSection {
                 t.done();
                 shared(row).addAll(holders);
             });
+            rows(top, UNPUBLISHED, t -> {
+                Lockfile.Unpublished row = unpublished(t);
+                List<String> holders = holders(t);
+                t.done();
+                shared(row).addAll(holders);
+            });
             rows(top, GUARDS, t -> {
                 for (String key : List.of("root", "pack", "version")) t.required(key);
                 if (!SHA256.matcher(t.required("sha256")).matches())
@@ -216,6 +232,10 @@ public final class LockSection {
                 guards.add(t.values);
             });
             part(top::done);
+            part(() -> {
+                if (!facts.isEmpty() && !top.has(PLATFORMS))
+                    throw new Malformed(top.where + " does not say which platforms it was made for");
+            });
         }
 
         private void rows(Table top, String key, Consumer<Table> read) {
@@ -240,9 +260,10 @@ public final class LockSection {
             }
         }
 
-        private void member(String id, Table t) {
+        private void member(String id, Table t, List<String> platforms) {
             String digest = t.string(DIGEST);
-            facts.put(id, facts(t));
+            List<String> own = t.strings(PLATFORMS);
+            facts.put(id, facts(t).withPlatforms(t.has(PLATFORMS) ? own : platforms, List.of()));
             if (digest != null) stated.put(id, digest);
         }
 
@@ -311,10 +332,31 @@ public final class LockSection {
                     .holders();
         }
 
-        /** Each member's digest: over its settings, and its rows' own digests with its scopes, in order. */
+        private Set<String> shared(Lockfile.Unpublished u) {
+            Map<String, Object> data = data(u);
+            return unpublished
+                    .computeIfAbsent(Key.of(u.name(), u.version(), data), k -> Shared.of(k, u, data, new TreeSet<>()))
+                    .holders();
+        }
+
+        /** The platforms of every member. */
+        private List<String> platforms() {
+            Set<String> out = new TreeSet<>();
+            for (Lockfile lock : facts.values()) out.addAll(lock.platforms());
+            return List.copyOf(out);
+        }
+
+        /**
+         * Each member's digest: over its settings, its platforms among them wherever they are
+         * written, and its rows' own digests with its scopes, in order.
+         */
         private Map<String, String> digests() {
             Map<String, StringBuilder> views = new HashMap<>();
-            facts.forEach((id, lock) -> views.put(id, new StringBuilder(MiniJson.write(data(lock)))));
+            facts.forEach((id, lock) -> {
+                Map<String, Object> settings = data(lock);
+                settings.put(PLATFORMS, lock.platforms());
+                views.put(id, new StringBuilder(MiniJson.write(settings)));
+            });
             for (var shared : artifacts.values()) {
                 shared.holders().forEach((id, scopes) -> view(views, id, ARTIFACT, shared.digest())
                         .append(scopes));
@@ -324,6 +366,9 @@ public final class LockSection {
             }
             for (var shared : tools.values()) {
                 for (String id : shared.holders()) view(views, id, TOOL, shared.digest());
+            }
+            for (var shared : unpublished.values()) {
+                for (String id : shared.holders()) view(views, id, UNPUBLISHED, shared.digest());
             }
             Map<String, String> out = new HashMap<>();
             views.forEach((id, view) -> out.put(id, "sha256:" + Hashing.sha256Hex(view.toString())));
@@ -363,11 +408,17 @@ public final class LockSection {
             List<Object> toolRows = new ArrayList<>();
             for (var shared : tools.values()) toolRows.add(row(shared.data(), List.copyOf(shared.holders())));
             if (!toolRows.isEmpty()) out.put(TOOL, toolRows);
+            List<Object> lacking = new ArrayList<>();
+            for (var shared : unpublished.values()) lacking.add(row(shared.data(), List.copyOf(shared.holders())));
+            if (!lacking.isEmpty()) out.put(UNPUBLISHED, lacking);
             if (!facts.isEmpty()) {
+                List<String> platforms = platforms();
+                out.put(PLATFORMS, platforms);
                 Map<String, Object> members = new TreeMap<>();
                 Map<String, String> digests = digests();
                 facts.forEach((id, lock) -> {
                     Map<String, Object> table = data(lock);
+                    if (!lock.platforms().equals(platforms)) table.put(PLATFORMS, lock.platforms());
                     table.put(DIGEST, digests.get(id));
                     members.put(id, table);
                 });
@@ -392,6 +443,7 @@ public final class LockSection {
             }
             Map<String, List<Lockfile.PluginEntry>> pluginRows = byMember(plugins.values());
             Map<String, List<ToolEntry>> toolRows = byMember(tools.values());
+            Map<String, List<Lockfile.Unpublished>> lacking = byMember(unpublished.values());
             Map<String, Lockfile> out = new TreeMap<>();
             facts.forEach((id, lock) -> out.put(
                     id,
@@ -402,7 +454,9 @@ public final class LockSection {
                             pluginRows.getOrDefault(id, List.of()),
                             toolRows.getOrDefault(id, List.of()),
                             lock.nativeMetadata(),
-                            lock.variants())));
+                            lock.variants(),
+                            lock.platforms(),
+                            lacking.getOrDefault(id, List.of()))));
             return out;
         }
 
@@ -493,6 +547,21 @@ public final class LockSection {
                 t.strings("closure"));
     }
 
+    private static Map<String, Object> data(Lockfile.Unpublished u) {
+        Map<String, Object> out = new TreeMap<>();
+        out.put("name", u.name());
+        out.put("version", u.version());
+        out.put(PLATFORMS, u.platforms());
+        putAll(out, "needed-by", u.neededBy());
+        return out;
+    }
+
+    private static Lockfile.Unpublished unpublished(Table t) {
+        List<String> platforms = t.strings(PLATFORMS);
+        if (platforms.isEmpty()) throw new Malformed(t.where + " names no platforms");
+        return new Lockfile.Unpublished(t.required("name"), t.required("version"), platforms, t.strings("needed-by"));
+    }
+
     private static Map<String, Object> data(ToolEntry t) {
         Map<String, Object> out = new TreeMap<>();
         put(out, "name", t.coordinate());
@@ -542,7 +611,7 @@ public final class LockSection {
                 t.string("plugin"));
     }
 
-    /** What a member's own table holds: {@code lock} less its rows. */
+    /** What a member's own table holds: {@code lock} less its rows and its platforms. */
     private static Map<String, Object> data(Lockfile lock) {
         Map<String, Object> out = new TreeMap<>();
         put(out, "kotlin", lock.kotlin());
@@ -584,8 +653,16 @@ public final class LockSection {
                     jdk, lowest == null ? 0 : lowest, highest == null ? Integer.MAX_VALUE : highest);
             variantsTable.done();
         }
-        Lockfile out =
-                new Lockfile(t.string("kotlin"), t.string("scala"), List.of(), List.of(), List.of(), pin, variants);
+        Lockfile out = new Lockfile(
+                t.string("kotlin"),
+                t.string("scala"),
+                List.of(),
+                List.of(),
+                List.of(),
+                pin,
+                variants,
+                List.of(),
+                List.of());
         t.done();
         return out;
     }

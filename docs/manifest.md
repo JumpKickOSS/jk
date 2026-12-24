@@ -279,10 +279,14 @@ platform jk releases for (`linux`, `darwin`, `windows` × `amd64`, `arm64`) unle
 lock-platforms = ["linux-amd64", "darwin-arm64"]
 ```
 
-In a workspace the root's value is every member's unless the member writes its own. A frozen build
-on a platform the lock lacks a row for (narrowed away, or no repository publishes the artifact:
-OpenJFX has none for `windows-arm64`) fails naming the artifact, the platforms the lock holds, and
-`jk lock`. Another platform's row pins the SHA-256 its repository publishes beside the artifact
+In a workspace the root's value is every member's unless the member writes its own. The lock records
+the platforms it was made for, and as `[[pack.java.unpublished]]` each artifact a build on some of
+them needs and no repository publishes (OpenJFX has none for `windows-arm64`). A build on such a
+platform fails, naming the artifact, what depends on it, and the `exclude` that leaves it out; so
+does one on a platform the lock was not made for, where anything in it is published per platform,
+naming `lock-platforms`. `jk lock` warns when the platform it runs on lacks an artifact. A platform
+added to the list is resolved like a new dependency, so `jk lock --offline` fails when it cannot ask
+for that platform's artifacts. Another platform's row pins the SHA-256 its repository publishes beside the artifact
 (`.sha256`) without downloading it, and downloads it to digest it when there is none. A project
 with no such dependency asks for nothing more. Tools a plugin pins (`[[pack.java.tool]]` rows: protoc) are
 pinned for every platform whatever the key says.

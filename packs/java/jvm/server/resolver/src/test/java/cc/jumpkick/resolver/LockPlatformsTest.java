@@ -185,7 +185,10 @@ class LockPlatformsTest {
             Lockfile offline = orchestrator(dir, Platform.ALL)
                     .withHeldRows(online)
                     .lockConservative(project, online, List.of(), true, warned);
-            assertThat(offline.artifacts()).isEqualTo(online.artifacts());
+            assertThat(offline).isEqualTo(online);
+            assertThat(offline.unpublished())
+                    .extracting(Lockfile.Unpublished::platforms)
+                    .containsExactly(List.of(missing));
             assertThat(warnings)
                     .singleElement()
                     .asString()
@@ -233,7 +236,7 @@ class LockPlatformsTest {
             Lockfile offline = orchestrator(dir, Platform.ALL)
                     .withHeldRows(online)
                     .lockConservative(project, online, List.of(), true, warned);
-            assertThat(offline.artifacts()).isEqualTo(online.artifacts());
+            assertThat(offline).isEqualTo(online);
             assertThat(warnings).singleElement().asString().contains(" for " + missing + ":");
 
             // The lock before knew the plain family alone: of the other nothing is known.
@@ -279,35 +282,97 @@ class LockPlatformsTest {
     }
 
     /**
-     * A platform's jar whose own platform dependency nobody publishes keeps the edge onto it: no other
-     * row leads there, and with the edge gone too nothing would tell that platform's build what it lacks.
+     * What a platform's build lacks is recorded with the row that needs it there, and no row keeps an
+     * edge onto it: of two platforms that share a jar, only the one whose artifact is missing.
      */
     @Test
-    void a_platforms_row_keeps_its_edge_onto_an_unpublished_artifact(@TempDir Path dir) throws Exception {
-        String missing = host.equals("windows-arm64") ? "darwin-amd64" : "windows-arm64";
+    void an_unpublished_artifact_is_recorded_for_the_platforms_that_need_it(@TempDir Path dir) throws Exception {
+        String missing = host.equals("darwin-arm64") ? "linux-arm64" : "darwin-arm64";
         String v = MavenStub.freshVersion();
         MavenStub stub = tcnative(v, "${os.detected.classifier}")
                 .metadata("org.demo", "ssl", v)
-                .pom("org.demo", "ssl", v, pom("none", v, "ssl", List.of()));
-        // app -> tcnative's platform jars, whose POM names ssl's.
+                .pom("org.demo", "ssl", v, pom("none", v, "ssl", List.of()))
+                .metadata("org.demo", "app", v)
+                .jar("org.demo", "app", v);
+        // app -> tcnative's jar per operating system, both architectures' alike -> ssl's per platform.
         stub.pom("org.demo", "tcnative", v, pom("ssl", v, "tcnative", List.of("${os.detected.classifier}")));
-        stub.metadata("org.demo", "app", v)
-                .pom("org.demo", "app", v, pom("tcnative", v, "app", List.of("${os.detected.classifier}")));
-        stub.jar("org.demo", "app", v);
+        stub.pom("org.demo", "app", v, pom("tcnative", v, "app", List.of("${os.detected.name}")));
+        for (String os : List.of("linux", "osx", "windows")) stub.bytes(jarPath(v, os), jar(os));
         DETECTED.forEach((platform, c) -> {
-            stub.bytes(jarPath(v, c), jar(c));
-            if (!platform.equals(missing)) {
-                stub.bytes(MavenStub.path("org.demo", "ssl", v, "-" + c + ".jar"), jar("ssl" + c));
-            }
+            if (platform.equals(missing)) return;
+            stub.bytes(MavenStub.path("org.demo", "ssl", v, "-" + c + ".jar"), jar("ssl" + c));
         });
 
         Lockfile lock = orchestrator(dir, Platform.ALL).lock(project("org.demo:app", "=" + v), List.of(), true, warned);
 
-        DETECTED.forEach((platform, c) -> assertThat(
-                        row(lock, "org.demo:tcnative:jar:" + c).deps())
-                .as(platform)
-                .containsExactly("org.demo:ssl:jar:" + c + "@" + v));
-        assertThat(lock.artifacts()).noneMatch(r -> r.name().equals("org.demo:ssl:jar:" + DETECTED.get(missing)));
+        String os = missing.startsWith("darwin") ? "osx" : "linux";
+        assertThat(lock.unpublished())
+                .containsExactly(new Lockfile.Unpublished(
+                        "org.demo:ssl:jar:" + DETECTED.get(missing),
+                        v,
+                        List.of(missing),
+                        List.of("org.demo:tcnative:jar:" + os)));
+        assertThat(row(lock, "org.demo:tcnative:jar:" + os).platforms()).hasSize(2);
+        assertThat(lock.artifacts()).allSatisfy(r -> assertThat(r.deps())
+                .noneMatch(d -> d.contains(Objects.requireNonNull(DETECTED.get(missing)))));
+        assertThat(warnings).as("no build on this machine lacks it").isEmpty();
+    }
+
+    /** An artifact only another platform's rows lead to is no gap here, published or not. */
+    @Test
+    void what_no_build_on_a_platform_takes_is_no_gap_of_it(@TempDir Path dir) throws Exception {
+        String v = MavenStub.freshVersion();
+        MavenStub stub = tcnative(v, "${os.detected.classifier}")
+                .metadata("org.demo", "ssl", v)
+                .jar("org.demo", "ssl", v)
+                .metadata("org.demo", "app", v)
+                .jar("org.demo", "app", v)
+                .metadata("org.demo", "win", v)
+                .pom("org.demo", "win", v, pom("ssl", v, "win", List.of("")));
+        // app -> win's jar per platform, published for Windows alone -> ssl, every platform's -> tcnative's.
+        stub.pom("org.demo", "app", v, pom("win", v, "app", List.of("${os.detected.classifier}")));
+        stub.pom("org.demo", "ssl", v, pom("tcnative", v, "ssl", List.of("${os.detected.classifier}")));
+        stub.pom("org.demo", "tcnative", v, pom("none", v, "tcnative", List.of()));
+        stub.bytes(MavenStub.path("org.demo", "win", v, "-windows-x86_64.jar"), jar("win"));
+
+        Lockfile lock = orchestrator(dir, Platform.ALL).lock(project("org.demo:app", "=" + v), List.of(), true, warned);
+
+        assertThat(lock.unpublished().stream()
+                        .filter(u -> u.name().startsWith("org.demo:tcnative:"))
+                        .toList())
+                .containsExactly(new Lockfile.Unpublished(
+                        "org.demo:tcnative:jar:windows-x86_64",
+                        v,
+                        List.of("windows-amd64"),
+                        List.of("org.demo:ssl:jar:")));
+        assertThat(lock.unpublished()).hasSize(6);
+    }
+
+    /**
+     * Offline, a platform the replaced lock was not made for is as unknown as a new dependency: the
+     * lock fails naming its artifact, whatever other platforms it holds.
+     */
+    @Test
+    void offline_a_platform_the_lock_was_not_made_for_fails(@TempDir Path dir) throws Exception {
+        String added = host.equals("darwin-arm64") ? "linux-amd64" : "darwin-arm64";
+        String v = MavenStub.freshVersion();
+        MavenStub stub = tcnative(v, "${os.detected.classifier}");
+        stub.bytes(jarPath(v, Objects.requireNonNull(DETECTED.get(host))), jar("ours"));
+        JkBuild project = project("org.demo:tcnative", "=" + v);
+        Lockfile narrow = orchestrator(dir, List.of(Platform.parse(host))).lock(project);
+        assertThat(narrow.platforms()).containsExactly(host);
+
+        clean();
+        SessionContext.installConfig(JkConfig.empty().withOffline(true));
+        try {
+            assertThatThrownBy(() -> orchestrator(dir, List.of(Platform.parse(host), Platform.parse(added)))
+                            .withHeldRows(narrow)
+                            .lockConservative(project, narrow, List.of(), true, warned))
+                    .hasMessageContaining(DETECTED.get(added))
+                    .hasMessageContaining("offline");
+        } finally {
+            SessionContext.reset();
+        }
     }
 
     /**
@@ -328,6 +393,9 @@ class LockPlatformsTest {
             Lockfile lock = orchestrator(dir, platforms).lock(project, List.of(), true, warned);
 
             assertThat(lock.artifacts()).noneMatch(r -> r.platforms().contains(host));
+            assertThat(lock.unpublished())
+                    .extracting(Lockfile.Unpublished::platforms)
+                    .containsExactly(List.of(host));
             assertThat(warnings)
                     .singleElement()
                     .asString()
@@ -427,7 +495,7 @@ class LockPlatformsTest {
     }
 
     @Test
-    void a_platform_the_expression_has_no_word_for_is_noted(@TempDir Path dir) throws Exception {
+    void a_platform_the_expression_has_no_word_for_is_recorded(@TempDir Path dir) throws Exception {
         String v = MavenStub.freshVersion();
         Map<String, String> javafx = Map.of(
                 "linux-amd64", "linux",
@@ -442,10 +510,17 @@ class LockPlatformsTest {
 
         javafx.forEach((platform, c) ->
                 assertThat(row(lock, "org.demo:tcnative:jar:" + c).platforms()).containsExactly(platform));
-        assertThat(notes).singleElement().satisfies(note -> assertThat(note)
-                .startsWith(
-                        "org.demo:tcnative " + v + " depends on org.demo:tcnative with classifier `${javafx.platform}`")
-                .contains("names no artifact for windows-arm64"));
+        assertThat(lock.unpublished())
+                .containsExactly(new Lockfile.Unpublished(
+                        "org.demo:tcnative:jar:${javafx.platform}",
+                        v,
+                        List.of("windows-arm64"),
+                        List.of("org.demo:tcnative:jar:")));
+        // An exclusion of the dependency leaves nothing to lack.
+        Dependency excluding = new Dependency("org.demo:tcnative", VersionSelector.parse("=" + v))
+                .withExclusions(List.of("org.demo:tcnative"));
+        assertThat(orchestrator(dir, Platform.ALL).lock(project(excluding)).unpublished())
+                .isEmpty();
     }
 
     @Test
@@ -459,6 +534,10 @@ class LockPlatformsTest {
         Lockfile lock = lock(dir, v, Platform.ALL);
 
         assertThat(lock.artifacts()).allSatisfy(r -> assertThat(r.platforms()).isEmpty());
+        assertThat(lock.unpublished()).isEmpty();
+        assertThat(lock.platforms())
+                .containsExactlyInAnyOrderElementsOf(
+                        Platform.ALL.stream().map(Platform::word).toList());
         String file = "/org/demo/tcnative/" + v + "/tcnative-" + v;
         assertThat(http.requested())
                 .filteredOn(p -> p.startsWith("/org/demo/tcnative/" + v + "/"))
@@ -537,8 +616,12 @@ class LockPlatformsTest {
     }
 
     private static JkBuild project(String ga, String selector) {
+        return project(new Dependency(ga, VersionSelector.parse(selector)));
+    }
+
+    private static JkBuild project(Dependency dependency) {
         EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
-        byScope.putAll(Map.of(Scope.MAIN, List.of(new Dependency(ga, VersionSelector.parse(selector)))));
+        byScope.putAll(Map.of(Scope.MAIN, List.of(dependency)));
         return new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
     }
 }

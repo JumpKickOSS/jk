@@ -320,6 +320,9 @@ CAS by digest, else fetches it (retries, 429 handling) into the CAS, and lays it
 `jk-lock.toml` as tables under `[pack.java]` without reading it:
 
 ```toml
+[pack.java]
+platforms = ["darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64"]
+
 [[pack.java.artifact]]
 name = "com.diffplug.spotless:spotless-lib:jar:"
 version = "4.10.4"
@@ -334,15 +337,26 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.members."plugins/formatter"]
 digest = "sha256:…"
 kotlin = "2.4.21"
+
+[[pack.java.unpublished]]
+name = "org.openjfx:javafx-base:jar:${javafx.platform}"
+version = "27"
+platforms = ["windows-arm64"]
+needed-by = ["org.openjfx:javafx-base:jar:"]
+members = ["app"]
 ```
 
 - `artifact`, `plugin` and `tool` rows: one per thing pinned, shared by the members that pin it
   alike. An artifact's `members` gives each member's scopes; a plugin's and a tool's is a list.
   Members whose rows differ in anything else (an edge, an exclusion, what pinned the version) have
   a row each, so a member reads back exactly what it locked.
+- `platforms`: those the lock was made for (`[java.resolve] lock-platforms`); a member with a list of
+  its own has it in its table. A section without it does not read.
+- `unpublished` rows: an artifact that a build on `platforms` needs, for the rows in `needed-by`, and
+  that no repository published when the lock was written.
 - `members.<id>`: a table per locked member (one the lock does not cover has none): `kotlin`,
-  `scala`, `native`, `variants`, and `digest`, over those and every row that names the member, with
-  its scopes.
+  `scala`, `native`, `variants`, its own `platforms`, and `digest`, over those, the platforms it is
+  locked for and every row that names the member, with its scopes.
 - `guards`: below.
 
 Rows are sorted by name, version and then their own text, so two branches that each add one merge
@@ -365,14 +379,17 @@ file that could not be asked for (offline and not on this machine, a transport f
 answer: Maven leaves the POM of a version it mediated away there, without its jar. Another platform's
 row, whose jar is normally not here, keeps the digest and source of the lock being replaced
 (`LockfileAssembler.held`), unless that member's rows were not the ones jk wrote, or it is a snapshot
-and the solve is online. Offline, a platform that lock has no row for, while it has other platforms'
-of the package at the version, is left out again with a warning; this host's own fails the lock. The
-lock does not say which platforms it was made for, so one added to `lock-platforms` offline gets the
-same warning. A platform's row keeps its edge onto an artifact of that platform nobody publishes, and
-a build there is refused over it (`FrozenCoverage.missingRow`), naming the `exclude` that leaves it
-out on every platform, since another `jk lock` does not add it. When no platform the lock covers has
-the artifact, no row shows that: an online `jk lock` warns when it is the platform of the machine it
-runs on.
+and the solve is online.
+
+An artifact no repository publishes for a platform is an `unpublished` row, never a missing one:
+`PlatformGaps` walks the solved graph once per platform from the member's roots, so a jar two
+platforms share, whose own dependency one of them lacks, is a gap of that one alone, and one that no
+build on the platform reaches is no gap. `FrozenCoverage` refuses from that record and from
+`platforms`; it infers nothing from the rows. Offline, a gap the replaced lock records for every
+platform that needs it is recorded again, with a warning; any other artifact that could not be asked
+for, a platform added to `lock-platforms` included, fails the lock, and so does this host's own. `jk
+lock` warns of this host's own gap and of a platform's artifact the replaced lock had a row for;
+every other platform's gaps are one `info` diagnostic a job (`Resolutions.lacking`).
 
 What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape

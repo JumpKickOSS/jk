@@ -48,6 +48,9 @@ class LockSectionTest {
 
     private static final ToolEntry TOOL = ToolEntry.single(Coordinate.parse("org.example:tool:1.0"), A);
 
+    private static final Lockfile.Unpublished LACKED = new Lockfile.Unpublished(
+            "com.example:ssl:jar:osx-aarch_64", "1.0", List.of("darwin-arm64"), List.of("com.example:widget:jar:"));
+
     /** A lock with every kind of row and fact. */
     private static final Lockfile FULL = new Lockfile(
             "2.4.10",
@@ -78,7 +81,9 @@ class LockSectionTest {
                             B,
                             Map.of(Coordinate.parse("org.example:run:1.0"), A))),
             new Lockfile.NativeMetadata("0.3.33", "sha256:" + B),
-            new Lockfile.VariantJdk(17, 11, 20));
+            new Lockfile.VariantJdk(17, 11, 20),
+            List.of("darwin-arm64", "linux-amd64"),
+            List.of(LACKED));
 
     @Test
     void every_fact_of_a_member_reads_back() {
@@ -90,6 +95,8 @@ class LockSectionTest {
         assertThat(read.scala()).isEqualTo("3.7.1");
         assertThat(read.nativeMetadata()).isEqualTo(FULL.nativeMetadata());
         assertThat(read.variants()).isEqualTo(FULL.variants());
+        assertThat(read.platforms()).isEqualTo(FULL.platforms());
+        assertThat(read.unpublished()).containsExactly(LACKED);
         assertThat(read).isEqualTo(LockSection.canonical(FULL));
     }
 
@@ -105,11 +112,14 @@ class LockSectionTest {
                 "excluded-by":["com.example:gone by com.example:widget"],"licenses":["Apache-2.0"],
                 "members":{"app":["main","test"]},"name":"com.example:widget:jar:","pinned-by":"com.example:bom:3.0",
                 "platforms":["darwin-arm64"],"source":"central+https://repo.maven.apache.org/maven2/","version":"1.2.3"}],
-                "members":{"app":{"digest":"sha256:f15f49f408d78b7a3ada5a2ca16cfc48edb54ecbabd8e73ec0681652b785dff7","kotlin":"2.4.10","native":{"checksum":"sha256:B","metadata-repository":"0.3.33"},
-                "scala":"3.7.1","variants":{"jdk":17,"jdk-highest":20,"jdk-lowest":11}},"lib":{"digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}},
+                "members":{"app":{"digest":"sha256:e44594f364ebd4b536b2a394cb72bc951827b2aeeadf0cef557f6a51f629ed5f","kotlin":"2.4.10","native":{"checksum":"sha256:B","metadata-repository":"0.3.33"},
+                "scala":"3.7.1","variants":{"jdk":17,"jdk-highest":20,"jdk-lowest":11}},"lib":{"digest":"sha256:c17f1d0037bc414c89fa99824a46cf547d2ec9280326113f69ffb9cc70dd9c76","platforms":[]}},
+                "platforms":["darwin-arm64","linux-amd64"],
                 "plugin":[{"checksum":"sha256:A","closure":["com.example:lib:1.0 sha256:B"],"members":["app"],
                 "name":"cc.jumpkick:asyncapi","source":"central+https://repo.maven.apache.org/maven2/","version":"1.0"}],
-                "tool":[{"checksum":"sha256:A","members":["app"],"name":"org.example:tool","version":"1.0"}]}
+                "tool":[{"checksum":"sha256:A","members":["app"],"name":"org.example:tool","version":"1.0"}],
+                "unpublished":[{"members":["app"],"name":"com.example:ssl:jar:osx-aarch_64","needed-by":["com.example:widget:jar:"],
+                "platforms":["darwin-arm64"],"version":"1.0"}]}
                 """.replace("\n", "").replace("sha256:A", "sha256:" + A).replace("sha256:B", "sha256:" + B);
         assertThat(MiniJson.write(LockSection.of(Map.of("app", FULL.withTools(List.of(TOOL)), "lib", Lockfile.EMPTY))))
                 .isEqualTo(want);
@@ -118,9 +128,63 @@ class LockSectionTest {
     @Test
     void a_member_with_nothing_to_lock_is_still_a_locked_member() {
         assertThat(LockSection.of(Map.of("app", Lockfile.EMPTY)))
-                .isEqualTo(Map.of("members", Map.of("app", Map.of("digest", "sha256:" + Hashing.sha256Hex("{}")))));
+                .isEqualTo(Map.of(
+                        "platforms",
+                        List.of(),
+                        "members",
+                        Map.of("app", Map.of("digest", "sha256:" + Hashing.sha256Hex("{\"platforms\":[]}")))));
         assertThat(read(Map.of("app", Lockfile.EMPTY))).containsExactly(Map.entry("app", Lockfile.EMPTY));
         assertThat(LockSection.members(Map.of())).isEmpty();
+    }
+
+    /**
+     * The section says once which platforms it was made for, all of its members'; a member made for
+     * fewer says its own.
+     */
+    @Test
+    void platforms_are_written_once_and_a_narrower_members_beside_it() {
+        Lockfile all = new Lockfile(List.of(WIDGET)).withPlatforms(List.of("linux-amd64", "darwin-arm64"), List.of());
+        Lockfile one = all.withPlatforms(List.of("linux-amd64"), List.of());
+        Map<String, Lockfile> members = new TreeMap<>(Map.of("a", all, "b", one, "c", all));
+
+        Map<String, Object> section = LockSection.of(members);
+
+        assertThat(section.get("platforms")).isEqualTo(List.of("darwin-arm64", "linux-amd64"));
+        assertThat(table(section, "a")).doesNotContainKey("platforms");
+        assertThat(table(section, "b").get("platforms")).isEqualTo(List.of("linux-amd64"));
+        assertThat(read(members)).isEqualTo(members);
+    }
+
+    /**
+     * What git merges without a conflict from two branches of one lock: each side's lines are whole,
+     * and the member both touched by halves is refused.
+     */
+    @Test
+    void a_clean_merge_of_two_platform_lists_or_gaps_is_refused() {
+        List<String> two = List.of("darwin-arm64", "linux-amd64");
+        List<String> three = List.of("darwin-arm64", "linux-amd64", "windows-amd64");
+        Lockfile plain = new Lockfile(List.of(WIDGET));
+        // One branch adds windows-amd64 for the members it knows, the other adds lib for two platforms.
+        Map<String, Object> wider =
+                parse(MiniJson.write(LockSection.of(Map.of("app", plain.withPlatforms(three, List.of())))));
+        Map<String, Object> joined = LockSection.of(
+                Map.of("app", plain.withPlatforms(two, List.of()), "lib", plain.withPlatforms(two, List.of())));
+        members(wider).put("lib", table(joined, "lib"));
+        rows(wider, "artifact")
+                .getFirst()
+                .put("members", rows(joined, "artifact").getFirst().get("members"));
+        assertRefused(wider, "the rows of lib are not the ones jk wrote");
+
+        // One branch records a gap of a parent's, the other takes the parent away.
+        Map<String, Object> gap =
+                parse(MiniJson.write(LockSection.of(Map.of("app", plain.withPlatforms(two, List.of(LACKED))))));
+        Map<String, Object> without = LockSection.of(Map.of("app", Lockfile.EMPTY.withPlatforms(two, List.of())));
+        for (Object table : List.of(table(gap, "app"), table(without, "app"))) {
+            Map<String, Object> merged = new TreeMap<>(gap);
+            merged.remove("artifact");
+            merged.put("members", Map.of("app", table));
+            assertRefused(merged, "the rows of app are not the ones jk wrote");
+        }
     }
 
     /** One row for the members that resolve an artifact alike, whatever scopes each takes it in. */
@@ -253,7 +317,9 @@ class LockSectionTest {
                                 FULL.plugins(),
                                 FULL.tools(),
                                 FULL.nativeMetadata(),
-                                FULL.variants())),
+                                FULL.variants(),
+                                FULL.platforms(),
+                                FULL.unpublished())),
                 Arguments.of(
                         "scala compiler",
                         new Lockfile(
@@ -263,7 +329,9 @@ class LockSectionTest {
                                 FULL.plugins(),
                                 FULL.tools(),
                                 FULL.nativeMetadata(),
-                                FULL.variants())),
+                                FULL.variants(),
+                                FULL.platforms(),
+                                FULL.unpublished())),
                 Arguments.of(
                         "native metadata",
                         new Lockfile(
@@ -273,7 +341,9 @@ class LockSectionTest {
                                 FULL.plugins(),
                                 FULL.tools(),
                                 new Lockfile.NativeMetadata("0.3.33", "sha256:" + A),
-                                FULL.variants())),
+                                FULL.variants(),
+                                FULL.platforms(),
+                                FULL.unpublished())),
                 Arguments.of(
                         "variants' JDK",
                         new Lockfile(
@@ -283,7 +353,22 @@ class LockSectionTest {
                                 FULL.plugins(),
                                 FULL.tools(),
                                 FULL.nativeMetadata(),
-                                new Lockfile.VariantJdk(17, 11, 21))));
+                                new Lockfile.VariantJdk(17, 11, 21),
+                                FULL.platforms(),
+                                FULL.unpublished())),
+                Arguments.of(
+                        "a platform more",
+                        FULL.withPlatforms(
+                                List.of("darwin-arm64", "linux-amd64", "windows-amd64"), FULL.unpublished())),
+                Arguments.of("a gap gone", FULL.withPlatforms(FULL.platforms(), List.of())),
+                Arguments.of("a gap on another platform", lacking("1.0", "linux-amd64")),
+                Arguments.of("a gap at another version", lacking("1.1", "darwin-arm64")));
+    }
+
+    private static Lockfile lacking(String version, String platform) {
+        return FULL.withPlatforms(
+                FULL.platforms(),
+                List.of(new Lockfile.Unpublished(LACKED.name(), version, List.of(platform), LACKED.neededBy())));
     }
 
     private static Arguments row(String what, Consumer<Map<String, Object>> edit) {
@@ -307,6 +392,12 @@ class LockSectionTest {
         String members = "\"members\":{\"app\":{}}";
         String row = "\"name\":\"a:b:jar:\",\"version\":\"1\",\"source\":\"central\"";
         return Stream.of(
+                Arguments.of("{" + members + "}", "pack.java does not say which platforms it was made for"),
+                Arguments.of("{" + members + ",\"platforms\":\"linux-amd64\"}", "platforms is not"),
+                Arguments.of(
+                        "{" + members
+                                + ",\"unpublished\":[{\"name\":\"a:b:jar:x\",\"version\":\"1\",\"members\":[\"app\"]}]}",
+                        "unpublished a:b:jar:x names no platforms"),
                 Arguments.of("{\"members\":{\"app\":\"version = 1\\n\"}}", "members.app is not a table"),
                 Arguments.of("{\"members\":[]}", "members is not a table"),
                 Arguments.of("{\"rows\":[]}", "pack.java has the unknown key rows"),
@@ -417,6 +508,8 @@ class LockSectionTest {
                         .getFirst()
                         .put("members", List.of("app", "z"))),
                 edited("a tool's row gone", List.of("app"), s -> rows(s, "tool").removeFirst()),
+                edited("the platforms narrowed", List.of("app"), s -> s.put("platforms", List.of("linux-amd64"))),
+                edited("a gap gone", List.of("app"), s -> s.remove("unpublished")),
                 edited("a compiler moved", List.of("app"), s -> table(s, "app").put("kotlin", "2.4.21")),
                 edited("a digest of another's", List.of("z"), s -> table(s, "z").put("digest", "sha256:" + A)),
                 edited("no digest", List.of("z"), s -> table(s, "z").remove("digest")),
@@ -572,6 +665,15 @@ class LockSectionTest {
 
     private static Lockfile with(
             Lockfile of, List<Lockfile.Artifact> artifacts, List<Lockfile.PluginEntry> plugins, List<ToolEntry> tools) {
-        return new Lockfile(of.kotlin(), of.scala(), artifacts, plugins, tools, of.nativeMetadata(), of.variants());
+        return new Lockfile(
+                of.kotlin(),
+                of.scala(),
+                artifacts,
+                plugins,
+                tools,
+                of.nativeMetadata(),
+                of.variants(),
+                of.platforms(),
+                of.unpublished());
     }
 }
