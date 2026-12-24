@@ -25,6 +25,7 @@ import org.jspecify.annotations.Nullable;
  * What {@code jk update} of some members leaves behind: a member it does not move runs its own version
  * of a package with the classes of a member it uses, now compiled against a newer one.
  *
+ * @param testsOnly whether {@code member}'s tests alone run it
  * @param heldBy what keeps {@code member} at its version whatever an update of it moves, or null
  */
 record Behind(
@@ -33,6 +34,7 @@ record Behind(
         String version,
         String uses,
         String moved,
+        boolean testsOnly,
         @Nullable String heldBy) {
 
     /**
@@ -64,8 +66,9 @@ record Behind(
                                 .isPresent()) continue;
                         Behind other = found.get(k.id());
                         if (other == null || Versions.compare(other.moved(), k.version()) < 0) {
+                            boolean testsOnly = tests && (other == null || other.testsOnly());
                             String by = heldBy(members, m, r.lock(), k.id(), own, k.version());
-                            found.put(k.id(), new Behind(id, k.id(), own, used.id(), k.version(), by));
+                            found.put(k.id(), new Behind(id, k.id(), own, used.id(), k.version(), testsOnly, by));
                         }
                     }
                 }
@@ -127,7 +130,7 @@ record Behind(
             for (Dependency d : e.getValue()) {
                 if (d.isWorkspace()) {
                     Workspace.WorkspaceDependency shared =
-                            members.root(m).workspace().dependencies().get(name(d));
+                            members.root(m).workspaceDependencies().get(name(d));
                     if (shared == null || shared.version() == null) continue;
                     if (names(pkg, shared.group() + ":" + shared.artifact()) && !takes(shared.version(), moved))
                         return "the workspace's [workspace.java.dependencies] ("
@@ -194,6 +197,8 @@ record Behind(
                     b.uses(),
                     "moved",
                     b.moved(),
+                    "testsOnly",
+                    b.testsOnly(),
                     "heldBy",
                     b.heldBy()));
         }
@@ -209,7 +214,7 @@ record Behind(
                 "code",
                 "java:lock",
                 "message",
-                Resolutions.some(said, 3) + ": it can fail when it runs; " + String.join("; ", remedies),
+                Resolutions.some(said, 3) + ": it, or its tests, can fail when run; " + String.join("; ", remedies),
                 "data",
                 J.obj("behind", data));
     }

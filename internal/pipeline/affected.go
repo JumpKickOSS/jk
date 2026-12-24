@@ -123,11 +123,13 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 	if len(ids) > 0 {
 		// A member not read may use any that changed: it is selected, with those that use it.
 		for _, u := range unread {
-			res.Diagnostics = append(res.Diagnostics, u.warning("it is selected, whatever changed"))
-			if w.Member(u.id) != nil && !changed[u.id] {
-				changed[u.id] = true
-				ids = append(ids, u.id)
-				res.Members = append(res.Members, protocol.AffectedMember{Member: u.id})
+			res.Diagnostics = append(res.Diagnostics, u.warning("selected whatever changed: "+strings.Join(u.members, ", ")))
+			for _, id := range u.members {
+				if !changed[id] {
+					changed[id] = true
+					ids = append(ids, id)
+					res.Members = append(res.Members, protocol.AffectedMember{Member: id})
+				}
 			}
 		}
 	}
@@ -293,14 +295,18 @@ func (u memberUses) users(ids ...string) []string {
 	})
 }
 
-// unreadMember is a member whose pack did not read it, or refused its manifest: what it uses is not
-// known.
-type unreadMember struct{ id, why string }
+// unreadMember is a member whose pack did not read it, or refused its manifest, or a project on disk
+// that could not join the workspace: what it uses is not known.
+type unreadMember struct {
+	what    string   // "member app could not be read"
+	members []string // the member, or those that build the project
+	why     string
+}
 
 // warning says so, and what is made of it.
 func (u unreadMember) warning(so string) protocol.Diagnostic {
 	return protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:member-unread",
-		Message: fmt.Sprintf("member %s could not be read, so what it uses is not known: %s: %s", u.id, so, u.why)}
+		Message: fmt.Sprintf("%s, so what it uses is not known: %s: %s", u.what, so, u.why)}
 }
 
 // readMembers reads e's members through their packs (member/read, through the plan cache) once
@@ -320,6 +326,8 @@ func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Work
 	w := w0
 	var deps map[string][]string
 	var unread []unreadMember
+	lost := map[string]unreadMember{} // by the directory of a project that could not be included
+	var builders map[string][]string  // by a project's directory: the members that build it
 	opts := workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers}
 	for range 8 {
 		held := map[string]bool{}
@@ -330,18 +338,21 @@ func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Work
 		}
 		var incs []protocol.Include
 		deps, unread = map[string][]string{}, nil
+		builders = map[string][]string{}
 		for _, m := range w.Members() {
 			if m.Primary == "" {
 				continue
 			}
 			rd, err := readMember(ctx, w, mgr, m)
 			if err != nil {
-				unread = append(unread, unreadMember{m.ID, err.Error()})
+				unread = append(unread, unreadMember{"member " + m.ID + " could not be read", []string{m.ID}, err.Error()})
 				continue
 			}
 			deps[m.ID] = rd.DependsOn
 			for _, in := range rd.Includes {
-				if d := filepath.Clean(in.Dir); in.Git == "" && filepath.IsAbs(d) && !held[d] && w.MemberAt(d) == "" {
+				d := filepath.Clean(in.Dir)
+				builders[d] = append(builders[d], m.ID)
+				if _, failed := lost[d]; in.Git == "" && filepath.IsAbs(d) && !held[d] && !failed && w.MemberAt(d) == "" {
 					held[d] = true
 					incs = append(incs, in)
 				}
@@ -350,14 +361,19 @@ func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Work
 		if len(incs) == 0 {
 			break
 		}
-		w2, err := w.Include(incs, opts)
-		if err != nil {
-			for _, in := range incs {
-				unread = append(unread, unreadMember{in.Name, err.Error()})
+		for _, in := range incs { // one by one: one that fails keeps no other out
+			w2, err := w.Include([]protocol.Include{in}, opts)
+			if err != nil {
+				lost[filepath.Clean(in.Dir)] = unreadMember{what: "project " + in.Name + " could not be included", why: err.Error()}
+				continue
 			}
-			break
+			w = w2
 		}
-		w = w2
+	}
+	for _, d := range slices.Sorted(maps.Keys(lost)) {
+		u := lost[d]
+		u.members = builders[d]
+		unread = append(unread, u)
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()

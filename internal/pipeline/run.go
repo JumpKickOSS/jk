@@ -278,10 +278,8 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			w, uses, unread = p.readMembers(pack.WithJobEnv(ctx, job.Request.Env), e)
 			moved := uses.closure(moving...)
 			reached = append(slices.Clone(reached), usersToLock(uses, moved, unread)...)
-			for _, u := range unread {
-				if !slices.Contains(moved, u.id) && !slices.Contains(reached, u.id) { // one the job plans says so itself
-					emit(&protocol.DiagnosticEvent{Diagnostic: u.warning(notLocked)})
-				}
+			for _, d := range notLocked(uses, unread, slices.Concat(moved, reached)) {
+				emit(&protocol.DiagnosticEvent{Diagnostic: d})
 			}
 		}
 		for _, id := range reached {

@@ -680,7 +680,9 @@ func (c *client) cmdSelectiveRun(ctx context.Context, inv *args.Invocation) int 
 		con.Close()
 		return tui.ExitOK
 	}
-	if verb == "test" && inv.IsSet("tests") && len(r.Tests) == 0 {
+	// The tests of a member that was not read are not known: every selected member's run then.
+	named := verb == "test" && inv.IsSet("tests") && len(r.Diagnostics) == 0
+	if named && len(r.Tests) == 0 {
 		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Selective", "The change reaches no test: nothing to test"))
 		con.Close()
 		return tui.ExitOK
@@ -692,7 +694,7 @@ func (c *client) cmdSelectiveRun(ctx context.Context, inv *args.Invocation) int 
 	con.Out(con.OutTheme().Dim(fmt.Sprintf("%s: %s", verb, strings.Join(ids, ", "))))
 	con.Close()
 	argv := []string{verb, "-m", strings.Join(ids, ",")}
-	if verb == "test" && inv.IsSet("tests") {
+	if named {
 		var sel []string
 		for _, t := range r.Tests {
 			sel = append(sel, t.Container)

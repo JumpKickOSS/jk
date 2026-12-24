@@ -206,10 +206,8 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if !in.DryRun {
 		_, uses, unread := p.readMembers(ctx, e)
 		out.Relock = relockMembers(w, usersToLock(uses, []string{id}, unread), id, whole)
-		for _, u := range unread {
-			if !in.Update && !slices.Contains(out.Relock, u.id) { // jk update's lock job says it
-				out.Diagnostics = append(out.Diagnostics, u.warning(notLocked))
-			}
+		if !in.Update { // jk update's lock job says it
+			out.Diagnostics = append(out.Diagnostics, notLocked(uses, unread, out.Relock)...)
 		}
 	}
 	manifests := map[string]bool{}
@@ -236,14 +234,30 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	return out, nil
 }
 
-// notLocked is what a member not read means to a lock job.
-const notLocked = "its rows stay as they are, and if it uses what moved, run `jk lock` once it reads"
+// notLocked warns of each of unread that the lock job over planned leaves out, with the members that
+// use it. One the job plans fails there, and says so itself.
+func notLocked(uses memberUses, unread []unreadMember, planned []string) []protocol.Diagnostic {
+	var out []protocol.Diagnostic
+	for _, u := range unread {
+		left := append(slices.Clone(u.members), uses.users(u.members...)...)
+		if !slices.ContainsFunc(u.members, func(id string) bool { return slices.Contains(planned, id) }) {
+			out = append(out, u.warning("run `jk lock` once it reads if they use what moved, as the lock keeps the rows of "+strings.Join(left, ", ")))
+		}
+	}
+	return out
+}
 
-// usersToLock is the members a lock job resolves beside ids for using one of them: those that were
-// read, and none a project outside the workspace has, which every job includes by itself.
+// usersToLock is the members a lock job resolves beside ids for using one of them: none that uses, or
+// is, one of unread, which would fail the job, and none a project outside the workspace has, which
+// every job includes by itself.
 func usersToLock(uses memberUses, ids []string, unread []unreadMember) []string {
+	var fail []string
+	for _, u := range unread {
+		fail = append(fail, u.members...)
+	}
+	fail = append(fail, uses.users(fail...)...)
 	return slices.DeleteFunc(uses.users(ids...), func(id string) bool {
-		return workspace.IsIncluded(id) || slices.ContainsFunc(unread, func(u unreadMember) bool { return u.id == id })
+		return workspace.IsIncluded(id) || slices.Contains(fail, id)
 	})
 }
 

@@ -82,6 +82,10 @@ func TestJavaSelectiveNeverSelectsTooFew(t *testing.T) {
 			t.Errorf("jk %v selective resolve does not say that app could not be read, and why:\n%s", args, out)
 		}
 	}
+	// The tests a member not read has are not known: the run is no "nothing to test".
+	if r := e.jk(refused, "selective", "run", "test", "--tests", "--files", "lib/src/main/java/lib/Use.java"); r.code == 0 || strings.Contains(r.stdout, "nothing to test") || !strings.Contains(r.stdout+r.stderr, "no-such-key") {
+		t.Errorf("jk selective run test --tests beside a manifest that does not read: %s", r)
+	}
 	// Known to use lib before its manifest broke, it is still.
 	edgeWorkspace(t, refused, root, "", map[string]string{"lib": "", "other": "", "app": uses, "top": "[java.dependencies]\napp.workspace = true\n"})
 	if got, out := selected(refused); !slices.Contains(got, "app") || strings.Contains(out, "no-such-key") {
@@ -90,6 +94,34 @@ func TestJavaSelectiveNeverSelectsTooFew(t *testing.T) {
 	r := e.jk(refused, "selective", "run", "build", "--files", "lib/src/main/java/lib/Use.java")
 	if r.code != 0 {
 		t.Errorf("jk selective run build: %s", r)
+	}
+}
+
+// A project built from source that cannot join the workspace is named, and it alone: the members that
+// build it are selected, those that build another beside it are not.
+func TestJavaSelectiveNamesAProjectItCouldNotInclude(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	for name, rest := range map[string]string{"x": "\n[uses]\nnobody = \"library\"\n", "y": ""} {
+		writeAll(t, filepath.Join(root, name, "jk.toml"), "name = \""+name+"\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example.p\"\nversion = 25\n"+rest)
+		writeAll(t, filepath.Join(root, name, "src/main/java", name, "Use.java"), "package "+name+";\n\npublic final class Use {}\n")
+	}
+	const x, y = "x = { path = \"../../x\" }\n", "y = { path = \"../../y\" }\n"
+	dir := filepath.Join(root, "ws")
+	edgeWorkspace(t, dir, root, "", map[string]string{"lib": "", "both": "[java.dependencies]\n" + x + y, "good": "[java.dependencies]\n" + y,
+		"top": "[java.dependencies]\nboth.workspace = true\n"})
+	r := e.jk(dir, "selective", "resolve", "--files", "lib/src/main/java/lib/Use.java")
+	out := r.stdout + r.stderr
+	var members []string
+	for _, line := range strings.Split(strings.TrimSpace(r.stdout), "\n") {
+		members = append(members, strings.Fields(line)[0])
+	}
+	slices.Sort(members)
+	if r.code != 0 || !slices.Equal(members, []string{"both", "lib", "top"}) {
+		t.Errorf("a change in lib beside a project that cannot be included selects %v, want both, lib and top: %s", members, r)
+	}
+	if strings.Count(out, "could not be") != 1 || !strings.Contains(out, "project x could not be included") || !strings.Contains(out, "nobody") {
+		t.Errorf("want project x alone named, and why: %s", r)
 	}
 }
 
@@ -143,15 +175,16 @@ func TestJavaRelockNamesTheMemberItCouldNotRead(t *testing.T) {
 	const g = "com.example.g"
 	fixtureModule(t, repo, g, "other", "1.0.0", nil, nil)
 	fixtureModule(t, repo, g, "other", "1.1.0", nil, nil)
-	edgeWorkspace(t, dir, repo, "", map[string]string{"lib": "", "app": "[java.dependencies]\nlib.workspace = true\n"})
+	edgeWorkspace(t, dir, repo, "", map[string]string{"lib": "", "app": "[java.dependencies]\nlib.workspace = true\n",
+		"dist": "[java.dependencies]\nlib.workspace = true\napp.workspace = true\n"})
 	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
 		t.Fatalf("jk lock: %s", r)
 	}
 	writeAll(t, filepath.Join(dir, "app", "jk.toml"), read(t, filepath.Join(dir, "app", "jk.toml"))+"\n[java.test]\nno-such-key = 1\n")
 	for _, args := range [][]string{{"add", g + ":other@1.0.0"}, {"update"}} {
 		r := e.jk(filepath.Join(dir, "lib"), args...)
-		if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, "member app could not be read") != 1 || !strings.Contains(out, "no-such-key") {
-			t.Errorf("jk %v beside a manifest that does not read: want success, saying once that app was not read: %s", args, r)
+		if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, "member app could not be read") != 1 || !strings.Contains(out, "no-such-key") || !strings.Contains(out, "app, dist") {
+			t.Errorf("jk %v beside a manifest that does not read: want success, saying once that app was not read, and that dist, which uses it, was not locked: %s", args, r)
 		}
 	}
 }
