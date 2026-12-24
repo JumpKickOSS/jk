@@ -125,6 +125,38 @@ func TestTheTwoLayoutsPrintTheSamePins(t *testing.T) {
 	}
 }
 
+// The platforms a lock is made for are no pin: the released jk's lock names none. What one of them
+// lacks is printed, so a lock that leaves an artifact out shows it.
+func TestThePlatformRecord(t *testing.T) {
+	want, _ := pins([]byte(rows))
+	recorded := strings.Replace(rows, "form = 2\n", "form = 2\n[pack.java]\nplatforms = [\n  \"linux-amd64\",\n  \"windows-arm64\",\n]\n", 1)
+	got, err := pins([]byte(recorded))
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("a lock that names its platforms prints %q (%v)", got, err)
+	}
+	got, err = pins([]byte(recorded + `
+[[pack.java.unpublished]]
+name = "g:native:jar:win"
+version = "1.0"
+platforms = ["windows-arm64"]
+needed-by = ["g:lib"]
+members = ["a", "b"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var added []string
+	for _, l := range got {
+		if !slices.Contains(want, l) {
+			added = append(added, l)
+		}
+	}
+	facts := "\tunpublished\tg:native:jar:win\t1.0\t" + `{"needed-by":["g:lib"],"platforms":["windows-arm64"]}`
+	if !slices.Equal(added, []string{"a" + facts, "b" + facts}) || len(got) != len(want)+2 {
+		t.Errorf("the unpublished row adds %q", added)
+	}
+}
+
 func TestEveryFactOfAPinIsPrinted(t *testing.T) {
 	want, _ := pins([]byte(rows))
 	for _, c := range [][2]string{

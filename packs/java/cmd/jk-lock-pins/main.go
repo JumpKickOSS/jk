@@ -4,11 +4,12 @@
 //	jk-lock-pins <jk-lock.toml>
 //
 // One line a pin and member, sorted, tab-separated: the member, the kind (artifact, plugin, tool,
-// guards, member), the name, the version, and the row's other facts as JSON: its digests, scopes,
+// unpublished, guards, member), the name, the version, and the row's other facts as JSON: its digests, scopes,
 // source, closure and so on, less what only explains a version (edges, exclusions, licences).
 //
 // It reads the section in either layout the two write: a text of rows per member, or rows that name
 // their members. A key it does not know is printed with the row, or refused, never dropped unseen.
+// The platforms a lock is made for are left out: they pin nothing, and the released jk names none.
 package main
 
 import (
@@ -46,7 +47,7 @@ type table = map[string]any
 // kinds are the kinds of rows; explains are an artifact's keys that say why it is there, not what
 // it is.
 var (
-	kinds    = []string{"artifact", "plugin", "tool"}
+	kinds    = []string{"artifact", "plugin", "tool", "unpublished"}
 	explains = []string{"deps", "excluded-by", "added-by", "pinned-by", "licenses", "sources"}
 	// header are a member text's keys that say who wrote it.
 	header = []string{"version", "generated-by", "generated-by-build", "generated-by-build-time", "resolution-algorithm", "jk-min",
@@ -131,7 +132,7 @@ func pins(data []byte) ([]string, error) {
 		p.add(".", "guards", row)
 	}
 	for k := range java {
-		if k != "members" && k != "guards" && !slices.Contains(kinds, k) {
+		if k != "members" && k != "guards" && k != "platforms" && !slices.Contains(kinds, k) {
 			return nil, fmt.Errorf("[pack.java] has the unknown key %s", k)
 		}
 	}
