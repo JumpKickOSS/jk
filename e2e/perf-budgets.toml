@@ -228,7 +228,7 @@ required = true
 set = "2026-12-10: the series' worst 0.276 s × 1.25"
 
 # A body edit after the host idled out (the test forces 15 s; production 10 minutes): the host,
-# which is also the compiler, starts again.
+# which is also the compiler, starts again. The median of three runs, each after an idle-out of its own.
 [[budget]]
 metric = "selfhost.body-edit-after-idle.wall"
 max = 1.9
