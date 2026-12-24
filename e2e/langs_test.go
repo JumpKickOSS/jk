@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -325,6 +326,27 @@ func TestJavaFormatKotlin(t *testing.T) {
 	}
 	if r = e.jk(dir, "format", "--check"); r.code != 0 {
 		t.Errorf("format --check after jk format: %s", r)
+	}
+}
+
+// TestJavaKspRound: a Kotlin member's KSP processor (Moshi's) runs ahead of its compile, with KSP
+// itself pinned by the lock.
+func TestJavaKspRound(t *testing.T) {
+	needsCentral(t, "KSP and Moshi's processor are in none of this machine's stores")
+	e := langEnv(t)
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"kspapp\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 21\nkotlin = \"2.4.21\"\n\n"+
+		"[java.dependencies]\nmoshi = \"com.squareup.moshi:moshi:1.15.2\"\n\n[java.processor-dependencies]\nmoshi-kotlin-codegen = \"com.squareup.moshi:moshi-kotlin-codegen:1.15.2\"\n")
+	writeAll(t, filepath.Join(dir, "src/main/kotlin/com/example/Bean.kt"),
+		"package com.example\n\nimport com.squareup.moshi.JsonClass\nimport com.squareup.moshi.Moshi\n\n@JsonClass(generateAdapter = true)\ndata class Bean(val name: String)\n\nfun adapter() = BeanJsonAdapter(Moshi.Builder().build())\n")
+	r := e.jk(dir, "build")
+	if r.code != 0 || strings.Contains(r.stdout+r.stderr, "does not pin") {
+		t.Fatalf("jk build with a KSP processor: %s", r)
+	}
+	text := read(t, filepath.Join(dir, "jk-lock.toml"))
+	pin := regexp.MustCompile(`symbol-processing-aa-embeddable"\nversion = "[^"]+"\nchecksum = "sha256:[0-9a-f]{64}`)
+	if !pin.MatchString(text) {
+		t.Fatalf("jk-lock.toml does not pin KSP:\n%s", text)
 	}
 }
 

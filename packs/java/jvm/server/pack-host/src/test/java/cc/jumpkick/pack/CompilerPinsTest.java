@@ -353,6 +353,39 @@ class CompilerPinsTest {
     }
 
     /** A member that compiles Groovy, at jk's default Groovy. */
+    /** KSP is a compiler of a Kotlin member with processors, held to the lock as the others are; of no other member. */
+    @Test
+    void ksp_is_pinned_for_a_kotlin_member_with_processors(@TempDir Path dir) throws Exception {
+        assertThat(CompilerPins.compilers(member(dir), Lockfile.EMPTY))
+                .extracting(CompilerPins.Compiler::name)
+                .containsExactly("Kotlin");
+        Path d = Files.createDirectories(dir.resolve("k/src/main/kotlin"))
+                .resolve("../../..")
+                .normalize();
+        Files.writeString(d.resolve("src/main/kotlin/Main.kt"), "fun main() {}\n");
+        Files.writeString(
+                d.resolve("jk.toml"),
+                "name = \"k\"\n[java]\nversion = 25\n[java.build]\nksp-version = \"2.3.9\"\n"
+                        + "[java.processor-dependencies]\nproc = \"com.open:proc:1.0\"\n");
+        Members members = new Members(() -> "s");
+        members.read(J.obj("member", "k", "dir", d.toString()));
+        Members.Member m = members.get("k");
+        CompilerPins.Compiler ksp = CompilerPins.compilers(m, Lockfile.EMPTY).getLast();
+        assertThat(ksp.name()).isEqualTo("KSP");
+        assertThat(ksp.root().toGav())
+                .contains("symbol-processing-aa-embeddable")
+                .contains("2.3.9");
+
+        ToolEntry pin = ToolEntry.single(ksp.root(), "ab".repeat(32));
+        Lockfile lock = Lockfile.EMPTY.withTools(
+                List.of(ToolEntry.closureOf(ksp.root(), List.of(), null, List.of(ksp.root())), pin));
+        Path jar = d.resolve("ksp.jar");
+        Langs.Tool other = new Langs.Tool("2.3.9", List.of(jar), List.of(), Map.of(), "x", Map.of(jar, "0".repeat(64)));
+        assertThatThrownBy(() -> CompilerPins.check(m, lock, Map.of("KSP", other)))
+                .isInstanceOf(CompilerPins.Unpinned.class)
+                .hasMessageContaining("the KSP compiler's ksp.jar");
+    }
+
     private static Members.Member groovyMember(Path dir) throws Exception {
         Path m0 = Files.createDirectories(dir.resolve("g"));
         Files.createDirectories(m0.resolve("src/main/groovy"));
