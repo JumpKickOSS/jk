@@ -70,6 +70,8 @@ type fakeSource struct {
 	// whole answers one fragment covering every file, as a pack does whose compilation unit is a
 	// package.
 	whole bool
+	// also are files the pack reads whether or not the call names them, once they exist.
+	also []string
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -174,7 +176,13 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 		return nil, nil, false, fmt.Errorf("unexpected %s %+v", pack, p)
 	}
 	var frags []*graph.Fragment
-	for _, path := range p.Files {
+	files := slices.Clone(p.Files)
+	for _, path := range f.also {
+		if !slices.Contains(files, path) {
+			files = append(files, path)
+		}
+	}
+	for _, path := range files {
 		if !strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".brk") {
 			continue
 		}

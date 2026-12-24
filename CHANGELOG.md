@@ -87,8 +87,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   3.1s") when many members were formatted at once: they now share the machine's processors.
 - **Java: `[format] exclude` was ignored** in every project whose `jk.toml` has a `[java]` table.
 - **Go: a correct rename could be refused** ("the build passed, but the compiler's references are
-  not the planned ones") and undone, and a question could miss uses it called complete: the code
-  graph dropped the type-checked facts of files written while it was reading their package.
+  not the planned ones") and undone, and a question could miss uses in an answer it called complete.
+  The code graph dropped the type-checked facts of files written after it had listed what changed
+  and before it had read their package.
 - **Homebrew and Scoop install a small script in place of a second jk.** The package was a whole
   copy of jk (60 MB) that only started the one in `~/.jk`; it is now 19 KB. With Homebrew the first
   `jk`, whatever the command (plain `jk` printed help and installed nothing), installs jk into

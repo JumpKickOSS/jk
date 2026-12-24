@@ -3,6 +3,7 @@ package graphsvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,9 +34,9 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 		}
 		return v
 	}
-	// halfWritten runs a pass for a.go's edit alone whose answer also read b.go's, and waits
-	// until it has landed.
-	halfWritten := func(t *testing.T, r rig) {
+	// during runs a pass for a.go's edit alone, writes p before the pack reads the files, and
+	// waits until the pass has landed.
+	during := func(t *testing.T, r rig, p, body string) {
 		t.Helper()
 		gate := make(chan struct{})
 		r.src.set(func(f *fakeSource) { f.gate = gate })
@@ -43,7 +44,7 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 		writeFile(t, r.root, "a.go", aNew)
 		mustGraph(t, r.s, r.root)
 		r.src.waitCallCount(t, n+1)
-		writeFile(t, r.root, "b.go", bNew)
+		writeFile(t, r.root, p, body)
 		st := wsOf(r.s, r.root)
 		st.mu.Lock()
 		idle := st.idle
@@ -52,12 +53,18 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 		close(gate)
 		<-idle
 	}
+	halfWritten := func(t *testing.T, r rig) { during(t, r, "b.go", bNew) }
+	created := func(t *testing.T, r rig) {
+		r.src.set(func(f *fakeSource) { f.also = []string{"c.go"} })
+		during(t, r, "c.go", "package m\n\nfunc Mars() {}\n")
+	}
 	cases := []struct {
 		name string
 		do   func(t *testing.T, r rig)
 		want []string
 	}{
 		{"a file written while the pass ran", halfWritten, []string{"Hi", "Earth"}},
+		{"a file created while the pass ran, which the call did not name", created, []string{"Hi", "World", "Mars"}},
 		{"and every file put back", func(t *testing.T, r rig) {
 			halfWritten(t, r)
 			writeFile(t, r.root, "a.go", fixture["a.go"])
@@ -95,6 +102,24 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 					t.Errorf("tier %s: %s", v.Tier, v.Note)
 				}
 			})
+		}
+	}
+}
+
+// A fragment that also covers a file the walk leaves out (one the ignore files name) is held all
+// the same: that file has no facts to lay in, so a pass does not read the fragment again for it.
+func TestFragmentCoveringAnIgnoredFileIsHeld(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, fixture)
+	src := &fakeSource{root: root, exact: true, whole: true, byDigest: true, also: []string{"scratch.tmp.go"}}
+	s := newService(t, t.TempDir(), src, nil)
+	for pass := range 3 {
+		writeFile(t, root, "config.yml", fmt.Sprintf("server:\n  port: %d\n", 9000+pass)) // a pass, the sources as they were
+		if _, err := s.Settled(context.Background(), root); err != nil {
+			t.Fatal(err)
+		}
+		if n := src.callCount(); n != pass+1 || src.same != pass {
+			t.Fatalf("after pass %d: %d calls, %d answered by digest; want %d and %d", pass+1, n, src.same, pass+1, pass)
 		}
 	}
 }

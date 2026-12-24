@@ -112,6 +112,9 @@ func (st *wsState) tableBytes() int64 {
 			n += int64(cap(refs)) * int64(unsafe.Sizeof(fragRef{}))
 			for _, f := range refs {
 				n += int64(len(f.Unit) + len(f.Key) + len(f.Digest) + len(f.Blob) + len(f.Basis))
+				for _, p := range f.RawMore {
+					n += int64(unsafe.Sizeof(p)) + int64(len(p))
+				}
 			}
 		}
 	}

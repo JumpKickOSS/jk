@@ -377,12 +377,12 @@ func (st *wsState) takePending() []exactJob {
 
 // lastAnswer is the member's last answer from pack, as far as its facts are laid in: the digest
 // of each fragment its files name (fragRef.Raw) with the files that name it. files are the
-// member's. A fragment some file of which does not name it is left out: that file's part was not
-// laid in (it was written while the pass ran, after the refresh the pass was for) or is gone
-// since, so the fragment must be read again when it comes again. Caller holds st.mu.
+// member's, sorted. A fragment that covers a file of the member which does not name it is left
+// out: that file's part was not laid in (the file was written after the refresh the pass was for)
+// or is gone since, so the fragment must be read again when it comes again. Caller holds st.mu.
 func (st *wsState) lastAnswer(files []string, pack string) map[[32]byte][]string {
 	out := map[[32]byte][]string{}
-	covers := map[[32]byte]int{}
+	refs := map[[32]byte]fragRef{} // one of each: they agree on what the fragment covers
 	for _, p := range files {
 		rec := st.files[p]
 		if rec == nil {
@@ -391,10 +391,15 @@ func (st *wsState) lastAnswer(files []string, pack string) map[[32]byte][]string
 		if k := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack }); k >= 0 && rec.Exact[k].Raw != (rawDigest{}) {
 			raw := rec.Exact[k].Raw
 			out[raw] = append(out[raw], p)
-			covers[raw] = rec.Exact[k].RawFiles
+			refs[raw] = rec.Exact[k]
 		}
 	}
-	maps.DeleteFunc(out, func(raw [32]byte, paths []string) bool { return len(paths) != covers[raw] })
+	maps.DeleteFunc(out, func(raw [32]byte, paths []string) bool {
+		return len(paths) != refs[raw].RawFiles || slices.ContainsFunc(refs[raw].RawMore, func(p string) bool {
+			_, ours := slices.BinarySearch(files, p)
+			return ours
+		})
+	})
 	return out
 }
 
@@ -543,18 +548,24 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				rawOf[p] = h
 			}
 		}
-		rawFiles := map[rawDigest]int{}
-		for _, p := range j.files {
-			if h, ok := rawOf[p]; ok {
-				rawFiles[h]++
+		rawFiles, rawMore := map[rawDigest]int{}, map[rawDigest][]string{}
+		for _, p := range slices.Sorted(maps.Keys(rawOf)) {
+			if _, asked := slices.BinarySearch(j.files, p); asked {
+				rawFiles[rawOf[p]]++
+			} else {
+				rawMore[rawOf[p]] = append(rawMore[rawOf[p]], p)
 			}
 		}
-		mark := func(ref *fragRef, p string) {
-			ref.Raw, ref.Basis = rawOf[p], ""
-			ref.RawFiles = rawFiles[ref.Raw]
+		setBasis := func(ref *fragRef, p string) {
+			ref.Basis = ""
 			if !problem[p] {
 				ref.Basis = pr.bases[p]
 			}
+		}
+		mark := func(ref *fragRef, p string) {
+			ref.Raw = rawOf[p]
+			ref.RawFiles, ref.RawMore = rawFiles[ref.Raw], rawMore[ref.Raw]
+			setBasis(ref, p)
 		}
 		// The parts to lay in, chosen in order; their binary forms are stored on every core
 		// (3,294 of them took 0.4 s one at a time); then linked in order.
@@ -575,8 +586,8 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			}
 			idx := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pr.pack })
 			if pr.kept[p] && parts[p] == nil && idx >= 0 && rec.Exact[idx].Digest == rec.Digest {
-				mark(&rec.Exact[idx], p)
-				continue // the same fragment as last time, still current
+				setBasis(&rec.Exact[idx], p)
+				continue // the same fragment as last time, still current: what it covers stands
 			}
 			if pr.stale[p] && parts[p] == nil {
 				continue // answered by digest, changed since: pending again, its facts kept
