@@ -231,7 +231,8 @@ func (r *releaseRecord) reflogAction() string { return "jk release " + r.ID }
 // madeCommit is the version commit git made of this release, by HEAD's reflog; "" for none, or
 // where no reflog is kept.
 func (r *releaseRecord) madeCommit() (string, error) {
-	out, _, err := r.git.ask("log", "-g", "-n", "50", "--format=%H %gs", "HEAD")
+	// No plumbing prints a reflog's messages.
+	out, _, err := r.git.ask("log", "-g", "--no-show-signature", "--no-color", "-n", "50", "--format=%H %gs", "HEAD")
 	for _, l := range strings.Split(out, "\n") {
 		if id, said, ok := strings.Cut(l, " "); ok && r.ID != "" && strings.HasPrefix(said, r.reflogAction()+":") {
 			return id, nil
@@ -480,13 +481,14 @@ func findRelease(git gitRunner, home, top, dir, head string) (*releaseRecord, er
 }
 
 // onABranch reports whether a branch still holds the version commit; none does once git has pruned
-// it.
+// it. The commit is looked for among those the branches hold, never asked for by its id: git answers
+// the same for a commit it cannot read and one that is gone.
 func (r *releaseRecord) onABranch() (bool, error) {
-	if _, there, err := r.git.ask("cat-file", "-e", r.Commit); err != nil || !there {
-		return false, err
+	held, _, err := r.git.ask("rev-list", "--branches", "--remotes", "^"+r.Parent)
+	if err != nil { // the parent may be gone too: every commit, then
+		held, _, err = r.git.ask("rev-list", "--branches", "--remotes")
 	}
-	on, _, err := r.git.ask("for-each-ref", "--contains", r.Commit, "--format=%(refname)", "refs/heads", "refs/remotes")
-	return on != "", err
+	return slices.Contains(strings.Fields(held), r.Commit), err
 }
 
 // adopt takes head for the release's version commit, where git made it and no jk lived to record
@@ -1135,7 +1137,8 @@ func (r *releaseCut) undone(code int, why string) (int, string) {
 		msg += "; left as they are: " + andList(left)
 	}
 	msg += remote
-	now, _ := r.rec.git.output("log", "-1", "--format=%h (%s)", "HEAD")
+	now, _ := r.rec.git.output("rev-list", "-n", "1", "--format=%h (%s)", "HEAD")
+	now = now[strings.LastIndexByte(now, '\n')+1:] // below its "commit <id>" line
 	id, unread := r.rec.git.object("HEAD")
 	switch {
 	case failed != nil:
@@ -1290,12 +1293,12 @@ func (r *releaseCut) unstageOwn() error {
 		if !ok || !f.jks() {
 			continue
 		}
-		if _, clean, err := git.ask("--literal-pathspecs", "diff", "--cached", "--quiet", "--", rel); err != nil {
+		if _, clean, err := git.ask(append(slices.Clip(diffQuiet), "--cached", "--", rel)...); err != nil {
 			return err
 		} else if clean {
 			continue
 		}
-		if _, same, err := git.ask("--literal-pathspecs", "diff", "--quiet", "--", rel); err != nil {
+		if _, same, err := git.ask(append(slices.Clip(diffQuiet), "--", rel)...); err != nil {
 			return err
 		} else if !same {
 			continue // another version of it is staged, or none (add -N)
@@ -1306,6 +1309,9 @@ func (r *releaseCut) unstageOwn() error {
 	}
 	return nil
 }
+
+// diffQuiet asks whether files differ, by their bytes whatever the person's settings.
+var diffQuiet = []string{"--literal-pathspecs", "-c", "diff.autoRefreshIndex=true", "diff", "--no-ext-diff", "--no-textconv", "--quiet"}
 
 // emptyBlobs are the id of the entry `git add -N` makes, in each of git's hashes.
 var emptyBlobs = []string{"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"}

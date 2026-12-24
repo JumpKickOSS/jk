@@ -25,6 +25,7 @@ import (
 // cutBench is jk release at a real git repository, with hooks, and a daemon whose jobs are the
 // test's: on is called for each verb's job, and what the lock job writes it says it wrote.
 type cutBench struct {
+	home string // the person's, whose git settings change what git prints
 	*harness
 	t        *testing.T
 	dir, top string
@@ -41,10 +42,36 @@ func newCutBench(t *testing.T) *cutBench {
 		t.Skip("no git")
 	}
 	home := t.TempDir()
-	b := &cutBench{harness: newHarness(t, nil), t: t, dir: filepath.Join(t.TempDir(), "app"), on: map[string]func() []protocol.FileWrite{}}
+	b := &cutBench{harness: newHarness(t, nil), t: t, home: home, dir: filepath.Join(t.TempDir(), "app"), on: map[string]func() []protocol.FileWrite{}}
 	b.top = b.dir
 	b.env = []string{"HOME=" + home, "XDG_CONFIG_HOME=" + home, "GIT_CONFIG_NOSYSTEM=1", "PATH=" + os.Getenv("PATH"),
 		"SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "TEMP=" + home, "TMP=" + home}
+	// Settings a person has that change what git prints, and commits it signs: jk reads git all the
+	// same.
+	b.put(filepath.Join(home, ".gitconfig"), `[log]
+	showSignature = true
+	decorate = full
+	date = relative
+[color]
+	ui = always
+[column]
+	ui = always
+[core]
+	quotePath = true
+	abbrev = 5
+[status]
+	branch = true
+	short = true
+	showStash = true
+[diff]
+	external = false
+	noprefix = true
+	autoRefreshIndex = false
+[branch]
+	sort = -committerdate
+[tag]
+	sort = -version:refname
+`)
 	b.c.environ = func() []string { return b.env }
 	b.c.windows = runtime.GOOS == "windows" // where no interrupt ends git by force
 	b.c.getwd = func() (string, error) { return b.dir, nil }
@@ -62,10 +89,33 @@ func newCutBench(t *testing.T) *cutBench {
 		return out, nil
 	}
 	b.init(b.dir)
+	if !b.c.windows { // no shell script stands in for gpg.exe
+		b.signs()
+	}
 	return b
 }
 
 // init makes dir a repository holding a releasable project, committed.
+// signs has git sign every commit and tag with a program that says something of each it checks.
+func (b *cutBench) signs() {
+	b.t.Helper()
+	gpg := filepath.Join(b.t.TempDir(), "gpg")
+	b.put(gpg, `#!/bin/sh
+cat >/dev/null
+case "$*" in *--verify*) echo 'gpg: Signature made today' >&2; echo '[GNUPG:] ERRSIG 1 1 1 1 1 9'; exit 1;; esac
+printf '\n[GNUPG:] SIG_CREATED D\n' >&2
+printf -- '-----BEGIN PGP SIGNATURE-----\n\nabc\n-----END PGP SIGNATURE-----\n'
+`)
+	if err := os.Chmod(gpg, 0o755); err != nil {
+		b.t.Fatal(err)
+	}
+	b.git(b.dir, "config", "gpg.program", gpg)
+	b.git(b.dir, "config", "commit.gpgsign", "true")
+	b.git(b.dir, "config", "--unset", "tag.gpgsign")
+	b.git(b.dir, "config", "--file", filepath.Join(b.home, ".gitconfig"), "tag.gpgsign", "true") // jk's tags alone
+	b.git(b.dir, "commit", "-q", "--amend", "--no-edit")
+}
+
 func (b *cutBench) init(dir string) {
 	b.t.Helper()
 	for f, text := range map[string]string{
@@ -106,7 +156,7 @@ func (b *cutBench) read(f string) string {
 func (b *cutBench) git(dir string, args ...string) string {
 	b.t.Helper()
 	cmd := exec.Command("git", args...)
-	cmd.Dir, cmd.Env = dir, b.env
+	cmd.Dir, cmd.Env = dir, append(slices.Clip(b.env), "GIT_CONFIG_GLOBAL="+os.DevNull)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		b.t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -1130,6 +1180,54 @@ func TestReleaseOverAPrunedVersionCommit(t *testing.T) {
 			b.asBefore(head, "")
 		} else if !strings.Contains(said, "Released 1.2.0") {
 			t.Errorf("%v: %s", c.verb, said)
+		}
+	}
+}
+
+// A version commit git cannot read is not one that is gone: undo says so, and keeps its record.
+func TestReleaseUndoOverAVersionCommitGitCannotRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("the mode keeps nobody out")
+	}
+	b := newCutBench(t)
+	if code, said := b.release("--no-push"); code != 0 {
+		t.Fatalf("exit %d: %s", code, said)
+	}
+	made := b.git(b.dir, "rev-parse", "HEAD")
+	b.git(b.dir, "checkout", "-q", "--detach", "HEAD^") // main still holds it
+	objects := b.at(".git/objects/" + made[:2])
+	if err := os.Chmod(objects, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(objects, 0o755) })
+	if code, said := b.release("--undo"); code == 0 {
+		t.Errorf("exit %d: %s", code, said)
+	}
+	_ = os.Chmod(objects, 0o755)
+	if tag := b.git(b.dir, "tag", "--list"); tag != "v1.2.0" {
+		t.Errorf("tags: %q", tag)
+	}
+	b.git(b.dir, "checkout", "-q", "main")
+	if code, said := b.release("--undo"); code != 0 {
+		t.Errorf("undo once it reads: exit %d: %s", code, said)
+	}
+	b.asBefore(b.git(b.dir, "rev-parse", "HEAD"), "")
+}
+
+// Whether a branch holds the version commit is answered where its parent is gone too.
+func TestOnABranch(t *testing.T) {
+	b := newCutBench(t)
+	head, gone := b.git(b.dir, "rev-parse", "HEAD"), strings.Repeat("1", 40)
+	b.put(b.at("src.txt"), "more\n")
+	b.git(b.dir, "commit", "-q", "-a", "-m", "Next")
+	next := b.git(b.dir, "rev-parse", "HEAD")
+	for _, c := range []struct {
+		commit, parent string
+		want           bool
+	}{{next, head, true}, {next, gone, true}, {gone, head, false}, {gone, strings.Repeat("2", 40), false}} {
+		r := &releaseRecord{Commit: c.commit, Parent: c.parent, git: gitRunner{dir: b.dir, env: b.env}}
+		if on, err := r.onABranch(); on != c.want || err != nil {
+			t.Errorf("%s after %s: %v, %v", c.commit, c.parent, on, err)
 		}
 	}
 }

@@ -111,7 +111,7 @@ func (v Verdict) PublishRefusal(ctx context.Context) string {
 		return "the manifest declares no version to release, so this is a snapshot"
 	}
 	head := "HEAD carries no tag " + v.Tag
-	if out, ok := runGit(ctx, v.Checkout, "tag", "--points-at", "HEAD"); ok && out != "" {
+	if out, ok := runGit(ctx, v.Checkout, "for-each-ref", "--points-at", "HEAD", "--format=%(refname:strip=2)", "refs/tags"); ok && out != "" {
 		head = "HEAD carries " + strings.SplitN(out, "\n", 2)[0] + ", not " + v.Tag
 	}
 	return head + ", so this is a snapshot; publish from a clean checkout of " + v.Tag

@@ -159,7 +159,9 @@ func ciRunsPublish(root string) bool {
 	return false
 }
 
-// gitRunner runs git in a directory with the client's environment.
+// gitRunner runs git in a directory with the client's environment, and so with the person's
+// settings: what is read of git is asked of its plumbing, or with the settings that change the
+// answer pinned.
 type gitRunner struct {
 	dir string
 	env []string
@@ -226,10 +228,22 @@ func (g gitRunner) object(ref string) (string, error) {
 
 // parent is the first parent of commit, "" for a first commit.
 func (g gitRunner) parent(commit string) (string, error) {
-	out, _, err := g.ask("log", "-1", "--format=%P", commit)
-	id, _, _ := strings.Cut(out, " ")
-	return id, err
+	out, _, err := g.ask("rev-list", "--parents", "-n", "1", commit) // "<commit> <parent>…"
+	if err != nil {
+		return "", err
+	}
+	ids := strings.Fields(out)
+	if len(ids) == 0 || slices.ContainsFunc(ids, func(id string) bool { return !objectID.MatchString(id) }) {
+		return "", fmt.Errorf("git rev-list: %q names no commit's parents", out)
+	}
+	if len(ids) == 1 {
+		return "", nil
+	}
+	return ids[1], nil
 }
+
+// objectID is an object's id in either of git's hashes.
+var objectID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // remotes are the names of the checkout's remotes.
 func (g gitRunner) remotes() ([]string, error) {
@@ -239,8 +253,8 @@ func (g gitRunner) remotes() ([]string, error) {
 
 // gitVerb is the subcommand among args.
 func gitVerb(args []string) string {
-	for _, a := range args {
-		if !strings.HasPrefix(a, "-") {
+	for i, a := range args {
+		if !strings.HasPrefix(a, "-") && (i == 0 || args[i-1] != "-c") {
 			return a
 		}
 	}
@@ -650,12 +664,12 @@ func releasePushed(git gitRunner, rec *releaseRecord) string {
 		}
 	}
 	if rec.Commit != "" {
-		pushed, ok := git.output("branch", "-r", "--contains", "HEAD")
-		if !ok {
-			return "git branch failed here"
+		pushed, _, err := git.ask("for-each-ref", "--contains", "HEAD", "--format=%(refname:strip=2)", "refs/remotes")
+		if err != nil {
+			return err.Error()
 		}
 		if pushed != "" {
-			return "the version commit is on " + strings.TrimSpace(strings.SplitN(pushed, "\n", 2)[0])
+			return "the version commit is on " + strings.SplitN(pushed, "\n", 2)[0]
 		}
 	}
 	return ""

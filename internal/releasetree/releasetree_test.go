@@ -107,6 +107,13 @@ func TestDecideInGit(t *testing.T) {
 		{name: "tag of another version", setup: func(t *testing.T, d string) { git(t, d, "tag", "v0.9.0") },
 			verb: Build, version: "1.0.0",
 			refusal: "HEAD carries v0.9.0, not v1.0.0, so this is a snapshot; publish from a clean checkout of v1.0.0"},
+		{name: "tags of another version, listed in columns and colours", setup: func(t *testing.T, d string) {
+			git(t, d, "tag", "v0.9.0")
+			git(t, d, "tag", "v0.9.1")
+			git(t, d, "config", "column.ui", "always")
+			git(t, d, "config", "color.ui", "always")
+			git(t, d, "config", "tag.sort", "-refname")
+		}, verb: Build, version: "1.0.0", refusal: "HEAD carries v0.9.0, not v1.0.0, so"},
 		{name: "tag on an older commit", setup: func(t *testing.T, d string) {
 			git(t, d, "tag", "v1.0.0")
 			git(t, d, "commit", "-q", "--allow-empty", "-m", "Next")

@@ -182,6 +182,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   version commit's files staged, or the tag behind with nothing left to undo. A release whose
   remotes git could not list is refused before anything is cut, where it was cut and not pushed; and
   a version commit that git has pruned no longer stops the next release.
+- **`jk release` reads git the same whatever your git settings are.** With `log.showSignature` on and
+  signed commits it refused its own version commit; the tag named in a refused publish came in
+  columns with `column.ui`.
 - **A stray `package.json` or `go.mod` in your home directory is no project of the folders below it.**
   `jk agents` in a folder of no project wrote `AGENTS.md`, `CLAUDE.md` and the agents' settings into
   the home. A `jk.toml` there still makes the home a project of what is below, and a native workspace
