@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -35,7 +36,7 @@ import (
 //     are logged (-v) and nothing is measured;
 //   - JK_E2E_SELFHOST_PERF=1, the performance run (scripts/ci/selfhost-perf.sh, on a quiet
 //     machine): also the settled no-op (3 s after the warm one) and, after the host idled out
-//     (forced to 15 s), a no-op and a body edit; every step's wall and memory peaks recorded as
+//     (forced to 15 s), a no-op and a body edit (three times, its median taken); every step's wall and memory peaks recorded as
 //     metrics for e2e/perfgate.
 func TestSelfHostJavaTree(t *testing.T) {
 	src := os.Getenv("JK_E2E_SELFHOST")
@@ -62,7 +63,8 @@ func TestSelfHostJavaTree(t *testing.T) {
 	// TestJavaPlanCacheAfterIdleOut):
 	// they come last, after the warm edits, since in production the host (which, in the Java
 	// pack's jk-java, is also the compiler) stays 10 minutes and an edit loop runs warm. After the
-	// idle-out: a no-op (from the plan cache, no JVM) and a body edit, which starts the host again.
+	// idle-out: a no-op (from the plan cache, no JVM) and a body edit, which starts the host again,
+	// three times (afterIdleRuns).
 	// JK_E2E_SELFHOST_KEEP_HOST=1 keeps the host (its 10 minutes) and leaves those steps out; the
 	// correctness run always does.
 	keepHost := !perf || os.Getenv("JK_E2E_SELFHOST_KEEP_HOST") == "1"
@@ -282,19 +284,29 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	if !keepHost {
 		selfHostNoopAfterIdle(t, e, tree, afterBuild)
-		cur := readFile(t, hashing)
-		write(t, hashing, strings.Replace(cur, "return ", "return   ", 1))
-		rss = sampleTree(e.home)
-		r = e.jk(tree, "-O", "jsonl", "build", "-S")
-		if r.code != 0 {
-			t.Fatalf("build after a body edit after the idle-out: %s", r)
+		var walls []time.Duration
+		var peaks []*treeSampler
+		for i := range afterIdleRuns {
+			if i > 0 {
+				waitHostGone(t, e) // the build before this one started it
+			}
+			cur := readFile(t, hashing)
+			write(t, hashing, strings.Replace(cur, "return ", "return   ", 1)) // two spaces more each time: a new edit
+			rss = sampleTree(e.home)
+			r = e.jk(tree, "-O", "jsonl", "build", "-S")
+			if r.code != 0 {
+				t.Fatalf("build after a body edit after the idle-out: %s", r)
+			}
+			afterBuild()
+			t.Logf("body edit after the host idled out (%d of %d): %v; %s", i+1, afterIdleRuns, r.wall, rss.done())
+			walls, peaks = append(walls, r.wall), append(peaks, rss)
+			if compiled := compiledMembers(t, r.stdout); len(compiled) != 1 || compiled[0] != "shared/host" {
+				t.Errorf("a body edit after the idle-out compiled %v, want [shared/host]", compiled)
+			}
 		}
-		afterBuild()
-		t.Logf("body edit after the host idled out: %v; %s", r.wall, rss.done())
-		record(rss, step("body-edit-after-idle"), r.wall)
-		if compiled := compiledMembers(t, r.stdout); len(compiled) != 1 || compiled[0] != "shared/host" {
-			t.Errorf("a body edit after the idle-out compiled %v, want [shared/host]", compiled)
-		}
+		wall, peak := repeated(walls, peaks)
+		t.Logf("body edit after the host idled out: median %v of %v", wall, walls)
+		record(peak, step("body-edit-after-idle"), wall)
 	}
 	if os.Getenv("JK_E2E_SELFHOST_IDE") == "1" {
 		// The IDE model of the tree, as the IntelliJ plugin asks for it (no sources: offline).
@@ -564,6 +576,29 @@ func (s *treeSampler) record(t *testing.T, step string, wall time.Duration) {
 		metric(t, step+".tree-peak", float64(s.tree>>20), "MiB")
 		metric(t, step+".jkd-peak", float64(s.sum["jkd"]>>20), "MiB")
 	}
+}
+
+// afterIdleRuns is how often the performance run times the body edit after an idle-out: its limit
+// is tight, and one burst of other work on the machine during a single run failed good commits.
+const afterIdleRuns = 3
+
+// repeated is what a step run several times is judged by: the median of its walls, which one
+// disturbed run does not move and a slowdown of the code (in every run) does, and the largest of
+// its memory peaks, which other work on the machine does not raise.
+func repeated(walls []time.Duration, runs []*treeSampler) (time.Duration, *treeSampler) {
+	peak := &treeSampler{sum: map[string]int64{}}
+	for _, r := range runs {
+		peak.tree = max(peak.tree, r.tree)
+		for class, b := range r.sum {
+			peak.sum[class] = max(peak.sum[class], b)
+		}
+	}
+	return median(walls), peak
+}
+
+func median(ds []time.Duration) time.Duration {
+	s := slices.Sorted(slices.Values(ds))
+	return s[len(s)/2].Round(time.Millisecond)
 }
 
 // done stops the sampler and says its peaks, in MiB.

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -103,12 +102,6 @@ func TestBenchJava(t *testing.T) {
 }
 
 var nameBody = regexp.MustCompile(`return "[^"]*-" \+ x;`)
-
-func median(ds []time.Duration) time.Duration {
-	s := append([]time.Duration(nil), ds...)
-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
-	return s[len(s)/2].Round(time.Millisecond)
-}
 
 // compileLabel is the main compile's last step label ("compiled 1 of 300 files (incremental)").
 func compileLabel(t *testing.T, out string) string {
