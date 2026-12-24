@@ -509,7 +509,7 @@ func keptStampsOf(s *stampSet) *keptStamps {
 		win(c.stamp)
 	}
 	for h, held := range s.holders {
-		ks.Holders = append(ks.Holders, keptHolders{Dir: h.Dir, Entry: h.Entry, Held: held})
+		ks.Holders = append(ks.Holders, keptHolders{Dir: h.dir, Entry: h.entry, Held: held})
 	}
 	return ks
 }
@@ -521,7 +521,7 @@ func (ks *keptStamps) set() *stampSet {
 	}
 	s := &stampSet{taken: time.Unix(0, ks.Taken), window: time.Duration(ks.Window), skip: ks.Skip,
 		files: make(map[string]fileStamp, len(ks.Files)), dirs: make(map[string]dirStamp, len(ks.Dirs)),
-		copies: make(map[string]copyStamp, len(ks.Copies)), holders: make(map[protocol.PlanHolders]cas.Digest, len(ks.Holders)),
+		copies: make(map[string]copyStamp, len(ks.Copies)), holders: make(map[search]cas.Digest, len(ks.Holders)),
 		listed: map[string]bool{}, now: time.Now}
 	if len(ks.DevWin) > 0 {
 		s.devWin = make(map[uint64]time.Duration, len(ks.DevWin))
@@ -539,7 +539,7 @@ func (ks *keptStamps) set() *stampSet {
 		s.copies[c.Path] = copyStamp{stamp: c.Stamp, want: cas.FileDigest{Alg: c.Alg, Sum: c.Sum, SHA256: c.SHA256}}
 	}
 	for _, h := range ks.Holders {
-		s.holders[protocol.PlanHolders{Dir: h.Dir, Entry: h.Entry}] = h.Held
+		s.holders[search{dir: h.Dir, entry: h.Entry}] = h.Held
 	}
 	return s
 }

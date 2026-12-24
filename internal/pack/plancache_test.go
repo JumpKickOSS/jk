@@ -1105,6 +1105,7 @@ func TestStampSetHolders(t *testing.T) {
 	for _, c := range []struct {
 		name         string
 		before, edit func(t *testing.T, root string)
+		refused      bool // a, which holds src, refuses to say so
 		holds        bool
 	}{
 		{name: "nothing", edit: func(*testing.T, string) {}, holds: true},
@@ -1114,18 +1115,28 @@ func TestStampSetHolders(t *testing.T) {
 		{name: "below one that holds it", edit: mkdir("a/src/more"), holds: true},
 		{name: "a directory with it", edit: mkdir("b/src")},
 		{name: "one that gets it", before: mkdir("b"), edit: mkdir("b/src")},
+		{name: "a file of that name", before: mkdir("b"), edit: func(t *testing.T, root string) { writeAt(t, filepath.Join(root, "b", "src"), "x") }, holds: true},
+		{name: "a file that becomes a directory", before: func(t *testing.T, root string) {
+			mkdir("b")(t, root)
+			writeAt(t, filepath.Join(root, "b", "src"), "x")
+		}, edit: func(t *testing.T, root string) {
+			if err := os.Remove(filepath.Join(root, "b", "src")); err != nil {
+				t.Fatal(err)
+			}
+			mkdir("b/src")(t, root)
+		}},
 		{name: "one that loses it", edit: func(t *testing.T, root string) {
 			if err := os.RemoveAll(filepath.Join(root, "a", "src")); err != nil {
 				t.Fatal(err)
 			}
 		}},
 		{name: "one that closes", edit: closing("a")},
-		{name: "one that opens", before: closing("a"), edit: func(t *testing.T, root string) {
+		{name: "one that opens", before: closing("a"), refused: true, edit: func(t *testing.T, root string) {
 			if err := os.Chmod(filepath.Join(root, "a"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{name: "beside a closed one", before: closing("a"), edit: mkdir("out"), holds: true},
+		{name: "beside a closed one", before: closing("a"), refused: true, edit: mkdir("out"), holds: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -1135,7 +1146,11 @@ func TestStampSetHolders(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 			st := newStampSet(time.Now(), "")
-			if why := st.addReported(&protocol.PlanReads{Holders: []protocol.PlanHolders{{Dir: root, Entry: "src"}, {Dir: filepath.Join(root, "absent"), Entry: "src"}}}); why != "" {
+			held := []string{"a"}
+			if c.refused {
+				held = nil
+			}
+			if why := st.addReported(&protocol.PlanReads{Holders: []protocol.PlanHolders{{Dir: root, Entry: "src", Held: held}, {Dir: filepath.Join(root, "absent"), Entry: "src"}}}); why != "" {
 				t.Fatal(why)
 			}
 			back := keptStampsOf(st).set()
@@ -1147,14 +1162,69 @@ func TestStampSetHolders(t *testing.T) {
 	}
 }
 
-// A search is not kept when a directory it found changed during the plan.
+// A search is not kept when what it found changed during the plan: a directory's own times say it,
+// or a link's, or that the pack found other directories than are there after its answer.
 func TestStampSetHoldersChangedDuringThePlan(t *testing.T) {
-	root := t.TempDir()
-	taken := time.Now().Add(-time.Minute)
-	if err := os.MkdirAll(filepath.Join(root, "a", "src"), 0o755); err != nil {
-		t.Fatal(err)
+	defer setRacyWindow(0)()
+	link := func(t *testing.T, target, at string) {
+		if err := os.Symlink(target, at); err != nil {
+			t.Skipf("no links here: %v", err)
+		}
 	}
-	if why := newStampSet(taken, "").addReported(&protocol.PlanReads{Holders: []protocol.PlanHolders{{Dir: root, Entry: "src"}}}); !strings.Contains(why, "changed during the plan") {
+	for _, c := range []struct {
+		name   string
+		during func(t *testing.T, root, elsewhere string)
+		held   []string // by the pack's search
+		why    string   // "" when the answer is kept
+	}{
+		{name: "nothing", during: func(*testing.T, string, string) {}, held: []string{"b", "a"}},
+		{name: "one made", during: func(t *testing.T, root, _ string) {
+			if err := os.MkdirAll(filepath.Join(root, "c", "src"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, held: []string{"a", "b", "c"}, why: "changed during the plan"},
+		{name: "one linked in after the search", during: func(t *testing.T, root, elsewhere string) {
+			link(t, elsewhere, filepath.Join(root, "c"))
+		}, held: []string{"a", "b"}, why: "hold src changed"},
+		{name: "one linked in before the search", during: func(t *testing.T, root, elsewhere string) {
+			link(t, elsewhere, filepath.Join(root, "c"))
+		}, held: []string{"a", "b", "c"}, why: "changed during the plan"},
+		{name: "one removed after the search", during: func(t *testing.T, root, _ string) {
+			if err := os.RemoveAll(filepath.Join(root, "b")); err != nil {
+				t.Fatal(err)
+			}
+		}, held: []string{"a", "b"}, why: "hold src changed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, elsewhere := t.TempDir(), t.TempDir()
+			for _, d := range []string{filepath.Join(root, "a"), filepath.Join(root, "b"), elsewhere} {
+				if err := os.MkdirAll(filepath.Join(d, "src"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+			st := newStampSet(time.Now(), "")
+			time.Sleep(20 * time.Millisecond)
+			c.during(t, root, elsewhere)
+			why := st.addReported(&protocol.PlanReads{Holders: []protocol.PlanHolders{{Dir: root, Entry: "src", Held: c.held}}})
+			if c.why == "" && why != "" || !strings.Contains(why, c.why) {
+				t.Fatalf("not kept because %q, want %q", why, c.why)
+			}
+		})
+	}
+}
+
+// A reported tree that is a link made during the plan names a directory whose own times are old.
+func TestStampSetTreeLinkedDuringThePlan(t *testing.T) {
+	defer setRacyWindow(0)()
+	elsewhere, at := t.TempDir(), filepath.Join(t.TempDir(), "it")
+	time.Sleep(20 * time.Millisecond)
+	st := newStampSet(time.Now(), "")
+	time.Sleep(20 * time.Millisecond)
+	if err := os.Symlink(elsewhere, at); err != nil {
+		t.Skipf("no links here: %v", err)
+	}
+	if why := st.addReported(&protocol.PlanReads{Trees: []string{at}}); !strings.Contains(why, "changed during the plan") {
 		t.Fatalf("kept (%q)", why)
 	}
 }

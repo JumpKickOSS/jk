@@ -10,6 +10,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.layout.InputTrees;
 import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.BuildBlock;
@@ -367,8 +368,9 @@ final class Planner {
                         "holders",
                         picked.searchedForSrc.isEmpty()
                                 ? null
-                                : picked.searchedForSrc.stream()
-                                        .<Object>map(dir -> J.obj("dir", dir, "entry", "src"))
+                                : picked.searchedForSrc.entrySet().stream()
+                                        .<Object>map(
+                                                e -> J.obj("dir", e.getKey(), "entry", "src", "held", e.getValue()))
                                         .toList(),
                         "trees",
                         picked.readTrees.isEmpty() ? null : new ArrayList<Object>(picked.readTrees),
@@ -592,8 +594,25 @@ final class Planner {
 
         final Set<String> readListings = new TreeSet<>();
 
-        /** Directories searched for their own directories that hold a {@code src} (PlanReads.holders). */
-        final Set<String> searchedForSrc = new TreeSet<>();
+        /**
+         * Directories searched for their own directories that hold a {@code src} directory, with the
+         * names of those that did (PlanReads.holders).
+         */
+        final Map<String, List<Object>> searchedForSrc = new TreeMap<>();
+
+        /**
+         * Searches {@code dir}, once and before anything is decided from what it holds: jkd searches
+         * it again after the answer, so what comes or goes between the two is seen.
+         */
+        void searchForSrc(Path dir) {
+            searchedForSrc.computeIfAbsent(dir.toString(), d -> {
+                List<Object> held = new ArrayList<>();
+                for (String n : InputTrees.childDirectoryNames(dir)) {
+                    if (Files.isDirectory(dir.resolve(n).resolve("src"))) held.add(n);
+                }
+                return held;
+            });
+        }
 
         /** Reports a source root a manifest names, a directory or one file, whether it is there or not. */
         void readRoot(Path member, String root) {

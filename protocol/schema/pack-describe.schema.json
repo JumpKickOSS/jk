@@ -1106,7 +1106,7 @@
       "additionalProperties": false
     },
     "PlanHolders": {
-      "description": "Which of the directories directly in dir hold an entry of that name.",
+      "description": "A search for the directories directly in dir that hold a directory named entry.",
       "type": "object",
       "properties": {
         "dir": {
@@ -1117,6 +1117,13 @@
           "type": "string",
           "minLength": 1,
           "description": "One name."
+        },
+        "held": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names of the directories that held it when the pack searched, before it decided anything from them."
         }
       },
       "required": [
@@ -1163,7 +1170,7 @@
           "items": {
             "$ref": "#/$defs/PlanHolders"
           },
-          "description": "Directories searched for those of their own directories that hold an entry: the answer depends on which do, and on nothing else that comes and goes there."
+          "description": "Directories searched for those of their own directories that hold a directory of one name: the answer depends on which do, and on nothing else that comes and goes there."
         },
         "dirs": {
           "type": "array",

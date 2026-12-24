@@ -683,7 +683,7 @@ final class MemberActions {
     private List<String> extraSuiteRoots(Members.Member s) {
         if (s.simpleLayout()) {
             Path dir = s.dir().toAbsolutePath().normalize();
-            seams.picked().searchedForSrc.add(dir.toString());
+            seams.picked().searchForSrc(dir);
             for (String n : TestSuites.simpleCandidates(dir)) {
                 Path src = TestSuites.simpleSuiteSrc(dir, n);
                 if (Files.isDirectory(src)) seams.picked().readTrees.add(src.toString());

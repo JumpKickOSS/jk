@@ -710,7 +710,7 @@ type stampSet struct {
 	// the answer gives them when the stat moved (another resolve placing the same bytes again).
 	copies map[string]copyStamp
 	// holders are the searches for directories that hold an entry, by what each found.
-	holders map[protocol.PlanHolders]cas.Digest
+	holders map[search]cas.Digest
 	// listed are the directories stamped as a listing alone: a tree over one still walks below it.
 	listed map[string]bool
 	// now is the clock a check compares the entries' change times with; time.Now. Tests move it
@@ -788,7 +788,7 @@ func (s *stampSet) settleAfter() time.Duration {
 }
 
 func newStampSet(taken time.Time, skip string) *stampSet {
-	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, copies: map[string]copyStamp{}, holders: map[protocol.PlanHolders]cas.Digest{}, listed: map[string]bool{}, now: time.Now}
+	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, copies: map[string]copyStamp{}, holders: map[search]cas.Digest{}, listed: map[string]bool{}, now: time.Now}
 }
 
 // addDecl stamps the declared files and trees for every directory; false when one cannot be.
@@ -885,16 +885,20 @@ func (s *stampSet) addReported(r *protocol.PlanReads) (why string) {
 		if !filepath.IsAbs(h.Dir) || h.Entry == "" {
 			return "the search of " + h.Dir + " names no directory or no entry"
 		}
-		held, found, err := holding(h)
+		q := search{dir: h.Dir, entry: h.Entry}
+		now, err := q.run()
 		if err != nil {
 			return "the directory " + h.Dir + " could not be searched"
 		}
-		for _, p := range found {
-			if st, _, err := fstamp.Stat(p); err == nil && fresh(st) {
+		if !slices.Equal(now.held, slices.Sorted(slices.Values(h.Held))) {
+			return "which directories of " + h.Dir + " hold " + h.Entry + " changed during the plan"
+		}
+		for _, p := range now.paths {
+			if st, _, err := fstamp.Stat(p); err == nil && fresh(st) || freshLink(p, fresh) {
 				return "the directory " + p + " changed during the plan"
 			}
 		}
-		s.holders[h] = held
+		s.holders[q] = now.digest
 	}
 	for _, p := range r.Dirs {
 		if !filepath.IsAbs(p) || !s.addDir(p) {
@@ -907,7 +911,7 @@ func (s *stampSet) addReported(r *protocol.PlanReads) (why string) {
 		}
 	}
 	for p, d := range s.dirs {
-		if !before[p] && (d.exists || d.refused) && fresh(d.stamp) {
+		if !before[p] && (d.exists || d.refused) && (fresh(d.stamp) || freshLink(p, fresh)) {
 			return "the directory " + p + " changed during the plan"
 		}
 	}
@@ -1121,37 +1125,58 @@ func refuses(dir string) bool {
 	return errors.Is(err, fs.ErrPermission)
 }
 
-// holding is the digest of which directories directly in h.Dir hold h.Entry, a link to a directory
-// among them, and the paths it rests on: each such directory and its entry. One that refuses to say
-// is told from one that holds it and from one that does not.
-func holding(h protocol.PlanHolders) (cas.Digest, []string, error) {
-	ents, err := os.ReadDir(h.Dir)
+// freshLink reports whether path is a link that is itself fresh: one made or pointed elsewhere
+// during a plan names a directory whose own times are old.
+func freshLink(path string, fresh func(fstamp.Stamp) bool) bool {
+	fi, err := os.Lstat(path)
+	return err == nil && fi.Mode()&fs.ModeSymlink != 0 && fresh(fstamp.Of(path, fi))
+}
+
+// search is a search for the directories directly in dir, links to one among them, that hold a
+// directory named entry (protocol.PlanHolders).
+type search struct{ dir, entry string }
+
+// found is what a search found.
+type found struct {
+	digest cas.Digest
+	held   []string // the directories that hold the entry, sorted
+	paths  []string // what the answer rests on: each such directory and its entry
+}
+
+// run searches. A directory that refuses to say is told from one that holds the entry and from one
+// that does not; an entry that is a file is none.
+func (q search) run() (found, error) {
+	ents, err := os.ReadDir(q.dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return cas.Sum(nil), nil, nil
+		return found{digest: cas.Sum(nil)}, nil
 	case errors.Is(err, fs.ErrPermission):
-		return cas.Sum([]byte("refused")), []string{h.Dir}, nil
+		return found{digest: cas.Sum([]byte("refused")), paths: []string{q.dir}}, nil
 	case err != nil:
-		return cas.Digest{}, nil, err
+		return found{}, err
 	}
 	var b []byte
-	var found []string
+	var f found
 	for _, e := range ents {
-		if !e.IsDir() && e.Type()&fs.ModeSymlink == 0 {
+		if e.Type().IsRegular() {
 			continue
 		}
-		dir := filepath.Join(h.Dir, e.Name())
-		at := filepath.Join(dir, h.Entry)
+		dir := filepath.Join(q.dir, e.Name())
+		at := filepath.Join(dir, q.entry)
 		state := byte('+')
-		if _, err := os.Stat(at); errors.Is(err, fs.ErrPermission) {
+		if fi, err := os.Stat(at); errors.Is(err, fs.ErrPermission) {
 			state = '!'
-		} else if err != nil {
+		} else if err != nil || !fi.IsDir() {
 			continue
+		} else {
+			f.held = append(f.held, e.Name())
 		}
 		b = append(append(b, e.Name()...), 0, state)
-		found = append(found, dir, at)
+		f.paths = append(f.paths, dir, at)
 	}
-	return cas.Sum(b), found, nil
+	slices.Sort(f.held)
+	f.digest = cas.Sum(b)
+	return f, nil
 }
 
 // listingDigest is the digest of a directory's entries (os.ReadDir's, sorted by name): each name,
@@ -1214,8 +1239,8 @@ func (s *stampSet) moved() string {
 		}
 	}
 	for h, held := range s.holders {
-		if now, _, err := holding(h); err != nil || now != held {
-			return "which directories of " + h.Dir + " hold " + h.Entry
+		if now, err := h.run(); err != nil || now.digest != held {
+			return "which directories of " + h.dir + " hold " + h.entry
 		}
 	}
 	for p, d := range s.dirs {
@@ -1288,7 +1313,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 		}
 	}
 	for h, held := range s.holders {
-		if now, _, err := holding(h); err != nil || now != held {
+		if now, err := h.run(); err != nil || now.digest != held {
 			return false, nil
 		}
 	}
