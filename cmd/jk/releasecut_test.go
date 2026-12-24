@@ -869,6 +869,13 @@ func TestReleaseSaysWhatACutOffReleaseLacks(t *testing.T) {
 		t.Errorf("exit %d after %v", code, b.verbs)
 	}
 	b.says("killed before the push", said, "1.2.0 was cut off after its version commit", "neither pushed nor uploaded", "`git push --follow-tags`", "`jk release --undo`")
+	origin := b.git(b.dir, "remote", "get-url", "origin")
+	b.git(b.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
+	if _, said = b.release(); strings.Contains(said, "neither pushed") {
+		t.Errorf("a remote that does not answer: %s", said)
+	}
+	b.says("a remote that does not answer", said, "could not be seen", "origin did not answer")
+	b.git(b.dir, "remote", "set-url", "origin", origin)
 	b.git(b.dir, "push", "-q", "--follow-tags")
 	b.on["lock"] = b.writes(map[string]string{"jk-lock.toml": "lock = 3\n"})
 	if code, said := b.release("--publish", "none"); code != 0 || !strings.Contains(said, "Released 1.2.1") {
@@ -980,6 +987,15 @@ func TestReleaseTakenBackOverAFailingGit(t *testing.T) {
 			if err := os.Remove(b.at(".git/broken")); err != nil {
 				t.Fatal(err)
 			}
+			// An undo that cannot read all it has to has changed nothing, the index neither.
+			index, mend := b.git(b.dir, "ls-files", "-s"), b.breakTag("junk")
+			if code, said := b.release("--undo"); code == 0 || !strings.Contains(said, "refs/tags/v1.2.0") {
+				t.Errorf("undo over a tag that does not read: exit %d: %s", code, said)
+			}
+			if now := b.git(b.dir, "ls-files", "-s"); now != index {
+				t.Errorf("the index moved:\n%s\nwas\n%s", now, index)
+			}
+			mend()
 			if code, said := b.release("--undo"); code != 0 {
 				t.Errorf("undo: exit %d: %s", code, said)
 			}
@@ -1026,5 +1042,94 @@ func TestReleaseWarnsOfAnIndexItCouldNotRead(t *testing.T) {
 			t.Errorf("%s: exit %d: %s", arg, code, said)
 		}
 		b.says(arg, said, "git's index is behind the version commit", "git is broken", "Released 1.2.0")
+	}
+}
+
+// breakTag leaves git a tag it cannot read: a file of text, or with "" one nobody may read. mend
+// puts it right.
+func (b *cutBench) breakTag(text string) (mend func()) {
+	b.t.Helper()
+	path := filepath.Join(b.records(), "..", "refs", "tags", "v1.2.0")
+	was, err := os.ReadFile(path)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if text != "" {
+		b.put(path, text)
+		return func() { b.put(path, string(was)) }
+	}
+	if err := os.Chmod(path, 0); err != nil {
+		b.t.Fatal(err)
+	}
+	b.t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+	return func() { _ = os.Chmod(path, 0o644) }
+}
+
+// A tag file git cannot read is no tag that is gone, though git answers the same for both: undo
+// says so and keeps its record.
+func TestReleaseUndoOverATagGitCannotRead(t *testing.T) {
+	for _, text := range []string{"junk\n", ""} {
+		if text == "" && (runtime.GOOS == "windows" || os.Getuid() == 0) {
+			continue // the mode keeps nobody out
+		}
+		b := newCutBench(t)
+		head := b.git(b.dir, "rev-parse", "HEAD")
+		if code, said := b.release("--no-push"); code != 0 {
+			t.Fatalf("exit %d: %s", code, said)
+		}
+		mend := b.breakTag(text)
+		if code, said := b.release("--undo"); code == 0 || !strings.Contains(said, "refs/tags/v1.2.0") {
+			t.Errorf("%q: exit %d: %s", text, code, said)
+		}
+		mend()
+		if code, said := b.release("--undo"); code != 0 {
+			t.Errorf("%q: undo once it reads: exit %d: %s", text, code, said)
+		}
+		b.asBefore(head, "")
+	}
+}
+
+// Remotes that could not be read are not none: the release is refused before anything is cut.
+func TestReleaseRefusesRemotesItCouldNotRead(t *testing.T) {
+	b := newCutBench(t)
+	head := b.git(b.dir, "rev-parse", "HEAD")
+	b.remote()
+	b.failing("remote")
+	b.put(b.at(".git/broken"), "")
+	for _, args := range [][]string{nil, {"--publish", "ci"}, {"--dry-run"}} {
+		if code, said := b.release(args...); code == 0 || !strings.Contains(said, "git is broken") || len(b.verbs) != 0 {
+			t.Errorf("%v: exit %d after %v: %s", args, code, b.verbs, said)
+		}
+	}
+	b.asBefore(head, "")
+}
+
+// A version commit git has pruned is on no branch: what is left of its release is taken back, and
+// the commit can be released again.
+func TestReleaseOverAPrunedVersionCommit(t *testing.T) {
+	for _, c := range []struct {
+		verb []string
+		tag  bool // the tag is still there
+	}{{[]string{"--undo"}, true}, {[]string{"--no-push"}, false}} {
+		b := newCutBench(t)
+		head := b.git(b.dir, "rev-parse", "HEAD")
+		if code, said := b.release("--no-push"); code != 0 {
+			t.Fatalf("exit %d: %s", code, said)
+		}
+		b.git(b.dir, "reset", "-q", "--hard", "HEAD^")
+		if !c.tag {
+			b.git(b.dir, "tag", "-d", "v1.2.0")
+		}
+		b.git(b.dir, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
+		b.git(b.dir, "gc", "-q", "--prune=now")
+		code, said := b.release(c.verb...)
+		if code != 0 {
+			t.Errorf("%v: exit %d: %s", c.verb, code, said)
+		}
+		if c.tag {
+			b.asBefore(head, "")
+		} else if !strings.Contains(said, "Released 1.2.0") {
+			t.Errorf("%v: %s", c.verb, said)
+		}
 	}
 }

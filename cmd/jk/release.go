@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -190,10 +191,50 @@ func (g gitRunner) ask(args ...string) (answer string, yes bool, err error) {
 	return "", false, fmt.Errorf("git %s: %w", gitVerb(args), gitError(out, said, err))
 }
 
-// object is the id of the object rev names, "" for none.
-func (g gitRunner) object(rev string) (string, error) {
-	id, _, err := g.ask("rev-parse", "-q", "--verify", rev)
+// object is the id of the object ref (HEAD, or a full ref name) names, "" for none. git answers a
+// ref it cannot read as one that is not there: none is believed only where no file holds it.
+func (g gitRunner) object(ref string) (string, error) {
+	id, found, err := g.ask("rev-parse", "-q", "--verify", ref)
+	if err != nil || found {
+		return id, err
+	}
+	if ref == "HEAD" { // on a branch with no commit yet, or not to be read
+		name, on, err := g.ask("symbolic-ref", "-q", "HEAD")
+		if err != nil {
+			return "", err
+		}
+		if !on {
+			return "", errors.New("git could not read HEAD")
+		}
+		ref = name
+	}
+	path, _, err := g.ask("rev-parse", "--git-path", ref)
+	if err != nil {
+		return "", err
+	}
+	if path = filepath.FromSlash(path); !filepath.IsAbs(path) {
+		path = filepath.Join(g.dir, path)
+	}
+	switch fi, err := os.Lstat(path); {
+	case errors.Is(err, fs.ErrNotExist) || err == nil && fi.IsDir(): // a directory: of refs once below it
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("git could not read %s: %w", ref, err)
+	}
+	return "", fmt.Errorf("git could not read %s, which is there: %s", ref, path)
+}
+
+// parent is the first parent of commit, "" for a first commit.
+func (g gitRunner) parent(commit string) (string, error) {
+	out, _, err := g.ask("log", "-1", "--format=%P", commit)
+	id, _, _ := strings.Cut(out, " ")
 	return id, err
+}
+
+// remotes are the names of the checkout's remotes.
+func (g gitRunner) remotes() ([]string, error) {
+	out, _, err := g.ask("remote")
+	return strings.Fields(out), err
 }
 
 // gitVerb is the subcommand among args.
@@ -348,15 +389,21 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	}
 	tag := releaseTag(settings.Tag, version)
 	plan := releasePlan{Version: version, Next: next, Git: hasGit, DryRun: dryRun}
-	remotes := ""
+	var remotes []string
 	top := dir
 	if hasGit {
-		remotes, _ = git.output("remote")
-		if t, ok := git.output("rev-parse", "--show-toplevel"); ok && t != "" {
+		if remotes, err = git.remotes(); err != nil {
+			return fail(tui.ExitConfig, err.Error())
+		}
+		t, _, err := git.ask("rev-parse", "--show-toplevel")
+		if err != nil {
+			return fail(tui.ExitConfig, err.Error())
+		}
+		if t != "" {
 			top = t
 		}
 	}
-	plan.Push = hasGit && !noPush && remotes != ""
+	plan.Push = hasGit && !noPush && len(remotes) > 0
 	mode, explicit := publishWord, publishSet
 	if !explicit && settings.Publish != "" {
 		mode, explicit = settings.Publish, true
@@ -398,6 +445,11 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 		}
 		if open {
 			return fail(tui.ExitConfig, "releasing "+rec.Version+" was cut off half way; run `jk release --undo` to take it back, then release again")
+		}
+		if rec != nil && !dryRun {
+			if err := rec.settleAdopted(); err != nil {
+				return fail(tui.ExitConfig, err.Error())
+			}
 		}
 		if rec != nil {
 			if why := rec.unfinished(dryRun); why != "" {
@@ -496,7 +548,7 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	switch {
 	case plan.Push:
 		line += ", pushed"
-	case remotes == "":
+	case len(remotes) == 0:
 		line += "; no git remote to push to"
 	default:
 		line += "; push with `git push --follow-tags`"
@@ -584,11 +636,11 @@ func remoteTag(git gitRunner, remote, tag string) (id string, ok bool) {
 // releasePushed is why the release of rec is out of this checkout's hands, or "" when it can be
 // taken back.
 func releasePushed(git gitRunner, rec *releaseRecord) string {
-	remotes, ok := git.output("remote")
-	if !ok {
-		return "git remote failed here"
+	remotes, err := git.remotes()
+	if err != nil {
+		return err.Error()
 	}
-	for _, r := range strings.Fields(remotes) {
+	for _, r := range remotes {
 		found, ok := remoteTag(git, r, rec.Tag)
 		if !ok {
 			return "could not ask " + r + " for tag " + rec.Tag + "; try again online"

@@ -179,7 +179,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   than six hours, as a killed jk leaves.
 - **`jk release` that could not ask git something while taking a release back says so,** and
   `jk release --undo` finishes it. It took a failed git command for "not there" and could leave the
-  version commit's files staged, or the tag behind with nothing left to undo.
+  version commit's files staged, or the tag behind with nothing left to undo. A release whose
+  remotes git could not list is refused before anything is cut, where it was cut and not pushed; and
+  a version commit that git has pruned no longer stops the next release.
 - **A stray `package.json` or `go.mod` in your home directory is no project of the folders below it.**
   `jk agents` in a folder of no project wrote `AGENTS.md`, `CLAUDE.md` and the agents' settings into
   the home. A `jk.toml` there still makes the home a project of what is below, and a native workspace
