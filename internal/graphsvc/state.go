@@ -89,6 +89,10 @@ type fragRef struct {
 	// (ExtractParams.Held), are those its files name, kept with the table so a daemon that starts
 	// holds them too. Zero when not known (facts from a build report).
 	Raw rawDigest `json:"raw,omitzero"`
+	// RawFiles is how many of the member's files the fragment Raw names covers. It is held only
+	// while that many files name it (lastAnswer): with fewer, some file it covers does not have
+	// its facts from it.
+	RawFiles int `json:"rawFiles,omitempty"`
 	// Basis is what the pack said the facts were read from (ExtractResult.Bases), handed back with
 	// the fragment (ExtractParams.HeldBases); "" when it said nothing, or the answer located a
 	// problem in the file (an answer by digest carries no problems).

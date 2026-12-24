@@ -377,18 +377,24 @@ func (st *wsState) takePending() []exactJob {
 
 // lastAnswer is the member's last answer from pack, as far as its facts are laid in: the digest
 // of each fragment its files name (fragRef.Raw) with the files that name it. files are the
-// member's. Caller holds st.mu.
+// member's. A fragment some file of which does not name it is left out: that file's part was not
+// laid in (it was written while the pass ran, after the refresh the pass was for) or is gone
+// since, so the fragment must be read again when it comes again. Caller holds st.mu.
 func (st *wsState) lastAnswer(files []string, pack string) map[[32]byte][]string {
 	out := map[[32]byte][]string{}
+	covers := map[[32]byte]int{}
 	for _, p := range files {
 		rec := st.files[p]
 		if rec == nil {
 			continue
 		}
 		if k := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack }); k >= 0 && rec.Exact[k].Raw != (rawDigest{}) {
-			out[rec.Exact[k].Raw] = append(out[rec.Exact[k].Raw], p)
+			raw := rec.Exact[k].Raw
+			out[raw] = append(out[raw], p)
+			covers[raw] = rec.Exact[k].RawFiles
 		}
 	}
+	maps.DeleteFunc(out, func(raw [32]byte, paths []string) bool { return len(paths) != covers[raw] })
 	return out
 }
 
@@ -537,8 +543,15 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				rawOf[p] = h
 			}
 		}
+		rawFiles := map[rawDigest]int{}
+		for _, p := range j.files {
+			if h, ok := rawOf[p]; ok {
+				rawFiles[h]++
+			}
+		}
 		mark := func(ref *fragRef, p string) {
 			ref.Raw, ref.Basis = rawOf[p], ""
+			ref.RawFiles = rawFiles[ref.Raw]
 			if !problem[p] {
 				ref.Basis = pr.bases[p]
 			}

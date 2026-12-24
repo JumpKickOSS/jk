@@ -67,6 +67,9 @@ type fakeSource struct {
 	// unasked are files every answer also covers with a fragment of no facts, as the Go pack
 	// covers the files of a package it compiled that the call did not name.
 	unasked []string
+	// whole answers one fragment covering every file, as a pack does whose compilation unit is a
+	// package.
+	whole bool
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
@@ -211,6 +214,18 @@ func (f *fakeSource) fragments(ctx context.Context, pack string, p protocol.Extr
 		}
 		f.held[key] = fr
 		f.mu.Unlock()
+	}
+	if f.whole {
+		one := &graph.Fragment{Unit: "example.com/m", Tier: graph.Exact, Extractor: "fake-types", Version: "1"}
+		for i, fr := range frags {
+			one.Files = append(one.Files, fr.Files[0])
+			for _, d := range fr.Decls {
+				d.File = i
+				one.Decls = append(one.Decls, d)
+			}
+		}
+		one.Canonicalize()
+		frags = []*graph.Fragment{one}
 	}
 	for _, path := range f.unasked {
 		if src, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(path))); err == nil {

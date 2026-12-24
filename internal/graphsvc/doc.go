@@ -83,7 +83,8 @@
 // pack: no JSON; through Workspace.Extract, graph/extract on the wire, for the others) (one pass at a time per workspace; edits during a pass queue another). The
 // pack is expected to answer incrementally (the Go pack's extractor, gograph.Member, re-checks
 // only packages whose inputs changed). Fragments byte-identical to ones the member's last
-// answer applied, whose files still hold those facts, are not decoded or relinked again; the
+// answer applied, every file of which still holds those facts, are not decoded or relinked again (one
+// laid in for only some of its files, the others written during the pass, is read again); the
 // others are split per file ([graph.Fragment.SplitByFile]) and each file's part replaces that
 // file's previous exact facts, if the part was read from the file's current content.
 //
