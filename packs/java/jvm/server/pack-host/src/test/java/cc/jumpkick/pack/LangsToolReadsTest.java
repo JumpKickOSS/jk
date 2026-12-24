@@ -51,12 +51,13 @@ class LangsToolReadsTest {
 
     /**
      * A plugin's tool, named by its path in the store: a jar by its content, a closure or an unpacked
-     * archive by the file that says it is whole, never by its directory, which each use stamps.
+     * archive by the files that say it is whole, never by its directory, which each use stamps.
      */
     @Test
     void aToolThePlanNamesByItsPathIsReported() throws Exception {
         Path jar = Files.writeString(dir.resolve("tool.jar"), "tool");
         Path closure = Files.createDirectories(dir.resolve("closure"));
+        Path listed = Files.writeString(closure.resolve("a.jar"), "a");
         Path listing = Files.writeString(closure.resolve(".closure"), "a.jar\n");
         Path unpacked = Files.createDirectories(dir.resolve("unpacked"));
         Path mark = Files.writeString(unpacked.resolve(".jk-unpacked"), "a.zip\n");
@@ -70,6 +71,7 @@ class LangsToolReadsTest {
                 .containsOnly(
                         Map.entry(jar.toString(), "sha256:" + Hashing.sha256Hex(jar)),
                         Map.entry(listing.toString(), "sha256:" + Hashing.sha256Hex(listing)),
+                        Map.entry(listed.toString(), "sha256:" + Hashing.sha256Hex(listed)),
                         Map.entry(mark.toString(), "sha256:" + Hashing.sha256Hex(mark)));
         assertThat(picked.readFiles).isEqualTo(picked.readDigests.keySet());
         assertThat(picked.readListings).containsExactly(unmarked.toString());

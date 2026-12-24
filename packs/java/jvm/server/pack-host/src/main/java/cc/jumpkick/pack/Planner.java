@@ -664,13 +664,14 @@ final class Planner {
 
         /**
          * Reports a tool that is a directory of jk's store, a closure or an unpacked archive under a
-         * name of its content, by the file that says it is whole: the store drops one entire, and
-         * the directory itself is stamped by each use, this plan's among them.
+         * name of its content, by the files that say it is whole, a closure's jars among them: a lost
+         * one is had again by the next plan. The directory itself is stamped by each use, this
+         * plan's among them.
          */
         void readToolDirectory(Path dir) throws IOException {
-            Path mark = PluginBuild.wholeMark(dir);
-            if (mark == null) readListings.add(dir.toString());
-            else read(mark, Plugins.toolDigest(mark));
+            List<Path> whole = PluginBuild.wholeFiles(dir);
+            if (whole.isEmpty()) readListings.add(dir.toString());
+            for (Path file : whole) read(file, Plugins.toolDigest(file));
         }
 
         /** The members {@code jk image} builds an image of ({@link Images#choose}). */

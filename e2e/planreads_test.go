@@ -127,19 +127,28 @@ func TestJavaPluginToolThroughThePlanCache(t *testing.T) {
 	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
 		t.Fatalf("first build: %s", r)
 	}
-	keptPlan(t, e, dir, 0, "build")
-	e.stopDaemon() // a host that is up would plan from what it holds
 	tools := filepath.Join(e.lookup("JK_STORE_DIR"), "tools", "plugin-tools")
-	if held, err := os.ReadDir(tools); err != nil || len(held) == 0 {
-		t.Fatalf("the store holds no plugin tool: %v", err)
-	}
-	if err := os.RemoveAll(tools); err != nil {
-		t.Fatal(err)
-	}
 	g := filepath.Join(dir, "src/main/antlr4/calc/parse/Calc.g4")
-	write(t, g, strings.Replace(read(t, g), "('*'|'/')", "('*'|'/'|'%')", 1))
-	if r := e.jk(dir, "build"); r.code != 0 {
-		t.Errorf("after the store lost the plugin's tool: %s", r)
+	grammar := read(t, g)
+	for _, c := range []struct{ lost, glob, ops string }{
+		{"a jar of the tool", "*/antlr4-4*.jar", "('*'|'/'|'%')"},
+		{"the tool", "*", "('*'|'/'|'%'|'^')"},
+	} {
+		keptPlan(t, e, dir, 0, "build")
+		e.stopDaemon() // a host that is up would plan from what it holds
+		held, err := filepath.Glob(filepath.Join(tools, c.glob))
+		if err != nil || len(held) == 0 {
+			t.Fatalf("the store holds no %s: %v", c.glob, err)
+		}
+		for _, p := range held {
+			if err := os.RemoveAll(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(t, g, strings.Replace(grammar, "('*'|'/')", c.ops, 1))
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Errorf("after the store lost %s: %s", c.lost, r)
+		}
 	}
 }
 

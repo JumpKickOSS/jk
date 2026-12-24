@@ -211,16 +211,24 @@ public final class PluginBuild {
     }
 
     /**
-     * The file whose being there says the tool directory {@code dir} is whole: a closure's listing, an
-     * unpacked archive's marker, an SDK component's {@code source.properties}; null for a directory
-     * with none of them. The directory's own time is no sign of it: each use stamps it.
+     * The files whose being there says the tool directory {@code dir} is whole: a closure's listing
+     * and each jar it lists, an unpacked archive's marker, an SDK component's {@code
+     * source.properties}; none for a directory with none of them. The directory's own time is no
+     * sign of it: each use stamps it.
      */
-    public static @Nullable Path wholeMark(Path dir) {
-        for (String name : List.of(ToolClosures.LISTING, ToolArchives.COMPLETE, "source.properties")) {
-            Path mark = dir.resolve(name);
-            if (Files.isRegularFile(mark)) return mark;
+    public static List<Path> wholeFiles(Path dir) throws IOException {
+        Path listing = dir.resolve(ToolClosures.LISTING);
+        if (Files.isRegularFile(listing)) {
+            List<Path> files = new ArrayList<>(List.of(listing));
+            for (String name : Files.readAllLines(listing, StandardCharsets.UTF_8)) {
+                if (!name.isBlank()) files.add(dir.resolve(name));
+            }
+            return files;
         }
-        return null;
+        for (String name : List.of(ToolArchives.COMPLETE, "source.properties")) {
+            if (Files.isRegularFile(dir.resolve(name))) return List.of(dir.resolve(name));
+        }
+        return List.of();
     }
 
     /**
