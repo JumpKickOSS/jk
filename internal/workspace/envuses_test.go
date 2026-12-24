@@ -17,13 +17,16 @@ env = ["CI_HOME", { API_TOKEN = "${CI_VALUE}", MODE = "fast" }]
 [test.suites.it]
 env = [{ URL = "https://${env:HOST}/" }]
 tags = ["slow", "${TAG}"]
+[java.sample]
+password = "env:DB_PW"
+note = "an env:NAME inside text"
 `), testClaims(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	refs, forwarded := m.EnvUses()
 	slices.SortFunc(refs, func(a, b secrets.Setting) int { return strings.Compare(a.Name, b.Name) })
-	want := []secrets.Setting{{Name: "API_TOKEN", Value: "${CI_VALUE}"}, {Name: "URL", Value: "https://${env:HOST}/"}, {Name: "tags", Value: "${TAG}"}}
+	want := []secrets.Setting{{Name: "API_TOKEN", Value: "${CI_VALUE}"}, {Name: "URL", Value: "https://${env:HOST}/"}, {Name: "password", Value: "${DB_PW}"}, {Name: "tags", Value: "${TAG}"}}
 	if !slices.Equal(refs, want) {
 		t.Errorf("refs = %v, want %v", refs, want)
 	}

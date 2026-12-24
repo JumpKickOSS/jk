@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -78,7 +79,35 @@ func TestSecretsOfTheSettingsThatTakeOne(t *testing.T) {
 	slices.Sort(got)
 	got = slices.Compact(got)
 	// true is under the length a mask takes (secrets.MinLength): the set drops it, not this list.
-	if want := []string{"fake-db-2-file-value-7", "fake-smtp-3", "fake-value-1", "file-value-7", "true"}; !slices.Equal(got, want) {
+	if want := []string{"fake-db-2", "fake-db-2-file-value-7", "fake-smtp-3", "fake-value-1", "file-value-7", "true"}; !slices.Equal(got, want) {
 		t.Errorf("Secrets = %q, want %q", got, want)
+	}
+}
+
+// A credential-named setting that says a file under the home makes that file's path a secret and
+// not the home, whose value stands in every path of the output; nor does a variable of any name
+// that holds the workspace's, the home's or jk's directory, or one above.
+func TestSecretsAreNoDirectoryOfTheJob(t *testing.T) {
+	base := t.TempDir()
+	root, home := filepath.Join(base, "someone", "ws"), filepath.Join(base, "someone")
+	writeFiles(t, root, map[string]string{
+		"jk.toml": "name = \"app\"\n[test]\nenv = [{ SHARED_CREDENTIALS_FILE = \"${HOME}/.aws/test\", KEY_ROOT = \"${CI_DIR}\", KEY_BASE = \"${CI_BASE}\", CACHE_KEY = \"v1-${CI_REL}\" }]\n",
+		".env":    "PROJECT=" + filepath.ToSlash(root) + "\n",
+	})
+	p, err := New(Config{Home: filepath.Join(home, "jkhome"), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	got := p.Secrets(&daemon.Job{Verb: "test", Dir: root, Request: protocol.SubmitParams{Env: map[string]string{
+		"HOME": home, "CI_DIR": root, "CI_BASE": base, "CI_REL": "2026.12.1",
+	}}})
+	if want := []string{home + "/.aws/test"}; !slices.Equal(got, want) {
+		t.Errorf("Secrets = %q, want %q", got, want)
+	}
+	set := secrets.New(got...)
+	diag := filepath.Join(root, "src", "A.java")
+	if out := set.String(diag + " 2026.12.1"); out != diag+" 2026.12.1" {
+		t.Errorf("a file of the workspace reads %q", out)
 	}
 }

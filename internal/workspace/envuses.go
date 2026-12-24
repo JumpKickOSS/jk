@@ -7,7 +7,8 @@ import (
 )
 
 // EnvUses is what the manifest takes from the environment by its shape, whichever table says it and
-// whoever owns that table: refs are the strings that hold a ${NAME} or ${env:NAME}, each under the
+// whoever owns that table: refs are the strings that hold a ${NAME} or ${env:NAME}, or are env:NAME as a whole (given as
+// ${NAME}), each under the
 // key it is set by (a variable's name, a login's key; an array's element is under the array's key),
 // and forwarded the names an array under a key `env` lists. What [env] require and optional name is
 // in Env.
@@ -21,6 +22,8 @@ func (m *Manifest) EnvUses() (refs []secrets.Setting, forwarded []string) {
 		case string:
 			if strings.Contains(t, "${") {
 				refs = append(refs, secrets.Setting{Name: key, Value: t})
+			} else if name, ok := strings.CutPrefix(t, "env:"); ok {
+				refs = append(refs, secrets.Setting{Name: key, Value: "${" + strings.TrimSpace(name) + "}"})
 			} else if inArray && key == "env" {
 				forwarded = append(forwarded, strings.TrimSpace(t))
 			}

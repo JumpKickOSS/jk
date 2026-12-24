@@ -14,8 +14,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Mask is what a secret becomes.
@@ -169,26 +172,83 @@ func (s *Set) value(v any) any {
 // secretWords mark a declared name as a credential.
 var secretWords = []string{"TOKEN", "SECRET", "KEY", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL"}
 
+// lookupWords stand before a final KEY that opens nothing: what a cache, a table or a queue files
+// a thing under, or the public half of a pair.
+var lookupWords = []string{"CACHE", "FOREIGN", "INDEX", "LOOKUP", "PARTITION", "PRIMARY", "PUBLIC", "ROUTING", "SHARD", "SORT"}
+
 // LooksSecret reports whether a declared variable name reads as a credential: it says token,
-// secret, key, password, passwd, passphrase or credential, in any case.
+// secret, key, password, passwd, passphrase or credential, in any case. A name whose one such word
+// is a final KEY after one of lookupWords does not (CACHE_KEY, sort-key, publicKey).
 func LooksSecret(name string) bool {
+	return saysSecret(name) && !namesLookupKey(name)
+}
+
+func saysSecret(name string) bool {
 	upper := strings.ToUpper(name)
-	for _, w := range secretWords {
-		if strings.Contains(upper, w) {
-			return true
+	return slices.ContainsFunc(secretWords, func(w string) bool { return strings.Contains(upper, w) })
+}
+
+func namesLookupKey(name string) bool {
+	var words []string
+	start, prev := 0, rune(0)
+	for i, r := range name + "_" {
+		sep := !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		if sep || unicode.IsUpper(r) && unicode.IsLower(prev) {
+			if i > start {
+				words = append(words, strings.ToUpper(name[start:i]))
+			}
+			start = i
+			if sep {
+				start += utf8.RuneLen(r)
+			}
 		}
+		prev = r
 	}
-	return false
+	n := len(words)
+	return n >= 2 && words[n-1] == "KEY" && slices.Contains(lookupWords, words[n-2]) &&
+		!saysSecret(strings.Join(words[:n-1], "_"))
+}
+
+// placeNames are the variables that say which machine this is, who is on it and where things are.
+// Their values stand in every path, so none is a secret by itself.
+var placeNames = []string{
+	"HOME", "USER", "LOGNAME", "HOSTNAME", "PATH", "PWD", "OLDPWD", "SHELL", "TMPDIR", "TMP", "TEMP",
+	"XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME",
+	"USERPROFILE", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+	"PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE", "SYSTEMROOT", "WINDIR", "PUBLIC",
+	"JK_HOME",
+}
+
+// namesPlace reports whether a variable is one of placeNames, in any case (Windows spells them so).
+func namesPlace(name string) bool { return slices.Contains(placeNames, strings.ToUpper(name)) }
+
+// OutsidePaths is values without those that are one of dirs or a directory above one: masked, they
+// would leave no path of the output readable.
+func OutsidePaths(values []string, dirs ...string) []string {
+	spell := func(p string) string {
+		p = strings.TrimRight(strings.ReplaceAll(strings.TrimSpace(p), `\`, "/"), "/")
+		if runtime.GOOS == "windows" {
+			p = strings.ToLower(p)
+		}
+		return p
+	}
+	return slices.DeleteFunc(slices.Clone(values), func(v string) bool {
+		v = spell(v)
+		return slices.ContainsFunc(dirs, func(d string) bool { return d != "" && strings.HasPrefix(spell(d)+"/", v+"/") })
+	})
 }
 
 // Declared is the secret values of work in dirs whose environment is lookup: the effective value
 // of every name a dirs' .env file declares (lookup's when it has the name, else the file's), and
 // lookup's value of every name in forwarded (names a manifest takes from the environment) that
-// LooksSecret.
+// LooksSecret. A name that says a place (placeNames) is none.
 func Declared(dirs, forwarded []string, lookup func(string) (string, bool)) []string {
 	var out []string
 	for _, d := range dirs {
 		for name, v := range ReadDotEnv(filepath.Join(d, ".env")) {
+			if namesPlace(name) {
+				continue
+			}
 			if ev, ok := lookup(name); ok {
 				v = ev
 			}
@@ -211,11 +271,10 @@ type Setting struct {
 }
 
 // Expanded is the secret values of settings against lookup. A setting whose name LooksSecret makes
-// its expanded value secret; the value of a variable it refers to is secret when that variable's
-// own name LooksSecret, or when it is the setting's only reference (the credential with text around
-// it: "Bearer ${CI_AUTH}"), or when the whole cannot be expanded here (a reference that is no
-// variable, such as a directory only the setting's owner knows). In a setting of any other name
-// only a variable whose name LooksSecret is.
+// its expanded value secret, when every reference in it has a value here, and with it the value of
+// each variable it refers to. In a setting of any other name only a variable whose own name
+// LooksSecret is. The bare value of a variable that says a place (placeNames) never is one: of
+// "${HOME}/keys/a" the whole is.
 func Expanded(settings []Setting, lookup func(string) (string, bool)) []string {
 	var out []string
 	for _, s := range settings {
@@ -250,11 +309,12 @@ func Expanded(settings []Setting, lookup func(string) (string, bool)) []string {
 		}
 		whole.WriteString(rest)
 		named := LooksSecret(s.Name)
-		if named && complete && len(refs) > 0 {
+		alone := len(refs) == 1 && whole.String() == refs[0].value // nothing but the variable
+		if named && complete && len(refs) > 0 && !(alone && namesPlace(refs[0].name)) {
 			out = append(out, whole.String())
 		}
 		for _, r := range refs {
-			if r.set && (LooksSecret(r.name) || named && (len(refs) == 1 || !complete)) {
+			if r.set && !namesPlace(r.name) && (named || LooksSecret(r.name)) {
 				out = append(out, r.value)
 			}
 		}

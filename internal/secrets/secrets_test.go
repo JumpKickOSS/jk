@@ -58,7 +58,10 @@ func TestLooksSecret(t *testing.T) {
 	for name, want := range map[string]bool{
 		"FOO_TOKEN": true, "db_password": true, "API_KEY": true, "AWS_SECRET_ACCESS_KEY": true,
 		"GPG_PASSPHRASE": true, "MY_CREDENTIALS": true, "SMTP_PASSWD": true,
-		"HOME": false, "PATH": false, "NODE_ENV": false,
+		"KEY": true, "clientSecret": true, "KEY_FILE": true, "CACHE_KEY_SEED": true, "SECRET_CACHE_KEY": true, "RESORT_KEY": true,
+		"HOME": false, "PATH": false, "NODE_ENV": false, "": false,
+		// A key that is looked up, or public, opens nothing.
+		"CACHE_KEY": false, "CI_CACHE_KEY": false, "sort-key": false, "publicKey": false, "PARTITION_KEY": false,
 	} {
 		if got := LooksSecret(name); got != want {
 			t.Errorf("LooksSecret(%q) = %v", name, got)
@@ -114,7 +117,7 @@ func TestParseDotEnv(t *testing.T) {
 // A credential-named setting's expanded value is secret, and what it is made of where that is the
 // credential; a setting of another name gives only a credential-named variable.
 func TestExpanded(t *testing.T) {
-	env := map[string]string{"CI_TOKEN": "fake-token-1", "CI_VALUE": "fake-value-2", "REGION": "eu-west-1", "EMPTY": ""}
+	env := map[string]string{"CI_TOKEN": "fake-token-1", "CI_VALUE": "fake-value-2", "REGION": "eu-west-1", "EMPTY": "", "HOME": "/home/someone"}
 	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
 	for _, tc := range []struct {
 		name  string
@@ -124,8 +127,13 @@ func TestExpanded(t *testing.T) {
 		{"one reference", Setting{"API_TOKEN", "${CI_VALUE}"}, []string{"fake-value-2", "fake-value-2"}},
 		{"the env: spelling", Setting{"API_TOKEN", "${env:CI_VALUE}"}, []string{"fake-value-2", "fake-value-2"}},
 		{"text around it", Setting{"API_KEY", "Bearer ${CI_VALUE}"}, []string{"Bearer fake-value-2", "fake-value-2"}},
-		{"several: the whole, and the credential among them", Setting{"API_KEY", "${REGION}:${CI_TOKEN}"}, []string{"eu-west-1:fake-token-1", "fake-token-1"}},
-		{"several plain ones: the whole", Setting{"API_KEY", "${REGION}/${CI_VALUE}"}, []string{"eu-west-1/fake-value-2"}},
+		{"several: the whole, and the credential among them", Setting{"API_KEY", "${REGION}:${CI_TOKEN}"}, []string{"eu-west-1:fake-token-1", "eu-west-1", "fake-token-1"}},
+		{"several plain ones: the whole and each", Setting{"API_KEY", "${REGION}/${CI_VALUE}"}, []string{"eu-west-1/fake-value-2", "eu-west-1", "fake-value-2"}},
+		{"under a place: the whole", Setting{"SHARED_CREDENTIALS_FILE", "${HOME}/.aws/test"}, []string{"/home/someone/.aws/test"}},
+		{"under a place, not all known", Setting{"KEY_FILE", "${HOME}/${NOT_SET}/${CI_VALUE}"}, []string{"fake-value-2"}},
+		{"a place alone", Setting{"KEY_DIR", "${HOME}"}, nil},
+		{"a key that opens nothing", Setting{"CACHE_KEY", "v1-${REGION}"}, nil},
+		{"a key that opens nothing, of a credential", Setting{"CACHE_KEY", "v1-${CI_TOKEN}"}, []string{"fake-token-1"}},
 		{"a reference only its owner knows", Setting{"API_KEY", "${module}/${CI_VALUE}"}, []string{"fake-value-2"}},
 		{"a plain name, a credential's variable", Setting{"URL", "https://x/?t=${CI_TOKEN}&r=${REGION}"}, []string{"fake-token-1"}},
 		{"a plain name, plain variables", Setting{"GREETING", "hello ${CI_VALUE}"}, nil},
@@ -139,5 +147,27 @@ func TestExpanded(t *testing.T) {
 				t.Errorf("Expanded(%v) = %q, want %q", tc.s, got, tc.wants)
 			}
 		})
+	}
+}
+
+// A value that is one of the directories, or above one, is dropped: masked, it would take every
+// path with it. One that only starts like a directory's name is not above it.
+func TestOutsidePaths(t *testing.T) {
+	got := OutsidePaths([]string{"/home/someone", "/home/someone/", "/home/someone/src", "/home/some", "/home/someone/.aws/test", "fake-value-1", ""},
+		"/home/someone/src/app", "")
+	if want := []string{"/home/some", "/home/someone/.aws/test", "fake-value-1"}; !slices.Equal(got, want) {
+		t.Errorf("OutsidePaths = %q, want %q", got, want)
+	}
+}
+
+// A .env file that says where the home is makes no path of the output a secret.
+func TestDeclaredLeavesPlacesOut(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("HOME=/srv/someone\nUserName=somebody\nDB=fake-value-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := Declared([]string{dir}, nil, func(string) (string, bool) { return "", false })
+	if !slices.Equal(got, []string{"fake-value-1"}) {
+		t.Errorf("Declared = %q", got)
 	}
 }

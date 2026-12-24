@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -14,8 +15,9 @@ import (
 // (internal/secrets), read against the job's environment. They are the .env files of the
 // workspace root and of every member, and the [env] require and optional names of the root's and
 // the members' jk.toml that read as credentials, and what the settings of those jk.toml take from
-// the environment as one, whatever table they stand in (workspace.Manifest.EnvUses). A job in no
-// workspace has none.
+// the environment as one, whatever table they stand in (workspace.Manifest.EnvUses). A value that is the
+// workspace's directory, the home, jk's home or a directory above one of them is not one: every
+// path the job says would read as masked. A job in no workspace has none.
 func (p *Pipeline) Secrets(j *daemon.Job) []string {
 	if !isPlannable(j.Verb) && j.Verb != protocol.VerbDev {
 		return nil
@@ -56,7 +58,16 @@ func (p *Pipeline) Secrets(j *daemon.Job) []string {
 			add(m.Manifest)
 		}
 	}
-	return append(secrets.Declared(dirs, forwarded, env.lookup), expanded...)
+	places := append(dirs, p.cfg.Home)
+	for _, name := range []string{"HOME", "USERPROFILE", "JK_HOME"} {
+		if v, ok := env.lookup(name); ok {
+			places = append(places, v)
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		places = append(places, home)
+	}
+	return secrets.OutsidePaths(append(secrets.Declared(dirs, forwarded, env.lookup), expanded...), places...)
 }
 
 // withDotEnv is lookup, then the .env file of each of dirs in turn: the environment a manifest's
