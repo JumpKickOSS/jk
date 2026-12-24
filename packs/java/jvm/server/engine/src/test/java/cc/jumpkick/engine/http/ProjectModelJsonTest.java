@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceLoader;
+import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.runtime.base.IdeOps;
@@ -140,6 +141,11 @@ class ProjectModelJsonTest {
         @Override
         public Path javaHome(Path moduleDir, JkBuild module) {
             return jdk;
+        }
+
+        @Override
+        public Path outputs(Path moduleDir) {
+            return BuildLayout.moduleTargetDir(moduleDir);
         }
 
         @Override

@@ -338,6 +338,7 @@ func (p *Pipeline) IdeModel(ctx context.Context, in protocol.IdeModelParams) (pr
 		params := in
 		params.Dir, params.Env = "", nil
 		params.Root, params.Members, params.Files = s.w.Root, byPack[pk], s.files
+		params.OutputRoot = s.mgr.OutputRoot()
 		if s.w.Manifest != nil {
 			params.Name = s.w.Manifest.Name
 		}

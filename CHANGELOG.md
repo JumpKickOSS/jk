@@ -152,6 +152,10 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   a build script or a Gradle import failed; it is left out.
 - **Java: a front end's files with names outside ASCII are packaged where no locale is set.**
   `données.json` in a Node member's output failed the build of the member that ships it.
+- **Java: `jk ide --print-model` names the class directories the build writes,**
+  `target/<member>/classes` and `test-classes` under the workspace root. It named
+  `<member>/target/classes`, which no build fills. Build servers (`jk bsp`) and the VS Code extension
+  read the same.
 
 ## 0.74.0
 

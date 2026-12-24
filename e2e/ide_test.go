@@ -381,3 +381,52 @@ func fileURL(path string) string {
 	}
 	return (&url.URL{Scheme: "file", Path: p}).String()
 }
+
+// TestJavaIdeModelNamesTheBuildsOutputs: the classes directories of the IDE model are the ones the
+// build writes, for a member and for a project of its own.
+func TestJavaIdeModelNamesTheBuildsOutputs(t *testing.T) {
+	e := javaEnv(t)
+	model := func(dir string) ideModel {
+		t.Helper()
+		if r := firstJavaBuild(t, e, dir, "test"); r.code != 0 {
+			t.Fatalf("jk test: %s", r)
+		}
+		r := e.jk(dir, "ide", "--print-model", "--offline")
+		if r.code != 0 {
+			t.Fatalf("jk ide --print-model: %s", r)
+		}
+		var m ideModel
+		if err := json.Unmarshal([]byte(r.stdout), &m); err != nil {
+			t.Fatalf("%v: %s", err, r)
+		}
+		return m
+	}
+	holds := func(what, dir, class string) {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(class))); err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+
+	ws := t.TempDir()
+	writeFile(t, filepath.Join(ws, "jk.toml"), "name = \"shop\"\nversion = \"1.0.0\"\n\n[workspace]\nmembers = [\"libs/a\"]\n")
+	member := strings.Replace(planReadsLib, "lib", "a", 1) + "\n[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n"
+	writeFile(t, filepath.Join(ws, "libs/a/jk.toml"), member)
+	one := t.TempDir()
+	writeFile(t, filepath.Join(one, "jk.toml"), member)
+	for _, dir := range []string{filepath.Join(ws, "libs/a"), one} {
+		writeFile(t, filepath.Join(dir, "src/main/java/A.java"), "/** A. */\npublic final class A {\n    private A() {}\n}\n")
+		writeFile(t, filepath.Join(dir, "src/test/java/ATest.java"), junitClass("ATest", ""))
+	}
+	for _, c := range []struct{ dir, out string }{{ws, "target/libs/a"}, {one, "target"}} {
+		m := model(c.dir)
+		if len(m.ClassesDirs) != 1 || len(m.TestClassesDirs) != 1 {
+			t.Fatalf("%s: classes %v, test classes %v", c.out, m.ClassesDirs, m.TestClassesDirs)
+		}
+		holds("classesDirs", m.ClassesDirs[0], "A.class")
+		holds("testClassesDirs", m.TestClassesDirs[0], "ATest.class")
+		if want := filepath.Join(osfile.RealPath(c.dir), filepath.FromSlash(c.out), "classes"); m.ClassesDirs[0] != want {
+			t.Errorf("classesDirs %s, want %s", m.ClassesDirs[0], want)
+		}
+	}
+}

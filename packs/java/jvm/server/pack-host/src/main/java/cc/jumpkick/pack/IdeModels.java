@@ -10,6 +10,7 @@ import cc.jumpkick.ide.IdeGenerators;
 import cc.jumpkick.ide.IdeModel;
 import cc.jumpkick.ide.IdeTarget;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.RepositorySpec;
@@ -107,7 +108,10 @@ final class IdeModels {
                 atRoot != null ? atRoot.build() : modules.values().iterator().next();
         boolean workspace = modules.size() > 1 || atRoot == null;
 
-        Sources sources = new Sources(files, pkgUrls, homes, byDir, resolved, J.bool(p, "sources") && !offline);
+        String outputs = J.str(p, "outputRoot", "");
+        if (outputs.isEmpty()) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "ide/model: no outputRoot");
+        Sources sources =
+                new Sources(files, pkgUrls, homes, Path.of(outputs), byDir, resolved, J.bool(p, "sources") && !offline);
         sources.prefetch();
         // The IDE's SDKs name stable pointers to the JDKs jkd bound; they live in this pack's own
         // directory, never in the user's ~/.jdks, which the Java-only jk owns.
@@ -221,6 +225,7 @@ final class IdeModels {
         private final Map<String, Object> files;
         private final Map<String, String> urls;
         private final Map<String, Path> homes;
+        private final Path outputRoot;
         private final Map<Path, Members.Member> byDir;
         private final Map<Path, Resolutions.Resolved> resolved;
         private final boolean fetchSources;
@@ -239,12 +244,14 @@ final class IdeModels {
                 Map<String, Object> files,
                 Map<String, String> urls,
                 Map<String, Path> homes,
+                Path outputRoot,
                 Map<Path, Members.Member> byDir,
                 Map<Path, Resolutions.Resolved> resolved,
                 boolean fetchSources) {
             this.files = files;
             this.urls = urls;
             this.homes = homes;
+            this.outputRoot = outputRoot;
             this.byDir = byDir;
             this.resolved = resolved;
             this.fetchSources = fetchSources;
@@ -369,6 +376,15 @@ final class IdeModels {
             Path h = m == null ? null : homes.get(m.id());
             if (h == null && !homes.isEmpty()) h = homes.values().iterator().next();
             return h != null ? h : Path.of(System.getProperty("java.home"));
+        }
+
+        /** jkd's: a member's outputs are at its id under the output root, the root's own at the root of it. */
+        @Override
+        public Path outputs(Path moduleDir) {
+            Members.Member m = byDir.get(moduleDir);
+            return m == null
+                    ? BuildLayout.moduleTargetDir(moduleDir)
+                    : outputRoot.resolve(m.id()).normalize();
         }
 
         /**

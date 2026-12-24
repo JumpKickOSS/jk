@@ -73,6 +73,9 @@ public final class IdeOps {
         /** The home of the JDK the module compiles with. */
         Path javaHome(Path moduleDir, JkBuild module) throws IOException;
 
+        /** The directory the build writes the module's outputs in, its {@code classes} among them. */
+        Path outputs(Path moduleDir);
+
         /** The siblings the module depends on directly, as {@code {name, scope}} rows (main first). */
         List<String[]> siblings(Path moduleDir, JkBuild module, Map<Path, JkBuild> modules) throws IOException;
     }
@@ -157,7 +160,7 @@ public final class IdeOps {
 
         List<Path> dirs = new ArrayList<>(allModules.keySet());
         Edges edges = edges(dirs, allModules, modules, allLibs, providedEntries, locks, sources);
-        ModuleColumns m = moduleColumns(dirs, allModules, sdkRefs, locks);
+        ModuleColumns m = moduleColumns(dirs, allModules, sdkRefs, locks, sources);
         LibColumns libs = libColumns(allLibs);
         List<String> scalaJars = scalaJars(dirs, m.scalaVersions(), cas);
 
@@ -375,7 +378,11 @@ public final class IdeOps {
     }
 
     private static ModuleColumns moduleColumns(
-            List<Path> dirs, Map<Path, JkBuild> allModules, Map<Path, String[]> sdkRefs, Map<Path, Lockfile> locks) {
+            List<Path> dirs,
+            Map<Path, JkBuild> allModules,
+            Map<Path, String[]> sdkRefs,
+            Map<Path, Lockfile> locks,
+            Sources sources) {
         ModuleColumns m = ModuleColumns.empty();
         for (Path dir : dirs) {
             JkBuild module = Objects.requireNonNull(allModules.get(dir), "module");
@@ -384,8 +391,9 @@ public final class IdeOps {
             m.names().add(module.project().name());
             m.javaReleases().add(String.valueOf(module.project().javaRelease()));
             m.mainClasses().add(module.mainClass() == null ? "" : module.mainClass());
-            m.classesDirs().add(layout.classesDir().toString());
-            m.testClassesDirs().add(layout.testClassesDir().toString());
+            Path outputs = sources.outputs(dir);
+            m.classesDirs().add(outputs.resolve("classes").toString());
+            m.testClassesDirs().add(outputs.resolve("test-classes").toString());
             m.jdtClassesDirs().add(layout.jdtClassesDir().toString());
             m.jdtTestClassesDirs().add(layout.jdtTestClassesDir().toString());
             m.genSrcDirs().add(layout.generatedSourcesDir("annotations").toString());

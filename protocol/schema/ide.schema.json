@@ -39,6 +39,10 @@
           "type": "string",
           "description": "The workspace root (jkd → pack)."
         },
+        "outputRoot": {
+          "type": "string",
+          "description": "The workspace's output tree (jkd → pack): a build writes a member's outputs under <outputRoot>/<member id>."
+        },
         "members": {
           "type": "array",
           "items": {

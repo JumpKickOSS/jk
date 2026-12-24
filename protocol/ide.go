@@ -40,6 +40,9 @@ type IdeModelParams struct {
 	// Root is the workspace root (jkd → pack), Name its manifest's name.
 	Root string `json:"root,omitempty"`
 	Name string `json:"name,omitempty"`
+	// OutputRoot is the workspace's output tree (jkd → pack): a build writes a member's outputs under
+	// <outputRoot>/<member id>, the root member's at the tree itself, and the model names them there.
+	OutputRoot string `json:"outputRoot,omitempty"`
 	// Members are every member of the workspace that is the pack's (jkd → pack), read first.
 	Members []string `json:"members,omitempty"`
 	// Lock is the pack's lock section as the resolution left it (jkd → pack).

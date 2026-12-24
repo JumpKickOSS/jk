@@ -33,6 +33,7 @@ class IdeOpsSourcesTest {
     void the_hosts_locks_jars_jdk_and_siblings_are_the_model(@TempDir Path tmp) throws Exception {
         Path jdk = FakeJdk.create(tmp.resolve("somewhere/temurin-25.0.1"), "25.0.1");
         Path ws = tmp.resolve("ws");
+        Path out = tmp.resolve("out");
         Path lib = Files.createDirectories(ws.resolve("lib"));
         Path app = Files.createDirectories(ws.resolve("app"));
         Files.writeString(
@@ -76,6 +77,11 @@ class IdeOpsSourcesTest {
             }
 
             @Override
+            public Path outputs(Path dir) {
+                return out.resolve(ws.relativize(dir));
+            }
+
+            @Override
             public List<String[]> siblings(Path dir, JkBuild module, Map<Path, JkBuild> all) {
                 return dir.equals(app)
                         ? List.<String[]>of(new String[] {"lib", IdeWireModel.SCOPE_COMPILE})
@@ -88,6 +94,16 @@ class IdeOpsSourcesTest {
         assertThat(m.error()).isNull();
         assertThat(m.names()).containsExactly("lib", "app");
         assertThat(m.workspace()).isTrue();
+        // The build's outputs are where its host says; what an IDE compiles stays under the module.
+        assertThat(m.classesDirs())
+                .containsExactly(
+                        out.resolve("lib/classes").toString(),
+                        out.resolve("app/classes").toString());
+        assertThat(m.testClassesDirs())
+                .containsExactly(
+                        out.resolve("lib/test-classes").toString(),
+                        out.resolve("app/test-classes").toString());
+        assertThat(m.jdtClassesDirs().getFirst()).startsWith(lib.toString());
         assertThat(m.libJars()).containsExactly(jar.toString());
         assertThat(m.libEntries()).containsExactly("0|org.apache.commons:commons-lang3:3.21.0|MAIN");
         assertThat(m.siblingRefs()).containsExactly("1|lib|COMPILE");

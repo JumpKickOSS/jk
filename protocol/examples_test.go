@@ -209,7 +209,7 @@ var exampleParams = map[string][]any{
 		&NewProjectParams{Target: "/work/lib", Name: "lib", Template: "library", Standalone: true, DryRun: true, Offline: true}},
 	"project/lint":   {&TemplateLintParams{Dir: "/work/templates", Paths: []string{"java/app.g8"}}},
 	"project/import": {&ImportParams{Dir: "/work/legacy", Source: "/work/legacy/pom.xml", Profiles: []string{"ci"}, Overwrite: true}},
-	"ide/model": {&IdeModelParams{Dir: "/work", Env: map[string]string{"CI": "true"}, Write: []string{"idea"}, Sources: true}, &IdeModelParams{Root: "/work", Members: []string{"app"}, Lock: raw(`{"artifact":[{"name":"org.slf4j:slf4j-api:jar:","version":"2.0.9","members":{"app":["main"]}}],"members":{"app":{}}}`),
+	"ide/model": {&IdeModelParams{Dir: "/work", Env: map[string]string{"CI": "true"}, Write: []string{"idea"}, Sources: true}, &IdeModelParams{Root: "/work", OutputRoot: "/work/target", Members: []string{"app"}, Lock: raw(`{"artifact":[{"name":"org.slf4j:slf4j-api:jar:","version":"2.0.9","members":{"app":["main"]}}],"members":{"app":{}}}`),
 		Files:      map[string]string{"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08": "/home/u/.jk/cache/packages/9f/9f86d0/commons-lang3-3.21.0.jar"},
 		Toolchains: []BoundToolchain{{Member: "app", Toolchain: "toolchain:jdk:temurin-25.0.1", Home: "/home/u/.jk/toolchains/jdk/temurin-25.0.1"}}}},
 	"deps/sync": {&SyncParams{Dir: "/work", Env: map[string]string{"CI": "true"}, Sources: true}},
