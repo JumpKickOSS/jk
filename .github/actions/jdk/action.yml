@@ -1,0 +1,15 @@
+# The JDK of the Java jobs and of a release: the one the Java pack ships its host on, by the URL and
+# SHA-256 of packs/java/host-jdk.json (scripts/ci/jdk.sh). No vendor's API is asked which JDK is
+# current, so a release builds on bytes this repository names.
+name: JDK
+description: Install the JDK packs/java/host-jdk.json pins, and set JAVA_HOME and PATH
+runs:
+  using: composite
+  steps:
+    - name: The pinned JDK
+      shell: bash
+      run: |
+        home=$(scripts/ci/jdk.sh "$RUNNER_TEMP/jdk")
+        echo "JAVA_HOME=$home" >>"$GITHUB_ENV"
+        echo "$home/bin" >>"$GITHUB_PATH"
+        "$home/bin/java" -version

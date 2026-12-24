@@ -321,7 +321,9 @@ one part.
 
 The jk that builds `packs/java/jvm` is the released one that `packs/java/build-jk.sha256` pins by
 version and SHA-256, downloaded into a private build home by `packs/java/build-home.sh`; no job
-needs a repository variable or an installed jk. That build home (the jk, its store with every
+needs a repository variable or an installed jk. The JDK of the Java jobs and of the release
+is pinned the same way: the one `packs/java/host-jdk.json` names by URL and SHA-256
+(`scripts/ci/jdk.sh`), so no job asks a vendor's API which JDK is current. That build home (the jk, its store with every
 package the tree and the test fixtures resolved, its action cache) is kept with `actions/cache`,
 keyed on the pin and `packs/java/jvm/jk-lock.toml`: the daily Java suite saves it, every other job
 restores it, and the push-time guard saves one only when there was none. The Go suites in CI copy
