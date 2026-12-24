@@ -27,6 +27,7 @@ batch suites e2e TestJavaImportKeepsLint
 batch suites e2e TestJavaImportLintAsMaven
 batch suites e2e TestJavaIntellij
 batch suites e2e TestJavaJavaFX
+batch suites e2e TestJavaKspRound
 batch suites e2e TestJavaLint
 batch suites e2e TestJavaLintBesideTests
 batch suites e2e TestJavaLintCancel
@@ -38,6 +39,7 @@ batch suites e2e TestJavaPluginProtobuf
 batch suites e2e TestJavaQuarkus
 batch suites e2e TestJavaQuarkusConditionalDependencies
 batch suites e2e TestJavaQuarkusRepositoryLogin
+batch suites e2e TestJavaQuarkusRootClaim
 batch suites e2e TestJavaTestJdkNeverOlder
 batch suites e2e TestJavaToolRun
 batch suites e2e TestLeakHelper

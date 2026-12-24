@@ -29,6 +29,8 @@ type claimRepo struct {
 	mu    sync.Mutex
 	asked []string
 	auth  []string
+	// bare is set when the repository publishes no checksums.
+	bare bool
 }
 
 const (
@@ -62,7 +64,7 @@ func newClaimRepo(t *testing.T, login bool, more string) *claimRepo {
 				http.ServeFile(w, q, f)
 				return
 			}
-			if of, ok := strings.CutSuffix(f, ".sha256"); ok && fileExists(of) {
+			if of, ok := strings.CutSuffix(f, ".sha256"); ok && !r.bare && fileExists(of) {
 				_, _ = w.Write([]byte(sha256File(t, of)))
 				return
 			}
@@ -732,5 +734,142 @@ func TestJavaMalformedUserRepository(t *testing.T) {
 			t.Errorf("jk lock does not say %q: %s", want, r)
 		}
 		c.unasked("jk lock", r, g)
+	}
+}
+
+// The user's configuration beside a project's manifests, for one name: a claim on a built-in stays at
+// the built-in's address, a login is no second declaration, and silence withholds no permission.
+func TestJavaUsersConfigBesideAProjects(t *testing.T) {
+	parallel(t, jvmSlots)
+	const (
+		g       = "com.claimed"
+		central = "https://repo.maven.apache.org/maven2/"
+		claim   = "groups = [\"com.claimed\"]\n"
+		login   = "username = \"" + claimUser + "\"\npassword = \"" + claimPass + "\"\n"
+		loose   = "allow-unverified = true\n"
+	)
+	at := func(prefix, name, url, more string) string {
+		return "\n[" + prefix + name + "]\nurl = \"" + url + "\"\n" + more
+	}
+	java := func(name, url, more string) string { return at("java.repositories.", name, url, more) }
+	user := func(name, url, more string) string { return at("repositories.", name, url, more) }
+	root, lib := filepath.Join("ws", "jk.toml"), filepath.Join("lib", "jk.toml")
+	const two = "use one URL or two names"
+	for _, tc := range []struct {
+		name string
+		// The tables of the root, of its member and of the user; %P the private URL, %O the public one.
+		root, member, user string
+		// bare is a private repository without checksums; refused is in what jk lock says when it
+		// fails, the private bytes are pinned otherwise.
+		bare    bool
+		refused []string
+	}{
+		{"user claims central, root moves it", java("central", "%O", ""), "", user("central", central, claim), false, []string{two, "config.toml", root}},
+		{"user claims central, member moves it", "", java("central", "%O", ""), user("central", central, claim), false, []string{two, "config.toml", lib}},
+		{"user claims google", java("google", "%O", ""), "", user("google", "https://dl.google.com/dl/android/maven2/", claim), false, []string{two, "config.toml"}},
+		{"user claims jumpkick", java("jumpkick", "%O", ""), "", user("jumpkick", "https://jumpkick.build/repo/", claim), false, []string{two, "config.toml"}},
+		{"root claims central, member moves it", java("central", central, claim), java("central", "%O", ""), "", false, []string{two, root, lib}},
+		{"member claims central, user moves it", "", java("central", central, claim), user("central", "%P", login), false, nil},
+		{"user spells central out, root moves it", java("central", "%P", login), "", user("central", central, ""), false, nil},
+		{"two proxies for central", java("central", "%O", ""), "", user("central", "%P", claim+"blocked = true\n"), false, []string{two, "mirror-of table in"}},
+		{"login for another path", java("corp", "%Ptwo/", ""), "", user("corp", "%Pone/", login), false, nil},
+		{"login for another path, member's", "", java("corp", "%Ptwo/", ""), user("corp", "%Pone/", login), false, nil},
+		{"login that claims", java("corp", "%Ptwo/", ""), "", user("corp", "%Pone/", login+claim), false, []string{two, "credential-only = true", "config.toml"}},
+		{"login for another origin", java("corp", "%Ptwo/", ""), "", user("corp", "%Oone/", login), false, []string{two, "config.toml"}},
+		{"login lent alone", java("corp", "%Ptwo/", ""), "", user("corp", "%Pone/", login+"credential-only = true\n"), false, nil},
+		{"login lent alone that claims", java("corp", "%Ptwo/", ""), "", user("corp", "%Pone/", login+claim+"credential-only = true\n"), false, []string{"credential-only", "groups", "config.toml"}},
+		{"login beside allow-unverified", java("corp", "%P", loose), "", user("corp", "%P", login), true, nil},
+		{"user refuses allow-unverified", java("corp", "%P", loose+claim), "", user("corp", "%P", login+"allow-unverified = false\n"), true, []string{"no checksum", "allow-unverified = true on repository `corp` in ", "config.toml"}},
+		{"member alone allows unverified", java("corp", "%P", login+claim), java("corp", "%P", loose), "", true, []string{"no checksum", "allow-unverified = true on repository `corp` in ", root}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newClaims(t)
+			c.module(g, "dep", "1.0")
+			fixtureModule(t, filepath.Join(c.private.dir, "two"), g, "dep", "1.0", nil, nil)
+			c.private.bare = tc.bare
+			fill := strings.NewReplacer("%P", c.private.srv.URL+"/", "%O", c.public.srv.URL+"/").Replace
+			dir := c.workspace(fill(tc.root), "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n"+fill(tc.member), map[string]string{"src/main/java/lib/Main.java": libMain})
+			e := c.home()
+			mirrored := `"google", "jumpkick"`
+			if !strings.Contains(tc.root+tc.member+tc.user, ".central]") {
+				mirrored += `, "central"`
+			}
+			writeAll(t, filepath.Join(e.home, "config.toml"), "[repositories.public]\nurl = \""+c.public.srv.URL+"/\"\nmirror-of = ["+mirrored+"]\nallow-insecure = true\n"+fill(tc.user))
+			r := e.jk(dir, "lock")
+			said := r.stdout + r.stderr
+			if strings.Contains(said, claimPass) {
+				t.Errorf("jk lock shows the password: %s", r)
+			}
+			if tc.refused == nil {
+				if r.code != 0 || !strings.Contains(read(t, filepath.Join(dir, "jk-lock.toml")), c.sha(g, "dep", "1.0")) {
+					t.Errorf("jk lock does not pin the private repository's: %s", r)
+				}
+			}
+			for _, want := range tc.refused {
+				if r.code == 0 || !strings.Contains(said, want) {
+					t.Errorf("jk lock does not say %q: %s", want, r)
+				}
+			}
+			if strings.Contains(tc.root+tc.member+tc.user, claim) {
+				c.unasked("jk lock", r, g)
+			}
+			if len(c.public.auth) > 0 {
+				t.Errorf("the public repository was sent a login")
+			}
+		})
+	}
+}
+
+// A password in a repository's URL is in no error, no event and nothing jk keeps, whichever file
+// holds the URL and whatever is wrong with it.
+func TestJavaRepositoryURLPasswordIsNotShown(t *testing.T) {
+	parallel(t, jvmSlots)
+	const secret = "made-up-p4ssw0rd"
+	for _, tc := range []struct{ name, project, user, want string }{
+		{"project, malformed", "url = \"https://me:" + secret + "@corp.example/a b\"", "", "malformed URL"},
+		{"project, plain http", "url = \"http://me:" + secret + "@corp.example/a\"", "", "plain http"},
+		{"project, publish-url malformed", "url = \"https://corp.example/a\"\npublish-url = \"https://me:" + secret + "@corp.example/a b\"", "", "publish-url has malformed URL"},
+		{"project, publish-url plain http", "url = \"https://corp.example/a\"\npublish-url = \"http://me:" + secret + "@corp.example/a\"", "", "plain http"},
+		{"project, home", "url = \"file://~/me:" + secret + "@corp\"", "", "under the home"},
+		{"user, malformed", "", "url = \"https://me:" + secret + "@corp.example/a b\"", "malformed URL"},
+		{"user, plain http", "", "url = \"http://me:" + secret + "@corp.example/a\"", "plain http"},
+		{"mirror, malformed", "", "url = \"https://me:" + secret + "@corp.example/a b\"\nmirror-of = [\"other\"]", "malformed URL"},
+		{"mirror, plain http", "", "url = \"http://me:" + secret + "@corp.example/a\"\nmirror-of = [\"other\"]", "plain http"},
+		{"two URLs", "url = \"https://me:" + secret + "@corp.example/a\"", "url = \"https://me:" + secret + "@other.example/a\"", "use one URL or two names"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newClaims(t)
+			root := ""
+			if tc.project != "" {
+				root = "\n[java.repositories.corp]\n" + tc.project + "\n"
+			}
+			dir := c.workspace(root, "[java.dependencies]\ndep = \"com.claimed:dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+			e := c.home()
+			if tc.user != "" {
+				config := filepath.Join(e.home, "config.toml")
+				writeAll(t, config, read(t, config)+"\n[repositories.corp]\n"+tc.user+"\n")
+			}
+			for _, args := range [][]string{{"lock"}, {"-O", "jsonl", "build"}, {"results"}} {
+				r := e.jk(dir, args...)
+				said := r.stdout + r.stderr
+				if args[0] != "results" && (r.code == 0 || !strings.Contains(said, tc.want)) {
+					t.Errorf("jk %v does not say %q: %s", args, tc.want, r)
+				}
+				if strings.Contains(said, secret) {
+					t.Errorf("jk %v shows the password: %s", args, r)
+				}
+			}
+			for _, top := range []string{e.home, dir} {
+				_ = filepath.WalkDir(top, func(p string, d os.DirEntry, err error) error {
+					if err != nil || !d.Type().IsRegular() || filepath.Base(p) == "config.toml" || filepath.Base(p) == "jk.toml" {
+						return nil
+					}
+					if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), secret) {
+						t.Errorf("%s holds the password", p)
+					}
+					return nil
+				})
+			}
+		})
 	}
 }

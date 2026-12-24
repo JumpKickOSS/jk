@@ -7,6 +7,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * A member's repositories ({@link Resolutions#asks}) as a worker's spec carries them, for a step that
@@ -29,7 +30,9 @@ final class RepositoryRows {
                     "releases", r.releases(),
                     "snapshots", r.snapshots(),
                     "blocked", r.blocked(),
-                    "optional", r.optional()));
+                    "optional", r.optional(),
+                    // Without the manifests: their paths are this machine's, and the rows are in a step's key.
+                    "withheld", r.withheld().keySet().stream().map(Enum::name).toList()));
         }
         return out;
     }
@@ -49,7 +52,9 @@ final class RepositoryRows {
                     J.bool(r, "snapshots"),
                     J.bool(r, "blocked"),
                     J.bool(r, "optional"),
-                    null));
+                    null,
+                    J.strs(r, "withheld").stream()
+                            .collect(Collectors.toMap(RepositorySpec.Permission::valueOf, k -> ""))));
         }
         return out;
     }

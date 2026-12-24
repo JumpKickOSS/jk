@@ -5,24 +5,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.GroupClaims.Claim;
+import cc.jumpkick.model.RepositorySpec.Permission;
 import java.net.URI;
 import java.util.AbstractCollection;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class WorkspaceMergeTest {
 
+    private static final int USER = WorkspaceMerge.Declares.USER;
+
     private static WorkspaceMerge.Declares at(String where, int rank, RepositorySpec... repositories) {
         return new WorkspaceMerge.Declares(
                 where,
+                rank,
                 Stream.of(repositories)
-                        .map(r -> r.withClaims(Claim.of(r.groups(), rank)))
+                        .map(r -> r.withClaims(Claim.of(r.groups(), Math.max(rank, 0))))
                         .toList());
     }
 
@@ -37,7 +44,7 @@ class WorkspaceMergeTest {
                 at("com.example:app", 2, corp("https://corp.example/m2", "com.acme", "com.lib")),
                 at(
                         "config.toml",
-                        0,
+                        USER,
                         corp("https://corp.example/m2/", "com.acme").withBlocked())));
 
         assertThat(joined).singleElement().satisfies(r -> {
@@ -51,7 +58,7 @@ class WorkspaceMergeTest {
     void a_name_at_two_urls_is_refused_naming_both_places() {
         assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(List.of(
                         at("com.example:app", 0, corp("https://me:s3cret@one.example/m2")),
-                        at("config.toml", 0, corp("https://two.example/m2")))))
+                        at("config.toml", USER, corp("https://two.example/m2")))))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("[java.repositories] corp is https://one.example/m2 in com.example:app and"
                         + " https://two.example/m2 in config.toml; use one URL or two names");
@@ -63,13 +70,185 @@ class WorkspaceMergeTest {
         RepositorySpec own = RepositorySpec.MAVEN_CENTRAL.withClaims(Claim.of(List.of("org.x"), 0));
         RepositorySpec replaced = new RepositorySpec("central", URI.create("https://proxy.example/central"));
         for (List<WorkspaceMerge.Declares> order : List.of(
-                List.of(at("app", 0, own), at("config.toml", 0, replaced)),
-                List.of(at("config.toml", 0, replaced), at("app", 0, own)))) {
+                List.of(at("app", 0, own), at("config.toml", USER, replaced)),
+                List.of(at("config.toml", USER, replaced), at("app", 0, own)))) {
             assertThat(WorkspaceMerge.joinRepositories(order)).singleElement().satisfies(r -> {
                 assertThat(r.url()).isEqualTo(replaced.url());
                 assertThat(r.groups()).containsExactly("org.x");
             });
         }
+    }
+
+    /**
+     * A built-in's own address, claimed or blocked, yields only to a place at least as strong: a
+     * weaker one would take the claim to a URL of its own. One that says nothing yields to any.
+     */
+    @Test
+    void a_built_in_claimed_at_its_own_address_yields_only_to_a_place_as_strong() {
+        URI proxy = URI.create("https://proxy.example/m2");
+        for (RepositorySpec builtIn :
+                List.of(RepositorySpec.MAVEN_CENTRAL, RepositorySpec.GOOGLE_MAVEN, RepositorySpec.JUMPKICK)) {
+            RepositorySpec silent = new RepositorySpec(builtIn.name(), builtIn.url());
+            RepositorySpec claimed = silent.withClaims(Claim.of(List.of("com.secret"), 0));
+            RepositorySpec moved = new RepositorySpec(builtIn.name(), proxy);
+            for (int own : new int[] {USER, 0, 1, 2}) {
+                for (int other : new int[] {USER, 0, 1, 2}) {
+                    for (RepositorySpec said : List.of(claimed, silent.withBlocked(), silent.withPolicy(true, false))) {
+                        List<WorkspaceMerge.Declares> places = List.of(at("own", own, said), at("other", other, moved));
+                        for (List<WorkspaceMerge.Declares> order : List.of(places, places.reversed())) {
+                            if (own < other) {
+                                assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(order))
+                                        .hasMessageContaining(builtIn.url() + " in own")
+                                        .hasMessageContaining(proxy + " in other")
+                                        .hasMessageContaining("use one URL or two names");
+                                continue;
+                            }
+                            RepositorySpec joined =
+                                    WorkspaceMerge.joinRepositories(order).getFirst();
+                            assertThat(joined.url()).isEqualTo(proxy);
+                            assertThat(joined.groups()).isEqualTo(said.groups());
+                            assertThat(joined.blocked()).isEqualTo(said.blocked());
+                            assertThat(joined.snapshots()).isEqualTo(said.snapshots());
+                        }
+                    }
+                    assertThat(WorkspaceMerge.joinRepositories(
+                                    List.of(at("own", own, silent), at("other", other, moved))))
+                            .containsExactly(moved);
+                }
+            }
+        }
+    }
+
+    /** What a built-in's own address may do or log in with stays with that address. */
+    @Test
+    void a_built_ins_permissions_and_login_do_not_move_with_its_name() {
+        RepositorySpec google = new RepositorySpec(
+                "google",
+                RepositorySpec.GOOGLE_MAVEN.url(),
+                new RepoCredential.Bearer("t"),
+                null,
+                List.of(),
+                false,
+                true);
+        RepositorySpec joined = WorkspaceMerge.joinRepositories(List.of(
+                        at("root", 0, new RepositorySpec("google", URI.create("https://proxy.example/m2"))),
+                        at("member", 2, google)))
+                .getFirst();
+
+        assertThat(joined.allowUnverified()).isFalse();
+        assertThat(joined.credentialOpt()).isEmpty();
+    }
+
+    private static RepositorySpec login(String url, String... groups) {
+        return new RepositorySpec("corp", URI.create(url), new RepoCredential.Bearer("t"), null, List.of(groups));
+    }
+
+    /** The user's table that only logs in is no second declaration at another path of its origin. */
+    @Test
+    void a_users_login_for_the_same_origin_leaves_the_projects_url() {
+        RepositorySpec project = corp("https://corp.example/two");
+        assertThat(WorkspaceMerge.joinRepositories(
+                        List.of(at("jk.toml", 0, project), at("config.toml", USER, login("https://corp.example/one")))))
+                .containsExactly(project);
+        // Nobody else declares it: it is a repository.
+        assertThat(WorkspaceMerge.joinRepositories(List.of(at("config.toml", USER, login("https://corp.example/one")))))
+                .hasSize(1);
+        String oneOrTwo = "; use one URL or two names";
+        for (var refused : Map.of(
+                        login("https://other.example/one"),
+                        oneOrTwo,
+                        login("https://corp.example/one", "com.acme"),
+                        oneOrTwo + ", or credential-only = true in config.toml,",
+                        login("https://corp.example/one").withBlocked(),
+                        oneOrTwo + ", or credential-only = true in config.toml,",
+                        corp("https://corp.example/one"),
+                        oneOrTwo)
+                .entrySet()) {
+            assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(
+                            List.of(at("jk.toml", 0, project), at("config.toml", USER, refused.getKey()))))
+                    .hasMessageContaining(refused.getValue());
+        }
+        // A manifest's login is a declaration like any other.
+        assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(
+                        List.of(at("jk.toml", 0, project), at("lib/jk.toml", 2, login("https://corp.example/one")))))
+                .hasMessageEndingWith(oneOrTwo);
+    }
+
+    @Test
+    void two_proxies_for_a_built_in_are_pointed_at_a_mirror() {
+        assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(List.of(
+                        at("jk.toml", 0, new RepositorySpec("central", URI.create("https://one.example/m2"))),
+                        at("config.toml", USER, new RepositorySpec("central", URI.create("https://two.example/m2"))))))
+                .hasMessageEndingWith("this machine's proxy for central is a mirror-of table in config.toml");
+    }
+
+    private static RepositorySpec permits(@Nullable Boolean unverified, @Nullable Boolean optional) {
+        Map<Permission, String> withheld = new HashMap<>();
+        if (Boolean.FALSE.equals(unverified)) withheld.put(Permission.ALLOW_UNVERIFIED, "");
+        if (Boolean.FALSE.equals(optional)) withheld.put(Permission.OPTIONAL, "");
+        return new RepositorySpec(
+                "corp",
+                URI.create("https://corp.example/m2"),
+                null,
+                null,
+                List.of(),
+                false,
+                Boolean.TRUE.equals(unverified),
+                true,
+                true,
+                false,
+                Boolean.TRUE.equals(optional),
+                null,
+                withheld);
+    }
+
+    /**
+     * Silence withholds a permission from nobody but a member whose root declares the repository; an
+     * explicit false withholds it from all, and is named.
+     */
+    @Test
+    void a_permission_is_withheld_by_an_explicit_false_or_the_roots_silence_over_a_member() {
+        RepositorySpec yes = permits(true, true);
+        RepositorySpec silent = permits(null, null);
+        RepositorySpec no = permits(false, false);
+        record Case(
+                int first,
+                RepositorySpec one,
+                int second,
+                RepositorySpec other,
+                @Nullable String withheldIn) {}
+        for (Case c : List.of(
+                new Case(0, yes, USER, silent, null),
+                new Case(2, yes, USER, silent, null),
+                new Case(0, silent, USER, yes, null),
+                new Case(0, yes, USER, no, "second"),
+                new Case(0, no, USER, yes, "first"),
+                new Case(0, yes, 2, silent, null),
+                new Case(2, yes, 2, silent, null),
+                new Case(0, yes, 2, no, "second"),
+                new Case(0, silent, 2, yes, "first"),
+                new Case(1, silent, 2, yes, "first"))) {
+            RepositorySpec joined = WorkspaceMerge.joinRepositories(
+                            List.of(at("first", c.first(), c.one()), at("second", c.second(), c.other())))
+                    .getFirst();
+            String withheldIn = c.withheldIn();
+            assertThat(joined.allowUnverified()).as(c.toString()).isEqualTo(withheldIn == null);
+            assertThat(joined.optional()).as(c.toString()).isEqualTo(withheldIn == null);
+            Map<Permission, String> withheld = withheldIn == null
+                    ? Map.of()
+                    : Map.of(Permission.ALLOW_UNVERIFIED, withheldIn, Permission.OPTIONAL, withheldIn);
+            assertThat(joined.withheld()).as(c.toString()).isEqualTo(withheld);
+        }
+    }
+
+    @Test
+    void releases_alone_and_snapshots_alone_are_refused_naming_both_manifests() {
+        RepositorySpec corp = corp("https://corp.example/m2");
+        assertThatThrownBy(() -> WorkspaceMerge.joinRepositories(List.of(
+                        at("ws/jk.toml", 0, corp.withPolicy(true, false)),
+                        at("ws/lib/jk.toml", 2, corp.withPolicy(false, true)))))
+                .hasMessage("[java.repositories] corp is for releases alone in ws/jk.toml and for snapshots alone in"
+                        + " ws/lib/jk.toml; use two names");
     }
 
     @Test

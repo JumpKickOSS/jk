@@ -1043,8 +1043,9 @@ public final class PomImporter {
             String name = (id == null || id.isBlank()) ? "repo" + (deduped.size() + 1) : id;
             if (name.equals(RepositorySpec.CENTRAL)) {
                 name = CENTRAL_MIRROR;
-                report.warning("repository central at " + url.trim() + " is not Maven Central; written as "
-                        + CENTRAL_MIRROR + ". A machine-wide mirror belongs in ~/.jk/config.toml");
+                report.warning("repository central at " + RepositorySpec.withoutUserInfo(url.trim())
+                        + " is not Maven Central; written as " + CENTRAL_MIRROR
+                        + ". A machine-wide mirror belongs in ~/.jk/config.toml");
             }
             boolean releases = repo.getReleases() == null || repo.getReleases().isEnabled();
             boolean snapshots =
@@ -1055,8 +1056,8 @@ public final class PomImporter {
                 RepositorySpec spec = new RepositorySpec(name, written).withPolicy(releases, snapshots);
                 if ("http".equalsIgnoreCase(written.getScheme()) && !RepositorySpec.loopback(written.getHost())) {
                     spec = spec.withBlocked();
-                    report.warning("repository " + name + " at " + written + " is plain http; written blocked = true."
-                            + " Use allow-insecure = true to query it");
+                    report.warning("repository " + name + " at " + RepositorySpec.withoutUserInfo(written.toString())
+                            + " is plain http; written blocked = true." + " Use allow-insecure = true to query it");
                 } else {
                     spec = spec.withOptional();
                 }

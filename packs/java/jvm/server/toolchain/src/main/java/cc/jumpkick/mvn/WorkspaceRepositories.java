@@ -39,21 +39,11 @@ final class WorkspaceRepositories {
                 if (first != null && !first.sameRepository(spec)) {
                     String name = spec.name();
                     for (int n = 2; byName.containsKey(name); n++) name = spec.name() + "-" + n;
-                    report.warning("repository " + spec.name() + " is " + spec.url() + " in " + e.getKey() + " but "
-                            + first.url() + " elsewhere; renamed " + name + " there");
-                    spec = new RepositorySpec(
-                            name,
-                            spec.url(),
-                            spec.credential(),
-                            spec.objectStore(),
-                            spec.claims(),
-                            spec.allowInsecure(),
-                            spec.allowUnverified(),
-                            spec.releases(),
-                            spec.snapshots(),
-                            spec.blocked(),
-                            spec.optional(),
-                            spec.publishUrl());
+                    report.warning("repository " + spec.name() + " is "
+                            + RepositorySpec.withoutUserInfo(spec.url().toString()) + " in " + e.getKey() + " but "
+                            + RepositorySpec.withoutUserInfo(first.url().toString()) + " elsewhere; renamed " + name
+                            + " there");
+                    spec = spec.withName(name);
                     changed = true;
                 }
                 byName.putIfAbsent(spec.name(), spec);

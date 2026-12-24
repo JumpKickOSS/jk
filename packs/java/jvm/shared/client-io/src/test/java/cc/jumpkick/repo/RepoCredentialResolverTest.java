@@ -709,7 +709,7 @@ class RepoCredentialResolverTest {
     /** {@code [java.repositories.acme]} reading at {@link #ACME_READ} and publishing to {@code publishUrl}. */
     private static RepositorySpec acme(URI publishUrl) {
         return new RepositorySpec(
-                "acme", ACME_READ, null, null, List.of(), false, false, true, true, false, false, publishUrl);
+                "acme", ACME_READ, null, null, List.of(), false, false, true, true, false, false, publishUrl, Map.of());
     }
 
     /** One repository name binds its credential to its url's origin and its publish-url's, and to nothing else. */

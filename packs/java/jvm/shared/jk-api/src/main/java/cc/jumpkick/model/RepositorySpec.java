@@ -6,11 +6,13 @@ import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.host.ProcessEnv;
 import java.net.InetAddress;
 import java.net.URI;
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -63,7 +65,34 @@ public record RepositorySpec(
          * {@code url} (a bucket behind a CDN, a hosted repository behind a group). Null when unset.
          * Nothing that resolves reads it.
          */
-        @Nullable URI publishUrl) {
+        @Nullable URI publishUrl,
+        /**
+         * The permissions a table refuses this repository with an explicit {@code false}, each with the manifest that
+         * does, blank when the reader of one manifest does not know its path. A permission nobody
+         * mentions is off and not here ({@link WorkspaceMerge#joinRepositories}).
+         */
+        Map<Permission, String> withheld) {
+
+    /** What a table may let a repository do that others may not; each is off unless granted. */
+    public enum Permission {
+        /** {@link RepositorySpec#allowInsecure}. */
+        ALLOW_INSECURE("allow-insecure"),
+        /** {@link RepositorySpec#allowUnverified}. */
+        ALLOW_UNVERIFIED("allow-unverified"),
+        /** {@link RepositorySpec#optional}. */
+        OPTIONAL("optional");
+
+        private final String key;
+
+        Permission(String key) {
+            this.key = key;
+        }
+
+        /** The key of a repository's table that grants or refuses it. */
+        public String key() {
+            return key;
+        }
+    }
 
     /**
      * The one name Maven Central answers to inside jk — the {@code repos/<name>/} store directory,
@@ -208,7 +237,8 @@ public record RepositorySpec(
                 snapshots,
                 blocked,
                 optional,
-                publishUrl);
+                publishUrl,
+                withheld);
     }
 
     /** This repository blocked: kept in the manifest, never asked, named when nothing else serves a package. */
@@ -225,7 +255,8 @@ public record RepositorySpec(
                 snapshots,
                 true,
                 optional,
-                publishUrl);
+                publishUrl,
+                withheld);
     }
 
     /** This repository {@link #optional}: passed over rather than stopping the resolve when nothing answers at it. */
@@ -242,7 +273,8 @@ public record RepositorySpec(
                 snapshots,
                 blocked,
                 true,
-                publishUrl);
+                publishUrl,
+                withheld);
     }
 
     /** Convenience: a repository that is asked and required — {@code blocked} and {@code optional} off. */
@@ -268,7 +300,8 @@ public record RepositorySpec(
                 snapshots,
                 false,
                 false,
-                null);
+                null,
+                Map.of());
     }
 
     /** Where {@code jk publish} writes and reads back: {@link #publishUrl} when set, else {@link #url}. */
@@ -332,6 +365,7 @@ public record RepositorySpec(
         Objects.requireNonNull(url, "url");
         if (name.isBlank()) throw new IllegalArgumentException("repo name must not be blank");
         claims = claims == null || claims.isEmpty() ? List.of() : List.copyOf(claims);
+        withheld = withheld.isEmpty() ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(withheld));
     }
 
     /** {@code true} when this repo claims exclusive ownership of at least one group pattern. */
@@ -358,50 +392,77 @@ public record RepositorySpec(
                 snapshots,
                 blocked,
                 optional,
-                publishUrl);
+                publishUrl,
+                withheld);
     }
 
-    /**
-     * This repository as it and {@code other}, a second declaration of it at the same URL, make it
-     * together: every claim, blocked when either says so, and each permission or policy only as far as
-     * both grant it ({@code allow-insecure}, {@code allow-unverified}, {@code optional}, {@code
-     * releases}, {@code snapshots}). The login and object-store settings are the first declared, and
-     * the publish URL this one's.
-     */
-    public RepositorySpec united(RepositorySpec other) {
-        boolean r = releases && other.releases;
-        boolean s = snapshots && other.snapshots;
-        if (!r && !s) {
-            throw new IllegalStateException("[java.repositories] " + name
-                    + " is declared twice at one URL, for releases alone and for snapshots alone; use two names");
-        }
+    /** This repository named {@code name} instead. */
+    public RepositorySpec withName(String name) {
         return new RepositorySpec(
                 name,
                 url,
-                credential != null ? credential : other.credential,
-                objectStore != null ? objectStore : other.objectStore,
-                joinedClaims(other),
-                allowInsecure && other.allowInsecure,
-                allowUnverified && other.allowUnverified,
-                r,
-                s,
-                blocked || other.blocked,
-                optional && other.optional,
-                publishUrl);
+                credential,
+                objectStore,
+                claims,
+                allowInsecure,
+                allowUnverified,
+                releases,
+                snapshots,
+                blocked,
+                optional,
+                publishUrl,
+                withheld);
     }
 
-    /** This repository with {@code other}'s claims beside its own, and blocked when that is. */
-    RepositorySpec alsoClaiming(RepositorySpec other) {
-        RepositorySpec out = withClaims(joinedClaims(other));
-        return other.blocked ? out.withBlocked() : out;
+    /** This repository with the {@link #withheld} permissions no manifest is named for refused in {@code where}. */
+    RepositorySpec declaredIn(String where) {
+        if (!withheld.containsValue("")) return this;
+        Map<Permission, String> named = new TreeMap<>(withheld);
+        named.replaceAll((permission, by) -> by.isEmpty() ? where : by);
+        return new RepositorySpec(
+                name,
+                url,
+                credential,
+                objectStore,
+                claims,
+                allowInsecure,
+                allowUnverified,
+                releases,
+                snapshots,
+                blocked,
+                optional,
+                publishUrl,
+                named);
     }
 
-    private List<Claim> joinedClaims(RepositorySpec other) {
-        List<Claim> joined = new ArrayList<>(claims);
-        for (Claim c : other.claims) {
-            if (joined.stream().noneMatch(j -> j.pattern().equals(c.pattern()) && j.rank() <= c.rank())) joined.add(c);
-        }
-        return joined;
+    /** Whether this grants {@code permission}, whoever may withhold it. */
+    boolean grants(Permission permission) {
+        return switch (permission) {
+            case ALLOW_INSECURE -> allowInsecure;
+            case ALLOW_UNVERIFIED -> allowUnverified;
+            case OPTIONAL -> optional;
+        };
+    }
+
+    /**
+     * Whether the table says anything of the repository but where it is and how to log in: a claim,
+     * a block, a permission given or refused, a kind of version left out, a place to publish.
+     */
+    boolean saysPolicy() {
+        return !claims.isEmpty()
+                || blocked
+                || allowInsecure
+                || allowUnverified
+                || optional
+                || !withheld.isEmpty()
+                || !releases
+                || !snapshots
+                || publishUrl != null;
+    }
+
+    /** Whether the table carries a login: a credential, or an object store's settings. */
+    boolean hasLogin() {
+        return (credential != null && !credential.isAnonymous()) || objectStore != null;
     }
 
     /** Whether this names one of jk's built-in repositories at that repository's own address. */
@@ -442,6 +503,17 @@ public record RepositorySpec(
         if (url.getRawFragment() != null) out.append('#').append(url.getRawFragment());
         String normalized = out.toString();
         return normalized.equals(url.toString()) ? url : URI.create(normalized);
+    }
+
+    /**
+     * {@code url}, as a manifest spells it and perhaps no URL at all, for a message: without anything
+     * between the scheme and the last {@code @}, which may be a login however badly it is written.
+     */
+    public static String withoutUserInfo(String url) {
+        int at = url.lastIndexOf('@');
+        if (at < 0) return url;
+        int scheme = url.indexOf("://");
+        return (scheme < 0 || scheme > at ? "" : url.substring(0, scheme + 3)) + url.substring(at + 1);
     }
 
     /** True when this repository and {@code other} are one repository: their {@link #normalizedUrl} forms agree, origin and path. */

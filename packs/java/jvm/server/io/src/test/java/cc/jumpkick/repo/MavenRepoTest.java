@@ -477,7 +477,10 @@ class MavenRepoTest {
                 .isInstanceOf(MavenRepo.MissingChecksumException.class)
                 .hasMessageContaining("no checksum for com.example:widget:1.0 from mirror")
                 .hasMessageContaining("no .sha256, .sha1 or .md5")
-                .hasMessageContaining("allow-unverified = true on repository `mirror`");
+                .hasMessageContaining("allow-unverified = true on repository `mirror` to lock it anyway");
+        repo.unverifiedWithheldIn("/ws/jk.toml");
+        assertThatThrownBy(() -> repo.fetchArtifact(Coordinate.of("com.example", "widget", "1.0")))
+                .hasMessageContaining("allow-unverified = true on repository `mirror` in /ws/jk.toml to lock it");
         assertThat(repo.unverifiedAllowed()).isZero();
         assertThat(Objects.requireNonNull(
                         RepoArtifactStore.forRepository(tempDir, "mirror", base).root()))

@@ -113,6 +113,25 @@ class GlobalConfigTest {
         });
     }
 
+    /** Its claim would hold nothing, so one that is no repository may not carry it. */
+    @Test
+    void a_credential_only_table_that_claims_or_blocks_is_refused(@TempDir Path dir) throws IOException {
+        Path config = dir.resolve("config.toml");
+        for (String more : List.of("groups = [\"com.acme\"]", "blocked = true")) {
+            Files.writeString(config, """
+                    [repositories.corp]
+                    url = "https://nexus.example.com/repo"
+                    credential-only = true
+                    token = "t"
+                    """ + more + "\n");
+            assertThatThrownBy(() -> GlobalConfig.repositories(config))
+                    .isInstanceOf(JkBuildParseException.class)
+                    .hasMessageContaining("repositories.corp: a credential-only table")
+                    .hasMessageContaining("groups")
+                    .hasMessageContaining(config.toString());
+        }
+    }
+
     @Test
     void credential_only_in_a_project_manifest_is_refused() {
         assertThatThrownBy(() -> JkBuildParser.parse("""

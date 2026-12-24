@@ -1318,6 +1318,16 @@ public final class MavenRepo {
         return download.verifiedUpstream();
     }
 
+    /**
+     * This repository, whose refusal of an artifact without a checksum names {@code manifest} (null:
+     * none), the one that keeps {@code allow-unverified} from it. Set before the repository is
+     * shared; a copy made by a {@code with…} method does not carry it.
+     */
+    public MavenRepo unverifiedWithheldIn(@Nullable String manifest) {
+        download.unverifiedWithheldIn(manifest);
+        return this;
+    }
+
     /** Artifact downloads this run pinned with no published checksum, under {@code allow-unverified}. */
     public int unverifiedAllowed() {
         return download.unverifiedAllowed();

@@ -3,19 +3,20 @@ package cc.jumpkick.model;
 
 import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.GroupClaims.Claim;
-import java.net.URI;
+import cc.jumpkick.model.RepositorySpec.Permission;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /**
@@ -412,8 +413,22 @@ public final class WorkspaceMerge {
         return out;
     }
 
-    /** The repositories one place declares, each claim at its rank; {@code where} names the place in a refusal. */
-    public record Declares(String where, List<RepositorySpec> repositories) {
+    /**
+     * The repositories one place declares: {@code where} a message names it, and how strongly it
+     * speaks ({@link #USER}, then the rank its claims have: 0 the workspace's root, 1 the root of a
+     * project built from source, 2 a member).
+     */
+    public record Declares(String where, int strength, List<RepositorySpec> repositories) {
+
+        /**
+         * The user's configuration, stronger than any manifest. Its claims have rank 0, as the root's.
+         */
+        public static final int USER = -1;
+
+        public Declares {
+            repositories = repositories.stream().map(r -> r.declaredIn(where)).toList();
+        }
+
         /** {@code build}'s repositories, its claims at {@code rank}. */
         public static Declares of(JkBuild build, int rank) {
             return of(coordinate(build), build, rank);
@@ -423,55 +438,194 @@ public final class WorkspaceMerge {
         public static Declares of(String where, JkBuild build, int rank) {
             return new Declares(
                     where,
+                    rank,
                     build.repositories().stream()
                             .map(r -> r.withClaims(Claim.of(r.groups(), rank)))
                             .toList());
         }
     }
 
+    /** One table of a repository: what it says, where, and how strongly. */
+    private record Table(RepositorySpec spec, String where, int strength) {
+        boolean users() {
+            return strength == Declares.USER;
+        }
+    }
+
     /**
      * The one repository set of {@code declaring}, in order (a workspace's root first, the user's
-     * configuration last), keyed by id. One id at one URL is one repository, united by {@link
-     * RepositorySpec#united}. One id at two URLs is refused naming both places: a request and the lock
-     * know a repository by its id, so the two need two ids or one URL. Two spellings of one origin are
-     * one URL — scheme or host case, an explicit default port, the trailing slash a Maven layout is
-     * asked with either way ({@link RepositorySpec#normalizedUrl}) — because a reactor's POMs spell
-     * the same repository several ways. A built-in's id at the built-in's own address says no more
-     * than leaving it out would, so it yields to a place that gives the id another URL.
+     * configuration last), keyed by id. One id at one URL is one repository, which every table of it
+     * makes together ({@link #united}). One id at two URLs is refused naming both places: a request
+     * and the lock know a repository by its id, so the two need two ids or one URL. Two spellings of
+     * one origin are one URL — scheme or host case, an explicit default port, the trailing slash a
+     * Maven layout is asked with either way ({@link RepositorySpec#normalizedUrl}) — because a
+     * reactor's POMs spell the same repository several ways.
+     *
+     * <p>A built-in's id at the built-in's own address yields to a place at least as strong that gives
+     * the id another URL, and its claims and refusals go with the id. To a weaker place it yields only
+     * when it says nothing but the address, which leaving it out would have said too; one that claims,
+     * blocks or sets a policy is refused, since a project could otherwise take what the user keeps for
+     * Central to an address of its own.
+     *
+     * <p>A table of the user's configuration that says nothing but a URL and a login is a login: where
+     * the project puts the id at another path of the same origin, the project's URL stands, and the
+     * login is found by id and origin when it is asked. At another origin it is refused as any other.
      *
      * <p>Every claim ({@code groups}) counts for the whole set at the rank of the place that
      * makes it ({@link GroupClaims}): a group the root claims is asked of the root's repository
      * alone, whatever a member claims it for.
      */
     public static List<RepositorySpec> joinRepositories(List<Declares> declaring) {
-        Map<String, RepositorySpec> byId = new LinkedHashMap<>();
-        Map<String, String> declaredIn = new HashMap<>();
+        Map<String, List<Table>> byId = new LinkedHashMap<>();
         for (Declares d : declaring) {
             for (RepositorySpec spec : d.repositories()) {
-                RepositorySpec first = byId.putIfAbsent(spec.name(), spec);
-                if (first == null) {
-                    declaredIn.put(spec.name(), d.where());
-                } else if (first.sameRepository(spec)) {
-                    byId.put(spec.name(), first.united(spec));
-                } else if (spec.isBuiltInAddress()) {
-                    byId.put(spec.name(), first.alsoClaiming(spec));
-                } else if (first.isBuiltInAddress()) {
-                    byId.put(spec.name(), spec.alsoClaiming(first));
-                    declaredIn.put(spec.name(), d.where());
-                } else {
-                    throw new IllegalStateException("[java.repositories] " + spec.name() + " is "
-                            + withoutUserInfo(first.url()) + " in " + declaredIn.get(spec.name()) + " and "
-                            + withoutUserInfo(spec.url()) + " in " + d.where() + "; use one URL or two names");
+                byId.computeIfAbsent(spec.name(), id -> new ArrayList<>())
+                        .add(new Table(spec, d.where(), d.strength()));
+            }
+        }
+        return byId.values().stream().map(WorkspaceMerge::joined).toList();
+    }
+
+    private static RepositorySpec joined(List<Table> declared) {
+        if (declared.size() == 1) return declared.getFirst().spec();
+        List<Table> tables = withoutLogins(declared);
+        List<Table> moved =
+                tables.stream().filter(t -> !t.spec().isBuiltInAddress()).toList();
+        Table at = moved.isEmpty() ? tables.getFirst() : moved.getFirst();
+        int strongest = moved.stream().mapToInt(Table::strength).min().orElse(Integer.MAX_VALUE);
+        for (Table t : tables) {
+            boolean refused = moved.contains(t)
+                    ? !t.spec().sameRepository(at.spec())
+                    : !moved.isEmpty() && t.strength() < strongest && t.spec().saysPolicy();
+            if (refused) throw twoUrls(tables.indexOf(t) < tables.indexOf(at) ? List.of(t, at) : List.of(at, t));
+        }
+        return united(at.spec(), tables);
+    }
+
+    /** {@code tables} without the user's, when that is a login for another path of the project's origin. */
+    private static List<Table> withoutLogins(List<Table> tables) {
+        Optional<RepositorySpec> project = tables.stream()
+                .filter(t -> !t.users() && !t.spec().isBuiltInAddress())
+                .map(Table::spec)
+                .findFirst();
+        if (project.isEmpty()) return tables;
+        return tables.stream()
+                .filter(t -> !t.users()
+                        || t.spec().saysPolicy()
+                        || !lendsLogin(t.spec(), project.get())
+                        || t.spec().sameRepository(project.get()))
+                .toList();
+    }
+
+    /** Whether {@code spec} carries a login that {@code other} may be sent: one for its origin. */
+    private static boolean lendsLogin(RepositorySpec spec, RepositorySpec other) {
+        return spec.hasLogin() && RepositorySpec.sameOrigin(spec.url(), other.url());
+    }
+
+    private static IllegalStateException twoUrls(List<Table> two) {
+        RepositorySpec one = two.getFirst().spec();
+        RepositorySpec other = two.getLast().spec();
+        String remedy = "; use one URL or two names";
+        for (Table t : two) {
+            if (!t.users()) continue;
+            if (lendsLogin(t.spec(), t.spec() == one ? other : one)) {
+                remedy += ", or credential-only = true in " + t.where()
+                        + ", without groups and blocked, for the login alone";
+            } else if (BUILT_INS.contains(one.name())) {
+                remedy += "; this machine's proxy for " + one.name() + " is a mirror-of table in " + t.where();
+            }
+        }
+        return new IllegalStateException("[java.repositories] " + one.name() + " is " + display(one) + " in "
+                + two.getFirst().where() + " and " + display(other) + " in "
+                + two.getLast().where() + remedy);
+    }
+
+    private static final List<String> BUILT_INS =
+            List.of(RepositorySpec.CENTRAL, RepositorySpec.GOOGLE, RepositorySpec.JUMPKICK_NAME);
+
+    private static String display(RepositorySpec spec) {
+        return RepositorySpec.withoutUserInfo(spec.url().toString());
+    }
+
+    /**
+     * The repository {@code at} with what every one of {@code tables} says of it: each claim, blocked
+     * when one blocks it, and a kind of version (releases, snapshots) only when none leaves it out. The
+     * login and object-store settings are the first that a table at this address has.
+     *
+     * <p>A permission ({@code allow-insecure}, {@code allow-unverified}, {@code optional}) holds when a
+     * table at this address grants it and none refuses it with an explicit {@code false}. Silence
+     * refuses nothing, but one: the strongest project manifest that declares the repository decides, so
+     * a member's grant for a repository its root declares counts only when the root grants it too. The
+     * member could name the URL a second time, and that repository would be asked for nothing the
+     * root's one claims, nor make the root's one a repository the lock can do without. {@link
+     * RepositorySpec#withheld} names who refused what was asked for.
+     */
+    private static RepositorySpec united(RepositorySpec at, List<Table> tables) {
+        List<Claim> claims = new ArrayList<>();
+        for (Table t : tables) {
+            for (Claim c : t.spec().claims()) {
+                if (claims.stream().noneMatch(j -> j.pattern().equals(c.pattern()) && j.rank() <= c.rank())) {
+                    claims.add(c);
                 }
             }
         }
-        return List.copyOf(byId.values());
+        Optional<Table> noReleases =
+                tables.stream().filter(t -> !t.spec().releases()).findFirst();
+        Optional<Table> noSnapshots =
+                tables.stream().filter(t -> !t.spec().snapshots()).findFirst();
+        if (noReleases.isPresent() && noSnapshots.isPresent()) {
+            throw new IllegalStateException("[java.repositories] " + at.name() + " is for releases alone in "
+                    + noSnapshots.get().where() + " and for snapshots alone in "
+                    + noReleases.get().where() + "; use two names");
+        }
+        List<Table> here =
+                tables.stream().filter(t -> t.spec().sameRepository(at)).toList();
+        Map<Permission, String> withheld = new TreeMap<>();
+        for (Table t : tables) t.spec().withheld().forEach(withheld::putIfAbsent);
+        return new RepositorySpec(
+                at.name(),
+                at.url(),
+                here.stream()
+                        .map(t -> t.spec().credential())
+                        .filter(Objects::nonNull)
+                        .findFirst()
+                        .orElse(null),
+                here.stream()
+                        .map(t -> t.spec().objectStore())
+                        .filter(Objects::nonNull)
+                        .findFirst()
+                        .orElse(null),
+                claims,
+                granted(Permission.ALLOW_INSECURE, here, withheld),
+                granted(Permission.ALLOW_UNVERIFIED, here, withheld),
+                noReleases.isEmpty(),
+                noSnapshots.isEmpty(),
+                tables.stream().anyMatch(t -> t.spec().blocked()),
+                granted(Permission.OPTIONAL, here, withheld),
+                at.publishUrl(),
+                withheld);
     }
 
-    /** {@code url} without its user information, which may be a credential. */
-    private static String withoutUserInfo(URI url) {
-        String userInfo = url.getRawUserInfo();
-        return userInfo == null ? url.toString() : url.toString().replace(userInfo + "@", "");
+    /**
+     * Whether {@code tables} grant {@code permission}, as {@link #united} says; one asked for and not
+     * granted is added to {@code withheld} with the manifest that decides.
+     */
+    private static boolean granted(Permission permission, List<Table> tables, Map<Permission, String> withheld) {
+        if (withheld.containsKey(permission)) return false;
+        List<Table> granting =
+                tables.stream().filter(t -> t.spec().grants(permission)).toList();
+        if (granting.isEmpty()) return false;
+        int strongest = tables.stream()
+                .filter(t -> !t.users())
+                .mapToInt(Table::strength)
+                .min()
+                .orElse(Declares.USER);
+        if (granting.stream().anyMatch(t -> t.users() || t.strength() == strongest)) return true;
+        tables.stream()
+                .filter(t -> t.strength() == strongest)
+                .findFirst()
+                .ifPresent(t -> withheld.put(permission, t.where()));
+        return false;
     }
 
     private static String coordinate(JkBuild build) {

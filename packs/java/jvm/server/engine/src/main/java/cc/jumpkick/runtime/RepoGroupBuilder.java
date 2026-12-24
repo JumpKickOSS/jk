@@ -83,11 +83,11 @@ public final class RepoGroupBuilder {
      * with a project's: their claims are as strong as the workspace root's.
      */
     public static Declares userRepositories() {
-        return new Declares(String.valueOf(JkDirs.userConfigFile()), GlobalConfig.repositories());
+        return new Declares(String.valueOf(JkDirs.userConfigFile()), Declares.USER, GlobalConfig.repositories());
     }
 
     private static Declares projectRepositories(JkBuild project) {
-        return new Declares(project.project().group() + ":" + project.project().name(), project.repositories());
+        return new Declares(project.project().group() + ":" + project.project().name(), 0, project.repositories());
     }
 
     /**
@@ -240,7 +240,7 @@ public final class RepoGroupBuilder {
      * before the manifest exists.
      */
     public static RepoGroup buildDefault(Cas cas) {
-        return build(new Declares("the project", List.of()), false, cas, BuildEnv.ambient(), null)
+        return build(new Declares("the project", 0, List.of()), false, cas, BuildEnv.ambient(), null)
                 .withLocalInstalls(localInstalls(cas, false));
     }
 
@@ -348,8 +348,10 @@ public final class RepoGroupBuilder {
                             spec.allowInsecure())
                     .withPolicy(spec.releases(), spec.snapshots())
                     .withOptional(spec.optional());
+            String unverifiedIn = spec.withheld().get(RepositorySpec.Permission.ALLOW_UNVERIFIED);
             if (anonymousOver != null) {
-                repos.add(RepoMirrors.applyWithoutCredentials(repo, mirrors, settings, anonymousOver::over));
+                repos.add(RepoMirrors.applyWithoutCredentials(repo, mirrors, settings, anonymousOver::over)
+                        .unverifiedWithheldIn(unverifiedIn));
                 claims.add(claimsFor(spec, !byName.containsKey(spec.name())));
                 routedGroups.add(routedGroupsFor(spec));
                 var boundHere = new LinkedHashSet<>(exclusiveGroupsFor(spec));
@@ -364,7 +366,7 @@ public final class RepoGroupBuilder {
                 var refresh = creds.refresher(spec.name(), spec.url(), spec.credentialOpt(), cred);
                 if (refresh != null) repo.refreshingCredentialWith(refresh);
             }
-            repos.add(RepoMirrors.apply(repo, mirrors, settings, creds));
+            repos.add(RepoMirrors.apply(repo, mirrors, settings, creds).unverifiedWithheldIn(unverifiedIn));
             claims.add(claimsFor(spec, !byName.containsKey(spec.name())));
             routedGroups.add(routedGroupsFor(spec));
             var bound = new LinkedHashSet<>(exclusiveGroupsFor(spec));

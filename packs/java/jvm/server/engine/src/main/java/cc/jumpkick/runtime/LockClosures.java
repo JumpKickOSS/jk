@@ -43,6 +43,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -111,7 +112,17 @@ public final class LockClosures {
                         : ToolEntry.resolvedIn(previous.tools(), closure.resolvedBy(), modulePath);
                 if (row != null && (!row.inputsHex().equals(inputs) || !stamp.equals(row.plugin()))) row = null;
                 RepoGroup repos = repositories.apply(build, dir);
-                if (row != null && !offline && !claimantsServe(row.files(), repos)) row = null;
+                if (row != null && !claimantsServe(row.files(), repos)) {
+                    if (offline) {
+                        progress.warn(
+                                "lock-closure-unconfirmed",
+                                closure.resolvedBy() + " keeps files the claiming repository has not confirmed ("
+                                        + claimedGroups(row.files(), repos)
+                                        + "), as jk is offline; run jk lock online");
+                    } else {
+                        row = null;
+                    }
+                }
                 if (row == null) {
                     progress.label("lock " + closure.resolvedBy());
                     if (known == null) known = knownDigests(lock, previous);
@@ -162,6 +173,16 @@ public final class LockClosures {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted reading a lock closure's files", e);
         }
+    }
+
+    /** The claimed groups of {@code files}, sorted, for a message. */
+    private static String claimedGroups(Map<Coordinate, String> files, RepoGroup repos) {
+        return files.keySet().stream()
+                .filter(repos::claimed)
+                .map(Coordinate::group)
+                .distinct()
+                .sorted()
+                .collect(Collectors.joining(", "));
     }
 
     /** The extra a plugin's steps find a closure's repository under: {@code lock-closure.<name>}. */
@@ -375,15 +396,16 @@ public final class LockClosures {
      * directory of its own under the store (the caller deletes it): every file {@code pinned} names
      * — the lock's and the previous lock's pins, every closure's files among them, and what an
      * earlier closure of this lock just took in — and each row of the module's view with its POM.
-     * The plugin's resolver reads it as its tail, so it downloads only what jk does not hold.
+     * The plugin's resolver reads it as its tail, so it downloads only what jk does not hold. A row
+     * another repository served before a claim on its group is left out: the claimant is asked.
      */
-    private static Path seed(Lockfile view, Map<Coordinate, String> pinned, Cas cas, RepoGroup repos)
+    static Path seed(Lockfile view, Map<Coordinate, String> pinned, Cas cas, RepoGroup repos)
             throws IOException, InterruptedException {
         Map<Coordinate, String> known = new LinkedHashMap<>(pinned);
         List<Path> mirrors = mirrors(cas);
         for (Lockfile.Artifact a : view.artifacts()) {
             String checksum = a.checksum();
-            if (checksum != null && !a.pomOnly()) {
+            if (checksum != null && !a.pomOnly() && repos.answersFrom(a.source(), a.coordinate())) {
                 known.putIfAbsent(a.coordinate(), hex(checksum));
             }
             Coordinate pom = new Coordinate(a.moduleGroup(), a.moduleArtifact(), a.version(), null, "pom");

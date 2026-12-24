@@ -3,6 +3,7 @@ package cc.jumpkick.repo.transport;
 
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.repo.FileTransport;
 import cc.jumpkick.repo.HttpTransport;
@@ -46,7 +47,7 @@ public final class RepoTransports {
                 throw new IllegalArgumentException("no repository transport for scheme '"
                         + scheme
                         + "' in "
-                        + url
+                        + SafeUri.forMessage(url)
                         + " (azblob arrives in a later slice)");
         };
     }

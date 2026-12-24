@@ -7,10 +7,13 @@ import cc.jumpkick.model.MirrorOf;
 import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.RepositoryMirror;
 import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.model.RepositorySpec.Permission;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
@@ -94,6 +97,13 @@ public final class RepositoryToml {
                 if (file == null) {
                     throw new JkBuildParseException(
                             path(name, null) + "." + CREDENTIAL_ONLY + ": only in ~/.jk/config.toml");
+                }
+                TomlTable login = (TomlTable) Objects.requireNonNull(value);
+                if (onBad == OnBad.REJECT
+                        && (login.contains(List.of("groups")) || login.contains(List.of("blocked")))) {
+                    throw new JkBuildParseException(path(name, file) + ": a " + CREDENTIAL_ONLY
+                            + " table is no repository, so its groups and blocked would hold nothing; drop them or "
+                            + CREDENTIAL_ONLY + " (" + file + ")");
                 }
                 continue;
             }
@@ -189,7 +199,7 @@ public final class RepositoryToml {
         try {
             uri = URI.create(url);
         } catch (IllegalArgumentException e) {
-            throw new JkBuildParseException(where + " has malformed URL: " + url, e);
+            throw malformed(where, url);
         }
         boolean allowInsecure;
         try {
@@ -262,6 +272,7 @@ public final class RepositoryToml {
         boolean snapshots = true;
         boolean blocked = false;
         boolean optional = false;
+        Map<Permission, String> withheld = new LinkedHashMap<>();
         if (value instanceof String s) {
             url = s;
         } else if (value instanceof TomlTable t) {
@@ -292,6 +303,11 @@ public final class RepositoryToml {
                 snapshots = flag(t, "snapshots", where, true);
                 blocked = flag(t, "blocked", where);
                 optional = flag(t, "optional", where);
+                for (Permission permission : Permission.values()) {
+                    if (Boolean.FALSE.equals(t.get(permission.key()))) {
+                        withheld.put(permission, file == null ? "" : file.toString());
+                    }
+                }
             } catch (IllegalArgumentException e) {
                 throw new JkBuildParseException(e.getMessage(), e);
             }
@@ -315,7 +331,7 @@ public final class RepositoryToml {
         try {
             uri = URI.create(url);
         } catch (IllegalArgumentException e) {
-            throw new JkBuildParseException(where + " has malformed URL: " + url, e);
+            throw malformed(where, url);
         }
         if (blocked && allowInsecure) {
             throw new JkBuildParseException(where + " sets both blocked and allow-insecure; drop one");
@@ -337,7 +353,7 @@ public final class RepositoryToml {
             try {
                 publishUri = URI.create(publishUrl);
             } catch (IllegalArgumentException e) {
-                throw new JkBuildParseException(pwhere + " has malformed URL: " + publishUrl, e);
+                throw malformed(pwhere, publishUrl);
             }
             if ("http".equalsIgnoreCase(publishUri.getScheme()) && !allowInsecure && !loopback(publishUri.getHost())) {
                 throw new JkBuildParseException(plaintextRefusal(pwhere, publishUrl));
@@ -355,7 +371,8 @@ public final class RepositoryToml {
                 snapshots,
                 blocked,
                 optional,
-                publishUri);
+                publishUri,
+                withheld);
     }
 
     /**
@@ -382,7 +399,8 @@ public final class RepositoryToml {
      * different directory on every machine and in every account that builds the project.
      */
     static String homeInProject(String where, String url) {
-        return where + ": " + url + " names a directory under the home of whoever builds, a different place on"
+        return where + ": " + RepositorySpec.withoutUserInfo(url)
+                + " names a directory under the home of whoever builds, a different place on"
                 + " every machine, so a project's jk.toml cannot carry it; declare it in ~/.jk/config.toml, where"
                 + " ~ is expanded, or use a URL every machine reaches. Another project's jk install needs no"
                 + " repository: see \"Using another project's install\" in dependencies.md";
@@ -394,7 +412,16 @@ public final class RepositoryToml {
      * throws it; a blocked repository's lock failure carries it once nothing else serves a package.
      */
     public static String plaintextRefusal(String where, String url) {
-        return where + ": " + url + " is plain http; use https or set allow-insecure = true";
+        return where + ": " + RepositorySpec.withoutUserInfo(url)
+                + " is plain http; use https or set allow-insecure = true";
+    }
+
+    /**
+     * The refusal of {@code url} at {@code where}: without a login it may carry, and so without the
+     * parser's exception, whose message quotes the whole of it.
+     */
+    private static JkBuildParseException malformed(String where, String url) {
+        return new JkBuildParseException(where + " has malformed URL: " + RepositorySpec.withoutUserInfo(url));
     }
 
     /** The boolean at {@code key}, {@code false} when absent; any other type is an error naming the position. */

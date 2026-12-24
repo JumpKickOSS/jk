@@ -362,6 +362,55 @@ class LockClosuresTest {
                 .hasMessageStartingWith("quarkus");
     }
 
+    /** Offline the claimant cannot be asked: the row stays, and the lock says that it is unconfirmed. */
+    @Test
+    void a_row_from_before_the_claim_is_kept_offline_with_a_warning(@TempDir Path tmp) throws Exception {
+        JkBuild build = project(tmp);
+        Map<Coordinate, String> publics = new LinkedHashMap<>(digests());
+        publics.put(PARENT_POM, "7".repeat(64));
+        Lockfile previous = lockWith(build, tmp, publics);
+        List<String> warned = new ArrayList<>();
+        LockPipeline.Progress progress = new LockPipeline.Progress() {
+            @Override
+            public void warn(String code, String message) {
+                warned.add(code + ": " + message);
+            }
+        };
+
+        assertThat(relock(Lockfile.EMPTY, previous, false, tmp, build, true, progress)
+                        .tools())
+                .containsExactlyElementsOf(previous.tools());
+        assertThat(warned).isNotEmpty().allSatisfy(w -> assertThat(w)
+                .startsWith("lock-closure-unconfirmed: ")
+                .contains("(io.quarkus)", "run jk lock online"));
+
+        warned.clear();
+        relock(Lockfile.EMPTY, lockWithRow(build, tmp), false, tmp, build, true, progress);
+        assertThat(warned).as("the claimant's own bytes").isEmpty();
+    }
+
+    /** The seed holds a lock row's bytes only when a repository that may serve its group did. */
+    @Test
+    void a_row_another_repository_served_is_not_seeded_under_a_claim(@TempDir Path tmp) throws Exception {
+        JkBuild build = project(tmp);
+        Cas cas = JkStores.storeCas();
+        RepoGroup repos = RepoGroupBuilder.buildFor(build, null, cas, BuildEnv.forModule(tmp));
+        String sha = repos.tryFetchArtifact(DEPLOYMENT).orElseThrow().fetched().sha256();
+        for (String source : List.of("mirror+" + http.baseUrl(), "central+https://repo.maven.apache.org/maven2/")) {
+            Lockfile view = Lockfile.EMPTY.withArtifacts(List.of(new Lockfile.Artifact(
+                    DEPLOYMENT.group() + ":" + DEPLOYMENT.artifact(),
+                    QUARKUS,
+                    source,
+                    "sha256:" + sha,
+                    null,
+                    List.of(),
+                    List.of(),
+                    null)));
+            Path seeded = LockClosures.seed(view, Map.of(), cas, repos).resolve(MavenLayout.artifactPath(DEPLOYMENT));
+            assertThat(Files.exists(seeded)).as(source).isEqualTo(source.startsWith("mirror+"));
+        }
+    }
+
     /**
      * What a public repository served of a claimed group before the claim stays in its tree of the
      * store: the plugin's resolver is given that tree without the group, POMs and version lists too,
@@ -457,6 +506,17 @@ class LockClosuresTest {
     }
 
     private static Lockfile relock(Lockfile lock, @Nullable Lockfile previous, boolean anew, Path dir, JkBuild build) {
+        return relock(lock, previous, anew, dir, build, false, LockPipeline.Progress.SILENT);
+    }
+
+    private static Lockfile relock(
+            Lockfile lock,
+            @Nullable Lockfile previous,
+            boolean anew,
+            Path dir,
+            JkBuild build,
+            boolean offline,
+            LockPipeline.Progress progress) {
         return LockClosures.pin(
                 lock,
                 previous,
@@ -468,7 +528,7 @@ class LockClosuresTest {
                     throw new AssertionError("the plugin is not asked again");
                 },
                 null,
-                false,
-                LockPipeline.Progress.SILENT);
+                offline,
+                progress);
     }
 }

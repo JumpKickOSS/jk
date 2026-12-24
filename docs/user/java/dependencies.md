@@ -214,14 +214,38 @@ write. The rules, wherever the repositories are declared:
 - Two repositories that claim a group at the same strength are both asked, in order.
 - One name at two URLs is an error that names both places; use one URL or two names.
 - One name at one URL is one repository, your configuration's declaration included. The `groups` of
-  each count, `blocked = true` in one blocks it, and it has `allow-insecure`, `allow-unverified`,
-  `optional`, `releases` and `snapshots` only as far as every declaration grants them. A login or
-  object-store setting written in a table is the first one's that has it, in the order above.
-- `central`, `google` and `jumpkick` can be given another URL, in one place: a table that spells the
-  name's own address out gives way to it, and only its `groups` and `blocked` count.
+  each count, `blocked = true` in one blocks it, and `releases = false` or `snapshots = false` in one
+  holds. A login or object-store setting written in a table is the first one's that has it, in the
+  order above.
+- `allow-insecure`, `allow-unverified` and `optional` hold when one table grants them and none says
+  `false`; a table that does not mention them withholds nothing. One exception: when the workspace's
+  root declares the repository, a member's grant counts only if the root grants it too. A second name
+  for the URL would not give the member as much: that repository is not asked for what the root's
+  claims, and leaves the root's as strict as it was. The refusal of a file without a checksum names
+  the file that decides.
+- `central`, `google` and `jumpkick` can be given another URL, in one place. A table that spells the
+  name's own address out gives way to it, and its `groups`, `blocked` and every `false` go with the
+  name. It gives way only to a place at least as strong (your configuration, then the root, an
+  included project's root, a member): a project cannot move `central` away from what your
+  configuration claims for it, which is the error above. A table that says nothing but the address
+  gives way to any. This machine's own proxy is a `mirror-of` table, not another URL.
+- A table of `~/.jk/config.toml` with a login and no `groups`, `blocked` or other setting is a login:
+  where a project has the name at another path of the same server, the project's URL stands and the
+  login goes with it. At another server it is the error above. In a project that does not declare the
+  name it is a repository like any other, asked after the project's. `credential-only = true` makes
+  it a login everywhere, and never a repository; such a table takes no `groups` and no `blocked`:
+
+  ```toml
+  # ~/.jk/config.toml
+  [repositories.github]
+  url = "https://maven.pkg.github.com/acme/one"
+  username = "me"
+  password = "${GITHUB_TOKEN}"
+  credential-only = true
+  ```
 - A claim holds over the lock: a row that another repository served before the claim is asked of the
   claimant, and other bytes than the row pins are refused. A rule pack pinned from elsewhere is a
-  warning until `jk update`. `blocked = true` on the claimant leaves the group with no one to ask.
+  warning until `jk update`; so are a plugin's own files (Quarkus's) while `jk lock` is offline. `blocked = true` on the claimant leaves the group with no one to ask.
 - It holds over the store too: Quarkus's build-time files, and a compiler the lock does not pin, are
   not taken from what another repository served before.
 - A `[repositories.<name>]` table of `~/.jk/config.toml` that cannot be read is an error naming the

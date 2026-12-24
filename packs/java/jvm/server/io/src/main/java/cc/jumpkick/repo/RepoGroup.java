@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -656,19 +657,19 @@ public final class RepoGroup {
      * is kept by this name, so nothing another set of repositories answered stands in for it.
      */
     public @Nullable String claimsName() {
-        StringBuilder id = new StringBuilder();
+        // Sorted: members ask one set of repositories, each in an order of its own.
+        Set<String> claims = new TreeSet<>();
         for (int i = 0; i < repos.size(); i++) {
             for (Claim c : exclusiveGroups.get(i)) {
-                if (c.rank() < GroupClaims.BUILT_IN)
-                    id.append(c.text())
-                            .append(' ')
-                            .append(repos.get(i).baseUrl())
-                            .append('\n');
+                if (c.rank() < GroupClaims.BUILT_IN) {
+                    claims.add(c.text() + " " + repos.get(i).baseUrl() + "\n");
+                }
             }
         }
-        for (Claim c : blockedClaims()) id.append(c.text()).append(" blocked\n");
-        if (id.isEmpty()) return null;
-        return Hashing.sha256Hex(id.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+        for (Claim c : blockedClaims()) claims.add(c.text() + " blocked\n");
+        if (claims.isEmpty()) return null;
+        return Hashing.sha256Hex(String.join("", claims).getBytes(StandardCharsets.UTF_8))
+                .substring(0, 16);
     }
 
     /**

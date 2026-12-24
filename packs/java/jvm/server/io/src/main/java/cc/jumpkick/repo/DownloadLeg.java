@@ -53,6 +53,9 @@ final class DownloadLeg {
 
     private final boolean allowUnverified;
 
+    /** The manifest that refuses {@code allow-unverified}, for the message; null when none is to be named. */
+    private volatile @Nullable String unverifiedWithheldIn;
+
     /**
      * Artifacts this run whose bytes the repository's published checksum confirmed — downloads and
      * Maven-local adoptions alike.
@@ -571,11 +574,19 @@ final class DownloadLeg {
             throws MavenRepo.MissingChecksumException {
         if ("file".equalsIgnoreCase(baseUrl.getScheme())) return;
         if (!allowUnverified) {
+            String withheldIn = unverifiedWithheldIn;
             throw new MavenRepo.MissingChecksumException("no checksum for " + coord + " from " + name + " ("
                     + relativePath + "): the repository publishes no .sha256, .sha1 or .md5; set"
-                    + " allow-unverified = true on repository `" + name + "` to lock it anyway");
+                    + " allow-unverified = true on repository `" + name + "`"
+                    + (withheldIn == null ? "" : " in " + withheldIn)
+                    + " to lock it anyway");
         }
         if (leg == MavenRepo.Leg.ARTIFACT) unverifiedAllowed.incrementAndGet();
+    }
+
+    /** The next refusal of unverified bytes names {@code manifest} as the one to change. */
+    void unverifiedWithheldIn(@Nullable String manifest) {
+        unverifiedWithheldIn = manifest;
     }
 
     /** Artifacts this run confirmed by the checksum this repository publishes (downloads and adoptions). */

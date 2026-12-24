@@ -110,6 +110,10 @@ class RepoGroupExclusiveTest {
                         .claimsName())
                 .as("another claimant is another name")
                 .isNotEqualTo(group.claimsName());
+        assertThat(new RepoGroup(List.of(pub, corp), List.of(List.of(), List.of("com.acme.*", "com.acme")))
+                        .claimsName())
+                .as("the same claims in another order are the same name")
+                .isEqualTo(group.claimsName());
     }
 
     @Test

@@ -134,6 +134,44 @@ class JkBuildParserRepositoryTest {
         assertThat(parsed.repositories().get(0).allowUnverified()).isFalse();
     }
 
+    /** A password in a URL is in no refusal of it, nor in what the refusal was caused by. */
+    @Test
+    void a_refused_url_is_shown_without_its_login() {
+        for (String table : List.of(
+                "url = \"https://me:s3cret@corp.example/a b\"",
+                "url = \"https://me:s3/c#r?et@corp.example/a b\"",
+                "url = \"http://me:s3cret@corp.example/a\"",
+                "url = \"file://~/me:s3cret@corp\"",
+                "url = \"https://corp.example/a\"\npublish-url = \"https://me:s3cret@corp.example/a b\"",
+                "url = \"https://corp.example/a\"\npublish-url = \"http://me:s3cret@corp.example/a\"")) {
+            assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[java.repositories.corp]\n" + table + "\n"))
+                    .isInstanceOf(JkBuildParseException.class)
+                    .hasMessageContaining("corp")
+                    .satisfies(e -> {
+                        for (Throwable t = e; t != null; t = t.getCause()) {
+                            assertThat(String.valueOf(t.getMessage())).doesNotContain("s3", "et@");
+                        }
+                    });
+        }
+    }
+
+    /** An explicit {@code false} is kept apart from a key that is not there. */
+    @Test
+    void a_refused_permission_is_not_an_absent_one() {
+        List<RepositorySpec> repositories = JkBuildParser.parse(PROJECT + """
+                        [java.repositories.said]
+                        url = "https://one.example/m2"
+                        allow-unverified = false
+                        optional = true
+
+                        [java.repositories.silent]
+                        url = "https://two.example/m2"
+                        """).repositories();
+
+        assertThat(repositories.get(0).withheld()).containsOnlyKeys(RepositorySpec.Permission.ALLOW_UNVERIFIED);
+        assertThat(repositories.get(1).withheld()).isEmpty();
+    }
+
     @Test
     void a_blocked_plaintext_repository_parses_and_a_blocked_one_cannot_also_allow_insecure() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """

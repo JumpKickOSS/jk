@@ -227,8 +227,14 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **Security. Java: a claim cannot be lost by reusing a repository's name.** A project or a member that
   declared a repository your `~/.jk/config.toml` has too replaced it, with its `groups` and
   `blocked`. One name at one URL is now one repository, with every declaration's `groups`; one name at
-  two URLs is an error. `allow-insecure`, `allow-unverified` and `optional` count only when every
-  declaration has them.
+  two URLs is an error. `releases = false`, `snapshots = false` and an explicit `false` of
+  `allow-insecure`, `allow-unverified` or `optional` hold whichever declaration says them, and a
+  member's grant of those three counts only when a root that declares the repository grants it too. A
+  project cannot give `central`, `google` or `jumpkick` another URL when your configuration claims
+  groups for it at its own. A table with a login alone still lends it to a project's repository of
+  that name at another path of the server; one with `groups` too is an error that names
+  `credential-only = true`, which takes no `groups` or `blocked`.
+- **Security. Java: a password in a repository's URL is no longer in the errors** about that URL.
 - **Security. Java: a claim holds over what the store kept.** Quarkus's build-time files, a compiler
   the lock does not pin and the native image's metadata were taken from an earlier download whoever
   had served it; `jk update` pinned those Quarkus files again. A rule pack pinned from another
