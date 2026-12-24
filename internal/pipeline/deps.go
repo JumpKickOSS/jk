@@ -201,6 +201,7 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if err := h.Call(ctx, "deps/edit", params, &out); err != nil {
 		return out, err
 	}
+	out.Relock = relockMembers(w, loc, id)
 	manifests := map[string]bool{}
 	for _, mid := range w.IDs() {
 		manifests[filepath.Join(w.Member(mid).Dir, workspace.ManifestName)] = true
@@ -223,6 +224,16 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 		}
 	}
 	return out, nil
+}
+
+// relockMembers is what the lock job after an edit of member id, asked for at loc, names: nil when a
+// job there resolves id by itself, else the members it does resolve, and id.
+func relockMembers(w *workspace.Workspace, loc workspace.Location, id string) []string {
+	picked, _, err := selectMembers(w, loc, nil)
+	if err != nil || slices.Contains(w.Graph().Closure(picked), id) {
+		return nil
+	}
+	return append(slices.Clone(picked), id)
 }
 
 // depsMembers are the members a deps request asks about (its selectors; with none, the member the

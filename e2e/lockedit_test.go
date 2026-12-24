@@ -53,6 +53,28 @@ func TestJavaEditsRefuseABrokenLock(t *testing.T) {
 	}
 	good, was := read(t, lock), read(t, toml)
 
+	// -m from another member's directory, one that does not depend on it: the member edited is
+	// locked, as from its own.
+	app := filepath.Join(dir, "app")
+	if r := e.jk(app, "remove", "-m", "lib", "other"); r.code != 0 {
+		t.Errorf("jk remove -m lib in app: %s", r)
+	}
+	if v := lockedVersions(lockSection(t, read(t, lock), "lib"), g+":other"); len(v) != 0 {
+		t.Errorf("jk remove -m lib in app left the lock with other: %v", v)
+	}
+	if r := e.jk(app, "add", "-m", "lib", g+":other@1.0.0"); r.code != 0 {
+		t.Errorf("jk add -m lib in app: %s", r)
+	}
+	if v := lockedVersions(lockSection(t, read(t, lock), "lib"), g+":other"); len(v) != 1 {
+		t.Errorf("jk add -m lib in app did not lock what it added: %v", v)
+	}
+	if got := read(t, lock); got != good {
+		t.Errorf("removed and added again, the lock is\n%s\nwant\n%s", got, good)
+	}
+	if r := e.runEnv(dir, []string{"CI=true"}, "--no-ansi", "build"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "out of date") {
+		t.Errorf("a CI's build after it: %s", r)
+	}
+
 	row := lockRow(good, "[[pack.java.artifact]]", g+":other")
 	stale := "form = " + strconv.Itoa(release.ReadsSince-1) + "\n\n[inputs]\njava = \"sha256:" + strings.Repeat("a", 64) + "\"\n\n[pack.java.members]\n\"app\" = '''\nversion = 1\n'''\n"
 	edits := [][]string{{"add", g + ":guava@1.0.0"}, {"remove", "other"}, {"-O", "jsonl", "add", g + ":guava@1.0.0"}}

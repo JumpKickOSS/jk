@@ -282,6 +282,12 @@
             "type": "string"
           }
         },
+        "relock": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "diagnostics": {
           "type": "array",
           "items": {

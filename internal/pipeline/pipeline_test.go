@@ -119,6 +119,49 @@ func TestSelectMembers(t *testing.T) {
 	}
 }
 
+// The lock job after an edit resolves what a job in the directory does, and the member edited: named
+// only where it is not among them.
+func TestRelockMembers(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"jk.toml":      "name = \"ws\"\n[workspace]\nmembers = [\".\", \"lib\", \"app\", \"tools\"]\n",
+		"go.mod":       "module example.com/ws\n\ngo 1.25\n",
+		"lib/go.mod":   "module example.com/lib\n\ngo 1.25\n",
+		"app/go.mod":   "module example.com/app\n\ngo 1.25\n",
+		"app/jk.toml":  "[uses]\nlib = \"library\"\n",
+		"tools/go.mod": "module example.com/tools\n\ngo 1.25\n",
+	})
+	claims, err := workspace.ClaimsFromDescriptors(nil, gopack.New(gopack.Options{}).Descriptor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := workspace.Load(root, workspace.LoadOptions{Claims: claims})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		at, edited string
+		want       []string
+	}{
+		{".", "tools", nil},
+		{"app", "app", nil},
+		{"app", "lib", nil}, // app uses it: resolved with it
+		{"lib", "app", []string{"lib", "app"}},
+		{"app", "tools", []string{"app", "tools"}},
+		{"app", ".", []string{"app", "."}},
+	} {
+		d := filepath.Join(root, filepath.FromSlash(c.at))
+		loc := workspace.Location{Start: d, Root: root, Member: w.MemberAt(d)}
+		got := relockMembers(w, loc, c.edited)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s edited from %s: %v, want %v", c.edited, c.at, got, c.want)
+		}
+		if picked, _, err := selectMembers(w, loc, got); err != nil || !slices.Contains(w.Graph().Closure(picked), c.edited) {
+			t.Errorf("%s edited from %s: the lock job resolves %v (%v)", c.edited, c.at, picked, err)
+		}
+	}
+}
+
 func TestOutcomeExitCodes(t *testing.T) {
 	steps := map[string]stepRef{"a:test": {test: true}, "a:build": {}}
 	tests := []struct {

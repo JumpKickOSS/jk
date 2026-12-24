@@ -184,6 +184,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   `jk agents` in a folder of no project wrote `AGENTS.md`, `CLAUDE.md` and the agents' settings into
   the home. A `jk.toml` there still makes the home a project of what is below, and a native workspace
   file (`go.work`) one of the members it lists.
+- **`jk add -m <member>` and `jk remove -m <member>` lock the member they edited** from any
+  directory. Run inside another member, they left the change out of the lock.
 
 ## 0.74.0
 

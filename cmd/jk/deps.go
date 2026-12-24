@@ -249,7 +249,9 @@ func (c *client) edit(ctx context.Context, inv *args.Invocation, title string, p
 	if params.DryRun || len(r.Edits) == 0 {
 		return tui.ExitOK
 	}
-	return c.runJob(ctx, inv, "lock", "Lock")
+	req := c.buildRequest(inv)
+	req.Members = r.Relock
+	return c.runJobAt(ctx, inv, "lock", "Lock", "", req)
 }
 
 func (c *client) cmdDepsAdd(ctx context.Context, inv *args.Invocation) int {
