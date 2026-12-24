@@ -739,7 +739,7 @@ public final class PackWorkerMain {
      * Resource inputs are copied below the classes by their path under the root they sit in (the
      * spec's {@code resourceRoots}, the longest that contains the file); a root in
      * {@code filteredRoots} is expanded with jk's {@link ResourceFilter} and the spec's values;
-     * a {@code rootFiles} entry lands at the root of the classes.
+     * a {@code rootFiles} entry lands at the root of the classes. An input under none of them fails.
      */
     static void copyResources(Exec x, Map<String, Object> spec, Path classes) throws IOException {
         List<String> roots = J.strs(spec, "resourceRoots");
@@ -755,7 +755,7 @@ public final class PackWorkerMain {
             Path rel = null;
             String from = null;
             for (String root : roots) {
-                Path base = cwd.resolve(root).normalize();
+                Path base = PathUtil.resolveSlashed(cwd, root).normalize();
                 if (file.startsWith(base) && (from == null || root.length() > from.length())) {
                     rel = base.relativize(file);
                     from = root;
@@ -763,7 +763,10 @@ public final class PackWorkerMain {
             }
             if (rel == null) {
                 rel = cwd.relativize(file);
-                if (!rootFiles.contains(PathUtil.slashedUnder(cwd, file))) continue;
+                if (!rootFiles.contains(PathUtil.slashedUnder(cwd, file))) {
+                    throw new IOException("resource " + file + " is under none of the resource roots " + roots + " of "
+                            + cwd + ", and none of the root files " + rootFiles);
+                }
             }
             Path to = classes.resolve(rel);
             if (made.add(to.getParent())) Files.createDirectories(to.getParent());

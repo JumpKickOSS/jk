@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -220,8 +221,9 @@ func TestJavaPackageJarThroughThePlanCache(t *testing.T) {
 	}
 }
 
-// TestJavaNonASCIINamesInAnyLocale: a resource whose name the locale cannot spell, or spells
-// otherwise, is in the Boot jar and the war under its own name, as in a UTF-8 build's.
+// TestJavaNonASCIINamesInAnyLocale: a resource, a resource directory and a directory of source
+// templates whose names the locale cannot spell, or spells otherwise, are in the Boot jar and the
+// war under their own names, as in a UTF-8 build's.
 func TestJavaNonASCIINamesInAnyLocale(t *testing.T) {
 	parallel(t, jvmSlots)
 	want := map[string][]string{}
@@ -234,13 +236,26 @@ func TestJavaNonASCIINamesInAnyLocale(t *testing.T) {
 		{"Latin-1", []string{"LC_ALL=en_US.ISO-8859-1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if c.name == "Latin-1" {
+				// A locale that is not installed is the C locale to a program that asks for it.
+				cmd := exec.Command("locale", "charmap")
+				cmd.Env = append(os.Environ(), c.locale...)
+				if b, err := cmd.Output(); err != nil || !strings.Contains(string(b), "8859-1") {
+					t.Skipf("no en_US.ISO-8859-1 locale on this machine (%q, %v)", b, err)
+				}
+			}
+			const tables = "\n[java.resources]\ndirs = [\"données\"]\nsource-templates = [{ from = \"modèles\" }]\n"
+			boot := fixture(t, "javaboot")
+			write(t, filepath.Join(boot, "jk.toml"), read(t, filepath.Join(boot, "jk.toml"))+tables)
 			for _, p := range []struct {
-				env             func(*testing.T) *env
-				jar, entry, dir string
+				env               func(*testing.T) *env
+				jar, classes, dir string
 			}{
-				{springBootEnv, "sb-1.0.0-SNAPSHOT.jar", "BOOT-INF/classes/été/données.json", fixture(t, "javaboot")},
-				{javaEnv, "hello-1.2.0-SNAPSHOT.war", "WEB-INF/classes/été/données.json", bundleApp(t, "\n[java.war]\n")},
+				{springBootEnv, "sb-1.0.0-SNAPSHOT.jar", "BOOT-INF/classes/", boot},
+				{javaEnv, "hello-1.2.0-SNAPSHOT.war", "WEB-INF/classes/", bundleApp(t, "\n[java.war]\n"+tables)},
 			} {
+				writeFile(t, filepath.Join(p.dir, "données/liste.json"), "{}\n")
+				writeFile(t, filepath.Join(p.dir, "modèles/made/Stamp.java"), "package made;\n\n/** The version. */\npublic final class Stamp {\n    private Stamp() {}\n\n    /** Its text. */\n    public static final String VERSION = \"${project.version}\";\n}\n")
 				e := p.env(t)
 				e.vars = append(e.vars, c.locale...)
 				// Two names that would read alike where neither can be spelled.
@@ -256,8 +271,10 @@ func TestJavaNonASCIINamesInAnyLocale(t *testing.T) {
 					t.Fatal(err)
 				}
 				names := zipNames(t, b)
-				if !zipHas(t, b, p.entry) {
-					t.Errorf("%s has no %s: %q", p.jar, p.entry, names)
+				for _, entry := range []string{"été/données.json", "liste.json", "made/Stamp.class"} {
+					if !zipHas(t, b, p.classes+entry) {
+						t.Errorf("%s has no %s: %q", p.jar, p.classes+entry, names)
+					}
 				}
 				if want[p.jar] == nil {
 					want[p.jar] = names

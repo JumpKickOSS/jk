@@ -191,6 +191,10 @@ class PathUtilCopyTreeTest {
         Path file = PathUtil.byBytes(tmp + "/" + dir + "/donn\u00e9es.json");
         assertThat(file.toUri().getRawPath()).endsWith("%C3%A9t%C3%A9+%20%25/donn%C3%A9es.json");
         assertThat(PathUtil.resolveBytes(tmp, dir + "/donn\u00e9es.json")).isEqualTo(file);
+        assertThat(PathUtil.resolveBytes(tmp.resolve("m"), "../" + dir + "/donn\u00e9es.json")
+                        .normalize())
+                .isEqualTo(file);
+        assertThat(PathUtil.resolveBytes(tmp, file.getRoot() + "\u00e9")).isEqualTo(PathUtil.byBytes("/\u00e9"));
         assertThat(PathUtil.resolveBytes(tmp, "a/b.txt")).isEqualTo(tmp.resolve("a/b.txt"));
         for (String asRead : new String[] {"\uFFFD\uFFFDt", "\u00c3\u00a9t\u00c3\u00a9"}) {
             assertThat(PathUtil.utf8Name(tmp.relativize(file), file, asRead)).isEqualTo(dir + "/donn\u00e9es.json");

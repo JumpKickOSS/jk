@@ -157,7 +157,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   jk's store had lost failed the build until then too, as did a third-party plugin's own jars.
 - **Java: files with names outside ASCII are packaged in any locale, under their own names.** With
   no locale set, a resource such as `données.json`, or one in a Node member's output, failed the
-  build; in a Latin-1 locale it could be packaged under a garbled name.
+  build, as did a resource or source-template directory with such a name; in a Latin-1 locale they
+  could be packaged under a garbled name or left out.
 - **Java: `jk ide --print-model` names the class directories the build writes,**
   `target/<member>/classes` and `test-classes` under the workspace root. It named
   `<member>/target/classes`, which no build fills. Build servers (`jk bsp`) and the VS Code extension

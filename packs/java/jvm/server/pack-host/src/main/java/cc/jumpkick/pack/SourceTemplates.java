@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.ResourceFilter;
 import cc.jumpkick.model.BuildBlock;
@@ -10,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -100,9 +102,10 @@ final class SourceTemplates {
         ResourceFilter filter = ResourceFilter.of(J.strs(spec, "delimiters"));
         Path cwd = x.cwd().normalize();
         List<Path> files = x.inputs(ROLE);
+        Set<Path> unclaimed = new LinkedHashSet<>(files);
         Set<String> unresolved = new TreeSet<>();
         for (Map<String, Object> t : J.maps(spec, "templates")) {
-            Path from = cwd.resolve(J.str(t, "from", "")).normalize();
+            Path from = PathUtil.resolveSlashed(cwd, J.str(t, "from", "")).normalize();
             String to = J.str(t, "to");
             Map<String, String> replace = new LinkedHashMap<>();
             J.map(t, "replace").forEach((k, v) -> replace.put(k, String.valueOf(v)));
@@ -111,11 +114,12 @@ final class SourceTemplates {
                 Path rel;
                 if (to != null) {
                     if (!file.equals(from)) continue;
-                    rel = Path.of(to);
+                    rel = root.relativize(PathUtil.resolveSlashed(root, to));
                 } else {
                     if (!file.startsWith(from)) continue;
                     rel = from.relativize(file);
                 }
+                unclaimed.remove(f);
                 byte[] bytes = Files.readAllBytes(file);
                 byte[] text = replace.isEmpty()
                         ? filter.filter(String.valueOf(file.getFileName()), bytes, values, unresolved)
@@ -136,6 +140,9 @@ final class SourceTemplates {
                         "source template " + J.str(t, "from", "") + " is not a file; [java.resources] source-templates"
                                 + " names a file with to = and a directory without it");
             }
+        }
+        if (!unclaimed.isEmpty()) {
+            return failed(x, "source template files under none of the templates: " + unclaimed);
         }
         if (!unresolved.isEmpty()) {
             x.event(

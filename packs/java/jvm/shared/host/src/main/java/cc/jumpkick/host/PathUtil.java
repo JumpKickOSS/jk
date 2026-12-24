@@ -698,14 +698,16 @@ public final class PathUtil {
         return FOREIGN_NAMES ? byBytes(path) : Path.of(path);
     }
 
-    /** The file under {@code dir} that {@link #slashedUnder} calls {@code rel}, in any locale. */
+    /** The file below {@code dir}, or beside it for a {@code ../}, that {@link #slashedUnder} calls {@code rel}, in any locale. */
     public static Path resolveSlashed(Path dir, String rel) {
         return FOREIGN_NAMES ? resolveBytes(dir, rel) : dir.resolve(rel);
     }
 
     static Path resolveBytes(Path dir, String rel) {
         if (isAscii(rel)) return dir.resolve(rel);
-        return dir.resolve(Path.of("/").relativize(byBytes("/" + rel)));
+        if (rel.startsWith("/")) return byBytes(rel);
+        Path absolute = byBytes("/" + rel);
+        return dir.resolve(absolute.subpath(0, absolute.getNameCount()));
     }
 
     /** {@code path} by the UTF-8 bytes of its text. */
