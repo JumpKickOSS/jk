@@ -549,11 +549,21 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			}
 		}
 		rawFiles, rawMore := map[rawDigest]int{}, map[rawDigest][]string{}
-		for _, p := range slices.Sorted(maps.Keys(rawOf)) {
-			if _, asked := slices.BinarySearch(j.files, p); asked {
-				rawFiles[rawOf[p]]++
-			} else {
-				rawMore[rawOf[p]] = append(rawMore[rawOf[p]], p)
+		asked := 0
+		for _, p := range j.files {
+			if h, ok := rawOf[p]; ok {
+				rawFiles[h]++
+				asked++
+			}
+		}
+		if asked < len(rawOf) { // rare: the workspace's lock is held, and a member may have 100,000 files
+			for p, h := range rawOf {
+				if _, ok := slices.BinarySearch(j.files, p); !ok {
+					rawMore[h] = append(rawMore[h], p)
+				}
+			}
+			for _, ps := range rawMore {
+				slices.Sort(ps)
 			}
 		}
 		setBasis := func(ref *fragRef, p string) {

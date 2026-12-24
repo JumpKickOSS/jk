@@ -108,6 +108,8 @@ func TestPartlyAppliedFragmentIsReadAgain(t *testing.T) {
 
 // A fragment that also covers a file the walk leaves out (one the ignore files name) is held all
 // the same: that file has no facts to lay in, so a pass does not read the fragment again for it.
+// Once the ignore files name it no more it is the member's, and the fragment, unchanged through
+// passes that did not read it again, is read for its facts.
 func TestFragmentCoveringAnIgnoredFileIsHeld(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, fixture)
@@ -120,6 +122,16 @@ func TestFragmentCoveringAnIgnoredFileIsHeld(t *testing.T) {
 		}
 		if n := src.callCount(); n != pass+1 || src.same != pass {
 			t.Fatalf("after pass %d: %d calls, %d answered by digest; want %d and %d", pass+1, n, src.same, pass+1, pass)
+		}
+	}
+	writeFile(t, root, ".gitignore", "gen/\nnode_modules/\n")
+	v, err := s.Settled(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Hello", "World", "Scratch"} {
+		if d, ok := findDecl(t, v.Graph, name); !ok || d.Tier != graph.Exact {
+			t.Errorf("no longer ignored: %s: %+v (found %v); want its exact declaration", name, d, ok)
 		}
 	}
 }
