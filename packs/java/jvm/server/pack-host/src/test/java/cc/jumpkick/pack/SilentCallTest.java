@@ -3,16 +3,21 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.run.JkThreads;
 import java.io.ByteArrayOutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** A planning request that goes quiet has the host's threads in the log, so its stall can be read there. */
 class SilentCallTest {
@@ -22,16 +27,64 @@ class SilentCallTest {
 
     @Test
     void aSilentResolveLogsWhatEveryThreadDoes() throws Exception {
-        String said = serve("deps/resolve", "virtual threads:", rpc -> {
-            CountDownLatch parked = new CountDownLatch(1);
-            Thread.ofVirtual().start(() -> stuckOnAVirtualThread(parked));
-            parked.await();
-            stuck();
-        });
+        String said = serve("deps/resolve", "SilentCallTest.stuck(", rpc -> stuck());
         assertThat(said)
                 .contains("pack-host: deps/resolve has sent jkd nothing for ")
-                .contains("SilentCallTest.stuck(")
-                .contains("SilentCallTest.stuckOnAVirtualThread(");
+                .contains("SilentCallTest.stuck(");
+    }
+
+    /**
+     * A host whose threads fill any pipe still writes them, and lives: its own threads all stand
+     * still for the dump, one that read jcmd's output with them. In a JVM of its own, as a host this
+     * fails for stops whole.
+     */
+    @Test
+    void aHostOfManyThreadsIsNotStoppedByItsOwnDump(@TempDir Path tmp) throws Exception {
+        Path said = tmp.resolve("said.txt");
+        Process host = ChildEnv.start(new ProcessBuilder(
+                        Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                        "-Xmx128m",
+                        "-cp",
+                        System.getProperty("java.class.path"),
+                        ManyThreads.class.getName())
+                .redirectErrorStream(true)
+                .redirectOutput(said.toFile()));
+        try {
+            assertThat(host.waitFor(60, TimeUnit.SECONDS))
+                    .as("the host went on")
+                    .isTrue();
+        } finally {
+            host.destroyForcibly().waitFor();
+        }
+        assertThat(Files.readString(said)).contains("dumped " + ManyThreads.COUNT);
+    }
+
+    /** A JVM of many threads, each some way down, that dumps itself. */
+    static final class ManyThreads {
+        static final int COUNT = 200;
+
+        public static void main(String[] args) throws Exception {
+            CountDownLatch parked = new CountDownLatch(COUNT);
+            for (int i = 0; i < COUNT; i++) {
+                Thread.ofPlatform().daemon().name("deep-" + i).start(() -> deep(30, parked));
+            }
+            parked.await();
+            String dump = TestWatch.threadDump(
+                    Path.of(System.getProperty("java.home")),
+                    ProcessHandle.current().pid());
+            long seen = dump.lines().filter(l -> l.startsWith("\"deep-")).count();
+            System.out.println("dumped " + seen + (seen == 0 ? ": " + dump : ""));
+            System.exit(0);
+        }
+
+        private static void deep(int more, CountDownLatch parked) {
+            if (more > 0) {
+                deep(more - 1, parked);
+                return;
+            }
+            parked.countDown();
+            LockSupport.park();
+        }
     }
 
     @Test
@@ -93,14 +146,5 @@ class SilentCallTest {
 
     private void stuck() throws InterruptedException {
         release.await();
-    }
-
-    private void stuckOnAVirtualThread(CountDownLatch parked) {
-        parked.countDown();
-        try {
-            release.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

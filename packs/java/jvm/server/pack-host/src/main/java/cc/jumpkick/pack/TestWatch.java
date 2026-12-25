@@ -3,14 +3,12 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.HostLoad;
+import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.plugin.protocol.JUnitUniqueIds;
-import cc.jumpkick.run.JkThreads;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,10 +17,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -255,35 +250,39 @@ final class TestWatch {
      * The threads of JVM {@code pid} (of the JDK at {@code javaHome}) as {@code jcmd Thread.print}
      * prints them; a line saying why when there is none (no jcmd in a runtime image, an attach
      * refused, a dump that took longer than {@link #DUMP_MS}).
+     *
+     * <p>jcmd writes to a file, never to a pipe this process reads: {@code pid} may be this process
+     * ({@link SilentCall}), whose Java threads all stand still while its dump is written. A pipe's
+     * reader is one of them, so a dump the pipe does not hold would never end, nor this JVM go on.
      */
     static String threadDump(Path javaHome, long pid) {
         Path jcmd = javaHome.resolve("bin").resolve(Os.isWindows() ? "jcmd.exe" : "jcmd");
         if (!Files.isRegularFile(jcmd)) return "(no thread dump: " + jcmd + " does not exist)";
+        Path file = null;
         try {
-            Process p = ChildEnv.start(
-                    new ProcessBuilder(jcmd.toString(), Long.toString(pid), "Thread.print").redirectErrorStream(true));
+            file = Files.createTempFile(Files.createDirectories(JkDirs.tmp()), "threads-", ".txt");
+            Process p = ChildEnv.start(new ProcessBuilder(jcmd.toString(), Long.toString(pid), "Thread.print")
+                    .redirectErrorStream(true)
+                    .redirectOutput(file.toFile()));
             p.getOutputStream().close();
-            Future<byte[]> out = JkThreads.platform().submit(() -> readAll(p.getInputStream()));
             if (!p.waitFor(DUMP_MS, TimeUnit.MILLISECONDS)) {
-                p.destroyForcibly();
+                p.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
                 return "(no thread dump: jcmd took longer than " + words(DUMP_MS) + ")";
             }
-            String text = new String(out.get(5, TimeUnit.SECONDS), StandardCharsets.UTF_8);
+            String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
             if (p.exitValue() != 0) return "(no thread dump: jcmd exited " + p.exitValue() + ": " + text.strip() + ")";
             return text;
-        } catch (IOException | ExecutionException | TimeoutException e) {
+        } catch (IOException e) {
             return "(no thread dump: " + e + ")";
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "(no thread dump: interrupted)";
-        }
-    }
-
-    private static byte[] readAll(InputStream in) throws IOException {
-        try (in) {
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            in.transferTo(buf);
-            return buf.toByteArray();
+        } finally {
+            try {
+                if (file != null) Files.deleteIfExists(file);
+            } catch (IOException e) {
+                // Windows, a killed jcmd not gone yet: one small file stays in jk's own tmp.
+            }
         }
     }
 

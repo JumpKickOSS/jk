@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.run.JkThreads;
-import com.sun.management.HotSpotDiagnosticMXBean;
-import java.io.IOException;
 import java.io.PrintStream;
-import java.lang.management.ManagementFactory;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Set;
@@ -89,31 +84,14 @@ final class SilentCall implements AutoCloseable {
     }
 
     /**
-     * The platform threads with the locks they hold and wait for, then every virtual thread: a
-     * plugin's, as jk starts none.
+     * This process's threads with the locks they hold and wait for, a virtual thread under its
+     * carrier. Those without one are left out, though a plugin may start some: the JDK's dump of
+     * them, taken inside the process, can crash it (JDK-8371053), and a silent request may only be slow.
      */
     private static String threads() {
-        String platform = TestWatch.threadDump(
+        return TestWatch.threadDump(
                 Path.of(System.getProperty("java.home")),
                 ProcessHandle.current().pid());
-        return platform + "\nwith its virtual threads:\n" + virtual();
-    }
-
-    private static String virtual() {
-        try {
-            Path dir = Files.createTempDirectory(Files.createDirectories(JkDirs.tmp()), "threads-");
-            Path file = dir.resolve("threads.txt");
-            try {
-                ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class)
-                        .dumpThreads(file.toString(), HotSpotDiagnosticMXBean.ThreadDumpFormat.TEXT_PLAIN);
-                return Files.readString(file);
-            } finally {
-                Files.deleteIfExists(file);
-                Files.deleteIfExists(dir);
-            }
-        } catch (IOException | RuntimeException e) {
-            return "(no dump: " + e + ")";
-        }
     }
 
     @Override
