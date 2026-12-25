@@ -70,8 +70,10 @@
 #                            Unix sockets under it (a 55-character path broke 20 of them) and some
 #                            assert that their temp directory is in no repository
 #   JK_GATE_LOGS             where each stage's log goes (default <repo>/target/gate/logs)
-#   JK_GATE_TMP              TMPDIR for the Go suites (default $RUNNER_TEMP/jk-gate-tmp, else
-#                            /var/tmp/jk-gate-tmp: socket paths under it must stay short; longtmp
+#   JK_GATE_TMP              where each run makes a directory of its own (scripts/ci/run-tmp.sh),
+#                            the TMPDIR of its stages, removed as it ends; a run also removes those
+#                            of runs that were killed. Default $RUNNER_TEMP/jk-gate-tmp, else
+#                            /var/tmp/jk-gate-tmp: socket paths under it must stay short (longtmp
 #                            makes its long one under it)
 #   JK_GATE_SELFHOST_LOCK    a file the self-host stage holds with flock (a machine that runs
 #                            several gates sets one); unset, no lock
@@ -107,8 +109,8 @@ root=$(pwd)
 
 home="${JK_PACK_BUILD_HOME:-${RUNNER_TEMP:-/var/tmp}/jk-pack-build}"
 logs="${JK_GATE_LOGS:-$root/target/gate/logs}"
-gotmp="${JK_GATE_TMP:-${RUNNER_TEMP:-/var/tmp}/jk-gate-tmp}"
-for d in "$home" "$logs" "$gotmp"; do
+tmpbase="${JK_GATE_TMP:-${RUNNER_TEMP:-/var/tmp}/jk-gate-tmp}"
+for d in "$home" "$logs" "$tmpbase"; do
   case "$d" in
   /*) ;;
   *) echo "gate.sh: $d must be an absolute path" >&2; exit 2 ;;
@@ -184,7 +186,14 @@ if [ "$tier" = merge ] && [ "$everything" = 0 ] && [ "$named" = 0 ]; then
   fi
 fi
 
-mkdir -p "$home" "$logs" "$gotmp"
+mkdir -p "$home" "$logs"
+# shellcheck source=scripts/ci/run-tmp.sh
+. scripts/ci/run-tmp.sh
+trap run_tmp_abandon EXIT
+trap 'exit 130' INT TERM
+run_tmp_open "$tmpbase" || { echo "gate.sh: no directory for the run under $tmpbase" >&2; exit 2; }
+gotmp=$run_tmp
+export TMPDIR="$gotmp"
 export JK_PACK_BUILD_HOME="$home" JK_FORGE_CLI=0
 # The Maven and Gradle the Maven and Gradle tests drive, found before PATH is narrowed for the
 # suites.
@@ -247,7 +256,7 @@ make_seed() {
 # The suites' PATH, as a CI runner has it: the Go and JDK directories, Node's node, npm and npx
 # (a runner has them; their directory here may also hold coding agents' CLIs, so only these three
 # are linked into a directory of the gate's own), and /usr/bin:/bin.
-cibin="$gotmp/gate-bin-$$"
+cibin="$gotmp/bin"
 cipath() {
   local java t p
   mkdir -p "$cibin"
@@ -271,7 +280,7 @@ ci_run() {
   local name=$1
   shift
   # shellcheck disable=SC2046 # one VAR=value per word is wanted
-  scripts/ci/sandbox.sh "$gotmp/sandbox-$name-$$" $(cat "$seedenv") TMPDIR="$gotmp" PATH="$ci_path" "$@"
+  scripts/ci/sandbox.sh "$gotmp/sandbox-$name" $(cat "$seedenv") TMPDIR="$gotmp" PATH="$ci_path" "$@"
 }
 
 stage_suites() {
@@ -285,7 +294,7 @@ stage_suites() {
 # A hosted runner's TMPDIR is long; a socket path or a wrapped line that fits under /var/tmp can
 # break there.
 stage_longtmp() {
-  local base="$gotmp/a-very-long-directory-name-to-imitate-a-runner-$$" rc=0
+  local base="$gotmp/a-very-long-directory-name-to-imitate-a-runner" rc=0
   local tmp="$base/and-another-level-of-it"
   mkdir -p "$tmp"
   ci_run longtmp TMPDIR="$tmp" go test -count=1 -v ./cmd/jk ./internal/tui/... ./internal/transport/... || rc=$?
@@ -301,14 +310,14 @@ stage_longtmp() {
 stage_windows() {
   local lanes=(units)
   [ "$tier" != batch ] || lanes=(units e2e)
-  JK_REMOTE_WINDOWS_LOGS="$logs/windows" TMPDIR="$gotmp" scripts/ci/remote-windows.sh "${lanes[@]}"
+  JK_REMOTE_WINDOWS_LOGS="$logs/windows" scripts/ci/remote-windows.sh "${lanes[@]}"
 }
 
 stage_selfhost() {
   local lock=()
   if [ -n "${JK_GATE_SELFHOST_LOCK:-}" ]; then lock=(flock "$JK_GATE_SELFHOST_LOCK"); fi
   # shellcheck disable=SC2046 # one VAR=value per word is wanted
-  env $(cat "$seedenv") TMPDIR="$gotmp" JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 "${lock[@]}" \
+  env $(cat "$seedenv") JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 "${lock[@]}" \
     go test ./e2e -count=1 -run 'TestSelfHostJavaTree$' -v -timeout 40m
 }
 
@@ -332,7 +341,11 @@ run() {
   local name=$1 start rc=0 wall extra
   shift
   start=$(date +%s)
-  "$@" >"$logs/$name.log" 2>&1 </dev/null || rc=$?
+  case "$name" in
+  # They may leave the build home's daemon running, which is not the run's.
+  assemble | seed | guard | packtests) "$@" >"$logs/$name.log" 2>&1 </dev/null {run_tmp_fd}>&- || rc=$? ;;
+  *) "$@" >"$logs/$name.log" 2>&1 </dev/null || rc=$? ;;
+  esac
   wall=$(($(date +%s) - start))
   echo "$rc $wall" >"$logs/$name.status"
   extra=$(grep -hE '^(guard|java-pack-tests|units|starved): |^remote-windows: rc=|^selfhost-perf: (passed|FAILED|NOT MEASURED)[ :]' "$logs/$name.log" | tr '\n' ' ')
@@ -393,7 +406,8 @@ lane windows &
 wait
 lane packtests selfhost starved perf
 stop_daemon
-rm -rf "$cibin" "$gotmp"/sandbox-*-$$
+run_tmp_close
+export TMPDIR="$tmpbase"
 
 # The tests the sandboxed stages skipped, "<tier> <stage> <package> <test>" (subtests too), from
 # their -v logs: a package's lines end with its ok or FAIL line.

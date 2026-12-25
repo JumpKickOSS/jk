@@ -210,3 +210,48 @@ func TestRemoveHeldOutlastsAHolder(t *testing.T) {
 		t.Errorf("%s is still there: %v", root, err)
 	}
 }
+
+// What a killed run's registry lists is removed by the next run's sweep, and only that: never a live
+// run's directory, nor a path the harness would not have made.
+func TestSweepRemovesADeadRunsDirectories(t *testing.T) {
+	reg := t.TempDir()
+	run := func(dirs ...string) (release func()) {
+		t.Helper()
+		f, path, release, err := createRegistry(reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &registry{path: path, f: f}
+		for _, d := range dirs {
+			r.addDir(d)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return release
+	}
+	mk := func(pattern string) string {
+		t.Helper()
+		d, err := os.MkdirTemp("", pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(d) })
+		write(t, filepath.Join(d, "file"), "x")
+		return d
+	}
+	live, dead, deadBin, foreign, nested := mk("e"), mk("e"), mk("jk-e2e-bin-"), mk("other-"), filepath.Join(t.TempDir(), "e1")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release := run(live)
+	defer release()
+	run(dead, deadBin, foreign, nested)()
+
+	sweep(reg)
+	for d, want := range map[string]bool{live: true, dead: false, deadBin: false, foreign: true, nested: true} {
+		if _, err := os.Stat(d); (err == nil) != want {
+			t.Errorf("after the sweep %s is there: %v, want %v", d, err == nil, want)
+		}
+	}
+}

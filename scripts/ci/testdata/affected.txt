@@ -3194,3 +3194,11 @@ want assemble checks suites longtmp selfhost
 case the released jk the pack is built with: every stage
 file packs/java/build-jk.sha256
 want assemble guard checks suites longtmp windows selfhost packtests perf
+
+case the gate's directory per run: every stage
+file scripts/ci/run-tmp.sh
+want assemble guard checks suites longtmp windows selfhost packtests perf
+
+case its test: checks
+file scripts/ci/run-tmp-test.sh
+want checks

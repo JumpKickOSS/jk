@@ -18,6 +18,10 @@ package e2e
 //   - at the start of the next run, for the registry of any earlier run whose lock is free: the
 //     run is gone, and its reaper was killed with it.
 //
+// The temporary directories the harness makes (a test's, with its homes, and the one of the built
+// binaries) are listed there too, and removed wherever the daemons are stopped but no cleanup runs:
+// on a signal, by the reaper and by the next run.
+//
 // A run is known alive by its lock, not by its pid. A pid names a process only in one PID
 // namespace, and runs in different ones share a temporary directory: a gate's suites in a sandbox
 // (scripts/ci/sandbox.sh, bwrap --unshare-pid) beside a run outside it. Judged by pid, each took
@@ -39,6 +43,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -70,8 +75,9 @@ var stopping atomic.Bool
 // jk still running (one started just before the reap, or orphaned with its test binary).
 const respawnWait = 2 * time.Second
 
-// registry is one run's file of jk homes and the daemons seen serving them, run-<id>.homes: "home
-// <path>" and "daemon <pid> <start-ms> <path>" lines, appended as tests make homes and run jk. The
+// registry is one run's file of jk homes, the daemons seen serving them and the harness's temporary
+// directories, run-<id>.homes: "home <path>", "daemon <pid> <start-ms> <path>" and "dir <path>"
+// lines, appended as tests make homes and directories and run jk. The
 // run holds lock-<id> beside it (lockOf) while it runs.
 type registry struct {
 	path    string
@@ -86,7 +92,7 @@ func registryDir() string { return filepath.Join(os.TempDir(), "jk-e2e-reap") }
 
 // startReaping sweeps the registries of dead runs, opens this run's, starts its reaper and stops
 // the daemons on SIGINT and SIGTERM. stop reaps what is left and ends the reaper.
-func startReaping(onSignal func()) (stop func(), err error) {
+func startReaping() (stop func(), err error) {
 	dir := registryDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -129,10 +135,9 @@ func startReaping(onSignal func()) (stop func(), err error) {
 		s := <-sigs
 		fmt.Fprintf(os.Stderr, "e2e: %v: stopping the tests' daemons (again to skip)\n", s)
 		go func() { <-sigs; os.Exit(1) }() // the reaper finishes the job
+		dirs := readDirs(r.path)           // finish removes the registry
 		finish(true)
-		if onSignal != nil {
-			onSignal()
-		}
+		removeDirs(dirs)
 		os.Exit(1)
 	}()
 	stop = func() { finish(false) }
@@ -207,6 +212,7 @@ func reaperMain(path string) int {
 	reapFile(path, nil, func(string, ...any) {})
 	time.Sleep(respawnWait)
 	reapFile(path, nil, func(string, ...any) {})
+	removeDirs(readDirs(path))
 	os.Remove(path)
 	os.Remove(lockOf(path)) // the parent's lock went with it
 	return 0
@@ -221,6 +227,7 @@ func sweep(dir string) {
 			continue // a live run (maybe another checkout's, or another namespace's) reaps its own
 		}
 		reapFile(f, nil, func(string, ...any) {})
+		removeDirs(readDirs(f))
 		os.Remove(f)
 		os.Remove(lockOf(f))
 	}
@@ -250,6 +257,40 @@ func (r *registry) addHome(home string) {
 	}
 	r.seen[home] = nil
 	fmt.Fprintf(r.f, "home %s\n", home)
+}
+
+// addDir records a temporary directory the harness made, removed with the run if no cleanup does.
+func (r *registry) addDir(dir string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fmt.Fprintf(r.f, "dir %s\n", dir)
+}
+
+// readDirs is the temporary directories a registry file lists.
+func readDirs(path string) (dirs []string) {
+	b, _ := os.ReadFile(path)
+	for line := range strings.Lines(string(b)) {
+		if d, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "dir "); ok {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
+}
+
+// harnessDir is the name of a directory the harness makes (shortTempDir, TestMain).
+var harnessDir = regexp.MustCompile(`^(e|jk-e2e-bin-)[0-9]+$`)
+
+// removeDirs removes the harness's directories among dirs, and nothing else: one is directly under
+// the temporary directory and has a name the harness gives.
+func removeDirs(dirs []string) {
+	for _, d := range dirs {
+		if filepath.Dir(d) == filepath.Clean(os.TempDir()) && harnessDir.MatchString(filepath.Base(d)) {
+			_ = os.RemoveAll(d)
+		}
+	}
 }
 
 // noteDaemon records the processes the home's PID files name, once per process.

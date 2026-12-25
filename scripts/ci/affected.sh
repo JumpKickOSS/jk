@@ -36,7 +36,8 @@
 #   scripts/ci/sandbox.sh,
 #   scripts/ci/expected-skips.txt       checks suites longtmp
 #   scripts/ci/java-pack-tests.sh       checks packtests
-#   scripts/ci/gate.sh, affected.sh     everything (the gate itself)
+#   scripts/ci/gate.sh, affected.sh,
+#   run-tmp.sh                          everything (the gate itself)
 #   scripts/**, .github/**              checks (shellcheck, the release scripts' fixture tests, this
 #                                       map's table test)
 #   anything else (go.mod, go.sum, packs/java's other files, a new top-level directory)  everything
@@ -124,7 +125,7 @@ while IFS= read -r path; do
   scripts/ci/remote-windows.*) need checks windows ;;
   scripts/ci/sandbox.sh | scripts/ci/expected-skips.txt) need checks suites longtmp ;;
   scripts/ci/java-pack-tests.sh) need checks packtests ;;
-  scripts/ci/gate.sh | scripts/ci/affected.sh) need "${stages[@]}" ;;
+  scripts/ci/gate.sh | scripts/ci/affected.sh | scripts/ci/run-tmp.sh) need "${stages[@]}" ;;
   scripts/* | .github/*) need checks ;;
   *) need "${stages[@]}" ;;
   esac

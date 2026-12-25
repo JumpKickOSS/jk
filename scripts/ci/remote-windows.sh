@@ -137,6 +137,7 @@ rsh() { ssh "${sshopts[@]}" "$dest" "$@"; }
 # files lie deeper than the 260 characters Remove-Item takes).
 # shellcheck disable=SC2329 # the EXIT trap's
 cleanup() {
+  rm -rf "$work" # first: the far side may not answer
   if [ -n "$remote" ]; then
     rsh "\$d='$remote'
       Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -and \$_.ExecutablePath.StartsWith(\$d + '\\') } |
@@ -145,7 +146,6 @@ cleanup() {
       if (Test-Path \$d) { Write-Output \"remote-windows: could not remove \$d\"; exit 1 }" ||
       echo "remote-windows: cleanup of $remote on $dest failed" >&2
   fi
-  rm -rf "$work"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM

@@ -61,12 +61,7 @@ func TestMain(m *testing.M) {
 			return m.Run()
 		}
 		// Every daemon a test causes is stopped, however this binary ends (reap_test.go).
-		var built string
-		stop, err := startReaping(func() {
-			if built != "" {
-				os.RemoveAll(built)
-			}
-		})
+		stop, err := startReaping()
 		if err != nil {
 			fmt.Println(err)
 			return 1
@@ -81,7 +76,7 @@ func TestMain(m *testing.M) {
 			fmt.Println(err)
 			return 1
 		}
-		built = dir
+		reg.addDir(dir)
 		defer os.RemoveAll(dir)
 		if gb, err := childGo(goEnv("GOROOT"), dir); err != nil {
 			fmt.Println(err)
@@ -705,6 +700,7 @@ func shortTempDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	reg.addDir(dir)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return dir
 }
