@@ -32,6 +32,7 @@ var located = regexp.MustCompile(`^\S+:\d+:\d+: (error|warning|notice|info): `)
 var flagAnswers = map[string]any{
 	"toolchains/list": protocol.ToolchainsResult{Kinds: []string{"go"},
 		Installs: []protocol.ToolchainInstall{{Kind: "go", Identity: "1.25.0", Version: "1.25.0", Source: "path:go", Home: "/opt/go"}},
+		Refused:  []protocol.ToolchainRefused{{Kind: "go", Variable: "GOROOT", Home: "/opt/old", Reason: "no bin/go"}},
 		Notes:    []string{"a toolchain note"}},
 	"workspace/clean": protocol.CleanResult{Root: "/contract/ws", Removed: []protocol.CleanedPath{{Path: "/contract/ws/out", Bytes: 10, Files: 1}},
 		Bytes: 10, Note: "caches kept"},

@@ -185,7 +185,10 @@ func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string
 		case errors.Is(berr, errNoHostDownloads):
 			return "", fmt.Errorf("no %s is installed to run the pack host on (%v); install one, or point the kind's discovery at it", want, err)
 		}
-		return "", fmt.Errorf("no %s is installed to run the pack host on: %w", want, berr)
+		for _, x := range p.tools.RefusedHomes(ctx, kind, hints) {
+			want += " (" + x.String() + ")"
+		}
+		return "", fmt.Errorf("no usable %s is installed to run the pack host on: %w", want, berr)
 	}
 	// The host names the install it runs on as an action's toolchain (a run on the pack's own
 	// runtime): its token resolves to it for the jobs after, with or without the hints.

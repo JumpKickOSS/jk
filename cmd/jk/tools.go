@@ -562,6 +562,25 @@ func (c *client) checkDaemon(ctx context.Context) []doctorCheck {
 	}
 	ep("http", s.HTTP)
 	ep("mcp", s.MCP)
+	return append(out, c.checkToolchains(pctx)...)
+}
+
+// checkToolchains names the homes this shell's variables name that a build passes over, and why.
+// It asks the running daemon on a connection of its own: a probe's answers no toolchain question.
+func (c *client) checkToolchains(ctx context.Context) []doctorCheck {
+	d, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect})
+	if err != nil {
+		return nil // another version's daemon: the row above says so
+	}
+	defer d.Close()
+	var r protocol.ToolchainsResult
+	if err := d.Call(ctx, "toolchains/list", protocol.ToolchainsParams{Discover: true, Env: envMap(c.environ())}, &r); err != nil {
+		return []doctorCheck{{checkWarn, "toolchain", "not listed: " + errText(err)}}
+	}
+	var out []doctorCheck
+	for _, x := range r.Refused {
+		out = append(out, doctorCheck{checkWarn, "toolchain", x.String()})
+	}
 	return out
 }
 

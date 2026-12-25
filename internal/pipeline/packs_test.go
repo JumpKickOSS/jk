@@ -695,6 +695,30 @@ func TestToolchainVerbsReadTheCallersHomeVariables(t *testing.T) {
 	if _, err := p.ToolchainOp(ctx, "toolchains/install", protocol.ToolchainsParams{Kind: "acmert", Request: "3", Offline: true}); err == nil {
 		t.Error("install 3 offline with nothing installed and no caller's environment succeeded")
 	}
+
+	// A home the caller names that is no install is answered with what it lacks, and the error of
+	// a pack host nothing can run on names it too.
+	part := filepath.Join(root, "client", "part")
+	writeFiles(t, part, map[string]string{"VERSION": "3.2.0\n"})
+	env["ACME_HOME"] = part
+	r, err = p.ToolchainOp(ctx, "toolchains/list", protocol.ToolchainsParams{Kind: "acmert", Discover: true, Env: env})
+	if err != nil || len(r.Installs) != 0 || len(r.Refused) != 1 || r.Refused[0].Home != part || r.Refused[0].Variable != "ACME_HOME" || !strings.Contains(r.Refused[0].Reason, "bin/acme") {
+		t.Errorf("list with a refused ACME_HOME: %+v %v", r, err)
+	}
+	_, err = resolver{p}.ResolveHost(pack.WithJobEnv(ctx, env), "acmert", "3")
+	if err == nil || strings.Count(err.Error(), "ACME_HOME is "+part) != 1 || !strings.Contains(err.Error(), "bin/acme") {
+		t.Errorf("a host with a refused ACME_HOME: %v", err)
+	}
+
+	// The binder says it once a job, naming what serves instead.
+	var said []string
+	b := &binder{p: p, on: func(s string) { said = append(said, s) }}
+	for range 2 {
+		b.sayRefused(pack.WithJobEnv(ctx, env), protocol.BoundToolchain{Toolchain: "toolchain:acmert:acme-3.1.0"})
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "ACME_HOME is "+part) || !strings.HasSuffix(said[0], "; acme-3.1.0 serves") {
+		t.Errorf("the binder said %q", said)
+	}
 }
 
 // A jar a resolution read through fetch/get (to record its sha256 in the lock) is not downloaded

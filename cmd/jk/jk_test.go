@@ -193,6 +193,9 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 	})
 	if f.answers != nil {
 		mux.Fallback(rpc.HandlerFunc(func(_ context.Context, req *rpc.Request) (any, error) {
+			if r.Purpose == protocol.PurposeProbe {
+				return nil, rpc.Errorf(rpc.CodeUnsupported, "%s is not served on a probe connection", req.Method) // as jkd answers
+			}
 			f.mu.Lock()
 			if f.asked == nil {
 				f.asked = map[string]json.RawMessage{}

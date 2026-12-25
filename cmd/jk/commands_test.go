@@ -391,6 +391,12 @@ func TestDoctor(t *testing.T) {
 	if !strings.Contains(h.out.String(), `"type":"doctor-check","status":"ok","label":"daemon"`) || !strings.Contains(h.out.String(), `"label":"http","detail":"http://127.0.0.1:8910/"`) {
 		t.Errorf("doctor jsonl:\n%s", h.out.String())
 	}
+	// A home the shell's variables name that a build passes over is a warning with its reason.
+	h = newHarness(t, nil)
+	h.d.running, h.d.answers = true, flagAnswers
+	if code := h.run("doctor"); code != 0 || !strings.Contains(h.out.String(), "warn:    toolchain -- GOROOT is /opt/old, not a go jk can use (no bin/go)") {
+		t.Errorf("doctor with a refused home: %d\n%s", code, h.out.String())
+	}
 }
 
 func TestStopWithRunningJobs(t *testing.T) {

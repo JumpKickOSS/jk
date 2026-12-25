@@ -21,6 +21,7 @@ import (
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/protocol"
 )
 
 // discoveryCache remembers what inspecting a home found, keyed by the home's real path and
@@ -33,7 +34,7 @@ type discoveryCache struct {
 
 type cachedInspect struct {
 	Stamp    string   `json:"stamp"`
-	Miss     bool     `json:"miss,omitempty"` // not an install of the kind
+	Miss     string   `json:"miss,omitempty"` // why it is not an install of the kind
 	Vendor   string   `json:"vendor,omitempty"`
 	Version  string   `json:"version,omitempty"`
 	Features []string `json:"features,omitempty"`
@@ -212,6 +213,70 @@ func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]
 	return out, nil
 }
 
+// RefusedHomes is the homes the kind's variables name, in the asker's environment (hints) and in
+// jkd's own, that are no install of it: what the user pointed at and discovery did not take.
+func (s *Service) RefusedHomes(ctx context.Context, kind string, hints Hints) []protocol.ToolchainRefused {
+	d, err := s.descriptor(kind)
+	if err != nil || strings.EqualFold(strings.TrimSpace(s.getenv(DiscoverEnv)), "off") {
+		return nil
+	}
+	cache := s.cacheFor(kind)
+	s.loadDiscoveryCache(kind, cache)
+	var out []protocol.ToolchainRefused
+	dirty := false
+	for _, get := range []func(string) string{hints.Get, s.getenv} {
+		for _, v := range d.Discover.Env {
+			home := get(v)
+			if home == "" || slices.ContainsFunc(out, func(r protocol.ToolchainRefused) bool { return r.Variable == v && r.Home == home }) {
+				continue
+			}
+			why, changed := s.refusal(ctx, d, home, cache)
+			dirty = dirty || changed
+			if ctx.Err() != nil {
+				return nil
+			}
+			if why != "" {
+				out = append(out, protocol.ToolchainRefused{Kind: kind, Variable: v, Home: home, Reason: why})
+			}
+		}
+	}
+	if dirty {
+		s.saveDiscoveryCache(kind, cache)
+	}
+	return out
+}
+
+// refusal is why home, nor any of the kind's subdirectories of it, is an install ("" when one is).
+func (s *Service) refusal(ctx context.Context, d Descriptor, home string, cache *discoveryCache) (why string, changed bool) {
+	if !filepath.IsAbs(home) {
+		return "not an absolute path", false
+	}
+	real, err := realPath(home)
+	if err != nil {
+		return "no such directory", false
+	}
+	for _, sub := range append([]string{""}, d.Discover.HomeSubdirs...) {
+		at, err := realPath(filepath.Join(real, filepath.FromSlash(sub)))
+		if err != nil {
+			continue
+		}
+		_, ch, ok := s.inspectCached(ctx, d, at, cache)
+		changed = changed || ch
+		if ok {
+			return "", changed
+		}
+		if sub == "" {
+			cache.mu.Lock()
+			why = cache.entries[at].Miss
+			cache.mu.Unlock()
+		}
+	}
+	if why == "" {
+		why = "its version names no install"
+	}
+	return why, changed
+}
+
 // Available is every install of kind: the store's, then the discovered ones.
 func (s *Service) Available(ctx context.Context, kind string, discover bool) ([]Installed, error) {
 	return s.AvailableFor(ctx, kind, discover, nil)
@@ -353,7 +418,7 @@ func (s *Service) inspectCached(ctx context.Context, d Descriptor, home string, 
 			if ctx.Err() != nil {
 				return Installed{}, false, false // do not cache a cancelled probe
 			}
-			ent.Miss = true
+			ent.Miss = err.Error()
 		} else {
 			ent.Vendor, ent.Version, ent.Features = vendor, version, features
 		}
@@ -362,7 +427,7 @@ func (s *Service) inspectCached(ctx context.Context, d Descriptor, home string, 
 		c.mu.Unlock()
 		changed = true
 	}
-	if ent.Miss {
+	if ent.Miss != "" {
 		return Installed{}, changed, false
 	}
 	v, err := ParseVersion(ent.Version)
@@ -385,7 +450,7 @@ func (s *Service) inspect(ctx context.Context, d Descriptor, home string) (vendo
 	}
 	for _, m := range d.Inspect.Markers {
 		if _, err := os.Stat(filepath.Join(home, filepath.FromSlash(exeName(m, s.platform.OS)))); err != nil {
-			return "", "", nil, fmt.Errorf("no %s", m)
+			return "", "", nil, fmt.Errorf("no %s", exeName(m, s.platform.OS))
 		}
 	}
 	if f := d.Inspect.VersionFile; f != nil {

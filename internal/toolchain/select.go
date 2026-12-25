@@ -84,8 +84,19 @@ type Selection struct {
 // win over a download: one that satisfies the request (its level, for a soft request) is used, the
 // closest first: the pin, then vendor and line as asked, then the nearest level, then the newest.
 // Only when none satisfies does Select pick a catalog entry. An exact request, or an exact pin,
-// takes nothing but what it names.
+// takes nothing but what it names. An error names the homes the kind's variables point at that are
+// no install of it (RefusedHomes): the user who set one believes it is there.
 func (s *Service) Select(ctx context.Context, r Request) (Selection, error) {
+	sel, err := s.choose(ctx, r)
+	if err != nil && !r.NoDiscover {
+		for _, x := range s.RefusedHomes(ctx, r.Kind, r.Hints) {
+			err = fmt.Errorf("%w; %s", err, x)
+		}
+	}
+	return sel, err
+}
+
+func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 	d, err := s.descriptor(r.Kind)
 	if err != nil {
 		return Selection{}, err

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/fstamp"
@@ -56,6 +57,23 @@ type binder struct {
 	staged map[string][]stagedRequest
 	// fetch holds member+"\x00"+stage of the staged requests the plan needs: bound with a download.
 	fetch map[string]bool
+	// refused holds the kinds whose refused homes the job has said (sayRefused).
+	refused sync.Map
+}
+
+// sayRefused notes, once a job for each kind, the homes its variables name that are no install of it: the
+// job runs on another one, which nothing else says.
+func (b *binder) sayRefused(ctx context.Context, bt protocol.BoundToolchain) {
+	kind, identity, err := toolchain.ParseToken(bt.Toolchain)
+	if err != nil || b.on == nil {
+		return
+	}
+	if _, said := b.refused.LoadOrStore(kind, true); said {
+		return
+	}
+	for _, x := range b.p.tools.RefusedHomes(ctx, kind, jobHints(ctx)) {
+		b.on(x.String() + "; " + identity + " serves")
+	}
 }
 
 // stagedRequest is a staged role request and the host whose pack asked for it.
@@ -268,6 +286,7 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 		}
 		bt.Member = member
 		out = append(out, bt)
+		b.sayRefused(ctx, bt)
 	}
 	return out, nil
 }

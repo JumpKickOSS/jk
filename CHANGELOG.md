@@ -4,6 +4,12 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## Unreleased
+
+- **A `JAVA_HOME` that is no JDK is said.** jk passes over a home without `javac` for another JDK, as
+  before, and now names it and what it lacks: in `jk doctor` and `jk toolchain list`, under a build's
+  `-v` and `-O jsonl`, and in the error when no other JDK is found.
+
 ## 0.74.1
 
 Run `jk lock` once per project, read what it changed, and commit it: `jk-lock.toml`, `AGENTS.md` and

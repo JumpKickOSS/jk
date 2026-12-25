@@ -781,6 +781,30 @@
       },
       "type": "object"
     },
+    "ToolchainRefused": {
+      "additionalProperties": false,
+      "properties": {
+        "home": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "variable": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "home",
+        "kind",
+        "reason",
+        "variable"
+      ],
+      "type": "object"
+    },
     "ToolchainsResult": {
       "additionalProperties": false,
       "properties": {
@@ -811,6 +835,12 @@
         "pins": {
           "items": {
             "$ref": "#/$defs/ToolchainPinRow"
+          },
+          "type": "array"
+        },
+        "refused": {
+          "items": {
+            "$ref": "#/$defs/ToolchainRefused"
           },
           "type": "array"
         }

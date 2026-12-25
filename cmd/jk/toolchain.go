@@ -84,6 +84,9 @@ func (c *client) emitToolchains(d output.Decision, con *tui.Console, r protocol.
 		for _, i := range r.Installs {
 			_ = p.EmitObject("toolchain", i)
 		}
+		for _, x := range r.Refused {
+			_ = p.EmitObject("toolchain-refused", x)
+		}
 		for _, pin := range r.Pins {
 			_ = p.EmitObject("toolchain-pin", pin)
 		}
@@ -125,6 +128,9 @@ func (c *client) emitToolchains(d output.Decision, con *tui.Console, r protocol.
 		}
 		con.Out(tb.Lines(t)...)
 	}
+	for _, x := range r.Refused {
+		con.Hint(x.String())
+	}
 	con.Hint(r.Notes...)
 }
 
@@ -142,6 +148,9 @@ func (c *client) cmdToolchainList(ctx context.Context, inv *args.Invocation) int
 			kinds = "none: no pack declares a toolchain kind"
 		}
 		con.Out(tui.Chip(con.OutTheme(), tui.IconMenu, tui.Work, "Toolchain", "No toolchain found (kinds: "+kinds+")"))
+		for _, x := range r.Refused {
+			con.Hint(x.String())
+		}
 		return tui.ExitOK
 	}
 	c.emitToolchains(d, con, r, "Toolchains")

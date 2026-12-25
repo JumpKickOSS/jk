@@ -370,3 +370,73 @@ func TestDiscoverSkipsSystemShims(t *testing.T) {
 		}
 	}
 }
+
+// A home a variable names that is no install of the kind is passed over, and said: RefusedHomes
+// names the variable, the home and what it lacks, and so does the error of a Select that finds
+// nothing. A home that is one (or whose subdirectory is) is not refused.
+func TestRefusedHomes(t *testing.T) {
+	root := t.TempDir()
+	good := filepath.Join(root, "good")
+	fakeJDK(t, good, "25.0.2", "Eclipse Adoptium")
+	nested := filepath.Join(root, "nested")
+	fakeJDK(t, filepath.Join(nested, "Contents", "Home"), "25.0.2", "Eclipse Adoptium")
+	part := filepath.Join(root, "part") // a version file and no program
+	writeFile(t, filepath.Join(part, "release"), "JAVA_RUNTIME_VERSION=\"25.0.2\"\n")
+	gone := filepath.Join(root, "gone")
+	lacks := "no " + exeName("bin/java{exe}", linuxAMD.OS)
+	cases := []struct {
+		name   string
+		daemon map[string]string
+		hints  Hints
+		want   []string // home: reason
+	}{
+		{"none named", nil, nil, nil},
+		{"an install", nil, Hints{"JAVA_HOME": good}, nil},
+		{"an install in a home subdirectory", nil, Hints{"JAVA_HOME": nested}, nil},
+		{"the asker's lacks a marker", nil, Hints{"JAVA_HOME": part}, []string{part + ": " + lacks}},
+		{"jkd's own lacks a marker", map[string]string{"JAVA_HOME": part}, nil, []string{part + ": " + lacks}},
+		{"both name it: said once", map[string]string{"JAVA_HOME": part}, Hints{"JAVA_HOME": part}, []string{part + ": " + lacks}},
+		{"no such directory", nil, Hints{"JAVA_HOME": gone}, []string{gone + ": no such directory"}},
+		{"relative", nil, Hints{"JAVA_HOME": "jdk"}, []string{"jdk: not an absolute path"}},
+		{"discovery off", map[string]string{DiscoverEnv: "off"}, Hints{"JAVA_HOME": part}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := newSvc(t, linuxAMD, tc.daemon)
+			if err := s.Register(loadFixture(t, "jdk-like.json", "http://unused", root)); err != nil {
+				t.Fatal(err)
+			}
+			for _, round := range []string{"inspected", "cached"} {
+				var got []string
+				for _, r := range s.RefusedHomes(context.Background(), "jdk", tc.hints) {
+					if r.Kind != "jdk" || r.Variable != "JAVA_HOME" {
+						t.Errorf("%+v", r)
+					}
+					got = append(got, r.Home+": "+r.Reason)
+				}
+				if !slices.Equal(got, tc.want) {
+					t.Fatalf("%s: refused %v\nwant %v", round, got, tc.want)
+				}
+			}
+			_, err := s.Select(context.Background(), Request{Kind: "jdk", Requirement: "21", Exact: true, Offline: true, Hints: tc.hints})
+			if err == nil {
+				t.Fatal("a 21 was found")
+			}
+			if said := strings.Contains(err.Error(), "JAVA_HOME is "); said != (len(tc.want) > 0) {
+				t.Errorf("select's error: %v", err)
+			}
+		})
+	}
+	// Repaired, the home is taken: a refusal is not remembered past the files it was read from.
+	s, _ := newSvc(t, linuxAMD, nil)
+	if err := s.Register(loadFixture(t, "jdk-like.json", "http://unused", root)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.RefusedHomes(context.Background(), "jdk", Hints{"JAVA_HOME": part}); len(got) != 1 {
+		t.Fatalf("%v", got)
+	}
+	fakeJDK(t, part, "25.0.2", "Eclipse Adoptium")
+	if got := s.RefusedHomes(context.Background(), "jdk", Hints{"JAVA_HOME": part}); len(got) != 0 {
+		t.Fatalf("still refused once repaired: %v", got)
+	}
+}

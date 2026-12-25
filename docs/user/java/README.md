@@ -129,7 +129,9 @@ offline (`--offline`, `JK_OFFLINE`) or with `toolchain-download = false` (`[conf
 command to run. `jk toolchain install jdk <N>` works with no JDK present: 25 straight from the
 pinned list, another line after the host's own JDK. `JK_PACK_HOST_JDK_URL` points the download at
 a mirror holding the same files (where jkd starts). Windows on arm64 has no pinned build (Temurin
-ships none): install a JDK 25 and set `JAVA_HOME`. `JK_TOOLCHAIN_DISCOVER=off` makes jkd see only
+ships none): install a JDK 25 and set `JAVA_HOME`. A `JAVA_HOME` without `javac` (a runtime, not a
+JDK) is passed over for another install: `jk doctor` and `jk toolchain list` name it and what it
+lacks, as does a build under `-v`. `JK_TOOLCHAIN_DISCOVER=off` makes jkd see only
 the toolchains in its store, none of the machine's (a CI that wants only what jk installed).
 `[java] version = N` is the language level (`--release N`); the newest JDK compiles for older
 levels. Tests run on a JDK of their own line, or `[java.test] jdk` ([tests.md](tests.md)). `jk toolchain list|install|ensure|home|pin|uninstall|verify`

@@ -480,6 +480,7 @@ func init() {
 		(*StorageCleanParams)(nil), "StorageCleanParams", (*StorageCleanResult)(nil), "StorageCleanResult",
 		(*ToolchainsParams)(nil), "ToolchainsParams", (*ToolchainsResult)(nil), "ToolchainsResult",
 		(*ToolchainInstall)(nil), "ToolchainInstall", (*ToolchainPinRow)(nil), "ToolchainPinRow",
+		(*ToolchainRefused)(nil), "ToolchainRefused",
 		(*ExplainParams)(nil), "ExplainParams", (*ExplainResult)(nil), "ExplainResult", (*ExplainedRun)(nil), "ExplainedRun", (*StepOutput)(nil), "StepOutput",
 		(*KeyChange)(nil), "KeyChange", (*AffectedParams)(nil), "AffectedParams", (*AffectedResult)(nil), "AffectedResult",
 		(*AffectedMember)(nil), "AffectedMember", (*AffectedTest)(nil), "AffectedTest", (*ToolchainEnv)(nil), "ToolchainEnv")

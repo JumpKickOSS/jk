@@ -74,6 +74,14 @@ func (p *Pipeline) toolchainList(ctx context.Context, in protocol.ToolchainsPara
 		return res, rpc.Errorf(rpc.CodeInvalidParams, "%v", err)
 	}
 	res.Installs = rows
+	if in.Discover {
+		for _, k := range res.Kinds {
+			if in.Kind != "" && k != in.Kind {
+				continue
+			}
+			res.Refused = append(res.Refused, p.tools.RefusedHomes(ctx, k, jobHints(ctx))...)
+		}
+	}
 	if in.Activate && in.Dir != "" {
 		env, notes, err := p.activation(ctx, in.Dir)
 		if err != nil {

@@ -1,5 +1,7 @@
 package protocol
 
+import "fmt"
+
 // ---- the workspace's and the machine's housekeeping (client → jkd) ----
 //
 // These methods answer what a user asks of jkd around a build, in any language: clean a
@@ -162,6 +164,8 @@ type ToolchainsParams struct {
 type ToolchainsResult struct {
 	Kinds    []string           `json:"kinds,omitempty"`
 	Installs []ToolchainInstall `json:"installs,omitempty"`
+	// Refused are the homes the kinds' variables name that are no install (list with discover).
+	Refused []ToolchainRefused `json:"refused,omitempty"`
 	// Pins are the project's lock pins (list, pin).
 	Pins []ToolchainPinRow `json:"pins,omitempty"`
 	// Changed: install placed a new install, uninstall removed one, pin rewrote the lock.
@@ -196,6 +200,19 @@ type ToolchainInstall struct {
 	Problem string `json:"problem,omitempty"`
 	// Verified is set by verify on an install it checked.
 	Verified bool `json:"verified,omitempty"`
+}
+
+// ToolchainRefused is a home a variable of the asker's or jkd's environment names for a kind that
+// discovery passed over, and why.
+type ToolchainRefused struct {
+	Kind     string `json:"kind"`
+	Variable string `json:"variable"`
+	Home     string `json:"home"`
+	Reason   string `json:"reason"`
+}
+
+func (r ToolchainRefused) String() string {
+	return fmt.Sprintf("%s is %s, not a %s jk can use (%s)", r.Variable, r.Home, r.Kind, r.Reason)
 }
 
 // ToolchainPinRow is one lock pin.
