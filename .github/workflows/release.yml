@@ -135,6 +135,14 @@ jobs:
             "jk-$VERSION-darwin-arm64.tar.gz" "jk-$VERSION-windows-amd64.zip" "jk-$VERSION-windows-arm64.zip"; do
             [ -s "$d/$f" ] || { echo "::error::no $f"; exit 1; }
           done
+          # verify.sh asks for the provenance of every file SHA256SUMS lists: each must be a subject of
+          # the attestation step below.
+          subjects=$(sed -n '/subject-path: |/,/- name:/s|.*outputs\.version }}/||p' .github/workflows/release.yml)
+          while read -r _ name; do
+            covered=
+            while read -r p; do case "$name" in $p) covered=1 ;; esac; done <<<"$subjects"
+            [ -n "$covered" ] || { echo "::error::SHA256SUMS lists $name, which the provenance step's subject-path does not name"; exit 1; }
+          done <"$d/SHA256SUMS"
           n=$(find "$RUNNER_TEMP/windows-exes" -type f -iname '*.exe' | wc -l)
           [ "$n" -eq 2 ] || { echo "::error::$n Windows executables, want 2 (jk.exe per Windows architecture)"; exit 1; }
           {
