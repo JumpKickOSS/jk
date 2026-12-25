@@ -30,7 +30,9 @@ curl -fsSL --retry 4 --retry-all-errors --connect-timeout 20 -o "$dir/archive" "
 if command -v sha256sum >/dev/null; then got=$(sha256sum <"$dir/archive"); else got=$(shasum -a 256 <"$dir/archive"); fi
 got=${got%% *}
 [ "$got" = "$sha" ] || { echo "jdk.sh: $url is $got, not the pinned $sha" >&2; exit 1; }
-if [ "$archive" = zip ]; then unzip -q "$dir/archive" -d "$dir/unpacked"; else tar -xzf "$dir/archive" -C "$dir/unpacked"; fi
+# Windows' own tar reads a zip; Git's bash has no unzip, and its GNU tar reads none.
+if [ "$archive" = zip ]; then tar=$(cygpath -u "$SYSTEMROOT/System32/tar.exe"); else tar=tar; fi
+"$tar" -xf "$dir/archive" -C "$dir/unpacked"
 rm "$dir/archive"
 top=("$dir"/unpacked/*)
 printf '%s\n' "${top[0]}${sub:+/$sub}"
