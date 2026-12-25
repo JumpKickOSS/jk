@@ -2,11 +2,13 @@
 # published at https://jumpkick.build/releases/<version>/SHA256SUMS. The version is the one its
 # file names carry. These digests are what a download is checked against; nothing the site says at
 # build time is believed. packs/java/move-pin.sh <version> writes this file.
-37ad84b0294b8c85c4a554a80b9841423e7c2a2ab911dadb1cff2d7f64a25d9a  jk-0.74.0-darwin-amd64.tar.gz
-4bd093623123474381dc679f113fb788e4be88a10927d13e6f33e284f348bd5c  jk-0.74.0-darwin-arm64.tar.gz
-a97368a454b089f4b1d46730c24e12ec6c065c66db5b298b14a95fc2eaf88921  jk-0.74.0-linux-amd64.tar.gz
-d9b904371c3ac4c55b92f8a2743848516cbec56b4d41b5a91b184cabd888a1ec  jk-0.74.0-linux-arm64.tar.gz
-a831c15489f9b2a5640aaa84e8c3fd8edeecfe26fc9534cd02a0f76d6e6af678  jk-0.74.0-windows-amd64.zip
-5d3c1b7254d13d32d76d18e9f34962367e3641e078eabf581cea33448bb3472a  jk-0.74.0-windows-arm64.zip
-b0228ba4b54ceb0f9377b893bae62dc51237ba15a0f21246fa8985fadb1f33d6  jk-pack-java-0.74.0.tar.gz
-9ce9dcd90ea849e42f3d7828d4689fedcca87e23c59659d0d26dd91eb8f04273  jk-repo-0.74.0.sha256
+7da3d4ae2461a8b4558c2387a6091c9bfc4eef06891bb6afa569ddc6e0d37348  install.ps1
+141dcc28ea0264fb26e375987351e05a2792b4fdf9aee6b084bd3fdfaf8067fa  install.sh
+8b0355a5c93b1f1c58e86e25df0ce07d78424c44d6130a0f78f499445e5c2c7e  jk-0.74.3-darwin-amd64.tar.gz
+e9d27faf3e0c27b6fca8c3a14f235bd6531f07c2d497d94cb1171348e07bd5f3  jk-0.74.3-darwin-arm64.tar.gz
+01467d990cc1252159e2bfccda8b4f2e6177a01e19d66777cabd04ba1ae094be  jk-0.74.3-linux-amd64.tar.gz
+c343d9220337272d16fb97482d6e251fed5d71d1975266b282a25a4e9bc24295  jk-0.74.3-linux-arm64.tar.gz
+d578c6b3300ab06d85a507ceb2c4d4607e0f728e4613932f64b292afc1d44578  jk-0.74.3-windows-amd64.zip
+95e32d0ef5025c22688281fb2e4f8d91acea886e07223e0735664ff74ee0cf8f  jk-0.74.3-windows-arm64.zip
+226010d6b7a77153ce861ebe2a3de7036a1dcd5cfdf443392884fb8113de68e3  jk-pack-java-0.74.3.tar.gz
+70bf37c601a39223f4283e19352e7d4a425ca7fb90e1158b35e5c1234cd4060a  jk-repo-0.74.3.sha256

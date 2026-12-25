@@ -42,7 +42,9 @@ templates=${2:-}
 case "$templates" in ""|--templates) ;; *) echo "usage: test-seed.sh <build home> [--templates]" >&2; exit 2 ;; esac
 buildenv=$("$here/build-home.sh" "$dir")
 dir=$(cd "$dir" && pwd)
-if [ ! -f "$dir/.test-seeded-7" ]; then
+# In the jk home, which build-home.sh empties with the store when the pin moves.
+seeded=$dir/jkhome/.test-seeded-8
+if [ ! -f "$seeded" ]; then
     p=$dir/tmp/test-seed
     rm -rf "$p"
     mkdir -p "$p/src/main/java/fx" "$p/src/test/java/fx"
@@ -131,7 +133,7 @@ EOF
         # shellcheck disable=SC2086
         (cd "$project" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
     done
-    : > "$dir/.test-seeded-7"
+    : > "$seeded"
 fi
 printf 'JK_HOME=%s\nJK_STORE_DIR=%s\nJK_M2_LOCAL=%s\n' "$dir/jkhome" "$dir/jkhome/store" "$dir/m2/repository"
 [ "$templates" = --templates ] || exit 0

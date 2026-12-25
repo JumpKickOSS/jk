@@ -35,11 +35,6 @@ assertj-core = "3.27.7"
 jqwik = "1.10.2"
 junit-jupiter = "6.1.3"
 
-[test]
-# No test reads this. It stays until the released jk next writes jk-lock.toml, whose inputs it is
-# part of.
-env = ["JK_LOCK_CORPUS"]
-
 [java.test]
 # SessionBoundary lives here: compile-test-fixtures, never a main jar.
 fixtures = true

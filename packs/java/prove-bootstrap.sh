@@ -82,19 +82,7 @@ if ! diff "$work/pins.committed" "$work/pins.stage2"; then
     echo "prove-bootstrap.sh: this pack locks other files than packs/java/jvm/jk-lock.toml pins" >&2
     exit 1
 fi
-# Which jars each plugin is laid down with: the released pack's answer on the checkout, whose lock
-# pins the same files as the copy's (just compared). The pack under proof builds here, but the
-# released jk does not send the outputRoot its ide/model needs. So ide/model is outside this proof
-# until the pin moves to a release that sends it: then delete this step and JK_PACK_MODEL.
-# shellcheck disable=SC2086 # one VAR=value per word is wanted
-(cd "$here/jvm" && env $buildenv "$jk" ide --print-model --no-sources) > "$work/model.released"
-"$here/build-home.sh" "$JK_PACK_BUILD_HOME" --stop # started without the pack under proof
-sed "s|$here/jvm|$tree|g" "$work/model.released" > "$work/model.json"
-if ! grep -qF "\"wsRoot\":\"$tree\"" "$work/model.json" || grep -qF "$here/jvm" "$work/model.json"; then
-    echo "prove-bootstrap.sh: the released pack's model does not name $tree: its plugins would be stage 1's" >&2
-    exit 1
-fi
-JK_PACK_MODEL="$work/model.json" JK_PACK_BUILT_BY="$work/packs" "$work/src/packs/java/assemble.sh"
+JK_PACK_BUILT_BY="$work/packs" "$work/src/packs/java/assemble.sh"
 differ=0
 for d in lib plugins; do
     # lib/SOURCE names the checkout a pack was built in.
