@@ -62,6 +62,11 @@ func busy(t *testing.T, n int) {
 // TestLimitIsTheParsesCPUTime fails.
 const stoppedAttempts = 3
 
+// wholeAttempts is how many attempts TestLimitIsTheParsesCPUTime gives a parse that fits its limit
+// to prove something: one stopped once it had used the CPU parseTree allows it was stopped as it
+// should be, and one done within the limit's wall time would be whole under a wall limit too.
+const wholeAttempts = 10
+
 // The limit counts the parse's own CPU time, not the wall time a busy machine stretches it to:
 // with every core busy, a file whose parse fits its limit is read whole (and is neither partial
 // nor stopped); one whose parse does not is still stopped, its runs' CPU under its own parse's.
@@ -91,28 +96,47 @@ func TestLimitIsTheParsesCPUTime(t *testing.T) {
 			x := NewJava(Options{Deadline: tt.limit}).(*extractor)
 			runtime.LockOSThread()
 			defer runtime.UnlockOSThread()
+			extract := func() (file graph.File, wall, cpu time.Duration) {
+				t.Helper()
+				start := time.Now()
+				c0, _ := threadCPU()
+				f, err := x.Extract("big/Big.java", src)
+				c1, _ := threadCPU()
+				wall, cpu = time.Since(start), c1-c0
+				if err != nil {
+					t.Fatal(err)
+				}
+				file = f.Files[0]
+				t.Logf("quiet parse %v of CPU, limit %v: wall %v, CPU %v, partial %v, stopped %v", c, tt.limit, wall, cpu, file.Partial, file.Stopped)
+				return file, wall, cpu
+			}
+			if tt.whole {
+				// The CPU a parse is charged under load is not the quiet parse's: a run cut short
+				// starts over, the caches are another thread's between slices, and Windows charges
+				// whole clock ticks (15.6 ms) to whoever runs at the tick. parseTree stops a parse
+				// whose runs' CPU reached the limit, or one run's half its wall time, which is the
+				// limit or more: never one that used less than half the limit. It reads the same
+				// clock inside this measurement, so less than that here is less there.
+				for range wholeAttempts {
+					file, wall, u := extract()
+					switch {
+					case file.Partial && !file.Stopped:
+						t.Fatalf("a parse of %v CPU under a %v limit is partial, and nothing stopped it", c, tt.limit)
+					case file.Stopped && u < tt.limit/2:
+						t.Fatalf("a parse was stopped at %v of CPU, under half its %v limit, after %v of wall", u, tt.limit, wall)
+					case !file.Stopped && wall > tt.limit:
+						return
+					}
+				}
+				t.Fatalf("none of %d attempts says whether the limit counts CPU: each was stopped for the CPU it used or ended within the limit in wall time", wholeAttempts)
+			}
 			// A stopped parse's CPU is its runs' together, each from the start of the file, and
 			// the last run is bounded by its wall time only (parseTree): a runner whose load
 			// changes mid-parse (starved in the early runs, the CPU back in the last) spends up
 			// to a whole parse's CPU, once. Runs that add up without limit do so every time.
 			var used []time.Duration
 			for range stoppedAttempts {
-				start := time.Now()
-				c0, _ := threadCPU()
-				f, err := x.Extract("big/Big.java", src)
-				c1, _ := threadCPU()
-				wall, u := time.Since(start), c1-c0
-				if err != nil {
-					t.Fatal(err)
-				}
-				file := f.Files[0]
-				t.Logf("quiet parse %v of CPU, limit %v: wall %v, CPU %v, partial %v, stopped %v", c, tt.limit, wall, u, file.Partial, file.Stopped)
-				if tt.whole && (file.Partial || file.Stopped) {
-					t.Errorf("a parse of %v CPU under a %v limit, %v of wall: partial %v, stopped %v", c, tt.limit, wall, file.Partial, file.Stopped)
-				}
-				if tt.whole {
-					return
-				}
+				file, _, u := extract()
 				if !file.Partial || !file.Stopped {
 					t.Errorf("a parse of %v CPU under a %v limit: partial %v, stopped %v", c, tt.limit, file.Partial, file.Stopped)
 				}
