@@ -45,8 +45,8 @@ version = "0.1.0"
 checksum = "sha256:8799b029…"
 closure = [
   "com.example:hello-extra:1.0 sha256:4c1e…",
-  "cc.jumpkick:jk-plugin-sdk:0.74.1 sha256:3747…",
-  "cc.jumpkick:jk-host:0.74.1 sha256:31f3…",
+  "cc.jumpkick:jk-plugin-sdk:0.74.2 sha256:3747…",
+  "cc.jumpkick:jk-host:0.74.2 sha256:31f3…",
 ]
 members = ["greeter"]
 source = "acme+https://repo.example.com/maven/"
