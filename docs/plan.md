@@ -784,6 +784,22 @@ lock to what 0.60.0 read, and every bench arm that ran a Java-only jk are gone.
 `prove-bootstrap.sh` builds the pack again with the pack just built and compares the two byte for
 byte.
 
+**Released: 0.74.1 (2026-12-25).** Tag `v0.74.1` on `0206a5af0`. Full CI on the commit (run
+51781997454): every Linux and Windows job green; its macOS jobs did not run (GitHub cancelled the
+node seed), so the checks and the end-to-end suite ran on a Mac by hand: two failures, one a test
+that reads a sentence macOS's memory pressure changes, one a shell that machine lacks. The release
+workflow's build and `rehearse.sh` were rehearsed one step earlier, on `493128a0b`. The release run
+51799872507, the site, the plugin SDK and the installers uploaded, the GitHub release marked latest.
+`verify-release` fails on it (51803744786) and will daily: `SHA256SUMS` lists `install.sh` and
+`install.ps1` since this release, and the release workflow attested every other file it lists but not
+these two. Every ed25519 signature and Sigstore bundle verified, and the provenance of every other
+file and of `SHA256SUMS`, which holds the two digests. The workflow attests them from the next release on. From clean homes the
+installer installed it and a new Java project built, tested and guarded on the pack fetched at first
+use on Linux, macOS arm64 and Windows, where `jk.exe`'s Authenticode signature is valid. An installed
+0.74.0 updated to it; its Java project was locked, tested and guarded once `jk-guards.toml` named the
+starter guard pack at 0.74.1, as the release notes say. The tap and the bucket hold it, as scripts,
+and both were installed from.
+
 **Released: 0.74.0 (2026-12-22).** Tag `v0.74.0` on `2b0ab509`. Full CI green on `18b6dc94` (run
 51028160016), from which the tag differs only in a unit test, the release workflow and its
 documentation; the push's checks green on the tag's commit; `rehearse.sh` passed on it (the published
