@@ -428,6 +428,8 @@ func TestBackgroundUpdateWithdrawal(t *testing.T) {
 // never the current version or the rollback target.
 func TestInstalledVersionsCleanup(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
+	// The daemon does the same cleanup once idle: held off, or a slow machine finds 2.0.0 gone.
+	h.vars = append(h.vars, "JKD_MAINTAIN_AFTER=1h")
 	dir := fixture(t, "duo")
 	for _, v := range []string{"", "2.0.1", "2.0.2"} {
 		if v != "" {
