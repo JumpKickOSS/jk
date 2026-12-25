@@ -117,7 +117,8 @@ main() {
   [ -z "$with" ] || [ -z "${JK_INSTALL_PLATFORM:-}" ] || die "--with-java installs packs with the installed jk, which runs on its own platform: run jk pack install java there"
 
   tmp="$(mktemp -d "${TMPDIR:-/var/tmp}/jk-install.XXXXXX")"
-  trap 'rm -rf "$tmp"' EXIT INT TERM
+  part=""
+  trap 'rm -rf "$tmp" ${part:+"$part"}' EXIT INT TERM
 
   # sshpub KEY: an OpenSSH ssh-ed25519 line for a base64 raw 32-byte key, or failure.
   # The wire form is string "ssh-ed25519" || string <32 bytes>, then base64. 51 bytes encode to
@@ -204,16 +205,28 @@ main() {
   # release key, before it makes this version current (now or at a rollback).
   cp "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig" "$part/"
   # One unpacked before from the same archive, its files unchanged, is kept (a daemon of that
-  # version reads its packs there); anything else goes aside and the new one in.
-  if [ -f "$dest/INSTALLED" ] && cmp -s "$dest/INSTALLED" "$part/INSTALLED"; then
-    rm -rf "$part"
-  else
-    old="$dest.old-${tmp##*.}"
-    [ ! -e "$dest" ] || mv "$dest" "$old" || [ ! -e "$dest" ] || die "cannot replace $dest"
-    mv "$part" "$dest"
-    # Another run's, placed since the look above, took this one inside it: that one stays.
-    rm -rf "$old" "${dest:?}/${part##*/}"
-  fi
+  # version reads its packs there); anything else goes aside and the new one in. Another run may
+  # place its own at any point: what is there is looked at again, never taken for a failure.
+  old="$dest.old-${tmp##*.}"
+  tries=0
+  while :; do
+    if [ -e "$dest" ]; then
+      if cmp -s "$dest/INSTALLED" "$part/INSTALLED"; then
+        rm -rf "$part"
+        break
+      fi
+      rm -rf "$old"
+      mv "$dest" "$old" || [ ! -e "$dest" ] || die "cannot replace $dest"
+    fi
+    why="$(mv "$part" "$dest" 2>&1)" && break
+    tries=$((tries + 1))
+    [ -e "$dest" ] && [ "$tries" -lt 5 ] && continue
+    # The one set aside goes back.
+    [ -e "$dest" ] || [ ! -e "$old" ] || mv "$old" "$dest" || :
+    die "cannot put jk $version in place: $why"
+  done
+  # A version placed just before the move took this one inside it: that one stays.
+  rm -rf "$old" "${dest:?}/${part##*/}"
   if [ -n "${issued:-}" ] && [ "$issued" -gt "${seen:-0}" ]; then
     printf '%s\n' "$issued" >"$home/versions/latest-issued"
   fi

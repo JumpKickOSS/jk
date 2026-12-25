@@ -108,6 +108,43 @@ func TestLauncherTwoFirstRuns(t *testing.T) {
 	}
 }
 
+// TestInstallerPlacedByAnother: an installer that finds its version placed by another run just before
+// its own move, which the system then refuses (a rename onto a directory that is not empty), keeps
+// that one and goes on; a move that fails for another reason is said, and leaves nothing behind.
+func TestInstallerPlacedByAnother(t *testing.T) {
+	parallel(t, generalSlots)
+	jk, site := launcher(t), launcherSite(t)
+	mv, err := exec.LookPath("mv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, place, why string }{
+		{"placed", `cp -R "$1" "$2"`, "Directory not empty"},
+		{"refused", ":", "Permission denied"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, tools := newEnv(t), t.TempDir()
+			script := "#!/bin/sh\ncase \"$1\" in\n*.part-*)\n  " + tc.place + "\n  echo \"mv: " + tc.why +
+				"\" >&2\n  exit 1 ;;\nesac\nexec '" + mv + "' \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(tools, "mv"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			env := append([]string{"PATH=" + tools + string(os.PathListSeparator) + os.Getenv("PATH")}, site...)
+			got := e.run(t.TempDir(), env, jk, "--version")
+			left, _ := filepath.Glob(filepath.Join(e.home, "versions", "*2.0.0*"))
+			if tc.name == "placed" {
+				if got.code != 0 || got.stdout != "jk 2.0.0\n" || len(left) != 1 {
+					t.Errorf("%s\nversions holds %v, want 2.0.0 alone", got, left)
+				}
+				return
+			}
+			if got.code != 1 || !strings.Contains(got.stderr, "cannot put jk 2.0.0 in place: mv: "+tc.why) || len(left) != 0 {
+				t.Errorf("%s\nversions holds %v, want nothing", got, left)
+			}
+		})
+	}
+}
+
 // TestLauncherPassesThrough: the home's jk gets the arguments as given, stdin and the environment,
 // and its exit code is the launcher's; jkx runs the home's jkx.
 func TestLauncherPassesThrough(t *testing.T) {
