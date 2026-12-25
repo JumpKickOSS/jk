@@ -4,8 +4,16 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
-## Unreleased
+## 0.74.2
 
+This release replaces 0.74.1, which is withdrawn: a jk on it moves to this one. What 0.74.1's section
+says of coming from 0.74.0 holds, with 0.74.2 for the version.
+
+A project that extends a starter guard pack names this version first:
+`cc.jumpkick.guards:<name>:0.74.2` in `[guards] extends` of `jk-guards.toml`, then `jk lock`.
+
+- **`install.sh` and `install.ps1` have build provenance,** as every other file of a release has:
+  `gh attestation verify` proves all of it.
 - **A `JAVA_HOME` that is no JDK is said.** jk passes over a home without `javac` for another JDK, as
   before, and now names it and what it lacks: in `jk doctor` and `jk toolchain list`, under a build's
   `-v` and `-O jsonl`, and in the error when no other JDK is found.

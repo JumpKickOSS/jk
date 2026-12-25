@@ -35,7 +35,7 @@ public final class PackHostMain {
      * The version the descriptor reports: the jk release this pack ships in (a release build refuses
      * a pack whose describe.json names another, internal/release/dist), and the key scheme's version.
      */
-    static final String VERSION = "0.74.1";
+    static final String VERSION = "0.74.2";
 
     /** The pack and worker contract this host and its workers speak (protocol.ContractVersion in jkd). */
     static final String CONTRACT = "pack/3";
