@@ -382,8 +382,11 @@ func TestNodeTSHostCancelledCheckKeepsTheHost(t *testing.T) {
 		t.Fatalf("the build after: %s\njkd log:\n%s", r, e.jkdLogTail())
 	}
 	starts, checks := e.tsHostLogWith(2)
-	if len(starts) != 1 || !checks[len(checks)-1].warm {
-		t.Fatalf("after the cancel: starts %v, checks %v; want the one host, warm", starts, checks)
+	// On a machine short of memory jkd asks the host for what it keeps warm, and says so.
+	b, _ := os.ReadFile(transport.Paths(e.home).Log)
+	gaveBack := strings.Contains(string(b), "worker node/ts (app) gave back what it keeps warm")
+	if len(starts) != 1 || !checks[len(checks)-1].warm && !gaveBack {
+		t.Fatalf("after the cancel: starts %v, checks %v; want the one host, warm; jkd log:\n%s", starts, checks, e.jkdLogTail())
 	}
 }
 
