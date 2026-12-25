@@ -46,6 +46,14 @@ class MavenRepoCredentialRefreshTest {
     private static final class TokenChecking implements RepoTransport {
         final AtomicReference<String> accepted = new AtomicReference<>();
         final List<String> tokensSeen = Collections.synchronizedList(new ArrayList<>());
+
+        /**
+         * The tokens of the POM's own requests, in order. Its checksums are read beside it: one started
+         * with the refused token and dropped with that attempt can still reach the server after the
+         * attempt that succeeds.
+         */
+        final List<String> pomTokens = Collections.synchronizedList(new ArrayList<>());
+
         final Map<String, byte[]> served;
 
         final URI base;
@@ -76,6 +84,7 @@ class MavenRepoCredentialRefreshTest {
         public Optional<byte[]> fetch(URI uri, RepoCredential credential) throws IOException {
             String token = credential instanceof RepoCredential.Bearer b ? b.token() : "<none>";
             tokensSeen.add(token);
+            if (uri.getPath().endsWith(".pom")) pomTokens.add(token);
             if (!token.equals(accepted.get())) throw new HttpStatusException(401, uri);
             String rel = base.relativize(uri).getPath();
             return Optional.ofNullable(served.get(rel));
@@ -125,20 +134,25 @@ class MavenRepoCredentialRefreshTest {
         repo.fetchPom(Coordinate.of("com.acme", "lib", "1.0"));
 
         assertThat(refreshes).hasValue(1);
-        assertThat(transport.tokensSeen).first().isEqualTo("token-1");
-        assertThat(transport.tokensSeen).last().isEqualTo("token-2");
+        assertThat(transport.pomTokens).containsExactly("token-1", "token-2");
         assertThat(repo.credential()).isEqualTo(new RepoCredential.Bearer("token-2"));
     }
 
     /**
      * A stored artifact whose published checksum is refused with an expired helper credential is
-     * confirmed with a fresh one, and the repository stays in the job for the next request.
+     * confirmed with a fresh one, and the repository stays in the job for the next request. Its memo
+     * keeps no published checksum here: with one, nothing is asked of the repository.
      */
     @Test
     void a_refused_checksum_of_a_stored_artifact_refreshes_the_credential(@TempDir Path tmp) throws Exception {
         TokenChecking transport = new TokenChecking("token-1", LOOPBACK);
         Coordinate lib = Coordinate.of("com.acme", "lib", "1.0");
-        repo(transport, tmp, "token-1").fetchArtifact(lib);
+        MavenRepo before = repo(transport, tmp, "token-1");
+        before.fetchArtifact(lib);
+        Path memoFile = ArtifactMemo.jkPath(before.storeDir(), MavenLayout.artifactPath(lib));
+        ArtifactMemo memo = ArtifactMemo.read(memoFile).orElseThrow();
+        assertThat(memo.published()).isNotNull();
+        new ArtifactMemo(memo.coordinate(), memo.mtimeMillis(), memo.size(), memo.sha256(), null, true).write(memoFile);
         transport.accepted.set("token-2");
         AtomicInteger refreshes = new AtomicInteger();
         MavenRepo repo = repo(transport, tmp, "token-1").refreshingCredentialWith(() -> {
@@ -148,10 +162,11 @@ class MavenRepoCredentialRefreshTest {
         assertThat(repo.passable()).isTrue();
 
         repo.fetchArtifact(lib);
+        assertThat(refreshes).hasValue(1);
         repo.fetchPom(lib);
 
         assertThat(refreshes).hasValue(1);
-        assertThat(transport.tokensSeen).last().isEqualTo("token-2");
+        assertThat(transport.pomTokens).containsExactly("token-2");
     }
 
     /** An expired helper credential refused for a version list is refreshed, not answered from a stale copy. */
