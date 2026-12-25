@@ -1235,11 +1235,19 @@ public final class MavenPackageSource implements PackageSource {
     public void warmExpandedVersions(List<String> pkgs) {
         CountDownLatch done = new CountDownLatch(pkgs.size());
         for (String pkg : pkgs) {
-            prefetches.submit(() -> {
-                try {
-                    expandedVersions(pkg);
-                } finally {
-                    done.countDown();
+            prefetches.submit(new PrefetchPool.Work() {
+                @Override
+                public void run() throws Exception {
+                    try {
+                        expandedVersions(pkg);
+                    } finally {
+                        done.countDown();
+                    }
+                }
+
+                @Override
+                public void dropped() {
+                    done.countDown(); // the pass reads this catalog itself
                 }
             });
         }

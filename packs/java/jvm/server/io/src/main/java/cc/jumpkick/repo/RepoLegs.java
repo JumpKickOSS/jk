@@ -188,9 +188,9 @@ final class RepoLegs {
         };
         try {
             pool.execute(body);
-        } catch (RuntimeException rejected) {
+        } catch (RuntimeException | Error notStarted) {
             if (owned.compareAndSet(false, true)) legEnded(host, leg);
-            throw rejected;
+            throw notStarted;
         }
         return leg;
     }

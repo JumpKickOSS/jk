@@ -15,9 +15,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
@@ -55,14 +57,8 @@ class ArtifactMaterializerTest {
             }
         });
 
-        List<Map.Entry<String, Resolution.ResolvedModule>> ordered = new ArrayList<>();
-        Map<String, EnumSet<Scope>> tags = new HashMap<>();
-        for (int i = 0; i < rows; i++) {
-            String key = "com.example:lib" + i + "@1.0";
-            ordered.add(Map.entry(
-                    key, new Resolution.ResolvedModule("com.example:lib" + i, "1.0", List.of(), Map.of(), List.of())));
-            tags.put(key, EnumSet.of(Scope.MAIN));
-        }
+        var ordered = ordered(rows);
+        var tags = tags(rows);
 
         List<Lockfile.Artifact> out = new ArtifactMaterializer(assembler, progress).materialize(ordered, tags);
 
@@ -95,21 +91,9 @@ class ArtifactMaterializerTest {
             Thread.sleep(10);
             return row(mod);
         };
-        LockProgress progress = new LockProgress(new ResolveObserver() {
-            @Override
-            public void onTotal(int total) {}
-
-            @Override
-            public void onPackage(String module, String version) {}
-        });
-        List<Map.Entry<String, Resolution.ResolvedModule>> ordered = new ArrayList<>();
-        Map<String, EnumSet<Scope>> tags = new HashMap<>();
-        for (int i = 0; i < rows; i++) {
-            String key = "com.example:lib" + i + "@1.0";
-            ordered.add(Map.entry(
-                    key, new Resolution.ResolvedModule("com.example:lib" + i, "1.0", List.of(), Map.of(), List.of())));
-            tags.put(key, EnumSet.of(Scope.MAIN));
-        }
+        LockProgress progress = silent();
+        var ordered = ordered(rows);
+        var tags = tags(rows);
 
         List<Lockfile.Artifact> out =
                 new ArtifactMaterializer(assembler, progress, counting).materialize(ordered, tags);
@@ -136,23 +120,11 @@ class ArtifactMaterializerTest {
             }
             return row(mod);
         };
-        List<Map.Entry<String, Resolution.ResolvedModule>> ordered = new ArrayList<>();
-        Map<String, EnumSet<Scope>> tags = new HashMap<>();
-        for (int i = 0; i < rows; i++) {
-            String key = "com.example:lib" + i + "@1.0";
-            ordered.add(Map.entry(
-                    key, new Resolution.ResolvedModule("com.example:lib" + i, "1.0", List.of(), Map.of(), List.of())));
-            tags.put(key, EnumSet.of(Scope.MAIN));
-        }
+        var ordered = ordered(rows);
+        var tags = tags(rows);
         List<Future<List<Lockfile.Artifact>>> locks = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
-            LockProgress progress = new LockProgress(new ResolveObserver() {
-                @Override
-                public void onTotal(int total) {}
-
-                @Override
-                public void onPackage(String module, String version) {}
-            });
+            LockProgress progress = silent();
             locks.add(JkThreads.platform()
                     .submit(() -> new ArtifactMaterializer(assembler, progress).materialize(ordered, tags)));
         }
@@ -167,30 +139,115 @@ class ArtifactMaterializerTest {
 
     @Test
     void a_failed_row_gives_its_slot_back_and_fails_the_lock() {
-        List<Map.Entry<String, Resolution.ResolvedModule>> ordered = new ArrayList<>();
-        Map<String, EnumSet<Scope>> tags = new HashMap<>();
-        for (int i = 0; i < DownloadSlots.width() * 2; i++) {
-            String key = "com.example:lib" + i + "@1.0";
-            ordered.add(Map.entry(
-                    key, new Resolution.ResolvedModule("com.example:lib" + i, "1.0", List.of(), Map.of(), List.of())));
-            tags.put(key, EnumSet.of(Scope.MAIN));
-        }
+        var ordered = ordered(DownloadSlots.width() * 2);
+        var tags = tags(DownloadSlots.width() * 2);
         ArtifactMaterializer.RowAssembler failing = (mod, t, abort) -> {
             throw new IOException("no such file");
         };
-        LockProgress progress = new LockProgress(new ResolveObserver() {
-            @Override
-            public void onTotal(int total) {}
-
-            @Override
-            public void onPackage(String module, String version) {}
-        });
+        LockProgress progress = silent();
 
         // More failing locks than there are slots: one lost per lock would leave the last waiting.
         for (int i = 0; i <= DownloadSlots.width(); i++) {
             assertThatThrownBy(() -> new ArtifactMaterializer(failing, progress).materialize(ordered, tags))
                     .hasMessageContaining("no such file");
         }
+    }
+
+    /** One lock's slow row does not hold back its other rows once another lock gives its slots back. */
+    @Test
+    void a_slot_another_lock_frees_starts_a_row_beside_a_slow_one() throws Exception {
+        int rows = 3;
+        CountDownLatch slowRuns = new CountDownLatch(1);
+        CountDownLatch endSlow = new CountDownLatch(1);
+        CountDownLatch othersRan = new CountDownLatch(rows - 1);
+        ArtifactMaterializer.RowAssembler assembler = (mod, tags, abort) -> {
+            if (mod.module().equals("com.example:lib0")) {
+                slowRuns.countDown();
+                endSlow.await();
+            } else {
+                othersRan.countDown();
+            }
+            return row(mod);
+        };
+        // The other lock: every slot but the one the slow row takes.
+        int held = DownloadSlots.width() - 1;
+        for (int i = 0; i < held; i++) DownloadSlots.acquire();
+        Future<List<Lockfile.Artifact>> lock;
+        try {
+            lock = JkThreads.platform()
+                    .submit(() -> new ArtifactMaterializer(assembler, silent()).materialize(ordered(rows), tags(rows)));
+            assertThat(slowRuns.await(20, TimeUnit.SECONDS)).isTrue();
+            // Long enough that the lock has looked for a second slot, found none and is waiting.
+            Thread.sleep(100);
+            assertThat(othersRan.getCount()).isEqualTo(rows - 1);
+        } finally {
+            for (int i = 0; i < held; i++) DownloadSlots.release();
+        }
+        try {
+            assertThat(othersRan.await(20, TimeUnit.SECONDS))
+                    .as("the other rows ran while the first still did")
+                    .isTrue();
+        } finally {
+            endSlow.countDown();
+        }
+        assertThat(lock.get(20, TimeUnit.SECONDS))
+                .extracting(Lockfile.Artifact::name)
+                .containsExactly(names(rows));
+    }
+
+    @Test
+    void a_row_no_thread_could_be_started_for_fails_the_lock_once_its_siblings_have_ended() {
+        CountDownLatch refused = new CountDownLatch(1);
+        AtomicInteger started = new AtomicInteger();
+        AtomicBoolean siblingEnded = new AtomicBoolean();
+        Executor onlyOne = task -> {
+            if (started.getAndIncrement() > 0) {
+                refused.countDown();
+                throw new OutOfMemoryError("unable to create native thread");
+            }
+            JkThreads.platform().execute(task);
+        };
+        ArtifactMaterializer.RowAssembler assembler = (mod, tags, abort) -> {
+            refused.await();
+            Thread.sleep(200);
+            siblingEnded.set(true);
+            return row(mod);
+        };
+
+        // More locks than there are slots: one lost per lock would leave the last waiting.
+        for (int i = 0; i <= DownloadSlots.width(); i++) {
+            started.set(i == 0 ? 0 : 1);
+            assertThatThrownBy(() ->
+                            new ArtifactMaterializer(assembler, silent(), onlyOne).materialize(ordered(4), tags(4)))
+                    .isInstanceOf(OutOfMemoryError.class);
+            assertThat(siblingEnded).as("no row still writes").isTrue();
+        }
+    }
+
+    private static List<Map.Entry<String, Resolution.ResolvedModule>> ordered(int rows) {
+        List<Map.Entry<String, Resolution.ResolvedModule>> ordered = new ArrayList<>();
+        for (int i = 0; i < rows; i++) {
+            ordered.add(Map.entry(
+                    "com.example:lib" + i + "@1.0",
+                    new Resolution.ResolvedModule("com.example:lib" + i, "1.0", List.of(), Map.of(), List.of())));
+        }
+        return ordered;
+    }
+
+    private static Map<String, EnumSet<Scope>> tags(int rows) {
+        Map<String, EnumSet<Scope>> tags = new HashMap<>();
+        for (int i = 0; i < rows; i++) tags.put("com.example:lib" + i + "@1.0", EnumSet.of(Scope.MAIN));
+        return tags;
+    }
+
+    private static LockProgress silent() {
+        return new LockProgress(new ResolveObserver() {
+            @Override
+            public void onTotal(int total) {}
+
+            @Override
+            public void onPackage(String module, String version) {}
+        });
     }
 
     private static String[] names(int rows) {

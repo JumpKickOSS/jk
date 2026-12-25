@@ -2,6 +2,7 @@
 package cc.jumpkick.repo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.SessionContext;
@@ -89,6 +90,24 @@ class RepoGroupLegSlotsTest {
         assertThat(DownloadSlots.legsAvailable(host))
                 .as("a completed leg's cancel is a no-op")
                 .isEqualTo(legs);
+    }
+
+    @Test
+    void a_leg_no_thread_could_be_started_for_gives_its_slot_back() throws Exception {
+        String host = "no-thread.example.org";
+        int legs = DownloadSlots.legsAvailable(host);
+        DownloadSlots.acquireLeg(host);
+
+        assertThatThrownBy(() -> RepoLegs.pooledLeg(
+                        body -> {
+                            throw new OutOfMemoryError("unable to create native thread");
+                        },
+                        host,
+                        () -> "never"))
+                .isInstanceOf(OutOfMemoryError.class);
+
+        assertThat(DownloadSlots.legsAvailable(host)).isEqualTo(legs);
+        assertThat(RepoLegs.legsInFlight()).isZero();
     }
 
     /** A repository a mirror stands in for takes its leg slot on the mirror's host, the one it dials. */

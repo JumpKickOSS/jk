@@ -11,6 +11,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -79,6 +81,45 @@ class ArtifactFanOutTest {
 
         assertThatThrownBy(() -> ArtifactFanOut.concurrently(fetches)).isInstanceOf(FileNotFoundException.class);
         assertThat(await(cancelled)).as("the long fetch was interrupted").isTrue();
+    }
+
+    @Test
+    void a_fetch_no_thread_could_be_started_for_stops_the_ones_running() throws Exception {
+        CountDownLatch running = new CountDownLatch(1);
+        AtomicBoolean stopped = new AtomicBoolean();
+        AtomicInteger started = new AtomicInteger();
+        var pool = new ThreadPoolExecutor(3, 3, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+            @Override
+            public void execute(Runnable task) {
+                if (started.getAndIncrement() > 0) {
+                    try {
+                        running.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    throw new OutOfMemoryError("unable to create native thread");
+                }
+                super.execute(task);
+            }
+        };
+        try {
+            ArtifactFanOut.Fetch<String> held = () -> {
+                running.countDown();
+                try {
+                    new CountDownLatch(1).await();
+                    return "never";
+                } finally {
+                    stopped.set(true);
+                }
+            };
+            assertThatThrownBy(() -> ArtifactFanOut.concurrently(pool, List.of(held, held, held)))
+                    .isInstanceOf(OutOfMemoryError.class);
+            assertThat(stopped)
+                    .as("the fetch in flight ended before the call did")
+                    .isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

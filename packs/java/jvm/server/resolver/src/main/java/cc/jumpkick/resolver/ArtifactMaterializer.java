@@ -20,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
@@ -93,22 +94,26 @@ final class ArtifactMaterializer {
         int submitted = 0;
         int received = 0;
         while (received < n) {
-            MaterializeDone d;
+            @Nullable MaterializeDone d;
             try {
-                // With no row of its own running there is no done event to wake for: wait for a slot.
+                // With none of its rows running, this lock queues for a slot. With some, it takes what is
+                // free and waits for a done event, looking again for a slot another lock gave back.
                 while (submitted < n && !failed.get()) {
                     if (submitted == received) DownloadSlots.acquire();
                     else if (!DownloadSlots.tryAcquire()) break;
                     inFlight.add(submit(ordered.get(submitted), submitted, tagsByKey, failed, doneQ));
                     submitted++;
                 }
-                d = doneQ.take();
-            } catch (InterruptedException ie) {
+                d = submitted < n && !failed.get() ? doneQ.poll(SLOT_POLL_MS, TimeUnit.MILLISECONDS) : doneQ.take();
+            } catch (InterruptedException | RuntimeException | Error stopped) {
+                // The caller's interrupt, or a row no thread could be started for.
                 failed.set(true);
                 settle(inFlight);
-                Thread.currentThread().interrupt();
-                throw ie;
+                if (stopped instanceof InterruptedException)
+                    Thread.currentThread().interrupt();
+                throw stopped;
             }
+            if (d == null) continue;
             if (d.error != null) {
                 // Siblings are still writing into the CAS. Let them wind down
                 // before the failure propagates — `failed` makes unstarted tasks return at once
@@ -150,6 +155,9 @@ final class ArtifactMaterializer {
         }
         return List.of(arts);
     }
+
+    /** How long a lock with rows still to start waits for one of its own to end before it looks for a free slot. */
+    private static final long SLOT_POLL_MS = 10;
 
     /** One row's task, under the slot the caller took: the row, then the done event; the slot goes back first. */
     private CompletableFuture<?> submit(

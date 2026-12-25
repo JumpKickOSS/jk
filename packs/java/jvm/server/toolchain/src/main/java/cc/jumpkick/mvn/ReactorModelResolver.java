@@ -110,9 +110,9 @@ final class ReactorModelResolver implements WorkspaceModelResolver {
 
     /**
      * The effective models of several registered pom.xml files, keyed in the order given, built
-     * side by side under the caller's session, {@link DeclaredPins#walksInFlight()}
-     * at a time. A build that fails is rethrown here as it would be from {@link #effective}; an
-     * interrupt of the caller cancels the builds still running and surfaces as {@link
+     * side by side under the caller's session, {@link DeclaredPins#walksInFlight()} at a time. A
+     * build that fails is rethrown here as it would be from {@link #effective}; an interrupt of the
+     * caller cancels the builds still running and surfaces as {@link
      * RepoModelResolver.ReadInterrupted}.
      */
     Map<Path, EffectiveModel> effectiveAll(List<Path> pomFiles) {
@@ -124,10 +124,16 @@ final class ReactorModelResolver implements WorkspaceModelResolver {
         var session = SessionContext.current();
         List<Future<EffectiveModel>> pending = new ArrayList<>(pomFiles.size());
         ExecutorService pool = JkThreads.atMost(DeclaredPins.walksInFlight());
-        for (Path pomFile : pomFiles) {
-            pending.add(pool.submit(() -> SessionContext.where(session, () -> effective(pomFile))));
+        try {
+            for (Path pomFile : pomFiles) {
+                pending.add(pool.submit(() -> SessionContext.where(session, () -> effective(pomFile))));
+            }
+        } catch (RuntimeException | Error notStarted) {
+            pool.shutdownNow();
+            throw notStarted;
+        } finally {
+            pool.shutdown();
         }
-        pool.shutdown();
         for (int i = 0; i < pomFiles.size(); i++) {
             try {
                 out.put(pomFiles.get(i), pending.get(i).get());

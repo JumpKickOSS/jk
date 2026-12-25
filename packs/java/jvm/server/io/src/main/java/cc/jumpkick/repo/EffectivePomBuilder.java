@@ -21,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -37,6 +38,7 @@ public final class EffectivePomBuilder {
     static final int MAX_DEPTH = 16;
 
     private final RepoGroup repos;
+    private final Executor expansions;
     private final Map<String, Built> cache = new ConcurrentHashMap<>();
 
     /**
@@ -133,7 +135,13 @@ public final class EffectivePomBuilder {
     }
 
     public EffectivePomBuilder(RepoGroup repos) {
+        this(repos, JkThreads.platform());
+    }
+
+    /** Test seam: the pool BOM imports expand on. */
+    EffectivePomBuilder(RepoGroup repos, Executor expansions) {
         this.repos = Objects.requireNonNull(repos, "repos");
+        this.expansions = expansions;
     }
 
     /**
@@ -584,13 +592,14 @@ public final class EffectivePomBuilder {
     // --- merge helpers -----------------------------------------------------
 
     /** Threads expanding BOM imports at once, across every builder of the process. */
-    private static final Semaphore EXPANSIONS = new Semaphore(DownloadSlots.width());
+    static final Semaphore EXPANSIONS = new Semaphore(DownloadSlots.width());
 
     /**
      * Expand unique {@code import}-scoped BOM POMs keyed by GAV. One unique BOM stays on the caller
      * thread; several run on a thread each with independent cycle sets, while {@link #EXPANSIONS}
-     * has room. One left out for want of it is expanded by the caller, which then waits for nobody:
-     * expansions wait on expansions, so they may not queue for a thread.
+     * has room. One left out for want of it is expanded by the caller: an expansion holds its permit
+     * while it waits for the expansions it started, so none may wait for a permit. The caller may
+     * still join another thread's walk of the same POM ({@link #awaitShared}).
      */
     private Map<String, Built> buildBomImportsParallel(List<Coordinate> bomCoords, Set<String> visiting, int depth)
             throws IOException, InterruptedException {
@@ -605,27 +614,13 @@ public final class EffectivePomBuilder {
             return Map.of(only.toGav(), buildInternal(only, visiting, depth));
         }
         Map<String, CompletableFuture<Built>> futures = new LinkedHashMap<>();
-        for (var e : unique.entrySet()) {
-            if (!EXPANSIONS.tryAcquire()) break;
-            Set<String> childVisiting = new HashSet<>(visiting);
-            Coordinate bomCoord = e.getValue();
-            futures.put(
-                    e.getKey(),
-                    CompletableFuture.supplyAsync(
-                            () -> {
-                                try {
-                                    return buildInternal(bomCoord, childVisiting, depth);
-                                } catch (IOException | InterruptedException ex) {
-                                    throw new CompletionException(ex);
-                                } finally {
-                                    EXPANSIONS.release();
-                                }
-                            },
-                            JkThreads.platform()));
-        }
         Map<String, Built> out = new LinkedHashMap<>();
         Thread self = Thread.currentThread();
         try {
+            for (var e : unique.entrySet()) {
+                if (!EXPANSIONS.tryAcquire()) break;
+                futures.put(e.getKey(), expansion(e.getValue(), new HashSet<>(visiting), depth));
+            }
             joinExpansions(unique, futures, out, self);
         } finally {
             // Quiesce before returning OR throwing: an expansion future this thread broke away
@@ -649,6 +644,26 @@ public final class EffectivePomBuilder {
             }
         }
         return out;
+    }
+
+    /** One BOM expanded on a thread of its own, under the permit the caller took. */
+    private CompletableFuture<Built> expansion(Coordinate bom, Set<String> visiting, int depth) {
+        try {
+            return CompletableFuture.supplyAsync(
+                    () -> {
+                        try {
+                            return buildInternal(bom, visiting, depth);
+                        } catch (IOException | InterruptedException ex) {
+                            throw new CompletionException(ex);
+                        } finally {
+                            EXPANSIONS.release();
+                        }
+                    },
+                    expansions);
+        } catch (RuntimeException | Error notStarted) {
+            EXPANSIONS.release();
+            throw notStarted;
+        }
     }
 
     /**

@@ -205,17 +205,23 @@ public final class DeclaredPins {
         }
         Map<String, Future<@Nullable Walked>> pending = new LinkedHashMap<>();
         ExecutorService pool = JkThreads.atMost(walksInFlight());
-        for (Map.Entry<String, Set<String>> e : toWalk.entrySet()) {
-            String ga = e.getKey();
-            Set<String> versions = Set.copyOf(e.getValue());
-            pending.put(
-                    ga,
-                    pool.submit(() -> SessionContext.where(session, () -> {
-                        if (clock.nanos() >= deadline) return null;
-                        return walk(ga, versions, repos, refusals, clock, deadline);
-                    })));
+        try {
+            for (Map.Entry<String, Set<String>> e : toWalk.entrySet()) {
+                String ga = e.getKey();
+                Set<String> versions = Set.copyOf(e.getValue());
+                pending.put(
+                        ga,
+                        pool.submit(() -> SessionContext.where(session, () -> {
+                            if (clock.nanos() >= deadline) return null;
+                            return walk(ga, versions, repos, refusals, clock, deadline);
+                        })));
+            }
+        } catch (RuntimeException | Error notStarted) {
+            pool.shutdownNow();
+            throw notStarted;
+        } finally {
+            pool.shutdown();
         }
-        pool.shutdown();
         List<String> unchecked = new ArrayList<>();
         for (Map.Entry<String, Future<@Nullable Walked>> e : pending.entrySet()) {
             Set<String> versions = Objects.requireNonNull(toWalk.get(e.getKey()));

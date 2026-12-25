@@ -89,8 +89,8 @@ public final class ArtifactFanOut {
     /**
      * Every fetch, {@link DownloadSlots#width()} of them at once, answered in order, with no set
      * declared: for work whose parts are not files (a tool each), whose own fetches declare theirs.
-     * A part may fan out in turn, on threads of its own, but may wait for
-     * another part only once that one runs.
+     * A part may fan out in turn, on threads of its own, but may wait for another part only once that
+     * one runs.
      */
     public static <T> List<T> concurrently(List<Fetch<T>> fetches) throws IOException, InterruptedException {
         if (fetches.isEmpty()) return List.of();
@@ -102,7 +102,7 @@ public final class ArtifactFanOut {
         }
     }
 
-    private static <T> List<T> concurrently(ExecutorService pool, List<Fetch<T>> fetches)
+    static <T> List<T> concurrently(ExecutorService pool, List<Fetch<T>> fetches)
             throws IOException, InterruptedException {
         CompletionService<T> completions = new ExecutorCompletionService<>(pool);
         CountDownLatch stopped = new CountDownLatch(fetches.size());
@@ -110,17 +110,23 @@ public final class ArtifactFanOut {
         // reached it before it ran (a cancelled task that never started never runs its finally).
         List<AtomicBoolean> claimed = new ArrayList<>(fetches.size());
         List<Future<T>> pending = new ArrayList<>(fetches.size());
-        for (Fetch<T> f : fetches) {
-            AtomicBoolean mine = new AtomicBoolean();
-            claimed.add(mine);
-            pending.add(completions.submit(() -> {
-                if (!mine.compareAndSet(false, true)) throw new InterruptedException("cancelled before it ran");
-                try {
-                    return f.fetch();
-                } finally {
-                    stopped.countDown();
-                }
-            }));
+        try {
+            for (Fetch<T> f : fetches) {
+                AtomicBoolean mine = new AtomicBoolean();
+                claimed.add(mine);
+                pending.add(completions.submit(() -> {
+                    if (!mine.compareAndSet(false, true)) throw new InterruptedException("cancelled before it ran");
+                    try {
+                        return f.fetch();
+                    } finally {
+                        stopped.countDown();
+                    }
+                }));
+            }
+        } catch (RuntimeException | Error notStarted) {
+            for (int i = pending.size(); i < fetches.size(); i++) stopped.countDown();
+            cancelAndWait(pending, claimed, stopped);
+            throw notStarted;
         }
         Future<T> firstFailed = null;
         try {

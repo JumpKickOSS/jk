@@ -8,19 +8,23 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The speculative reads a {@link MavenPackageSource} runs ahead of the solver, drained by at most
- * {@link #workers} threads. A queue rather than a thread per submission: a reactor's roots or a
- * widening pass hand over hundreds of items at once, and a parked thread per item would hold its
- * stack and closure until a worker slot freed. A failed item is only logged: the solver's own read
- * surfaces real failures.
+ * {@link #workers} threads, and by at most four times that across every solve of the process. Work
+ * that finds all of those with other solves is dropped, never waited for: the solver reads what it
+ * needs itself. A queue rather than a thread per submission: a reactor's roots or a widening pass
+ * hand over hundreds of items at once, and a parked thread per item would hold its stack and closure
+ * until a worker slot freed. A failed item is only logged: the solver's own read surfaces real
+ * failures.
  */
 final class PrefetchPool {
 
     /**
-     * Workers draining the queue at once: half the {@linkplain DownloadSlots#width() download
+     * Workers draining one queue at once: half the {@linkplain DownloadSlots#width() download
      * slots}, at most {@value #WORKERS_CAP}. Each worker's POM chain fans out across repositories
      * and BOM imports into network legs that take leg slots, so the workers are sized to keep the
      * legs busy without outnumbering them.
@@ -38,15 +42,24 @@ final class PrefetchPool {
 
     private static final int WORKERS = workers(DownloadSlots.width());
 
+    /**
+     * A permit per worker draining a queue, across every pool of the process: four full pools, so
+     * two wide workspaces locked at once still read ahead as each does alone.
+     */
+    private static final Semaphore PROCESS = new Semaphore(4 * WORKERS);
+
     /** One speculative read. */
     @FunctionalInterface
     interface Work {
         void run() throws Exception;
+
+        /** Told instead of {@link #run} when the read is dropped unstarted. */
+        default void dropped() {}
     }
 
     private final Queue<Work> queue = new ConcurrentLinkedQueue<>();
 
-    /** Workers draining {@link #queue} right now; never above {@link #WORKERS}. */
+    /** Workers draining {@link #queue} right now, each holding one of {@link #permits}. */
     private final AtomicInteger running = new AtomicInteger();
 
     /** Items submitted and not yet finished. Guards {@link #quiesce}. */
@@ -60,8 +73,18 @@ final class PrefetchPool {
     /** Told once per item that ran, however it ended. */
     private final Runnable ran;
 
+    private final Semaphore permits;
+    private final Executor executor;
+
     PrefetchPool(Runnable ran) {
+        this(ran, PROCESS, JkThreads.platform());
+    }
+
+    /** Test seam: the permits the workers share and what runs them. */
+    PrefetchPool(Runnable ran, Semaphore permits, Executor executor) {
         this.ran = ran;
+        this.permits = permits;
+        this.executor = executor;
     }
 
     /** The worker count for {@code slotWidth} download slots. */
@@ -69,7 +92,10 @@ final class PrefetchPool {
         return Math.max(1, Math.min(WORKERS_CAP, slotWidth / 2));
     }
 
-    /** Queue {@code work}, counted so {@link #quiesce} can wait for it. */
+    /**
+     * Queue {@code work}, counted so {@link #quiesce} can wait for it; dropped when no worker of this
+     * pool runs and none can be had.
+     */
     void submit(Work work) {
         outstanding.incrementAndGet();
         queue.add(work);
@@ -81,21 +107,37 @@ final class PrefetchPool {
         return running.get();
     }
 
-    /** Start one more draining worker when work is queued and fewer than the cap are running. */
+    /**
+     * Start one more draining worker when work is queued, fewer than the cap are running and the
+     * process has room for one. Without room, the workers this pool has get to the work; when it has
+     * none, the work is dropped.
+     */
     private void startWorkerIfRoom() {
-        while (!queue.isEmpty()) {
-            int now = running.get();
+        if (queue.isEmpty()) return;
+        int now;
+        do {
+            now = running.get();
             if (now >= WORKERS) return;
-            if (running.compareAndSet(now, now + 1)) {
-                try {
-                    JkThreads.platform().execute(this::drain);
-                } catch (RuntimeException rejected) {
-                    running.decrementAndGet();
-                    while (queue.poll() != null) finish();
-                    throw rejected;
-                }
-                return;
-            }
+        } while (!running.compareAndSet(now, now + 1));
+        if (!permits.tryAcquire()) {
+            if (running.decrementAndGet() == 0) dropQueued();
+            return;
+        }
+        try {
+            executor.execute(this::drain);
+        } catch (RuntimeException | Error notStarted) {
+            running.decrementAndGet();
+            permits.release();
+            dropQueued();
+            throw notStarted;
+        }
+    }
+
+    private void dropQueued() {
+        Work work;
+        while ((work = queue.poll()) != null) {
+            work.dropped();
+            finish();
         }
     }
 
@@ -125,7 +167,8 @@ final class PrefetchPool {
         } finally {
             threads.remove(self);
             running.decrementAndGet();
-            // A submit that saw a full complement while this worker was leaving left its item behind.
+            permits.release();
+            // A submit that found no room while this worker was leaving left its item to it.
             startWorkerIfRoom();
         }
     }
@@ -145,7 +188,7 @@ final class PrefetchPool {
      * are gone.
      */
     void quiesce() {
-        while (queue.poll() != null) finish();
+        dropQueued();
         boolean interrupted = false;
         int nudges = 0;
         synchronized (idle) {
