@@ -228,29 +228,35 @@ func TestJavaPlanCacheAfterRestart(t *testing.T) {
 	})
 }
 
-// lastJobHashed is the hashedFiles of the last job line a jkd wrote to the phase trace at path.
-func lastJobHashed(t *testing.T, path string) int {
+// jobHashed is the hashedFiles of the n-th job (from 1) in the phase trace at path, whichever jkd
+// ran it. It waits for that job's line: jkd writes it once the job has finished, so the client may
+// be back before it is there, and the last line then is an earlier job's.
+func jobHashed(t *testing.T, path string, n int) int {
 	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := -1
-	for l := range strings.Lines(string(b)) {
-		f := strings.Fields(l)
-		if len(f) < 5 || f[0] != "jkd" || f[4] != "job" {
-			continue
-		}
-		for _, kv := range f[5:] {
-			if v, ok := strings.CutPrefix(kv, "hashedFiles="); ok {
-				n, _ = strconv.Atoi(v)
+	const hung = 2 * time.Minute // ends a wait whose line never comes
+	for deadline := time.Now().Add(hung); ; time.Sleep(5 * time.Millisecond) {
+		var jobs []string
+		for _, l := range traceLines(path) {
+			if f := strings.Fields(l); strings.HasSuffix(l, "\n") && len(f) >= 5 && f[0] == "jkd" && f[4] == "job" {
+				jobs = append(jobs, l)
 			}
 		}
+		if len(jobs) >= n {
+			for _, kv := range strings.Fields(jobs[n-1]) {
+				if v, ok := strings.CutPrefix(kv, "hashedFiles="); ok {
+					hashed, err := strconv.Atoi(v)
+					if err != nil {
+						t.Fatalf("job %d in the phase trace: %v", n, err)
+					}
+					return hashed
+				}
+			}
+			t.Fatalf("job %d in the phase trace says no hashedFiles: %s", n, jobs[n-1])
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d job lines in the phase trace %s after %v, want %d", len(jobs), path, hung, n)
+		}
 	}
-	if n < 0 {
-		t.Fatalf("no job line in the phase trace %s", path)
-	}
-	return n
 }
 
 // A no-op on a new daemon hashes no file again that the last daemon had hashed: its digests are
@@ -258,7 +264,8 @@ func lastJobHashed(t *testing.T, path string) int {
 // whose racy window has passed by then. Exactly that is guaranteed: a file changed within its
 // device's racy window of when it is checked (2 s, fstamp.DefaultRacyWindow, until the device is
 // probed) has no digest anything can vouch for, and is read again by the new daemon as by the old
-// (the fixture's go.mod by the workspace fingerprint, test.jsonl by the action check). So the stop
+// (a warm no-op's count: the fixture's go.mod, twice, by a workspace fingerprint taken as it was
+// written, and test.jsonl by the action check). So the stop
 // comes that long after the last write, the first build. The drain's settling itself is proven by
 // internal/pack's TestDigestMemoKeptAcrossDaemons, without timing.
 func TestGoNoOpAfterRestartReadsNothingAgain(t *testing.T) {
@@ -276,7 +283,7 @@ func TestGoNoOpAfterRestartReadsNothingAgain(t *testing.T) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("warm no-op: %s", r)
 	}
-	warm := lastJobHashed(t, trace)
+	warm := jobHashed(t, trace, 3)
 	time.Sleep(time.Until(written.Add(fstamp.DefaultRacyWindow + 200*time.Millisecond)))
 	if r := e.jk(dir, "daemon", "stop"); r.code != 0 {
 		t.Fatalf("daemon stop: %s", r)
@@ -284,8 +291,8 @@ func TestGoNoOpAfterRestartReadsNothingAgain(t *testing.T) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("no-op on a new daemon: %s", r)
 	}
-	fresh := lastJobHashed(t, trace)
-	t.Logf("files hashed by a no-op: %d on the warm daemon (files inside their racy window), %d on a new one", warm, fresh)
+	fresh := jobHashed(t, trace, 4)
+	t.Logf("hashes made by a no-op: %d on the warm daemon (of files inside their racy window), %d on a new one", warm, fresh)
 	if fresh != 0 {
 		t.Errorf("a no-op on a new daemon hashed %d files, none changed within its racy window: the digest memo was not kept", fresh)
 	}
