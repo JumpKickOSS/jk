@@ -340,6 +340,8 @@ jobs:
             ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/jk-*.zip
             ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/jk-repo-*.sha256
             ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/SHA256SUMS
+            ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/install.sh
+            ${{ runner.temp }}/site/${{ needs.build.outputs.version }}/install.ps1
       - name: Verify as a client
         shell: bash
         env:
