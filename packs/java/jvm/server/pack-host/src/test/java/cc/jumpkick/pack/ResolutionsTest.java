@@ -177,8 +177,11 @@ class ResolutionsTest {
     void a_section_that_cannot_be_used_is_refused_but_by_the_lock_that_repairs_it(@TempDir Path dir) throws Exception {
         Members members = new Members(() -> "s");
         List<Object> workspace = List.of(ws("a"), ws("b"));
-        read(members, dir, workspace, "a", "");
-        read(members, dir, workspace, "b", "");
+        // Published nowhere, so each member's offline solve fails whatever this machine's stores hold.
+        String unpublished =
+                "[java.dependencies]\nnowhere = { group = \"com.example.unpublished\", version = \"1\" }\n";
+        read(members, dir, workspace, "a", unpublished);
+        read(members, dir, workspace, "b", unpublished);
         Map<String, Object> merged = LockSection.of(Map.of("a", LockRows.lock(), "b", LockRows.lock()));
         merged.put(
                 "artifact",
