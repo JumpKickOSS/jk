@@ -14,6 +14,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -198,16 +199,20 @@ class ArtifactMaterializerTest {
     @Test
     void a_row_no_thread_could_be_started_for_fails_the_lock_once_its_siblings_have_ended() {
         CountDownLatch refused = new CountDownLatch(1);
+        CompletableFuture<Void> siblingRuns = new CompletableFuture<Void>().orTimeout(20, TimeUnit.SECONDS);
         AtomicInteger started = new AtomicInteger();
         AtomicBoolean siblingEnded = new AtomicBoolean();
         Executor onlyOne = task -> {
             if (started.getAndIncrement() > 0) {
+                // A sibling whose thread starts only after the lock has failed skips its row.
+                siblingRuns.join();
                 refused.countDown();
                 throw new OutOfMemoryError("unable to create native thread");
             }
             JkThreads.platform().execute(task);
         };
         ArtifactMaterializer.RowAssembler assembler = (mod, tags, abort) -> {
+            siblingRuns.complete(null);
             refused.await();
             Thread.sleep(200);
             siblingEnded.set(true);
