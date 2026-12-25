@@ -4,6 +4,16 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## 0.74.3
+
+- **Windows: jk opens no console windows.** The background daemon had no console, so Windows opened a
+  terminal window for each program it started: `java`, `go`, `node`, jk's own helpers. Nothing jk
+  starts opens one now. The daemon installed as a service (`jk daemon install-service`) kept a window
+  open from logon on: run `jk daemon install-service` once more to be rid of it.
+
+A project that extends a starter guard pack names this version first:
+`cc.jumpkick.guards:<name>:0.74.3` in `[guards] extends` of `jk-guards.toml`, then `jk lock`.
+
 ## 0.74.2
 
 This release replaces 0.74.1, which is withdrawn: a jk on it moves to this one. What 0.74.1's section
