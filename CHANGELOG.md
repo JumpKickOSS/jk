@@ -4,7 +4,7 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
-## 0.74.1 (unreleased)
+## 0.74.1
 
 Run `jk lock` once per project, read what it changed, and commit it: `jk-lock.toml`, `AGENTS.md` and
 `.claude/settings.json`, which the first build rewrites otherwise. **The lock is resolved anew, not
