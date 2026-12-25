@@ -2,6 +2,7 @@ package graph
 
 import (
 	"hash/crc32"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -144,4 +145,108 @@ func TestStandInSharesMemo(t *testing.T) {
 	if v := built.Memo("p", func() any { return "again" }); v != "again" {
 		t.Fatalf("after a panic: %v", v)
 	}
+}
+
+// tinyNeighbours holds small pointer-free values allocated right after each mapped file.
+var tinyNeighbours []*byte
+
+// liveMappings is how many of the mappings starting at the given addresses are live.
+func liveMappings(at map[*byte]bool) int {
+	maps.mu.Lock()
+	defer maps.mu.Unlock()
+	n := 0
+	for p := range at {
+		if _, ok := maps.live[p]; ok {
+			n++
+		}
+	}
+	return n
+}
+
+// A mapped file is unmapped once nothing over it is reachable, whatever else the process still
+// holds: small values allocated beside each (the runtime puts those of a few bytes without a
+// pointer into one slot, whose cleanups wait for all of them) keep none of them mapped.
+func TestUnreachableFilesAreUnmappedBesideLiveValues(t *testing.T) {
+	const files = 16
+	dir := t.TempDir()
+	l := NewLinker("k")
+	feed(t, 30, l)
+	base := adoptSnapshot(t, l, dir, "a")
+	if err := l.Freeze(dir, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Put(richFragment(rand.New(rand.NewPCG(5, 5)), "f1.x", Syntactic, 2000)); err != nil {
+		t.Fatal(err)
+	}
+	over := l.Graph()
+	if over.ov == nil {
+		t.Fatal("no overlay to write as a delta")
+	}
+	delta := filepath.Join(dir, "d.delta")
+	if err := WriteDeltaFile(delta, over); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		open func() (any, []byte, error)
+	}{
+		{"snapshot", func() (any, []byte, error) {
+			g, err := MapSnapshotFile(filepath.Join(dir, "a.snap"))
+			if err != nil {
+				return nil, nil, err
+			}
+			return g, g.backing, nil
+		}},
+		{"delta", func() (any, []byte, error) {
+			g, err := MapDeltaFile(delta, base)
+			if err != nil {
+				return nil, nil, err
+			}
+			return g, g.ov.seg.mapped.data, nil
+		}},
+		{"frozen linker", func() (any, []byte, error) {
+			fz, err := mapFrozen(filepath.Join(dir, "a.frozen"))
+			if err != nil {
+				return nil, nil, err
+			}
+			return fz, fz.file.data, nil
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Cleanup(func() { tinyNeighbours = nil })
+			at := map[*byte]bool{}
+			func() {
+				held := make([]any, files) // all open at once: no address is used twice
+				for i := range held {
+					v, data, err := tt.open()
+					if err != nil {
+						t.Fatal(err)
+					}
+					held[i] = v
+					at[&data[0]] = true
+					for range 16 {
+						tinyNeighbours = append(tinyNeighbours, new(byte))
+					}
+				}
+				if n := liveMappings(at); n != files {
+					t.Fatalf("%d of %d open files are mapped", n, files)
+				}
+				runtime.KeepAlive(held)
+			}()
+			deadline := time.Now().Add(hungAfter)
+			for {
+				runtime.GC()
+				n := liveMappings(at)
+				if n == 0 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%d of %d unreachable files are still mapped after %v of collections%s", n, files, hungAfter, loadNote())
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			runtime.KeepAlive(tinyNeighbours)
+		})
+	}
+	runtime.KeepAlive(base)
 }

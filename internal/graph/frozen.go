@@ -457,9 +457,6 @@ func mapFrozen(path string) (*frozenBase, error) {
 		secs[i] = data[off : off+n : off+n]
 	}
 	ff := &frozenFile{data: data}
-	if release != nil {
-		runtime.AddCleanup(ff, func(r func()) { r() }, release)
-	}
 	fz := &frozenBase{file: ff, meta: secs[secMeta]}
 	fz.strs = &frozenStrs{file: ff, offs: asU32(secs[secStrOffs]), bytes: secs[secStrBytes], slots: asU32(secs[secStrSlots])}
 	n := len(fz.strs.offs) - 1
@@ -475,6 +472,11 @@ func mapFrozen(path string) (*frozenBase, error) {
 			return bad("a broken index")
 		}
 		fz.index[i] = x
+	}
+	if release != nil {
+		// Only now: a file refused above was released there, and a second release would take
+		// whatever has been mapped at its address since.
+		runtime.AddCleanup(ff, func(r func()) { r() }, release)
 	}
 	return fz, nil
 }

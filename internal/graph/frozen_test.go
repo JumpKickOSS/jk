@@ -1,11 +1,14 @@
 package graph
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -206,4 +209,46 @@ func TestFrozenStringsOutliveLinker(t *testing.T) {
 		}
 	}
 	t.Skip("the collector did not unmap the file")
+}
+
+// A frozen file refused for a broken table is unmapped once: what is mapped at its address after
+// that stays mapped.
+func TestRefusedFrozenFileIsReleasedOnce(t *testing.T) {
+	dir := t.TempDir()
+	l := NewLinker("k")
+	feed(t, 20, l)
+	adoptSnapshot(t, l, dir, "a")
+	if err := l.Freeze(dir, "a"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "a.frozen"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint64(b[24+16*secStrSlots:], 0) // no string slots
+	p := filepath.Join(dir, "broken.frozen")                // the linker maps its own: Windows lets no one write that
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 8 {
+		if _, err := mapFrozen(p); err == nil || !strings.Contains(err.Error(), "a broken string table") {
+			t.Fatalf("a file without string slots: %v", err)
+		}
+		data, release, err := mapFile(p) // as a rule at the address the refused one had
+		if err != nil {
+			t.Fatal(err)
+		}
+		if release == nil {
+			t.Fatal("not mapped")
+		}
+		at := map[*byte]bool{&data[0]: true}
+		for range 5 {
+			runtime.GC()
+			time.Sleep(time.Millisecond)
+		}
+		if liveMappings(at) != 1 {
+			t.Fatal("the refused file's second release took the file mapped after it")
+		}
+		release()
+	}
 }

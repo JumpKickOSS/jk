@@ -189,6 +189,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **`jk release` reads git the same whatever your git settings are.** With `log.showSignature` on and
   signed commits it refused its own version commit; the tag named in a refused publish came in
   columns with `column.ui`.
+- **The daemon lets go of a code graph's files once nothing uses them.** A replaced graph's file could
+  stay mapped, its disk space held, for as long as any small value beside it in memory lived.
 - **A stray `package.json` or `go.mod` in your home directory is no project of the folders below it.**
   `jk agents` in a folder of no project wrote `AGENTS.md`, `CLAUDE.md` and the agents' settings into
   the home. A `jk.toml` there still makes the home a project of what is below, and a native workspace

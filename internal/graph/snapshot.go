@@ -185,9 +185,7 @@ func MapSnapshotFile(path string) (*Graph, error) {
 		return nil, err
 	}
 	if release != nil {
-		m := &mapping{}
-		g.mapped = m
-		runtime.AddCleanup(m, func(release func()) { release() }, release)
+		g.mapped = newMapping(data, release)
 		// Loading read every page (checksum, bounds); let them go until a query needs them.
 		dropResident(data)
 	}
@@ -222,8 +220,18 @@ func (g *Graph) DropResident() {
 }
 
 // mapping is shared by every graph over one mapped snapshot (copies made by withKey, WithUnread
-// and overlays all point to it); when none is reachable the file is unmapped.
-type mapping struct{ _ byte }
+// and overlays all point to it); when none is reachable the file is unmapped. It must hold a
+// pointer: the runtime packs small objects without one into shared 16-byte slots, and a slot's
+// cleanups wait for every object in it, so as a lone byte it kept its file mapped for as long as
+// any small value allocated beside it lived.
+type mapping struct{ data []byte }
+
+// newMapping is the mapping of data, which release unmaps once the mapping is unreachable.
+func newMapping(data []byte, release func()) *mapping {
+	m := &mapping{data: data}
+	runtime.AddCleanup(m, func(release func()) { release() }, release)
+	return m
+}
 
 // ErrSnapshot is wrapped by every error for bytes that are not a snapshot.
 var ErrSnapshot = errors.New("not a graph snapshot")

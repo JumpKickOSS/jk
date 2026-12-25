@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime"
 )
 
 // A delta file is an overlay on disk: the files changed since a base snapshot was written, as
@@ -94,9 +93,7 @@ func MapDeltaFile(path string, base *Graph) (*Graph, error) {
 		return nil, err
 	}
 	if release != nil {
-		m := &mapping{}
-		g.ov.seg.mapped = m
-		runtime.AddCleanup(m, func(release func()) { release() }, release)
+		g.ov.seg.mapped = newMapping(data, release)
 		dropResident(data)
 	}
 	return g, nil
