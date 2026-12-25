@@ -34,6 +34,7 @@ func TestJavaDayOneExamples(t *testing.T) {
 	if src == "" {
 		t.Skip("JK_E2E_EXAMPLES=<a jk-examples checkout> builds, tests and runs each scenario")
 	}
+	alone(t)
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)

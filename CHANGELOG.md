@@ -13,6 +13,11 @@ reference names now, and a toolchain pinned with `jk toolchain pin` must be pinn
 are of project form 2, which 0.74.0 does not read: update jk wherever the project is built. With
 Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 
+A project that extends a starter guard pack names this version first:
+`cc.jumpkick.guards:<name>:0.74.1` in `[guards] extends` of `jk-guards.toml`, then `jk lock`. A
+build, a test, `jk run`, `jk guard` and `jk lock` refuse a pin at another version, naming the one to
+write.
+
 - **jk no longer decides what an agent may do.** That is the agent host's job: its permissions, its
   sandbox. jk runs an agent's call as it runs yours, over the command line, MCP and HTTP. Removed:
   - the refusal of `-C`/`-D`, and of MCP and HTTP paths, outside the workspace;
