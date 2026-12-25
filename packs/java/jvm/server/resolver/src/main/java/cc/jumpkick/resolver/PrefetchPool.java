@@ -109,8 +109,8 @@ final class PrefetchPool {
 
     /**
      * Start one more draining worker when work is queued, fewer than the cap are running and the
-     * process has room for one. Without room, the workers this pool has get to the work; when it has
-     * none, the work is dropped.
+     * process has room for one and can start its thread. Otherwise the workers this pool has get to
+     * the work; when it has none, the work is dropped.
      */
     private void startWorkerIfRoom() {
         if (queue.isEmpty()) return;
@@ -119,18 +119,16 @@ final class PrefetchPool {
             now = running.get();
             if (now >= WORKERS) return;
         } while (!running.compareAndSet(now, now + 1));
-        if (!permits.tryAcquire()) {
-            if (running.decrementAndGet() == 0) dropQueued();
-            return;
+        if (permits.tryAcquire()) {
+            try {
+                executor.execute(this::drain);
+                return;
+            } catch (RuntimeException | OutOfMemoryError notStarted) {
+                permits.release();
+                Log.debug("prefetch: no thread for a worker", notStarted);
+            }
         }
-        try {
-            executor.execute(this::drain);
-        } catch (RuntimeException | Error notStarted) {
-            running.decrementAndGet();
-            permits.release();
-            dropQueued();
-            throw notStarted;
-        }
+        if (running.decrementAndGet() == 0) dropQueued();
     }
 
     private void dropQueued() {
@@ -142,7 +140,8 @@ final class PrefetchPool {
     }
 
     /**
-     * One worker: run queued items until none is left. A worker interrupted mid-item — which is how
+     * One worker: run queued items until none is left, asking for another worker at each, since other
+     * solves may have ended since the queue was filled. A worker interrupted mid-item — which is how
      * {@link #quiesce} cancels a read — leaves the rest of the queue to a fresh one.
      */
     private void drain() {
@@ -151,6 +150,7 @@ final class PrefetchPool {
         try {
             Work work;
             while ((work = queue.poll()) != null) {
+                startWorkerIfRoom();
                 try {
                     work.run();
                 } catch (InterruptedException e) {
