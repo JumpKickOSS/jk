@@ -43,6 +43,7 @@ import (
 
 	toml "github.com/pelletier/go-toml/v2"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/release/notices"
 )
@@ -189,7 +190,7 @@ func (o *Options) logf(format string, args ...any) {
 }
 
 func git(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	cmd := proc.Command("git", args...)
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
@@ -303,7 +304,7 @@ func goBuild(ctx context.Context, dir, goos, goarch, version string, keys, packs
 	if overlay != "" {
 		argv = append(argv, "-overlay", overlay)
 	}
-	cmd := exec.CommandContext(ctx, "go", append(argv, "-o", out, pkg)...)
+	cmd := proc.CommandContext(ctx, "go", append(argv, "-o", out, pkg)...)
 	cmd.Dir = dir
 	// PWD names dir as this process spells it: given an environment, os/exec leaves the parent's
 	// PWD, and go then takes its working directory from getcwd, the real path. An overlay's paths

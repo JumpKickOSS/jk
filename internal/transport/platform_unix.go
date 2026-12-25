@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -123,13 +122,6 @@ func openedByMe(f *os.File) error {
 
 // restrictSocket makes a bound socket file owner-only.
 func restrictSocket(path string) error { return os.Chmod(path, 0o600) }
-
-// detach puts the spawned daemon in its own session, so the terminal's signals and hangup do not
-// reach it.
-func detach(cmd *exec.Cmd) (func(), error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	return func() {}, nil
-}
 
 // isRefused reports a connect error that means nothing listens there.
 func isRefused(err error) bool {

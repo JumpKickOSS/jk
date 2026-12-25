@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -100,19 +99,6 @@ func openDaemonFile(path string) (*os.File, error) { return osfile.Open(path) }
 func openedByMe(f *os.File) error { return osfile.OpenedByMe(f) }
 
 func restrictSocket(string) error { return nil }
-
-const (
-	detachedProcess       = 0x00000008
-	createNewProcessGroup = 0x00000200
-)
-
-// detach starts the daemon without a console and in its own process group, so Ctrl-C in the
-// spawning console does not reach it. It runs with this client's token: an elevated jk starts an
-// elevated jkd (its own files, Paths), an unelevated jk an unelevated one.
-func detach(cmd *exec.Cmd) (func(), error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup, HideWindow: true}
-	return func() {}, nil
-}
 
 // deleting reports whether err may be a file in the middle of its deletion: until the last
 // handle to it closes (another reader's, an antivirus scan's), its name stays and every open of

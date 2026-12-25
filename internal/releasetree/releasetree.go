@@ -351,7 +351,7 @@ var (
 func gitOutput(ctx context.Context, dir string, args ...string) (out, said string, err error) {
 	limited, cancel := context.WithTimeout(ctx, gitLimit)
 	defer cancel()
-	cmd := exec.CommandContext(limited, "git", append([]string{"--no-optional-locks", "-C", dir}, args...)...)
+	cmd := proc.CommandContext(limited, "git", append([]string{"--no-optional-locks", "-C", dir}, args...)...)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	cmd.WaitDelay = gitDrain

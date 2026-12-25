@@ -162,11 +162,12 @@ func writePercent(b *strings.Builder) { b.WriteString(`%%cd:~,%`) }
 
 // Command is exec.Command, except that a batch file runs through the command interpreter with a
 // command line built by its rules (BatchCommandLine), and an argument it cannot take makes the
-// command fail to start with a BatchArgError. Every child a pack or verb names goes through here
-// or through Start. A relative name with a separator resolves against the current directory.
+// command fail to start with a BatchArgError; and it opens no console window (console.go). Every
+// child goes through here or through Start. A relative name with a separator resolves against the current directory.
 func Command(name string, arg ...string) *exec.Cmd {
 	cmd := exec.Command(name, arg...)
 	prepareBatch(cmd)
+	quietConsole(cmd)
 	return cmd
 }
 
@@ -174,5 +175,6 @@ func Command(name string, arg ...string) *exec.Cmd {
 func CommandContext(ctx context.Context, name string, arg ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, arg...)
 	prepareBatch(cmd)
+	quietConsole(cmd)
 	return cmd
 }

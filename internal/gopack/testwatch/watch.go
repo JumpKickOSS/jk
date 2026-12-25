@@ -65,6 +65,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/gopack/testjson"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -128,7 +129,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := proc.Command(argv[0], argv[1:]...)
 	cmd.Stderr = stderr
 	cmd.Stdin = os.Stdin
 	pipe, err := cmd.StdoutPipe()

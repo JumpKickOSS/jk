@@ -9,12 +9,13 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+
+	"jumpkick.build/jk/internal/proc"
 )
 
 // Which passes run (planPasses)
@@ -453,7 +454,7 @@ func (m *Member) hostCgo(ctx context.Context) bool {
 	if bin == "" {
 		bin = "go"
 	}
-	cmd := exec.CommandContext(ctx, bin, "env", "CGO_ENABLED", "GOVERSION")
+	cmd := proc.CommandContext(ctx, bin, "env", "CGO_ENABLED", "GOVERSION")
 	cmd.Env = m.env()
 	if dir := m.Dir; dir != "" {
 		cmd.Dir = dir

@@ -151,10 +151,10 @@ func TestRenderTaskScheduler(t *testing.T) {
 	if task.Triggers.Logon.UserId != `DOM\me` || task.URI != m.Unit(home).Name {
 		t.Errorf("trigger %+v uri %q", task.Triggers, task.URI)
 	}
-	if task.Actions.Exec.Command != `"C:\Program Files\JumpKick\jk.exe"` {
+	if task.Actions.Exec.Command != `%SystemRoot%\System32\conhost.exe` {
 		t.Errorf("command %q", task.Actions.Exec.Command)
 	}
-	if want := `daemon supervise --home "C:\Users\me\my home\.jk" --idle-timeout 0`; task.Actions.Exec.Arguments != want {
+	if want := `--headless "C:\Program Files\JumpKick\jk.exe" daemon supervise --home "C:\Users\me\my home\.jk" --idle-timeout 0`; task.Actions.Exec.Arguments != want {
 		t.Errorf("arguments %q, want %q", task.Actions.Exec.Arguments, want)
 	}
 	if strings.Contains(got, "JK_PACKS") {
@@ -205,7 +205,7 @@ func TestCommands(t *testing.T) {
 		{Launchd, "start", []string{"launchctl bootstrap gui/501 <file>", "launchctl kickstart gui/501/build.jumpkick.jkd." + ID(home)}},
 		{Launchd, "stop", []string{"launchctl bootout gui/501/build.jumpkick.jkd." + ID(home)}},
 		{Launchd, "restart", []string{"launchctl bootstrap gui/501 <file>", "launchctl kickstart -k gui/501/build.jumpkick.jkd." + ID(home)}},
-		{TaskScheduler, "install", []string{`schtasks /Create /TN \JumpKick\jkd-` + ID(home) + ` /XML <file> /F`, `schtasks /Run /TN \JumpKick\jkd-` + ID(home)}},
+		{TaskScheduler, "install", []string{`schtasks /Create /TN \JumpKick\jkd-` + ID(home) + ` /XML <file> /F`, `schtasks /End /TN \JumpKick\jkd-` + ID(home), `schtasks /Run /TN \JumpKick\jkd-` + ID(home)}},
 		{TaskScheduler, "stop", []string{`schtasks /End /TN \JumpKick\jkd-` + ID(home)}},
 		{TaskScheduler, "restart", []string{`schtasks /End /TN \JumpKick\jkd-` + ID(home), `schtasks /Run /TN \JumpKick\jkd-` + ID(home)}},
 		{TaskScheduler, "uninstall", []string{`schtasks /End /TN \JumpKick\jkd-` + ID(home), `schtasks /Delete /TN \JumpKick\jkd-` + ID(home) + ` /F`}},

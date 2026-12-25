@@ -26,10 +26,12 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/secrets"
 )
 
@@ -344,7 +346,7 @@ func (s *Store) command(ctx context.Context, env []string, db string, args ...st
 	if db != "" {
 		args = append([]string{"--git-dir", db}, args...)
 	}
-	cmd := exec.CommandContext(ctx, prog, args...)
+	cmd := proc.CommandContext(ctx, prog, args...)
 	cmd.Env = Env(env)
 	return cmd
 }
@@ -363,6 +365,10 @@ func Env(base []string) []string {
 			continue
 		}
 		out = append(out, kv)
+	}
+	if runtime.GOOS == "windows" {
+		// ssh asks on the console, which nobody sees (internal/proc, console.go): it fails instead.
+		out = append(out, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 	}
 	return append(out, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_ALL=C")
 }

@@ -22,6 +22,7 @@ import (
 	"jumpkick.build/jk/internal/graph/extract/outline"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/extract/templates"
+	"jumpkick.build/jk/internal/proc"
 )
 
 // parseRequest is what a parse helper is given on its standard input (one JSON object): the
@@ -257,7 +258,7 @@ func (st *wsState) startParser(ctx context.Context, jobs []job) *parser {
 	// The helper ends with the refresh while it parses, and with the service: then this process
 	// stores what it spooled and did not store (Close waits for that).
 	hctx, cancel := context.WithCancel(st.svc.ctx)
-	cmd := exec.CommandContext(hctx, cmdline[0], cmdline[1:]...)
+	cmd := proc.CommandContext(hctx, cmdline[0], cmdline[1:]...)
 	cmd.Stdin = bytes.NewReader(body)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

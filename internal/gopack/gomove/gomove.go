@@ -33,6 +33,7 @@ import (
 
 	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -124,7 +125,7 @@ func (ld Loader) mainModules(ctx context.Context) (map[string]string, error) {
 	if goBin == "" {
 		goBin = "go"
 	}
-	cmd := exec.CommandContext(ctx, goBin, "list", "-m", "-f", "{{.Path}}\t{{.Dir}}")
+	cmd := proc.CommandContext(ctx, goBin, "list", "-m", "-f", "{{.Path}}\t{{.Dir}}")
 	cmd.Dir = ld.Dir
 	cmd.Env = ld.env()
 	if runtime.GOOS != "windows" {

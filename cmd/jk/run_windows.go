@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"os/exec"
+
+	"jumpkick.build/jk/internal/proc"
 )
 
 // exitStatus is a finished program's exit code.
@@ -17,7 +19,7 @@ func catchBrokenPipe() (stop func()) { return func() {} }
 // rerunAs runs exe with argv's arguments as a child on this process's streams and exits with its
 // code: Windows has no exec.
 func rerunAs(exe string, argv []string) error {
-	cmd := exec.Command(exe, argv[1:]...)
+	cmd := proc.Command(exe, argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {

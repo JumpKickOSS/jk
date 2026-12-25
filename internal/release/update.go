@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/proc"
 )
 
 // Updates without asking (docs/design/release.md): the daemon checks LATEST and the release index,
@@ -817,7 +817,7 @@ var preFlightTimeout = 30 * time.Second
 func preFlight(ctx context.Context, exe, version string) error {
 	ctx, cancel := context.WithTimeout(ctx, preFlightTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "--version")
+	cmd := proc.CommandContext(ctx, exe, "--version")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {

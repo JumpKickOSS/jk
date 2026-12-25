@@ -74,7 +74,7 @@
 //
 // Dial connects, authenticates and says hello. When no daemon answers (no socket, a refused
 // connection, a stale TCP endpoint) and Spawn is set, it starts `jk daemon run --home <home>`
-// detached (in its own session on Unix; a detached process group on Windows) with stdio on the
+// detached (in its own session on Unix; a console of its own without a window on Windows) with stdio on the
 // log file, and polls until the socket accepts, failing early with the log's tail if the child
 // exits non-zero. A child that exits 0 lost the election to a concurrent spawn, and the poll
 // connects to the winner. A child of this Dial that is not the daemon that answered its hello (it

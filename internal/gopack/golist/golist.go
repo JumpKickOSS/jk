@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/secrets"
 )
 
@@ -33,7 +33,7 @@ type ExecRunner struct{}
 
 // Run implements Runner.
 func (ExecRunner) Run(ctx context.Context, goBin, dir string, env []string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, goBin, args...)
+	cmd := proc.CommandContext(ctx, goBin, args...)
 	cmd.Dir = dir
 	cmd.Env = CommandEnv(goBin, append(os.Environ(), env...))
 	if dir != "" && runtime.GOOS != "windows" {

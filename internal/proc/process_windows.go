@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -24,10 +23,7 @@ type sysProc struct {
 func newSysProc(cmd *exec.Cmd, keep bool) *sysProc {
 	// A group of its own lets a console break reach the child and not this process. The command
 	// line a batch file was given (prepareBatch) stays.
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
+	creationFlags(cmd, windows.CREATE_NEW_PROCESS_GROUP)
 	return &sysProc{keep: keep}
 }
 
@@ -59,7 +55,7 @@ func (s *sysProc) afterStart(pid int) {
 	registerJob(pid, s)
 }
 
-// terminate sends a console break to the child's group. A child without this console ignores it;
+// terminate sends a console break to the child's group. One on a console of its own (console.go) does not get it;
 // the kill after the grace then ends it.
 func (s *sysProc) terminate() {
 	s.mu.Lock()

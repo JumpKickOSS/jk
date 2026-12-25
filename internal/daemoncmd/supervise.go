@@ -36,6 +36,10 @@ func supervise(args []string, stderr io.Writer) int {
 			}
 		}
 	}
+	if err := endWithParent(); err != nil {
+		fmt.Fprintf(stderr, "jkd: what started this supervisor is gone (%v): not starting\n", err)
+		return 1
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	say := func(line string) { fmt.Fprintln(stderr, line) }

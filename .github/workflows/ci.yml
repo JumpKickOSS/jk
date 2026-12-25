@@ -340,6 +340,15 @@ jobs:
         run: |
           TMPDIR="$RUNNER_TEMP" go test ./e2e -run '^TestMaven' -count=1 -v -timeout 25m | tee "$RUNNER_TEMP/maven.log"
           grep -q -- '--- PASS: TestMavenReactor' "$RUNNER_TEMP/maven.log"
+      # Go's and Node's run in the Windows end-to-end job, which has no Java pack.
+      - name: A Java build opens no console window
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          JK_E2E_NETWORK: "1"
+        run: |
+          TMPDIR="$RUNNER_TEMP" go test ./e2e -run '^(TestWatchSeesAWindow|TestJavaOpensNoWindow)$' -count=1 -v -timeout 10m | tee "$RUNNER_TEMP/window.log"
+          grep -q -- '--- PASS: TestJavaOpensNoWindow' "$RUNNER_TEMP/window.log"
 
   # The pack's own Java suite (scripts/ci/gate.sh assemble packtests: every module of
   # packs/java/jvm built and tested by the pinned jk, then the assembled pack built again by itself

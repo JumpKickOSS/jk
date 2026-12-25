@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -21,6 +20,7 @@ import (
 	"sort"
 	"strings"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/release/licenses"
 )
 
@@ -150,7 +150,7 @@ func GoModules(root string, pkgs []string) ([]Component, error) {
 	type key struct{ path, version string }
 	mods := map[key]string{}
 	for _, p := range Platforms {
-		cmd := exec.Command("go", append([]string{"list", "-deps", "-json=Standard,Module"}, pkgs...)...)
+		cmd := proc.Command("go", append([]string{"list", "-deps", "-json=Standard,Module"}, pkgs...)...)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "GOOS="+p[0], "GOARCH="+p[1], "CGO_ENABLED=0", "GOFLAGS=-mod=mod")
 		var stderr bytes.Buffer
@@ -217,7 +217,7 @@ func goTexts(goroot string) ([]Text, error) {
 }
 
 func goDist(root string) (goroot, version string, err error) {
-	cmd := exec.Command("go", "env", "GOROOT", "GOVERSION")
+	cmd := proc.Command("go", "env", "GOROOT", "GOVERSION")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {

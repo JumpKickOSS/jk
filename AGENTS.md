@@ -31,6 +31,9 @@ reaches) now lives here, in `packs/java/jvm`, and changes here.
    dependency or edit `go.mod`/`go.sum`; if one is needed, say so in your report.
 5. **Platforms.** Linux, macOS and Windows. Platform code goes in `_unix.go` / `_windows.go`
    files behind one interface. `GOOS=windows go vet ./<pkg>/...` and `GOOS=darwin` must pass.
+   On Windows no process jk starts may open a console window: start every process with
+   `internal/proc` (`Command`, `CommandContext`, `Start`, `Detach`), never `os/exec` or creation
+   flags of your own (`TestEveryLaunchIsHere` refuses it; `internal/proc/console.go` says why).
 6. **Tests.** Every package has table-driven tests. Behaviour ported from Java carries the cases
    its Java tests cover. Tests use `t.TempDir()`, never a real home directory, and no network.
 7. **Scratch space** is `/var/tmp`, never `/tmp`.

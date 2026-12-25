@@ -17,9 +17,12 @@ import (
 // running (a killed jkd stayed down, 158 s watched): the task runs Spec.Supervise (jk daemon
 // supervise), which starts the daemon as its child and starts it again whenever it ends other than
 // successfully (Supervise); a stop asked through the daemon ends it successfully and the task with
-// it. The child is in a job object that dies with the supervisor, so /End stops both.
-// RestartOnFailure stays for a failed start (every minute, the shortest the scheduler takes, up to
-// 999 times); ExecutionTimeLimit PT0S lifts the 72-hour limit; IgnoreNew keeps one instance. A
+// it. jk is a console program, and a logon task runs on the user's desktop, where one has a window
+// for as long as it runs: conhost --headless gives it a console without one. The supervisor ends
+// with that conhost, and its child, in a job object, dies with it, so /End stops all three.
+// RestartOnFailure stays for a failed start of conhost (every minute, the shortest the scheduler
+// takes, up to 999 times); a jk that cannot start (its file gone) is not tried again until the next
+// logon. ExecutionTimeLimit PT0S lifts the 72-hour limit; IgnoreNew keeps one instance. A
 // task has no environment of its own: jkd gets the logon's, and its home from --home (Spec.Env is
 // not written). Stop is schtasks /End, restart /End then /Run.
 type schtasks struct{}
@@ -35,7 +38,8 @@ func (schtasks) start(u Unit) []Command { return []Command{stask("/Run", "/TN", 
 func (schtasks) stop(u Unit) []Command  { return []Command{mayFail(stask("/End", "/TN", u.Name))} }
 
 func (schtasks) install(u Unit) []Command {
-	return []Command{stask("/Create", "/TN", u.Name, "/XML", u.File, "/F"), stask("/Run", "/TN", u.Name)}
+	// A task that runs keeps the definition it was started with, and IgnoreNew drops a second /Run.
+	return []Command{stask("/Create", "/TN", u.Name, "/XML", u.File, "/F"), mayFail(stask("/End", "/TN", u.Name)), stask("/Run", "/TN", u.Name)}
 }
 
 // uninstall may find the task gone already (an install whose /Create failed left its file, the
@@ -133,8 +137,8 @@ func (schtasks) render(s Spec, name string) string {
 	line(1, "</Settings>")
 	line(1, `<Actions Context="Author">`)
 	line(2, "<Exec>")
-	line(3, "<Command>"+esc(winQuote(s.Exe))+"</Command>")
-	var args []string
+	line(3, `<Command>%SystemRoot%\System32\conhost.exe</Command>`)
+	args := []string{"--headless", winQuote(s.Exe)}
 	for _, a := range s.Supervise {
 		args = append(args, winQuote(a))
 	}

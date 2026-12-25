@@ -287,7 +287,7 @@ func (g gitRunner) exec(args ...string) (string, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", g.dir}, args...)...)
+	cmd := proc.CommandContext(ctx, "git", append([]string{"-C", g.dir}, args...)...)
 	cmd.Env = g.env
 	if g.apart {
 		proc.OwnGroup(cmd)

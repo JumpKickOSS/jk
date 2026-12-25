@@ -41,6 +41,9 @@ type argvReport struct {
 }
 
 func runHelper(name string, args []string) int {
+	if strings.HasPrefix(name, "console-") {
+		return consoleHelper(name)
+	}
 	switch name {
 	case "echo":
 		// args: lines for stdout, then "--", lines for stderr; exit code in HELPER_EXIT.

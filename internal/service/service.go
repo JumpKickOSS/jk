@@ -24,10 +24,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"jumpkick.build/jk/internal/proc"
 )
 
 // EnvDryRun is the test hook (see the package documentation).
@@ -76,7 +77,7 @@ type Runner func(ctx context.Context, name string, args ...string) ([]byte, erro
 
 // ExecRunner runs commands for real.
 func ExecRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	return proc.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
 // Unit is one home's installed (or installable) service.

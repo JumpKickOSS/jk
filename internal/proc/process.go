@@ -167,6 +167,7 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 	cmd.Stdin = spec.Stdin
 	cmd.WaitDelay = spec.DrainGrace
 	prepareBatch(cmd)
+	quietConsole(cmd)
 	p := &Process{spec: spec, cmd: cmd, done: make(chan struct{})}
 	p.reason.Store(StopNone)
 

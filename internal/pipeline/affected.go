@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -446,7 +446,7 @@ func sameRepository(ctx context.Context, root, ws, since string, env []string) s
 		return ""
 	}
 	top := func(dir string) string {
-		cmd := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel")
+		cmd := proc.CommandContext(ctx, "git", "rev-parse", "--show-toplevel")
 		cmd.Dir, cmd.Env = dir, env
 		out, err := cmd.Output()
 		if err != nil {
@@ -505,7 +505,7 @@ func notARepository(root string, err error) error {
 // uncommitted and untracked. Paths are relative to root.
 func changedFiles(ctx context.Context, root, since string, env []string) ([]string, error) {
 	git := func(args ...string) ([]string, error) {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotepath=off"}, args...)...)
+		cmd := proc.CommandContext(ctx, "git", append([]string{"-c", "core.quotepath=off"}, args...)...)
 		cmd.Dir, cmd.Env = root, env
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb

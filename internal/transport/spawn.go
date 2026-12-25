@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"jumpkick.build/jk/internal/minenv"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/proc"
 )
 
 // The daemon's own roles of the jk executable, the words of `jk daemon <role>` that cmd/jk hands
@@ -126,18 +126,12 @@ func spawnAndWait(ctx context.Context, o DialOptions, p DaemonPaths, kind string
 	}
 	_ = restrictFile(p.Log)
 	logStart, _ := logf.Seek(0, 2)
-	cmd := exec.Command(exe, append(DaemonArgs(p.Home), o.SpawnArgs...)...)
+	cmd := proc.Command(exe, append(DaemonArgs(p.Home), o.SpawnArgs...)...)
 	cmd.Env = daemonEnv(os.Environ(), kind)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.Dir = p.Dir
-	cleanup, err := detach(cmd)
-	if err != nil {
-		logf.Close()
-		return nil, fmt.Errorf("transport: starting %s: %w", exe, err)
-	}
-	err = withoutStrays(cmd.Start)
-	cleanup()
-	if err != nil {
+	proc.Detach(cmd)
+	if err := withoutStrays(cmd.Start); err != nil {
 		logf.Close()
 		return nil, fmt.Errorf("transport: starting %s: %w", exe, err)
 	}

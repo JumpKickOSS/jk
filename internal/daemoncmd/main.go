@@ -72,6 +72,7 @@ func Main(role string, args []string, version string) int {
 	// CI step's pipe) would stay open for as long as it runs.
 	transport.CloseInheritedFiles()
 	phases.SetWho("jkd")
+	proc.OwnConsoles() // what it starts is on no console it shares, and opens no window (Windows)
 	switch role {
 	case transport.DaemonSupervise:
 		return supervise(args, os.Stderr)

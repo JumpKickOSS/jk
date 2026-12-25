@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -202,7 +201,7 @@ func (o mcpOps) Machine(ctx context.Context) (map[string]any, error) {
 	if runtime.GOOS == "windows" {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		b, err := exec.CommandContext(ctx, "wsl.exe", "-l", "-q").Output()
+		b, err := proc.CommandContext(ctx, "wsl.exe", "-l", "-q").Output()
 		if err == nil {
 			out["distros"] = wslNames(b)
 		} else {

@@ -16,6 +16,7 @@ import (
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/daemoncmd"
 	"jumpkick.build/jk/internal/pipeline"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -338,7 +339,7 @@ func (c *client) cmdShell(ctx context.Context, inv *args.Invocation) int {
 		con.Err(con.ErrTheme().Dim("jk shell: " + strings.Join(want.Toolchains, ", ") + " active; exit to leave"))
 	}
 	con.Close()
-	cmd := exec.Command(sh)
+	cmd := proc.Command(sh)
 	cmd.Env = environ
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.stdinFile(), c.stdout, c.stderr
 	restore := c.handleSignals(func(os.Signal) {})
