@@ -227,8 +227,10 @@ final class Resolutions {
             }
         }
         // Members this request does not resolve keep their rows: the section is the workspace's. A
-        // changed member's are only what its own solve prefers, and never written back as they are.
+        // changed member's are only what its own solve prefers, and never written back as they are. One
+        // that left the workspace, or that changed its name, has none.
         Map<String, Lockfile> lockOut = new TreeMap<>(lockIn);
+        lockOut.keySet().removeAll(LockAsk.gone(lockIn.keySet(), ids, J.strs(p, "workspace")));
         lockOut.keySet().removeAll(changed);
         Map<String, Map<String, Object>> packages = new LinkedHashMap<>();
         List<Object> changes = new ArrayList<>();

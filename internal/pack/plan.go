@@ -444,7 +444,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			mode = protocol.ResolveFrozen
 		}
 		params := protocol.ResolveParams{
-			Mode: mode, Members: byPack[p], Update: req.Update, Lock: req.Locks[p], Repair: req.Repair, Builds: !req.ResolveOnly, Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
+			Mode: mode, Members: byPack[p], Workspace: workspaceOf(p, req.Members), Update: req.Update, Lock: req.Locks[p], Repair: req.Repair, Builds: !req.ResolveOnly, Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
 			Force: req.Request != nil && req.Request.Force && mode != protocol.ResolveFrozen,
 		}
 		if mode == protocol.ResolveUpdate {
@@ -887,6 +887,21 @@ func planRounds(packs []string, byPack map[string][]string, deps map[string][]st
 
 func (m *Manager) outDir(member string) string {
 	return filepath.Join(m.cfg.OutputRoot, filepath.FromSlash(member))
+}
+
+// workspaceOf is every member of the workspace pack builds, as the members of a plan list it, sorted
+// (protocol.ResolveParams.Workspace).
+func workspaceOf(pack string, members []Member) []string {
+	var ids []string
+	for _, m := range members {
+		for _, w := range m.Workspace {
+			if slices.Contains(w.Packs, pack) {
+				ids = append(ids, w.Member)
+			}
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 // movingMembers says which members an update moves: those named and what they depend on, by the

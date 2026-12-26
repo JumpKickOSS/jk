@@ -488,6 +488,16 @@ func (ls *lockState) sections(plan *pack.Plan) (*workspace.Lock, bool) {
 	if srcs, moved := ls.sourcePins(plan); moved {
 		l.Sources, changed = srcs, true
 	}
+	if ls.replace {
+		// The section of a pack that builds no member any more: nobody answers for it.
+		for pk := range l.Packs {
+			if _, builds := ls.inputs[pk]; !builds {
+				delete(l.Packs, pk)
+				delete(l.Inputs, pk)
+				changed = true
+			}
+		}
+	}
 	for pk, sec := range plan.Locks {
 		if l.Packs == nil {
 			l.Packs = map[string]json.RawMessage{}

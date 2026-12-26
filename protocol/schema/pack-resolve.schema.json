@@ -489,6 +489,13 @@
             "$ref": "common.schema.json#/$defs/Member"
           }
         },
+        "workspace": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Member"
+          },
+          "description": "All the members of the workspace the pack builds, those of members among them: what the lock section holds for any other goes (a member renamed or taken out). An included member (its id starts with '@') is listed only when a member of the request includes it, so its part goes only from a request about the whole workspace. Absent: not known, everything stays."
+        },
         "update": {
           "type": "array",
           "items": {
