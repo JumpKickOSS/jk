@@ -57,16 +57,18 @@ class JkdHttpTest {
 
     /** An offline run's refusal says so, not that an address failed to answer. */
     @Test
-    void anOfflineRefusalIsSaidAsOne() {
+    void anOfflineRefusalIsSaidAsOne() throws Exception {
         JkdHttp.through(new JkdFetch.Caller() {
             @Override
             public Map<String, Object> fetch(String url, @Nullable String realm) throws IOException {
                 throw new OfflineException(URI.create(url));
             }
         });
-        assertThatThrownBy(() -> new Http().get(URI.create("https://example.invalid/kotlin.zip")))
-                .isInstanceOf(OfflineException.class)
-                .hasMessageStartingWith("offline: ");
+        try (DeadEndpoint dead = DeadEndpoint.open()) {
+            assertThatThrownBy(() -> new Http().get(dead.uri("/kotlin.zip")))
+                    .isInstanceOf(OfflineException.class)
+                    .hasMessageStartingWith("offline: ");
+        }
     }
 
     /** Of what a client sets on its request, jkd is told a signature over it, never a login. */

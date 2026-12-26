@@ -116,9 +116,13 @@ func TestJavaBuildLogic(t *testing.T) {
 	buildLogicModuleReplan(t, e) // last: it stops jkd
 }
 
-// TestJavaBuildLogicKotlin: a Kotlin script's stem runs. It needs the Kotlin distribution, which
+// TestJavaBuildLogicKotlin: a Kotlin script's stem runs, and a plan follows the script. It needs the Kotlin distribution, which
 // no seed holds: skipped offline.
-func TestJavaBuildLogicKotlin(t *testing.T) { buildLogicKts(t, javaEnv(t)) }
+func TestJavaBuildLogicKotlin(t *testing.T) {
+	e := javaEnv(t)
+	buildLogicKts(t, e)
+	buildLogicKtsReplan(t, e)
+}
 
 // TestJavaBuildLogicRoot: a workspace root's build-logic scripts, in one env: its stems run
 // (buildLogicRoot) and a plan follows the scripts (buildLogicRootReplan).
