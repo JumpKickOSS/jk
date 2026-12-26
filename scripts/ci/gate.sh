@@ -348,6 +348,13 @@ stage_perf() {
   env $(cat "$seedenv") scripts/ci/selfhost-perf.sh
 }
 
+# due <name>: what the verdict reads of a stage that never says how it ended (run's record replaces
+# it), and no log of an earlier run in its place.
+due() {
+  rm -f "$logs/$1.log"
+  echo lost >"$logs/$1.status"
+}
+
 # run <name> <command...>: the command's output to <logs>/<name>.log, its exit status and wall time
 # to <logs>/<name>.status, and one line on stdout when it ends.
 run() {
@@ -405,9 +412,15 @@ if [ -n "$affected_note" ]; then
   echo "gate: $affected_note"
   [ -z "${chosen:-}" ] || printf '%s\n' "$chosen" | awk -F'\t' '{ printf "gate:   %-9s needed for %s\n", $1, $2 }'
 fi
-for s in "${all[@]}" seed; do rm -f "$logs/$s.status"; done
+# Every selected stage is lost until it says how it ended: a stage that dies takes its lane's shell,
+# and the stages after it, with it.
+for s in "${all[@]}" seed; do
+  rm -f "$logs/$s.status"
+  if selected "$s"; then due "$s"; fi
+done
 lane assemble web
 if will_run suites || will_run longtmp || will_run selfhost || will_run browser || will_run perf; then
+  due seed
   run seed make_seed
   stop_daemon
 fi
@@ -443,7 +456,7 @@ skips_ran=()
 for s in suites longtmp browser; do
   [ -f "$logs/$s.status" ] || continue
   read -r rc _ <"$logs/$s.status"
-  [ "$rc" = skip ] || skips_ran+=("$s")
+  case "$rc" in skip | lost) ;; *) skips_ran+=("$s") ;; esac
 done
 skips_new=""
 if [ ${#skips_ran[@]} -gt 0 ]; then
@@ -482,8 +495,13 @@ for s in seed "${all[@]}"; do
     skipped+=("$s: $why")
     continue
   fi
-  [ "$rc" -eq 0 ] && continue
-  failed+=("$s")
+  [ "$rc" = 0 ] && continue
+  if [ "$rc" = lost ] || [ -z "$rc" ]; then
+    failed+=("$s (never said how it ended)")
+  else
+    failed+=("$s")
+  fi
+  [ -f "$logs/$s.log" ] || continue
   # The log's tail, long enough to hold every failing test the pack suite names
   # (java-pack-tests.sh), so a CI log names them without the runner's files.
   n=$(sed -n '/^java-pack-tests: [0-9]* failing tests/,$p' "$logs/$s.log" | wc -l)
