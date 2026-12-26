@@ -526,3 +526,41 @@ func TestExtractBuiltLeavesNestedModules(t *testing.T) {
 		t.Errorf("the nested module's held answer ran passes again: %v", mods)
 	}
 }
+
+// TestFileThatDoesNotParse: a declaration the parser left without an end (a parameter list never
+// closed) fails nothing: its package's facts, and the module's other packages', are answered.
+func TestFileThatDoesNotParse(t *testing.T) {
+	goBin := needGo(t)
+	root := t.TempDir()
+	tree := map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.24\n",
+		"a/a.go":      "package a\n\nfunc A() int { return 1 }\n",
+		"a/broken.go": "package a\n\nfunc Broken( {\n",
+		"b/b.go":      "package b\n\nfunc B() int { return 2 }\n",
+		"c/c.go":      "package c\n\nimport \"example.com/m/b\"\n\nfunc C() int { return b.B() }\n",
+	}
+	for p, body := range tree {
+		if err := writeTo(root, p, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root}
+	res, err := m.Extract(context.Background(), []string{"a/a.go", "a/broken.go", "b/b.go", "c/c.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Fragments {
+		if err := f.Validate(); err != nil {
+			t.Errorf("fragment %s: %v", f.Unit, err)
+		}
+	}
+	got := byFile(t, res.Fragments)
+	for _, p := range []string{"a/a.go", "b/b.go", "c/c.go"} {
+		if got[p] == nil {
+			t.Errorf("no facts of %s", p)
+		}
+	}
+	if len(res.Diagnostics) == 0 {
+		t.Error("the file that does not parse is not reported")
+	}
+}

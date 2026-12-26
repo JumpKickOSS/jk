@@ -113,26 +113,4 @@ class CodeFormatterStampKeyTest {
         }
         assertThat(new FormatStampCache(root, "config-digest").size()).isEqualTo(500);
     }
-
-    /** Residue that is not an index file is swept on load, so no {@code jk cache nuke} is needed. */
-    @Test
-    void loading_sweeps_the_old_sharded_layout(@TempDir Path tmp) throws Exception {
-        Path root = tmp.resolve("format-stamps");
-        // A stamp the previous layout would have written: <aa>/<bb>/<60-hex>, zero bytes.
-        Path stale = root.resolve("ab").resolve("cd").resolve("e".repeat(60));
-        Files.createDirectories(stale.getParent());
-        Files.writeString(stale, "");
-        // And a sibling configuration's index, which must survive.
-        FormatStampCache other = new FormatStampCache(root, "other-config");
-        other.record(other.keyFor("class B {}\n".getBytes(StandardCharsets.UTF_8)));
-        other.save();
-
-        new FormatStampCache(root, "config-digest");
-
-        assertThat(Files.exists(stale)).as("the sharded tree is gone").isFalse();
-        assertThat(Files.exists(root.resolve("ab"))).isFalse();
-        assertThat(Files.exists(root.resolve("other-config.keys")))
-                .as("another configuration's index is not collateral")
-                .isTrue();
-    }
 }

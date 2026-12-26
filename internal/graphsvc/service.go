@@ -72,6 +72,10 @@ type Workspace struct {
 	// a pass under env (PackEnv's part) would read, as the pack resolves it (env.go); ok false for
 	// a pack that answers none. nil: none does.
 	EnvIdentity func(ctx context.Context, pack string, env map[string]string) (id string, ok bool, err error)
+	// ExtractorBuild names the build of the code that answers graph/extract for pack: another build
+	// may read the same source otherwise, so the facts one made do not answer for another. "" when it
+	// is not known; nil: it is of no pack.
+	ExtractorBuild func(pack string) string
 	// Reports are the build reports of exact graph facts (protocol.ReportGraph) the workspace's
 	// actions declare: a pack whose compile emits its facts needs no exact pass (reports.go).
 	Reports []Report

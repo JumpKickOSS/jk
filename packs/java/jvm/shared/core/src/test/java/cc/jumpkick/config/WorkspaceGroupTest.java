@@ -40,7 +40,7 @@ class WorkspaceGroupTest {
                 .hasMessageContaining("groups workspaces (cache) and is not a project")
                 .hasMessageContaining("jk -C cache")
                 // Every verb the root runs, as groups.md lists them, not a few of them.
-                .hasMessageContaining("jk build, compile, test, native, image, sync, train, install, guard, format,"
+                .hasMessageContaining("jk build, compile, test, native, image, sync, install, guard, format,"
                         + " explain, clean and lock run over every member from here");
     }
 }

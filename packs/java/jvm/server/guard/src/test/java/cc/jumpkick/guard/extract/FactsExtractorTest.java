@@ -20,6 +20,7 @@ import cc.jumpkick.guard.facts.MethodFacts;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.Processes;
+import cc.jumpkick.host.Settled;
 import cc.jumpkick.testing.ChildJvm;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -350,6 +351,23 @@ class FactsExtractorTest {
         FactsIndex index = JarFacts.of(jar, cache);
         assertThat(index.classes()).containsOnlyKeys(sample().name());
         assertThat(JarFacts.of(jar, cache).classes()).isEqualTo(index.classes());
+    }
+
+    /** Every lane compares with the same release: its jar is hashed once, and again when it changes. */
+    @Test
+    void a_jar_is_hashed_once_until_it_changes(@TempDir Path dir) throws IOException {
+        Path jar = Files.writeString(dir.resolve("api.jar"), "one");
+        Settled.aheadForTests(Duration.ofSeconds(10));
+        try {
+            int held = JarFacts.digestsHeld();
+            assertThat(JarFacts.digest(jar)).isEqualTo(Hashing.sha256Hex(jar));
+            assertThat(JarFacts.digestsHeld()).isEqualTo(held + 1);
+            Files.writeString(jar, "another");
+            assertThat(JarFacts.digest(jar)).isEqualTo(Hashing.sha256Hex(jar));
+            assertThat(JarFacts.digestsHeld()).isEqualTo(held + 1);
+        } finally {
+            Settled.aheadForTests(null);
+        }
     }
 
     @Test

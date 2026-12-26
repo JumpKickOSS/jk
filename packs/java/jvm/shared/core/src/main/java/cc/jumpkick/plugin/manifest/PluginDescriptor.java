@@ -116,6 +116,8 @@ public record PluginDescriptor(
      * @param selfContained install links one artifact only
      * @param classesRun run/dev from classes dir (packaged layout not classpath-able)
      * @param mainScan discover main by classfile scan when undeclared
+     * @param ownEntryPoint the artifact starts at an entry point the packager generates (Quarkus), so
+     *     a scan that finds no main class is no error
      * @param layeredImage layered container dependency layout
      */
     public record Packaging(
@@ -124,6 +126,7 @@ public record PluginDescriptor(
             boolean selfContained,
             boolean classesRun,
             boolean mainScan,
+            boolean ownEntryPoint,
             boolean layeredImage,
             String artifactExtension,
             String deployCommand,

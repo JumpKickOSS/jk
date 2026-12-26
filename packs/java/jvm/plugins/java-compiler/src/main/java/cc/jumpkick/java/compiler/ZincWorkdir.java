@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.java.compiler;
 
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Os;
@@ -410,12 +411,15 @@ final class ZincWorkdir {
     }
 
     /**
-     * A Windows sharing denial, recognised by exception type: the system message is localized, so
-     * matching its English text would silently never fire on a German or Japanese host. Only asked
-     * on Windows — a POSIX {@link AccessDeniedException} is EACCES and permanent.
+     * Whether {@code e} is, or was caused by, a Windows denial that clears when a handle closes
+     * ({@link AtomicWrites#isTransientWindowsLock}). Only asked on Windows. A file that is not there,
+     * a workdir pruned mid-compile, is no lock: retrying would delete the analysis and hide the error.
      */
-    private static boolean isSharingViolation(Throwable e) {
-        return Errors.inChain(e, FileSystemException.class) != null;
+    static boolean isSharingViolation(Throwable e) {
+        for (Throwable t : Errors.chain(e)) {
+            if (t instanceof IOException io && AtomicWrites.isTransientWindowsLock(io)) return true;
+        }
+        return false;
     }
 
     /**

@@ -69,13 +69,13 @@ public final class ActivePlugins {
      */
     public static Optional<ActivePlugin> besideMainArtifact(JkBuild project, Path moduleDir) {
         return of(project, moduleDir).stream()
-                .filter(a -> a.manifest().packaging() != null && !packagesMainArtifact(a))
+                .filter(a -> a.packaging() != null && !packagesMainArtifact(a))
                 .findFirst();
     }
 
     /** True when the plugin's {@code [packaging]} replaces the main artifact rather than writing beside it. */
     public static boolean packagesMainArtifact(ActivePlugin active) {
-        var packaging = active.manifest().packaging();
-        return packaging != null && packaging.resolve(active.config()).mainArtifact();
+        var packaging = active.packaging();
+        return packaging != null && packaging.mainArtifact();
     }
 }

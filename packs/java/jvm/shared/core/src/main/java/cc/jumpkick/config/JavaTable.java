@@ -135,7 +135,6 @@ public final class JavaTable {
                 "jvm",
                 ManifestJlink.TABLE,
                 "image",
-                "train",
                 ManifestNullness.TABLE,
                 "manifest",
                 ManifestTables.WAR,

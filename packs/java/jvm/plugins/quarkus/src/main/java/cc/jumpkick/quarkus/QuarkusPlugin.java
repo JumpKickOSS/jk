@@ -33,7 +33,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
@@ -159,8 +158,8 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
         exec.label("quarkus augment (" + baseName + ")");
 
         String quarkusVersion = quarkusVersion(exec);
-        String packageType =
-                normalizePackageType(exec.config().stringOpt("package").orElse("fast-jar"));
+        // The schema admits its two values and defaults to fast-jar (jk-plugin.toml).
+        String packageType = exec.config().stringOpt("package").orElseThrow();
         // The routes file carries credentials: written inside the try, so the finally removes it.
         Path notices = HostTemp.file("quarkus-notices", ".txt");
         Path routes = null;
@@ -174,7 +173,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
                     .arg(NO_ANALYTICS)
                     .args(FORK_JVM_FLAGS)
                     .arg("-Djava.util.logging.manager=org.jboss.logmanager.LogManager")
-                    .arg("-Djk.quarkus.package.type=" + packageType)
+                    .arg("-D" + QuarkusAugmentMain.PACKAGE_TYPE + "=" + packageType)
                     .arg("-Djk.quarkus.native.sources=" + exec.project().nativeDeclared())
                     .arg("-Djk.quarkus.native.sources.out=" + nativeSourcesOut)
                     .mainClass(QuarkusAugmentMain.class.getName())
@@ -499,17 +498,6 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
         return Classpaths.join(dirs);
     }
 
-    /** {@code fast-jar} (default) or {@code uber-jar}; unknown values fail early. */
-    static String normalizePackageType(@Nullable String raw) throws IOException {
-        if (raw == null || raw.isBlank()) return "fast-jar";
-        String t = raw.trim().toLowerCase(Locale.ROOT);
-        if ("fast-jar".equals(t) || "fastjar".equals(t) || "fast".equals(t)) return "fast-jar";
-        if ("uber-jar".equals(t) || "uberjar".equals(t) || "uber".equals(t) || "fat-jar".equals(t)) {
-            return "uber-jar";
-        }
-        throw new IOException("[java.quarkus] package must be \"fast-jar\" or \"uber-jar\" (got \"" + raw + "\")");
-    }
-
     /** What a fast-jar package lays beside its jar. */
     private static final List<String> FAST_JAR_SIBLINGS = List.of("lib", "app", "quarkus", "quarkus-app");
 
@@ -590,12 +578,12 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
     }
 
     /**
-     * The uber-jar augment staged as {@code quarkus-uber.jar}. A fast-jar tree has other
+     * The uber jar the augment staged in its output, {@code quarkus-app/}. A fast-jar tree has other
      * {@code *-runner.jar} files (the {@code native-sources/} input, {@code lib/boot}'s
      * bootstrap runner), so only the staged name counts.
      */
     private static @Nullable Path findUberJar(Path root) {
-        Path staged = root.resolve("quarkus-uber.jar");
+        Path staged = root.resolve("quarkus-app").resolve(QuarkusAugmentMain.UBER_JAR_FILE);
         return Files.isRegularFile(staged) ? staged : null;
     }
 

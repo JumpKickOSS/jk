@@ -141,7 +141,7 @@ A member this release does not build is named by every verb that reaches it, wit
 | `jk dev` and `[dev.sidecars]` | absent: `jk run` starts no sidecar | start the database yourself (`docker compose up`) |
 | Third-party build plugins pinned by coordinate | built once trusted: `jk trust plugin <jar or group:artifact>` | — |
 | `[native]`, `[image]` | built by `jk native` and `jk image` only, for every program, table or not; `jk build` says nothing of them | — |
-| `[dokka]`, `[train]`, `[lint]` without the lint plugin | built without them, with a warning naming each | — |
+| `[dokka]`, `[lint]` without the lint plugin | built without them, with a warning naming each | — |
 | `[deny]` | checked by `jk deny`, not by `jk build`, `jk guard` or `jk publish` `jk add` does not refuse a dependency whose new lock breaks it | run `jk deny` after `jk add` and in CI |
 
 `docs/parity.md` has the whole list.

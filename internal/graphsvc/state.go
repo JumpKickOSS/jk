@@ -171,6 +171,9 @@ type memberRec struct {
 	// Env is, per pack, the identity (envKey) of the environment its exact facts of this member
 	// were read in; a pack absent has none recorded (env.go).
 	Env map[string]string `json:"env,omitempty"`
+	// By is, per pack, the build of the extractor its exact facts of this member were made by
+	// (Workspace.ExtractorBuild).
+	By map[string]string `json:"by,omitempty"`
 	// Rest: the member's quick facts landed and the rest of its pass is pending (not persisted:
 	// a new daemon's first pass is a whole one).
 	Rest bool `json:"-"`
@@ -847,6 +850,9 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	slices.SortFunc(st.unread, func(a, b graph.UnreadFile) int { return strings.Compare(a.Path, b.Path) })
 
 	if st.syncMembers(w, touched) {
+		changed = true
+	}
+	if st.syncExtractors(w) {
 		changed = true
 	}
 	if st.syncEnv(w) {

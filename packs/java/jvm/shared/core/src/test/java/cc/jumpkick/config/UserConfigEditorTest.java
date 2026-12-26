@@ -6,9 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.tomlj.Toml;
+import org.tomlj.TomlParseResult;
 
 class UserConfigEditorTest {
 
@@ -59,5 +62,23 @@ class UserConfigEditorTest {
         assertThat(UserConfigEditor.declaresRepositoryAt(config, GITLAB)).isTrue();
         Files.writeString(config, "[repositories]\ngitlab = \"https://elsewhere.example/\"\n");
         assertThat(UserConfigEditor.declaresRepositoryAt(config, GITLAB)).isFalse();
+    }
+
+    /** What an import found is written so that the file still parses, whatever the name and the user hold. */
+    @Test
+    void a_name_and_a_value_toml_would_not_take_bare_are_quoted(@TempDir Path home) throws Exception {
+        Path config = home.resolve("config.toml");
+        UserConfigEditor.CredentialTable odd = new UserConfigEditor.CredentialTable(
+                "acme releases.v2",
+                URI.create("https://acme.example/"),
+                Map.of("username", "build\tuser\n", "password", "${ACME}"));
+
+        assertThat(UserConfigEditor.addCredential(config, odd)).isTrue();
+
+        TomlParseResult written = Toml.parse(Files.readString(config));
+        assertThat(written.errors()).isEmpty();
+        assertThat(written.getString(List.of("repositories", "acme releases.v2", "username")))
+                .isEqualTo("build\tuser\n");
+        assertThat(UserConfigEditor.addCredential(config, odd)).isFalse();
     }
 }

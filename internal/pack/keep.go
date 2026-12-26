@@ -81,6 +81,23 @@ var daemonBuild = sync.OnceValue(func() string {
 	return hex.EncodeToString(hs.Sum(nil))
 })
 
+// PackBuild names the build of the code that answers for the registered pack name: jkd's binary for
+// one it hosts, else the files of the pack's directory, by their stamps. "" when it cannot be taken.
+func (m *Manager) PackBuild(name string) string {
+	h, err := m.Host(name)
+	if err != nil {
+		return ""
+	}
+	if h.inproc != nil {
+		return daemonBuild()
+	}
+	hs := sha256.New()
+	if h.disk == nil || !stampPackFiles(hs, h.dir(), h.disk) {
+		return ""
+	}
+	return hex.EncodeToString(hs.Sum(nil))
+}
+
 // keepHeader is what a kept file must say to be read.
 type keepHeader struct {
 	Build, Version, Platform string

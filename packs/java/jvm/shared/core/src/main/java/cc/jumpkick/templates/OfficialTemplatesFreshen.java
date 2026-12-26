@@ -14,6 +14,7 @@ import cc.jumpkick.host.Os;
 import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.Processes;
 import cc.jumpkick.host.SearchPath;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.util.AttemptWindow;
@@ -389,7 +390,7 @@ public final class OfficialTemplatesFreshen {
             }
             try {
                 if (!proc.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                    kill(proc);
+                    Processes.killTree(proc);
                     long millis = timeout.toMillis();
                     String budget = millis % 1000 == 0 ? millis / 1000 + "s" : millis + "ms";
                     throw new IOException(failure("git timed out after " + budget, args, stderr));
@@ -399,7 +400,7 @@ public final class OfficialTemplatesFreshen {
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                kill(proc);
+                Processes.killTree(proc);
                 throw new IOException(failure("git interrupted", args, stderr), e);
             }
         } finally {
@@ -453,7 +454,7 @@ public final class OfficialTemplatesFreshen {
                         .redirectErrorStream(true)
                         .redirectOutput(out.toFile()));
                 if (!proc.waitFor(5, TimeUnit.SECONDS)) {
-                    kill(proc);
+                    Processes.killTree(proc);
                     return Optional.empty();
                 }
                 return GitVersion.parse(Files.readString(out));
@@ -474,16 +475,6 @@ public final class OfficialTemplatesFreshen {
             if (arg.contains("://")) return arg;
         }
         return null;
-    }
-
-    /**
-     * Force-kill {@code proc} and everything it spawned. Descendants first: {@code git} runs its
-     * transport as a child ({@code git-remote-https}, {@code ssh}), and killing the parent alone
-     * reparents that child to live on with the connection that stalled.
-     */
-    private static void kill(Process proc) {
-        proc.descendants().forEach(ProcessHandle::destroyForcibly);
-        proc.destroyForcibly();
     }
 
     /** Bytes of stderr a failure carries; git's last words, not its whole progress log. */

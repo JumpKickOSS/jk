@@ -113,8 +113,6 @@ class TomlTableReaderTest {
                 "[release]|bogus = 1; [release] unknown key `bogus`",
                 "deny = 1; `java.deny` must be a table",
                 "[java.deny]|bogus = 1; [java.deny] unknown key `bogus`",
-                "train = 1; `java.train` must be a table",
-                "[java.train]|bogus = 1; [java.train] unknown key `bogus`",
                 "node = true; java.node must be a string",
                 "[java.node]|bogus = 1; [java.node] unknown key `bogus`",
                 "jvm = 1; `java.jvm` must be a table",

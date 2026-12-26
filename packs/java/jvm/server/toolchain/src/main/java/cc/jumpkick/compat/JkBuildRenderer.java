@@ -175,10 +175,10 @@ public final class JkBuildRenderer {
         SourceTemplatesToml.renderFromClasses(sb, resources.fromClasses());
         if (!resources.properties().isEmpty()) {
             sb.append(header("resources.properties"));
-            resources
-                    .properties()
-                    .forEach((k, v) ->
-                            sb.append(safeKey(k)).append(" = ").append(quote(v)).append('\n'));
+            resources.properties().forEach((k, v) -> sb.append(MinimalToml.key(k))
+                    .append(" = ")
+                    .append(quote(v))
+                    .append('\n'));
         }
     }
 
@@ -217,9 +217,10 @@ public final class JkBuildRenderer {
         if (!jlink.testStart()) sb.append("test-start = false\n");
         if (!jlink.trainingEnv().isEmpty()) {
             sb.append(header("jlink.training-env"));
-            new TreeMap<>(jlink.trainingEnv())
-                    .forEach((k, v) ->
-                            sb.append(safeKey(k)).append(" = ").append(quote(v)).append('\n'));
+            new TreeMap<>(jlink.trainingEnv()).forEach((k, v) -> sb.append(MinimalToml.key(k))
+                    .append(" = ")
+                    .append(quote(v))
+                    .append('\n'));
         }
     }
 
@@ -253,7 +254,7 @@ public final class JkBuildRenderer {
         for (Map.Entry<String, String> e : values.entrySet()) {
             if (!first) sb.append(", ");
             first = false;
-            sb.append(safeKey(e.getKey())).append(" = ").append(quote(e.getValue()));
+            sb.append(MinimalToml.key(e.getKey())).append(" = ").append(quote(e.getValue()));
         }
         return sb.append(" }").toString();
     }
@@ -324,7 +325,7 @@ public final class JkBuildRenderer {
 
     private static void renderJavacPlugins(StringBuilder sb, String prefix, Map<String, List<String>> plugins) {
         plugins.forEach((name, options) -> {
-            sb.append('\n').append(prefix).append(safeKey(name)).append("]\n");
+            sb.append('\n').append(prefix).append(MinimalToml.key(name)).append("]\n");
             if (!options.isEmpty())
                 sb.append("options = ").append(list(options)).append('\n');
         });
@@ -340,7 +341,7 @@ public final class JkBuildRenderer {
                     .append('\n');
         }
         for (Feature f : features.byName().values()) {
-            sb.append(header("features." + safeKey(f.name())));
+            sb.append(header("features." + MinimalToml.key(f.name())));
             if (!f.deps().isEmpty()) sb.append("deps = ").append(list(f.deps())).append('\n');
             if (!f.features().isEmpty())
                 sb.append("features = ").append(list(f.features())).append('\n');
@@ -452,7 +453,7 @@ public final class JkBuildRenderer {
                     ? Map.of()
                     : manifest.subSchemas().getOrDefault(manifest.entrySchema(), Map.of());
             for (Map.Entry<String, Map<String, Object>> entry : entries.entrySet()) {
-                sb.append(header(table + "." + safeKey(entry.getKey())));
+                sb.append(header(table + "." + MinimalToml.key(entry.getKey())));
                 renderPluginKeys(sb, entrySchema, entry.getValue());
             }
         }
@@ -477,7 +478,7 @@ public final class JkBuildRenderer {
         if (schema.isEmpty()) {
             for (Map.Entry<String, Object> e : values.entrySet()) {
                 if (PluginConfig.ENTRIES.equals(e.getKey())) continue;
-                sb.append(safeKey(e.getKey())).append(" = ");
+                sb.append(MinimalToml.key(e.getKey())).append(" = ");
                 renderPluginValue(sb, e.getValue());
                 sb.append('\n');
             }
@@ -639,7 +640,7 @@ public final class JkBuildRenderer {
             Workspace.WorkspaceDependency entry = e.getValue();
             VersionSelector version =
                     Objects.requireNonNull(entry.version(), "a shared entry the import writes is versioned");
-            sb.append(safeKey(e.getKey()))
+            sb.append(MinimalToml.key(e.getKey()))
                     .append(" = ")
                     .append(quote(entry.module() + ":" + versionLiteral(version)))
                     .append('\n');
@@ -650,7 +651,7 @@ public final class JkBuildRenderer {
         if (repos.isEmpty()) return;
         sb.append(header("repositories"));
         for (RepositorySpec r : repos) {
-            sb.append(safeKey(r.name())).append(" = ");
+            sb.append(MinimalToml.key(r.name())).append(" = ");
             if (r.releases()
                     && r.snapshots()
                     && !r.blocked()
@@ -733,10 +734,11 @@ public final class JkBuildRenderer {
                     .map(m -> m.moduleKey().equals(d.module()))
                     .orElse(false);
             if (d.isPlatformManaged()) {
-                return safeKey(d.library()) + " = " + quote(catalogHit ? Dependency.MANAGED_KEYWORD : d.module());
+                return MinimalToml.key(d.library()) + " = "
+                        + quote(catalogHit ? Dependency.MANAGED_KEYWORD : d.module());
             }
             String version = versionLiteral(d.version());
-            return safeKey(d.library()) + " = " + quote(catalogHit ? version : d.module() + ":" + version);
+            return MinimalToml.key(d.library()) + " = " + quote(catalogHit ? version : d.module() + ":" + version);
         }
         if (d.isWorkspace()) {
             // Shorthand only for the default main kind under the sibling's own name; another
@@ -750,9 +752,9 @@ public final class JkBuildRenderer {
                     && !d.optional()
                     && !d.fixtures()
                     && d.exclusions().isEmpty()) {
-                return safeKey(d.library()) + ".workspace = true";
+                return MinimalToml.key(d.library()) + ".workspace = true";
             }
-            StringBuilder ws = new StringBuilder(safeKey(d.library())).append(" = { workspace = true");
+            StringBuilder ws = new StringBuilder(MinimalToml.key(d.library())).append(" = { workspace = true");
             if (renamed) ws.append(", name = ").append(quote(sibling));
             if (group != null) ws.append(", group = ").append(quote(group));
             if (d.kind() != DependencyKind.MAIN)
@@ -763,7 +765,7 @@ public final class JkBuildRenderer {
             return ws.append(" }").toString();
         }
         StringBuilder sb = new StringBuilder();
-        sb.append(safeKey(d.library())).append(" = { ");
+        sb.append(MinimalToml.key(d.library())).append(" = { ");
         if (d.isGit()) {
             // Pure discovery: JkBuildParser rejects `group`/`name` alongside `git` — the
             // coordinate and version always come from the cloned repo's own jk.toml.
@@ -825,21 +827,6 @@ public final class JkBuildRenderer {
             case VersionSelector.Latest l -> "latest";
             case VersionSelector.Snapshot sn -> "snapshot";
         };
-    }
-
-    /**
-     * A TOML key: bare when every character is one of {@code A-Za-z0-9_-} (the bare-key alphabet
-     * of the TOML spec; a letter outside ASCII is not in it), quoted otherwise.
-     */
-    static String safeKey(String name) {
-        if (name.isEmpty()) return quote(name);
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            boolean bare =
-                    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
-            if (!bare) return quote(name);
-        }
-        return name;
     }
 
     static String quote(String s) {

@@ -56,4 +56,13 @@ class ProductInfoTest {
         assertThat(ProductInfo.directoryOf("plugins/java/lib/java-impl.jar")).isEqualTo("java");
         assertThat(ProductInfo.directoryOf("lib/app.jar")).isNull();
     }
+
+    /** A host no IDE is built for is named as it is, never taken for the most common one. */
+    @Test
+    void an_architecture_is_the_hosts_own() {
+        assertThat(ProductInfo.arch("amd64")).isEqualTo("amd64");
+        assertThat(ProductInfo.arch("x86_64")).isEqualTo("amd64");
+        assertThat(ProductInfo.arch("aarch64")).isEqualTo("aarch64");
+        assertThat(ProductInfo.arch("riscv64")).isEqualTo("riscv64");
+    }
 }

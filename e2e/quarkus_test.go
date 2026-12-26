@@ -144,6 +144,24 @@ class HelloResourceTest {
 	if quarkusDev != nil {
 		t.Run("dev", func(t *testing.T) { quarkusDev(t, e, dir) })
 	}
+
+	// The uber jar is the whole application: no tree beside it, neither built nor left from before.
+	write(t, filepath.Join(dir, "jk.toml"), strings.Replace(read(t, filepath.Join(dir, "jk.toml")), "[java.quarkus]\n", "[java.quarkus]\npackage = \"uber-jar\"\n", 1))
+	if r = e.jk(dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build of an uber jar: %s", r)
+	}
+	b, err := os.ReadFile(findOut(t, dir, "hello-quarkus-0.1.0-SNAPSHOT.jar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"demo/HelloResource.class", "io/quarkus/runtime/Quarkus.class"} {
+		if !zipHas(t, b, entry) {
+			t.Errorf("the uber jar has no %s", entry)
+		}
+	}
+	if _, err := os.Stat(e.out(dir, "quarkus-app")); err == nil {
+		t.Error("an uber jar's build has a quarkus-app tree")
+	}
 }
 
 // quarkusImage makes dir's image over a base from a registry on this machine and starts the

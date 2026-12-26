@@ -456,18 +456,23 @@ func TestNodeFrontEndNonASCIIName(t *testing.T) {
 	}
 }
 
-// TestNodeFrontEndNonASCIIDirectory: a front end in a directory whose name a Latin-1 locale spells
-// otherwise is in the jar of the member that ships it, whose own resources are too. It was left out,
-// and nothing said so.
+// TestNodeFrontEndNonASCIIDirectory: a front end in a directory whose name the locale cannot spell,
+// or spells otherwise, is in the jar of the member that ships it, whose own resources are too. It was
+// left out, and nothing said so.
 func TestNodeFrontEndNonASCIIDirectory(t *testing.T) {
 	for _, tool := range []string{"node", "npm"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("no %s on PATH", tool)
 		}
 	}
-	locale := []string{"LC_ALL=en_US.ISO-8859-1"}
-	skipWithoutLatin1(t, locale)
 	parallel(t, jvmSlots)
+	for name, locale := range narrowLocales {
+		t.Run(name, func(t *testing.T) { nodeFrontEndNonASCIIDirectory(t, locale) })
+	}
+}
+
+func nodeFrontEndNonASCIIDirectory(t *testing.T, locale []string) {
+	skipWithoutLatin1(t, locale)
 	e := javaEnv(t)
 	log := filepath.Join(t.TempDir(), "builds.log")
 	e.vars = append(append(e.vars, "JK_E2E_NODE_LOG="+log), locale...)
@@ -493,10 +498,17 @@ func TestNodeFrontEndNonASCIIDirectory(t *testing.T) {
 	}
 }
 
-// skipWithoutLatin1 skips where locale's ISO-8859-1 is not installed: a program that asks for it
-// there runs in the C locale.
+// narrowLocales are the ones that cannot spell every path: none, as a service or a container has (a
+// test's environment holds no LANG and no LC_), and one of a single byte a character.
+var narrowLocales = map[string][]string{"no locale": nil, "Latin-1": {"LC_ALL=en_US.ISO-8859-1"}}
+
+// skipWithoutLatin1 skips where locale asks for ISO-8859-1 and it is not installed: a program that
+// asks for it there runs in the C locale.
 func skipWithoutLatin1(t *testing.T, locale []string) {
 	t.Helper()
+	if len(locale) == 0 {
+		return
+	}
 	cmd := exec.Command("locale", "charmap")
 	cmd.Env = append(os.Environ(), locale...)
 	if b, err := cmd.Output(); err != nil || !strings.Contains(string(b), "8859-1") {

@@ -289,20 +289,9 @@ func off(fresh *bool) bool { return fresh != nil && !*fresh }
 // too (osfile.RealPath).
 func rel(root, p string) string {
 	if filepath.IsAbs(p) && root != "" {
-		if r, ok := under(root, p); ok {
-			return r
-		}
-		if r, ok := under(root, osfile.RealPath(p)); ok {
-			return r
+		if r, ok := osfile.BelowReal(root, p); ok {
+			return filepath.ToSlash(r)
 		}
 	}
 	return filepath.ToSlash(strings.TrimPrefix(p, "./"))
-}
-
-func under(root, p string) (string, bool) {
-	r, err := filepath.Rel(root, p)
-	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return filepath.ToSlash(r), true
 }

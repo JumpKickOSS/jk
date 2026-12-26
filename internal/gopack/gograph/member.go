@@ -27,6 +27,7 @@ import (
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -1276,8 +1277,8 @@ func asPackage(roots []*packages.Package, mod, dir string) error {
 			continue
 		}
 		m := mainModule(mod)
-		rel, err := filepath.Rel(mod, dir)
-		if m == nil || err != nil || strings.HasPrefix(rel, "..") {
+		rel, ok := osfile.Below(mod, dir)
+		if m == nil || !ok {
 			return fmt.Errorf("files named in %s: no module path in %s", dir, filepath.Join(mod, "go.mod"))
 		}
 		path := m.Path
@@ -2103,8 +2104,8 @@ func crossRelations(sums []*summary) map[string][]crossRef {
 // ignores (testdata outside a nested module, names starting with "_" or "."; mod is then the
 // module around them). hasMod memoizes go.mod lookups.
 func ModuleOf(dir, pkg string, hasMod map[string]bool) (string, bool) {
-	rel, err := filepath.Rel(dir, pkg)
-	if err != nil || rel == ".." || strings.HasPrefix(filepath.ToSlash(rel), "../") {
+	rel, ok := osfile.Below(dir, pkg)
+	if !ok {
 		return "", false
 	}
 	if rel == "." {

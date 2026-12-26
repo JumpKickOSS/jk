@@ -2,18 +2,14 @@
 package cc.jumpkick.protobuf;
 
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.Unzip;
 import cc.jumpkick.plugin.build.TaskExec;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Enumeration;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
 /**
  * The {@code .proto} files the module's dependency jars carry, unpacked so protoc can import
@@ -49,22 +45,7 @@ final class DependencyProtos {
 
     /** Copy every {@code .proto} entry of {@code jar} under {@code root}; false when it has none. */
     private static boolean unpackProtos(Path jar, Path root) throws IOException {
-        boolean any = false;
-        try (ZipFile zip = new ZipFile(jar.toFile())) {
-            Enumeration<? extends ZipEntry> entries = zip.entries();
-            while (entries.hasMoreElements()) {
-                ZipEntry entry = entries.nextElement();
-                String name = entry.getName();
-                if (entry.isDirectory() || !name.endsWith(".proto") || name.startsWith("META-INF/")) continue;
-                Path target = root.resolve(name).normalize();
-                if (!target.startsWith(root)) continue; // an entry escaping its root is no import path
-                Files.createDirectories(target.getParent());
-                try (InputStream in = zip.getInputStream(entry)) {
-                    Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
-                }
-                any = true;
-            }
-        }
-        return any;
+        return !Unzip.into(jar, root, name -> name.endsWith(".proto") && !name.startsWith("META-INF/"))
+                .isEmpty();
     }
 }

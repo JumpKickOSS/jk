@@ -2,7 +2,6 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.config.StampedMemo.FileStamp;
-import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Settled;
 import cc.jumpkick.host.StatIdentity;
 import cc.jumpkick.layout.NodeShape;
@@ -42,7 +41,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -95,7 +93,7 @@ public final class JkBuildParser {
      * Memo of {@link #document(Path)}, keyed by absolute path and stamped by {@link ManifestStamp} —
      * the same staleness rule as {@link #PARSE_CACHE}, for the same reason. Holds the TOML document
      * rather than the {@link JkBuild}, so the single-table entry points below ({@code [java.deny]},
-     * {@code [java.train]}, {@code [image]}, {@code [test]} tags, {@code [java.jvm]}) share one disk read and
+     * {@code [image]}, {@code [test]} tags, {@code [java.jvm]}) share one disk read and
      * one {@link Interpolation#guard} with the full parse instead of each doing their own.
      */
     private static final StampedMemo<Path, ManifestStamp, TomlParseResult> DOC_CACHE =
@@ -137,13 +135,12 @@ public final class JkBuildParser {
             StatIdentity identity, @Nullable String body, Map<Path, @Nullable FileStamp> catalog, boolean alone) {
 
         static ManifestStamp of(Path file, ByteSource read) throws IOException {
-            BasicFileAttributes attrs;
+            StatIdentity identity;
             try {
-                attrs = Files.readAttributes(file, BasicFileAttributes.class);
+                identity = StatIdentity.of(file);
             } catch (NoSuchFileException e) {
                 throw new JkBuildParseException("jk.toml not found: " + file);
             }
-            StatIdentity identity = StatIdentity.of(file, attrs);
             boolean settled = Settled.is(identity);
             return new ManifestStamp(
                     identity,
@@ -371,7 +368,7 @@ public final class JkBuildParser {
      * message → one {@link Interpolation#guard}, memoized on {@link ManifestStamp}.
      *
      * <p>Every table in the file comes through here — the full {@link JkBuild} parse and each
-     * single-table entry point alike. {@code jk deny} / {@code jk train} / {@code jk image} / the
+     * single-table entry point alike. {@code jk deny} / {@code jk image} / the
      * test-tag baseline / the {@code [java.jvm]} overlay therefore reject the same invalid manifests
      * the build would.
      */
@@ -588,7 +585,6 @@ public final class JkBuildParser {
         ManifestGraph.parse(result);
         ManifestTables.parseRelease(result);
         ManifestDeny.parse(java);
-        ManifestTrain.parse(java, ManifestNames.MANIFEST);
         PluginTunings.fromToml(java);
         // *.workspace = true is for members only — the root is the inheritance source.
         if (project.inheritsFromWorkspace() && workspace != null && !workspace.isEmpty()) {

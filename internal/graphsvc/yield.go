@@ -2,6 +2,7 @@ package graphsvc
 
 import (
 	"context"
+	"jumpkick.build/jk/internal/osfile"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -83,7 +84,7 @@ func (s *Service) busyUnder(root string) bool {
 	s.busyMu.Lock()
 	defer s.busyMu.Unlock()
 	for d := range s.busy {
-		if within(d, root) {
+		if osfile.Holds(root, d) {
 			return true
 		}
 	}
@@ -96,7 +97,7 @@ func (s *Service) passedUnder(root string) time.Time {
 	defer s.busyMu.Unlock()
 	var last time.Time
 	for d, t := range s.passed {
-		if within(d, root) && t.After(last) {
+		if osfile.Holds(root, d) && t.After(last) {
 			last = t
 		}
 	}
@@ -110,7 +111,7 @@ func (s *Service) buildsUnder(root string) uint64 {
 	defer s.busyMu.Unlock()
 	var last uint64
 	for d, n := range s.passedAt {
-		if within(d, root) {
+		if osfile.Holds(root, d) {
 			last = max(last, n)
 		}
 	}
@@ -123,16 +124,11 @@ func (s *Service) statesHolding(dir string) []*wsState {
 	defer s.mu.Unlock()
 	var out []*wsState
 	for _, st := range s.ws {
-		if within(dir, st.root) {
+		if osfile.Holds(st.root, dir) {
 			out = append(out, st)
 		}
 	}
 	return out
-}
-
-func within(dir, root string) bool {
-	root = filepath.Clean(root)
-	return dir == root || strings.HasPrefix(dir, root+string(filepath.Separator))
 }
 
 // repend makes the members of jobs a stopped pass had taken pending again. Caller holds st.mu.

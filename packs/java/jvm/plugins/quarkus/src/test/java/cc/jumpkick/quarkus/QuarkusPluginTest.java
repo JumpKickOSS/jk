@@ -46,15 +46,6 @@ class QuarkusPluginTest {
     }
 
     @Test
-    void normalize_package_type_accepts_aliases_and_rejects_garbage() throws IOException {
-        assertThat(QuarkusPlugin.normalizePackageType(null)).isEqualTo("fast-jar");
-        assertThat(QuarkusPlugin.normalizePackageType(" Fast ")).isEqualTo("fast-jar");
-        assertThat(QuarkusPlugin.normalizePackageType("uberjar")).isEqualTo("uber-jar");
-        assertThat(QuarkusPlugin.normalizePackageType("fat-jar")).isEqualTo("uber-jar");
-        assertThatThrownBy(() -> QuarkusPlugin.normalizePackageType("war")).isInstanceOf(IOException.class);
-    }
-
-    @Test
     void failure_text_keeps_the_forks_own_header_lines_above_its_last_sixty() {
         StringBuilder out = new StringBuilder();
         out.append("jk-quarkus-augment: remote repositories: central=https://repo1.maven.org/maven2/\n");
@@ -173,7 +164,8 @@ class QuarkusPluginTest {
         }
         Files.writeString(target.resolve("lib/main/old.jar"), "OLD");
         Path augment = Files.createDirectories(dir.resolve("augment"));
-        Files.writeString(augment.resolve("quarkus-uber.jar"), "UBER");
+        Files.writeString(
+                Files.createDirectories(augment.resolve("quarkus-app")).resolve("quarkus-uber.jar"), "UBER");
 
         Path outJar = target.resolve("hello.jar");
         QuarkusPlugin.produceFastJar(fake(dir, outJar, augment));
@@ -188,7 +180,8 @@ class QuarkusPluginTest {
     void uber_jar_wins_and_needs_no_siblings(@TempDir Path dir) throws Exception {
         Path augment = dir.resolve("augment");
         Files.createDirectories(augment);
-        Files.writeString(augment.resolve("quarkus-uber.jar"), "UBER");
+        Files.writeString(
+                Files.createDirectories(augment.resolve("quarkus-app")).resolve("quarkus-uber.jar"), "UBER");
 
         Path outJar = dir.resolve("target/hello.jar");
         FakeBuildIo io = fake(dir, outJar, augment);

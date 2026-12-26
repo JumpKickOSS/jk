@@ -30,16 +30,20 @@ public final class FileContentStamp {
     private FileContentStamp() {}
 
     /**
-     * The hex SHA-256 of {@code file}'s bytes, or null when it is not a regular file or will not
-     * read. Never throws: a caller stamping several files wants one unreadable one to be a
+     * The hex SHA-256 of {@code file}'s bytes, or null when it is a directory, is not there or will
+     * not read. Never throws: a caller stamping several files wants one unreadable one to be a
      * distinguishable answer, not a failed pass.
      */
     public static @Nullable String of(Path file) {
         StampedMemo.FileStamp stamp = StampedMemo.FileStamp.of(file);
-        if (stamp == null || !Files.isRegularFile(file)) return null;
-        String hash = HASHES.get(file, stamp, () -> read(file));
+        if (stamp == null) return null;
+        boolean[] read = {false};
+        String hash = HASHES.get(file, stamp, () -> {
+            read[0] = true;
+            return read(file);
+        });
         // Bytes that changed under the read are not left filed under the stat taken before it.
-        if (!stamp.equals(StampedMemo.FileStamp.of(file))) HASHES.forget(file);
+        if (read[0] && !stamp.equals(StampedMemo.FileStamp.of(file))) HASHES.forget(file);
         return hash;
     }
 
