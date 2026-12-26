@@ -105,7 +105,7 @@ class ImageTrainingTest {
         assertThat(argv.lines())
                 .allMatch(l -> l.startsWith("job "))
                 .anyMatch(l -> l.contains(" --platform linux/amd64 --name jk-aot-train-")
-                        && l.contains(" -v " + dir.resolve("app") + ":/app")
+                        && l.contains(" --mount type=bind,source=" + dir.resolve("app") + ",target=/app")
                         && l.contains(" -w /app --env-file ")
                         && l.contains(" -e CERT r.example/jre@sha256:0 java ")
                         && l.endsWith(" -jar shop.jar"));
@@ -170,5 +170,21 @@ class ImageTrainingTest {
         Files.writeString(file, "#!/bin/sh\n" + body + "\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
         return file;
+    }
+
+    /** The checkout's path as it is: {@code -v} would split it at a colon, and {@code --mount} at a comma. */
+    @Test
+    void theProgramsPathMayHoldAColonOrAComma() throws Exception {
+        ImageTraining.Containers podman = new ImageTraining.Containers("/usr/bin/podman", Map.of());
+        ImageTraining.Containers docker = new ImageTraining.Containers("/usr/bin/docker", Map.of());
+        assertThat(docker.mount(Path.of("/w/a:b/app"), false))
+                .containsExactly("--mount", "type=bind,source=/w/a:b/app,target=/app");
+        assertThat(podman.mount(Path.of("/w/a,\"b\"/app"), true))
+                .containsExactly("--mount", "type=bind,\"source=/w/a,\"\"b\"\"/app\",target=/app,relabel=shared");
+        // docker relabels for SELinux through -v alone.
+        assertThat(docker.mount(Path.of("/w/app"), true)).containsExactly("-v", "/w/app:/app:z");
+        assertThatThrownBy(() -> docker.mount(Path.of("/w/a:b/app"), true))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("/w/a:b/app");
     }
 }

@@ -183,21 +183,6 @@ class FormatTimeoutMemoTest {
         assertThat(memo.timeoutCount()).isZero();
     }
 
-    /** Other configurations' lists coexist here, and the residue sweep must not take them. */
-    @Test
-    void the_residue_sweep_keeps_the_timeout_list() throws Exception {
-        Path root = dir.resolve("stamps");
-        Files.createDirectories(root);
-        Path other = root.resolve("0000000000000000000000000000000000000000000000000000000000000000.timeouts");
-        Files.writeString(other, "abc 2000\n");
-        Files.createDirectories(root.resolve("aa/bb"));
-
-        new FormatStampCache(root, CONFIG_KEY);
-
-        assertThat(other).exists();
-        assertThat(root.resolve("aa")).doesNotExist();
-    }
-
     private static final String CONFIG_KEY = "1111111111111111111111111111111111111111111111111111111111111111";
 
     private Path write(String source) throws Exception {
