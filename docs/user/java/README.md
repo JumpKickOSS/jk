@@ -233,7 +233,7 @@ groovy = "5.1.4"
 main = "com.example.Application"
 
 [java.grails]
-version = "8.1.1"   # the Apache grails-bom release: org.apache.grails dependencies are versionless
+version = "8.1.1"   # the Apache grails-bom release: org.apache.grails dependencies are versionless; jk update moves it
 
 [java.dependencies]
 grails-core     = { group = "org.apache.grails", name = "grails-core" }

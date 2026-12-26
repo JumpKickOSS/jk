@@ -301,7 +301,8 @@ final class Resolutions {
         // The compilers whose versions are known before a solve start now (CompilerWarm), not at
         // their members' turns: never for a frozen or offline resolve, which pin nothing new.
         boolean warmable = !"frozen".equals(mode) && !offline;
-        LockAsk ask = new LockAsk(mode, offline, J.strs(p, "update"), J.bool(p, "builds"), Clock.SYSTEM.instant());
+        LockAsk ask = new LockAsk(
+                mode, offline, J.strs(p, "update"), J.bool(p, "builds"), J.bool(p, "force"), Clock.SYSTEM.instant());
         Set<String> leftOut = new TreeSet<>();
         int[] refused = {0};
         Map<String, Resolved> solved = new LinkedHashMap<>();
@@ -624,9 +625,10 @@ final class Resolutions {
                     s.withConfig(s.config().withOffline(true)),
                     () -> resolveMember(m, locked, anew, ask.whileOffline(), warm, null, told));
         }
-        // An update believes no version list from before it began: of a dependency, a compiler or a
+        // An update, as a forced lock, believes no version list from before it began: of a dependency, a compiler or a
         // tool. One asked since answers every member.
-        if (ask.updates() && SessionContext.current().revalidate() == null) {
+        if ((ask.updates() || ask.force() && !ask.frozen())
+                && SessionContext.current().revalidate() == null) {
             return MavenMetadataCache.withRevalidation(
                     ask.begun(), () -> resolveMember(m, locked, anew, ask, warm, keep, told));
         }

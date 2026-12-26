@@ -469,6 +469,10 @@
         "offline": {
           "type": "boolean"
         },
+        "force": {
+          "type": "boolean",
+          "description": "No list of versions the pack kept from before the request is believed (jk -F)."
+        },
         "early": {
           "type": "boolean",
           "description": "Keep each member's early resolution (what its early step kinds read) as soon as it is decided, fetch and verify those packages first, and send a pack/event of type early. Asked only in lock mode, online; not part of the request's identity."

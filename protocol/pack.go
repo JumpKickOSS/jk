@@ -944,6 +944,8 @@ type ResolveParams struct {
 	// warning.
 	Builds  bool `json:"builds,omitempty"`
 	Offline bool `json:"offline"`
+	// Force (jk -F) is that no list of versions the pack kept from before the request is believed.
+	Force bool `json:"force,omitempty"`
 	// Early asks the pack to keep, per member, the resolution of what the member's early actions
 	// read (StepKindDecl.Early) as soon as it is decided, fetch and verify those packages first,
 	// and say so with a PackEventEarly event. jkd asks only in lock mode, online; a pack may send
