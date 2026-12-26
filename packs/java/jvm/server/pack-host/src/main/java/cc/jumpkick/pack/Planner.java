@@ -32,6 +32,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -223,20 +224,21 @@ final class Planner {
         if (!J.bool(p, "early")) return Resolutions.planning(() -> planAll(p, ev));
         // PlanParams.early: planned from the members' early resolutions alone (a member without one
         // is refused: Resolutions never solves for it), answering only what may run early.
-        return resolutions.early(() -> early(p, Resolutions.planning(() -> planAll(p, (type, fields) -> {}))));
+        Map<String, Object> asked = new LinkedHashMap<>(p);
+        Set<String> keep = new TreeSet<>();
+        asked.put("members", earlyMembers(p, keep));
+        if (keep.isEmpty()) return J.obj("actions", List.of(), "diagnostics", List.of());
+        return resolutions.early(() -> early(keep, Resolutions.planning(() -> planAll(asked, (type, fields) -> {}))));
     }
 
     /**
-     * The actions of {@code planned} that may run while the resolve runs: each member's main
-     * compiles (javac, and the Kotlin compile ahead of it), which read nothing but its main graph's
-     * rows and its siblings' main compiles, keyed as the plan after the resolve keys them. A member
-     * with Groovy or Scala sources keeps its compiles for the real plan (not shown equal yet).
-     * Only error diagnostics are kept: the rest is an early view's (a lock-pin check against a
-     * lock not finished), and jkd plans nothing early of a member whose answer holds an error.
+     * The members of {@code p} an early plan answers, the ids of their actions it keeps in {@code
+     * keep}: each member's main compiles (javac, and the Kotlin compile ahead of it). A member with
+     * Groovy or Scala sources keeps its compiles for the real plan (not shown equal yet), so it is
+     * not planned: that would resolve its compiler beside the resolve fetching it.
      */
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> early(Map<String, Object> p, Map<String, Object> planned) {
-        Set<String> keep = new TreeSet<>();
+    private List<Object> earlyMembers(Map<String, Object> p, Set<String> keep) {
+        List<Object> out = new ArrayList<>();
         for (Map<String, Object> in : J.maps(p, "members")) {
             Members.Member m = members.require(
                     J.str(in, "member", "."),
@@ -245,7 +247,19 @@ final class Planner {
             if (mix.groovy() || mix.scala()) continue;
             keep.add(prefix(m) + KIND_COMPILE);
             if (mix.kotlin()) keep.add(prefix(m) + KIND_COMPILE + "-kotlin");
+            out.add(in);
         }
+        return out;
+    }
+
+    /**
+     * The actions of {@code planned} that may run while the resolve runs, those {@code keep} names:
+     * main compiles, which read nothing but their member's main graph's rows and its siblings' main
+     * compiles, keyed as the plan after the resolve keys them. Only error diagnostics are kept: the rest is an early view's (a lock-pin check against a
+     * lock not finished), and jkd plans nothing early of a member whose answer holds an error.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> early(Set<String> keep, Map<String, Object> planned) {
         List<Object> actions = new ArrayList<>();
         for (Object o : (List<Object>) planned.getOrDefault("actions", List.of())) {
             if (o instanceof Map<?, ?> a && keep.contains(String.valueOf(a.get("id")))) actions.add(o);
