@@ -759,7 +759,7 @@ func (u *undoRec) recover() string {
 			other = append(other, fmt.Sprintf("%s (%s)", f.name(), why(err)))
 		}
 	}
-	head := "An earlier refactoring, started " + u.At.UTC().Format(time.RFC3339) + ", was cut short before it was proven (jk stopped)"
+	head := "An earlier refactoring, started " + u.At.UTC().Format(time.RFC3339) + ", was cut short before it was proven (the daemon stopped)"
 	switch {
 	case len(wrote)+len(other) == 0:
 		u.sweep()
