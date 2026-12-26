@@ -197,9 +197,11 @@ if want units; then
   # The modules go.mod names, from this machine's module cache where it holds them, without their zips
   # (the go command reads the unpacked directories); writable, so the far side can remove them.
   # go list -m all adds the go.mod files of the whole module graph, which a test lists.
+  # By the Go go.mod names itself: one that switches to it would download it into the new cache, read-only.
   (
+    PATH="$(go env GOROOT)/bin:$PATH"
     GOPROXY="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)"
-    export GOPROXY GOFLAGS=-modcacherw GOMODCACHE="$stage/gomod"
+    export PATH GOPROXY GOFLAGS=-modcacherw GOMODCACHE="$stage/gomod"
     go mod download && go list -m all >/dev/null
   ) || {
     echo "remote-windows: copying the module cache failed" >&2

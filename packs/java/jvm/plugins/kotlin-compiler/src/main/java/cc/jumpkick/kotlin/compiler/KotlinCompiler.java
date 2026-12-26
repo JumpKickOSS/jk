@@ -86,11 +86,10 @@ public final class KotlinCompiler implements Plugin {
         Path snapshotDir = Objects.requireNonNull(spec.snapshotDir(), "spec missing layout.snapshotDir");
         List<File> entries = spec.compileClasspath().stream().map(Path::toFile).toList();
         KotlinToolchains toolchains = KotlinToolchains.loadImplementation(KotlinCompiler.class.getClassLoader());
-        JvmPlatformToolchain jvm = JvmPlatformToolchain.from(toolchains);
         try (KotlinToolchains.BuildSession session = toolchains.createBuildSession()) {
             ExecutionPolicy policy = toolchains.createInProcessExecutionPolicy();
             KcLogger logger = new KcLogger(proto);
-            snapshotEntries(entries, snapshotDir, btaSnapshotter(jvm, session, policy, logger), proto);
+            snapshotEntries(entries, snapshotDir, btaSnapshotter(toolchains, session, policy, logger), proto);
         }
         proto.result(SNAPSHOT_SUCCESS);
         return Exit.SUCCESS;
@@ -115,11 +114,23 @@ public final class KotlinCompiler implements Plugin {
 
     /** The Build Tools API's classpath snapshotting, against one open session. */
     private static Snapshotter btaSnapshotter(
-            JvmPlatformToolchain jvm, KotlinToolchains.BuildSession session, ExecutionPolicy policy, KcLogger logger) {
-        return (entry, out) -> {
-            JvmClasspathSnapshottingOperation snapOp =
-                    jvm.classpathSnapshottingOperationBuilder(entry).build();
-            session.executeOperation(snapOp, policy, logger).saveSnapshot(out);
+            KotlinToolchains toolchains,
+            KotlinToolchains.BuildSession session,
+            ExecutionPolicy policy,
+            KcLogger logger) {
+        JvmPlatformToolchain jvm = JvmPlatformToolchain.from(toolchains);
+        return new Snapshotter() {
+            @Override
+            public String version() {
+                return toolchains.getCompilerVersion();
+            }
+
+            @Override
+            public void snapshot(Path entry, Path out) throws Exception {
+                JvmClasspathSnapshottingOperation snapOp =
+                        jvm.classpathSnapshottingOperationBuilder(entry).build();
+                session.executeOperation(snapOp, policy, logger).saveSnapshot(out);
+            }
         };
     }
 
@@ -151,7 +162,7 @@ public final class KotlinCompiler implements Plugin {
             JvmCompilationOperation.Builder op = jvm.jvmCompilationOperationBuilder(sources, spec.outputDir.toPath());
             // Destination is a first-class builder param above; everything else jk
             // controls as raw kotlinc arguments parsed into the typed argument model.
-            applyArguments(op, buildArgs(spec));
+            applyArguments(op, buildArgs(spec, toolchains.getCompilerVersion()));
             if (!spec.plugins.isEmpty()) {
                 // Compiler plugins must go through the typed COMPILER_PLUGINS argument —
                 // raw -Xplugin/-P strings are silently ignored by the BTA execution path.
@@ -187,7 +198,9 @@ public final class KotlinCompiler implements Plugin {
                 File snapshotDir = spec.snapshotDir;
                 List<Path> depSnapshots = snapshotDir != null
                         ? snapshotClasspath(
-                                spec.classpath, snapshotDir.toPath(), btaSnapshotter(jvm, session, policy, logger))
+                                spec.classpath,
+                                snapshotDir.toPath(),
+                                btaSnapshotter(toolchains, session, policy, logger))
                         : List.of();
                 Builder ic = op.snapshotBasedIcConfigurationBuilder(
                         workingDir.toPath(), SourcesChanges.ToBeCalculated.INSTANCE, depSnapshots);
@@ -210,8 +223,10 @@ public final class KotlinCompiler implements Plugin {
     }
 
     /** Writes one classpath entry's ABI snapshot to {@code out}; the BTA operation in production. */
-    @FunctionalInterface
     interface Snapshotter {
+        /** The Kotlin version that writes the snapshots: another's does not read them. */
+        String version();
+
         void snapshot(Path entry, Path out) throws Exception;
     }
 
@@ -219,13 +234,14 @@ public final class KotlinCompiler implements Plugin {
 
     /**
      * Compute (and cache) a classpath ABI snapshot file per compile-classpath entry, returning the
-     * snapshot file list for the IC config. A snapshot is named by the entry's path and its
-     * current shape: a jar's size and mtime, a directory's listing (relative path, size, mtime of
+     * snapshot file list for the IC config. A snapshot is named by the Kotlin version that wrote
+     * it (the format is that version's own, and compiles of two versions share the cache), the
+     * entry's path and its current shape: a jar's size and mtime, a directory's listing (relative path, size, mtime of
      * every file). A store jar never changes, so its snapshot is reused across builds; a sibling
      * module's {@code target/classes} is rewritten at the same path by every build, and its
      * snapshot is recomputed exactly then — which is what lets the incremental compile see that a
      * dependency's API moved and recompile the sources that use it. Only the current snapshot of
-     * an entry is kept, so the shared snapshot cache stays bounded. The name is the path and not the
+     * an entry is kept for each version, so the shared snapshot cache stays bounded. The name is the path and not the
      * content: a store jar has one path wherever it is used, so byte-identical entries at two paths
      * are few and small, while naming by content would read every class byte on every compile. On
      * any failure the compile runs with no snapshots and stays source-incremental.
@@ -236,7 +252,7 @@ public final class KotlinCompiler implements Plugin {
             List<Path> out = new ArrayList<>(classpath.size());
             for (File entry : classpath) {
                 if (!entry.exists()) continue;
-                String prefix = Hashing.sha256Hex(entry.getAbsolutePath()) + "-";
+                String prefix = Hashing.sha256Hex(snapshotter.version() + "\n" + entry.getAbsolutePath()) + "-";
                 Path snapshot = dir.resolve(prefix + shapeDigest(entry.toPath()) + SNAPSHOT_SUFFIX);
                 if (!Files.isRegularFile(snapshot)) {
                     // Written beside and moved in whole: a concurrent compile of another module
@@ -321,8 +337,10 @@ public final class KotlinCompiler implements Plugin {
      * Translate the spec into raw Kotlin compiler arguments (destination excluded — it's a builder
      * parameter). The plugin sets only what the spec describes; jk owns all policy (e.g. {@code
      * -no-stdlib}) via {@code ARG} entries appended verbatim at the end.
+     *
+     * @param kotlin the compiler's version
      */
-    static List<String> buildArgs(CompileSpec spec) {
+    static List<String> buildArgs(CompileSpec spec, String kotlin) {
         List<String> args = new ArrayList<>();
         args.add("-jvm-target");
         args.add(kotlinJvmTarget(spec.jvmTarget));
@@ -345,8 +363,8 @@ public final class KotlinCompiler implements Plugin {
         if (!spec.friendPaths.isEmpty()) {
             args.add("-Xfriend-paths=" + joinCommas(spec.friendPaths));
         }
-        if (spec.incremental()) {
-            // Required whenever the FIR (K2) incremental runner is selected.
+        if (spec.incremental() && kotlin.startsWith("2.4.")) {
+            // The incremental runner needs it there; 2.5.0 has it on and warns of it.
             args.add("-Xuse-fir-ic");
         }
         args.addAll(spec.extraArgs);

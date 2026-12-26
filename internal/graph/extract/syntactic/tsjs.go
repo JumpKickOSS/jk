@@ -97,8 +97,8 @@ func (g *tsWalker) named(n *ts.Node) []*ts.Node {
 		return nil
 	}
 	var out []*ts.Node
-	for i := 0; i < n.ChildCount(); i++ {
-		if c := n.Child(i); c.IsNamed() && !isComment(g.typ(c)) {
+	for _, c := range n.Children() {
+		if c.IsNamed() && !isComment(g.typ(c)) {
 			out = append(out, c)
 		}
 	}
@@ -110,8 +110,7 @@ func (g *tsWalker) statements(n *ts.Node, out []*ts.Node) []*ts.Node {
 	if n == nil {
 		return out
 	}
-	for i := 0; i < n.ChildCount(); i++ {
-		c := n.Child(i)
+	for _, c := range n.Children() {
 		if !c.IsNamed() || isComment(g.typ(c)) {
 			continue
 		}
@@ -166,8 +165,8 @@ func (sc *tsScan) end() {
 
 // scan sorts the top of a module into statements and recovered classes.
 func (g *tsWalker) scan(n *ts.Node, sc *tsScan) {
-	for i := 0; i < n.ChildCount(); i++ {
-		c := n.Child(i)
+	// Not Child(i), which counts from the first child: what error recovery leaves may have 100,000.
+	for _, c := range n.Children() {
 		t := g.typ(c)
 		switch {
 		case !c.IsNamed() && c.ChildCount() > 0:
@@ -626,8 +625,7 @@ func (g *tsWalker) tags(nodes ...*ts.Node) []string {
 		if n == nil {
 			continue
 		}
-		for i := 0; i < n.ChildCount(); i++ {
-			c := n.Child(i)
+		for _, c := range n.Children() {
 			t := g.typ(c)
 			switch {
 			case !c.IsNamed() && tsModifiers[t]:
@@ -789,8 +787,8 @@ func (g *tsWalker) exportStmt(s *ts.Node, ctr *graph.Symbol) {
 // `export default function () {…}` under the name the checker gives them.
 func (g *tsWalker) anonymousDefault(s, v *ts.Node, ctr *graph.Symbol) {
 	at := s
-	for i := 0; i < s.ChildCount(); i++ {
-		if c := s.Child(i); g.typ(c) == "default" {
+	for _, c := range s.Children() {
+		if g.typ(c) == "default" {
 			at = c
 		}
 	}
@@ -872,8 +870,8 @@ func (g *tsWalker) classBody(n *ts.Node, sym graph.Symbol, ctr *graph.Symbol) {
 }
 
 func (g *tsWalker) decorators(n *ts.Node) {
-	for i := 0; i < n.ChildCount(); i++ {
-		if c := n.Child(i); g.typ(c) == "decorator" {
+	for _, c := range n.Children() {
+		if g.typ(c) == "decorator" {
 			for _, d := range g.named(c) {
 				g.node(d, graph.RelCall)
 			}
@@ -1416,8 +1414,8 @@ func (g *tsWalker) valueType(v *ts.Node) string {
 }
 
 func (g *tsWalker) children(n *ts.Node) {
-	for i := 0; i < n.ChildCount(); i++ {
-		if c := n.Child(i); c.IsNamed() {
+	for _, c := range n.Children() {
+		if c.IsNamed() {
 			g.node(c, graph.RelRead)
 		}
 	}
@@ -1520,8 +1518,8 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 	case "generic_type":
 		g.typeNode(n, graph.RelTypeRef)
 	case "string":
-		for i := 0; i < n.ChildCount(); i++ {
-			if c := n.Child(i); g.typ(c) == "string_fragment" {
+		for _, c := range n.Children() {
+			if g.typ(c) == "string_fragment" {
 				g.envWords(c)
 			}
 		}

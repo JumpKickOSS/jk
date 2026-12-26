@@ -260,11 +260,11 @@ func TestJavaRootRepositoryServesTools(t *testing.T) {
 		{"ksp", []string{"com.google.devtools.ksp"}, func(c *claims) {
 			c.module("com.google.devtools.ksp", "symbol-processing-aa-embeddable", "2.3.16")
 			for _, a := range []string{"kotlin-build-tools-impl", "kotlin-compiler-embeddable"} {
-				fixtureModule(c.t, c.public.dir, "org.jetbrains.kotlin", a, "2.4.21", nil, nil)
+				fixtureModule(c.t, c.public.dir, "org.jetbrains.kotlin", a, "2.5.0", nil, nil)
 			}
 			fixtureModule(c.t, c.public.dir, "com.open", "proc", "1.0", nil, nil)
 		}, func(*claims) string {
-			return "[java]\nkotlin = \"2.4.21\"\n\n[java.processor-dependencies]\nproc = \"com.open:proc:1.0\"\n"
+			return "[java]\nkotlin = \"2.5.0\"\n\n[java.processor-dependencies]\nproc = \"com.open:proc:1.0\"\n"
 		}, map[string]string{"src/main/kotlin/lib/A.kt": "package lib\n\nclass A\n"}, []string{"build", "-S"}, nil, false},
 		{"plugin tool", []string{"org.antlr"}, func(c *claims) {
 			c.module("org.antlr", "antlr4", "4.13.2")

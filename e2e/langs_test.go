@@ -209,6 +209,34 @@ func TestJavaKotlinMixed(t *testing.T) {
 	}
 }
 
+// Two members of one home on two Kotlin versions, or one that moved: each compiler keeps snapshots
+// of the class path in the home's cache in a format of its own, and 2.5.0 died on 2.4.21's.
+func TestJavaKotlinVersionsShareAHome(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langkotlin")
+	toml := filepath.Join(dir, "jk.toml")
+	src := filepath.Join(dir, "src/test/kotlin/com/example/GreeterTest.kt")
+	was := "2.4.21"
+	for i, v := range []string{"2.4.21", "2.5.0", "2.4.21"} {
+		text := readFile(t, toml)
+		if !strings.Contains(text, `kotlin = "`+was+`"`) {
+			t.Fatalf("the fixture names no Kotlin %s:\n%s", was, text)
+		}
+		write(t, toml, strings.Replace(text, `kotlin = "`+was+`"`, `kotlin = "`+v+`"`, 1))
+		was = v
+		// Kept, the lock would hold the compiler of the version before.
+		if err := os.Remove(filepath.Join(dir, "jk-lock.toml")); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		write(t, src, readFile(t, src)+fmt.Sprintf("\nfun round%d() = %d\n", i, i)) // compiled, not replayed
+		if r := e.jk(dir, "test"); r.code != 0 {
+			t.Fatalf("with Kotlin %s: %s", v, tail(r.stdout+r.stderr, 40))
+		} else if out := r.stdout + r.stderr; strings.Contains(out, "deprecated") || strings.Contains(out, "non-incremental") {
+			t.Errorf("Kotlin %s warns of what jk asks of it: %s", v, tail(out, 40))
+		}
+	}
+}
+
 // TestJavaGroovyAndScalaMixed: a Groovy and a Scala member, each with Java that calls the
 // language's class, which calls the Java back; their Java test passes, a second build is a no-op,
 // and a compile error in the language's file exits 1, located in that file.
@@ -225,7 +253,7 @@ func TestJavaGroovyAndScalaMixed(t *testing.T) {
 	} {
 		t.Run(c.fixture, func(t *testing.T) {
 			if c.fixture == "langscalamix" {
-				needsCentral(t, "Scala 3.10.0's resolve lists scala3-interfaces' versions, a listing none of this machine's stores holds")
+				needsCentral(t, "Scala 3.10.1's resolve lists scala3-interfaces' versions, a listing none of this machine's stores holds")
 			}
 			dir := fixture(t, c.fixture)
 			r := e.jk(dir, "-O", "jsonl", "test")

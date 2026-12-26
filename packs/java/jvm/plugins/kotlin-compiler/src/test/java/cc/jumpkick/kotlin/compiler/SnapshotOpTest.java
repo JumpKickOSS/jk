@@ -32,8 +32,13 @@ class SnapshotOpTest {
     private static final String PREFIX = "##JKKC:";
 
     /** Writes a snapshot whose bytes describe the entry's content, as a real ABI snapshot would. */
-    private static final class ContentSnapshotter implements KotlinCompiler.Snapshotter {
+    private static class ContentSnapshotter implements KotlinCompiler.Snapshotter {
         final List<Path> requested = new ArrayList<>();
+
+        @Override
+        public String version() {
+            return "2.5.0";
+        }
 
         @Override
         public void snapshot(Path entry, Path out) throws IOException {
@@ -83,9 +88,12 @@ class SnapshotOpTest {
         Path broken = write(tmp.resolve("broken.jar"), "broken");
         File absent = tmp.resolve("absent.jar").toFile();
         ByteArrayOutputStream wire = new ByteArrayOutputStream();
-        KotlinCompiler.Snapshotter snapshotter = (entry, out) -> {
-            if (entry.equals(broken)) throw new IOException("cannot read " + entry);
-            Files.writeString(out, "abi", StandardCharsets.UTF_8);
+        KotlinCompiler.Snapshotter snapshotter = new ContentSnapshotter() {
+            @Override
+            public void snapshot(Path entry, Path out) throws IOException {
+                if (entry.equals(broken)) throw new IOException("cannot read " + entry);
+                super.snapshot(entry, out);
+            }
         };
 
         KotlinCompiler.snapshotEntries(

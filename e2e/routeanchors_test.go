@@ -70,14 +70,13 @@ func TestRouteLinksTypeScriptClientToGoServer(t *testing.T) {
 
 // A file whose parse a limit stopped (a generated 3.5 MB JavaScript file, past the 3 s of CPU the
 // largest file gets) is named in every channel's answer, found or not: jk code in text and -O
-// jsonl, and MCP; an answer that omits what it holds says so. Each line leaves a bracket open, so
-// the parse is error recovery from start to end: given a minute, an Apple M4 core never parsed it
-// whole (its other limits stopped it at 13 s, four times the CPU limit). Well-formed lines parsed
-// whole within the limit there (3.0 s), and the test passed only on a core slow enough.
+// jsonl, and MCP; an answer that omits what it holds says so. Each line leaves its brackets open
+// where an arrow function's parameters may be, so that the parse holds more readings than its limits
+// allow on any core: it stops after about 2 s of CPU even when given 25.
 func TestStoppedParseIsNamedInAnswers(t *testing.T) {
 	e := newEnv(t)
 	dir := fixture(t, "routes")
-	line := "const o = { a: [1, { b: (x) => ({ c: `t${x}` ) }], d: 2 ;\n"
+	line := "f((a, b = (c, d = (e, g = [h, { i } ;\n"
 	writeFile(t, filepath.Join(dir, "web", "gen", "big.js"), strings.Repeat(line, (3500<<10)/len(line)))
 	const said = "a parse stopped at its limit in 1 file (web/gen/big.js)"
 
