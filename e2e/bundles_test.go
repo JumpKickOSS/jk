@@ -451,7 +451,7 @@ func TestJavaImage(t *testing.T) {
 	reg := newOCIRegistry(t)
 	reg.seedBase(t, "e2e/base", "25-jre")
 	dir := bundleApp(t, `
-[java.image]
+[image]
 base = "`+reg.host()+`/e2e/base:25-jre"
 `)
 	archive := filepath.Join(t.TempDir(), "hello.tar")
@@ -510,7 +510,7 @@ main = "app.Main"
 [java.dependencies]
 core.workspace = true
 
-[java.image]
+[image]
 base = "`+reg.host()+`/e2e/base:25-jre"
 `)
 	writeFile(t, filepath.Join(dir, "app/src/main/java/app/Main.java"), "package app;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(core.Core.hi());\n    }\n}\n")

@@ -37,7 +37,7 @@
         },
         "tables": {
           "type": "object",
-          "description": "The member's jk.toml subtrees for this pack, parsed by jkd, keyed by dotted name: the pack's own table and its subtrees under core tables (java, workspace.java, profiles.ci.java), and the neutral halves of what packs run (test, publish)."
+          "description": "The member's jk.toml subtrees for this pack, parsed by jkd, keyed by dotted name: the pack's own table and its subtrees under core tables (java, workspace.java, profiles.ci.java), and the neutral halves of what packs run (test, publish, format, image)."
         },
         "rootTables": {
           "type": "object",

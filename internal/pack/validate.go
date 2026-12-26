@@ -94,6 +94,116 @@ func (v *validator) check(actions []protocol.Action) []protocol.Action {
 	return ok
 }
 
+// inputs checks what an action, or an image's layer, reads, and answers the names it gives them.
+func (v *validator) inputs(id string, ins []protocol.Input, mine map[string]*protocol.Action, outputsOf func(string) []protocol.OutputDecl) map[string]bool {
+	names := map[string]bool{}
+	for i, in := range ins {
+		where := fmt.Sprintf("input %d (%s)", i, in.Role)
+		if in.Role == "" {
+			v.bad(id, "%s: no role", where)
+		}
+		if in.Name != "" {
+			names[in.Name] = true
+		}
+		sources := 0
+		for _, s := range []string{in.Path, in.Glob, in.Action, in.Package, in.Env, in.Digest} {
+			if s != "" {
+				sources++
+			}
+		}
+		if sources != 1 {
+			v.bad(id, "%s: want exactly one of path, glob, action, package, env, digest", where)
+			continue
+		}
+		if (in.Output != "" || in.Interface || in.State) && in.Action == "" {
+			v.bad(id, "%s: output, interface and state go with action", where)
+		}
+		switch in.Base {
+		case "", protocol.BaseMember:
+		case protocol.BaseWorkspace:
+			if in.Path == "" && in.Glob == "" {
+				v.bad(id, "%s: base goes with path or glob", where)
+			}
+		default:
+			v.bad(id, "%s: base %q (member or workspace)", where, in.Base)
+		}
+		if len(in.Exclude) > 0 && in.Glob == "" && !in.Names {
+			v.bad(id, "%s: exclude goes with glob or names", where)
+		}
+		for _, e := range in.Exclude {
+			if !safeGlob(e) {
+				v.bad(id, "%s: exclude %q must be a relative glob, without . or ..", where, e)
+			}
+		}
+		if in.Version != "" && in.Package == "" {
+			v.bad(id, "%s: version goes with package", where)
+		}
+		if in.Tree && in.Path == "" {
+			v.bad(id, "%s: tree goes with path", where)
+		}
+		if in.Names && (in.Path == "" || in.Tree) {
+			v.bad(id, "%s: names goes with path, and not with tree", where)
+		}
+		switch {
+		case in.Path != "":
+			// A tree may be its base itself.
+			if !action.IsSafeRelative(in.Path) && !((in.Tree || in.Names) && in.Path == ".") {
+				v.bad(id, "%s: path %q must be relative to its base, without . or ..", where, in.Path)
+			}
+		case in.Glob != "":
+			if !safeGlob(in.Glob) {
+				v.bad(id, "%s: glob %q must be relative to its base, without . or ..", where, in.Glob)
+			}
+		case in.Action != "":
+			if in.Action == id {
+				v.bad(id, "%s: names its own action", where)
+				break
+			}
+			decls := outputsOf(in.Action)
+			if decls == nil && mine[in.Action] == nil && v.known[in.Action] == nil {
+				v.bad(id, "%s: action %q is not planned", where, in.Action)
+				break
+			}
+			if in.State {
+				if in.Output != "" || in.Interface {
+					v.bad(id, "%s: state names an action's state directory, not an output", where)
+				} else if up := v.planned(in.Action, mine); up != nil && !up.State {
+					v.bad(id, "%s: action %s asks for no state", where, in.Action)
+				}
+				break
+			}
+			var found *protocol.OutputDecl
+			for j := range decls {
+				if decls[j].Name == in.Output {
+					found = &decls[j]
+				}
+			}
+			if found == nil {
+				v.bad(id, "%s: action %s has no output %q", where, in.Action, in.Output)
+			} else if in.Interface && found.Interface == nil {
+				v.bad(id, "%s: asks for the interface of %s/%s, which declares none", where, in.Action, in.Output)
+			}
+		case in.Package != "":
+			key := in.Package
+			if in.Version != "" {
+				key += "@" + in.Version
+			}
+			if _, ok := v.packages[key]; !ok {
+				v.bad(id, "%s: package %s is not in the pack's resolution", where, key)
+			}
+		case in.Env != "":
+			if !action.IsEnvName(in.Env) {
+				v.bad(id, "%s: env %q is not a variable name", where, in.Env)
+			}
+		case in.Digest != "":
+			if !isDigest(in.Digest) {
+				v.bad(id, "%s: digest %q is not <algorithm>:<hex>", where, in.Digest)
+			}
+		}
+	}
+	return names
+}
+
 func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, outputsOf func(string) []protocol.OutputDecl, kinds, pools map[string]bool) {
 	if !v.members[a.Member] {
 		v.bad(a.ID, "member %q is not one this request planned", a.Member)
@@ -195,112 +305,7 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 			v.bad(a.ID, "output %s: interface from %q", o.Name, o.Interface.From)
 		}
 	}
-	// inputs
-	names := map[string]bool{}
-	for i, in := range a.Inputs {
-		where := fmt.Sprintf("input %d (%s)", i, in.Role)
-		if in.Role == "" {
-			v.bad(a.ID, "%s: no role", where)
-		}
-		if in.Name != "" {
-			names[in.Name] = true
-		}
-		sources := 0
-		for _, s := range []string{in.Path, in.Glob, in.Action, in.Package, in.Env, in.Digest} {
-			if s != "" {
-				sources++
-			}
-		}
-		if sources != 1 {
-			v.bad(a.ID, "%s: want exactly one of path, glob, action, package, env, digest", where)
-			continue
-		}
-		if (in.Output != "" || in.Interface || in.State) && in.Action == "" {
-			v.bad(a.ID, "%s: output, interface and state go with action", where)
-		}
-		switch in.Base {
-		case "", protocol.BaseMember:
-		case protocol.BaseWorkspace:
-			if in.Path == "" && in.Glob == "" {
-				v.bad(a.ID, "%s: base goes with path or glob", where)
-			}
-		default:
-			v.bad(a.ID, "%s: base %q (member or workspace)", where, in.Base)
-		}
-		if len(in.Exclude) > 0 && in.Glob == "" && !in.Names {
-			v.bad(a.ID, "%s: exclude goes with glob or names", where)
-		}
-		for _, e := range in.Exclude {
-			if !safeGlob(e) {
-				v.bad(a.ID, "%s: exclude %q must be a relative glob, without . or ..", where, e)
-			}
-		}
-		if in.Version != "" && in.Package == "" {
-			v.bad(a.ID, "%s: version goes with package", where)
-		}
-		if in.Tree && in.Path == "" {
-			v.bad(a.ID, "%s: tree goes with path", where)
-		}
-		if in.Names && (in.Path == "" || in.Tree) {
-			v.bad(a.ID, "%s: names goes with path, and not with tree", where)
-		}
-		switch {
-		case in.Path != "":
-			// A tree may be its base itself.
-			if !action.IsSafeRelative(in.Path) && !((in.Tree || in.Names) && in.Path == ".") {
-				v.bad(a.ID, "%s: path %q must be relative to its base, without . or ..", where, in.Path)
-			}
-		case in.Glob != "":
-			if !safeGlob(in.Glob) {
-				v.bad(a.ID, "%s: glob %q must be relative to its base, without . or ..", where, in.Glob)
-			}
-		case in.Action != "":
-			if in.Action == a.ID {
-				v.bad(a.ID, "%s: names its own action", where)
-				break
-			}
-			decls := outputsOf(in.Action)
-			if decls == nil && mine[in.Action] == nil && v.known[in.Action] == nil {
-				v.bad(a.ID, "%s: action %q is not planned", where, in.Action)
-				break
-			}
-			if in.State {
-				if in.Output != "" || in.Interface {
-					v.bad(a.ID, "%s: state names an action's state directory, not an output", where)
-				} else if up := v.planned(in.Action, mine); up != nil && !up.State {
-					v.bad(a.ID, "%s: action %s asks for no state", where, in.Action)
-				}
-				break
-			}
-			var found *protocol.OutputDecl
-			for j := range decls {
-				if decls[j].Name == in.Output {
-					found = &decls[j]
-				}
-			}
-			if found == nil {
-				v.bad(a.ID, "%s: action %s has no output %q", where, in.Action, in.Output)
-			} else if in.Interface && found.Interface == nil {
-				v.bad(a.ID, "%s: asks for the interface of %s/%s, which declares none", where, in.Action, in.Output)
-			}
-		case in.Package != "":
-			key := in.Package
-			if in.Version != "" {
-				key += "@" + in.Version
-			}
-			if _, ok := v.packages[key]; !ok {
-				v.bad(a.ID, "%s: package %s is not in the pack's resolution", where, key)
-			}
-		case in.Env != "":
-			if !action.IsEnvName(in.Env) {
-				v.bad(a.ID, "%s: env %q is not a variable name", where, in.Env)
-			}
-		case in.Digest != "":
-			if !isDigest(in.Digest) {
-				v.bad(a.ID, "%s: digest %q is not <algorithm>:<hex>", where, in.Digest)
-			}
-		}
-	}
+	names := v.inputs(a.ID, a.Inputs, mine, outputsOf)
 	for _, d := range a.Deps {
 		if mine[d] == nil && v.known[d] == nil {
 			v.bad(a.ID, "dep %q is not planned", d)

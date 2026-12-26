@@ -29,7 +29,7 @@ public final class ImagePlans {
      * Build the resolved {@link ImageConfig} for this invocation.
      *
      * <ol>
-     *   <li>Parse project-local {@code [java.image]} from {@code jk.toml}.
+     *   <li>Parse project-local {@code [image]} from {@code jk.toml}.
      *   <li>Parse user-global {@code [image]} from {@code ~/.jk/config.toml} (if present).
      *   <li>Merge: project values win over global values.
      *   <li>Substitute {@code {java-major-version}} in {@code image.base} with the module's Java

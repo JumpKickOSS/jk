@@ -107,7 +107,7 @@ public final class ImageBaseJava {
         OptionalInt major = javaMajor(base);
         if (major.isEmpty() || major.getAsInt() >= level) return null;
         return "image base `" + base + "` is a Java " + major.getAsInt() + " image and this module is built for Java "
-                + level + ": its classes would not start there. Remove [java.image] base to take the default ("
+                + level + ": its classes would not start there. Remove [image] base to take the default ("
                 + resolve(null, level) + "), or name a base of Java " + level + " or later";
     }
 

@@ -12,7 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** An image's settings: what was typed, then the project's {@code [java.image]}, then the user's {@code [image]}. */
+/** An image's settings: what was typed, then the project's {@code [image]}, then the user's {@code [image]}. */
 class ImagePlansTest {
 
     @AfterEach
@@ -27,7 +27,7 @@ class ImagePlansTest {
                 registry = "user.example/images"
                 tag = "user"
                 user = "1000"
-                docker-executable = "user-docker"
+                engine = "user-docker"
                 """);
         System.setProperty("jk.env.JK_HOME", home.toString());
         JkBuild project = JkBuildParser.parse("""
@@ -37,9 +37,11 @@ class ImagePlansTest {
                 [java]
                 group = "com.acme"
 
-                [java.image]
+                [image]
                 base = "eclipse-temurin:{java-major-version}-jre"
                 registry = "ghcr.io/acme"
+
+                [java.image]
                 sigstore = true
                 """);
 

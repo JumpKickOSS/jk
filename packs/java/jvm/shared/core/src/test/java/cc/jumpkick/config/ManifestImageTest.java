@@ -13,10 +13,12 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * {@code [java.image]} is read by the manifest owner into {@link JkBuild#image()}. Every case here goes
- * through {@link JkBuildParser#parse(Path)} rather than a private {@code [java.image]} parser, so the
+ * {@code [image]} is read by the manifest owner into {@link JkBuild#image()}. Every case here goes
+ * through {@link JkBuildParser#parse(Path)} rather than a private {@code [image]} parser, so the
  * owner's document policy — the syntax-error message and {@link Interpolation}'s whitelist — decides
  * what these cases.
  */
@@ -35,22 +37,30 @@ class ManifestImageTest {
     @Test
     void reads_the_table() throws IOException {
         var data = image("""
-                [java.image]
+                [image]
                 base = "eclipse-temurin:{java-major-version}-jre"
                 name = "acme-demo"
                 registry = "ghcr.io/acme"
                 ports = [8080, 9990]
                 platforms = ["linux/amd64"]
+                engine = "podman"
+                user = 1000
+                env = { LANG = "C.UTF-8" }
+
+                [java.image]
+                main = "demo.Main"
                 aot-cache = true
                 referrers = false
                 sigstore = true
-                env = { LANG = "C.UTF-8" }
                 """);
         assertThat(data.base()).isEqualTo("eclipse-temurin:{java-major-version}-jre");
         assertThat(data.name()).isEqualTo("acme-demo");
         assertThat(data.registry()).isEqualTo("ghcr.io/acme");
         assertThat(data.ports()).containsExactly(8080, 9990);
         assertThat(data.platforms()).containsExactly("linux/amd64");
+        assertThat(data.dockerExecutable()).isEqualTo("podman");
+        assertThat(data.user()).isEqualTo("1000");
+        assertThat(data.main()).isEqualTo("demo.Main");
         assertThat(data.aotCache()).isTrue();
         assertThat(data.referrers()).isFalse();
         assertThat(data.sigstore()).isTrue();
@@ -62,7 +72,7 @@ class ManifestImageTest {
         var data = image("""
                 [java.image]
                 aot-cache = true
-                [java.image.env]
+                [image.env]
                 LANG = "C.UTF-8"
                 [java.image.training-env]
                 SPRING_FLYWAY_ENABLED = "false"
@@ -88,7 +98,6 @@ class ManifestImageTest {
                 "podman",
                 "Dockerfile",
                 true,
-                null,
                 false,
                 true);
         ImageTable member = new ImageTable(
@@ -102,7 +111,6 @@ class ManifestImageTest {
                 null,
                 null,
                 List.of(),
-                null,
                 null,
                 null,
                 null,
@@ -153,7 +161,6 @@ class ManifestImageTest {
                 null,
                 null,
                 true,
-                null,
                 false,
                 null);
 
@@ -169,16 +176,26 @@ class ManifestImageTest {
                 .isFalse();
     }
 
+    /** What every language's image has moved to {@code [image]}; the refusal says where. */
+    @ParameterizedTest
+    @ValueSource(strings = {"base", "name", "user", "registry", "tag", "ports", "env", "labels", "platforms", "files"})
+    void a_core_key_under_the_java_table_is_refused_naming_its_place(String key) {
+        assertThatThrownBy(() -> image("[java.image]\n" + key + " = \"x\"\n"))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("[java.image] `" + key + "`")
+                .hasMessageContaining("write `" + key + "` under [image]");
+    }
+
     @Test
-    void kind_is_static_or_unset() throws Exception {
-        assertThat(JkBuildParser.parse(
-                                "name = \"w\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n[java.image]\nkind = \"static\"\n")
-                        .image()
-                        .kind())
-                .isEqualTo(ImageTable.KIND_STATIC);
-        assertThatThrownBy(() -> JkBuildParser.parse(
-                        "name = \"w\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n[java.image]\nkind = \"server\"\n"))
-                .hasMessageContaining("kind must be");
+    void the_engine_took_the_place_of_docker_executable() {
+        assertThatThrownBy(() -> image("[java.image]\ndocker-executable = \"podman\"\n"))
+                .hasMessageContaining("write `engine` under [image]");
+    }
+
+    @Test
+    void a_jvm_key_is_not_the_core_tables() {
+        assertThatThrownBy(() -> image("[image]\naot-cache = true\n"))
+                .hasMessageContaining("[image] unknown key `aot-cache`");
     }
 
     @Test
@@ -187,21 +204,21 @@ class ManifestImageTest {
     }
 
     /**
-     * The owner's interpolation whitelist reaches {@code [java.image]}. It has to: {@code image.registry}
+     * The owner's interpolation whitelist reaches {@code [image]}. It has to: {@code image.registry}
      * is where a built image is pushed, and an environment-dependent one means the same commit
      * publishes to different registries on different machines. The private parser had no guard.
      */
     @Test
     void interpolation_outside_the_whitelist_is_rejected() {
         assertThatThrownBy(() -> image("""
-                        [java.image]
+                        [image]
                         registry = "${MY_REGISTRY}"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("image.registry");
     }
 
-    /** A manifest that exists and does not parse is an error, not "no [java.image] table". */
+    /** A manifest that exists and does not parse is an error, not "no [image] table". */
     @Test
     void malformed_manifest_is_not_silently_empty() {
         assertThatThrownBy(() -> image("[image\n"))
@@ -227,7 +244,6 @@ class ManifestImageTest {
                 null,
                 null,
                 null,
-                null,
                 null);
         var global = new ImageTable(
                 "global-base",
@@ -244,7 +260,6 @@ class ManifestImageTest {
                 null,
                 null,
                 true,
-                null,
                 false,
                 true);
         var merged = ManifestImage.merge(project, global);

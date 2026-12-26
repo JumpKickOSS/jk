@@ -55,6 +55,7 @@ public final class JavaTable {
             "release",
             "test",
             "publish",
+            "image",
             "graph",
             "run",
             "dev",

@@ -89,17 +89,18 @@ var coreKeys = []string{"name", "version", "description", "pack", "workspace", "
 
 // defaultLanes are the core tables every claims set has that the core keeps as Table values for
 // the subsystem that runs them: formatting and guards, releases, tests and publishing (whose
-// language halves sit in each pack's table, [java.test], [java.publish]), the code graph, what
+// language halves sit in each pack's table, [java.test], [java.publish]), container images, the code graph, what
 // jk run and jk dev know about a running application, and the dependency audit.
-var defaultLanes = []string{"format", "guards", "release", "test", "publish", "graph", "run", "dev", "audit"}
+var defaultLanes = []string{"format", "guards", "release", "test", "publish", "image", "graph", "run", "dev", "audit"}
 
-// laneKeys are the keys a split core table may hold: what any language's tests, publishing and
-// formatting have. A key outside the list belongs to a pack's half ([<pack>.test], …). A lane not
+// laneKeys are the keys a split core table may hold: what any language's tests, publishing,
+// formatting and images have. A key outside the list belongs to a pack's half ([<pack>.test], …). A lane not
 // listed here is opaque.
 var laneKeys = map[string][]string{
 	"test":    {"suites", "guard-suites", "fast-method-budget", "cache", "idle-timeout", "network", "quarantine", "failures", "env", "workers", "serial-tags", "tools", "locale", "timezone", "coverage"},
 	"publish": {"sign", "key-file", "sbom", "provenance", "skip"},
 	"format":  {"style", "enforce", "ratchet-from", "exclude"},
+	"image":   {"base", "name", "registry", "tag", "user", "ports", "env", "labels", "platforms", "engine", "files"},
 }
 
 // suiteKeys are the keys of one [test.suites.<name>] table the core holds; a pack's keys for the
@@ -108,8 +109,8 @@ var suiteKeys = []string{"tags", "exclude-tags", "env", "timeout", "explicit"}
 
 // sharedLanes are the lanes handed to every pack of a member in member/read beside the pack's own
 // tables: the neutral halves of what the packs run (a pack's tests, its publication, its
-// formatting).
-var sharedLanes = []string{"test", "publish", "format"}
+// formatting, its images).
+var sharedLanes = []string{"test", "publish", "format", "image"}
 
 // NewClaims builds a claims set. lanes names extra opaque core tables that daemon subsystems
 // read, beyond defaultLanes. A pack id that is not one lower-case name, one the core owns, two

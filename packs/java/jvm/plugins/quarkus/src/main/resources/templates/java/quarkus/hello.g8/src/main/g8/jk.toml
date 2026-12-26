@@ -22,8 +22,10 @@ rest-assured = { group = "io.rest-assured", name = "rest-assured" }
 
 # `jk image`: the default base, a JRE of this project's `java`. Quarkus's fast-jar starts quickly
 # on its own; `jk native` is its startup path.
+[image]
+name = "$name$"
+
 [java.image]
-name      = "$name$"
 aot-cache = false
 
 # Tests see every variable of your shell. Uncommented, this keeps them to these names: results

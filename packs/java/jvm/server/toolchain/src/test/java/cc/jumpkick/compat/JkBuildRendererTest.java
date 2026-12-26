@@ -155,7 +155,6 @@ class JkBuildRendererTest {
                 null,
                 null,
                 null,
-                null,
                 null);
         JkBuild model = JkBuild.builder(new Project("com.example", "widget", "1.0.0", 25))
                 .image(image)
@@ -163,7 +162,7 @@ class JkBuildRendererTest {
         String out = JkBuildRenderer.render(model);
         assertThat(out)
                 .contains(
-                        "\n[java.image]\nbase = \"eclipse-temurin:{java-major-version}-jre\"\nname = \"ex/fastcli\"\n"
+                        "\n[image]\nbase = \"eclipse-temurin:{java-major-version}-jre\"\nname = \"ex/fastcli\"\n"
                                 + "registry = \"ghcr.io\"\ntag = \"1.0.0\"\nports = [8080, 9990]\nenv = { LANG = \"C.UTF-8\" }\n")
                 .doesNotContain("user =")
                 .doesNotContain("labels =");
@@ -173,7 +172,7 @@ class JkBuildRendererTest {
         assertThat(JkBuildRenderer.render(JkBuild.builder(new Project("com.example", "widget", "1.0.0", 25))
                         .build()))
                 .as("no table for a module that builds no image")
-                .doesNotContain("[java.image]");
+                .doesNotContain("image]");
     }
 
     @Test

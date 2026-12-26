@@ -358,6 +358,20 @@ func excludeMatcher(exclude []string) func(rel string, dir bool) bool {
 	}
 }
 
+// Excludes is whether a path relative to a tree (/-separated; dir, a directory) matches one of the
+// exclude patterns, as an input's do.
+func Excludes(patterns []string) func(rel string, dir bool) bool { return excludeMatcher(patterns) }
+
+// globBase is the directories a pattern names before its first wildcard.
+func globBase(pattern string) string {
+	segs := strings.Split(pattern, "/")
+	fixed := 0
+	for fixed < len(segs)-1 && !strings.ContainsAny(segs[fixed], "*?[") {
+		fixed++
+	}
+	return path.Join(segs[:fixed]...)
+}
+
 // globFiles returns the regular files and symbolic links under root matching pattern (relative,
 // /-separated, with path.Match segments and ** for any number of segments), as sorted relative
 // paths. A match of an exclude pattern is dropped, and a directory one names (the pattern, or the
@@ -367,13 +381,7 @@ func excludeMatcher(exclude []string) func(rel string, dir bool) bool {
 func globFiles(root, pattern string, exclude []string, skip map[string]bool) ([]string, error) {
 	segs := strings.Split(pattern, "/")
 	excluded := excludeMatcher(exclude)
-	// Walk from the longest prefix without a meta character.
-	fixed := 0
-	for fixed < len(segs)-1 && !strings.ContainsAny(segs[fixed], "*?[") {
-		fixed++
-	}
-	base := path.Join(segs[:fixed]...)
-	start := filepath.Join(root, filepath.FromSlash(base))
+	start := filepath.Join(root, filepath.FromSlash(globBase(pattern)))
 	var out []string
 	real := osfile.FollowDir(start)
 	err := filepath.WalkDir(real, func(f string, de fs.DirEntry, err error) error {

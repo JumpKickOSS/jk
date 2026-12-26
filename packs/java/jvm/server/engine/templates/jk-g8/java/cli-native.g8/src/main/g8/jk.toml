@@ -8,7 +8,7 @@ version = $java$
 [java.application]
 main = "$package$.Main"
 
-# No [java.image]: a native CLI ships as the binary `jk native` writes, which runs on its own; a
+# No [image]: a native CLI ships as the binary `jk native` writes, which runs on its own; a
 # container image would wrap a self-contained executable in a runtime it does not need.
 
 [java.dependencies]
