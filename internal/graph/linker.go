@@ -90,6 +90,11 @@ type Linker struct {
 
 	epoch     uint64
 	changedAt map[uint32]uint64 // path id -> epoch of its last change
+	// orphans are the ids a declaration named as its parent last, by the epoch it went: nothing
+	// else may lead an overlay to one. The graph keeps the parent of a symbol's winning declaration
+	// alone, so another file's declaration of that symbol under another parent goes without a trace
+	// of the parent in the graph's own edges.
+	orphans   map[uint32]uint64
 	base      *Graph
 	baseEpoch uint64
 	ovc       *ovCache
@@ -310,6 +315,7 @@ func NewLinker(key string) *Linker {
 		kindCheck:    map[uint32]struct{}{},
 		lists:        map[uint32][]string{},
 		changedAt:    map[uint32]uint64{},
+		orphans:      map[uint32]uint64{},
 		tune:         defaultTuning,
 		blobs:        newHeapGen(defaultTuning.blobChunk),
 	}
@@ -1190,8 +1196,8 @@ func (l *Linker) contribute(fs *fileState, ff *fileFacts, d int32) {
 		if (before > 0) != (after > 0) {
 			l.flip(dep(depDeclared, uint64(dc.sym)), 0, 0, sign(d))
 		}
-		if dc.parent != 0 {
-			l.toRefs.add(dc.parent, d)
+		if dc.parent != 0 && l.toRefs.add(dc.parent, d) <= 0 {
+			l.orphans[dc.parent] = l.epoch
 		}
 		if dc.local {
 			continue

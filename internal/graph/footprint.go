@@ -253,7 +253,7 @@ func (f *Footprint) AddLinker(l *Linker) {
 		f.index(x)
 	}
 	f.Heap += mapCost(len(l.dirty), 4) + mapCost(len(l.changed), 8) + mapCost(len(l.pending), unsafe.Sizeof(pendKey{})+4) +
-		mapCost(len(l.kindCheck), 4) + mapCost(len(l.changedAt), 4+8)
+		mapCost(len(l.kindCheck), 4) + mapCost(len(l.changedAt), 4+8) + mapCost(len(l.orphans), 4+8)
 	f.Heap += mapCost(len(l.lists), 4+uintptr(sliceHeader))
 	for _, ws := range l.lists {
 		f.Heap += int64(cap(ws)) * strHeader
