@@ -508,13 +508,102 @@ class LintStepTest {
         assertThat(args).endsWith("@" + list).doesNotContain(main.toString());
         String java = main.resolve("org/a/A.java").toAbsolutePath().toString().replace('\\', '/');
         assertThat(Files.readString(list)).isEqualTo("\"" + java + "\"\n");
-        assertThat(LintStep.hasFiles(LintTool.CHECKSTYLE, List.of(main.resolve("org/a/doc-files")), io.config()))
+        assertThat(LintStep.hasFiles(LintTool.CHECKSTYLE, tmp, List.of(main.resolve("org/a/doc-files")), io.config()))
                 .isFalse();
 
         FakeBuildIo eight = new FakeBuildIo(tmp, "lint")
                 .config(Map.of("checkstyle", "checkstyle.xml", "checkstyle-version", "8.45.1"));
         assertThat(LintStep.arguments(LintTool.CHECKSTYLE, eight, List.of(main), report))
                 .endsWith(java);
+    }
+
+    /**
+     * {@code checkstyle-includes} picks the files of a root: every one of the module for a rule set
+     * over plain text (nohttp), but never version control's or a member's build output.
+     */
+    @Test
+    void checkstyle_includes_picks_the_files_read(@TempDir Path tmp) throws Exception {
+        for (String f : List.of(
+                "jk.toml",
+                "pom.xml",
+                "README.md",
+                "src/main/java/A.java",
+                "src/main/java/target/B.java",
+                ".git/config",
+                "target/out.xml",
+                "sub/jk.toml",
+                "sub/target/out.xml")) FakeBuildIo.write(tmp.resolve(f), "x\n");
+        Path report = tmp.resolve("../report.xml").normalize();
+        FakeBuildIo all = new FakeBuildIo(tmp, "lint")
+                .config(Map.of("checkstyle", "c.xml", "checkstyle-includes", List.of("**")));
+        FakeBuildIo java = new FakeBuildIo(tmp, "lint").config(Map.of("checkstyle", "c.xml"));
+
+        assertThat(checked(all, tmp, report))
+                .containsExactly(
+                        "README.md",
+                        "jk.toml",
+                        "pom.xml",
+                        "src/main/java/A.java",
+                        "src/main/java/target/B.java",
+                        "sub/jk.toml");
+        assertThat(checked(java, tmp, report)).containsExactly("src/main/java/A.java", "src/main/java/target/B.java");
+        FakeBuildIo.write(tmp.resolve("docs/a.md"), "x\n");
+        assertThat(LintStep.hasFiles(LintTool.CHECKSTYLE, tmp, List.of(tmp.resolve("docs")), all.config()))
+                .isTrue();
+        assertThat(LintStep.hasFiles(LintTool.CHECKSTYLE, tmp, List.of(tmp.resolve("docs")), java.config()))
+                .isFalse();
+    }
+
+    private static List<String> checked(FakeBuildIo io, Path module, Path report) throws Exception {
+        LintStep.checkstyleFiles(io.config(), module, List.of(module), report);
+        String prefix = module.toAbsolutePath().toString().replace('\\', '/') + "/";
+        return Files.readAllLines(report.resolveSibling("checkstyle-files.txt")).stream()
+                .map(l -> l.substring(1 + prefix.length(), l.length() - 1))
+                .toList();
+    }
+
+    /** PMD's type-resolving rules read what the module compiles against and its own classes. */
+    @Test
+    void pmd_is_given_the_module_s_classpath(@TempDir Path tmp) throws Exception {
+        FakeBuildIo io = new FakeBuildIo(tmp, "lint")
+                .config(Map.of("pmd", List.of("category/java/design.xml")))
+                .classesDir(tmp.resolve("classes"));
+        Path lib = io.compileOnly("lib.jar", "demo/Lib.class");
+
+        assertThat(LintStep.arguments(LintTool.PMD, io, List.of(tmp), tmp.resolve("pmd.xml")))
+                .containsSequence("--aux-classpath", tmp.resolve("classes") + File.pathSeparator + lib);
+    }
+
+    /** A threshold jk does not know is no threshold: it never quietly means {@code error}. */
+    @Test
+    void an_unknown_fail_on_is_refused() {
+        Finding warning = new Finding("warning", null, 0, 0, "", "m");
+        assertThat(LintStep.fails(warning, "warning")).isTrue();
+        assertThat(LintStep.fails(warning, "error")).isFalse();
+        assertThatThrownBy(() -> LintStep.fails(warning, "warn")).hasMessageContaining("fail-on = \"warn\"");
+    }
+
+    @Test
+    void spotbugs_over_no_classes_is_a_no_op(@TempDir Path tmp) throws Exception {
+        FakeBuildIo io = spotbugsModule(tmp, CLEAN).classesDir(Files.createDirectories(tmp.resolve("none")));
+
+        LintStep.run(io, LintTool.SPOTBUGS);
+
+        assertThat(io.labels()).containsExactly("spotbugs (no classes)");
+        assertThat(tmp.resolve("scratch/lint/spotbugs/spotbugs.xml")).isEmptyFile();
+    }
+
+    /** A class file SpotBugs cannot read was not judged: the step fails and says so. */
+    @Test
+    @Tag("integration") // forks SpotBugs
+    void spotbugs_over_a_class_it_cannot_read_fails(@TempDir Path tmp) throws Exception {
+        FakeBuildIo io = spotbugsModule(tmp, CLEAN);
+        Files.write(tmp.resolve("classes/demo/Broken.class"), new byte[] {(byte) 0xCA, (byte) 0xFE, 1, 2, 3});
+
+        assertThatThrownBy(() -> LintStep.run(io, LintTool.SPOTBUGS))
+                .hasMessageContaining("at or above `fail-on = \"error\"`");
+        assertThat(io.diagnostics())
+                .anySatisfy(d -> assertThat(d).startsWith("error: ").contains("SpotBugs did not analyse every class"));
     }
 
     /** {@code exclude} globs reach Checkstyle as {@code -x} path patterns and detekt as {@code --excludes}. */
@@ -624,9 +713,8 @@ class LintStepTest {
         assertThat(LintStep.ran(LintTool.CHECKSTYLE, 3)).isTrue();
         assertThat(LintStep.ran(LintTool.PMD, 4)).isTrue();
         assertThat(LintStep.ran(LintTool.PMD, 1)).isFalse();
-        assertThat(LintStep.ran(LintTool.SPOTBUGS, 3)).isTrue();
-        assertThat(LintStep.ran(LintTool.SPOTBUGS, 4)).isFalse();
-        assertThat(LintStep.ran(LintTool.SPOTBUGS, 8)).isFalse();
+        assertThat(LintStep.ran(LintTool.SPOTBUGS, 0)).isTrue();
+        assertThat(LintStep.ran(LintTool.SPOTBUGS, 1)).isFalse();
         assertThat(LintStep.ran(LintTool.SPOTBUGS, -1)).isFalse();
         assertThat(LintStep.ran(LintTool.DETEKT, 2)).isTrue();
         assertThat(LintStep.ran(LintTool.DETEKT, 3)).isFalse();

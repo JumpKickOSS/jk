@@ -99,15 +99,24 @@ public record Reconciliation(
         List<Entry> stale = new ArrayList<>();
         for (Entry e : slice) if (!seen.contains(e.key())) stale.add(e);
         // The population is the floor a shrunken scope is judged against, not a measurement to keep
-        // current: it is rewritten with the entries, or when none was recorded, never for growth alone.
+        // current: a tightening may raise it and never lowers it (shrinks under the floor's 20 % would
+        // add up unseen), growth alone does not write it, and only a freeze accepts a smaller one.
         boolean entriesChanged = !stale.isEmpty()
                 || !before.withLane(lane, before.population(lane), kept)
                         .entries(lane)
                         .equals(slice);
         boolean unrecorded = before.population(lane).isEmpty() && !population.isEmpty();
         boolean tightening = shrunk == null && (entriesChanged || unrecorded);
-        RuleBaseline after = before.withLane(lane, tightening ? population : before.population(lane), kept);
+        RuleBaseline after = before.withLane(
+                lane, tightening ? raised(before.population(lane), population) : before.population(lane), kept);
         return new Reconciliation(ruleId, lane, fresh, baselined, stale, after, tightening, shrunk, population, before);
+    }
+
+    /** {@code recorded}, each unit at least what was observed {@code now}. */
+    private static Map<String, Long> raised(Map<String, Long> recorded, Map<String, Long> now) {
+        Map<String, Long> out = new TreeMap<>(recorded);
+        now.forEach((unit, n) -> out.merge(unit, n, Math::max));
+        return out;
     }
 
     private static double value(Observation o) {

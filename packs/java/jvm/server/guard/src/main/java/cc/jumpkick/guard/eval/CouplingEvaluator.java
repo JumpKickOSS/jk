@@ -12,6 +12,8 @@ import cc.jumpkick.guard.facts.MethodFacts;
 import cc.jumpkick.guard.rules.Allow;
 import cc.jumpkick.guard.rules.Rule;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,7 +82,7 @@ final class CouplingEvaluator implements Evaluator {
             }
             nodes.put(c.name(), c);
         }
-        Graph g = graph(facts, nodes.keySet());
+        Graph g = graph(facts, Set.copyOf(nodes.keySet()));
         String where = ctx.module().isEmpty() ? "workspace" : ctx.module();
         List<Observation> out =
                 switch (measure) {
@@ -130,7 +132,8 @@ final class CouplingEvaluator implements Evaluator {
     }
 
     static Graph graph(FactsIndex facts, Set<String> nodes) {
-        Map<String, Map<String, Set<String>>> out = new TreeMap<>();
+        // Unordered: this runs once per call and field access, and only what is reported is sorted.
+        Map<String, Map<String, Set<String>>> out = new HashMap<>();
         for (ClassFacts c : facts.classList()) {
             String from = Descriptors.outermost(c.name());
             if (!nodes.contains(from)) continue;
@@ -146,15 +149,15 @@ final class CouplingEvaluator implements Evaluator {
             Map<String, Map<String, Set<String>>> out, Set<String> nodes, String from, String owner, String member) {
         String to = Descriptors.outermost(owner);
         if (to.equals(from) || !nodes.contains(to)) return;
-        out.computeIfAbsent(from, k -> new TreeMap<>())
-                .computeIfAbsent(to, k -> new TreeSet<>())
+        out.computeIfAbsent(from, k -> new HashMap<>())
+                .computeIfAbsent(to, k -> new HashSet<>())
                 .add(member);
     }
 
     private static List<Observation> mutual(Graph g, Map<String, ClassFacts> nodes, EvalContext ctx, String where) {
         List<Observation> obs = new ArrayList<>();
         for (String a : nodes.keySet()) {
-            for (String b : g.targets(a)) {
+            for (String b : new TreeSet<>(g.targets(a))) {
                 if (a.compareTo(b) >= 0) continue;
                 int ab = g.weight(a, b);
                 int ba = g.weight(b, a);

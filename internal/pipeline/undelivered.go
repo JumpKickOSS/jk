@@ -81,6 +81,35 @@ func undelivered(plan *pack.Plan, verb string, asked []string) (why string, left
 	return "", left
 }
 
+// buildFirst is why a release's install did not run yet: the packs of members install nothing, so
+// they are to be built and tested by the build verb.
+type buildFirst struct {
+	members []string
+	all     bool // no member installs: the build is the whole job
+}
+
+func (b *buildFirst) Error() string {
+	return "nothing to install for " + someMembers(b.members) + ": built and tested instead"
+}
+
+// leftOut is the buildFirst of what undelivered answered for the asked members, nil where every
+// member's pack installs.
+func leftOut(why string, left []protocol.Diagnostic, asked []string) *buildFirst {
+	if why != "" {
+		return &buildFirst{members: asked, all: true}
+	}
+	var none []string
+	for _, d := range left {
+		if d.Severity == protocol.SeverityNotice {
+			none = append(none, d.Members()...)
+		}
+	}
+	if len(none) == 0 {
+		return nil
+	}
+	return &buildFirst{members: none}
+}
+
 // verbWords are the delivering verbs as "nothing to ..." says them.
 var verbWords = map[string]string{
 	"install": "install", "publish": "publish", "native": "build as a native executable",

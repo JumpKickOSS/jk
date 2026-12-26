@@ -72,6 +72,7 @@ public final class LintPlugin implements Plugin, BuildExtension {
             "checkstyle-classpath",
             "sources",
             "checkstyle-sources",
+            "checkstyle-includes",
             "exclude",
             "fail-on",
             "checkstyle-fail-on");
@@ -114,7 +115,7 @@ public final class LintPlugin implements Plugin, BuildExtension {
         for (String root : sourceRoots(tool, config)) ins.add(In.projectFiles(root));
         for (String file : configFiles(tool, config)) ins.add(In.projectFiles(file));
         ins.add(In.classes());
-        if (tool == LintTool.SPOTBUGS) ins.add(In.compileClasspath());
+        if (tool == LintTool.SPOTBUGS || tool == LintTool.PMD) ins.add(In.compileClasspath());
         ins.add(In.config());
         return TaskSpec.named(tool.stepName(run))
                 .inputs(ins.toArray(In[]::new))
@@ -139,7 +140,7 @@ public final class LintPlugin implements Plugin, BuildExtension {
 
     /**
      * The module-relative files {@code tool}'s configuration names: a change to any re-runs the
-     * step. A Checkstyle rule set, suppressions or header file at a URL is not among them — the
+     * step, and so does one to a file beside a Checkstyle or PMD rule set ({@link #ruleSet}). A Checkstyle rule set, suppressions or header file at a URL is not among them — the
      * engine fetches it as the {@code checkstyle-config} / {@code checkstyle-suppressions} / {@code
      * checkstyle-header} tool and keys the step on its content — and one inside a {@code
      * checkstyle-classpath} jar rides that jar's hash.
@@ -157,7 +158,8 @@ public final class LintPlugin implements Plugin, BuildExtension {
         return switch (tool) {
             case CHECKSTYLE -> {
                 List<String> files = new ArrayList<>();
-                for (String key : List.of("checkstyle", "checkstyle-suppressions", "checkstyle-header")) {
+                config.stringOpt("checkstyle").filter(c -> !isUrl(c)).ifPresent(c -> ruleSet(c, files));
+                for (String key : List.of("checkstyle-suppressions", "checkstyle-header")) {
                     config.stringOpt(key).filter(c -> !isUrl(c)).ifPresent(files::add);
                 }
                 // A property the rule set expands can name a file it reads (an import-control or
@@ -168,15 +170,24 @@ public final class LintPlugin implements Plugin, BuildExtension {
                 yield files;
             }
             case PMD -> {
-                List<String> files = new ArrayList<>(config.stringList("pmd").stream()
-                        .filter(LintPlugin::isFile)
-                        .toList());
+                List<String> files = new ArrayList<>();
+                config.stringList("pmd").stream().filter(LintPlugin::isFile).forEach(f -> ruleSet(f, files));
                 config.stringOpt("pmd-exclude").ifPresent(files::add);
                 yield files;
             }
             case SPOTBUGS -> config.stringList("spotbugs-exclude");
             case DETEKT -> config.stringOpt("detekt-config").map(List::of).orElse(List.of());
         };
+    }
+
+    /**
+     * Adds the rule set {@code file} and what it can name beside itself (another rule set, an import
+     * control file): its directory, or for one at the module's root the XML files there.
+     */
+    private static void ruleSet(String file, List<String> files) {
+        int slash = file.replace('\\', '/').lastIndexOf('/');
+        List<String> read = slash > 0 ? List.of(file.substring(0, slash)) : List.of(file, "*.xml");
+        for (String f : read) if (!files.contains(f)) files.add(f);
     }
 
     /**

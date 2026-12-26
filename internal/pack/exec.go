@@ -431,7 +431,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 			ev.sink = seen
 		}
 		countsOnly := pa.Tests != nil && x.opts.ReplayCounts
-		x.collectReportsAs(ctx, pa, outs, ev, func(string) int64 { return from }, nil, countsOnly)
+		x.collectReportsAs(ctx, pa, outs, ev, func(string) int64 { return from }, nil, countsOnly, false)
 		tReports = time.Now()
 		if seen != nil {
 			// A green run that left settled containers out was stored without them: they are in
@@ -625,7 +625,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if ctx.Err() == nil {
 		// A failed action's reports matter most; a pack may say from them that the run must not be
 		// stored (CollectResult.Uncacheable).
-		if why := x.collectReports(ctx, pa, outs, ev, keptFrom, p.tail); why != "" && p.uncacheable == "" {
+		if why := x.collectReports(ctx, pa, outs, ev, keptFrom, p.tail, err != nil); why != "" && p.uncacheable == "" {
 			p.uncacheable = why
 		}
 	}
@@ -2260,15 +2260,16 @@ func (p *prepared) inputPaths(name string) []string {
 // ends, success or failure. A kept report the tool found current and the run did not write
 // replays from when the tool wrote it (keptFrom, by output name). Best effort: a pack that cannot
 // read them is logged.
-func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, keptFrom map[string]int64, tail *reportTail) (uncacheable string) {
-	return x.collectReportsAs(ctx, pa, outs, ev, func(name string) int64 { return keptFrom[name] }, tail, false)
+func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, keptFrom map[string]int64, tail *reportTail, failed bool) (uncacheable string) {
+	return x.collectReportsAs(ctx, pa, outs, ev, func(name string) int64 { return keptFrom[name] }, tail, false, failed)
 }
 
 // collectReportsAs is collectReports with the time each report output's results are replayed
 // from (0: this run's; on a cache hit, the record's creation); countsOnly (a replay for
-// RunOptions.ReplayCounts) leaves out the cases that passed or were skipped. It returns the first
+// RunOptions.ReplayCounts) leaves out the cases that passed or were skipped; failed is how the run
+// that wrote the reports ended. It returns the first
 // reason a pack gave why the run must not be stored (CollectResult.Uncacheable), "" for none.
-func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom func(output string) int64, tail *reportTail, countsOnly bool) (uncacheable string) {
+func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom func(output string) int64, tail *reportTail, countsOnly, failed bool) (uncacheable string) {
 	if len(pa.Reports) == 0 {
 		return ""
 	}
@@ -2313,7 +2314,7 @@ func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs
 	for _, b := range formats {
 		f, replayedFrom := b.format, b.from
 		var r protocol.CollectResult
-		if err := x.m.collectCall(ctx, h, protocol.CollectParams{Action: pa.ID, Member: pa.Member, Format: f, Reports: byFormat[b]}, &r); err != nil {
+		if err := x.m.collectCall(ctx, h, protocol.CollectParams{Action: pa.ID, Member: pa.Member, Format: f, Reports: byFormat[b], Failed: failed}, &r); err != nil {
 			x.m.logf("action %s: test/collect %s: %v", pa.ID, f, err)
 			if uncacheable == "" {
 				uncacheable = "its " + f + " report could not be read"

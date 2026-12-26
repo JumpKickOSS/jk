@@ -4,7 +4,6 @@ package cc.jumpkick.guard.eval;
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.extract.FactsExtractor;
 import cc.jumpkick.guard.extract.SourceRoots;
-import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.facts.CallSite;
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.Descriptors;
@@ -289,7 +288,8 @@ final class VocabularyEvaluator implements BatchEvaluator {
         byte[] bytes = ctx.hierarchy().bytesOf(internal);
         if (bytes != null) return FactsExtractor.extract(bytes);
         try {
-            return WorkspaceFacts.lookup(ctx.root(), WorkspaceModules.of(ctx.root()), internal)
+            return ctx.workspace()
+                    .lookup(WorkspaceModules.of(ctx.root()), internal)
                     .orElse(null);
         } catch (IOException e) {
             return null;

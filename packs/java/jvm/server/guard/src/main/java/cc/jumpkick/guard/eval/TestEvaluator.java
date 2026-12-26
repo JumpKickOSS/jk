@@ -46,7 +46,7 @@ final class TestEvaluator implements Evaluator {
             try {
                 owners = ctx.memo(SiteOwners.class, c -> {
                     try {
-                        return SiteOwners.of(c.root(), WorkspaceModules.of(c.root()));
+                        return SiteOwners.of(c.root(), WorkspaceModules.of(c.root()), c.workspace());
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     }

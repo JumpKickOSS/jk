@@ -527,7 +527,7 @@ final class MetricEvaluator implements BatchEvaluator {
                 case "jar-size" -> {
                     file = m.existingJar();
                     if (file == null) {
-                        lookedFor = m.jar().toString();
+                        lookedFor = rel(ctx, m.jar());
                         continue;
                     }
                     value = Files.size(file);
@@ -536,7 +536,7 @@ final class MetricEvaluator implements BatchEvaluator {
                 case "native-size" -> {
                     file = m.existingNative();
                     if (file == null) {
-                        lookedFor = m.nativeBinary().toString();
+                        lookedFor = rel(ctx, m.nativeBinary());
                         continue;
                     }
                     value = Files.size(file);
@@ -544,7 +544,7 @@ final class MetricEvaluator implements BatchEvaluator {
                 }
                 default -> {
                     if (measure.startsWith("lint.")) {
-                        LintCount count = lintFindings(m, measure.substring("lint.".length()));
+                        LintCount count = lintFindings(ctx, m, measure.substring("lint.".length()));
                         if (count.file == null) {
                             lookedFor = count.lookedFor;
                             continue;
@@ -556,14 +556,14 @@ final class MetricEvaluator implements BatchEvaluator {
                     }
                     file = m.existingCoverage();
                     if (file == null) {
-                        lookedFor = m.coverage().toString();
+                        lookedFor = rel(ctx, m.coverage());
                         continue;
                     }
                     Double pct = CoverageReport.percent(file, measure.substring("coverage.".length()));
                     if (pct == null) {
                         // A report with no counter of this kind is a module with nothing to cover
                         // — a resources-only module's JaCoCo XML has no classes and no counters.
-                        lookedFor = file + " (no " + measure.substring("coverage.".length()) + " counter)";
+                        lookedFor = rel(ctx, file) + " (no " + measure.substring("coverage.".length()) + " counter)";
                         continue;
                     }
                     value = pct;
@@ -575,7 +575,7 @@ final class MetricEvaluator implements BatchEvaluator {
                 out.add(Observation.metric(
                         m.label(),
                         value,
-                        OutputArtifacts.rel(ctx.root(), file),
+                        rel(ctx, file),
                         what + " in " + m.label() + " (" + bound.describe(limit) + ")"));
             }
         }
@@ -597,7 +597,7 @@ final class MetricEvaluator implements BatchEvaluator {
      * tool's alone — every Checkstyle run's, the table's own and each {@code [java.lint.<name>]}
      * entry's. A module with no report is skipped, naming the first report looked for.
      */
-    private static LintCount lintFindings(OutputArtifacts.Module m, String which) throws IOException {
+    private static LintCount lintFindings(EvalContext ctx, OutputArtifacts.Module m, String which) throws IOException {
         List<String> tools = which.equals("findings") ? OutputArtifacts.LINT_TOOLS : List.of(which);
         Path first = null;
         double total = 0;
@@ -605,13 +605,18 @@ final class MetricEvaluator implements BatchEvaluator {
             for (Path report : m.existingLintReports(tool)) {
                 Integer count = LintReport.findings(report);
                 if (count == null) {
-                    throw new IOException(report + " is not a report of " + tool + "'s");
+                    throw new IOException(rel(ctx, report) + " is not a report of " + tool + "'s");
                 }
                 if (first == null) first = report;
                 total += count;
             }
         }
-        return new LintCount(first, total, m.lintReport(tools.getFirst()).toString());
+        return new LintCount(first, total, rel(ctx, m.lintReport(tools.getFirst())));
+    }
+
+    /** {@code file} as a note names it: from the workspace root, since another checkout may replay the verdict. */
+    private static String rel(EvalContext ctx, Path file) {
+        return OutputArtifacts.rel(ctx.root(), file);
     }
 
     // ---- shared -------------------------------------------------------------------------------

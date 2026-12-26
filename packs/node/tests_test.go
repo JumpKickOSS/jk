@@ -661,6 +661,36 @@ func TestASelectionIsNoPassOfTheSuite(t *testing.T) {
 	}
 }
 
+// A run that failed with only passing cases in its report (a coverage threshold not met, an unhandled
+// rejection, a crash after the report) is no last pass: the next run is of the whole suite, or of
+// what changed since the pass before it, and carries none of its results.
+func TestARedRunOfPassingCasesIsNoPass(t *testing.T) {
+	for _, before := range []bool{false, true} {
+		dir, p := relatedMember(t, "vitest run --coverage")
+		if before {
+			settle(t, p, dir, nil, "test/a.test.ts", "test/b.test.ts")
+		}
+		write(t, dir, map[string]string{"src/a.ts": "2"})
+		ta := testOf(planTests(t, p, dir, nil))
+		report := filepath.Join(t.TempDir(), "r")
+		if err := os.WriteFile(report, []byte(`<testsuites><testsuite name="test/a.test.ts"><testcase name="t"/></testsuite></testsuites>`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{report}, Failed: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := caseFiles(res); got != "test/a.test.ts" {
+			t.Errorf("the red run lists %q, not only what it ran", got)
+		}
+		write(t, dir, map[string]string{"src/c.ts": "2"})
+		argv := strings.Join(testOf(planTests(t, p, dir, nil)).Run.Exec.Argv, " ")
+		if related := strings.Contains(argv, "related src/a.ts src/c.ts --run"); related != before || !before && strings.Contains(argv, "related") {
+			t.Errorf("after a red run (a pass before it: %v) the next runs %s", before, argv)
+		}
+	}
+}
+
 // A run records the sources it was planned on, not those of a later plan made while it ran.
 func TestARunRecordsItsOwnSources(t *testing.T) {
 	dir, p := relatedMember(t, "vitest run")

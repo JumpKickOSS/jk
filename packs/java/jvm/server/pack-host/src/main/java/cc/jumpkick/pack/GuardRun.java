@@ -3,7 +3,11 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ReleaseVerb;
 import cc.jumpkick.config.Request;
+import cc.jumpkick.config.RequestShell;
+import cc.jumpkick.config.Session;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.guard.baseline.Baseline;
 import cc.jumpkick.guard.baseline.BaselineFile;
 import cc.jumpkick.guard.baseline.Observation;
@@ -20,41 +24,38 @@ import cc.jumpkick.guard.explain.GuardExplain;
 import cc.jumpkick.guard.explain.RuleSummaries;
 import cc.jumpkick.guard.explain.SarifWriter;
 import cc.jumpkick.guard.extract.FactsIndexing;
-import cc.jumpkick.guard.facts.ClassFacts;
+import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.rules.GuardRules;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.guard.rules.LoadError;
 import cc.jumpkick.guard.rules.LoadResult;
 import cc.jumpkick.guard.rules.Rule;
-import cc.jumpkick.guard.rules.RuleSet;
 import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.host.AtomicWrites;
-import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ManifestNames;
-import cc.jumpkick.jsonl.MiniJson;
-import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.GuardsConfig;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -67,15 +68,71 @@ import org.jspecify.annotations.Nullable;
  * per-lane files under {@code target/jk-guards/} are written as jk's are. The spec
  * holds the digest of every manifest, which are read from the tree.
  *
- * <p>Not done here: the output lane (packaged artefacts and coverage reports in jk's layout), a
- * module's {@code src/guard} suite (the plan warns of one: {@link Quality#warnSuites}), baseline tightening, and the engine validations.
+ * <p>Not done here: the output lane (packaged artefacts and coverage reports in jk's layout), commit
+ * rules and rules over test classes, each a warning per run ({@link Evaluators#unjudged}), a module's
+ * {@code src/guard} suite (the plan warns of one: {@link Quality#warnSuites}), baseline tightening,
+ * and the engine validations.
  */
 final class GuardRun {
 
     private GuardRun() {}
 
+    /** The input role, before the member's path, of a directory of sources the build generated for its compile. */
+    static final String GENERATED = "generated:";
+
     /** One member of the root as the spec names it: where it is, its classes and classpath roles. */
-    record Module(String rel, Path dir, @Nullable Path classes, List<Path> classpath) {}
+    record Module(String rel, Path dir, @Nullable Path classes, List<Path> classpath, List<Path> generated) {
+        /** The module as rules and baseline entries name it. */
+        String name() {
+            return rel.equals(".") ? "" : rel;
+        }
+    }
+
+    /**
+     * What a guard run judges: the root, its modules, and what this plan's compiles made of them
+     * ({@code facts}, by module; one with no classes is not in it). A judging run and a freeze take
+     * their contexts from here alike.
+     */
+    private record Tree(
+            Path root, List<Module> modules, Map<String, FactsIndexing.Ensured> facts, WorkspaceFacts workspace) {
+
+        List<Path> dirs() {
+            return modules.stream().map(Module::dir).toList();
+        }
+
+        /** The context of a lane over the whole root; the workspace lane reads every module's classes. */
+        EvalContext over(Lane lane) {
+            Supplier<FactsIndex> classes =
+                    lane == Lane.WORKSPACE ? EvalContext.lazy(() -> workspace.merged(dirs())) : () -> FactsIndex.EMPTY;
+            return new EvalContext(lane, root, "", null, dirs(), classes, () -> null, this::classpath)
+                    .withWorkspace(workspace);
+        }
+
+        /** The context of {@code m}'s module lane, or null when its compile made no classes. */
+        @Nullable
+        EvalContext of(Module m) {
+            FactsIndexing.Ensured main = facts.get(m.rel());
+            if (main == null) return null;
+            return new EvalContext(
+                            Lane.MODULE,
+                            root,
+                            m.name(),
+                            m.dir(),
+                            List.of(m.dir()),
+                            EvalContext.lazy(() -> FactsIndexing.load(main)),
+                            () -> null,
+                            m::classpath)
+                    .withWorkspace(workspace);
+        }
+
+        /** Every module's classes and classpath, each entry once: what a rule's fixture compiles against. */
+        List<Path> classpath() {
+            Set<Path> out = new LinkedHashSet<>();
+            for (Module m : modules) if (m.classes() != null) out.add(m.classes());
+            for (Module m : modules) out.addAll(m.classpath());
+            return List.copyOf(out);
+        }
+    }
 
     /** Guard runs in this process, each one jk request: what jk derives once per job is derived once per run. */
     private static final AtomicLong RUNS = new AtomicLong(1L << 40); // apart from the host's (one process when merged)
@@ -92,10 +149,23 @@ final class GuardRun {
         try {
             // What every rule that reads the workspace's lock reads.
             Lockfile lock = GuardLock.read(J.map(spec, "lock"));
-            return request.call(() -> HeldLock.holding(lock, () -> judge(x, spec)));
+            Session session = SessionContext.current()
+                    .withReleaseVerb(J.bool(spec, "release") ? ReleaseVerb.RELEASE : ReleaseVerb.NONE);
+            return request.call(() -> RequestShell.where(
+                    shell(x), () -> SessionContext.where(session, () -> HeldLock.holding(lock, () -> judge(x, spec)))));
         } finally {
             if (report != null) x.writeDiagnostics(report);
         }
+    }
+
+    /**
+     * The caller's environment, as far as the guard is keyed on it. {@code CI} is always there: unset
+     * would read this worker's own, which is the daemon's.
+     */
+    private static Map<String, String> shell(PackWorkerMain.Exec x) {
+        Map<String, String> env = new LinkedHashMap<>(x.env());
+        env.putIfAbsent("CI", "");
+        return env;
     }
 
     private static PackWorkerMain.Outcome judge(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
@@ -124,12 +194,14 @@ final class GuardRun {
             return new PackWorkerMain.Outcome(
                     "failed", 1, List.of(), load.errors().size());
         }
-        List<Module> modules = modules(x, spec);
-        Map<String, FactsIndexing.Ensured> facts = moduleFacts(modules);
-        List<Path> moduleDirs = modules.stream().map(Module::dir).toList();
+        Tree at = tree(x, root, modules(x, spec));
+        if (J.bool(ask, "freeze")) return freeze(x, ask, at);
 
-        if (J.bool(ask, "freeze")) return freeze(x, root, ask, modules, facts, moduleDirs);
-
+        // Said on every run: whoever wrote the rule believes it holds.
+        for (Rule r : load.rules().rules().values()) {
+            String why = Evaluators.unjudged(r);
+            if (why != null) diag(x, "warning", r.id(), "not judged: " + why, null, r.id());
+        }
         Baseline baseline = BaselineFile.read(GuardsPresence.baselineFile(root));
         // The files the text rules can read and the directories they sit in, walked once: the
         // lane verdicts' key below and the reads jkd keys the result over (reads) both cover them.
@@ -138,49 +210,30 @@ final class GuardRun {
         // not judged again; a red one always is. The inputs here are one key for every lane: the
         // rules and baseline, every manifest's text and the lock, every member's facts and the
         // action's inputs, and the tree's corpus (each file's stat, each directory's names).
-        Verdicts verdicts = Verdicts.open(x.stateDir(), worldKey(root, spec, load, facts, x.params, tree));
+        GuardVerdicts verdicts =
+                GuardVerdicts.open(x.stateDir(), GuardVerdicts.worldKey(root, spec, load, at.facts(), x, tree));
+        Lanes lanes = new Lanes(x, root, load, baseline, verdicts, ConcurrentHashMap.newKeySet());
         int red = 0;
         int rules = 0;
-        List<String> labels = new ArrayList<>();
+        List<Judged> judged = new ArrayList<>();
         // The model lane: manifests and the lock, no classes.
-        Lane[] rootLanes = {Lane.MODEL};
-        for (Lane lane : rootLanes) {
-            Judged j =
-                    lane(x, root, lane, "guard:model", rootContext(lane, root, moduleDirs), load, baseline, verdicts);
-            red += j.red;
-            rules += j.rules;
-            if (j.label != null) labels.add(j.label);
-        }
-        for (Judged j : moduleLanes(x, root, modules, facts, load, baseline, verdicts)) {
-            red += j.red;
-            rules += j.rules;
-            if (j.label != null && j.red > 0) labels.add(j.label);
-        }
+        judged.add(lanes.judge("guard:model", at.over(Lane.MODEL)));
+        judged.addAll(moduleLanes(lanes, at));
         // The workspace lane over every member's facts, then the tree lane (sources) and its bite.
-        Map<String, FactsIndexing.Ensured> all = facts;
-        EvalContext workspace = new EvalContext(
-                Lane.WORKSPACE, root, "", null, moduleDirs, EvalContext.lazy(() -> merged(all)), () -> null, List::of);
-        for (Judged j : List.of(
-                lane(x, root, Lane.WORKSPACE, "guard:workspace", workspace, load, baseline, verdicts),
-                lane(
-                        x,
-                        root,
-                        Lane.TREE,
-                        "guard:tree",
-                        rootContext(Lane.TREE, root, moduleDirs),
-                        load,
-                        baseline,
-                        verdicts))) {
+        judged.add(lanes.judge("guard:workspace", at.over(Lane.WORKSPACE)));
+        judged.add(lanes.judge("guard:tree", at.over(Lane.TREE)));
+        for (Judged j : judged) {
             red += j.red;
             rules += j.rules;
-            if (j.label != null) labels.add(j.label);
         }
         verdicts.save();
-        int noBite = missingBites(x, root, load);
+        RuleSummaries.keep(root, lanes.ran());
+        int noBite = missingBites(x, at, load);
         writeSarif(x, root, load);
         int failing = red + noBite;
-        String summary = "guards: " + rules + (rules == 1 ? " rule" : " rules") + " over " + modules.size()
-                + (modules.size() == 1 ? " member" : " members") + ", "
+        String summary = "guards: " + rules + (rules == 1 ? " rule" : " rules") + " over "
+                + at.modules().size()
+                + (at.modules().size() == 1 ? " member" : " members") + ", "
                 + (failing == 0 ? "clean" : failing + " red");
         QualityOps.summary(x, "guards", summary);
         if (failing > 0) return new PackWorkerMain.Outcome("failed", 1, List.of(), failing);
@@ -235,58 +288,45 @@ final class GuardRun {
         return true;
     }
 
-    /** Each member's facts index, where jk's engine keeps it; a member with no classes has none. */
-    private static Map<String, FactsIndexing.Ensured> moduleFacts(List<Module> modules) throws Exception {
+    /**
+     * The modules and their facts: an index per module of the classes its compile made, kept in the
+     * action's state so an unchanged module is not read again. A module with no classes (resources
+     * only) has none, and nothing to examine.
+     */
+    private static Tree tree(PackWorkerMain.Exec x, Path root, List<Module> modules) throws IOException {
+        Path state = x.stateDir();
+        if (state == null) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "the guard was given no state directory");
         Map<String, FactsIndexing.Ensured> facts = new LinkedHashMap<>();
+        Map<Path, WorkspaceFacts.Compiled> compiled = new LinkedHashMap<>();
         for (Module m : modules) {
             if (m.classes() == null || !Files.isDirectory(m.classes())) continue;
-            // Where jk's engine keeps a module's facts index, so the rules that look an owner up in
-            // another module's index (WorkspaceFacts) find it.
-            Path dir = BuildLayout.moduleTargetDir(m.dir());
-            FactsIndexing.Ensured main = FactsIndexing.ensure(m.classes(), FactsIndexing.indexPath(dir, "main"));
-            // A member with no classes (resources only) has nothing to examine, as under jk's engine.
-            if (main.tier() != FactsIndexing.Ensured.Tier.ABSENT && main.classes() > 0) facts.put(m.rel(), main);
+            Path index = state.resolve("facts").resolve(URLEncoder.encode(m.rel(), StandardCharsets.UTF_8) + ".idx");
+            FactsIndexing.Ensured main = FactsIndexing.ensure(m.classes(), index);
+            if (main.classes() == 0) continue;
+            facts.put(m.rel(), main);
+            compiled.put(m.dir(), new WorkspaceFacts.Compiled(main, m.generated()));
         }
-        return facts;
+        return new Tree(root, modules, facts, new WorkspaceFacts(compiled));
     }
 
     /**
      * Each member's module lane over its facts, at most four at once (jk's engine bounds them the
      * same way: each holds a text pass beside its facts); the verdicts in the members' order.
      */
-    private static List<Judged> moduleLanes(
-            PackWorkerMain.Exec x,
-            Path root,
-            List<Module> modules,
-            Map<String, FactsIndexing.Ensured> facts,
-            LoadResult load,
-            Baseline baseline,
-            Verdicts verdicts)
-            throws Exception {
-        Semaphore lanes = new Semaphore(4);
+    private static List<Judged> moduleLanes(Lanes lanes, Tree at) throws Exception {
+        Semaphore room = new Semaphore(4);
         List<Future<Judged>> futures = new ArrayList<>();
-        for (Module m : modules) {
-            FactsIndexing.Ensured main = facts.get(m.rel());
-            if (main == null) continue;
-            EvalContext ectx = new EvalContext(
-                    Lane.MODULE,
-                    root,
-                    m.rel().equals(".") ? "" : m.rel(),
-                    m.dir(),
-                    List.of(m.dir()),
-                    EvalContext.lazy(() -> FactsIndexing.load(main)),
-                    () -> null,
-                    m::classpath,
-                    List::of,
-                    RuleSet.EMPTY);
+        for (Module m : at.modules()) {
+            EvalContext ctx = at.of(m);
+            if (ctx == null) continue;
             // The run's lock and request ride onto the pool's thread (ContextPropagator), so
             // RequestScope shares what the lanes derive alike.
             futures.add(JkThreads.platform().submit(() -> {
-                lanes.acquire();
+                room.acquire();
                 try {
-                    return lane(x, root, Lane.MODULE, "guard:module:" + m.rel(), ectx, load, baseline, verdicts);
+                    return lanes.judge("guard:module:" + m.rel(), ctx);
                 } finally {
-                    lanes.release();
+                    room.release();
                 }
             }));
         }
@@ -295,10 +335,24 @@ final class GuardRun {
         return out;
     }
 
-    /** A diagnostic for each rule with no evidence that it bites (BiteEvidence); how many. */
-    private static int missingBites(PackWorkerMain.Exec x, Path root, LoadResult load) throws IOException {
+    /**
+     * A diagnostic for each rule with no evidence that it bites ({@link BiteEvidence}), and how many;
+     * a warning for each signature no module resolved.
+     */
+    private static int missingBites(PackWorkerMain.Exec x, Tree at, LoadResult load) throws IOException {
         int noBite = 0;
-        for (BiteEvidence.Missing m : BiteEvidence.missing(root, load.rules())) {
+        BiteEvidence evidence = BiteEvidence.of(at.root(), load.rules(), at::classpath);
+        for (BiteEvidence.Unresolved u : evidence.unresolved()) {
+            diag(
+                    x,
+                    "warning",
+                    u.rule().id(),
+                    "not judged: " + u.signature() + " names a type no module, dependency or JDK class has; "
+                            + "correct it, or take it out of `signatures`",
+                    null,
+                    u.rule().id());
+        }
+        for (BiteEvidence.Missing m : evidence.missing()) {
             noBite++;
             diag(
                     x,
@@ -326,172 +380,56 @@ final class GuardRun {
         }
     }
 
-    /** What one lane ended with: its red rules, how many rules it judged, its summary. */
-    private record Judged(int red, int rules, @Nullable String label) {}
+    /** What one lane ended with: its red rules, and how many rules it judged. */
+    private record Judged(int red, int rules) {}
 
-    /**
-     * One lane, as jk's engine runs it: a verdict {@code
-     * verdicts} holds for it (green over the same inputs, its evidence files still in place) is
-     * replayed, its warnings said again; else it is judged, and a green judgement is kept.
-     */
-    private static Judged lane(
+    /** The lanes of one run: what each judges with, and the task ids of those that judged or were replayed. */
+    private record Lanes(
             PackWorkerMain.Exec x,
             Path root,
-            Lane lane,
-            String taskId,
-            EvalContext bare,
             LoadResult load,
             Baseline baseline,
-            Verdicts verdicts)
-            throws IOException {
-        List<Rule> rules = new ArrayList<>(LaneRun.rulesFor(lane, load.rules(), bare.module()));
-        // Like jk guard, this compiles no tests: a rule over test classes waits for a build that does.
-        if (lane == Lane.MODULE) rules.removeIf(Evaluators::readsTestClasses);
-        if (!LaneRun.judges(lane, rules)) return new Judged(0, 0, null);
-        Verdicts.Green kept = verdicts.green(taskId, root);
-        if (kept != null) {
-            for (List<String> w : kept.warnings()) diag(x, "warning", w.get(0), w.get(1), null, w.get(0));
-            return new Judged(0, kept.rules(), kept.label());
-        }
-        EvalContext ectx = bare.withRules(load.rules());
-        LaneRun.Result result;
-        try {
-            result = LaneRun.run(lane, rules, ectx, baseline);
-        } finally {
-            ectx.closeHierarchy();
-        }
-        writeJsonl(root, taskId, result);
-        for (RuleReport r : result.redReports()) {
-            if (r.outcome() == Outcome.VIOLATIONS) {
-                for (Observation o : r.fresh()) diag(x, root, "error", r.id(), siteMessage(r, o), o, r.id());
-            } else {
-                diag(x, "error", r.id(), GuardMessages.outcome(r), null, r.id());
+            GuardVerdicts verdicts,
+            Set<String> ran) {
+
+        /**
+         * One lane, as jk's engine runs it: a verdict {@code verdicts} holds for it (green over the same
+         * inputs, its evidence files still in place) is replayed, its warnings said again; else it is
+         * judged, and a green judgement is kept.
+         */
+        Judged judge(String taskId, EvalContext bare) throws IOException {
+            Lane lane = bare.lane();
+            List<Rule> rules = new ArrayList<>(LaneRun.rulesFor(lane, load.rules(), bare.module()));
+            rules.removeIf(r -> Evaluators.unjudged(r) != null);
+            if (!LaneRun.judges(lane, rules)) return new Judged(0, 0);
+            ran.add(taskId);
+            GuardVerdicts.Green kept = verdicts.green(taskId, rules);
+            if (kept != null) {
+                for (List<String> w : kept.warnings()) diag(x, "warning", w.get(0), w.get(1), null, w.get(0));
+                return new Judged(0, rules.size());
             }
-        }
-        List<List<String>> warnings = new ArrayList<>();
-        for (RuleReport r : result.skippedReports()) {
-            diag(x, "warning", r.id(), GuardMessages.outcome(r), null, r.id());
-            warnings.add(List.of(r.id(), GuardMessages.outcome(r)));
-        }
-        String label = GuardMessages.summary(result, rules.size());
-        if (result.redReports().isEmpty()) verdicts.keep(taskId, root, rules.size(), label, warnings);
-        return new Judged(result.redReports().size(), rules.size(), label);
-    }
-
-    /**
-     * The guard's inputs as one digest (see {@link #judge}): what a kept green verdict was judged
-     * over. Stats, not contents, for the corpus's files, as jk's lane keys stamp sources; the
-     * directories the walk entered, so a file added there judges again.
-     */
-    static String worldKey(
-            Path root,
-            Map<String, Object> spec,
-            LoadResult load,
-            Map<String, FactsIndexing.Ensured> facts,
-            Map<String, Object> params,
-            TreeCorpus.Scan tree)
-            throws IOException {
-        MessageDigest md = Hashing.newSha256();
-        Consumer<String> feed = v -> {
-            md.update(v.getBytes(StandardCharsets.UTF_8));
-            md.update((byte) 0);
-        };
-        feed.accept("guard-verdicts/1");
-        feed.accept(String.valueOf(J.map(spec, "guard")));
-        new TreeMap<>(load.rules().sourceDigests()).forEach((k, v) -> feed.accept("rules:" + k + ":" + v));
-        Path baselineFile = GuardsPresence.baselineFile(root);
-        feed.accept("baseline:" + (Files.isRegularFile(baselineFile) ? Hashing.sha256Hex(baselineFile) : "-"));
-        new TreeMap<>(J.map(spec, "manifests")).forEach((k, v) -> feed.accept("manifest:" + k + ":" + v));
-        feed.accept("lock:" + MiniJson.write(J.map(spec, "lock")));
-        new TreeMap<>(facts).forEach((k, v) -> feed.accept("facts:" + k + ":" + v.bodyDigest()));
-        for (Map<String, Object> in : J.maps(params, "inputs")) {
-            feed.accept("input:" + J.str(in, "role", "") + ":" + J.str(in, "name", "") + ":" + J.str(in, "digest", ""));
-        }
-        Path abs = root.toAbsolutePath().normalize();
-        tree.files()
-                .forEach((f, a) -> feed.accept("file:" + abs.relativize(f) + ":" + a.size() + ":"
-                        + a.lastModifiedTime().toMillis()));
-        tree.dirs().forEach((d, skipped) -> feed.accept("dir:" + abs.relativize(d) + ":" + skipped));
-        return Hashing.hex(md.digest());
-    }
-
-    /**
-     * The green verdicts of the last run over the same inputs, in the action's state directory
-     * ({@code guard-verdicts.json}): each lane's rule count, label and skipped-rule warnings, and
-     * the evidence files it left (its jsonl and summary) with their digests, which must still be
-     * there for the verdict to stand. Any other key starts empty.
-     */
-    static final class Verdicts {
-        record Green(int rules, String label, List<List<String>> warnings) {}
-
-        private final @Nullable Path file;
-        private final String key;
-        private final Map<String, Object> held;
-        private final Map<String, Object> now = new ConcurrentHashMap<>();
-
-        private Verdicts(@Nullable Path file, String key, Map<String, Object> held) {
-            this.file = file;
-            this.key = key;
-            this.held = held;
-        }
-
-        static Verdicts open(@Nullable Path stateDir, String key) {
-            Path file = stateDir == null ? null : stateDir.resolve("guard-verdicts.json");
-            Map<String, Object> held = Map.of();
-            if (file != null && Files.isRegularFile(file)) {
-                try {
-                    Map<String, Object> m = Rpc.asMap(MiniJson.parse(Files.readString(file)));
-                    if (key.equals(J.str(m, "key"))) held = J.map(m, "lanes");
-                } catch (IOException | RuntimeException unreadable) {
-                    // judged afresh
+            EvalContext ectx = bare.withRules(load.rules());
+            LaneRun.Result result;
+            try {
+                result = LaneRun.run(lane, rules, ectx, baseline);
+            } finally {
+                ectx.closeHierarchy();
+            }
+            writeJsonl(root, taskId, result);
+            for (RuleReport r : result.redReports()) {
+                if (r.outcome() == Outcome.VIOLATIONS) {
+                    for (Observation o : r.fresh()) diag(x, root, "error", r.id(), siteMessage(r, o), o, r.id());
+                } else {
+                    diag(x, "error", r.id(), GuardMessages.outcome(r), null, r.id());
                 }
             }
-            return new Verdicts(file, key, held);
-        }
-
-        @Nullable
-        Green green(String taskId, Path root) {
-            Map<String, Object> v = J.map(held, taskId);
-            if (v.isEmpty()) return null;
-            for (Map.Entry<String, Object> e : J.map(v, "evidence").entrySet()) {
-                if (!String.valueOf(e.getValue()).equals(digestOrAbsent(Path.of(e.getKey())))) return null;
-            }
             List<List<String>> warnings = new ArrayList<>();
-            for (Object w : v.get("warnings") instanceof List<?> l ? l : List.of()) {
-                if (w instanceof List<?> p && p.size() == 2)
-                    warnings.add(List.of(String.valueOf(p.get(0)), String.valueOf(p.get(1))));
+            for (RuleReport r : result.skippedReports()) {
+                diag(x, "warning", r.id(), GuardMessages.outcome(r), null, r.id());
+                warnings.add(List.of(r.id(), GuardMessages.outcome(r)));
             }
-            now.put(taskId, v);
-            return new Green((int) J.num(v, "rules", 0), J.str(v, "label", ""), warnings);
-        }
-
-        void keep(String taskId, Path root, int rules, String label, List<List<String>> warnings) {
-            Map<String, Object> evidence = new LinkedHashMap<>();
-            Path jsonl = RuleSummaries.dir(root).resolve(taskId.replaceAll("[^A-Za-z0-9._-]", "_") + ".jsonl");
-            for (Path f : List.of(jsonl, RuleSummaries.file(root, taskId))) {
-                evidence.put(f.toString(), digestOrAbsent(f));
-            }
-            List<Object> ws = new ArrayList<>(warnings);
-            now.put(taskId, J.obj("rules", (long) rules, "label", label, "warnings", ws, "evidence", evidence));
-        }
-
-        /** Writes what this run kept and replayed (red lanes drop out), under this run's key. */
-        void save() {
-            if (file == null) return;
-            try {
-                Files.createDirectories(file.getParent());
-                AtomicWrites.replace(file, MiniJson.write(J.obj("key", key, "lanes", new TreeMap<>(now))));
-            } catch (IOException e) {
-                // the next run judges afresh
-            }
-        }
-
-        private static String digestOrAbsent(Path f) {
-            try {
-                return Files.isRegularFile(f) ? Hashing.sha256Hex(f) : "absent";
-            } catch (IOException | RuntimeException e) {
-                return "unreadable";
-            }
+            if (result.redReports().isEmpty()) verdicts.keep(taskId, root, rules, warnings);
+            return new Judged(result.redReports().size(), rules.size());
         }
     }
 
@@ -503,31 +441,11 @@ final class GuardRun {
         return m.startsWith(at) ? m.substring(at.length()) : m;
     }
 
-    private static EvalContext rootContext(Lane lane, Path root, List<Path> modules) {
-        return new EvalContext(lane, root, "", null, modules, () -> FactsIndex.EMPTY, () -> null, List::of);
-    }
-
-    /** Every member's main facts read as one index: the workspace lane's view. */
-    private static FactsIndex merged(Map<String, FactsIndexing.Ensured> facts) throws IOException {
-        Map<String, ClassFacts> classes = new LinkedHashMap<>();
-        for (FactsIndexing.Ensured e : facts.values()) {
-            if (e.tier() == FactsIndexing.Ensured.Tier.ABSENT) continue;
-            classes.putAll(FactsIndexing.load(e).classes());
-        }
-        return new FactsIndex(classes, Map.of(), "");
-    }
-
     /**
      * {@code jk guard freeze <rule> -W <why>}, {@code --retire}, {@code --accept-scope}: jk's {@link
-     * Freezer}, judging a module-lane rule over the classes the compiles this plan ran made.
+     * Freezer}, judging the rule in the contexts the run above judges it in.
      */
-    private static PackWorkerMain.Outcome freeze(
-            PackWorkerMain.Exec x,
-            Path root,
-            Map<String, Object> ask,
-            List<Module> modules,
-            Map<String, FactsIndexing.Ensured> facts,
-            List<Path> moduleDirs)
+    private static PackWorkerMain.Outcome freeze(PackWorkerMain.Exec x, Map<String, Object> ask, Tree at)
             throws IOException {
         String rule = J.str(ask, "rule", "");
         if (rule.isBlank()) {
@@ -535,27 +453,18 @@ final class GuardRun {
             return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
         }
         Freezer.Result r = Freezer.freeze(
-                root,
+                at.root(),
                 rule,
                 blankToNull(J.str(ask, "reason")),
                 J.bool(ask, "retire"),
                 J.bool(ask, "acceptScope"),
-                (at, lane, which) -> {
-                    if (lane != Lane.MODULE) return Freezer.contexts(at, lane, which);
+                (root, lane, which) -> {
+                    if (Evaluators.unjudged(which) != null) return List.of();
+                    if (lane != Lane.MODULE) return List.of(at.over(lane));
                     List<EvalContext> out = new ArrayList<>();
-                    for (Module m : modules) {
-                        String rel = m.rel().equals(".") ? "" : m.rel();
-                        FactsIndexing.Ensured main = facts.get(m.rel());
-                        if (main == null || !which.applies(rel)) continue;
-                        out.add(new EvalContext(
-                                lane,
-                                at,
-                                rel,
-                                m.dir(),
-                                List.of(m.dir()),
-                                EvalContext.lazy(() -> FactsIndexing.load(main)),
-                                () -> null,
-                                m::classpath));
+                    for (Module m : at.modules()) {
+                        EvalContext ctx = which.applies(m.name()) ? at.of(m) : null;
+                        if (ctx != null) out.add(ctx);
                     }
                     return out;
                 });
@@ -582,7 +491,8 @@ final class GuardRun {
                     rel,
                     Path.of(J.str(m, "dir", ".")),
                     classes.isEmpty() ? null : classes.getFirst(),
-                    x.inputs("classpath:" + rel)));
+                    x.inputs("classpath:" + rel),
+                    x.inputs(GENERATED + rel)));
         }
         return out;
     }
@@ -597,7 +507,7 @@ final class GuardRun {
             for (Observation o : r.baselined())
                 sb.append(GuardMessages.jsonl(r, o, false)).append('\n');
         }
-        Path file = RuleSummaries.dir(root).resolve(taskId.replaceAll("[^A-Za-z0-9._-]", "_") + ".jsonl");
+        Path file = RuleSummaries.observations(root, taskId);
         if (sb.length() == 0) {
             Files.deleteIfExists(file);
         } else {

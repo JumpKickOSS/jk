@@ -102,6 +102,28 @@ run-on = "build"   # "guard" (the default when unset): jk guard and jk test -g o
 The steps keep their cache keys either way: moving a table between the two settings re-runs
 nothing that already ran.
 
+A run that could not read what it was asked to judge fails or says so: SpotBugs over a class file it
+cannot read is an error, a class its analysis misses on the compile classpath a warning. A tool runs
+again when a file in the directory of its Checkstyle or PMD rule set changes; keep the files a rule
+set names beside it. Checkstyle reads the Java sources under its roots; for a rule set over other
+files, name them:
+
+```toml
+[java.lint.nohttp]
+checkstyle = "config/nohttp-checkstyle.xml"
+sources = ["."]
+checkstyle-includes = ["**"]   # every file but .git, .jk and target
+```
+
+## What `jk guard` does not judge
+
+A rule of kind `output`, `commit` or `test`, and one that reads test classes, is not judged yet:
+`jk guard` warns of each on every run. It warns too of a `signatures` entry whose type no module,
+dependency or JDK class has, which bans nothing. A rule that fires nowhere needs evidence that it
+can: an `owner`, or a `fixture`, a directory whose `Bad` files must break the rule and whose `Ok`
+files must not, which `jk guard` compiles and judges. `jk guard freeze` of a rule that examined
+nothing is an error.
+
 ## What is not built yet
 
 A member this release does not build is named by every verb that reaches it, with the reason.
