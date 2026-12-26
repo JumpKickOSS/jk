@@ -621,7 +621,7 @@ public final class PackHostMain {
                     "argv",
                     javacArgv(),
                     "env",
-                    J.obj("MALLOC_ARENA_MAX", String.valueOf(MALLOC_ARENAS)),
+                    poolEnv(MALLOC_ARENAS),
                     "toolchain",
                     JdkToolchain.KIND,
                     "toolchainRequest",
@@ -652,7 +652,7 @@ public final class PackHostMain {
                     "argv",
                     langsArgv(),
                     "env",
-                    J.obj("MALLOC_ARENA_MAX", "2"),
+                    poolEnv(2),
                     "toolchain",
                     JdkToolchain.KIND,
                     "toolchainRequest",
@@ -693,6 +693,16 @@ public final class PackHostMain {
             return workers;
         }
 
+        /**
+         * What a pool's JVM starts with. A JVM decodes the paths it is given in the locale's charset,
+         * once, at its start: in a Latin-1 locale, or with none, a project below a directory with a
+         * non-ASCII name could not be opened, so the pack's own JVMs always run in UTF-8. What a tool
+         * or a test JVM is handed is the job's environment, not this one.
+         */
+        private static Map<String, Object> poolEnv(int arenas) {
+            return J.obj("MALLOC_ARENA_MAX", String.valueOf(arenas), "LC_ALL", "C.UTF-8");
+        }
+
         /** The test pool's driver JVM, apart from the compiler's. */
         private static Map<String, Object> junitPool() {
             return J.obj(
@@ -717,7 +727,7 @@ public final class PackHostMain {
                             PackWorkerMain.class.getName(),
                             PackWorkerMain.POOL_JUNIT),
                     "env",
-                    J.obj("MALLOC_ARENA_MAX", "2"),
+                    poolEnv(2),
                     "toolchain",
                     JdkToolchain.KIND,
                     "toolchainRequest",
