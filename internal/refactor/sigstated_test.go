@@ -70,3 +70,39 @@ func TestSignatureSaysWhatCallsPass(t *testing.T) {
 		})
 	}
 }
+
+// One item of params is one parameter: a list written as one ("now, run") is refused with the call
+// that gives each apart, before any edit. A comma inside a type, a pattern or a value stays one.
+func TestSignatureListInOneItem(t *testing.T) {
+	inv := r3Inv("src/inv.ts", "export class Inv {\n  reserve(n: number): void { log(n) }\n}\n")
+	for _, tc := range []struct {
+		name, params string
+		refused      string
+	}{
+		{"two new names", "now, run", `params=["now", "run"]`},
+		{"two declarations", "now: number, run: string", `params=["now: number", "run: string"]`},
+		{"kept and new, with arguments", `n, tag: string <- "a, b"`, `params=["n", "tag: string <- \"a, b\""]`},
+		{"a trailing comma", "n,", `params=["n"]`},
+		{"a comma in a type", "n: Map<string, number>", ""},
+		{"a comma in a pattern's type", "n: {a: number, b: string}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, g := r3Tree(t, false, inv)
+			_, err := planThreaded(context.Background(), g, tr.root, "Inv.reserve", []string{tc.params}, noneBuilt, nil, 0, false, callform.MCP)
+			if tc.refused == "" {
+				if err != nil && strings.Contains(err.Error(), "one argument each") {
+					t.Fatalf("refused as a list: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("taken as one parameter")
+			}
+			for _, want := range []string{"Nothing was edited", "one argument each", tc.refused} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal lacks %q: %v", want, err)
+				}
+			}
+		})
+	}
+}

@@ -346,6 +346,31 @@ func (o *sigParams) spreadPositions(a string) (string, error) {
 	return b.String(), nil
 }
 
+// splitList is s cut at its commas outside brackets, type arguments and quotes: one element when it
+// has none.
+func splitList(s string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"' || c == '\'' || c == '`':
+			for i++; i < len(s) && s[i] != c; i++ {
+				if s[i] == '\\' {
+					i++
+				}
+			}
+		case c == '(' || c == '[' || c == '{', c == '<' && !strings.HasPrefix(s[i:], "<-"):
+			depth++
+		case c == ')' || c == ']' || c == '}', c == '>' && i > 0 && s[i-1] != '=' && s[i-1] != '-':
+			depth--
+		case c == ',' && depth <= 0:
+			out = append(out, strings.TrimSpace(s[start:i]))
+			start = i + 1
+		}
+	}
+	return append(out, strings.TrimSpace(s[start:]))
+}
+
 // parseSigItems reads params against the old list: each item an old parameter kept (its name,
 // its position from 1, or a destructured one's pattern), a declaration of one under an old
 // parameter's name or pattern (its calls pass what they passed), a declaration with what calls
@@ -372,6 +397,17 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 		it := sigItem{spec: s, from: -1}
 		decl, arg, has := strings.Cut(s, sigSpecSep)
 		decl = strings.TrimSpace(decl)
+		if len(splitList(decl)) > 1 {
+			// "now, run": two parameters in one item, which another spelling of a declaration
+			// ("type name") would read as one named run of a type "now,".
+			var each []string
+			for _, one := range splitList(s) {
+				if one != "" {
+					each = append(each, one)
+				}
+			}
+			return nil, refuse("Nothing was edited: %q is a list, and params takes one argument each, for one parameter.\nTry: %s", s, o.try(params, at, each...))
+		}
 		it.arg, it.hasArg = strings.TrimSpace(arg), has
 		dots := has && it.arg == sigRest
 		if dots {
