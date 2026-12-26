@@ -1,6 +1,6 @@
 name = "jk"
 version = "0.74.3"
-description = "JumpKick: the JVM build system built for coding agents"
+description = "JumpKick: the workbench for coding agents and the people who direct them"
 
 [java]
 group = "cc.jumpkick"
