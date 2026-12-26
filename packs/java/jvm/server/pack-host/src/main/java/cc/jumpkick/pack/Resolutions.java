@@ -56,6 +56,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -653,6 +654,7 @@ final class Resolutions {
             said.removeIf(line -> FrozenCoverage.repeats(line, gap));
             told.refuse().accept(FrozenCoverage.refusal(m.name(), gap));
         }
+        if (!ask.frozen()) said.addAll(publishedMembers(m, solved.manifest(), solved.lock()));
         said.forEach(told.warn());
         leftOut.forEach(told.leftOut());
         return rows(JkStores.storeCas(), solved.lock(), solved.manifest(), m);
@@ -986,6 +988,36 @@ final class Resolutions {
             }
         }
         return List.of(main, test);
+    }
+
+    /**
+     * What to say of the members of this workspace whose published jars {@code lock} gives {@code m}: a
+     * published artifact depends on them, and {@code m} does not reach them as siblings, so it runs
+     * the release and not their sources. One {@code m} declares itself is its own choice, and one
+     * that builds on {@code m} could not be reached.
+     */
+    List<String> publishedMembers(Members.Member m, JkBuild manifest, Lockfile lock) {
+        Map<String, Lockfile.Artifact> rows = new HashMap<>();
+        for (Lockfile.Artifact a : lock.artifacts()) rows.put(a.moduleGroup() + ":" + a.moduleArtifact(), a);
+        for (List<Dependency> declared : manifest.dependencies().byScope().values()) {
+            for (Dependency d : declared) rows.remove(d.module());
+        }
+        List<String> out = new ArrayList<>();
+        for (Members.Member s : new TreeMap<>(members.all()).values()) {
+            String ga = coordinate(s);
+            Lockfile.Artifact row = ga == null ? null : rows.get(ga);
+            if (row == null || s.id().equals(m.id()) || s.id().startsWith("@") || members.reaches(s.id(), m.id()))
+                continue;
+            String via = lock.artifacts().stream()
+                    .filter(a -> a.deps().stream().anyMatch(d -> d.equals(ga) || d.startsWith(ga + ":")))
+                    .map(a -> a.moduleGroup() + ":" + a.moduleArtifact())
+                    .findFirst()
+                    .orElse("a dependency");
+            out.add(m.name() + " runs the published " + ga + " " + row.version() + " that " + via
+                    + " depends on, not member " + s.id() + "; to run the member, write " + s.name()
+                    + ".workspace = true in its dependencies");
+        }
+        return out;
     }
 
     /**

@@ -445,6 +445,11 @@ final class Members {
         return List.of();
     }
 
+    /** Whether member {@code from} reaches {@code to} over sibling edges (main and test). */
+    boolean reaches(String from, String to) {
+        return !pathOf(from, to).isEmpty();
+    }
+
     /**
      * Member {@code id} with workspace edges onto the included members its resolved graph reaches
      * through a published artifact or its own dependencies ({@code main} on its main graph, {@code
