@@ -52,8 +52,9 @@
 #                               the clone and the pack assembled there
 #   JK_REHEARSE_PATCH           a patch (git apply) to the clone before anything is built: a fix
 #                               rehearsed before it is committed
-#   JK_PACK_BUILD_HOME          the Java pack's build home (packs/java/assemble.sh): needed when
-#                               the pack is assembled in a clone
+#   JK_PACK_BUILD_HOME          the pinned jk's build home (packs/java/build-home.sh), which builds the
+#                               dashboard (scripts/ci/web.sh; default /var/tmp/jk-pack-build) and
+#                               assembles the Java pack in a clone (then it must be named)
 #
 # Unless the clone assembles it, the Java pack must be assembled (packs/java/assemble.sh), which
 # also builds the SDK modules; JAVA_REPO, a checkout of JumpKickOSS/jk-java, adds the hosting.sh
@@ -210,6 +211,8 @@ else
     jvm/target/shared/host/*.jar jvm/target/shared/host/*.pom jvm/target/shared/plugin-sdk/*.jar jvm/target/shared/plugin-sdk/*.pom) |
     (cd "$S/src/packs/java" && tar -xf -)
 fi
+step "the dashboard built in the clone"
+scripts/ci/web.sh >"$S/work/web.log" 2>&1 || { tail -40 "$S/work/web.log"; fail "the dashboard did not build"; }
 grep -q "\"version\":\"$V\"" packs/java/describe.json || fail "the assembled pack does not describe itself as $V: assemble it again"
 [ -z "$(git status --porcelain)" ] || { git status --short | head; fail "the clone is not clean after the pack's files"; }
 ok "candidate $V; the pack's lib holds $(find packs/java/lib -name "*.jar" | wc -l) jars"

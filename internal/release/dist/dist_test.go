@@ -320,7 +320,7 @@ func TestManifests(t *testing.T) {
 
 // TestBuildIsReproducible clones this repository's HEAD twice, into two different paths, builds
 // the host platform's release from each, and compares the bytes. It builds the binaries twice:
-// JK_TEST_REPRODUCIBLE=1 runs it (CI's release job does).
+// JK_TEST_REPRODUCIBLE=1 runs it.
 func TestBuildIsReproducible(t *testing.T) {
 	if os.Getenv("JK_TEST_REPRODUCIBLE") != "1" {
 		t.Skip("JK_TEST_REPRODUCIBLE=1 runs it")
@@ -339,12 +339,21 @@ func TestBuildIsReproducible(t *testing.T) {
 		if out, err := exec.Command("git", "clone", "-q", "--no-hardlinks", root, src).CombinedOutput(); err != nil {
 			t.Fatalf("git clone: %v\n%s", err, out)
 		}
+		head, err := git(src, "rev-parse", "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range map[string]string{"index.html": "<!doctype html>", WebStamp: `{"commit":"` + head + `"}`} {
+			if err := os.WriteFile(filepath.Join(src, "web", "dist", name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 		out := t.TempDir()
 		arts, err := Build(context.Background(), Options{Root: src, Version: "1.2.3", Out: out, Platforms: plat})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(arts) != 2 {
+		if len(arts) != 4 { // the archive, the two installers, SHA256SUMS
 			t.Fatalf("artifacts %+v", arts)
 		}
 		sums[i], _ = os.ReadFile(filepath.Join(out, "1.2.3", "SHA256SUMS"))

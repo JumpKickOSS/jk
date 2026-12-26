@@ -71,7 +71,8 @@ func Classify(text string) string {
 	case has("this is free and unencumbered software released into the public domain"):
 		return "Unlicense"
 	case has("permission is hereby granted, free of charge, to any person obtaining a copy",
-		"the above copyright notice and this permission notice shall be included"):
+		"the above copyright notice and this permission notice") &&
+		(has("this permission notice shall be included") || has("this permission notice (including the next paragraph) shall be included")):
 		return "MIT"
 	case has("permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted") ||
 		has("permission to use, copy, modify, and distribute this software for any purpose with or without fee is hereby granted"):

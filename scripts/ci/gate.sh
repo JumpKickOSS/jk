@@ -14,10 +14,10 @@
 # batch run, and warns past 5: the batch tier runs every stage, always, and is what proves what the
 # merge tier skipped. A passing batch run of the whole tier records its tip in JK_GATE_STATE.
 #
-# Two tiers. merge (the default) is what every merge passes: assemble, guard, checks, suites,
+# Two tiers. merge (the default) is what every merge passes: assemble, web, guard, checks, suites,
 # longtmp, windows (its unit lane), selfhost, packtests, and perf for a change on the self-host
 # build's hot path (affected.sh names the paths). batch runs once per batch of merges and before a
-# release, on a quiet machine (nothing else building): assemble, guard, checks, units, suites with
+# release, on a quiet machine (nothing else building): assemble, web, guard, checks, units, suites with
 # -tags slow (this repository built and graphed by jk, the release shipped with the Java pack),
 # longtmp, windows (its unit and end-to-end lanes), packtests with --rerun (every test runs, none
 # replayed from the build home's cache), starved, and perf. Where perf runs, selfhost does not: perf
@@ -25,7 +25,8 @@
 # --tier batch suites: the suites with -tags slow). CI's daily run is the nightly tier, in ci.yml's
 # own jobs.
 #
-# The stages run in three phases: assemble; then five lanes side by side (guard, checks then
+# The stages run in three phases: assemble, then web (its output is compiled into every jk that a
+# later stage builds); then five lanes side by side (guard, checks then
 # units, suites, longtmp, windows); then packtests, selfhost, starved and perf, each alone. The
 # pack's Java suite holds tests with their own time limits, which the suites' JVMs beside them ran
 # out; selfhost builds the whole Java tree, and beside the suites took 237 s for its 51 s and held
@@ -34,6 +35,8 @@
 #
 #   assemble   packs/java/assemble.sh: the Java pack from packs/java/jvm, built by the released
 #              jk that packs/java/build-jk.sha256 pins, in the private build home
+#   web        scripts/ci/web.sh --test: the dashboard (web/) type-checked, linted, tested and built
+#              by the same released jk
 #   guard      that jk's `jk guard` over packs/java/jvm (house rules, size caps,
 #              formatting), its daemon stopped first; under CI=true an unformatted file fails
 #              it, on a workstation the guard formats the file and the stage fails because
@@ -130,10 +133,10 @@ while [ $# -gt 0 ]; do
   *) break ;;
   esac
 done
-all=(assemble guard checks units suites longtmp windows selfhost packtests starved perf)
+all=(assemble web guard checks units suites longtmp windows selfhost packtests starved perf)
 case "$tier" in
-merge) tier_stages=(assemble guard checks suites longtmp windows selfhost packtests perf) ;;
-batch) tier_stages=(assemble guard checks units suites longtmp windows packtests starved perf) ;;
+merge) tier_stages=(assemble web guard checks suites longtmp windows selfhost packtests perf) ;;
+batch) tier_stages=(assemble web guard checks units suites longtmp windows packtests starved perf) ;;
 *) echo "gate.sh: unknown tier '$tier' (tiers: merge batch)" >&2; exit 2 ;;
 esac
 stages=("$@")
@@ -215,6 +218,8 @@ load() { cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || uptime 2>/dev/null || true
 stop_daemon() { packs/java/build-home.sh "$home" --stop >/dev/null 2>&1 || true; }
 
 stage_assemble() { packs/java/assemble.sh; }
+
+stage_web() { scripts/ci/web.sh --test; }
 
 stage_guard() {
   local benv jkbin before after rc=0
@@ -343,7 +348,7 @@ run() {
   start=$(date +%s)
   case "$name" in
   # They may leave the build home's daemon running, which is not the run's.
-  assemble | seed | guard | packtests) "$@" >"$logs/$name.log" 2>&1 </dev/null {run_tmp_fd}>&- || rc=$? ;;
+  assemble | web | seed | guard | packtests) "$@" >"$logs/$name.log" 2>&1 </dev/null {run_tmp_fd}>&- || rc=$? ;;
   *) "$@" >"$logs/$name.log" 2>&1 </dev/null || rc=$? ;;
   esac
   wall=$(($(date +%s) - start))
@@ -393,7 +398,7 @@ if [ -n "$affected_note" ]; then
   [ -z "${chosen:-}" ] || printf '%s\n' "$chosen" | awk -F'\t' '{ printf "gate:   %-9s needed for %s\n", $1, $2 }'
 fi
 for s in "${all[@]}" seed; do rm -f "$logs/$s.status"; done
-lane assemble
+lane assemble web
 if will_run suites || will_run longtmp || will_run selfhost || will_run perf; then
   run seed make_seed
   stop_daemon

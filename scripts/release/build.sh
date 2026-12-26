@@ -9,6 +9,9 @@
 # Each pack with a payload in its dist.toml ships it as SITE/VERSION/jk-pack-<pack>-VERSION.tar.gz
 # (fetched on first use), its stub in every platform archive.
 #
+# web/dist must be the dashboard built from this commit (scripts/ci/web.sh); every executable is
+# checked to hold those very files (dist.Build).
+#
 # The tree must be clean, and CHANGELOG.md must have a "## VERSION" section (the release notes).
 # Every archive carries the packs under packs/ that have a dist.toml; a pack that is not assembled
 # fails the build (jk-dist build: "matches no file"), and so does one that describes itself as
@@ -66,7 +69,7 @@ for pa in "$site/$version"/jk-pack-*.tar.gz; do
 done
 
 # Again from a clone at another path: the bytes must not depend on the checkout or its path.
-# The packs' built files are not in git, so the clone gets the same ones copied in.
+# The packs' built files and the dashboard's are not in git, so the clone gets the same ones.
 again="$(mktemp -d "${RUNNER_TEMP:-/var/tmp}/jk-repro.XXXXXX")"
 trap 'rm -rf "$again"' EXIT
 git clone -q --no-hardlinks . "$again/src"
@@ -75,6 +78,7 @@ for spec in packs/*/dist.toml; do
   d="$(dirname "$spec")"
   (cd "$d" && git ls-files --others --ignored --exclude-standard -z | tar --null -T - -cf -) | (cd "$again/src/$d" && tar -xf -)
 done
+cp -R web/dist "$again/src/web/"
 (cd "$again/src" && go run ./internal/release/cmd/jk-dist build -version "$version" -out "$again/site" "${packs[@]}")
 if ! cmp "$site/$version/SHA256SUMS" "$again/site/$version/SHA256SUMS"; then
   echo "build.sh: the second build differs:" >&2

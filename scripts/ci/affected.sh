@@ -15,7 +15,7 @@
 #   docs/**, a *.md at the top          checks (its unit tests replay from Go's test cache but for
 #                                       those that read the changed file, CHANGELOG.md's version
 #                                       test among them; the tracked-paths and notices checks)
-#   web/**                              assemble checks longtmp windows (the dashboard's node suites; the
+#   web/**                              assemble web checks longtmp windows (the dashboard's build and tests; the
 #                                       packages that embed it: web, internal/httpapi, internal/front,
 #                                       and through the daemon cmd/jk, which longtmp tests)
 #   packs/java/jvm/**                   assemble guard checks suites longtmp selfhost packtests
@@ -36,6 +36,8 @@
 #   scripts/ci/sandbox.sh,
 #   scripts/ci/expected-skips.txt       checks suites longtmp
 #   scripts/ci/java-pack-tests.sh       checks packtests
+#   scripts/ci/web.sh, jk.toml,
+#   jk-lock.toml                        web checks (the root workspace, which builds the dashboard)
 #   scripts/ci/gate.sh, affected.sh,
 #   run-tmp.sh                          everything (the gate itself)
 #   scripts/**, .github/**              checks (shellcheck, the release scripts' fixture tests, this
@@ -67,7 +69,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 
-stages=(assemble guard checks suites longtmp windows selfhost packtests perf)
+stages=(assemble web guard checks suites longtmp windows selfhost packtests perf)
 # why_<stage> holds the first path that needs <stage> (no associative arrays: macOS' bash is 3.2).
 need() {
   local s v
@@ -113,7 +115,7 @@ while IFS= read -r path; do
     continue
   fi
   case "$path" in
-  web/*) need assemble checks longtmp windows ;;
+  web/*) need assemble web checks longtmp windows ;;
   packs/java/jvm/*) need assemble guard checks suites longtmp selfhost packtests ;;
   packs/java/javatest/*.go) need assemble checks suites longtmp windows ;;
   packs/java/*.go) need assemble checks suites longtmp ;;
@@ -125,6 +127,7 @@ while IFS= read -r path; do
   scripts/ci/remote-windows.*) need checks windows ;;
   scripts/ci/sandbox.sh | scripts/ci/expected-skips.txt) need checks suites longtmp ;;
   scripts/ci/java-pack-tests.sh) need checks packtests ;;
+  scripts/ci/web.sh | jk.toml | jk-lock.toml) need web checks ;;
   scripts/ci/gate.sh | scripts/ci/affected.sh | scripts/ci/run-tmp.sh) need "${stages[@]}" ;;
   scripts/* | .github/*) need checks ;;
   *) need "${stages[@]}" ;;

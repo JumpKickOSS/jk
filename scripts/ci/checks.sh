@@ -44,7 +44,7 @@ step_notices() {
       echo "NOTICE does not name $f, which carries the Apache Software Foundation's licence header"
       missing=1
     fi
-  done < <(git grep -l -I 'Licensed to the Apache Software Foundatio[n]' -- . ':!web/static/vendor' ':!packs/sql/pgwasm/licenses' ':!THIRD_PARTY_NOTICES.md')
+  done < <(git grep -l -I 'Licensed to the Apache Software Foundatio[n]' -- . ':!web/static/vendor' ':!web/licenses' ':!packs/sql/pgwasm/licenses' ':!THIRD_PARTY_NOTICES.md')
   [ "$missing" = 0 ]
 }
 
