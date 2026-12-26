@@ -216,6 +216,9 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
                     // (mockito's publishes every run) would send this machine's build to a server.
                     "--no-scan",
                     "-Dorg.gradle.configuration-cache=false",
+                    // Isolated Projects needs the configuration cache, and refuses an init script
+                    // that reads every project.
+                    "-Dorg.gradle.unsafe.isolated-projects=false",
                     "-Dorg.gradle.configureondemand=false",
                     "-Dorg.gradle.welcome=never",
                     // A build whose logic is Kotlin (buildSrc, a kotlin-dsl included build) compiles

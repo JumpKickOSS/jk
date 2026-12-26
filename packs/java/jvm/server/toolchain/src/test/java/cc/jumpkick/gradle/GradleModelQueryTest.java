@@ -77,6 +77,9 @@ class GradleModelQueryTest {
         List<String> seen = Files.readAllLines(args);
         assertThat(seen).contains("--init-script", "--no-daemon", "--console=plain", ":jkImportModel");
         assertThat(seen).contains("-Pjk.import.plugins=java,org.springframework.boot");
+        // Isolated Projects, which a build may turn on, refuses to go on without the configuration cache.
+        assertThat(seen)
+                .contains("-Dorg.gradle.configuration-cache=false", "-Dorg.gradle.unsafe.isolated-projects=false");
         // No Kotlin daemon left behind by a build whose logic compiles while it configures.
         assertThat(seen)
                 .contains(
