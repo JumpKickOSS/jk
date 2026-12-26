@@ -1133,10 +1133,6 @@ instead  = "ManifestPaths.manifestIn(dir); a writer or a boundary probe is an al
 why      = "a raw resolve is a second answer to where a module's manifest is"
 
 [[guards.manifest-reader-owner.allow]]
-in     = "shared/core/src/main/java/cc/jumpkick/config/WorkspaceGroup.java"
-reason = "a group root is a jk.toml that lists members: the probe asks for that file"
-
-[[guards.manifest-reader-owner.allow]]
 in     = "server/engine/src/main/java/cc/jumpkick/engine/runtime/NewProjectOps.java"
 reason = "asks whether a written jk.toml already occupies the directory it is about to scaffold"
 
@@ -1590,10 +1586,6 @@ miss     = 'private static final ScopedValue<String> LABEL = ScopedValue.newInst
 fixture  = "server/guard/fixtures/scoped-value-carried"
 instead  = "ContextPropagator.carry(VALUE) in the owner's static initializer, read through ContextPropagator.get; a binding that never leaves its thread is an allow entry"
 why      = "a scoped value nobody carries reads as unbound on the first pool thread the work reaches"
-
-[[guards.scoped-value-carried.allow]]
-in     = "shared/core/src/main/java/cc/jumpkick/config/SessionContext.java"
-reason = "INVOCATION is the CLI invocation's own thread; what a pool task needs of it, the session, rides the carried binding pinned on the submitter"
 
 [[guards.scoped-value-carried.allow]]
 in     = "server/pack-host/src/main/java/cc/jumpkick/pack/InHostPlugins.java"
