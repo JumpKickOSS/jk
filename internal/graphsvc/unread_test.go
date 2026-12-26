@@ -207,6 +207,7 @@ func TestPartialParseIsRetried(t *testing.T) {
 		n := calls.Add(1)
 		f := graph.NewBuilder(x, p, src, "code").Build()
 		f.Files[0].Partial = n == 1 // the first parse ran out of time
+		f.Files[0].Stopped = n == 1
 		return f, nil
 	}
 	s.register = func(r *graph.Registry) error { return r.Register(x, graph.Rule{Glob: "*.brk"}) }
@@ -215,21 +216,21 @@ func TestPartialParseIsRetried(t *testing.T) {
 		st := wsOf(s, root)
 		st.mu.Lock()
 		defer st.mu.Unlock()
-		return st.files["x.brk"] != nil && st.files["x.brk"].Partial
+		return st.files["x.brk"] != nil && st.files["x.brk"].Stopped
 	}
 	if !partial() {
 		t.Fatal("the first parse is not partial")
 	}
 	if !partial() || calls.Load() != 1 {
-		t.Fatalf("retried before partialRetry: %d parses", calls.Load())
+		t.Fatalf("retried before readRetry: %d parses", calls.Load())
 	}
 	if _, err := s.Settled(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
 	passes := src.callCount()
-	offset.Store(int64(partialRetry + time.Second))
+	offset.Store(int64(readRetry + time.Second))
 	if p := partial(); p || calls.Load() != 2 {
-		t.Errorf("after partialRetry: partial %v, %d parses", p, calls.Load())
+		t.Errorf("after readRetry: partial %v, %d parses", p, calls.Load())
 	}
 	if _, err := s.Settled(context.Background(), root); err != nil {
 		t.Fatal(err)
@@ -240,6 +241,55 @@ func TestPartialParseIsRetried(t *testing.T) {
 	if _, ok := s.keys.get(graph.CacheKey(x, "x.brk", graph.Digest([]byte("func Alpha(\n")))); !ok {
 		t.Error("the whole parse is not cached")
 	}
+}
+
+// A file read in part for what it holds (a syntax error, a form the grammar lacks) is read once: any
+// parse of that content gives the same, so it is cached, by this service and for the next one, and
+// not parsed again until its content changes; no answer over it is complete, and it is not named
+// as stopped.
+func TestSyntaxErrorIsFinal(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, map[string]string{"x.brk": "func Alpha(\n"})
+	var offset atomic.Int64
+	var calls atomic.Int32
+	x := graph.ExtractorFunc{ExtractorName: "brk", ExtractorVersion: "1", ExtractorTier: graph.Syntactic}
+	x.Func = func(p string, src []byte) (*graph.Fragment, error) {
+		calls.Add(1)
+		f := graph.NewBuilder(x, p, src, "code").Build()
+		f.Files[0].Partial = true
+		return f, nil
+	}
+	open := func() *Service {
+		s := New(Config{StateDir: state, Now: func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }}, &fakeSource{root: root})
+		s.register = func(r *graph.Registry) error { return r.Register(x, graph.Rule{Glob: "*.brk"}) }
+		return s
+	}
+	check := func(s *Service, when string, parses int32) {
+		t.Helper()
+		v := mustGraph(t, s, root)
+		if n, ok := v.Graph.Node(graph.FileID("x.brk")); !ok || !n.Partial {
+			t.Errorf("%s: the file is not partial: %+v", when, n)
+		}
+		if len(v.Stopped) != 0 {
+			t.Errorf("%s: named as stopped: %v", when, v.Stopped)
+		}
+		if n := calls.Load(); n != parses {
+			t.Errorf("%s: %d parses, want %d", when, n, parses)
+		}
+	}
+	s := open()
+	check(s, "first", 1)
+	offset.Store(int64(readRetry + time.Second))
+	check(s, "after readRetry", 1)
+	s.Close()
+	if err := os.RemoveAll(s.stateDirOf(root)); err != nil { // another workspace's index of it
+		t.Fatal(err)
+	}
+	s = open()
+	defer s.Close()
+	check(s, "a new index", 1)
+	writeTree(t, root, map[string]string{"x.brk": "func Beta(\n"})
+	check(s, "edited", 2)
 }
 
 // A file whose parse a limit stopped is named in every answer's note (a listing or a name no
@@ -270,7 +320,7 @@ func TestStoppedParseIsNamed(t *testing.T) {
 		t.Errorf("an answer's view lost the note: %q", v.Note)
 	}
 	whole.Store(true)
-	offset.Store(int64(partialRetry + time.Second))
+	offset.Store(int64(readRetry + time.Second))
 	if v = mustGraph(t, s, root); len(v.Stopped) != 0 || strings.Contains(v.Note, "stopped at its limit") {
 		t.Errorf("read whole: stopped %v, note %q", v.Stopped, v.Note)
 	}
@@ -288,7 +338,7 @@ func TestStoppedParseIsNamed(t *testing.T) {
 }
 
 // A file whose extractor read it to the end but could not follow a part (graph.File.Gaps) is
-// final: not parsed again after partialRetry, yet not read whole in answers and counted among the
+// final: not parsed again after readRetry, yet not read whole in answers and counted among the
 // status's partial files; its gaps survive the snapshot a restart loads.
 func TestGapsAreFinalButPartial(t *testing.T) {
 	root, state := t.TempDir(), t.TempDir()
@@ -320,7 +370,7 @@ func TestGapsAreFinalButPartial(t *testing.T) {
 	if st, _ := s.Status(context.Background(), root); st.PartialFiles != 1 {
 		t.Errorf("status partial files %d", st.PartialFiles)
 	}
-	offset.Store(int64(partialRetry + time.Second))
+	offset.Store(int64(readRetry + time.Second))
 	mustGraph(t, s, root)
 	if calls.Load() != 1 {
 		t.Errorf("a file with gaps was parsed %d times", calls.Load())

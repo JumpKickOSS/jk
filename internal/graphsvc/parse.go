@@ -61,33 +61,16 @@ type parseFile struct {
 // parses every file whose fragments the cache lacks, on GOMAXPROCS goroutines in the request's
 // order, puts each fragment in the spool and reports the file to out once it is done. Behind
 // the reports it stores the fragments as the refresh does (blob, then key, never the key of a
-// partial parse), and returns once every one is stored.
+// parse a limit stopped), and returns once every one is stored.
 func ServeParse(in io.Reader, out io.Writer, extra func(*graph.Registry) error) error {
 	var req parseRequest
 	if err := json.NewDecoder(in).Decode(&req); err != nil {
 		return fmt.Errorf("graph-parse: request: %w", err)
 	}
 	debug.SetGCPercent(bulkGOGC)
-	r := &graph.Registry{}
-	if err := syntactic.Register(r, req.Syntax); err != nil {
+	r, err := registerAll(req.Syntax, req.CompiledOnly, extra)
+	if err != nil {
 		return err
-	}
-	if err := envconfig.Register(r); err != nil {
-		return err
-	}
-	if err := outline.Register(r); err != nil {
-		return err
-	}
-	if err := templates.Register(r); err != nil {
-		return err
-	}
-	if err := registerCompiledOnly(r, req.CompiledOnly); err != nil {
-		return err
-	}
-	if extra != nil {
-		if err := extra(r); err != nil {
-			return err
-		}
 	}
 	if r.Fingerprint() != req.Registry {
 		return errors.New("graph-parse: another set of extractors than the asker's")
@@ -142,6 +125,27 @@ func ServeParse(in io.Reader, out io.Writer, extra func(*graph.Registry) error) 
 	return ferr
 }
 
+// registerAll is the extractors a workspace's files are read with, in their order: the built-in
+// ones under o, the compiled-only suffixes' and then extra's (nil: none). The refresh and its parse
+// helper register through it alone, so both key a fragment alike.
+func registerAll(o syntactic.Options, compiledOnly []string, extra func(*graph.Registry) error) (*graph.Registry, error) {
+	r := &graph.Registry{}
+	for _, reg := range []func(*graph.Registry) error{
+		func(r *graph.Registry) error { return syntactic.Register(r, o) },
+		envconfig.Register, outline.Register, templates.Register,
+		func(r *graph.Registry) error { return registerCompiledOnly(r, compiledOnly) },
+		extra,
+	} {
+		if reg == nil {
+			continue
+		}
+		if err := reg(r); err != nil {
+			return nil, err
+		}
+	}
+	return r, nil
+}
+
 // parseInto parses the file f where a key is missing, as readOne would, and puts each fragment
 // in the spool; one the spool cannot take is stored in the cache now.
 func parseInto(reg *graph.Registry, blobs blobStore, keys keyIndex, sp *spoolWriter, root string, f parseFile) []spooled {
@@ -163,7 +167,7 @@ func parseInto(reg *graph.Registry, blobs blobStore, keys keyIndex, sp *spoolWri
 		if err == nil {
 			err = frag.Validate()
 		}
-		if err != nil || len(frag.Files) > 0 && frag.Files[0].Partial {
+		if err != nil || len(frag.Files) > 0 && frag.Files[0].Stopped {
 			continue // the refresh parses it again and says why
 		}
 		data, err := frag.MarshalBinary()

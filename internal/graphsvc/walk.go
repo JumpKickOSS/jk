@@ -2,6 +2,7 @@ package graphsvc
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -64,70 +65,98 @@ type walkOpts struct {
 // hold a use, as no search that honours them (git grep, ripgrep, an agent's Grep) looks in it. A
 // file a build compiles though the project ignores it is counted again on the build's word
 // (compiledUnwalked).
+//
+// The directories of one depth are read at once, on every core: a graph question walks the
+// workspace before it is answered, and the stat of every file is most of that. The rules that
+// decide a path are its ancestors', all of them read a depth before it.
 func walk(root string, o walkOpts) (map[string]entry, []skipped, ignores, error) {
 	ign := ignores{}
 	if g := readGitignore(filepath.Join(root, ".git", "info", "exclude")); len(g) > 0 {
 		ign["."] = g
 	}
+	if g := readGitignore(filepath.Join(root, ".gitignore")); len(g) > 0 {
+		ign["."] = append(ign["."], g...)
+	}
+	type found struct {
+		path string
+		e    entry
+	}
+	// listing is what one directory holds.
+	type listing struct {
+		files []found
+		left  []skipped
+		dirs  []string
+		rules map[string]gitignore // of those dirs that have an ignore file of their own
+		err   error
+	}
 	out := map[string]entry{}
 	var left []skipped
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if p == root {
-				return err
-			}
-			return nil // unreadable below the root: skip it
-		}
-		rel := "."
-		if p != root {
-			r, err := filepath.Rel(root, p)
+	for depth := []string{"."}; len(depth) > 0; {
+		lists := make([]listing, len(depth))
+		forEachOnCores(len(depth), func(i int) {
+			l, dir := &lists[i], depth[i]
+			abs := filepath.Join(root, filepath.FromSlash(dir))
+			ents, err := os.ReadDir(abs)
 			if err != nil {
-				return nil
+				l.err = err // what it read of the directory stands
 			}
-			rel = filepath.ToSlash(r)
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if p == root {
-				if g := readGitignore(filepath.Join(p, ".gitignore")); len(g) > 0 {
-					ign[rel] = append(ign[rel], g...)
+			for _, d := range ents {
+				name := d.Name()
+				rel, p := name, filepath.Join(abs, name)
+				if dir != "." {
+					rel = dir + "/" + name
 				}
-				return nil
+				if d.IsDir() {
+					if hidden(name) || p == o.state || rel == OutputDir || o.packSkip != nil && o.packSkip(rel, name) || ign.match(rel, true) {
+						continue
+					}
+					g := readGitignore(filepath.Join(p, ".gitignore"))
+					if len(g) == 0 && ign.emptied(rel) {
+						continue // every path inside is ignored (dir/**), and none is taken back
+					}
+					if len(g) > 0 {
+						if l.rules == nil {
+							l.rules = map[string]gitignore{}
+						}
+						l.rules[rel] = g
+					}
+					l.dirs = append(l.dirs, rel)
+					continue
+				}
+				if !d.Type().IsRegular() || ign.match(rel, false) {
+					continue
+				}
+				info, err := d.Info()
+				if err != nil {
+					continue
+				}
+				if info.Size() > MaxFileBytes {
+					l.left = append(l.left, skipped{path: rel, reason: reasonTooBig})
+					continue
+				}
+				l.files = append(l.files, found{rel, entryOf(p, info)})
 			}
-			if hidden(name) || p == o.state || rel == OutputDir || o.packSkip != nil && o.packSkip(rel, name) {
-				return filepath.SkipDir
+		})
+		if err := lists[0].err; err != nil && depth[0] == "." {
+			return out, left, ign, err // unreadable below the root: skipped
+		}
+		depth = nil
+		for _, l := range lists {
+			for _, f := range l.files {
+				out[f.path] = f.e
 			}
-			if ign.match(rel, true) {
-				return filepath.SkipDir
-			}
-			g := readGitignore(filepath.Join(p, ".gitignore"))
-			if len(g) == 0 && ign.emptied(rel) {
-				return filepath.SkipDir // every path inside is ignored (dir/**), and none is taken back
-			}
-			if len(g) > 0 {
-				ign[rel] = append(ign[rel], g...)
-			}
-			return nil
+			left = append(left, l.left...)
+			depth = append(depth, l.dirs...)
+			maps.Copy(ign, l.rules)
 		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		if ign.match(rel, false) {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		if info.Size() > MaxFileBytes {
-			left = append(left, skipped{path: rel, reason: reasonTooBig})
-			return nil
-		}
-		st := fstamp.Of(p, info)
-		out[rel] = entry{size: info.Size(), mod: st.Fold(), write: st.Changed().UnixNano()}
-		return nil
-	})
-	return out, left, ign, err
+	}
+	return out, left, ign, nil
+}
+
+// entryOf is the file at p as a walk records it, info its stat.
+func entryOf(p string, info fs.FileInfo) entry {
+	st := fstamp.Of(p, info)
+	return entry{size: info.Size(), mod: st.Fold(), write: st.Changed().UnixNano()}
 }
 
 // unreadOf is what answers must count as unread of the files the walk left out: the claimed ones
@@ -218,55 +247,9 @@ func (ig ignores) emptied(rel string) bool {
 type gitignore []ignoreRule
 
 type ignoreRule struct {
-	segs    []ignoreSeg
+	segs    []pathSeg
 	dirOnly bool
 	neg     bool
-}
-
-// ignoreSeg is one slash-separated part of a rule, compiled: most are a literal name, "**", or
-// "*" followed by a literal (a suffix), which need no glob matcher (path.Match was most of a
-// refresh's walk on jk's tree, which runs before every graph question).
-type ignoreSeg struct {
-	kind segKind
-	s    string // the literal, the suffix, or the glob
-}
-
-type segKind uint8
-
-const (
-	segGlob segKind = iota
-	segLit
-	segAny    // **
-	segSuffix // *<literal>
-	segStar   // *
-)
-
-func compileSeg(s string) ignoreSeg {
-	const meta = `*?[\`
-	switch {
-	case s == "**":
-		return ignoreSeg{kind: segAny}
-	case s == "*":
-		return ignoreSeg{kind: segStar}
-	case !strings.ContainsAny(s, meta):
-		return ignoreSeg{kind: segLit, s: s}
-	case s[0] == '*' && !strings.ContainsAny(s[1:], meta):
-		return ignoreSeg{kind: segSuffix, s: s[1:]}
-	}
-	return ignoreSeg{kind: segGlob, s: strings.ReplaceAll(s, "[!", "[^")}
-}
-
-func (g ignoreSeg) match(name string) bool {
-	switch g.kind {
-	case segLit:
-		return g.s == name
-	case segStar:
-		return true
-	case segSuffix:
-		return strings.HasSuffix(name, g.s)
-	}
-	ok, _ := path.Match(g.s, name)
-	return ok
 }
 
 func readGitignore(p string) gitignore {
@@ -316,7 +299,7 @@ func parseGitignore(text string) gitignore {
 			continue
 		}
 		if !anchored {
-			r.segs = append(r.segs, ignoreSeg{kind: segAny})
+			r.segs = append(r.segs, pathSeg{kind: segAny})
 		}
 		for _, s := range parts {
 			c := compileSeg(s)
@@ -324,6 +307,10 @@ func parseGitignore(text string) gitignore {
 				continue // a/**/**/b is a/**/b
 			}
 			r.segs = append(r.segs, c)
+		}
+		if n := len(r.segs); r.segs[n-1].kind == segAny {
+			// At the end it is one or more: "dir/**" is what is inside dir, not dir.
+			r.segs = append(r.segs[:n-1], pathSeg{kind: segStar}, pathSeg{kind: segAny})
 		}
 		out = append(out, r)
 	}
@@ -351,36 +338,6 @@ func (g gitignore) decide(rel string, dir bool) (matched, neg bool) {
 	return matched, neg
 }
 
-func segsMatch(pat []ignoreSeg, p []string) bool {
-	for len(pat) > 0 && pat[0].kind != segAny {
-		if len(p) == 0 || !pat[0].match(p[0]) {
-			return false
-		}
-		pat, p = pat[1:], p[1:]
-	}
-	if len(pat) == 0 {
-		return len(p) == 0
-	}
-	// pat[0] is **.
-	rest := pat[1:]
-	if len(rest) == 0 {
-		return len(p) > 0 // at the end, one or more
-	}
-	if !slices.ContainsFunc(rest, func(s ignoreSeg) bool { return s.kind == segAny }) {
-		// No ** after this one: the rest matches the path's last len(rest) parts or nothing.
-		if len(p) < len(rest) {
-			return false
-		}
-		return segsMatch(rest, p[len(p)-len(rest):])
-	}
-	for i := 0; i <= len(p); i++ {
-		if segsMatch(rest, p[i:]) {
-			return true
-		}
-	}
-	return false
-}
-
 // reasonUnextracted is why a source a pack compiles, that no extractor reads, is unread.
 const reasonUnextracted = "compiled, but no facts for its current content: its language has no syntactic tier, and no build has reported it as it is"
 
@@ -397,7 +354,7 @@ func unextractedOf(w Workspace, all map[string]entry, claimed func(string) bool)
 		if claimed(p) {
 			continue
 		}
-		m, ok := memberAt(w.Members, path.Dir(p))
+		m, ok := w.memberAt(path.Dir(p))
 		if !ok {
 			continue
 		}

@@ -94,6 +94,8 @@ type Workspace struct {
 	// exact pass reads a file ([exactMemberOf]) and that a file no member takes is one no build
 	// compiles.
 	Suffixes map[string][]string
+
+	index *memberIndex // of Members, made when the service resolves the workspace
 }
 
 // Member is one member of a workspace.
@@ -126,6 +128,10 @@ type Config struct {
 	Logger *slog.Logger
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// OnForget, when set, is told each root whose graph was deleted (unused past the window, its
+	// root gone, or taken for the cache limit): whatever is kept beside that graph goes too. It is
+	// called with no lock held.
+	OnForget func(root string)
 	// OnRefresh, when set, is called after every refresh that changed files (and after the
 	// first index, with before == nil), with the graph it replaced, the graph it made, and the
 	// workspace-relative slash paths whose content changed (added and deleted included),
@@ -170,8 +176,8 @@ type Config struct {
 	LinkerIdle time.Duration
 	// SweepEvery is how often fragment blobs and cache keys no tracked file still names are
 	// deleted (the first sweep runs a minute after New): 0 is [DefaultSweepEvery], negative
-	// never. SweepGrace spares what was written more recently than that (0: an hour; negative:
-	// nothing is spared for its age).
+	// never. SweepGrace spares what was written or used more recently than that (0: an hour;
+	// negative: nothing is spared for its age, so only for a service no refresh runs in).
 	SweepEvery, SweepGrace time.Duration
 	// StoreSwept says the shared Store's own retention deletes the blobs no user of it names
 	// (jkd's cache pass): Sweep then only drops its marks on the fragments no table names, and
@@ -511,6 +517,8 @@ type Status struct {
 	// reported problems. A file only the outline tier read (a lock file past the scanner's
 	// bound) is counted in OutlineFiles alone, as answers count it.
 	PartialFiles int
+	// StoppedFiles are those of them whose last parse a limit stopped (View.Stopped).
+	StoppedFiles []string
 	// OutlineFiles counts the files only the outline tier read (graph.Outline).
 	OutlineFiles int
 	Members      []MemberStatus
@@ -576,10 +584,14 @@ type Service struct {
 	pendMu  sync.Mutex
 	pending map[string]pendingBlob
 	spools  map[string]bool
-	log     *slog.Logger
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
+	// useMu keeps the sweep from deleting a fragment while it is being stored or read from the
+	// cache: those hold it for reading and leave the fragment young, the sweep takes it to look at
+	// one file's age again and delete it (sweep.go).
+	useMu  sync.RWMutex
+	log    *slog.Logger
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
 	// register, in tests, adds extractors after the built-in ones.
 	register func(r *graph.Registry) error
 	// tallyHook, in tests, is a loaded workspace's tally in place of measuring it.
@@ -668,6 +680,14 @@ func (s *Service) sweepEvery() time.Duration {
 		return DefaultSweepEvery
 	}
 	return s.cfg.SweepEvery
+}
+
+// sweepGrace is the age below which the sweep spares an entry.
+func (s *Service) sweepGrace() time.Duration {
+	if s.cfg.SweepGrace == 0 {
+		return defaultSweepGrace
+	}
+	return s.cfg.SweepGrace
 }
 
 // janitor unloads idle workspaces and sweeps unreferenced fragments until Close.
@@ -957,11 +977,10 @@ func (s *Service) Settled(ctx context.Context, dir string) (View, error) {
 // then, still under the lock, it calls then (when not nil). The workspace is in use (by this
 // request) until release is called. A question is a use: the graph's TTL starts again.
 func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) (*wsState, func(), error) {
-	w, st, err := s.resolve(ctx, dir)
+	w, st, release, err := s.hold(ctx, dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	release := s.use(st)
 	s.makeRoom(st)
 	st.mu.Lock()
 	st.used = time.Now()
@@ -1012,15 +1031,14 @@ func (s *Service) refresh(ctx context.Context, dir string, then func(*wsState)) 
 // build) and drops it again once the result is on disk and no pass runs, unless a question came
 // meanwhile.
 func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool, err error) {
-	w, st, err := s.resolve(ctx, dir)
+	w, st, release, err := s.hold(ctx, dir)
 	if err != nil {
 		return View{}, false, err
 	}
+	defer release()
 	if !s.Active(st.root) {
 		return View{}, false, nil
 	}
-	release := s.use(st)
-	defer release()
 	s.makeRoom(st)
 	defer s.makeRoom(st) // after the lock below is let go: it may have grown
 	st.mu.Lock()
@@ -1054,11 +1072,10 @@ func (s *Service) Background(ctx context.Context, dir string) (v View, ran bool,
 // Status describes the workspace holding dir: from memory, else from its table and snapshot on
 // disk; Indexed false when there is neither. It never walks or extracts.
 func (s *Service) Status(ctx context.Context, dir string) (Status, error) {
-	w, st, err := s.resolve(ctx, dir)
+	w, st, release, err := s.hold(ctx, dir)
 	if err != nil {
 		return Status{}, err
 	}
-	release := s.use(st)
 	defer release()
 	s.makeRoom(st)
 	st.mu.Lock()
@@ -1067,6 +1084,20 @@ func (s *Service) Status(ctx context.Context, dir string) (Status, error) {
 		st.load()
 	}
 	return st.status(w), nil
+}
+
+// hold is resolve with the workspace in use by the caller until release is called (use): it is
+// neither unloaded nor deleted (expel) meanwhile. A state deleted between the two is resolved
+// again.
+func (s *Service) hold(ctx context.Context, dir string) (w Workspace, st *wsState, release func(), err error) {
+	for {
+		if w, st, err = s.resolve(ctx, dir); err != nil {
+			return Workspace{}, nil, nil, err
+		}
+		if release, ok := s.use(st); ok {
+			return w, st, release, nil
+		}
+	}
 }
 
 func (s *Service) resolve(ctx context.Context, dir string) (Workspace, *wsState, error) {
@@ -1084,7 +1115,7 @@ func (s *Service) resolve(ctx context.Context, dir string) (Workspace, *wsState,
 	if err != nil {
 		return Workspace{}, nil, err
 	}
-	w.Root = filepath.Clean(root)
+	w.Root, w.index = filepath.Clean(root), indexMembers(w.Members)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -1168,82 +1199,6 @@ func (s *Service) stateDirOf(root string) string {
 // own beside the unelevated daemon's of the same home. (A container's is the container's id.)
 const ElevatedKey = "elevated"
 
-// memberOf is the member (by Dir) holding the slash path p: the longest Dir that is "." or a
-// prefix directory of p; "" when none.
-func memberOf(members []Member, p string) string {
-	best := ""
-	bestLen := -1
-	for _, m := range members {
-		d := cleanDir(m.Dir)
-		if d != "." && p != d && !strings.HasPrefix(p, d+"/") {
-			continue
-		}
-		n := len(d)
-		if d == "." {
-			n = 0
-		}
-		if n > bestLen {
-			best, bestLen = d, n
-		}
-	}
-	return best
-}
-
-// exactMemberOf is the member (by Dir) whose exact pass reads the slash path p: the nearest
-// member holding p that takes it ([Workspace.takes]), else the one holding it (memberOf).
-func exactMemberOf(w Workspace, p string) string {
-	if len(w.Suffixes) == 0 {
-		return memberOf(w.Members, p)
-	}
-	d, ok := takerOf(w, p)
-	if !ok {
-		return memberOf(w.Members, p)
-	}
-	return d
-}
-
-// takerOf is the nearest member holding p that takes it; ok false when none does.
-func takerOf(w Workspace, p string) (dir string, ok bool) {
-	bestLen := -1
-	for _, m := range w.Members {
-		d := cleanDir(m.Dir)
-		if d != "." && p != d && !strings.HasPrefix(p, d+"/") {
-			continue
-		}
-		n := len(d)
-		if d == "." {
-			n = 0
-		}
-		if n > bestLen && w.takes(m, p) {
-			dir, bestLen, ok = d, n, true
-		}
-	}
-	return dir, ok
-}
-
-// takes reports whether a pack of m builds file p: a pack that says nothing of its sources'
-// names takes every file, one that does takes the names ending so.
-func (w Workspace) takes(m Member, p string) bool {
-	for _, pk := range m.Packs {
-		sfx, ok := w.Suffixes[pk]
-		if !ok || slices.ContainsFunc(sfx, func(s string) bool { return strings.HasSuffix(p, s) }) {
-			return true
-		}
-	}
-	return false
-}
-
-// untaken reports whether no member holding p builds it, at least one holding it and each of
-// their packs saying what it takes: a file of a language none of them builds (a documentation
-// site's scripts in a workspace that builds only its server).
-func untaken(w Workspace, p string) bool {
-	if len(w.Suffixes) == 0 || memberOf(w.Members, p) == "" {
-		return false
-	}
-	_, ok := takerOf(w, p)
-	return !ok
-}
-
 func cleanDir(d string) string {
 	d = strings.Trim(filepath.ToSlash(d), "/")
 	if d == "" {
@@ -1267,17 +1222,6 @@ func exactPacksOf(w Workspace, m Member) []string {
 	return out
 }
 
-// memberAt is the member holding the slash path p (the longest Dir); ok false when none does.
-func memberAt(members []Member, p string) (Member, bool) {
-	d := memberOf(members, p)
-	for _, m := range members {
-		if cleanDir(m.Dir) == d {
-			return m, true
-		}
-	}
-	return Member{}, false
-}
-
 // walkOpts are the walk's rules for workspace w: the state directory, and the directory names
 // the packs of the member holding a directory say to skip.
 func (s *Service) walkOpts(w Workspace) walkOpts {
@@ -1286,7 +1230,7 @@ func (s *Service) walkOpts(w Workspace) walkOpts {
 		return o
 	}
 	o.packSkip = func(rel, name string) bool {
-		m, ok := memberAt(w.Members, rel)
+		m, ok := w.memberAt(rel)
 		if !ok {
 			return false
 		}
@@ -1348,17 +1292,15 @@ func (s *Service) Files(ctx context.Context, dir string) (root string, members [
 }
 
 // InMemory is how many workspaces' graphs are in memory or being worked on now: what the janitor
-// has not unloaded yet ([Config.IdleUnload]).
+// has not unloaded yet ([Config.IdleUnload]). It waits for none: a workspace whose lock is held is
+// being worked on.
 func (s *Service) InMemory() int {
-	s.mu.Lock()
-	states := make([]*wsState, 0, len(s.ws))
-	for _, st := range s.ws {
-		states = append(states, st)
-	}
-	s.mu.Unlock()
 	n := 0
-	for _, st := range states {
-		st.mu.Lock()
+	for _, st := range s.states() {
+		if !st.mu.TryLock() {
+			n++
+			continue
+		}
 		if st.working || st.loaded && (st.graph != nil || st.linker != nil) {
 			n++
 		}

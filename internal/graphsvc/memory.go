@@ -132,7 +132,8 @@ func (st *wsState) tableBytes() int64 {
 		}
 	}
 	n += mapBytes(len(st.sniffed), str+int64(unsafe.Sizeof(sniffed{})))
-	n += mapBytes(len(st.partial), str+int64(unsafe.Sizeof(partialParse{})))
+	n += mapBytes(len(st.tried), str+int64(unsafe.Sizeof(time.Time{})))
+	n += mapBytes(len(st.covered), 2*str)
 	n += mapBytes(len(st.leftDirs), str+int64(unsafe.Sizeof(time.Time{})))
 	n += mapBytes(len(st.noBuildFiles), str+1)
 	n += int64(cap(st.unread)) * int64(unsafe.Sizeof(graph.UnreadFile{}))
@@ -245,17 +246,21 @@ func (s *Service) makeRoom(keep *wsState) {
 }
 
 // use counts a request on st until the returned func is called; then, under PerRequest, the graph
-// is unloaded if nothing else holds it.
-func (s *Service) use(st *wsState) func() {
+// is unloaded if nothing else holds it. ok is false when st was deleted (expel): the caller
+// resolves its workspace again.
+func (s *Service) use(st *wsState) (release func(), ok bool) {
 	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.gone {
+		return nil, false
+	}
 	st.inUse++
-	st.mu.Unlock()
 	return func() {
 		st.mu.Lock()
 		st.inUse--
 		s.releaseIfDone(st)
 		st.mu.Unlock()
-	}
+	}, true
 }
 
 // releaseIfDone unloads st under PerRequest when no request uses it, no exact pass runs and its

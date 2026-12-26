@@ -14,7 +14,10 @@ import (
 
 // blobStore holds fragments in their binary form, by the SHA-256 of those bytes (hex).
 type blobStore interface {
+	// put stores b; one already there is as young as the put (the sweep spares the young).
 	put(b []byte) (string, error)
+	// touch makes the blob young again unless it is younger than age.
+	touch(digest string, age time.Duration)
 	get(digest string) ([]byte, error)
 	has(digest string) bool
 }
@@ -32,16 +35,32 @@ func (c casBlobs) put(b []byte) (string, error) {
 		return "", err
 	}
 	h := info.Digest.String()
-	if c.owned != "" && cas.IsDigest(h) {
-		p := filepath.Join(c.owned, h[:2], h[2:])
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err == nil {
-			if os.WriteFile(p, nil, 0o600) == nil {
-				now := time.Now()
-				_ = os.Chtimes(p, now, now) // a marker already there is as young as the put
-			}
-		}
-	}
+	c.touch(h, 0)
 	return h, nil
+}
+
+// touch writes the blob's mark, or makes it young.
+func (c casBlobs) touch(h string, age time.Duration) {
+	if c.owned == "" || !cas.IsDigest(h) {
+		return
+	}
+	p := filepath.Join(c.owned, h[:2], h[2:])
+	if young(p, age) {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err == nil && os.WriteFile(p, nil, 0o600) == nil {
+		now := time.Now()
+		_ = os.Chtimes(p, now, now)
+	}
+}
+
+// young reports whether the file at p was written or touched less than age ago.
+func young(p string, age time.Duration) bool {
+	if age <= 0 {
+		return false
+	}
+	fi, err := os.Stat(p)
+	return err == nil && time.Since(fi.ModTime()) < age
 }
 
 func (c casBlobs) get(h string) ([]byte, error) {
@@ -74,12 +93,20 @@ func (d dirBlobs) put(b []byte) (string, error) {
 	h := cas.Sum(b).String()
 	p := d.path(h)
 	if _, err := os.Stat(p); err == nil {
+		d.touch(h, 0)
 		return h, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return "", err
 	}
 	return h, cas.WriteFileAtomic(p, b, 0o600)
+}
+
+func (d dirBlobs) touch(h string, age time.Duration) {
+	if p := d.path(h); !young(p, age) {
+		now := time.Now()
+		_ = os.Chtimes(p, now, now)
+	}
 }
 
 func (d dirBlobs) get(h string) ([]byte, error) {
@@ -124,13 +151,34 @@ func (k keyIndex) put(key, blob string) error {
 	return cas.WriteFileAtomic(p, []byte(blob), 0o600)
 }
 
-// encode stores f's binary form and returns its blob digest.
-func encode(b blobStore, f *graph.Fragment) (string, error) {
+// store keeps f's binary form and returns its blob digest. The sweep deletes nothing meanwhile, and
+// spares the blob after for its age (Service.useMu).
+func (s *Service) store(f *graph.Fragment) (string, error) {
 	data, err := f.MarshalBinary()
 	if err != nil {
 		return "", err
 	}
-	return putBlob(b, data)
+	defer writeSlot()()
+	s.useMu.RLock()
+	defer s.useMu.RUnlock()
+	return s.blobs.put(data)
+}
+
+// cached is the fragment the cache holds for key, and its blob's digest. As store, it leaves the
+// blob young: a workspace's table that names it now is one the sweep has not read.
+func (s *Service) cached(key string) (string, *graph.Fragment, bool) {
+	s.useMu.RLock()
+	defer s.useMu.RUnlock()
+	blob, ok := s.keys.get(key)
+	if !ok {
+		return "", nil, false
+	}
+	f, err := s.decode(blob)
+	if err != nil {
+		return "", nil, false
+	}
+	s.blobs.touch(blob, s.sweepGrace()/4)
+	return blob, f, true
 }
 
 // putBlob stores a fragment's binary form, in one of writeSlots, and returns its blob digest.
