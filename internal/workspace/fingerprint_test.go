@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/fstamp"
 )
 
 func TestFingerprint(t *testing.T) {
@@ -67,5 +69,49 @@ func TestFingerprintString(t *testing.T) {
 	writeTree(t, root, map[string]string{"jk.toml": "name = \"y\"\n[java]\nversion = 25\n"})
 	if load(t, root).Fingerprint().String() == a.String() {
 		t.Fatal("an edit kept the stamp")
+	}
+}
+
+// A member made while a load runs, after its directory was listed, is not in the workspace, and the
+// load's fingerprint says so: the directory is stamped before it is listed. One made in the same
+// clock tick as the stamp leaves the stamp as it was, and is found by the directory's names.
+func TestFingerprintSeesAMemberMadeDuringTheLoad(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"libs/a/jk.toml": "name = \"a\"\n"})
+	libs := filepath.Join(root, "libs")
+	for _, sameTick := range []bool{false, true} {
+		start := time.Now()
+		if !sameTick {
+			old := start.Add(-time.Hour)
+			if err := os.Chtimes(libs, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+		l := newDirLister()
+		listed := len(l.list(libs))
+		name := map[bool]string{false: "b", true: "c"}[sameTick]
+		writeTree(t, root, map[string]string{"libs/" + name + "/jk.toml": "name = \"x\"\n"})
+		print, err := stamp(start, l.listed(), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sameTick {
+			st, _, err := fstamp.Stat(libs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			print.entries[0].stamp = st // as a coarse clock would have left it
+		}
+		if changed, err := print.Changed(); err != nil || !changed {
+			t.Errorf("same tick %v: %d listed, then one more made: Changed() = %v %v", sameTick, listed, changed, err)
+		}
+	}
+	// Close to the last write, and nothing made since: not changed.
+	print, err := Stamp(nil, []string{libs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := print.Changed(); err != nil || changed {
+		t.Errorf("nothing made: Changed() = %v %v", changed, err)
 	}
 }
