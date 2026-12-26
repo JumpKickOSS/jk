@@ -173,6 +173,8 @@ type Pipeline struct {
 type wsEntry struct {
 	root string
 	run  *wsRun // one job at a time per workspace: they share the output tree
+	// editing holds the one deps/edit under way: it reads, asks the pack and writes the manifests.
+	editing chan struct{}
 
 	mu     sync.Mutex
 	w      *workspace.Workspace
