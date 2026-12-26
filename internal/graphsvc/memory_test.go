@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/protocol"
 )
 
 // loadedSet is n workspaces indexed by s and on disk, their roots in order.
@@ -296,10 +298,13 @@ func TestTTLResets(t *testing.T) {
 
 // Heavy work takes turns under the budget: alone it starts at once; beside running work it starts
 // when the tallies and every expected burst fit; else it waits, a question's work first, then in
-// order of arrival, the head never overtaken; a wait given up leaves the queue.
+// order of arrival, the head never overtaken; a wait given up leaves the queue. A refresh whose own
+// workspace has a pass running never waits, since the pass may wait for the lock it holds: it goes
+// past the budget and past the queue, and so does one that waited before that pass started. One
+// beside another workspace's work waits.
 func TestHeavyTurns(t *testing.T) {
 	type step struct {
-		op     string // "start <name> <MiB> [asked]", "end <name>", "cancel <name>"
+		op     string // "start <name> <MiB> [asked]", "end <name>", "cancel <name>"; <ws>:pass is ws's exact pass
 		admits []string
 	}
 	cases := []struct {
@@ -317,6 +322,12 @@ func TestHeavyTurns(t *testing.T) {
 			{"end a", []string{"b", "c"}}}},
 		{"a wait given up leaves the queue", 100, []step{{"start a 60", []string{"a"}}, {"start b 60", nil}, {"start c 60", nil},
 			{"cancel b", nil}, {"end a", []string{"c"}}}},
+		{"beside its own pass", 100, []step{{"start a:pass 60", []string{"a:pass"}}, {"start b 60", nil}, {"start a 60", []string{"a"}},
+			{"end a", nil}, {"end a:pass", []string{"b"}}}},
+		{"its own pass starts while it waits", 100, []step{{"start b:pass 60", []string{"b:pass"}}, {"start a:pass 60", nil}, {"start c 60", nil}, {"start a 60", nil},
+			{"end b:pass", []string{"a", "a:pass"}}, {"end a:pass", nil}, {"end a", []string{"c"}}}},
+		{"beside another's pass", 100, []step{{"start b:pass 60", []string{"b:pass"}}, {"start a 60", nil}, {"end b:pass", []string{"a"}}}},
+		{"a pass beside its own refresh waits", 100, []step{{"start a 60", []string{"a"}}, {"start a:pass 60", nil}, {"end a", []string{"a:pass"}}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -324,21 +335,23 @@ func TestHeavyTurns(t *testing.T) {
 			defer s.Close()
 			type work struct {
 				st      *wsState
+				kind    string
 				started chan func()
 				cancel  context.CancelFunc
 				end     func()
 			}
 			works := map[string]*work{}
+			states := map[string]*wsState{}
 			// The gate admits under its lock as work arrives, ends or leaves, so what it holds
 			// is the answer at once; a ticket admitted is waited for on its goroutine (hungAfter).
 			// With no budget there is no gate: every turn returns at once, admitted.
-			gated := func(st *wsState) (queued, running bool) {
+			gated := func(st *wsState, kind string) (queued, running bool) {
 				if c.budget == 0 {
 					return false, true
 				}
 				s.heavy.mu.Lock()
 				defer s.heavy.mu.Unlock()
-				is := func(k *heavyTicket) bool { return k.st == st }
+				is := func(k *heavyTicket) bool { return k.st == st && k.kind == kind }
 				return slices.ContainsFunc(s.heavy.queue, is), slices.ContainsFunc(s.heavy.running, is)
 			}
 			waitGate := func(what string, cond func() bool) {
@@ -355,7 +368,7 @@ func TestHeavyTurns(t *testing.T) {
 					if w.end != nil {
 						continue
 					}
-					if _, running := gated(w.st); !running {
+					if _, running := gated(w.st, w.kind); !running {
 						continue
 					}
 					select {
@@ -375,31 +388,40 @@ func TestHeavyTurns(t *testing.T) {
 				case "start":
 					var mib int64
 					fmt.Sscan(f[2], &mib)
-					st := newState(s, "/w/"+f[1])
+					ws, pass, _ := strings.Cut(f[1], ":")
+					kind := heavyRefresh
+					if pass != "" {
+						kind = heavyExact + "."
+					}
+					st := states[ws]
+					if st == nil {
+						st = newState(s, "/w/"+ws)
+						states[ws] = st
+					}
 					s.heavy.mu.Lock()
 					if s.heavy.bursts == nil {
 						s.heavy.bursts = map[burstKey]int64{}
 					}
-					s.heavy.bursts[burstKey{st, heavyRefresh}] = mib << 20
+					s.heavy.bursts[burstKey{st, kind}] = mib << 20
 					s.heavy.mu.Unlock()
 					ctx, cancel := context.WithCancel(context.Background())
-					w := &work{st: st, started: make(chan func(), 1), cancel: cancel}
+					w := &work{st: st, kind: kind, started: make(chan func(), 1), cancel: cancel}
 					works[f[1]] = w
 					asked := len(f) > 3 && f[3] == "asked"
 					go func() {
-						end, _, err := s.turn(ctx, st, heavyRefresh, 0, asked)
+						end, _, err := s.turn(ctx, st, kind, 0, asked)
 						if err == nil {
 							w.started <- end
 						}
 					}()
 					// Arrival order: the next one starts once this one is in the gate.
-					waitGate(sp.op, func() bool { q, r := gated(st); return q || r })
+					waitGate(sp.op, func() bool { q, r := gated(st, kind); return q || r })
 				case "end":
 					works[f[1]].end()
 				case "cancel":
 					w := works[f[1]]
 					w.cancel()
-					waitGate(sp.op, func() bool { q, r := gated(w.st); return !q && !r })
+					waitGate(sp.op, func() bool { q, r := gated(w.st, w.kind); return !q && !r })
 				}
 				if got := admitted(); !slices.Equal(got, sp.admits) {
 					t.Fatalf("after %q: started %v, want %v", sp.op, got, sp.admits)
@@ -469,6 +491,56 @@ func TestRefreshWaitsForItsTurn(t *testing.T) {
 	if v.MemoryWait != 0 {
 		t.Errorf("alone, the bulk refresh waited %v", v.MemoryWait)
 	}
+}
+
+// A bulk refresh of a workspace whose exact pass runs, the two over the budget together, does not
+// wait for its turn: it holds the workspace's lock, which the pass takes to take in its fragments
+// while its own turn runs. Both end, and the workspace answers. (Each waited for the other for
+// good, with every question about the workspace.)
+func TestBulkRefreshBesideItsOwnPass(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	writeTree(t, root, deltaTree(bulkRead+10))
+	gate := make(chan struct{})
+	src := &fakeSource{root: root, exact: true, typed: true, gate: gate}
+	s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1, MemoryBudget: 64 << 20, AnswerWait: time.Millisecond}, src)
+	defer s.Close() // ends a refresh that waits for its turn
+	if _, err := s.Answer(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	src.waitCalls(t, "the exact pass", func(calls []protocol.ExtractParams) bool { return len(calls) > 0 }) // the pass runs, its turn (defaultExactBurst) all of the budget
+	for i := range bulkRead {
+		writeFile(t, root, fmt.Sprintf("p%d/f%04d.go", i%7, i), fmt.Sprintf("package p%d\n\nfunc Again%d() {}\n", i%7, i))
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Answer(ctx, root)
+		done <- err
+	}()
+	end := func(what string) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(quick):
+			t.Fatalf("%s has not ended after %v%s: %+v", what, quick, loadNote(), s.Work())
+		}
+	}
+	// The pass goes on once the refresh holds the workspace's lock and waits; one that does not
+	// wait has ended.
+	st := wsOf(s, root)
+	for deadline := time.Now().Add(quick); len(done) == 0 && !s.heavy.waiting(st) && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	close(gate)
+	end("the refresh")
+	go func() {
+		_, err := s.Settled(ctx, root)
+		done <- err
+	}()
+	end("the pass")
 }
 
 // The tally follows what a workspace holds: something while loaded, nothing once unloaded, and

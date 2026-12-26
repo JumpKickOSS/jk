@@ -22,6 +22,14 @@ import (
 // work of the same kind reached (the heap the process held above what it held when the work
 // started, sampled while heavy work runs), else at a default by kind and size. With no budget
 // nothing waits.
+//
+// The lock order: a refresh waits for its turn with its workspace's lock (wsState.mu) held, and an
+// exact pass takes that lock while its turn runs (to take in its fragments and to apply them). So a
+// refresh never waits while work of its own workspace runs: it is admitted at once, past the budget
+// if need be, and so is one already waiting when a pass of its workspace is admitted. Otherwise each
+// would wait for the other, and every question about the workspace for both. A workspace has one
+// refresh at a time (the lock), so what runs goes past the budget by at most one refresh's burst for
+// each workspace with a pass running. Nothing else may wait for a turn with that lock held.
 
 // heavyGate is the service's queue of heavy work.
 type heavyGate struct {
@@ -165,21 +173,29 @@ func (s *Service) done(t *heavyTicket) {
 	s.admitLocked()
 }
 
-// admitLocked starts the queue's head while it fits. Caller holds g.mu.
+// admitLocked starts the queue's head while it fits, and first, whatever its place and size, each
+// refresh whose own workspace has work running: that work may be waiting for the lock the refresh
+// holds (the lock order above). Caller holds g.mu.
 func (s *Service) admitLocked() {
 	g := &s.heavy
 	for len(g.queue) > 0 {
-		t := g.queue[0]
-		if len(g.running) > 0 {
-			sum := s.heldTotal() + t.expect
-			for _, r := range g.running {
-				sum += r.expect
-			}
-			if sum > s.cfg.MemoryBudget {
-				return
+		next := slices.IndexFunc(g.queue, func(t *heavyTicket) bool {
+			return t.kind == heavyRefresh && slices.ContainsFunc(g.running, func(r *heavyTicket) bool { return r.st == t.st })
+		})
+		if next < 0 {
+			next = 0
+			if len(g.running) > 0 {
+				sum := s.heldTotal() + g.queue[0].expect
+				for _, r := range g.running {
+					sum += r.expect
+				}
+				if sum > s.cfg.MemoryBudget {
+					return
+				}
 			}
 		}
-		g.queue = g.queue[1:]
+		t := g.queue[next]
+		g.queue = slices.Delete(g.queue, next, next+1)
 		t.base = heapHeld()
 		t.peak = t.base
 		g.running = append(g.running, t)
