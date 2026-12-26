@@ -1,6 +1,7 @@
 package testjson
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -192,6 +193,49 @@ func TestParseBuildJSON(t *testing.T) {
 	d := diags[0]
 	if d.Key != "go:build:example.com/fx/broken" || d.Location.File != "broken/broken.go" || d.Location.Line != 4 || d.Location.Col != 9 {
 		t.Errorf("got %+v %+v", d, d.Location)
+	}
+}
+
+// What a package prints outside its tests is told beside a failed test too: to whoever reads
+// everything when the program ended as failed tests end it, as an error when it ended otherwise.
+func TestOutputBesideAFailedTest(t *testing.T) {
+	const failed = `{"Action":"fail","Package":"p","Test":"TestA","Elapsed":0}` + "\n"
+	line := func(s string) string {
+		b, _ := json.Marshal(map[string]string{"Action": "output", "Package": "p", "Output": s + "\n"})
+		return string(b) + "\n"
+	}
+	for _, tt := range []struct {
+		name     string
+		lines    []string
+		severity protocol.Severity
+		stack    string
+	}{
+		{"go test's own lines", []string{"FAIL", "coverage: 3.0% of statements", "exit status 1", "FAIL\tp\t0.01s"}, "", ""},
+		{"TestMain printed", []string{"FAIL", "the database did not stop", "exit status 1", "FAIL\tp\t0.01s"}, protocol.SeverityInfo, "the database did not stop"},
+		{"TestMain ended it", []string{"FAIL", "the database did not stop", "exit status 3", "FAIL\tp\t0.01s"}, protocol.SeverityError, "the database did not stop\nexit status 3"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			stream := failed
+			for _, l := range tt.lines {
+				stream += line(l)
+			}
+			res, err := Parse(strings.NewReader(stream+`{"Action":"fail","Package":"p","Elapsed":0.01}`), "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.severity == "" {
+				if len(res.Diagnostics) != 0 {
+					t.Fatalf("diagnostics %+v", res.Diagnostics)
+				}
+				return
+			}
+			if len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != tt.severity || res.Diagnostics[0].Stack != tt.stack {
+				t.Fatalf("diagnostics %+v, want one %s with %q", res.Diagnostics, tt.severity, tt.stack)
+			}
+			if res.Containers[0].Failed != 1 {
+				t.Errorf("failed %d, want the one test", res.Containers[0].Failed)
+			}
+		})
 	}
 }
 

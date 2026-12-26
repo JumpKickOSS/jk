@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.giter8.ShippedTemplates;
+import cc.jumpkick.host.GitCommand;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.InstalledJdk;
 import cc.jumpkick.jdk.JdkInventory;
 import cc.jumpkick.model.ImageTable;
@@ -23,6 +25,8 @@ import cc.jumpkick.util.FileLocks;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -311,6 +315,52 @@ class NewProjectOpsTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /**
+     * A configured catalogue answers for a name the pack ships too, without a miss having cloned it
+     * first, and at the revision configured now: not at the one an earlier {@code config.toml} named,
+     * whose clone the store still holds.
+     */
+    @Test
+    @ExtendWith(SysProps.class)
+    void a_configured_catalogue_answers_for_a_shipped_name_at_its_revision(@TempDir Path temp) throws Exception {
+        System.setProperty("jk.env.JK_STORE_DIR", temp.resolve("store").toString());
+        System.setProperty("jk.env.JK_HOME", temp.resolve("home").toString());
+        Path catalogue = Files.createDirectories(temp.resolve("catalogue"));
+        git(catalogue, "init", "-q", "-b", "main");
+        for (String branch : List.of("main", "next")) {
+            if (branch.equals("next")) git(catalogue, "checkout", "-q", "-b", branch);
+            Path g8 = Files.createDirectories(catalogue.resolve("java/app.g8/src/main/g8"));
+            Files.writeString(catalogue.resolve("java/app.g8/.jk-template.toml"), """
+                    language = "java"
+                    name = "app"
+                    description = "The company's app"
+                    """);
+            Files.writeString(g8.resolve("default.properties"), "name=demo\n");
+            Files.writeString(g8.resolve("jk.toml"), "name = \"$name$\"\n# from " + branch + "\n");
+            git(catalogue, "add", "-A");
+            git(catalogue, "commit", "-q", "-m", branch);
+        }
+        Path config = JkDirs.userConfigFile();
+        Files.createDirectories(config.getParent());
+        Path parent = Files.createDirectories(temp.resolve("apps"));
+        for (String branch : List.of("main", "next")) {
+            Files.writeString(config, "[templates]\nofficial = \"" + catalogue.toUri() + "#" + branch + "\"\n");
+            Path made = NewProjectOps.create(new NewProjectOps.Request(
+                            "from-" + branch, parent.toString(), "com.acme", "java", null, "app"))
+                    .path();
+            assertThat(made.resolve("jk.toml")).content().contains("# from " + branch);
+        }
+    }
+
+    private static void git(Path dir, String... args) throws Exception {
+        List<String> cmd = GitCommand.of("-C", dir.toString(), "-c", "user.name=t", "-c", "user.email=t@example.com");
+        cmd.addAll(List.of(args));
+        Processes.Captured run = Processes.capture(cmd, Duration.ofMinutes(1));
+        assertThat(run.ok())
+                .as("git %s: %s", String.join(" ", args), run.output())
+                .isTrue();
     }
 
     @Test

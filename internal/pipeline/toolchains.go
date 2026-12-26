@@ -99,7 +99,8 @@ func (b *binder) prefetch(ctx context.Context, h *pack.Host, r protocol.Toolchai
 		return // the job's fetch path says why, if its plan runs the stage
 	}
 	p := b.p
-	bg := &binder{p: p}
+	fetched := false
+	bg := &binder{p: p, on: func(string) { fetched = true }}
 	key := bg.memoKey(ctx, h, r, nil, false)
 	p.mu.Lock()
 	at, tried := p.prefetched[key]
@@ -120,6 +121,9 @@ func (b *binder) prefetch(ctx context.Context, h *pack.Host, r protocol.Toolchai
 				p.log.Info("toolchain not fetched in the background", "kind", r.Kind, "request", r.Request, "role", r.Role, "err", err)
 			}
 			return
+		}
+		if !fetched {
+			return // an install was there by now: the request another job's download answered
 		}
 		p.log.Info("toolchain fetched in the background", "kind", r.Kind, "request", r.Request, "role", r.Role)
 	}) {

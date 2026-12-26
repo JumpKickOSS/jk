@@ -155,6 +155,11 @@ func TestRenameAnchorEditsEveryBoundSite(t *testing.T) {
 			t.Errorf("%s still spells the old name:\n%s", p, body)
 		}
 	}
+	// The same again: nothing of the list is left.
+	res, err = e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: "env:SHOP_TIMEOUT_MS", To: "SHOP_HTTP_TIMEOUT_MS", Also: "all"})
+	if err != nil || !res.IsError || !strings.Contains(res.Text, "none is left to apply for all") {
+		t.Errorf("also again: %v %s", err, res.Text)
+	}
 }
 
 // noJobs fails a test that builds: an anchor rename runs no build (only tests).

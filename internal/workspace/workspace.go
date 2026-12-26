@@ -100,6 +100,9 @@ type Workspace struct {
 	byID    map[string]*Member
 	graph   *Graph
 	print   *Fingerprint
+	// rootNative is the native files of a root that is no member: a pack's lock may hold what one
+	// of them asks for all the same.
+	rootNative []NativeMatch
 }
 
 // LoadOptions tune Load.
@@ -297,6 +300,9 @@ func (l *loader) load() (*Workspace, error) {
 	for _, m := range members {
 		w.byID[m.ID] = m
 	}
+	if w.byID["."] == nil {
+		w.rootNative = l.nativeFiles(l.root, l.native(l.root))
+	}
 	if err := w.resolveUses(); err != nil {
 		return nil, err
 	}
@@ -410,6 +416,21 @@ func entryValues(es []Entry) []string {
 	return out
 }
 
+// nativeFiles is matches with the digest of each truth and lock file.
+func (l *loader) nativeFiles(dir string, matches []nativeMatch) []NativeMatch {
+	var out []NativeMatch
+	for _, n := range matches {
+		nm := NativeMatch{Pack: n.Pack, File: n.File, Role: n.Role}
+		if n.Role == RoleTruth || n.Role == RoleLock {
+			if data, err := l.readFile(filepath.Join(dir, n.File)); err == nil {
+				nm.Digest = "sha256:" + cas.Sum(lineEndings(data)).String()
+			}
+		}
+		out = append(out, nm)
+	}
+	return out
+}
+
 func (l *loader) native(dir string) []nativeMatch { return l.claims.matchNative(l.lister.names(dir)) }
 
 func (l *loader) member(id string, rootMan *Manifest, rootPrimary string) (*Member, error) {
@@ -434,16 +455,7 @@ func (l *loader) member(id string, rootMan *Manifest, rootPrimary string) (*Memb
 		}
 	}
 	native := l.native(dir)
-	for _, n := range native {
-		nm := NativeMatch{Pack: n.Pack, File: n.File, Role: n.Role}
-		if n.Role == RoleTruth || n.Role == RoleLock {
-			file := filepath.Join(dir, n.File)
-			if data, err := l.readFile(file); err == nil {
-				nm.Digest = "sha256:" + cas.Sum(lineEndings(data)).String()
-			}
-		}
-		m.Native = append(m.Native, nm)
-	}
+	m.Native = l.nativeFiles(dir, native)
 	inherit := ""
 	if id != "." {
 		inherit = rootPrimary

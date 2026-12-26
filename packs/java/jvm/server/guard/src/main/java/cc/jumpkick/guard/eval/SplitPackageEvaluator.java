@@ -4,6 +4,7 @@ package cc.jumpkick.guard.eval;
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.extract.SourceRoots;
 import cc.jumpkick.guard.extract.WorkspaceFacts;
+import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.rules.Allow;
 import cc.jumpkick.guard.rules.Rule;
 import cc.jumpkick.layout.ModuleLayout;
@@ -119,6 +120,16 @@ final class SplitPackageEvaluator implements Evaluator {
             }
             return false;
         }
+    }
+
+    /** Whether {@code c}'s source file is under one of the module's generated trees and none of its source roots. */
+    static boolean generated(EvalContext ctx, Path moduleDir, ClassFacts c) {
+        List<Path> roots = ctx.workspace().generatedRoots(moduleDir);
+        if (roots.isEmpty()) return false;
+        String tail = SourceRoots.tail(c);
+        return tail != null
+                && roots.stream().anyMatch(r -> Files.isRegularFile(r.resolve(tail)))
+                && SourceRoots.rootHolding(moduleDir, tail) == null;
     }
 
     /** Whether {@code pkg}'s directory is under one of the module's generated trees and none of its source roots. */

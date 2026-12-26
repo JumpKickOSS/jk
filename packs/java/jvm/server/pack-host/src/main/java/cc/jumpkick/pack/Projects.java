@@ -74,6 +74,7 @@ final class Projects {
     /** project/templates: every template jk's index finds (shipped, catalogue, local), filtered by {@code lang}. */
     Map<String, Object> templates(Map<String, Object> p) {
         String lang = J.str(p, "lang");
+        NewProjectOps.cloneCatalogues();
         List<Object> out = new ArrayList<>();
         for (TemplateSpec t : Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots())) {
             if (lang != null && !lang.isBlank() && !t.language().equalsIgnoreCase(lang)) continue;
