@@ -39,6 +39,15 @@ list it. A `jk.toml` in the same directory that is a project or workspace of its
 `jk.toml` workspace may
 list members that have only native files (a Java project beside a Go module with no manifest).
 
+A project another pack recognises below a member and that no member lists is not built, and jk does
+not add it on its own: building it means running its installs. Where the member's code embeds a
+directory that project's build writes (a Go program's `//go:embed` of a web project's `dist`;
+`protocol.RoleEmbed` and `member/read`'s `builds` say so to the core), the build warns
+(`core:embed-unbuilt`) when what is there is no build's (only a `.gitkeep`) or is older than the
+project's sources, and prints the `[workspace]` lines that make it a member, which jk then builds
+first. A directory whose files git does not ignore is committed on purpose and is never called old;
+`[workspace] exclude` naming the project says it is built some other way, and silences both.
+
 A native file of role `build` is another tool's build file that a delegate pack drives unmodified
 (`pom.xml`, the maven pack's; `settings.gradle[.kts]` and `build.gradle[.kts]`, the gradle pack's:
 `docs/design/native-builds.md`). With no `jk.toml` in its directory it makes a member of that pack,

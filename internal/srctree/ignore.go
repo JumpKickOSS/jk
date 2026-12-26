@@ -1,7 +1,9 @@
 package srctree
 
 import (
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -245,3 +247,46 @@ func segsMatch(pat []ignoreSeg, p []string) bool {
 	}
 	return false
 }
+
+// IgnoresAt reads the ignore files that decide about what is in the directory dir: those from the
+// top of the git checkout the project at root is in (from root in none) down to it. rel is dir's
+// path under the directory the rules are relative to; dir is root or below it.
+func IgnoresAt(root, dir string) (ign Ignores, rel string) {
+	top := root
+	for {
+		if _, err := os.Lstat(filepath.Join(top, ".git")); err == nil {
+			break
+		}
+		up := filepath.Dir(top)
+		if up == top {
+			top = root
+			break
+		}
+		top = up
+	}
+	if r, err := filepath.Rel(top, dir); err == nil {
+		rel = filepath.ToSlash(r)
+	} else {
+		top, rel = dir, "."
+	}
+	read := func(p string) string {
+		b, _ := os.ReadFile(filepath.Join(top, filepath.FromSlash(p)))
+		return string(b)
+	}
+	ign = Ignores{}
+	ign.Add(".", read(".git/info/exclude"))
+	ign.Add(".", read(IgnoreFile))
+	if rel == "." {
+		return ign, rel
+	}
+	for i := range len(rel) + 1 {
+		if i == len(rel) || rel[i] == '/' {
+			ign.Add(rel[:i], read(path.Join(rel[:i], IgnoreFile)))
+		}
+	}
+	return ign, rel
+}
+
+// Holds reports whether the rules leave out whatever is made in the directory rel: they name every
+// path inside, but for ones they take back by name (web/dist/* with !web/dist/.gitkeep).
+func (ig Ignores) Holds(rel string) bool { return ig.Ignored(rel + "/\x00") }

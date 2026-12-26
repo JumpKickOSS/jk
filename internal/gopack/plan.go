@@ -502,12 +502,12 @@ func (pc *planCtx) fileInputs(pkgs []*golist.Package, tests bool) []protocol.Inp
 		for _, l := range [][]string{pk.CFiles, pk.CXXFiles, pk.MFiles, pk.HFiles, pk.FFiles, pk.SFiles, pk.SwigFiles, pk.SwigCXXFiles, pk.SysoFiles} {
 			add(pk, l, "source")
 		}
-		add(pk, pk.EmbedFiles, "embed")
+		add(pk, pk.EmbedFiles, protocol.RoleEmbed)
 		if tests {
 			add(pk, pk.TestGoFiles, "test-source")
 			add(pk, pk.XTestGoFiles, "test-source")
-			add(pk, pk.TestEmbedFiles, "embed")
-			add(pk, pk.XTestEmbedFiles, "embed")
+			add(pk, pk.TestEmbedFiles, protocol.RoleEmbed)
+			add(pk, pk.XTestEmbedFiles, protocol.RoleEmbed)
 		}
 	}
 	slices.SortFunc(out, func(a, b protocol.Input) int { return strings.Compare(a.Path, b.Path) })

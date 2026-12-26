@@ -2,6 +2,7 @@ package srctree
 
 import (
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -93,5 +94,32 @@ func BenchmarkIgnoresMatch(b *testing.B) {
 	for b.Loop() {
 		ig.Match(p, false)
 		ig.Match("server/pack-host/src/main/java/cc/jumpkick/pack", true)
+	}
+}
+
+// The rules that decide about a directory are its git checkout's, from the top down, whether or
+// not it exists; outside a checkout, the project's.
+func TestIgnoresAt(t *testing.T) {
+	for _, c := range []struct {
+		name, at string
+		files    map[string]string
+		want     bool
+	}{
+		{"by name", "app/web/dist", map[string]string{".git/HEAD": "", ".gitignore": "dist/\n"}, true},
+		{"what is inside, a file taken back", "app/web/dist", map[string]string{".git/HEAD": "", "app/.gitignore": "web/dist/*\n!web/dist/.gitkeep\n"}, true},
+		{"its own ignore file", "app/web/dist", map[string]string{".git/HEAD": "", "app/web/dist/.gitignore": "*\n!.gitignore\n"}, true},
+		{"the exclude file", "app/web/dist", map[string]string{".git/HEAD": "", ".git/info/exclude": "/app/web/dist\n"}, true},
+		{"some files", "app/web/dist", map[string]string{".git/HEAD": "", ".gitignore": "*.map\n"}, false},
+		{"committed", "app/web/dist", map[string]string{".git/HEAD": ""}, false},
+		{"above the checkout", "app/web/dist", map[string]string{".gitignore": "dist/\n", "app/.git/HEAD": ""}, false},
+		{"in no checkout", "app/web/dist", map[string]string{".gitignore": "x\n", "app/.gitignore": "dist/\n"}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, dir := tree(t, c.files)
+			ign, rel := IgnoresAt(filepath.Join(dir, "app"), filepath.Join(dir, filepath.FromSlash(c.at)))
+			if got := ign.Holds(rel); got != c.want {
+				t.Errorf("Holds(%q) = %v, want %v", rel, got, c.want)
+			}
+		})
 	}
 }
