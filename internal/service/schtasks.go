@@ -21,10 +21,15 @@ import (
 // for as long as it runs: conhost --headless gives it a console without one. The supervisor ends
 // with that conhost, and its child, in a job object, dies with it, so /End stops all three.
 // RestartOnFailure stays for a failed start of conhost (every minute, the shortest the scheduler
-// takes, up to 999 times); a jk that cannot start (its file gone) is not tried again until the next
-// logon. ExecutionTimeLimit PT0S lifts the 72-hour limit; IgnoreNew keeps one instance. A
-// task has no environment of its own: jkd gets the logon's, and its home from --home (Spec.Env is
-// not written). Stop is schtasks /End, restart /End then /Run.
+// takes, up to 999 times). A jk that cannot start is not tried again by the scheduler: conhost
+// itself starts, and ends with the reason (measured on build 26300: 0x80070002 for a jk that is
+// gone, 0x80070020 for one held open), which is a task that ran. A repeating trigger would try
+// again, and would also undo every jk daemon stop within its interval; the next jk command asks for
+// the task's start in any case. conhost before Windows 10 2004 is said to rebuild its command line
+// without the quotes (docs/user/install.md states the builds). ExecutionTimeLimit PT0S lifts the
+// 72-hour limit; IgnoreNew keeps one instance. A task has no environment of its own: jkd gets the
+// logon's, and its home from --home (Spec.Env is not written). Stop is schtasks /End, restart /End
+// then /Run.
 type schtasks struct{}
 
 func (schtasks) manager() string       { return TaskScheduler }

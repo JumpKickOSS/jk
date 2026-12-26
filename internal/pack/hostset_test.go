@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/protocol"
 )
 
 // Workspaces built one after another keep at most the bound's idle hosts of a pack between them:
@@ -255,6 +257,8 @@ func (r homeByHints) ResolveHost(ctx context.Context, _, _ string) (string, erro
 	return r.found, nil
 }
 
+func (r homeByHints) HoldsHost(_ context.Context, _, _, home string) bool { return isDir(home) }
+
 // For one workspace and unchanged inputs a pack host's toolchain home, and with it the identity
 // its process and its plan-cache answers are kept under, is the same whichever caller asks and
 // whether or not the host runs: a call without a job's environment (project/info, the AGENTS.md
@@ -319,5 +323,74 @@ func TestAHostsHomeStaysForCallsWithoutAJob(t *testing.T) {
 				t.Fatalf("a start without a job ran on %s (starts %d), want %s", got, w.m.cfg.Hosts.Starts(), want)
 			}
 		})
+	}
+}
+
+// With two installs of one version on the machine, the home a job's hints chose is the host's for
+// the first call of the next daemon too, when that call carries no job's environment
+// (project/info): the build after it, with the hints, reaches the identity that call reached, and
+// neither starts a host for what the kept plan cache knows. A worker pool with a request of its
+// own runs there as well for a job without an environment.
+func TestAHostsHomeOutlivesTheDaemon(t *testing.T) {
+	r := homeByHints{hinted: t.TempDir(), found: t.TempDir()}
+	home := t.TempDir()
+	w := newWS(t, []string{"toy"}, withConfig(func(cfg *Config) {
+		cfg.Hosts = NewHostSet(2)
+		cfg.Toolchains = r
+		cfg.PlanCacheDir = filepath.Join(home, "plan")
+	}))
+	bg := context.Background()
+	job := WithJobEnv(bg, map[string]string{"TOY_HOME": r.hinted})
+	host := func() *Host {
+		t.Helper()
+		h, err := w.m.Host("toy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := *h.disk
+		d.Host.Toolchain = "toy"
+		h.disk = &d
+		return h
+	}
+	reach := func(h *Host, ctx context.Context) string {
+		t.Helper()
+		p, err := h.proc(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.key
+	}
+	h := host()
+	if _, err := h.Describe(job); err != nil {
+		t.Fatal(err)
+	}
+	built := reach(h, job)
+
+	w.restart()
+	h = host()
+	info := reach(h, bg)
+	if info != built {
+		t.Errorf("after a restart project/info reached %q, the build before it %q", info, built)
+	}
+	if known := h.known(bg); known == nil {
+		t.Error("the host's descriptor was not known without a start")
+	}
+	if after := reach(h, job); after != info {
+		t.Errorf("the build after project/info reached %q, it %q", after, info)
+	}
+	launch := &protocol.WorkerLaunch{Pool: "toyc", Toolchain: "toy", ToolchainRequest: "3"}
+	if got, err := w.m.workerToolchain(job, launch, ""); err != nil || got != r.hinted {
+		t.Fatalf("a job's worker runs on %s %v", got, err)
+	}
+	if got, err := w.m.workerToolchain(bg, launch, ""); err != nil || got != r.hinted {
+		t.Errorf("the worker of a job without an environment runs on %s %v, want the last job's %s", got, err, r.hinted)
+	}
+	// The home gone: jkd's own discovery decides.
+	if err := os.Remove(r.hinted); err != nil {
+		t.Fatal(err)
+	}
+	w.restart()
+	if p, err := host().proc(bg); err != nil || p.home != r.found {
+		t.Errorf("the kept home is gone: reached %+v %v, want %s", p, err, r.found)
 	}
 }

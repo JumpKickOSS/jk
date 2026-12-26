@@ -2,8 +2,8 @@ package front
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"jumpkick.build/jk/internal/callform"
 	"maps"
 	"os"
 	"regexp"
@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/devloop"
 	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
@@ -24,7 +25,8 @@ import (
 // The run tool's backend: the app under development, one per project directory. start builds it
 // with a run job (the program the project's pack names, as jk run starts it), starts the program
 // under jkd (its own process group, stopped with jkd), keeps its last lines, and waits until its
-// port answers: the port asked for, else one the app logs. logs tails those lines, stop ends it.
+// port answers: the port asked for, else one the app logs. Another program's answer there does not
+// count (devloop.PortHolder). logs tails those lines, stop ends it.
 
 const (
 	appRing        = 4000             // lines kept per app
@@ -32,10 +34,28 @@ const (
 	appDefaultWait = 60 * time.Second // start's wait for the port
 )
 
+// apps are the apps run start began.
+//
+// Each project directory has a slot, and the slot's turn is held by whoever starts or stops its
+// app, from the stop of the one that ran to the store of the new one: two starts at once follow
+// each other, and the second stops what the first started. An app is started and stored under mu,
+// so one that runs is in its slot, where stop, logs and stopAll find it.
+//
+// Lock order: a slot's turn, then mu.
 type apps struct {
-	m  *mcpBackends
-	mu sync.Mutex
-	by map[string]*app // by project directory
+	// build makes the project's program (program, but for tests).
+	build func(ctx context.Context, r tools.AppRequest, env map[string]string) (*protocol.RunCommand, string, error)
+
+	mu     sync.Mutex
+	by     map[string]*appSlot // by project directory
+	closed bool                // jkd is stopping: nothing starts any more
+}
+
+type appSlot struct {
+	turn chan struct{} // capacity 1: full while an app is started or stopped
+	// Under apps.mu.
+	app  *app
+	port int // the port its last app was found on: checked for another program before the next starts
 }
 
 type app struct {
@@ -72,7 +92,61 @@ func (a *app) tail() []string {
 	return append([]string(nil), a.lines...)
 }
 
-func newApps(m *mcpBackends) *apps { return &apps{m: m, by: map[string]*app{}} }
+func newApps(m *mcpBackends) *apps { return &apps{build: m.program, by: map[string]*appSlot{}} }
+
+// takeTurn is dir's slot with its turn, which leave gives back.
+func (s *apps) takeTurn(ctx context.Context, dir string) (slot *appSlot, leave func(), err error) {
+	s.mu.Lock()
+	slot = s.by[dir]
+	if slot == nil {
+		slot = &appSlot{turn: make(chan struct{}, 1)}
+		s.by[dir] = slot
+	}
+	s.mu.Unlock()
+	select {
+	case slot.turn <- struct{}{}:
+		return slot, func() { <-slot.turn }, nil
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+}
+
+// end stops the slot's app, whose turn the caller holds: nil when there was none.
+func (s *apps) end(slot *appSlot) *proc.Exit {
+	s.mu.Lock()
+	a := slot.app
+	slot.app = nil
+	s.mu.Unlock()
+	if a == nil {
+		return nil
+	}
+	a.p.Stop(2 * time.Second)
+	ex, _ := a.p.Wait()
+	return ex
+}
+
+// running are the directories whose app still runs, sorted.
+func (s *apps) running() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for dir, slot := range s.by {
+		if slot.app != nil && !slot.app.exited() {
+			out = append(out, dir)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (a *app) exited() bool {
+	select {
+	case <-a.p.Done():
+		return true
+	default:
+		return false
+	}
+}
 
 var _ tools.Apps = (*apps)(nil)
 
@@ -81,108 +155,172 @@ func (s *apps) Run(ctx context.Context, r tools.AppRequest) (string, bool, error
 	case "start":
 		return s.startApp(ctx, r)
 	case "logs":
+		var a *app
 		s.mu.Lock()
-		a := s.by[r.Dir]
+		if slot := s.by[r.Dir]; slot != nil {
+			a = slot.app
+		}
 		s.mu.Unlock()
 		if a == nil {
 			return "no app is running for " + r.Dir + ": " + callform.Of(ctx).StartApp(), true, nil
 		}
 		return s.logs(a, r), false, nil
 	case "stop":
-		s.mu.Lock()
-		a := s.by[r.Dir]
-		delete(s.by, r.Dir)
-		s.mu.Unlock()
-		if a == nil {
+		slot, leave, err := s.takeTurn(ctx, r.Dir) // after a start still building
+		if err != nil {
+			return "", true, err
+		}
+		defer leave()
+		ex := s.end(slot)
+		if ex == nil {
 			return "no app is running for " + r.Dir, false, nil
 		}
-		a.p.Stop(2 * time.Second)
-		ex, _ := a.p.Wait()
 		return "stopped: " + ex.String(), false, nil
 	}
 	return "", true, tools.Invalid("action is start, logs or stop")
 }
 
-func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, error) {
-	s.mu.Lock()
-	old := s.by[r.Dir]
-	delete(s.by, r.Dir)
-	s.mu.Unlock()
-	if old != nil {
-		old.p.Stop(2 * time.Second)
-		_, _ = old.p.Wait()
-	}
-	d := s.m.d()
-	// The build and the program run in the calling agent's environment, as jk run from its shell
-	// would (less jk's own secrets); in jkd's minimal one when the call carried none.
-	env := agentEnv(mcp.EnvOf(ctx))
-	j, err := d.Submit(protocol.SubmitParams{Origin: "mcp", Verb: "run", Dir: r.Dir, Build: &protocol.BuildRequest{}, Env: env, Trigger: "mcp", Detach: true})
+// program builds the project with a run job and is how to start what it built, or why there is
+// nothing to start.
+func (m *mcpBackends) program(ctx context.Context, r tools.AppRequest, env map[string]string) (*protocol.RunCommand, string, error) {
+	j, err := m.d().Submit(protocol.SubmitParams{Origin: "mcp", Verb: "run", Dir: r.Dir, Build: &protocol.BuildRequest{}, Env: env, Trigger: "mcp", Detach: true})
 	if err != nil {
-		return "", true, opsErr(err)
+		return nil, "", opsErr(err)
 	}
 	select {
 	case <-j.Done():
 	case <-ctx.Done():
-		return "", true, ctx.Err()
+		return nil, "", ctx.Err()
 	}
 	out, _ := j.Outcome()
 	if out.Status != protocol.JobSucceeded {
-		_ = s.m.Wait(ctx, j.ID)
-		text := fmt.Sprintf("FAIL: the build did not succeed (%s)", out.Status)
-		if run, ok, _ := s.m.FindJob(ctx, j.ID); ok {
-			if v, err := s.m.Verdict(ctx, run); err == nil {
+		_ = m.Wait(ctx, j.ID)
+		text := fmt.Sprintf("the build did not succeed (%s)", out.Status)
+		if run, ok, _ := m.FindJob(ctx, j.ID); ok {
+			if v, err := m.Verdict(ctx, run); err == nil {
 				text += "\n" + v
 			}
 		}
-		return text, true, nil
+		return nil, text, nil
 	}
 	if out.Run == nil || len(out.Run.Argv) == 0 {
-		return "FAIL: the project builds no program to run", true, nil
+		return nil, "the project builds no program to run", nil
 	}
-	a := &app{argv: append(append([]string(nil), out.Run.Argv...), r.Args...), start: time.Now()}
-	p, err := proc.Start(context.Background(), proc.Spec{Argv: a.argv, Env: appEnv(env), Dir: r.Dir, Label: out.Run.Program,
-		Stdout: a.add, Stderr: a.add})
+	return out.Run, "", nil
+}
+
+// started is an app just started, as its readiness is judged.
+type started struct {
+	*app
+	name string
+	// port is the port it is to answer on, 0 until one is known, and held who else listened there
+	// before it started.
+	port int
+	held *devloop.Holder
+}
+
+var errAppsClosed = errors.New("jkd is stopping and starts no app")
+
+// launch builds the project of r and starts its program in place of the one that runs, in the
+// directory's turn.
+func (s *apps) launch(ctx context.Context, r tools.AppRequest) (st *started, why string, err error) {
+	slot, leave, err := s.takeTurn(ctx, r.Dir)
 	if err != nil {
-		return "FAIL: " + err.Error(), true, nil
+		return nil, "", err
 	}
-	a.p = p
+	defer leave()
+	s.end(slot)
+	// The build and the program run in the calling agent's environment, as jk run from its shell
+	// would (less jk's own secrets); in jkd's minimal one when the call carried none.
+	env := agentEnv(mcp.EnvOf(ctx))
+	run, why, err := s.build(ctx, r, env)
+	if err != nil || why != "" {
+		return nil, why, err
+	}
 	s.mu.Lock()
-	s.by[r.Dir] = a
+	port := slot.port
 	s.mu.Unlock()
+	if r.Port > 0 {
+		port = r.Port
+	}
+	a := &app{argv: append(slices.Clone(run.Argv), r.Args...), start: time.Now()}
+	st = &started{app: a, name: run.Program, port: r.Port, held: devloop.PortHolder(port)}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil, "", errAppsClosed
+	}
+	if a.p, err = proc.Start(context.Background(), proc.Spec{Argv: a.argv, Env: appEnv(env), Dir: r.Dir, Label: run.Program,
+		Stdout: a.add, Stderr: a.add}); err != nil {
+		return nil, err.Error(), nil
+	}
+	slot.app = a
+	return st, "", nil
+}
+
+// found remembers the port dir's app a was found on.
+func (s *apps) found(dir string, a *app, port int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slot := s.by[dir]; slot != nil && slot.app == a {
+		slot.port = port
+	}
+}
+
+func (s *apps) startApp(ctx context.Context, r tools.AppRequest) (string, bool, error) {
+	a, why, err := s.launch(ctx, r)
+	if err != nil {
+		return "", true, err
+	}
+	if why != "" {
+		return "FAIL: " + why, true, nil
+	}
 	wait := appDefaultWait
 	if r.TimeoutS > 0 {
 		wait = time.Duration(r.TimeoutS) * time.Second
 	}
 	deadline := time.Now().Add(wait)
-	port := r.Port
 	for {
 		select {
-		case <-p.Done():
-			ex, _ := p.Wait()
+		case <-a.p.Done():
+			ex, _ := a.p.Wait()
 			s.mu.Lock()
-			if s.by[r.Dir] == a {
-				delete(s.by, r.Dir)
+			if slot := s.by[r.Dir]; slot != nil && slot.app == a.app {
+				slot.app = nil
 			}
 			s.mu.Unlock()
-			return "FAIL: " + ex.String() + " before it was ready\n" + lastLines(a.tail(), 30), true, nil
+			taken := ""
+			if a.held != nil {
+				taken = fmt.Sprintf("; port %d was taken by %s when it started", a.held.Port(), a.held)
+			}
+			return "FAIL: " + ex.String() + " before it was ready" + taken + "\n" + lastLines(a.tail(), 30), true, nil
 		case <-ctx.Done():
 			return "", true, ctx.Err()
 		case <-time.After(150 * time.Millisecond):
 		}
-		if port == 0 {
-			port = devloop.LoggedPort(a.tail())
+		if a.port == 0 {
+			if a.port = devloop.LoggedPort(a.tail()); a.port > 0 {
+				s.found(r.Dir, a.app, a.port)
+			}
 		}
-		if port > 0 && devloop.PortAnswers(port) {
-			return fmt.Sprintf("READY: %s answers on port %d (pid %d, %s)\n%s", out.Run.Program, port, p.PID(),
+		// Another port than the one held, or one its holder let go of, is the app's own.
+		if a.held != nil && a.port > 0 && (a.held.Port() != a.port || !a.held.Still()) {
+			a.held = nil
+		}
+		if a.port > 0 && a.held == nil && devloop.PortAnswers(a.port) && !a.exited() {
+			return fmt.Sprintf("READY: %s answers on port %d (pid %d, %s)\n%s", a.name, a.port, a.p.PID(),
 				time.Since(a.start).Round(10*time.Millisecond), lastLines(a.tail(), 10)), false, nil
 		}
-		if port == 0 && startedWithoutPort(a.start, a.lastLine(), time.Now(), deadline) {
+		if a.port == 0 && startedWithoutPort(a.start, a.lastLine(), time.Now(), deadline) {
 			return fmt.Sprintf("STARTED: %s is running (pid %d) and named no port; pass port=… to wait for one, action=logs for its output\n%s",
-				out.Run.Program, p.PID(), lastLines(a.tail(), 10)), false, nil
+				a.name, a.p.PID(), lastLines(a.tail(), 10)), false, nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Sprintf("FAIL: nothing answered on port %d within %s; the app is still running (action=stop ends it)\n%s",
-				port, wait, lastLines(a.tail(), 30)), true, nil
+			why := fmt.Sprintf("nothing answered on port %d within %s", a.port, wait)
+			if a.held != nil {
+				why = fmt.Sprintf("port %d is still held by %s, which had it before the app started: its answers are not the app's", a.port, a.held)
+			}
+			return fmt.Sprintf("FAIL: %s; the app is still running (action=stop ends it)\n%s", why, lastLines(a.tail(), 30)), true, nil
 		}
 	}
 }
@@ -246,15 +384,22 @@ func (s *apps) logs(a *app, r tools.AppRequest) string {
 	return fmt.Sprintf("%s (pid %d, %s): %d lines\n%s", strings.Join(a.argv[:1], " "), a.p.PID(), state, len(lines), text)
 }
 
-// stopAll ends every app: jkd is stopping.
+// stopAll ends every app and lets none start after it: jkd is stopping.
 func (s *apps) stopAll() {
 	s.mu.Lock()
-	all := s.by
-	s.by = map[string]*app{}
-	s.mu.Unlock()
-	for _, a := range all {
-		a.p.Stop(time.Second)
+	s.closed = true
+	var all []*app
+	for _, slot := range s.by {
+		if slot.app != nil {
+			all = append(all, slot.app)
+		}
 	}
+	s.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, a := range all {
+		wg.Go(func() { a.p.Stop(time.Second) })
+	}
+	wg.Wait()
 }
 
 // appEnv is a started app's environment: the daemon's minimal one less every one of jk's own

@@ -196,6 +196,21 @@ func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 	return Selection{Download: &e, Pin: s.makePin(d, r, exact, e.Vendor, e.Version, e.identity(d), nil, cat, pin), Reason: reason + "download"}, nil
 }
 
+// HomeSatisfies is the install of kind at home when there is one and it satisfies requirement on
+// this machine; false otherwise.
+func (s *Service) HomeSatisfies(ctx context.Context, kind, requirement, home string) (Installed, bool) {
+	d, err := s.descriptor(kind)
+	if err != nil {
+		return Installed{}, false
+	}
+	req, err := ParseRequirement(requirement, d.Channels)
+	if err != nil {
+		return Installed{}, false
+	}
+	in, err := s.Inspect(ctx, kind, home)
+	return in, err == nil && PlatformMatches(s.platform, in.Platform) && req.Satisfied(in.candidate(), req.Exact, d.Level, false)
+}
+
 func displayReq(s string) string {
 	if s == "" {
 		return "the default"

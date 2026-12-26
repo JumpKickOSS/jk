@@ -190,7 +190,11 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 		if cacheOnly {
 			name = strings.TrimPrefix(name, "cache/")
 		}
-		tb.Row(name, tui.Size(p.Bytes), strconv.FormatInt(p.Files, 10), p.What)
+		what := p.What
+		if p.ReclaimableBytes > 0 {
+			what += " (" + tui.Size(p.ReclaimableBytes) + " reclaimable)"
+		}
+		tb.Row(name, tui.Size(p.Bytes), strconv.FormatInt(p.Files, 10), what)
 	}
 	tb.Row(t.Bright("total"), t.Bright(tui.Size(total)), "", "")
 	lines := append(tb.Lines(t), "")
@@ -330,10 +334,10 @@ func (c *client) cmdCacheNuke(ctx context.Context, inv *args.Invocation) int {
 		con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Cache", "The cache is empty ("+dir+")"))
 		return tui.ExitOK
 	}
-	// The home's daemon of the other elevation (Windows) holds the same caches open, and this jk
-	// may not stop it.
-	if o, ok := c.otherOf(); ok {
-		con.Fail("Cache", otherDaemonHint(o)+"; stop it first (jk daemon stop from a terminal of its kind)")
+	// The home's daemons of the other elevation (Windows) and of other containers hold the same
+	// caches open, and this jk may not stop them.
+	if os := c.others(); len(os) > 0 {
+		con.Fail("Cache", os[0].String()+"; stop it first (jk daemon stop, run there)")
 		return tui.ExitFailure
 	}
 	if !inv.IsSet("yes") {

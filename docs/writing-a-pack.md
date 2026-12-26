@@ -230,8 +230,9 @@ the member that installs it. Choose how the cache keeps each output:
 **Reports.** For test results and diagnostics, write the neutral `jk:jsonl` format (one
 `ReportLine` per line: a `worker/event` payload of type `test-case`, `test-container` or
 `diagnostic`, without `exec`; `packsdk.ReportWriter` writes it) to a file output and declare it
-`{"output": "report", "format": "jk:jsonl"}`. jkd reads it itself, live while an exec runs, and
-replays it on a cache hit. A tool's own format (JUnit XML, TRX) needs `test/collect` instead.
+`{"output": "report", "format": "jk:jsonl"}`. jkd reads it itself, live while the action runs, and
+replays it on a cache hit, so its writer only appends to it: a file truncated or replaced meanwhile,
+or a line that is no record, draws a warning on the step. A tool's own format (JUnit XML, TRX) needs `test/collect` instead.
 Test identity: the container path holds every parent, the case is the leaf. A delegate tool that
 keeps its own reports current (a Gradle test task it finds up to date writes nothing) declares the
 report `"kept": {"current": "<a pattern over its output lines>"}`: jkd does not clear it before an

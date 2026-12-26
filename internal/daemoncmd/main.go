@@ -162,9 +162,10 @@ func run(args []string, version string, stderr io.Writer) int {
 		Services: func(log *slog.Logger) (daemon.Services, error) {
 			var err error
 			startDiagnostics(log, h)
+			paths := transport.Paths(h)
 			// Children a killed predecessor left running are stopped before this daemon starts
 			// its own; this daemon's are recorded for its successor in turn.
-			if n, err := proc.TrackChildren(transport.Paths(h).Children); err != nil {
+			if n, err := proc.TrackChildren(paths.Children, paths.Alive); err != nil {
 				log.Warn("child registry", "err", err)
 			} else if n > 0 {
 				log.Warn("stopped process groups a dead jkd left running", "groups", n)
@@ -220,7 +221,7 @@ func run(args []string, version string, stderr io.Writer) int {
 							"records", a.DeletedRecords, "blobs", a.DeletedBlobs+a.SweptBlobs,
 							"freedMiB", rep.FreedBytes>>20, "cacheMiB", rep.CacheBytes>>20,
 							"limitMiB", rep.Limit.Bytes>>20, "targetMiB", rep.Target>>20, "limitFrom", rep.Limit.From,
-							"goEntries", rep.GoTrimmed, "packages", rep.Packages, "toolchains", rep.Toolchains,
+							"goEntries", rep.GoTrimmed, "packages", rep.Packages, "gitSources", rep.GitSources, "toolchains", rep.Toolchains,
 							"temps", a.SweptTemps, "tiers", rep.Tiers, "unmanaged", rep.Unmanaged)
 					}
 					returnFreed(ctx, log)

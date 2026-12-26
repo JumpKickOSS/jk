@@ -1,10 +1,10 @@
 package journal
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -118,7 +118,7 @@ func (j *Journal) List(f Filter) Page {
 		s Summary
 	}
 	var rows []row
-	j.refreshForeign()
+	j.refresh()
 	unread := 0
 	j.mu.Lock()
 	for key, ws := range j.workspaces {
@@ -190,9 +190,10 @@ func (j *Journal) markStale(ws *wsState, r *Record) {
 	r.IncompleteReason = "the daemon recording it is gone"
 }
 
-// FindJob returns the newest run of a daemon job id (job ids restart with the daemon).
+// FindJob returns the run of a job id (NextJob), whichever of the home's daemons ran it: the
+// newest, should two have it.
 func (j *Journal) FindJob(job int64) (*Summary, bool) {
-	j.refreshForeign()
+	j.refresh()
 	var best *Summary
 	j.mu.Lock()
 	for _, ws := range j.workspaces {
@@ -279,6 +280,10 @@ type DetailsPage struct {
 	Next      int               `json:"next,omitempty"`
 }
 
+// detailsLineMax bounds a line of a transcript a reader takes: a longer one is skipped, and every
+// line after it still read.
+const detailsLineMax = 16 << 20
+
 // Details reads a page of a run's details.jsonl. A transcript still being written is read as far
 // as it has reached; a torn last line is skipped.
 func (j *Journal) Details(workspace string, build int64, q DetailsQuery) (*DetailsPage, error) {
@@ -321,35 +326,43 @@ func ReadDetails(path string, q DetailsQuery) (*DetailsPage, error) {
 		}
 		return json.Unmarshal(line, &h) == nil && slices.Contains(types, h.Type)
 	}
-	// One pass with a ring of the newest skip+want matching lines.
-	keep := skip + want
-	ring := make([][]byte, 0, min(keep, 1024))
-	total := 0
 	f, err := osfile.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	for sc.Scan() {
-		line := sc.Bytes()
+	// One pass, keeping where the newest skip+want matching lines are: a ring, whose oldest entry
+	// each further match takes the place of. Then the page's own lines are read.
+	type span struct {
+		at int64
+		n  int
+	}
+	keep := skip + want
+	var ring []span
+	total := 0
+	err = eachLineAt(f, detailsLineMax, func(at int64, line []byte) {
 		if !matches(line) {
-			continue
+			return
+		}
+		if s := (span{at, len(line)}); len(ring) < keep {
+			ring = append(ring, s)
+		} else {
+			ring[total%keep] = s
 		}
 		total++
-		if len(ring) == keep {
-			copy(ring, ring[1:])
-			ring = ring[:keep-1]
-		}
-		ring = append(ring, slices.Clone(line))
-	}
-	if err := sc.Err(); err != nil {
+	})
+	if err != nil {
 		return nil, err
 	}
-	window := ring[:max(0, len(ring)-skip)]
-	if len(window) > want {
-		window = window[len(window)-want:]
+	// The page's window: the want matches before the newest skip.
+	newest := max(0, total-skip)
+	window := make([][]byte, newest-max(0, newest-want))
+	for i := range window {
+		s := ring[(newest-len(window)+i)%keep]
+		window[i] = make([]byte, s.n)
+		if _, err := f.ReadAt(window[i], s.at); err != nil && err != io.EOF {
+			return nil, err
+		}
 	}
 	page := &DetailsPage{Path: path, Types: types, Count: total}
 	used, first := 0, len(window)

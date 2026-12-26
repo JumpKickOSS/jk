@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -35,7 +36,7 @@ func TestMemoryControlsAreSwitchedOn(t *testing.T) {
 		t.Helper()
 		var f []string
 		for deadline := time.Now().Add(hungAfter); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-			b, _ := os.ReadFile(filepath.Join(home, "daemon", proc.HostLeaseFile))
+			b, _ := os.ReadFile(filepath.Join(transport.Paths(home).Dir, proc.HostLeaseFile))
 			if f = strings.Fields(string(b)); len(f) >= 4 && f[0] == proc.CurrentOwner().String() && f[3] == strconv.FormatInt(bytes, 10) {
 				return
 			}

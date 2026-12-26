@@ -10,11 +10,13 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"golang.org/x/term"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
@@ -106,6 +108,13 @@ func Main(ctx context.Context, o Options) (err error) {
 		return err
 	}
 	defer ln.Close()
+	// Held past the services' close: until then this daemon's runs, leases and children are its
+	// own to settle, which a daemon of another container can tell by nothing else.
+	endLife, err := proc.HoldLife(paths.Alive)
+	if err != nil {
+		return fmt.Errorf("daemon: %w", err)
+	}
+	defer endLife()
 
 	logFile, err := newRollingLog(paths.Log)
 	if err != nil {
@@ -127,6 +136,10 @@ func Main(ctx context.Context, o Options) (err error) {
 			err = fmt.Errorf("jkd panic: %v", p)
 		}
 	}()
+
+	if gone := transport.SweepGone(paths.Home, time.Now()); len(gone) > 0 {
+		log.Info("removed the daemon files of containers that are gone", "dirs", gone)
+	}
 
 	var maintain func(context.Context)
 	var atIdle func() bool
@@ -150,7 +163,8 @@ func Main(ctx context.Context, o Options) (err error) {
 			defer sv.Close()
 		}
 	}
-	var front Front
+	// The front serves, and so may ask for the status, before o.Front returns it.
+	var front atomic.Pointer[Front]
 	extra, holds := o.StatusExtra, o.Holds
 	d, err := New(Config{
 		Listener: ln, Version: o.Version, BuildID: o.BuildID, Packs: o.Packs,
@@ -159,8 +173,8 @@ func Main(ctx context.Context, o Options) (err error) {
 			if extra != nil {
 				extra(r)
 			}
-			if front != nil {
-				front.Status(r)
+			if f := front.Load(); f != nil {
+				(*f).Status(r)
 			}
 		},
 		Holds: func() []string {
@@ -168,8 +182,8 @@ func Main(ctx context.Context, o Options) (err error) {
 			if holds != nil {
 				held = holds()
 			}
-			if front != nil {
-				held = append(held, front.Holds()...)
+			if f := front.Load(); f != nil {
+				held = append(held, (*f).Holds()...)
 			}
 			return held
 		},
@@ -186,7 +200,7 @@ func Main(ctx context.Context, o Options) (err error) {
 			// The socket still serves; the surfaces beside it say why they are missing.
 			log.Error("jkd front", "err", err)
 		} else if f != nil {
-			front = f
+			front.Store(&f)
 			defer func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
@@ -226,18 +240,6 @@ func Main(ctx context.Context, o Options) (err error) {
 	return d.Serve(ctx)
 }
 
-// openLog opens the log for appending, owner-only, rolling it once when large.
-func openLog(path string) (*os.File, error) {
-	if fi, err := os.Stat(path); err == nil && fi.Size() > logRollBytes {
-		_ = os.Rename(path, path+".1")
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("daemon: log: %w", err)
-	}
-	return f, nil
-}
-
 // rollingLog is the daemon's log file, rolled to <path>.1 whenever it passes logRollBytes, not
 // only at start: a daemon that runs for weeks would otherwise grow it without bound. When this
 // process's stdout and stderr are the log (as jk starts jkd), they follow it to the new file.
@@ -249,17 +251,22 @@ type rollingLog struct {
 	stdio bool // stdout and stderr write to the log
 }
 
+// newRollingLog opens the log at path for appending, owner-only, rolled first when it is large.
 func newRollingLog(path string) (*rollingLog, error) {
-	f, err := openLog(path)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("daemon: log: %w", err)
 	}
 	l := &rollingLog{path: path, f: f}
 	if fi, err := f.Stat(); err == nil {
 		l.size = fi.Size()
+		// Before it is rolled: after, the standard streams are the old file's.
 		if so, err := os.Stdout.Stat(); err == nil && os.SameFile(fi, so) {
 			l.stdio = true
 		}
+	}
+	if l.size > logRollBytes {
+		l.roll()
 	}
 	return l, nil
 }

@@ -47,6 +47,9 @@ func (p *Pipeline) Begin(j *daemon.Job) (daemon.Recording, error) {
 	return recording{r}, nil
 }
 
+// NextJob implements daemon.JobJournal.
+func (p *Pipeline) NextJob(after int64) (int64, error) { return p.journal.NextJob(after) }
+
 type recording struct{ *journal.Recorder }
 
 func (r recording) ResultsPath() string {

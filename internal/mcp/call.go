@@ -3,11 +3,15 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Call is one tools/call: the client's arguments, the progress token from
@@ -120,12 +124,47 @@ func (c *Call) SessionCounts() SessionCounts {
 }
 
 // ResolveDir is a user-supplied dir as the server keys it (absolute, ~
-// expanded).
+// expanded). A relative one is read from the session's root
+// ([Session.Root]) and must stay inside it.
 func (c *Call) ResolveDir(dir string) (string, error) {
 	if c.server == nil {
 		return dir, nil
 	}
+	if d := strings.TrimSpace(dir); relativeDir(d) {
+		abs, err := underRoot(c.session, d)
+		if err != nil {
+			return "", err
+		}
+		dir = abs
+	}
 	return c.server.opt.ResolveDir(dir)
+}
+
+// relativeDir reports whether d is neither absolute nor from the user's home. On Windows `\x` and
+// `C:x` are relative.
+func relativeDir(d string) bool { return d != "" && !filepath.IsAbs(d) && !homeDir(d) }
+
+// homeDir reports whether d is spelled from the user's home.
+func homeDir(d string) bool {
+	return d == "~" || strings.HasPrefix(d, "~/") || strings.HasPrefix(d, `~\`)
+}
+
+// underRoot is the relative dir d under the root of sess. jkd's own directory is no agent's, so
+// without a root d names nothing; one that leaves the root, by .. or through a link, is refused
+// (another project is named by its absolute path).
+func underRoot(sess *Session, d string) (string, error) {
+	root := ""
+	if sess != nil {
+		root = sess.Root()
+	}
+	if root == "" {
+		return "", fmt.Errorf("%s is relative and this connection has no project to read it from: pass an absolute dir", d)
+	}
+	abs := filepath.Join(root, d)
+	if !filepath.IsLocal(d) || !osfile.Within(root, abs) {
+		return "", fmt.Errorf("%s leaves this connection's project %s: pass an absolute dir", d, root)
+	}
+	return abs, nil
 }
 
 // Str is a string argument; "" when absent. A number or a boolean is read as
@@ -264,14 +303,12 @@ func (c *Call) Action(fallback string) string {
 }
 
 // Dir is the target checkout: the explicit argument (resolved as the server
-// resolves dirs; as given when it cannot be), else the session's bind, else
+// resolves dirs; "" when it cannot be), else the session's bind, else
 // "". An anonymous call has no bind to fall back on.
 func (c *Call) Dir() string {
 	if d := strings.TrimSpace(c.Str("dir")); d != "" {
-		if abs, err := c.ResolveDir(d); err == nil {
-			return abs
-		}
-		return d
+		abs, _ := c.ResolveDir(d)
+		return abs
 	}
 	return c.BoundDir()
 }
@@ -412,6 +449,10 @@ func (f *inflight) cancelRequested() {
 // id and by progress token. A token is the session's own: a cancel finds it
 // only in the scope the call went out on.
 type scope struct {
+	// shared is that the calls are of many clients, each counting its request
+	// ids from 1 (HTTP without a session): an id names no one call, so a cancel
+	// by id is not honoured, only one by progress token.
+	shared  bool
 	mu      sync.Mutex
 	byID    map[string]*inflight
 	byToken map[string]*inflight
@@ -419,6 +460,13 @@ type scope struct {
 
 func newScope() *scope {
 	return &scope{byID: map[string]*inflight{}, byToken: map[string]*inflight{}}
+}
+
+// sharedScope is the scope of the calls that name no session.
+func sharedScope() *scope {
+	s := newScope()
+	s.shared = true
+	return s
 }
 
 func (s *scope) add(id json.RawMessage, token any, cancel context.CancelFunc) (*inflight, func()) {
@@ -448,7 +496,7 @@ func (s *scope) add(id json.RawMessage, token any, cancel context.CancelFunc) (*
 func (s *scope) cancel(params map[string]any) bool {
 	var f *inflight
 	s.mu.Lock()
-	if rid, ok := params["requestId"]; ok && rid != nil {
+	if rid, ok := params["requestId"]; ok && rid != nil && !s.shared {
 		raw, _ := Marshal(rid)
 		f = s.byID[idKey(raw)]
 	}

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"jumpkick.build/jk/internal/osfile"
@@ -75,12 +76,9 @@ func Listen(o ListenOptions) (Listener, error) {
 	if err := elevatedTransport(kind); err != nil {
 		return nil, err
 	}
-	if err := ensurePrivateDir(p.Dir); err != nil {
-		return nil, fmt.Errorf("transport: daemon directory: %w", err)
-	}
-	lockFile, ok, err := tryLock(p.Lock)
+	lockFile, ok, err := elect(p)
 	if err != nil {
-		return nil, fmt.Errorf("transport: election lock: %w", err)
+		return nil, fmt.Errorf("transport: daemon directory %s: %w", p.Dir, err)
 	}
 	if !ok {
 		return nil, ErrAlreadyRunning
@@ -168,15 +166,46 @@ func (l *listener) bind() error {
 		l.ln.Close()
 		return fmt.Errorf("transport: pid file: %w", err)
 	}
+	if err := l.record(); err != nil {
+		l.ln.Close()
+		return fmt.Errorf("transport: environment file: %w", err)
+	}
 	return nil
 }
 
+// passes reports whether an accept that failed with err may succeed a moment later, as the
+// connections to come will: the process or the system is short of descriptors or memory, or the
+// client left before it was accepted.
+func passes(err error) bool {
+	var ne net.Error
+	return errors.Is(err, syscall.ENOBUFS) || errors.Is(err, syscall.ENOMEM) || errors.Is(err, syscall.ECONNABORTED) ||
+		errors.As(err, &ne) && (ne.Timeout() || ne.Temporary()) // Temporary as net/http's Serve reads it
+}
+
+// maxAcceptWait bounds the wait between accepts that fail; it doubles from acceptWait.
+const (
+	acceptWait    = 5 * time.Millisecond
+	maxAcceptWait = time.Second
+)
+
 func (l *listener) acceptLoop() {
+	wait := acceptWait
 	for {
 		c, err := l.ln.Accept()
+		if err == nil {
+			wait = acceptWait
+		}
 		if err != nil {
-			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() {
+			if passes(err) {
+				// A daemon that stopped here would lose its warm hosts and graphs to one moment's
+				// shortage.
+				t := time.NewTimer(wait)
+				select {
+				case <-t.C:
+				case <-l.closed:
+					t.Stop()
+				}
+				wait = min(2*wait, maxAcceptWait)
 				continue
 			}
 			l.mu.Lock()
@@ -240,6 +269,9 @@ func (l *listener) Close() error {
 func (l *listener) release() {
 	for _, f := range []string{l.paths.Endpoint, l.paths.Token, l.paths.PID} {
 		_ = os.Remove(f)
+	}
+	if now := time.Now(); l.paths.ContainerID != "" {
+		_ = os.Chtimes(l.paths.Record, now, now) // SweepGone counts from here
 	}
 	if l.lock != nil {
 		unlock(l.lock)

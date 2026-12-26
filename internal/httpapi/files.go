@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"jumpkick.build/jk/internal/httpapi/static"
 	"jumpkick.build/jk/internal/srctree"
 )
 
@@ -152,6 +153,6 @@ func (s *Server) writeLarge(w http.ResponseWriter, r *http.Request, v any) {
 	h.Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		s.writeBody(w, b)
+		static.Write(w, s.opt.WriteTimeout, b)
 	}
 }

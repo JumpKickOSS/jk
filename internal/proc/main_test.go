@@ -97,7 +97,7 @@ func runHelper(name string, args []string) int {
 		// Plays a daemon: tracks its children under args[0] (when given), starts a family through
 		// Start, relays its pids, then sleeps until killed.
 		if len(args) > 0 && args[0] != "" {
-			if _, err := TrackChildren(args[0]); err != nil {
+			if _, err := TrackChildren(args[0], ""); err != nil {
 				return 8
 			}
 		}
@@ -140,7 +140,7 @@ func runHelper(name string, args []string) int {
 		// helper in args[1] with os/exec, not through this package (as go/packages starts the go
 		// command), relays its grandchild's pid, and on a line of stdin stops tracking, says so,
 		// and waits for stdin's end.
-		if _, err := TrackChildren(args[0]); err != nil {
+		if _, err := TrackChildren(args[0], ""); err != nil {
 			return 8
 		}
 		cmd := exec.Command(os.Args[0])

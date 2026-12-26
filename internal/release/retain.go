@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"jumpkick.build/jk/internal/proc"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -187,7 +186,7 @@ func Retain(own Owned, o RetainOptions, dryRun bool) ([]InstalledVersion, error)
 	h.sweep()
 	home := h.dir
 	for _, m := range h.glob("versions/" + inUseDir + "/*") {
-		if pid, err := strconv.Atoi(path.Base(m)); err != nil || pid <= 0 || !proc.ProcessAlive(pid) {
+		if fi, err := h.root.Lstat(fromSlash(m)); err == nil && markLeft(home, fi) {
 			_ = h.remove(m)
 		}
 	}
@@ -227,7 +226,10 @@ func retainWork(home string, o RetainOptions) bool {
 			return true
 		}
 	}
-	if m, _ := filepath.Glob(filepath.Join(versionsDir(home), ".*.tmp-*")); slices.ContainsFunc(m, tempOfDead) {
+	if m, _ := filepath.Glob(filepath.Join(versionsDir(home), ".*.tmp-*")); slices.ContainsFunc(m, func(p string) bool {
+		fi, err := os.Lstat(p)
+		return err == nil && tempLeft(home, p, fi.ModTime())
+	}) {
 		return true
 	}
 	for _, g := range staleAsideGlobs {
@@ -241,7 +243,7 @@ func retainWork(home string, o RetainOptions) bool {
 	}
 	ents, _ := os.ReadDir(filepath.Join(versionsDir(home), inUseDir))
 	for _, e := range ents {
-		if pid, err := strconv.Atoi(e.Name()); err != nil || pid <= 0 || !proc.ProcessAlive(pid) {
+		if fi, err := e.Info(); err == nil && markLeft(home, fi) {
 			return true
 		}
 	}
@@ -249,10 +251,16 @@ func retainWork(home string, o RetainOptions) bool {
 }
 
 // inUseDir holds a file per running daemon of the home, and per client running a release chosen for
-// a project's form (SelectForForm), named by its pid and holding its version: what the cleanup
+// a project's form (SelectForForm), named for it (proc.Owner.FileName) and holding its version: what the cleanup
 // never deletes while that process lives (it reads its packs there, or runs from it), whatever
 // else (withdrawn, defunct) would remove it; the next cleanup after the process ends may.
 const inUseDir = "in-use"
+
+// markLeft reports whether fi, an entry of inUseDir, is not the mark of a running process.
+func markLeft(home string, fi os.FileInfo) bool {
+	o, ok := proc.ParseOwnerName(fi.Name())
+	return !ok || ownerLeft(home, o, fi.ModTime())
+}
 
 // MarkInUse records that this process runs version from home until the returned func is called
 // (or the process ends: a mark whose process is gone counts for nothing, and goes).
@@ -260,7 +268,7 @@ func MarkInUse(o Owned, version string) func() {
 	if !ValidVersion(version) {
 		return func() {}
 	}
-	rel := "versions/" + inUseDir + "/" + strconv.Itoa(os.Getpid())
+	rel := "versions/" + inUseDir + "/" + proc.CurrentOwner().FileName()
 	if writeFile(o, rel, []byte(version+"\n")) != nil {
 		return func() {}
 	}
@@ -279,9 +287,8 @@ func InUse(home string) []string {
 	ents, _ := os.ReadDir(dir)
 	var out []string
 	for _, e := range ents {
-		pid, err := strconv.Atoi(e.Name())
 		p := filepath.Join(dir, e.Name())
-		if err != nil || pid <= 0 || !proc.ProcessAlive(pid) {
+		if fi, err := e.Info(); err != nil || markLeft(home, fi) {
 			continue
 		}
 		b, _ := os.ReadFile(p)

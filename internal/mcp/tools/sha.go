@@ -74,10 +74,16 @@ func gaveSHAs(c *mcp.Call, root string, files []string) {
 }
 
 // shaLine is "<word> path@sha path@sha …" for files under root, at most newSHAMax of them, and
-// the files it gives a sha of ("" and none when no file can be read).
+// the files it gives a sha of ("" and none when no file can be read). Only the files it names are
+// read: a wide refactoring edits thousands.
 func shaLine(word, root string, files []string) (string, []string) {
 	var parts, given []string
-	for _, f := range files {
+	more := ""
+	for i, f := range files {
+		if len(parts) == newSHAMax {
+			more = fmt.Sprintf(" +%d more (read gives their sha)", len(files)-i)
+			break
+		}
 		if sha := fileSHA(root, f); sha != "" {
 			parts = append(parts, f+"@"+sha)
 			given = append(given, f)
@@ -85,11 +91,6 @@ func shaLine(word, root string, files []string) (string, []string) {
 	}
 	if len(parts) == 0 {
 		return "", nil
-	}
-	more := ""
-	if len(parts) > newSHAMax {
-		more = fmt.Sprintf(" +%d more (read gives their sha)", len(parts)-newSHAMax)
-		parts, given = parts[:newSHAMax], given[:newSHAMax]
 	}
 	return word + " " + strings.Join(parts, " ") + more, given
 }

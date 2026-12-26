@@ -11,10 +11,8 @@
 package static
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"io/fs"
 	"net/http"
 	"path"
@@ -22,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/httpapi/sse"
 )
 
 // Index is the shell page served for `/` and for the fallback.
@@ -92,11 +92,29 @@ type Handler struct {
 	tags   map[string]string // path -> quoted ETag
 	// ModTime stamps Last-Modified; zero (an embedded tree has no times) omits it.
 	ModTime time.Time
+	// WriteTimeout is how long one slice of a file may wait on a client that stopped reading
+	// (default sse.DefaultWriteLimit): the answer needs no token and holds one of the server's
+	// request slots.
+	WriteTimeout time.Duration
 }
 
 // New serves fsys, whose root holds index.html, under a Content-Security-Policy.
 func New(fsys fs.FS, policy string) *Handler {
-	return &Handler{fsys: fsys, policy: policy, tags: map[string]string{}}
+	return &Handler{fsys: fsys, policy: policy, tags: map[string]string{}, WriteTimeout: sse.DefaultWriteLimit}
+}
+
+// Write writes a large body in slices, each under a write deadline of limit, so a slow client
+// that keeps reading gets all of it and one that stopped is cut off.
+func Write(w http.ResponseWriter, limit time.Duration, b []byte) {
+	rc := http.NewResponseController(w)
+	for len(b) > 0 {
+		n := min(len(b), 64<<10)
+		_ = rc.SetWriteDeadline(time.Now().Add(limit))
+		if _, err := w.Write(b[:n]); err != nil {
+			return
+		}
+		b = b[n:]
+	}
 }
 
 // ServeHTTP implements [http.Handler].
@@ -148,7 +166,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	_, _ = io.Copy(w, bytes.NewReader(body))
+	Write(w, h.WriteTimeout, body)
 }
 
 // Clean turns a request path into a name in the tree, or false for a path that could reach

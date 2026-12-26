@@ -359,7 +359,7 @@ func (g *graphUser) write(t *testing.T, home string) {
 }
 
 // The limit takes the tiers in order (heavy outputs, action records, go entries, packages,
-// planning files, graphs, toolchains), least recently used first in each, one victim at a time as
+// planning files, git sources, graphs, toolchains), least recently used first in each, one victim at a time as
 // the limit comes down, and never takes a toolchain this daemon holds or what the grace protects.
 func TestTheLimitTakesTheTiersInOrder(t *testing.T) {
 	const kib = 1024
@@ -373,6 +373,9 @@ func TestTheLimitTakesTheTiersInOrder(t *testing.T) {
 	_, goNew := f.goEntry(2, strings.Repeat("g", 40*kib), now.Add(-2*day))
 	_, pkgDir := f.pkg(strings.Repeat("P", 40*kib), now.Add(-10*day))
 	plan := f.planFile("ws", 40*kib, now.Add(-4*day))
+	gitOld := f.gitTree("r1", 12*kib, now.Add(-9*day))
+	gitNew := f.gitTree("r2", 12*kib, now.Add(-2*day))
+	gitToday := f.gitTree("r3", kib, now.Add(-3*time.Hour))
 	g := &graphUser{graphs: []int64{40 * kib}}
 	g.write(t, f.home)
 	f.p.AddCacheUser(g.user())
@@ -393,6 +396,8 @@ func TestTheLimitTakesTheTiersInOrder(t *testing.T) {
 		{"the newer go entry", func() bool { return gone(goNew) }},
 		{"the package", func() bool { return gone(pkgDir) }},
 		{"the planning file", func() bool { return gone(plan) }},
+		{"the older git tree", func() bool { return gone(gitOld) }},
+		{"the newer git tree", func() bool { return gone(gitNew) }},
 		{"the graph", func() bool { return g.taken == 1 }},
 		{"the older toolchain", func() bool { return gone(tcOld) }},
 		{"the newer toolchain", func() bool { return gone(tcNew) }},
@@ -402,6 +407,7 @@ func TestTheLimitTakesTheTiersInOrder(t *testing.T) {
 		gone func() bool
 	}{
 		{"a toolchain this daemon holds", func() bool { return gone(tcHeld) }},
+		{"a git tree used today", func() bool { return gone(gitToday) }},
 		{"a record within the grace", func() bool { return !f.hasRecord(fresh) }},
 	}
 	pol := cachePolicy()
@@ -411,7 +417,7 @@ func TestTheLimitTakesTheTiersInOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Just under what the cache holds: one more victim must go (each is 40 KiB or more).
+		// Just under what the cache holds: one more victim must go (each is 12 KiB or more).
 		f.env[MaxCacheSizeEnv] = fmt.Sprintf("%.12f", float64(usage.Cache.Bytes-10*kib)/float64(gib))
 		rep, err := f.p.maintainWith(context.Background(), pol)
 		if err != nil {
@@ -430,6 +436,63 @@ func TestTheLimitTakesTheTiersInOrder(t *testing.T) {
 		if k < len(victims) && rep.CacheBytes > rep.Limit.Bytes {
 			t.Errorf("pass %d: the cache holds %d, over its limit %d", k, rep.CacheBytes, rep.Limit.Bytes)
 		}
+	}
+}
+
+// gitTree is a tree of repository key in the git store, last used at used.
+func (f *limitFixture) gitTree(key string, size int, used time.Time) string {
+	f.t.Helper()
+	dir := filepath.Join(f.home, "cache", "git", "co", key, strings.Repeat("a", 40))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	for p, text := range map[string]string{filepath.Join(dir, "a.txt"): strings.Repeat("s", size), dir + ".complete": "{}", dir + ".used": ""} {
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(dir+".used", used, used); err != nil {
+		f.t.Fatal(err)
+	}
+	return dir
+}
+
+// A git dependency's tree goes 30 days after its last use, whatever the limit, and not before;
+// jk storage usage lists the git sources and what of them the limit could take now.
+func TestGitSourcesUnusedForAMonthGo(t *testing.T) {
+	f := newLimitFixture(t, 1<<40)
+	now, day := time.Now(), 24*time.Hour
+	old := f.gitTree("old", 5000, now.Add(-31*day))
+	kept := f.gitTree("kept", 700, now.Add(-29*day))
+	today := f.gitTree("today", 90, now.Add(-time.Hour))
+	part := func() protocol.StoragePart {
+		t.Helper()
+		res, err := f.p.StorageUsage(context.Background(), protocol.StorageParams{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range res.Parts {
+			if p.Name == "cache/git" {
+				return p
+			}
+		}
+		t.Fatalf("no part for the git sources: %+v", res.Parts)
+		return protocol.StoragePart{}
+	}
+	if p := part(); !p.Cache || p.What == "" || p.Bytes < 5790 || p.ReclaimableBytes != 5700 {
+		t.Errorf("before the pass: %+v, want 5700 bytes reclaimable", p)
+	}
+	rep, err := f.p.Maintain(context.Background(), true)
+	if err != nil || rep.GitSources != 1 || rep.FreedBytes < 5000 {
+		t.Fatalf("the pass: %d git sources, %d bytes freed, %v", rep.GitSources, rep.FreedBytes, err)
+	}
+	for dir, want := range map[string]bool{old: false, kept: true, today: true} {
+		if _, err := os.Stat(dir); (err == nil) != want {
+			t.Errorf("%s there %v, want %v", dir, err == nil, want)
+		}
+	}
+	if p := part(); p.ReclaimableBytes != 700 {
+		t.Errorf("after the pass: %+v, want 700 bytes reclaimable", p)
 	}
 }
 

@@ -14,13 +14,21 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
 - `jk daemon stop` waits for jobs; `--now` cancels them. `jk daemon restart`.
 - The log is `<home>/daemon/jkd.log`. `jk doctor` checks the install.
 - A private `JK_HOME` gives a sandbox its own daemon, cache and store.
+- A Linux container that shares your home directory (Toolbox, Distrobox, a mounted home) gets a
+  daemon of its own, so its builds run with its programs and within its limits. The cache and the
+  build history stay shared. Its files, the log among them, are in
+  `<home>/daemon/container-<id>`; `jk status` names the container, the log and the home's other
+  daemons. This relies on file locks that both sides see. Docker Desktop's file sharing may not
+  provide them: give the container a `JK_HOME` of its own there.
 - The user's home is what `HOME` names (`USERPROFILE` on Windows), for jk, the daemon and every
   harness, never the home the system records for the account. Where it is not set, `JK_HOME` alone
   is enough: the user's home (`~/.m2`, `~/.gradle`, caches) is then `$JK_HOME/user` for jk and all
   it starts, your tests included. With neither set, jk says so and does nothing.
 - Besides its socket, jkd serves HTTP on loopback: a dashboard (`jk web`), a REST API and MCP at
   `/mcp`. `[daemon] http = false` in `<home>/config.toml`, `jk daemon run --no-http` or `JK_HTTP=0` turn it
-  off.
+  off. `http-port` there fixes its port. Leave it out when a home has more than one daemon (a
+  container's, or an elevated one on Windows): only one can have the port, and the others then
+  serve no HTTP, as `jk status` says.
 - Code graphs of several workspaces share a memory budget. The graphs stay loaded while they fit;
   the least recently used are unloaded to make room, and come back from disk in milliseconds when
   asked about. Large refreshes in several workspaces at once take turns under the budget: the
@@ -182,12 +190,13 @@ A few facts their short notes leave out:
   tests. `jk tasks` lists a run's steps; `jk tasks inspect <step>` says why one ran.
 - `jk clean` removes the outputs and keeps the caches, so the next build restores what is still
   current. Everything in the home jk can rebuild or download again (the store, action records,
-  packages, graphs, toolchains) is held under one limit: 2% of the disk holding the home, within
+  packages, git sources, graphs, toolchains) is held under one limit: 2% of the disk holding the home, within
   4 and 16 GiB; `JK_MAX_CACHE_SIZE_GB`, or else `[cache] max-size-gb` in `<home>/config.toml`,
   sets another. When that disk runs low jk warns once and keeps the cache under half its limit.
   A toolchain jk installed that nothing used for 60 days is removed and fetched again when next
   needed (an offline build then fails, saying it needs a download); one a running jk uses is
-  never removed. `jk cache usage`
+  never removed. A git dependency's repository and sources go after 30 days unused, and are
+  fetched again the same way. `jk cache usage`
   shows each part, the limit and where it came from, the disk's free space and the last pass;
   `jk cache clean` prunes now, `jk cache nuke` empties it ([design](../design/cache-limit.md)).
 - `jk stats` prices a step served from the cache at the median wall of the same step's runs that

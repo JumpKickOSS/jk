@@ -17,6 +17,7 @@
 // versioned: every JSON object is additive, readers ignore fields they do not know, and an absent
 // field reads as its zero.
 //
+//	<root>/jobs                         the last job id handed out (NextJob; jobs.lock beside it)
 //	<root>/workspaces/<key>/            one per workspace root; key = leaf + "-" + 12 hex of sha256(path)
 //	    workspace.json                  {"dir": "<workspace root, forward slashes>"}
 //	    seq                             the last build number handed out
@@ -55,8 +56,16 @@
 // After each run settles, its workspace keeps at most Options.MaxRuns finished runs (no-op runs
 // go first, never the newest) and none older than Options.MaxAge. Running runs are never pruned. The test history
 // drops tests not seen within MaxAge and keeps Options.TestHistoryRuns marks per test; the step
-// history keeps Options.StepHistoryRuns runs.
+// history keeps Options.StepHistoryRuns runs. [Journal.Prune], the daemon's maintenance, does the
+// same for the workspaces nobody builds in, and removes one whose directory is gone with its last
+// run.
 //
-// One daemon owns a journal root at a time; within it the Journal is safe for concurrent use by
-// many recorders and readers.
+// # Two daemons
+//
+// A home may have more than one daemon (a successor and its draining predecessor; Windows' two
+// elevations; the host's and a container's), each with a Journal over the one root. A job id is
+// the home's, so it names one run whichever daemon is asked. The files of a workspace both write
+// are written under its lock file, and every query first brings the index up to the disk: runs
+// the other recorded or pruned, known by the directories' time stamps. A running record names its
+// owner; another daemon recovers it only once that owner is gone (Options.OwnerAlive).
 package journal

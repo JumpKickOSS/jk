@@ -156,10 +156,10 @@ func New(opt Options) (*Server, error) {
 	}
 	s.routes()
 	if opt.App != nil {
-		s.mux.Handle("/next/", http.StripPrefix("/next", static.New(opt.App, static.AppPolicy)))
+		s.mux.Handle("/next/", http.StripPrefix("/next", s.files(opt.App, static.AppPolicy)))
 	}
 	if opt.Web != nil {
-		s.mux.Handle("/", static.New(opt.Web, static.Policy))
+		s.mux.Handle("/", s.files(opt.Web, static.Policy))
 	} else {
 		s.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Frame-Options", "DENY")
@@ -167,6 +167,13 @@ func New(opt Options) (*Server, error) {
 		}))
 	}
 	return s, nil
+}
+
+// files serves a tree under policy, giving up on a client that stopped reading as every answer does.
+func (s *Server) files(tree fs.FS, policy string) http.Handler {
+	h := static.New(tree, policy)
+	h.WriteTimeout = s.opt.WriteTimeout
+	return h
 }
 
 // Epoch is this process's generation, `version@startedAtMillis`.

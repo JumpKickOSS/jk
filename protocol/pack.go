@@ -1281,8 +1281,10 @@ type Program struct {
 }
 
 // ReportJSONL is the neutral report format jkd reads itself (no test/collect): a file of JSON
-// lines, each a ReportLine. An exec action's report in this format is also read while it runs,
-// so its results reach the client live.
+// lines, each a ReportLine. An action's report in this format is also read while it runs, so its
+// results reach the client live. Its writer therefore only appends to it: a file truncated or
+// replaced meanwhile draws a warning and is read again whole when the action ends (its results
+// may be reported twice), and so does a complete line that does not parse, which is left out.
 const ReportJSONL = "jk:jsonl"
 
 // ReportGraph is the neutral report format of a pack's exact graph facts, which jkd reads itself

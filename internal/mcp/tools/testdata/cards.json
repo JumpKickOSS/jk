@@ -90,7 +90,7 @@
         "properties": {
           "dir": {
             "type": "string",
-            "description": "Project root (jk.toml): absolute, ~/…, or home-relative"
+            "description": "Project root (jk.toml): absolute, ~/…, or relative to the bound one"
           }
         }
       },

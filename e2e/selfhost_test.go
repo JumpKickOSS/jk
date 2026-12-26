@@ -632,7 +632,7 @@ func (s *treeSampler) done() string {
 // leasedBytes is what jkd (pid) holds in memory leases, from its line in the home's lease file
 // ("<pid> ... <bytes> ..."); 0 when it has none.
 func leasedBytes(home string, pid int) int64 {
-	b, err := os.ReadFile(filepath.Join(home, "daemon", proc.HostLeaseFile))
+	b, err := os.ReadFile(filepath.Join(transport.Paths(home).Dir, proc.HostLeaseFile))
 	if err != nil {
 		return 0
 	}

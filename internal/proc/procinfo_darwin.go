@@ -40,3 +40,6 @@ func ProcessStart(pid int) (time.Time, bool) {
 	tv := k.Proc.P_starttime
 	return time.Unix(int64(tv.Sec), int64(tv.Usec)*1000), true
 }
+
+// ownSpace is "": the processes of this OS see each other by one set of numbers.
+func ownSpace() string { return "" }

@@ -109,7 +109,7 @@ func member(v any, path []string) []any {
 }
 
 // peekBody reads the request body for its paths and puts it back for the route, which reads it
-// under its own deadline and reports its own errors: a body that cannot be read hands the route
+// again and reports its own errors: a body that cannot be read hands the route
 // the same error, and one that is not a JSON object names no path (the route answers 400).
 func peekBody(r *http.Request) map[string]any {
 	if r.Body == nil {

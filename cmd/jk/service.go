@@ -45,9 +45,10 @@ func (c *client) serviceManager() (*service.Manager, error) {
 
 // installedUnit is the home's unit when one is installed and its daemon is this jk's: on Windows
 // the unit runs unelevated (internal/service), so an elevated jk, which uses the home's elevated
-// daemon, neither starts, stops, restarts nor reports it as its daemon's.
+// daemon, neither starts, stops, restarts nor reports it as its daemon's; nor does one in a
+// container that shares the home, for the unit is the host's.
 func (c *client) installedUnit() (*service.Manager, service.Unit, bool) {
-	if c.elevated {
+	if c.elevated || c.containerName() != "" {
 		return nil, service.Unit{}, false
 	}
 	m, err := c.serviceManager()
@@ -56,6 +57,12 @@ func (c *client) installedUnit() (*service.Manager, service.Unit, bool) {
 	}
 	u, ok := m.Installed(c.serviceHome())
 	return m, u, ok
+}
+
+// hostsService refuses a service change from the container name: the unit is the home's, which
+// the host reads too, and its manager runs the host's daemon.
+func hostsService(name string) string {
+	return "this jk runs in container " + name + ", which shares its home: a service runs the host's jkd; run this on the host"
 }
 
 func (c *client) serviceHome() string { return transport.Paths(c.jkHome()).Home }
@@ -105,6 +112,9 @@ func (c *client) cmdInstallService(ctx context.Context, inv *args.Invocation) in
 	d := c.decide(inv, true)
 	con := c.console(d)
 	defer con.Close()
+	if name := c.containerName(); name != "" {
+		return c.fail(con, "Service", hostsService(name))
+	}
 	m, err := c.serviceManager()
 	if err != nil {
 		return c.fail(con, "Service", err.Error())
@@ -147,6 +157,9 @@ func (c *client) cmdUninstallService(ctx context.Context, inv *args.Invocation) 
 	d := c.decide(inv, true)
 	con := c.console(d)
 	defer con.Close()
+	if name := c.containerName(); name != "" {
+		return c.fail(con, "Service", hostsService(name))
+	}
 	m, err := c.serviceManager()
 	if err != nil {
 		return c.fail(con, "Service", err.Error())

@@ -376,7 +376,7 @@ func TestTwoJournalsShareOneWorkspacesHistory(t *testing.T) {
 			t.Fatalf("test history kept %d of %d runs: %q", len(h.History), 2*runs, h.History)
 		}
 	}
-	if n := len(j1.readStepRuns(j1.workspaces[WorkspaceKey(meta.Workspace)])); n != 2*runs {
+	if n := len(j1.readStepRuns(j1.workspaces[WorkspaceKey(meta.Workspace)], 0)); n != 2*runs {
 		t.Fatalf("step history kept %d of %d runs", n, 2*runs)
 	}
 }
@@ -755,7 +755,7 @@ func TestHistoriesSurviveATornOrOverlongLine(t *testing.T) {
 	f.WriteString(`{"build":99,"torn`)
 	f.Close()
 	run()
-	if n := len(j.readStepRuns(ws)); n != 2 {
+	if n := len(j.readStepRuns(ws, 0)); n != 2 {
 		t.Fatalf("step runs after a torn line: %d, want 2", n)
 	}
 

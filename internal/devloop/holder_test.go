@@ -46,7 +46,7 @@ func TestListenersNameThisProcess(t *testing.T) {
 	if want := "pid " + strconv.Itoa(os.Getpid()); !strings.Contains(h.String(), want) {
 		t.Fatalf("holder %q does not name %s", h, want)
 	}
-	if !h.still() {
+	if !h.Still() {
 		t.Fatal("still() false with the holder listening")
 	}
 	free := freePort(t)
@@ -59,7 +59,7 @@ func TestListenersNameThisProcess(t *testing.T) {
 // a test that waits for nothing to happen waits a few of them, or counts looks at the table.
 const tick = 10 * time.Millisecond
 
-// countLooks counts the looks at the listener table: each still() of a held port is one.
+// countLooks counts the looks at the listener table: each Still of a held port is one.
 func countLooks(lookup func(int, bool) ([]listener, error)) (func(int, bool) ([]listener, error), func() int64) {
 	var n atomic.Int64
 	return func(port int, owners bool) ([]listener, error) { n.Add(1); return lookup(port, owners) }, n.Load

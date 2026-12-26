@@ -79,7 +79,8 @@ func IsCommit(s string) bool { return commitRE.MatchString(s) }
 
 // Store is the git cache under one directory: <Dir>/db/<hash of the URL> (bare mirrors) and
 // <Dir>/co/<hash of the URL>/<commit> (trees, each with <commit>.complete beside it: the tree as
-// it was laid down, which every later use checks the directory against).
+// it was laid down, which every later use checks the directory against). <path>.used beside a mirror
+// or a tree says when it was last used (use.go), which the cache's retention goes by.
 type Store struct {
 	Dir string
 	// Git is the program; "" is "git" on PATH.
@@ -180,6 +181,7 @@ func (s *Store) Resolve(ctx context.Context, env []string, url string, ref Ref) 
 	if err := s.fetch(ctx, env, db, url); err != nil {
 		return "", err
 	}
+	used(db)
 	out, err := s.git(ctx, env, db, "rev-parse", "--verify", "--quiet", "--end-of-options", ref.spec())
 	if err == nil {
 		return strings.TrimSpace(out), nil
@@ -214,6 +216,7 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 		_ = os.Remove(recordPath(dir)) // the tree deleted: laid down again below
 	}
 	if m := s.holds(dir); m != nil {
+		used(dir)
 		return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
 	}
 	if m, err := readManifest(dir); err == nil {
@@ -221,6 +224,7 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 			return Fetched{}, fmt.Errorf("git %s: commit %s, laid down at %s, was changed there: %v; jk builds no changed copy: delete %s and the next build lays it down again", url, commit, dir, err, dir)
 		}
 		s.remember(dir, m)
+		used(dir)
 		return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
 	}
 	db := filepath.Join(s.Dir, "db", key)
@@ -245,6 +249,7 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 	if err != nil {
 		return Fetched{}, err
 	}
+	used(db)
 	m, err := s.lay(ctx, env, db, commit, dir)
 	if err != nil {
 		return Fetched{}, fmt.Errorf("git %s: commit %s: %w", url, commit, err)
@@ -253,6 +258,7 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 	if err := m.write(dir); err != nil {
 		return Fetched{}, err
 	}
+	used(dir)
 	return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
 }
 

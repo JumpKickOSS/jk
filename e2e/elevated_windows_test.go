@@ -51,7 +51,7 @@ func TestElevationsOwnDaemons(t *testing.T) {
 	}
 	build(e, "elevated", 1)
 	up := daemonStatus(t, e)
-	if !up.Running || !up.Elevated || up.PID <= 0 || up.Other != nil {
+	if !up.Running || !up.Elevated || up.PID <= 0 || len(up.Others) != 0 {
 		t.Fatalf("the elevated jk's daemon: %+v", up)
 	}
 	if !processElevated(t, up.PID) {
@@ -62,13 +62,13 @@ func TestElevationsOwnDaemons(t *testing.T) {
 	r := u.jk(dir, "daemon", "status", "-O", "jsonl")
 	var down statusLine
 	decodeStatus(t, r, &down)
-	if down.Running || down.Elevated || down.Other == nil || down.Other.PID != up.PID || !down.Other.Elevated {
+	if down.Running || down.Elevated || len(down.Others) != 1 || down.Others[0].PID != up.PID || !down.Others[0].Elevated {
 		t.Fatalf("the unelevated jk's status beside the elevated jkd: %s", r)
 	}
 
 	build(u, "unelevated", 2)
 	ud := daemonStatus(t, u)
-	if !ud.Running || ud.Elevated || ud.PID == up.PID || ud.Other == nil || ud.Other.PID != up.PID {
+	if !ud.Running || ud.Elevated || ud.PID == up.PID || len(ud.Others) != 1 || ud.Others[0].PID != up.PID {
 		t.Fatalf("the unelevated jk's daemon: %+v (the elevated one is pid %d)", ud, up.PID)
 	}
 	if processElevated(t, ud.PID) {
@@ -77,7 +77,7 @@ func TestElevationsOwnDaemons(t *testing.T) {
 
 	build(e, "elevated", 3)
 	build(u, "unelevated", 4)
-	if again := daemonStatus(t, e); again.PID != up.PID || again.Other == nil || again.Other.PID != ud.PID || again.Other.Elevated {
+	if again := daemonStatus(t, e); again.PID != up.PID || len(again.Others) != 1 || again.Others[0].PID != ud.PID || again.Others[0].Elevated {
 		t.Fatalf("the elevated jk's status after both built: %+v", again)
 	}
 	// Both journals' runs are on disk under the one home, four of them, each whole.
@@ -96,7 +96,7 @@ func TestElevationsOwnDaemons(t *testing.T) {
 	if r := u.jk(dir, "daemon", "stop", "--no-ansi"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, fmt.Sprintf("an elevated jkd (pid %d) serves this home for elevated jk", up.PID)) {
 		t.Errorf("the unelevated jk's stop: %s", r)
 	}
-	if s := daemonStatus(t, e); !s.Running || s.PID != up.PID || s.Other != nil {
+	if s := daemonStatus(t, e); !s.Running || s.PID != up.PID || len(s.Others) != 0 {
 		t.Errorf("the elevated jkd after the unelevated stop: %+v", s)
 	}
 	if r := e.jk(dir, "daemon", "stop", "--no-ansi"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "serves this home") {
@@ -109,10 +109,10 @@ type statusLine struct {
 	Running  bool `json:"running"`
 	Elevated bool `json:"elevated"`
 	PID      int  `json:"pid"`
-	Other    *struct {
+	Others   []struct {
 		PID      int  `json:"pid"`
 		Elevated bool `json:"elevated"`
-	} `json:"otherDaemon"`
+	} `json:"otherDaemons"`
 }
 
 // daemonStatus is who's jk daemon status, which must find its daemon running.

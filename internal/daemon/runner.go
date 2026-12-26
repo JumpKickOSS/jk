@@ -84,6 +84,9 @@ type ProjectReader interface {
 // that event can carry the run's build number and details path. A nil Recording (and nil error)
 // means the job is not recorded (a directory in no workspace, a verb nothing keeps).
 type JobJournal interface {
+	// NextJob is a job id above after that no other job of the home has or had, whichever of its
+	// daemons ran it.
+	NextJob(after int64) (int64, error)
 	Begin(j *Job) (Recording, error)
 }
 

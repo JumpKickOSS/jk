@@ -64,12 +64,12 @@ func TestAProcessStartDoesNotMoveWithTheClock(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return startWordIn(dir, 42)
+		return startWordIn(dir, spaceIn(dir), 42)
 	}
 	const boot = "0c5bd5fc-5c52-4d4e-8a53-2f1f7e9c3c11"
 	dir := t.TempDir()
 	was := write(dir, boot, "1700000000", "777")
-	if want := "0c5bd5fc5c524d4e8a532f1f7e9c3c11.777"; was != want {
+	if want := "0c5bd5fc5c524d4e8a532f1f7e9c3c11..0.777"; was != want {
 		t.Fatalf("start %q, want %q", was, want)
 	}
 	for _, tt := range []struct {
@@ -84,7 +84,7 @@ func TestAProcessStartDoesNotMoveWithTheClock(t *testing.T) {
 			t.Errorf("%s: start %q after %q", tt.name, got, was)
 		}
 	}
-	if got := startWordIn(dir, 43); got != "" {
+	if got := startWordIn(dir, spaceIn(dir), 43); got != "" {
 		t.Errorf("a pid without a process started at %q", got)
 	}
 	o := CurrentOwner()

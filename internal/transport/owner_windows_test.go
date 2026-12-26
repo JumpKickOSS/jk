@@ -46,8 +46,12 @@ func TestMain(m *testing.M) {
 			fmt.Print("connected")
 			os.Exit(1)
 		}
-		o, ok := OtherDaemon(os.Getenv("JKD_WIN_TEST_HOME"))
-		fmt.Printf("other=%d/%v/%v elevated=%v token-denied=%v connect: %v", o.PID, o.Elevated, ok, osfile.IsElevated(), errors.Is(terr, fs.ErrPermission), err)
+		var o Other
+		others := OtherDaemons(os.Getenv("JKD_WIN_TEST_HOME"))
+		if len(others) == 1 {
+			o = others[0]
+		}
+		fmt.Printf("other=%d/%v/%d elevated=%v token-denied=%v connect: %v", o.PID, o.Elevated, len(others), osfile.IsElevated(), errors.Is(terr, fs.ErrPermission), err)
 		os.Exit(0)
 	case "dial-unix":
 		c, err := net.Dial("unix", os.Getenv("JKD_WIN_TEST_SOCKET"))
@@ -279,7 +283,7 @@ func TestElevatedDaemonRefusesUnelevatedClient(t *testing.T) {
 	stopDaemonAtCleanup(t, other)
 
 	out, err := runDeElevatedHelper(t, "connect-other", home)
-	if err != nil || !strings.HasPrefix(out, fmt.Sprintf("other=%d/true/true elevated=false token-denied=true connect: ", elevated.PID)) {
+	if err != nil || !strings.HasPrefix(out, fmt.Sprintf("other=%d/true/1 elevated=false token-denied=true connect: ", elevated.PID)) {
 		t.Fatalf("an unelevated client at the elevated jkd's files: err=%v out=%q, want its token denied", err, out)
 	}
 	if !strings.Contains(out, "no daemon answers") {
@@ -297,8 +301,8 @@ func TestElevatedDaemonRefusesUnelevatedClient(t *testing.T) {
 	if got := spawnedElevated(t, home, pid); got != "false" {
 		t.Fatalf("the jkd an unelevated client spawned runs elevated = %q, want false", got)
 	}
-	if o, ok := OtherDaemon(home); !ok || o.PID != pid || o.Elevated {
-		t.Errorf("OtherDaemon beside the unelevated jkd (pid %d): %+v %v", pid, o, ok)
+	if o := OtherDaemons(home); len(o) != 1 || o[0].PID != pid || o[0].Elevated {
+		t.Errorf("OtherDaemons beside the unelevated jkd (pid %d): %+v", pid, o)
 	}
 	if ReadPID(other) != pid || ReadPID(Paths(home)) != elevated.PID {
 		t.Fatalf("pid files: unelevated %d (want %d), elevated %d (want %d)", ReadPID(other), pid, ReadPID(Paths(home)), elevated.PID)

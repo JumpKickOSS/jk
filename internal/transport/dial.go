@@ -339,33 +339,22 @@ func clientHandler(h rpc.Handler) rpc.Handler {
 	})
 }
 
-// Other is the live daemon of a home's other elevation (OtherPaths).
-type Other struct {
-	PID      int  `json:"pid"`
-	Elevated bool `json:"elevated"`
-}
-
-// OtherDaemon reports the daemon of home's other elevation when one runs: its endpoint, which
-// this user owns, takes a connection. Its token is not read (an unelevated process may not read
-// an elevated jkd's), so nothing is said to it; the connection is closed unauthenticated. ok is
-// false outside Windows, and when none runs.
-func OtherDaemon(home string) (o Other, ok bool) {
-	p, ok := OtherPaths(home)
-	if !ok {
-		return Other{}, false
-	}
+// answers reports whether a daemon on TCP serves p: its endpoint, which this user owns, takes a
+// connection. Its token is not read (an unelevated process may not read an elevated jkd's), so
+// nothing is said to it; the connection is closed unauthenticated.
+func answers(p DaemonPaths) bool {
 	b, err := readOwned(p.Endpoint, nil)
 	if err != nil {
-		return Other{}, false
+		return false
 	}
 	addr := strings.TrimSpace(string(b))
 	if !isLoopback(addr) {
-		return Other{}, false
+		return false
 	}
 	c, err := net.DialTimeout("tcp", addr, time.Second)
 	if err != nil {
-		return Other{}, false
+		return false
 	}
 	c.Close()
-	return Other{PID: ReadPID(p), Elevated: p.Elevated}, true
+	return true
 }

@@ -20,18 +20,18 @@ type listener struct {
 	cmd  string
 }
 
-// held is a port something other than this run of the app listened on before the app started: its
+// Holder is a port something other than this run of the app listened on before the app started: its
 // answers are not the app's. It stays held while every listener on the port is one of those; once
 // one of them goes, or a new one appears (the app's own, beside the other's on another address),
 // the port's answers may be the app's again.
-type held struct {
+type Holder struct {
 	port   int
 	before []listener
 	// lookup is the OS's listener table (listeners); err when it cannot be read, and then the
 	// port is held for as long as it answers.
 	lookup func(port int, owners bool) ([]listener, error)
-	every  time.Duration // probeEvery: how often still looks
-	// The last answer of still and when it was given: a probe asks every 50 ms at first, and a
+	every  time.Duration // probeEvery: how often Still looks
+	// The last answer of Still and when it was given: a probe asks every 50 ms at first, and a
 	// look at the table can be a process (lsof).
 	at   time.Time
 	last bool
@@ -41,10 +41,17 @@ type held struct {
 // of the app, just stopped, may close its socket a moment after its process is reaped.
 const holderSettle = 250 * time.Millisecond
 
+// PortHolder is who listens on port before an app that is to serve there starts, nil when nobody
+// does: MCP's run start judges its app's readiness by it as jk dev does.
+func PortHolder(port int) *Holder { return takenBy(port, listeners, holderSettle, probeEvery) }
+
+// Port is the port held.
+func (h *Holder) Port() int { return h.port }
+
 // takenBy reports who listens on port before the app starts: nil when nobody does (the common
 // case costs one look at the OS's table, or one refused connection where there is none to read).
 // A listener is given settle (holderSettle) to go; the holder found is looked at every every.
-func takenBy(port int, lookup func(int, bool) ([]listener, error), settle, every time.Duration) *held {
+func takenBy(port int, lookup func(int, bool) ([]listener, error), settle, every time.Duration) *Holder {
 	if port <= 0 {
 		return nil
 	}
@@ -55,7 +62,7 @@ func takenBy(port int, lookup func(int, bool) ([]listener, error), settle, every
 			if !PortAnswers(port) {
 				return nil
 			}
-			return &held{port: port, lookup: lookup, every: every}
+			return &Holder{port: port, lookup: lookup, every: every}
 		}
 		if len(ls) == 0 {
 			return nil
@@ -64,15 +71,15 @@ func takenBy(port int, lookup func(int, bool) ([]listener, error), settle, every
 			if named, err := lookup(port, true); err == nil && len(named) > 0 {
 				ls = named
 			}
-			return &held{port: port, before: ls, lookup: lookup, every: every}
+			return &Holder{port: port, before: ls, lookup: lookup, every: every}
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 }
 
-// still reports whether the port is still held by the listeners found before the start, looking
+// Still reports whether the port is still held by the listeners found before the start, looking
 // at most every h.every. Only the goroutine that awaits the app's readiness calls it.
-func (h *held) still() bool {
+func (h *Holder) Still() bool {
 	if h == nil {
 		return false
 	}
@@ -83,7 +90,7 @@ func (h *held) still() bool {
 	return h.last
 }
 
-func (h *held) look() bool {
+func (h *Holder) look() bool {
 	now, err := h.lookup(h.port, false)
 	if err != nil || h.before == nil {
 		return PortAnswers(h.port)
@@ -101,7 +108,7 @@ func (h *held) look() bool {
 
 // String names the holders: "pid 4242 (node server.js) on 127.0.0.1", or "another program" where
 // the OS does not say.
-func (h *held) String() string {
+func (h *Holder) String() string {
 	var who []string
 	for _, l := range h.before {
 		if l.pid <= 0 {
@@ -125,7 +132,7 @@ func (h *held) String() string {
 }
 
 // takenNote is what the session says when the app's port is taken before it starts.
-func (h *held) takenNote() string {
+func (h *Holder) takenNote() string {
 	return fmt.Sprintf("port %d is already taken by %s: the app may fail to bind it, and jk dev does not count that program's answers as the app's", h.port, h)
 }
 

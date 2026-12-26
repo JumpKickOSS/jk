@@ -272,7 +272,7 @@ func (h *homeFS) sweep() {
 	// The other files of versions are written without the lock: a temporary of one is removed once
 	// the process that wrote it is gone.
 	for _, m := range h.glob("versions/.*.tmp-*") {
-		if tempOfDead(m) {
+		if fi, err := h.root.Lstat(fromSlash(m)); err == nil && tempLeft(h.dir, m, fi.ModTime()) {
 			_ = h.remove(m)
 		}
 	}

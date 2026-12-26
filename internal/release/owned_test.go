@@ -4,10 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/proc"
 )
 
 // Every placement verifies, under the lock, what it copies: a version whose file changes between
@@ -85,8 +86,8 @@ func TestSweepDeadTemps(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
-	dead := filepath.Join(home, "versions", ".refused.tmp-"+strconv.Itoa(cmd.Process.Pid)+"-x")
-	live := filepath.Join(home, "versions", ".refused.tmp-"+strconv.Itoa(os.Getpid())+"-x")
+	dead := filepath.Join(home, "versions", ".refused.tmp-"+proc.Owner{PID: cmd.Process.Pid}.FileName()+"-x")
+	live := filepath.Join(home, "versions", ".refused.tmp-"+proc.CurrentOwner().FileName()+"-x")
 	for _, p := range []string{dead, live} {
 		if err := os.WriteFile(p, nil, 0o644); err != nil {
 			t.Fatal(err)
@@ -149,7 +150,7 @@ func TestRetainLocksOnlyForWork(t *testing.T) {
 				if err := os.MkdirAll(dir, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(cmd.Process.Pid)), []byte("1.0.0\n"), 0o644); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, proc.Owner{PID: cmd.Process.Pid}.FileName()), []byte("1.0.0\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}

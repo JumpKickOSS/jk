@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/gitsrc"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/osfile"
@@ -31,13 +33,18 @@ import (
 // of the shared CAS names what it still holds (the action records, the gocacheprog index, the
 // laid-down package files, the graph service's marked fragments), and everything else past the
 // grace is swept. The windows run first; then the limit takes, while the cache is over it, heavy
-// outputs, action records, go command entries, laid-down packages, planning files, graphs and
-// toolchains, in that order, least recently used first in each.
+// outputs, action records, go command entries, laid-down packages, planning files, git sources,
+// graphs and toolchains, in that order, least recently used first in each.
 const (
 	// PruneEvery is the cadence of the retention pass.
 	PruneEvery = 24 * time.Hour
 	// packageWindow is how long a laid-down package file may go unused before it goes.
 	packageWindow = 30 * 24 * time.Hour
+	// gitWindow is how long a git dependency's repository or tree may go unused before it goes;
+	// gitGrace how long after a use the limit spares it: a job of another jkd on the home may still
+	// read a tree it was handed, and holds nothing to say so.
+	gitWindow = 30 * 24 * time.Hour
+	gitGrace  = 24*time.Hour + gitsrc.UseStampEvery
 	// toolchainWindow is how long a toolchain jk installed may go unused before it goes.
 	toolchainWindow = 60 * 24 * time.Hour
 	lastPrunedFile  = ".last-pruned"
@@ -50,6 +57,7 @@ const (
 	TierGo         = "go"
 	TierPackages   = "packages"
 	TierPlan       = "plan"
+	TierGit        = "git"
 	TierGraph      = "graph"
 	TierToolchains = "toolchains"
 )
@@ -99,7 +107,9 @@ type MaintainReport struct {
 	Packages   int // laid-down package directories unused past theirs
 	Outputs    int // output trees under <home>/out whose repository is gone (workspace.OrphanOutputDirs)
 	Kept       int // plan cache and digest files removed (pruneKept)
+	GitSources int // git repositories and trees unused for gitWindow
 	Toolchains int // toolchains jk installed, unused for toolchainWindow
+	Runs       int // journal runs past their window, in workspaces nobody builds in
 	// Tiers is what the limit took, tier by tier in its order.
 	Tiers []protocol.CacheTier
 	// FreedBytes is everything the pass removed; CacheBytes what the cache holds after it.
@@ -211,7 +221,7 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 	p.maint.est.Unlock()
 	_, goFiles := p.estimate(last)
 	managed := map[string]bool{}
-	for _, rel := range []string{"cache/cas", "cache/actions", "cache/go", "cache/packages", "cache/plan", "cache/digests", "graph", "toolchains"} {
+	for _, rel := range []string{"cache/cas", "cache/actions", "cache/go", "cache/packages", "cache/plan", "cache/digests", "cache/git", "graph", "toolchains"} {
 		if managed[rel] = p.inHome(rel); !managed[rel] {
 			rep.Unmanaged = append(rep.Unmanaged, rel)
 		}
@@ -239,6 +249,17 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 			if err := os.RemoveAll(d); err == nil {
 				rep.Outputs++
 			}
+		}
+		if p.journal != nil {
+			n, err := p.journal.Prune()
+			if rep.Runs = n; err != nil {
+				p.log.Warn("pruning the journal", "err", err)
+			}
+		}
+		if managed["cache/git"] {
+			n, b := p.evictGit(ctx, math.MaxInt64, gitWindow)
+			rep.GitSources += n
+			freed += b
 		}
 		if managed["toolchains"] {
 			p.stampHeld()
@@ -368,7 +389,7 @@ func unmetReason(rep MaintainReport, target, storeTarget, outside int64) string 
 	} else if rep.Actions.FinalBytes >= storeTarget && storeTarget > 1 {
 		why = append(why, fmt.Sprintf("the store kept its share, %s", humanBytes(storeTarget)))
 	}
-	why = append(why, fmt.Sprintf("the rest (graphs, planning files, toolchains, the packs' own caches) holds %s that is in use, within the grace or held by a running jk",
+	why = append(why, fmt.Sprintf("the rest (graphs, planning files, git sources, toolchains, the packs' own caches) holds %s that is in use, within the grace or held by a running jk",
 		humanBytes(max(rep.CacheBytes-rep.Actions.FinalBytes, 0))))
 	return fmt.Sprintf("over its target of %s by %s: %s", humanBytes(target), humanBytes(rep.CacheBytes-target), strings.Join(why, "; "))
 }
@@ -380,8 +401,37 @@ type outerTier struct {
 	evict func(ctx context.Context, need int64) (int, int64)
 }
 
-// outerTiers are the limit's tiers after the store's, in order: the planning files, the graphs,
-// the toolchains.
+// evictGit removes git repositories and trees unused for idle, the least recently used first, until
+// need bytes are freed.
+func (p *Pipeline) evictGit(ctx context.Context, need int64, idle time.Duration) (n int, freed int64) {
+	before := time.Now().Add(-idle)
+	store := p.gitStore()
+	for _, k := range store.ByUse(ctx) {
+		if freed >= need || ctx.Err() != nil || !k.LastUsed.Before(before) {
+			break
+		}
+		if store.Evict(k, before) {
+			n++
+			freed += k.Bytes
+		}
+	}
+	return n, freed
+}
+
+// reclaimableGit is what the limit could take of the git sources now.
+func (p *Pipeline) reclaimableGit(ctx context.Context) int64 {
+	before := time.Now().Add(-gitGrace)
+	var b int64
+	for _, k := range p.gitStore().ByUse(ctx) {
+		if k.LastUsed.Before(before) {
+			b += k.Bytes
+		}
+	}
+	return b
+}
+
+// outerTiers are the limit's tiers after the store's, in order: the planning files, the git
+// sources, the graphs, the toolchains.
 func (p *Pipeline) outerTiers(managed map[string]bool) []outerTier {
 	grace := cas.MinAgeForSweep
 	tiers := []outerTier{{TierPlan, func(ctx context.Context, need int64) (int, int64) {
@@ -393,6 +443,12 @@ func (p *Pipeline) outerTiers(managed map[string]bool) []outerTier {
 		}
 		return evictKept(ctx, dirs, need, time.Now(), grace)
 	}}}
+	tiers = append(tiers, outerTier{TierGit, func(ctx context.Context, need int64) (int, int64) {
+		if !managed["cache/git"] {
+			return 0, 0
+		}
+		return p.evictGit(ctx, need, gitGrace)
+	}})
 	tiers = append(tiers, outerTier{TierGraph, func(ctx context.Context, need int64) (int, int64) {
 		var n int
 		var freed int64

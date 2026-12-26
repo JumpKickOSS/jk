@@ -36,6 +36,9 @@ const (
 	defaultRetainBytes = 32 << 20
 	forcedExitGrace    = 5 * time.Second
 	sessionCloseGrace  = 2 * time.Second
+	// sessionEndGrace is how long a stop waits past that for a closed connection's handlers,
+	// their contexts cancelled, before it goes on without them.
+	sessionEndGrace = 5 * time.Second
 	// jobCancelGrace is how long a cancelled submit waits for its job to settle before answering.
 	jobCancelGrace = 10 * time.Second
 	// defaultHelloTimeout is how long a new connection may take to say hello.
@@ -118,7 +121,8 @@ type Config struct {
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 
-	// afterFunc starts the idle countdown and a drain's deadline; nil means time.AfterFunc.
+	// afterFunc starts the idle countdown, a drain's deadline and the graces the sessions have to
+	// close; nil means time.AfterFunc.
 	// Tests pass a clock they drive.
 	afterFunc func(time.Duration, func()) stopper
 }
@@ -131,7 +135,7 @@ func realAfterFunc(d time.Duration, f func()) stopper { return time.AfterFunc(d,
 // Daemon serves the client contract on one listener.
 //
 // Lock order: admit first; then mu, a Job's mu or a session's mu, one at a time and never one
-// under another. What needs a job's or a session's state takes the list under mu, lets mu go, and
+// under another. ids is held alone. What needs a job's or a session's state takes the list under mu, lets mu go, and
 // asks each one: a job busy with its own lock then holds up whoever asks about that job, never
 // the daemon. Under a Job's mu only the observers' and the journal's own locks are taken.
 type Daemon struct {
@@ -146,7 +150,6 @@ type Daemon struct {
 	sessions  map[*session]struct{}
 	jobs      map[int64]*Job
 	settled   []int64 // settled job ids, oldest first, for retention
-	nextJob   int64
 	liveJobs  int
 	idleTimer stopper
 	idleGen   int64
@@ -163,8 +166,11 @@ type Daemon struct {
 	// admit is held for reading while a job registers and for writing while AtIdle runs.
 	admit sync.RWMutex
 
-	stopOnce  sync.Once
-	stopping  chan struct{} // closed when a stop began
+	// ids is held while a job is numbered (jobID, which may write a file); lastID is under it.
+	ids    sync.Mutex
+	lastID int64
+
+	stopping  chan struct{} // closed, under mu, when a stop began
 	forceOnce sync.Once
 	forced    chan struct{} // closed when the stop became forced
 	drained   chan struct{} // closed when no job runs any more after a stop began
@@ -292,28 +298,47 @@ func (d *Daemon) acceptLoop() {
 // cancels them now; a drain with a deadline forces at the deadline. A later ModeNow upgrades a
 // drain. It returns the number of jobs still running.
 func (d *Daemon) Shutdown(mode string, deadline time.Duration) int {
-	first := false
-	d.stopOnce.Do(func() {
-		first = true
-		if deadline > 0 {
-			d.drainDL = d.now().Add(deadline).UnixMilli()
-		}
-		close(d.stopping)
-		d.cfg.Listener.Close() // release the election before anything else
-		d.mu.Lock()
-		if d.idleTimer != nil {
-			d.idleTimer.Stop()
-		}
-		d.mu.Unlock()
-		d.log.Info("stop requested", "mode", mode, "deadlineMs", deadline.Milliseconds(), "jobs", len(d.gate.InFlight()))
-		go d.drain(deadline)
-	})
+	first := d.beginStop(mode, deadline, nil)
 	if mode == ModeNow {
 		d.force()
 	} else if !first {
 		d.log.Info("stop requested again", "mode", mode)
 	}
 	return len(d.gate.InFlight())
+}
+
+// beginStop begins the stop unless one began already, or unless, when set, says no. unless is
+// asked under mu, where the stop is also marked: a client that connects is either seen by it, or
+// finds the daemon stopping before it is a session.
+func (d *Daemon) beginStop(mode string, deadline time.Duration, unless func() bool) bool {
+	d.mu.Lock()
+	if d.Draining() || (unless != nil && unless()) {
+		d.mu.Unlock()
+		return false
+	}
+	if deadline > 0 {
+		d.drainDL = d.now().Add(deadline).UnixMilli()
+	}
+	close(d.stopping)
+	if d.idleTimer != nil {
+		d.idleTimer.Stop()
+	}
+	d.mu.Unlock()
+	d.cfg.Listener.Close() // release the election before anything else
+	d.log.Info("stop requested", "mode", mode, "deadlineMs", deadline.Milliseconds(), "jobs", len(d.gate.InFlight()))
+	go d.drain(deadline)
+	return true
+}
+
+// stopUnused begins a stop unless a client is connected, a job runs, or gen, when not zero, is no
+// longer the idle countdown's (something used the daemon since). No job is half admitted while it
+// looks.
+func (d *Daemon) stopUnused(gen int64) bool {
+	d.admit.Lock()
+	defer d.admit.Unlock()
+	return d.beginStop(ModeDrain, 0, func() bool {
+		return len(d.sessions) > 0 || d.liveJobs > 0 || (gen != 0 && gen != d.idleGen)
+	})
 }
 
 func (d *Daemon) force() {
@@ -368,18 +393,30 @@ func (d *Daemon) closeSessions() {
 		ss = append(ss, s)
 	}
 	d.mu.Unlock()
+	if len(ss) == 0 {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer d.cfg.afterFunc(sessionCloseGrace, cancel).Stop()
 	var wg sync.WaitGroup
 	for _, s := range ss {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			ctx, cancel := context.WithTimeout(context.Background(), sessionCloseGrace)
-			defer cancel()
+		wg.Go(func() {
 			_ = s.conn.Shutdown(ctx)
 			s.conn.Wait()
-		}()
+		})
 	}
-	wg.Wait()
+	ended := make(chan struct{})
+	go func() { wg.Wait(); close(ended) }()
+	// A handler that does not heed its context must not keep a stopped daemon alive.
+	late, giveUp := context.WithCancel(context.Background())
+	defer giveUp()
+	defer d.cfg.afterFunc(sessionCloseGrace+sessionEndGrace, giveUp).Stop()
+	select {
+	case <-ended:
+	case <-late.Done():
+		d.log.Error("requests did not end after their connections closed; exiting anyway", "requests", d.active.Load())
+	}
 }
 
 // ---- idle ----
@@ -414,8 +451,11 @@ func (d *Daemon) armIdleLocked() {
 			}
 		}
 		d.RunAtIdle()
-		d.log.Info("idle timeout; stopping", "idle", d.cfg.IdleTimeout.String())
-		d.Shutdown(ModeDrain, 0)
+		// Asking those took a while: a client may have come meanwhile, and the countdown is then
+		// its session's to start again.
+		if d.stopUnused(gen) {
+			d.log.Info("idle timeout; stopping", "idle", d.cfg.IdleTimeout.String())
+		}
 	})
 }
 
@@ -551,14 +591,8 @@ func (d *Daemon) RunAtIdle() bool {
 		stop = d.cfg.AtIdle()
 	}
 	d.admit.Unlock()
-	if stop {
-		d.mu.Lock()
-		sessions := len(d.sessions)
-		d.mu.Unlock()
-		if sessions == 0 {
-			d.log.Info("stopping at an idle boundary, as asked")
-			d.Shutdown(ModeDrain, 0)
-		}
+	if stop && d.stopUnused(0) {
+		d.log.Info("stopping at an idle boundary, as asked")
 	}
 	return idle
 }
@@ -607,10 +641,7 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams, follower *rpc.Conn)
 		// the client's shell spelled it.
 		p.Dir = osfile.RealPath(p.Dir)
 	}
-	d.mu.Lock()
-	d.nextJob++
-	id := d.nextJob
-	d.mu.Unlock()
+	id := d.jobID()
 	gctx, leave, err := d.gate.Enter(context.Background(), strconv.FormatInt(id, 10))
 	if err != nil {
 		if errors.Is(err, sched.ErrDraining) {
@@ -649,6 +680,24 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams, follower *rpc.Conn)
 	d.log.Info("job started", "job", id, "verb", p.Verb, "dir", p.Dir, "origin", p.Origin)
 	go d.run(jctx, j, runner, func() { cancel(nil); leave() })
 	return j, st, nil
+}
+
+// jobID numbers a job: the journal's next id, which no other job of the home has, or the next of
+// this daemon's own when it keeps no journal or the journal cannot say.
+func (d *Daemon) jobID() int64 {
+	d.ids.Lock()
+	defer d.ids.Unlock()
+	id := d.lastID + 1
+	if d.cfg.Journal != nil {
+		n, err := d.cfg.Journal.NextJob(d.lastID)
+		if err != nil {
+			d.log.Warn("the journal gives no job id; numbering the job here", "job", id, "err", err)
+		} else {
+			id = n
+		}
+	}
+	d.lastID = id
+	return id
 }
 
 func (d *Daemon) run(ctx context.Context, j *Job, r JobRunner, leave func()) {

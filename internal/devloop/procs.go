@@ -193,7 +193,7 @@ func (s *session) await(r *running, p Probe, alive time.Duration, what string) s
 		// second), then every probeEvery (s.c.every).
 		start := time.Now()
 		for {
-			if h != nil && !h.still() {
+			if h != nil && !h.Still() {
 				h = nil
 			}
 			if h == nil && answers(s.ctx, p.URL) && !exitedNow(r) {
@@ -344,7 +344,7 @@ func (s *session) awaitLogged(gen int, r *running) {
 		r.mu.Lock()
 		port, last := r.port, r.last
 		r.mu.Unlock()
-		if h != nil && port > 0 && (h.port != port || !h.still()) { // another port it names is its own
+		if h != nil && port > 0 && (h.port != port || !h.Still()) { // another port it names is its own
 			h = nil
 		}
 		switch {

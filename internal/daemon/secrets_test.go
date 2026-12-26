@@ -21,6 +21,8 @@ type journalAt struct {
 	ws string
 }
 
+func (a journalAt) NextJob(after int64) (int64, error) { return a.j.NextJob(after) }
+
 func (a journalAt) Begin(j *Job) (Recording, error) {
 	return a.j.Begin(journal.Meta{Workspace: a.ws, Dir: j.Dir, Verb: j.Verb, Origin: j.Origin})
 }

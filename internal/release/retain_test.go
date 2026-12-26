@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/proc"
 )
 
 func TestRetain(t *testing.T) {
@@ -127,7 +129,7 @@ func TestRetain(t *testing.T) {
 func TestInUse(t *testing.T) {
 	home := t.TempDir()
 	done := MarkInUse(own(t, home), "1.0.0")
-	dead := filepath.Join(home, "versions", inUseDir, "999999999")
+	dead := filepath.Join(home, "versions", inUseDir, proc.Owner{PID: 999999999}.FileName())
 	if err := os.WriteFile(dead, []byte("1.0.1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

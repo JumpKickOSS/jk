@@ -75,13 +75,13 @@ func TestChildDiesWithAKilledDaemon(t *testing.T) {
 func TestNextDaemonReapsADeadDaemonsGroups(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "children")
 	d, child, grand := startDaemonHelper(t, dir)
-	rec := filepath.Join(dir, ownerName(OwnerOf(d.Process.Pid)))
+	rec := filepath.Join(dir, OwnerOf(d.Process.Pid).FileName())
 	if b, err := os.ReadFile(rec); err != nil || len(b) == 0 {
 		t.Fatalf("daemon's record %s: %q %v", rec, b, err)
 	}
 	// A live daemon (this test's other helper) with a live group: never reaped.
 	live, liveChild, _ := startDaemonHelper(t, filepath.Join(t.TempDir(), "other"))
-	liveRec := filepath.Join(dir, ownerName(OwnerOf(live.Process.Pid)))
+	liveRec := filepath.Join(dir, OwnerOf(live.Process.Pid).FileName())
 	if err := os.WriteFile(liveRec, []byte(OwnerOf(liveChild).String()+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestNextDaemonReapsADeadDaemonsGroups(t *testing.T) {
 	if !ProcessAlive(grand) {
 		t.Fatal("the grandchild is already gone: nothing left to reap")
 	}
-	n, err := TrackChildren(dir)
+	n, err := TrackChildren(dir, "")
 	defer StopTracking()
 	if err != nil {
 		t.Fatal(err)

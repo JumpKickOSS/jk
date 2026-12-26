@@ -52,6 +52,11 @@ func (d *Daemon) openSession(c net.Conn) {
 	s.conn = conn
 	s.mu.Unlock()
 	d.mu.Lock()
+	if d.Draining() {
+		d.mu.Unlock()
+		_ = conn.Close() // it came as the daemon stopped (beginStop): its client dials the next one
+		return
+	}
 	d.sessions[s] = struct{}{}
 	d.busyLocked()
 	d.mu.Unlock()

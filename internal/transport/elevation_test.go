@@ -51,10 +51,10 @@ func TestPathsByElevation(t *testing.T) {
 	}
 }
 
-// OtherDaemon finds nothing where no daemon of the other elevation runs, or none can (outside
+// OtherDaemons finds nothing where no daemon of the other elevation runs, or none can (outside
 // Windows).
 func TestOtherDaemonNone(t *testing.T) {
-	if o, ok := OtherDaemon(t.TempDir()); ok {
-		t.Errorf("OtherDaemon of an empty home: %+v", o)
+	if o := OtherDaemons(t.TempDir()); len(o) > 0 {
+		t.Errorf("OtherDaemons of an empty home: %+v", o)
 	}
 }

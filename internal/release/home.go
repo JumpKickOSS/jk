@@ -101,18 +101,30 @@ func (h *homeFS) abs(rel string) string { return filepath.Join(h.dir, fromSlash(
 func tempSuffix() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
-	return strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36) + hex.EncodeToString(b[:])
+	return proc.CurrentOwner().FileName() + "-" + strconv.FormatInt(time.Now().UnixNano(), 36) + hex.EncodeToString(b[:])
 }
 
-// tempOfDead reports whether rel, a temporary named by tempSuffix after its prefix's ".tmp-", was
-// left by a process no longer running (killed while it wrote).
-func tempOfDead(rel string) bool {
-	_, rest, ok := strings.Cut(path.Base(rel), ".tmp-")
-	if !ok {
+// tempLeft reports whether the file name of home, a temporary named by tempSuffix after its
+// prefix's ".tmp-" and last written at mod, was left by a process no longer running (killed while
+// it wrote).
+func tempLeft(home, name string, mod time.Time) bool {
+	_, rest, ok := strings.Cut(path.Base(filepath.ToSlash(name)), ".tmp-")
+	i := strings.LastIndexByte(rest, '-')
+	if !ok || i < 0 {
 		return false
 	}
-	pid, err := strconv.Atoi(strings.SplitN(rest, "-", 2)[0])
-	return err == nil && pid > 0 && !proc.ProcessAlive(pid)
+	o, ok := proc.ParseOwnerName(rest[:i])
+	return ok && ownerLeft(home, o, mod)
+}
+
+// ownerLeft reports whether o, whose file of home was last written at mod, no longer runs. One
+// in another container is known only by the lock a daemon holds, and a client holds none: its file
+// stays for a day.
+func ownerLeft(home string, o proc.Owner, mod time.Time) bool {
+	if o.Here() {
+		return !o.Alive()
+	}
+	return !o.AliveIn(proc.LivesDir(home)) && staleAside(mod, time.Now())
 }
 
 // checkLayout fails unless bin, versions, packs and pack-payloads are each the home's own

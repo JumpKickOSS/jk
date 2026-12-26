@@ -14,14 +14,20 @@ import (
 	"jumpkick.build/jk/internal/osfile"
 )
 
-// DaemonPaths are the files of the daemon of one jk home and one elevation.
+// DaemonPaths are the files of the daemon of one jk home that serves one elevation and one
+// environment (the host, or a container that shares the home).
 type DaemonPaths struct {
 	// Home is the jk home by its real path (osfile.RealPath): every client and the daemon name
 	// one home one way however it was spelled (a JK_HOME through a link, macOS's /var), so they
 	// pick the same short socket, and every path the daemon reports under it is real, as the
 	// workspaces' paths are.
 	Home string
-	Dir  string // <home>/daemon, owner-only
+	// Dir holds the files, owner-only: <home>/daemon, and in it a directory for each container.
+	Dir string
+	// Container is the name of the container whose daemon this is, and ContainerID what tells it
+	// from others that share the home; both "" for the host's daemon, and in a container whose
+	// home is its own.
+	Container, ContainerID string
 	// Elevated names the files of the daemon an elevated process of Windows starts and uses
 	// (jkd-elevated.*), beside those of the user's unelevated daemon (jkd.*). Always false
 	// outside Windows.
@@ -30,11 +36,15 @@ type DaemonPaths struct {
 	Endpoint string // on TCP: the bound loopback address, one line
 	Token    string // on TCP: the shared secret, owner-only
 	Lock     string // the election lock
-	PID      string // the serving daemon's pid
+	PID      string // the serving daemon's pid, as its own environment numbers it
+	Record   string // who the daemon is, for the other environments of the home (Linux)
 	Log      string // the daemon's log
 	// Children is the directory where the daemon records the process groups it starts, for its
 	// successor to stop when it was killed (proc.TrackChildren).
 	Children string
+	// Alive is the directory where every daemon of the home holds a lock for as long as it runs
+	// (proc.HoldLife), the same for all of them: what proc.Owner.AliveIn asks.
+	Alive string
 	// SuperviseLog is what `jk daemon supervise` says, when a service manager runs it.
 	SuperviseLog string
 	// HTTPToken is the bearer token of the daemon's HTTP surface (REST, event streams, MCP at
@@ -42,6 +52,8 @@ type DaemonPaths struct {
 	HTTPToken string
 	// HTTPPort is the port the daemon's HTTP surface last bound, tried first on its next start.
 	HTTPPort string
+
+	mark string // environment.mark
 }
 
 // Environment variables the transport reads.
@@ -100,8 +112,9 @@ func SettleUserHome(home string) error {
 }
 
 // Paths returns the files under home of the daemon this process starts and uses: on Windows, the
-// elevated daemon's when this process runs elevated, else the unelevated one's. It writes nothing:
-// it reads the links on the way to home. An empty home has no files: the zero DaemonPaths, which
+// elevated daemon's when this process runs elevated, else the unelevated one's; on Linux, the
+// container's when this process runs in one that shares home with others. It writes nothing: it
+// reads the links on the way to home, and where this process runs. An empty home has no files: the zero DaemonPaths, which
 // Dial and Listen refuse.
 func Paths(home string) DaemonPaths { return pathsFor(home, osfile.IsElevated()) }
 
@@ -119,31 +132,17 @@ func pathsFor(home string, elevated bool) DaemonPaths {
 	if home == "" {
 		return DaemonPaths{}
 	}
-	if abs, err := filepath.Abs(home); err == nil {
-		home = abs
-	}
-	home = osfile.RealPath(home)
-	dir := filepath.Join(home, "daemon")
-	base, children := "jkd", "children"
-	if elevated {
-		base, children = "jkd-elevated", "children-elevated"
-	}
-	p := DaemonPaths{
-		Home:     home,
-		Dir:      dir,
-		Elevated: elevated,
-		Socket:   filepath.Join(dir, base+".sock"),
-		Endpoint: filepath.Join(dir, base+".endpoint"),
-		Token:    filepath.Join(dir, base+".token"),
-		Lock:     filepath.Join(dir, base+".lock"),
-		PID:      filepath.Join(dir, base+".pid"),
-		Log:      filepath.Join(dir, base+".log"),
-		Children: filepath.Join(dir, children),
+	home = realHome(home)
+	return pathsIn(home, elevated, environmentFor(home))
+}
 
-		SuperviseLog: filepath.Join(dir, base+"-supervise.log"),
-		HTTPToken:    filepath.Join(dir, base+".http-token"),
-		HTTPPort:     filepath.Join(dir, base+".http-port"),
+func pathsIn(home string, elevated bool, e environment) DaemonPaths {
+	dir := filepath.Join(home, "daemon")
+	if e.id != "" {
+		dir = filepath.Join(dir, containerDirs+e.id)
 	}
+	p := filesIn(home, dir, elevated)
+	p.Container, p.ContainerID, p.mark = e.name, e.id, e.mark
 	if limit := socketPathLimit(runtime.GOOS); len(p.Socket) > limit {
 		p.Socket = shortSocket(dir, os.Getenv("XDG_RUNTIME_DIR"), os.TempDir(), lastSocketBase, limit)
 	}

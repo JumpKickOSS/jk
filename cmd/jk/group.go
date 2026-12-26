@@ -158,7 +158,7 @@ func (c *client) forMember(r *memberRun, cancel context.CancelFunc) *client {
 		interrupts: r.sig, windows: c.windows, now: c.now, size: c.size,
 		exit:       func(int) { cancel() },
 		detectNerd: c.nerd, homeDir: c.homeDir, services: c.services, journal: c.journal,
-		elevated: c.elevated, otherDaemon: c.otherDaemon, daemonAlive: c.daemonAlive,
+		elevated: c.elevated, otherDaemons: c.otherDaemons, container: c.container, daemonAlive: c.daemonAlive,
 		runHook: c.runHook, startProgram: c.startProgram,
 	}
 }
