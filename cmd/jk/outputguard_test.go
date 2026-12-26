@@ -304,7 +304,7 @@ func TestHumanCopyFitsAHint(t *testing.T) {
 // notHints is the notes the scan reads that no person sees as a hint, keyed by file and the
 // note's first three words, with where they are shown instead.
 var notHints = map[string]string{
-	"../../internal/front/graph.go: not built here":    "a member row of jk code status, wrapped under itself; MCP's graph status",
+	"../../internal/front/graph.go: not built by":      "a member row of jk code status, wrapped under itself; MCP's graph status",
 	"../../internal/pipeline/explain.go: run (): each": "jk explain's -O jsonl record alone",
 }
 

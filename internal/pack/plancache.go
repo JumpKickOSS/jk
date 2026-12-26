@@ -320,46 +320,10 @@ func (m *Manager) packIdentity(h *Host, d protocol.Descriptor) string {
 // else the whole directory) into hs; false when they cannot be taken. A pack without a directory
 // writes nothing.
 func stampPackFiles(hs hash.Hash, dir string, disk *Descriptor) bool {
-	if dir == "" {
-		return true
-	}
-	n := 0
 	var buf [48]byte
-	roots := []string{dir}
-	if len(disk.Identity) > 0 {
-		roots = roots[:0]
-		for _, rel := range disk.Identity {
-			roots = append(roots, filepath.Join(dir, filepath.FromSlash(rel)))
-		}
-	}
-	for _, root := range roots {
-		if _, serr := os.Lstat(root); serr != nil {
-			hs.Write([]byte(root + "\x00absent\x00")) // its absence is part of the identity
-			continue
-		}
-		if err := stampPackTree(hs, dir, root, &n, buf[:]); err != nil {
-			return false
-		}
-	}
-	return true
-}
-
-// stampPackTree writes the stamp of every file under root (a pack directory's identity path) into
-// hs, skipping hidden directories below the pack's own; n counts files against packDirMaxFiles.
-func stampPackTree(hs hash.Hash, packDir, root string, n *int, buf []byte) error {
-	return filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if e.IsDir() {
-			if p != packDir && strings.HasPrefix(e.Name(), ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if *n++; *n > packDirMaxFiles {
-			return errTooMany
-		}
+	return eachPackFile(dir, disk, func(root string) {
+		hs.Write([]byte(root + "\x00absent\x00")) // its absence is part of the identity
+	}, func(p string) error {
 		st, _, err := fstamp.Stat(p)
 		if err != nil {
 			return err
@@ -368,6 +332,49 @@ func stampPackTree(hs hash.Hash, packDir, root string, n *int, buf []byte) error
 		hs.Write(st.Append(buf[:0]))
 		return nil
 	})
+}
+
+// eachPackFile calls file for every file that identifies the pack in dir (the descriptor's identity
+// paths, else the whole directory), in one order, and absent for an identity path that is not there;
+// hidden directories below the pack's own are skipped. false when a file or a directory cannot be
+// read, or they are more than packDirMaxFiles. A pack without a directory has none.
+func eachPackFile(dir string, disk *Descriptor, absent func(root string), file func(p string) error) bool {
+	if dir == "" {
+		return true
+	}
+	roots := []string{dir}
+	if len(disk.Identity) > 0 {
+		roots = roots[:0]
+		for _, rel := range disk.Identity {
+			roots = append(roots, filepath.Join(dir, filepath.FromSlash(rel)))
+		}
+	}
+	n := 0
+	for _, root := range roots {
+		if _, serr := os.Lstat(root); serr != nil {
+			absent(root)
+			continue
+		}
+		err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if e.IsDir() {
+				if p != dir && strings.HasPrefix(e.Name(), ".") {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if n++; n > packDirMaxFiles {
+				return errTooMany
+			}
+			return file(p)
+		})
+		if err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 var errTooMany = errors.New("too many entries")

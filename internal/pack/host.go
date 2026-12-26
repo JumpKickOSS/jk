@@ -93,6 +93,10 @@ type hostProc struct {
 	// descKey is what known holds for (descriptorKey): the plan cache's file keeps known under
 	// it, and a later daemon takes it from there only for a process of the same key.
 	descKey string
+	// files are the stamps of the pack's files as they were when the running process started
+	// (packStamp; "" when they moved while it did), build the build they are (Manager.PackBuild),
+	// once asked.
+	files, build string
 	// users are the managers of the workspaces it serves, by root (the one that reached it last
 	// for each); lastRoot is the root of its last request, for the status alone.
 	users    map[string]*Manager
@@ -585,13 +589,19 @@ func (p *hostProc) acquire(ctx context.Context, h *Host) (*hostConn, error) {
 		}
 		// The descriptor is kept under the pack's files as they were before and after the start
 		// that gave it; files that moved meanwhile keep it under no key.
-		descKey := ""
+		descKey, files := "", ""
 		if p.set != nil {
-			descKey = m.descriptorKey(p)
+			descKey, files = m.descriptorKey(p), packStamp(p.dir, p.disk)
 		}
+		p.mu.Lock()
+		p.files, p.build = files, ""
+		p.mu.Unlock()
 		c, err := p.start(ctx, m)
 		if err == nil && descKey != "" && m.descriptorKey(p) != descKey {
 			descKey = ""
+			p.mu.Lock()
+			p.files = ""
+			p.mu.Unlock()
 		}
 		p.mu.Lock()
 		p.starting = nil

@@ -109,6 +109,19 @@ func (t *testCompiles) forget(root string) {
 	}
 }
 
+// outdated forgets how root's compile ended when it did before at, when facts another build of their
+// pack made were dropped (graphsvc.View.Outdated): what it compiled is to be compiled again.
+func (t *testCompiles) outdated(root string, at time.Time) {
+	if t == nil || at.IsZero() {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r := t.runs[root]; r != nil && !r.ended.IsZero() && r.ended.Before(at) {
+		delete(t.runs, root)
+	}
+}
+
 // noBuild reports whether file p of root is one a passing background compile of the tests left
 // without facts: no build compiles it.
 func (t *testCompiles) noBuild(root, p string) bool {
@@ -198,7 +211,7 @@ func (t *testCompiles) ensureFor(root string, uncompiled, unplanned map[string][
 	slices.Sort(members)
 	what := fmt.Sprintf("the tests of %d member%s", len(members), plural(len(members)))
 	if len(unplanned) > 0 {
-		what = fmt.Sprintf("%d member%s no build here compiled yet", len(unplanned), plural(len(unplanned)))
+		what = fmt.Sprintf("%d member%s this jk has not compiled yet", len(unplanned), plural(len(unplanned)))
 		if n := len(members) - len(unplanned); n > 0 {
 			what += fmt.Sprintf(" and the tests of %d more", n)
 		}

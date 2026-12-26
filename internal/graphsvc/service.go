@@ -72,16 +72,16 @@ type Workspace struct {
 	// a pass under env (PackEnv's part) would read, as the pack resolves it (env.go); ok false for
 	// a pack that answers none. nil: none does.
 	EnvIdentity func(ctx context.Context, pack string, env map[string]string) (id string, ok bool, err error)
-	// ExtractorBuild names the build of the code that answers graph/extract for pack: another build
-	// may read the same source otherwise, so the facts one made do not answer for another. "" when it
-	// is not known; nil: it is of no pack.
+	// ExtractorBuild names the build of the code that reads pack's exact facts, in graph/extract or in
+	// its compiles: another build may read the same source otherwise, so the facts one made do not
+	// answer for another. "" when it is not known; nil: it is of no pack.
 	ExtractorBuild func(pack string) string
 	// Reports are the build reports of exact graph facts (protocol.ReportGraph) the workspace's
 	// actions declare: a pack whose compile emits its facts needs no exact pass (reports.go).
 	Reports []Report
-	// ReportKey names the cache record holding the report output of action's last build, "" when
-	// none is known.
-	ReportKey func(action, output string) string
+	// ReportKey names the cache record holding the report output of action's last build, as build of
+	// its pack (ExtractorBuild) writes it, "" when none is known.
+	ReportKey func(action, output, build string) string
 	// OpenReport opens the report the cache record key holds, fetching it from a remote cache when
 	// this host lacks it, and says when it was made. An error: not available.
 	OpenReport func(ctx context.Context, key string) (io.ReadCloser, time.Time, error)
@@ -281,8 +281,11 @@ type View struct {
 	Unbuilt []string
 	// Unplanned are, by member, the code files of members no build of this daemon planned though
 	// a pack of theirs gives a sibling exact facts with its builds (left out of every build's
-	// selection): a build of those members makes them exact.
+	// selection), and of those whose facts another build of their pack made (dropped: Outdated): a
+	// build of those members makes them exact.
 	Unplanned map[string][]string
+	// Outdated is when this daemon last dropped facts another build of their pack made; zero: never.
+	Outdated time.Time
 	// Unwritten are, by member, the code files without exact facts of members whose planned
 	// reports no build wrote (the compile failed, or has not run): named in the note.
 	Unwritten map[string][]string

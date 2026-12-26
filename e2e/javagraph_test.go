@@ -330,7 +330,7 @@ func TestJavaGraphBackgroundCompileGoesPastAFailure(t *testing.T) {
 }
 
 // graphReport is the graph report (output "graph") of action id's last build, as the home's cache
-// keeps it: in the record pack.ReportKey names for the key the action's task points at.
+// keeps it: in the record its report task points at.
 func (e *env) graphReport(id string) ([]byte, error) {
 	e.t.Helper()
 	store, err := cas.Open(filepath.Join(e.home, "cache", "cas"))
@@ -341,11 +341,11 @@ func (e *env) graphReport(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	k, ok, err := c.PointerOf(id)
+	k, ok, err := c.PointerOf(pack.ReportTask(id, "graph"))
 	if err != nil || !ok {
 		return nil, fmt.Errorf("no record of %s: %v", id, err)
 	}
-	rc, _, err := pack.OpenReport(context.Background(), c, pack.ReportKey(k, "graph"), false)
+	rc, _, err := pack.OpenReport(context.Background(), c, k, false)
 	if err != nil {
 		return nil, err
 	}

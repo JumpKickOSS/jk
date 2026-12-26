@@ -28,11 +28,11 @@ func TestJavaGraphUnplannedMember(t *testing.T) {
 	if first["complete"] == true {
 		t.Fatalf("complete with impl never built: %v", first)
 	}
-	if !strings.Contains(note, "member impl, which no build here compiled yet") || !strings.Contains(note, "compiling 1 member no build here compiled yet") {
+	if !strings.Contains(note, "member impl, which this jk has not compiled yet") || !strings.Contains(note, "compiling 1 member this jk has not compiled yet") {
 		t.Errorf("the first answer does not name the member no build compiled, or the compile it started: %s", note)
 	}
 	st := e.jk(dir, "-O", "jsonl", "code", "status")
-	if !strings.Contains(st.stdout, `"member":"impl"`) || !strings.Contains(st.stdout, "not built here yet") {
+	if !strings.Contains(st.stdout, `"member":"impl"`) || !strings.Contains(st.stdout, "not built by this jk yet") {
 		t.Errorf("status does not say impl is not built yet: %s", st)
 	}
 	start := time.Now()

@@ -1751,6 +1751,17 @@ an import fact of each overload (up to 8). Tests: `TestUnplannedMembers`,
 `TestTestCompilesUnplannedMembers`, `GraphFactsTest`, `TestJavaGraphUnplannedMember`,
 `TestJavaGraphStaticImportOverloads`. Figures: `e2e/BENCH.md` "Branch `graphdone`".
 
+**Facts after a pack update (ticket JK-15TPG, 2026-12-26).** The facts a build reports are of the
+pack's build that read them (`Manager.PackBuild`: the content of the pack's files, so the same files
+written anew are the same build). A report is found under its own build alone, an incremental compile
+is handed none of another build, and the graph drops the facts another build made: their members are
+as those not compiled yet, named and compiled by the background build a question starts. That build
+(`protocol.TriggerJkd`) runs a cached compile again when no report of the pack's present build is in
+the cache (`pack.RunOptions.GraphReports`); every other build takes the hit. On the Java pack's tree
+all 44 members (93 reports, 2,736 files) are compiled, about a minute at two actions at once, no
+tests run. Tests: `TestGraphReportOfAnotherBuildOfThePack`,
+`TestFactsOfAnotherBuildOfThePackAreDropped`, `TestJavaGraphAfterAPackUpdate`.
+
 **The last three red graph cells (branch `graph3`, tickets JK-GJY04, JK-9MPQK, JK-3NRXM,
 2026-12-01).** `member/read` carries `sourceFilters` (each source root's declared includes and
 excludes; the Java pack's `include-src`/`exclude-src`): a file a root's filters leave out is one no
