@@ -1275,6 +1275,10 @@ instead        = "StampedMemo.bounded(n) or a Request slot, or an allow entry na
 why            = "a static memo in the resident engine outlives every build that filled it and goes stale or grows for days"
 
 [[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.http.Http#sender"
+reason = "seam: what the pack host's clients send over (jkd's fetch/get), named once as it connects; null sends to the network"
+
+[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.host.ChildEnv#UNCLAIMED"
 reason = "live registry: one sink per class loader of a plugin loaded into the pack host (jk's lint and Quarkus), weakly keyed; empty in the engine"
 

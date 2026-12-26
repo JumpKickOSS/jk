@@ -8,6 +8,7 @@ import cc.jumpkick.compat.ToolRegistry;
 import cc.jumpkick.gradle.GradleResolver;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.http.Http;
 import cc.jumpkick.mvn.MavenResolver;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -99,7 +100,7 @@ final class ToolPrograms {
             ToolProvisioning.Result r = ToolProvisioning.provision(
                     dist,
                     new ToolRegistry(JkDirs.tools()),
-                    JkdHttp.http(),
+                    new Http(),
                     ToolProvisioning.Policy.DEFAULT,
                     ToolProgress.NONE,
                     new ToolDownloads(through, downloads));

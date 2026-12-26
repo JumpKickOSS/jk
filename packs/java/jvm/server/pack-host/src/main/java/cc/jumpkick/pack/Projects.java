@@ -19,6 +19,7 @@ import cc.jumpkick.gradle.GradleModelQuery;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.http.Http;
 import cc.jumpkick.mvn.PomImporter;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.scaffold.NewGroupGuess;
@@ -221,7 +222,7 @@ final class Projects {
         Path downloads = Files.createTempDirectory(tmp, "jk-tool-download-");
         GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
                 JkDirs.tools(),
-                JkdHttp.http(),
+                new Http(),
                 ToolProvisioning.Policy.DEFAULT,
                 tmp,
                 new ToolDownloads(jkd.get(), downloads),

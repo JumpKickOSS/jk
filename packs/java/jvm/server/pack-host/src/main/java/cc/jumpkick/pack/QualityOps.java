@@ -9,6 +9,7 @@ import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DenyPolicy;
@@ -73,7 +74,7 @@ final class QualityOps {
             batch = URI.create(base + "/v1/querybatch");
             vulns = URI.create(base + "/v1/vulns/");
         }
-        OsvClient client = new OsvClient(batch, vulns, JkdHttp.http(), CacheTree.OSV_VULNS.under(JkDirs.cache()));
+        OsvClient client = new OsvClient(batch, vulns, new Http(), CacheTree.OSV_VULNS.under(JkDirs.cache()));
         AuditReport raw = new OsvAuditor(client).audit(lock);
         List<AuditReport.Finding> judged = new ArrayList<>();
         for (AuditReport.Finding f : raw.findings()) judged.add(f.under(ignores, today));

@@ -156,9 +156,26 @@ public final class Http {
 
     private static final Set<String> DENIED_BY_ENV = Set.copyOf(deniedHosts(ProcessEnv.get(DENY_HOSTS_ENV)));
 
-    /** A client whose requests go through {@link ProxyEnvironment#ambient()}. */
+    /** Sends every request of this process's clients in place of the network ({@link #sendThrough}). */
+    private static volatile @Nullable HttpClient sender;
+
+    /**
+     * From now on, every client {@link #Http()} makes sends over {@code client} instead of the
+     * network: for a process whose requests another one makes under its own logins, proxies and
+     * offline setting (the Java pack's, through jkd). Null: straight to the network again.
+     */
+    public static void sendThrough(@Nullable HttpClient client) {
+        sender = client;
+    }
+
+    /** This process's client: the network through {@link ProxyEnvironment#ambient()}, or what {@link #sendThrough} named. */
     public Http() {
-        this(ProxyEnvironment.ambient(), backoffs());
+        this(sender);
+    }
+
+    /** No retry ladder over a sender: that sender retries. */
+    private Http(@Nullable HttpClient sender) {
+        this(sender == null ? standardClient() : sender, sender == null ? backoffs() : new Duration[0]);
     }
 
     /**
@@ -222,15 +239,6 @@ public final class Http {
      */
     public static Http failFast() {
         return new Http(standardClient(), new Duration[0]);
-    }
-
-    /**
-     * Every request sent over {@code client} instead of the network's: for a process whose
-     * requests another one makes under its own logins, proxies and offline setting (the Java
-     * pack's, through jkd). No retry ladder here: that sender retries.
-     */
-    public static Http over(HttpClient client) {
-        return new Http(client, new Duration[0]);
     }
 
     /** Visible for tests — lets the caller shrink the backoff schedule. */

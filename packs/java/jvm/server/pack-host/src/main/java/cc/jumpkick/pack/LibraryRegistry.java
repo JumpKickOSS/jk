@@ -7,6 +7,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.http.Http;
 import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.repo.LibraryRegistrySync;
 import java.io.IOException;
@@ -179,7 +180,7 @@ final class LibraryRegistry {
      */
     static boolean ensure(boolean offline) {
         Path file = JkDirs.libraryRegistry();
-        LibraryRegistrySync.ensurePresent(offline || offline(), source(), JkdHttp.http(), file);
+        LibraryRegistrySync.ensurePresent(offline || offline(), source(), new Http(), file);
         return present(file);
     }
 

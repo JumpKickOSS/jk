@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.http.Http;
 import cc.jumpkick.jdk.JdkCatalog;
 import cc.jumpkick.jdk.JdkCatalogClient;
 import cc.jumpkick.jdk.JdkLts;
@@ -39,7 +40,7 @@ final class JdkCatalogs {
         String feed = ProcessEnv.get(FEED_ENV);
         URI uri = URI.create(feed == null || feed.isBlank() ? JdkCatalogClient.DEFAULT_FEED_URL : feed);
         JdkCatalogClient client = new JdkCatalogClient(
-                JkdHttp.http(), uri, JdkCatalogClient.defaultCachePath(), JdkCatalogClient.DEFAULT_TTL);
+                new Http(), uri, JdkCatalogClient.defaultCachePath(), JdkCatalogClient.DEFAULT_TTL);
         return J.obj("entries", entries(client.fetch(), J.map(p, "platform")), "ttlMs", TTL_MS);
     }
 
