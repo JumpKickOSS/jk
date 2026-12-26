@@ -565,14 +565,14 @@ public final class ManifestProject {
 
     /**
      * {@code groovy} is a Groovy compiler version selector (string) in the dependency version
-     * grammar: bare {@code 5.0.4} pins, {@code ^5} floats within the line. Absent → {@code null}
+     * grammar: bare {@code 6.0.2} pins, {@code ^6} floats within the line. Absent → {@code null}
      * (not a Groovy project).
      */
     static @Nullable VersionSelector parseGroovyVersion(TomlTable java) {
         if (!java.contains("groovy")) return null;
         String raw = java.get(List.of("groovy")) instanceof String s ? s : null;
         if (raw == null) {
-            throw new JkBuildParseException("java.groovy must be a version string, e.g. \"5.0.4\"");
+            throw new JkBuildParseException("java.groovy must be a version string, e.g. \"6.0.2\"");
         }
         if (raw.isBlank()) return null;
         return ManifestSelectors.checked(VersionSelector.parse(raw), java, "groovy", "java.groovy");
