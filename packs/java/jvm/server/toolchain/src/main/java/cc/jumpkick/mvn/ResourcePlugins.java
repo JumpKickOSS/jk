@@ -6,6 +6,7 @@ import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.ResourceFilter;
 import cc.jumpkick.model.BuildBlock;
+import cc.jumpkick.run.TaskNames;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -131,7 +132,7 @@ final class ResourcePlugins {
             Xpp3Dom from = config == null ? null : config.getChild("resources");
             String to =
                     config == null ? null : PluginFacts.usable(PluginFacts.text(config.getChild("outputDirectory")));
-            boolean copies = execution.getGoals().contains("copy-resources");
+            boolean copies = execution.getGoals().contains(TaskNames.COPY_RESOURCES);
             if (!copies && from == null && to == null || "none".equalsIgnoreCase(execution.getPhase())) continue;
             Set<String> dirs = new LinkedHashSet<>();
             boolean filters = false;

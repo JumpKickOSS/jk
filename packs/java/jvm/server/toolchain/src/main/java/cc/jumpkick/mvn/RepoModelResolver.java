@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.mvn;
 
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.model.Coordinate;
@@ -173,7 +174,7 @@ final class RepoModelResolver implements ModelResolver {
      * later.
      */
     private static boolean answered(IOException e) {
-        for (Throwable at = e; at != null; at = at.getCause()) {
+        for (Throwable at : Errors.chain(e)) {
             if (at instanceof HttpStatusException status) return status.refusesAccess();
             if (at instanceof OfflineException || at instanceof MavenRepo.ArtifactNotFoundException) return true;
         }

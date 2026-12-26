@@ -145,7 +145,7 @@ public record Pom(
         }
 
         public boolean optional() {
-            return "true".equalsIgnoreCase(optionalText);
+            return Boolean.parseBoolean(optionalText);
         }
 
         /** Maven coordinate without classifier or type. */

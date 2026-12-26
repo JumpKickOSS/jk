@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -106,14 +105,7 @@ public record PortablePaths(Path module, Path root) {
     }
 
     private static boolean boundary(char c) {
-        return c == '='
-                || c == ','
-                || c == ';'
-                || c == '"'
-                || c == '\''
-                || c == File.pathSeparatorChar
-                || c == ':'
-                || Character.isWhitespace(c);
+        return c == '=' || c == ',' || c == ';' || c == '"' || c == '\'' || c == ':' || Character.isWhitespace(c);
     }
 
     private static @Nullable Path path(String value) {

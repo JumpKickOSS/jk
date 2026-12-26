@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
+import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.library.LibraryCatalog;
+import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -24,18 +27,12 @@ public final class CatalogShortNames {
         this.byModule = byModule;
     }
 
-    /** The last names read, and the downloaded catalog's stamp they were read at: a reactor asks once per dependency. */
-    private record Read(@Nullable FileStamp at, CatalogShortNames names) {}
-
-    private static volatile @Nullable Read last;
+    /** The names read, by the downloaded catalog's stamp (null: there is none): a reactor asks once per dependency. */
+    private static final StampedMemo<Path, List<@Nullable FileStamp>, CatalogShortNames> MEMO = StampedMemo.bounded(4);
 
     public static CatalogShortNames layered() {
-        FileStamp now = FileStamp.of(LibraryCatalog.downloadedFile());
-        Read known = last;
-        if (known != null && Objects.equals(known.at(), now)) return known.names();
-        CatalogShortNames names = read();
-        last = new Read(now, names);
-        return names;
+        Path file = LibraryCatalog.downloadedFile();
+        return MEMO.get(file, Collections.singletonList(FileStamp.of(file)), CatalogShortNames::read);
     }
 
     private static CatalogShortNames read() {
