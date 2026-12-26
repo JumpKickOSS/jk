@@ -19,8 +19,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The host's memory pressure, and the warm workers that give their memory back when it rises. The
- * lease ledger only sees jk's own forks; this sees the IDE and the browser too. An idle warm worker
+ * The host's memory pressure, and the warm workers that give their memory back when it rises,
+ * whoever takes it: the IDE and the browser too. An idle warm worker
  * exits when the host is short of memory, a busy one is left to finish, and the next run starts a
  * fresh one.
  *

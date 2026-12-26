@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime.base;
 
-import cc.jumpkick.engine.plugin.HeapScope;
 import cc.jumpkick.engine.plugin.HostPressure;
-import cc.jumpkick.engine.plugin.JobWorkers;
-import cc.jumpkick.engine.plugin.JvmOptions;
-import cc.jumpkick.engine.plugin.LearnedHeaps;
-import cc.jumpkick.engine.plugin.LeaseResident;
 import cc.jumpkick.engine.plugin.PluginProcess;
 import cc.jumpkick.engine.plugin.WarmLinger;
 import cc.jumpkick.engine.plugin.WorkerCommands;
@@ -30,7 +25,6 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 
@@ -98,14 +92,11 @@ import org.jspecify.annotations.Nullable;
  */
 final class KtsSession {
 
-    /** First {@code -Xmx} when this host has no learned peak yet. */
-    static final long FIRST_HEAP_BYTES = 256L << 20;
+    /** The host's {@code -Xmx}: with a JVM's own share it fits the 768 MiB jkd leases a script's step. */
+    static final long HEAP_BYTES = 512L << 20;
 
-    /** What the lease ledger and {@code jk engine status} call this host. */
-    static final String LEASE_NAME = "build-script host";
-
-    /** Learned-heap module name. The host is engine-wide, so the key is not a project module. */
-    static final String HEAP_MODULE = "kts-host";
+    /** What the memory-pressure watch calls this host. */
+    private static final String NAME = "build-script host";
 
     /** How long a cancelled script may take to stop before its host is killed instead. */
     static final Duration CANCEL_GRACE = Duration.ofSeconds(2);
@@ -366,7 +357,7 @@ final class KtsSession {
         cmd.add("-cp");
         cmd.add(Classpaths.join(cp));
         cmd.add("cc.jumpkick.kts.JkKtsHostKt");
-        cmd = withPlannedHeap(cmd, plannedHeapFlag(LearnedHeaps.engine(), heapKey()));
+        cmd = withHeap(cmd);
 
         ProcessBuilder pb = JavaHomes.underJdk(new ProcessBuilder(cmd), JavaHomes.runningJavaHome());
         // Not redirectErrorStream: the child's stdout carries the protocol, and a JVM warning on
@@ -378,51 +369,25 @@ final class KtsSession {
         return pb;
     }
 
-    /**
-     * {@code -Xmx} for {@code key}: the learned peak when one is stored, otherwise {@link
-     * #FIRST_HEAP_BYTES}.
-     */
-    static String plannedHeapFlag(LearnedHeaps heaps, HeapScope.Key key) {
-        long bytes = heaps.choose(key.project(), key.module(), key.kind(), key.jdk(), FIRST_HEAP_BYTES);
-        long mib = Math.max(1, bytes / (1024L * 1024L));
-        return "-Xmx" + mib + "m";
-    }
-
-    /** Insert a jk-planned heap and {@code ExitOnOutOfMemoryError} after the java binary. */
-    static List<String> withPlannedHeap(List<String> command, String flag) {
-        JvmOptions.notePlannedHeap(flag);
+    /** Insert {@link #HEAP_BYTES} and {@code ExitOnOutOfMemoryError} after the java binary. */
+    static List<String> withHeap(List<String> command) {
         List<String> out = new ArrayList<>(command.size() + 2);
         out.add(command.get(0));
-        out.add(flag);
+        out.add("-Xmx" + (HEAP_BYTES >> 20) + "m");
         out.add("-XX:+ExitOnOutOfMemoryError");
         if (command.size() > 1) out.addAll(command.subList(1, command.size()));
         return out;
     }
 
-    /** The key the host's GC log is filed under. The project is the state dir, stable per machine. */
-    static HeapScope.Key heapKey() {
-        return new HeapScope.Key(
-                JkDirs.state(),
-                HEAP_MODULE,
-                HeapScope.KTS_HOST,
-                Runtime.version().feature());
-    }
-
     private static KtsSession start() throws IOException, InterruptedException {
         // Not registered for request cancel: this host outlives the build that started it and is
-        // reused by later builds. The idle reaper and the shutdown hook own it. It is still contained.
-        // The scope is what files the host's peak when it exits, so the next start is learned.
-        return HeapScope.fork(heapKey(), KtsSession::startBound);
-    }
-
-    private static KtsSession startBound() throws IOException, InterruptedException {
-        AtomicReference<@Nullable KtsSession> started = new AtomicReference<>();
+        // reused by later builds. The idle reaper and the shutdown hook own it.
         WorkerCommands commands = WorkerCommands.open();
         ProcessBuilder pb = hostProcess();
         commands.attach(pb);
         Process p;
         try {
-            p = JobWorkers.startResident(pb, new LeaseResident(LEASE_NAME, () -> yieldLease(started)));
+            p = ChildEnv.start(pb);
         } catch (IOException | RuntimeException e) {
             commands.close();
             throw e;
@@ -430,9 +395,8 @@ final class KtsSession {
         PluginProcess.closeStdin(p);
         try {
             registerShutdownHook();
-            HostPressure.register(LEASE_NAME, KtsSession::shedIdle);
+            HostPressure.register(NAME, KtsSession::shedIdle);
             KtsSession session = new KtsSession(p, commands);
-            started.set(session);
             String ready = session.replies.poll(START_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
             // The host connects before it says READY, so the connection is already waiting.
             if (!"READY".equals(ready) || !commands.connect(START_TIMEOUT)) {
@@ -496,19 +460,6 @@ final class KtsSession {
             current = null;
             session.exit();
             return 1;
-        }
-    }
-
-    /**
-     * The lease ledger needs this host's memory for a waiting fork. Taking {@link #LOCK} lets a
-     * script in flight finish first; the next script starts a fresh host.
-     */
-    private static void yieldLease(AtomicReference<@Nullable KtsSession> started) {
-        synchronized (LOCK) {
-            KtsSession session = started.get();
-            if (session == null || current != session) return;
-            current = null;
-            session.exit();
         }
     }
 

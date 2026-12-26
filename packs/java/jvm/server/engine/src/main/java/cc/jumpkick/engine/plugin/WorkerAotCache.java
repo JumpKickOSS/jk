@@ -6,6 +6,7 @@ import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.host.AtomicWrites;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
@@ -39,8 +40,7 @@ import org.jspecify.annotations.Nullable;
  * {@code <state>/aot/<tool>-<jk-version>-<jdk tag>-<key>.aot}, mapped when present, otherwise one
  * background recording per key per engine process. A worker on an older JDK, or a Graal one, runs
  * without a cache. How long a cache lives is {@link StartupCaches}' business: another jk version's
- * goes at engine start, a snapshot jk's once unmapped for 12 hours, a release's only when the disk is
- * nearly full or {@code jk storage clean} asks. {@code JK_WORKER_AOT=off} (or
+ * goes when a cache lands, a snapshot jk's once unmapped for 12 hours, a release's only when {@code jk storage clean} asks. {@code JK_WORKER_AOT=off} (or
  * {@code -Djk.worker.aot=off}) turns mapping and recording off; HotSpot 25+ only.
  */
 public final class WorkerAotCache {
@@ -222,8 +222,8 @@ public final class WorkerAotCache {
             scratch = Files.createTempDirectory("jk-worker-aot-");
             Files.createDirectories(scratch.resolve("out"));
             // Not registered for request cancel: a cancelled build must not kill the recording the
-            // next build maps. The trainer is still contained.
-            p = JobWorkers.startDetached(new ProcessBuilder(trainer.command(tmp, scratch))
+            // next build maps.
+            p = ChildEnv.start(new ProcessBuilder(trainer.command(tmp, scratch))
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .redirectError(ProcessBuilder.Redirect.DISCARD));
             Log.info("jk engine: recording a startup cache for the " + what + " (pid " + p.pid() + ")");

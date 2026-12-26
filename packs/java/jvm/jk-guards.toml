@@ -824,7 +824,7 @@ kind       = "forbid"
 scope      = ["server/*", "shared/*"]
 signatures = ["java.lang.ProcessBuilder#start(**)", "java.lang.ProcessBuilder#startPipeline(**)", "java.lang.Runtime#exec(**)"]
 owner      = "cc.jumpkick.host.ChildEnv"
-instead    = "ChildEnv.start(pb); JobWorkers.start(pb) for a job's child, Processes.capture(pb) for a captured one"
+instead    = "ChildEnv.start(pb), or Processes.capture(pb) for a captured one"
 why        = "a process started from the engine's own environment is handed the cache key seed and the credentials the shell that started the engine exported"
 
 # G42. The mirror of G37 for the write direction: every hand-rolled tree copy shared the same three
@@ -1125,7 +1125,7 @@ in     = "cc.jumpkick.runtime.base.KtsSession#<init>"
 reason = "the .kts host outlives any one build: its reader carries no request"
 
 [[guards.request-thread-carries-session.allow]]
-in     = "cc.jumpkick.runtime.base.KtsSession#startBound"
+in     = "cc.jumpkick.runtime.base.KtsSession#start"
 reason = "the .kts host outlives any one build: its reaper carries no request"
 
 [[guards.request-thread-carries-session.allow]]
@@ -1267,22 +1267,6 @@ in     = "cc.jumpkick.host.ChildEnv#UNCLAIMED"
 reason = "live registry: one sink per class loader of a plugin loaded into the pack host (jk's lint and Quarkus), weakly keyed; empty in the engine"
 
 [[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.engine.plugin.MemoryHolds#BUILDS"
-reason = "live registry: each job's running and memory-waiting forks and its hold, removed once it has none"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.engine.plugin.StepWaits#STEPS"
-reason = "live registry: each running step's forks and waits, removed once it has none"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.engine.plugin.MemoryHolds#TOTAL_NANOS"
-reason = "live registry: each recent run's total time on hold, read as it is journaled, at most 256"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.engine.plugin.MemoryHolds#listener"
-reason = "seam: the engine's hold listener, wired once at startup"
-
-[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.config.TrimRegistry#MEMOS"
 reason = "live registry: every memo that can trim itself, held weakly"
 
@@ -1337,10 +1321,6 @@ reason = "seam: null in production; a test pins the pressure level"
 [[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.engine.plugin.HostPressure#sysctlbyname"
 reason = "engine-process fact: libc's sysctlbyname handle, looked up once"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.engine.plugin.JvmOptions#enginePlan"
-reason = "engine-process fact: the engine's own worker budget, planned at start for its core count and again by a caller with no request of its own; a build that plans carries its plan on its request"
 
 [[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.engine.plugin.MemoryProbe#cached"
@@ -1633,10 +1613,6 @@ reason = "the lock a guard run was handed, read by the rules it judges on pool t
 [[guards.carried-value-owners.allow]]
 in     = "shared/jk-api/src/main/java/cc/jumpkick/run/StepScope.java"
 reason = "the step a task reports to, and its locals"
-
-[[guards.carried-value-owners.allow]]
-in     = "server/engine/src/main/java/cc/jumpkick/engine/plugin/HeapScope.java"
-reason = "the heap key a forked worker learns its peak under"
 
 [[guards.carried-value-owners.allow]]
 in     = "server/engine/src/main/java/cc/jumpkick/task/ProjectedFiles.java"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime.base;
 
-import cc.jumpkick.engine.plugin.JobWorkers;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
@@ -149,7 +149,7 @@ final class KtsHostJar {
             cmd.add(src.toString());
             ProcessBuilder pb = JavaHomes.underJdk(new ProcessBuilder(cmd), JavaHomes.runningJavaHome());
             pb.redirectErrorStream(true);
-            Processes.Captured c = Processes.capture(pb, JobWorkers.start(pb), COMPILE_TIMEOUT);
+            Processes.Captured c = Processes.capture(pb, ChildEnv.start(pb), COMPILE_TIMEOUT);
             if (c.timedOut()) {
                 throw new IllegalStateException("[java.build] logic: compiling the .kts host took over "
                         + COMPILE_TIMEOUT.toMinutes() + " minutes");

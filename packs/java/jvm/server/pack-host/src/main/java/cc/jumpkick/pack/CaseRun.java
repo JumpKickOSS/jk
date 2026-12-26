@@ -4,7 +4,6 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.engine.plugin.HeapLadder;
 import cc.jumpkick.engine.plugin.WorkerCommands;
-import cc.jumpkick.engine.plugin.WorkerLeases;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Os;
@@ -617,18 +616,18 @@ final class CaseRun {
                     : kept.isEmpty()
                             ? "the test JVM"
                             : "the test JVM (" + kept.size() + " classes it finished green are kept)";
-            Long next = HeapLadder.next(ranOut, 0, ceiling);
+            Long next = HeapLadder.next(ranOut, ceiling);
             if (next == null) {
                 diagnostic(
                         "error",
                         "java:test-heap",
-                        who + " " + HeapLadder.ranOut(ranOut, 0, ceiling) + "; raise -Xmx in [java.test] jvm-args");
+                        who + " " + HeapLadder.ranOut(ranOut, ceiling) + "; raise -Xmx in [java.test] jvm-args");
                 return exit;
             }
             long more = TestJvms.perJvm(next) - held;
             if (more > 0) {
-                String why = who + " ran out of " + WorkerLeases.format(ranOut.getLast()) + " of heap, to run again at "
-                        + WorkerLeases.format(next);
+                String why = who + " ran out of " + HeapLadder.format(ranOut.getLast()) + " of heap, to run again at "
+                        + HeapLadder.format(next);
                 Map<String, Object> r;
                 try {
                     r = x.rpc.call("worker/lease", J.obj("exec", x.exec, "bytes", more, "why", why));
@@ -639,7 +638,7 @@ final class CaseRun {
                     diagnostic(
                             "error",
                             "java:test-heap",
-                            who + " " + HeapLadder.ranOut(ranOut, 0, 0) + "; jkd leased no more ("
+                            who + " " + HeapLadder.ranOut(ranOut, 0) + "; jkd leased no more ("
                                     + J.str(r, "refused", "refused") + "); raise -Xmx in [java.test] jvm-args");
                     return exit;
                 }
@@ -648,8 +647,8 @@ final class CaseRun {
             diagnostic(
                     "info",
                     "java:test-heap",
-                    who + " ran out of heap at " + WorkerLeases.format(ranOut.getLast()) + "; running it again at "
-                            + WorkerLeases.format(next)
+                    who + " ran out of heap at " + HeapLadder.format(ranOut.getLast()) + "; running it again at "
+                            + HeapLadder.format(next)
                             + (unmarked.getAndSet(false) ? " (it left no heap mark: read from its last words)" : ""));
             heapOverride = next;
             climbedTo = next;

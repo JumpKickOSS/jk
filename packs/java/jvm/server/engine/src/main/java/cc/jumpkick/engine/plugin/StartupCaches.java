@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * How long the workers' JEP 514 startup caches under {@code <state>/aot/} live ({@link
  * WorkerAotCache}). Each file's name carries the jk version that recorded it. Starting a worker
- * with a cache touches it ({@link JobWorkers}), so a cache's mtime says when it was last mapped.
+ * with a cache touches it ({@link WorkerAotCache#flags}), so a cache's mtime says when it was last mapped.
  *
  * <ul>
  *   <li>Another jk version's cache can never map again and goes, a snapshot's under a release and a
@@ -37,10 +37,8 @@ import org.jspecify.annotations.Nullable;
  *   <li>Under a release nothing goes by age.
  * </ul>
  *
- * <p>{@link #sweep} runs at engine start, when a worker cache lands and on the engine's 12 h
- * maintenance cycle. Never deleted ({@link #inUse}): a cache a live worker of this engine was
- * started with, from the engine's own lease ledger ({@link WorkerLeases.Ledger#mappedCaches}, on
- * every OS); the one this process maps; and one it is recording.
+ * <p>{@link #sweep} runs when a worker cache lands. Never deleted ({@link #inUse}): the cache this
+ * process maps, and one it is recording.
  * Where the OS shows other processes' arguments (macOS, Linux; never Windows) a cache another
  * process names in {@code -XX:AOTCache=} counts too. Another engine of the same home is otherwise
  * covered by mtime: it touched what it maps when it started each process, and its own sweeps touch
@@ -124,7 +122,7 @@ public final class StartupCaches {
     /** The version and snapshot rules over this home's caches; best-effort, says what went. */
     public static void sweepQuietly(Consumer<String> log) {
         try {
-            Set<Path> held = inUse(WorkerLeases.engine(), OTHER_PROCESSES);
+            Set<Path> held = inUse(OTHER_PROCESSES);
             touch(held);
             String running = running();
             Report r = sweep(JkDirs.state(), running, held, Clock.SYSTEM.millis(), DELETE, RECORDERS);
@@ -242,36 +240,16 @@ public final class StartupCaches {
     }
 
     /**
-     * What must stay: the caches live workers of this engine were started with ({@code workers},
-     * the engine's lease ledger), the one this process maps (its own JVM flags), those it is
+     * What must stay: the one this process maps (its own JVM flags), those it is
      * recording, and any cache {@code others} names in {@code -XX:AOTCache=} (another engine of the
      * home and its workers, where the OS shows their arguments).
      */
-    static Set<Path> inUse(WorkerLeases.Ledger workers, CommandLines others) {
+    static Set<Path> inUse(CommandLines others) {
         Set<Path> held = new HashSet<>();
-        for (Path p : workers.mappedCaches()) held.add(normal(p));
         held.addAll(mappedBy(ManagementFactory.getRuntimeMXBean().getInputArguments()));
         for (List<String> args : others.read()) held.addAll(mappedBy(args));
         for (Path p : WorkerAotCache.training()) held.add(normal(p));
         return held;
-    }
-
-    /**
-     * The startup caches of this home {@code command} maps, each touched so its mtime says it was
-     * mapped now: what {@link JobWorkers} lists on a worker's lease as it starts it. A cache outside
-     * {@code <state>/aot} (an application's own, under its target)
-     * is neither listed nor touched.
-     */
-    static Set<Path> mapping(List<String> command) {
-        Set<Path> mapped = mappedBy(command);
-        if (mapped.isEmpty()) return mapped;
-        Path ours = normal(dir(JkDirs.state()));
-        Set<Path> out = new HashSet<>();
-        for (Path p : mapped) {
-            if (ours.equals(p.getParent())) out.add(p);
-        }
-        touch(out);
-        return out;
     }
 
     /** The caches {@code args}, one process's command line, maps. */

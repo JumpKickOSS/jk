@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import cc.jumpkick.engine.plugin.JobWorkers;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.DomXml;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.Processes;
@@ -131,7 +131,7 @@ public final class CoverageTools {
                                 reportCommand(javaHome, tools.cliJar(), exec, classDirs, sourceDirs, xml, html, name)),
                         javaHome)
                 .redirectErrorStream(true);
-        Process process = JobWorkers.start(pb);
+        Process process = ChildEnv.start(pb);
         Processes.Captured c = Processes.capture(pb, process, REPORT_TIMEOUT);
         int exit = c.exit();
         String output = c.timedOut()

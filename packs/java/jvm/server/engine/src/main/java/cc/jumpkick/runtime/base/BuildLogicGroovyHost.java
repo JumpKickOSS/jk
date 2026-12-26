@@ -4,11 +4,11 @@ package cc.jumpkick.runtime.base;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.config.StampedMemo.FileStamp;
-import cc.jumpkick.engine.plugin.JobWorkers;
 import cc.jumpkick.engine.plugin.PluginProcess;
 import cc.jumpkick.engine.plugin.WorkerAotCache;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.CacheTree;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
@@ -118,7 +118,7 @@ public final class BuildLogicGroovyHost {
         ProcessBuilder pb = JavaHomes.underJdk(new ProcessBuilder(cmd), JavaHomes.runningJavaHome());
         pb.redirectErrorStream(true);
         pb.directory(projectDir.toFile());
-        Process p = JobWorkers.start(pb);
+        Process p = ChildEnv.start(pb);
         // A script that reads System.in reads end-of-input rather than waiting on an open pipe.
         PluginProcess.closeStdin(p);
         // Drained on a thread of its own so this one can watch the cancel probe between

@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * jkd for them, as jk's launcher decides it: a suite is split by top-level class over {@code jvms}
  * JVMs that pull the next class from one queue ({@code TestRunner --pull}); their number follows
  * the suite's recorded class walls ({@link TestWorkers#autoCount}); each JVM is leased its heap
- * plus jk's overhead ({@code WorkerLeases}: the larger of 160 MiB and an eighth of the heap).
+ * plus jk's overhead (the larger of 160 MiB and an eighth of the heap).
  * Nothing is reused across suites: a suite's JVMs are its own, as under jk's engine. The {@code
  * junit} worker that drives them is warm and drives many suites at once, one thread each; the
  * test action declares its JVMs as the processes it starts ({@code cost.childBytes}), which jkd
@@ -33,15 +33,14 @@ import java.util.function.Consumer;
 final class TestJvms {
 
     /**
-     * The most a first heap asks for, however large the budget: jk's engine's ({@code
-     * LearnedHeaps.FIRST_CAP_BYTES}).
+     * The most a first heap asks for, however large the budget.
      */
     static final long FIRST_CAP = 2L << 30;
 
-    /** The least heap the pack plans a test JVM: jk's engine's ({@code LearnedHeaps.FLOOR_BYTES}). */
+    /** The least heap the pack plans a test JVM. */
     static final long HEAP_FLOOR = 256L << 20;
 
-    /** Planned heaps are whole multiples of this ({@code LearnedHeaps.STEP_BYTES}). */
+    /** Planned heaps are whole multiples of this. */
     static final long HEAP_STEP = 64L << 20;
 
     /**
@@ -53,8 +52,7 @@ final class TestJvms {
 
     /**
      * What one test JVM is expected to hold before any run of its suite was measured: what jkd sets
-     * aside for it ({@code cost.childReserveBytes}), apart from its ceiling; jk's engine's prior for
-     * a JVM it had not seen ({@code LearnedHeaps.PRIOR_BYTES}). Once a run's peak is remembered,
+     * aside for it ({@code cost.childReserveBytes}), apart from its ceiling. Once a run's peak is remembered,
      * jkd reserves that instead, and it charges what is resident when that is more.
      */
     static final long EXPECTED_PER_JVM = 512L << 20;
@@ -199,8 +197,7 @@ final class TestJvms {
     }
 
     /**
-     * The heap of a test JVM whose suite sets none, as jk's engine sizes a test JVM it has not seen
-     * ({@code LearnedHeaps.firstHeap}, under its {@code testCeiling}): a quarter of {@code budget},
+     * The heap of a test JVM whose suite sets none and no run has measured: a quarter of {@code budget},
      * at most {@link #FIRST_CAP}, a whole multiple of {@link #HEAP_STEP}, at least {@link
      * #HEAP_FLOOR}, and no more than a quarter of the host's {@code ram} (the most a test JVM climbs
      * to). A heap is a ceiling, not what the JVM holds: it starts at {@link #INITIAL_HEAP} and

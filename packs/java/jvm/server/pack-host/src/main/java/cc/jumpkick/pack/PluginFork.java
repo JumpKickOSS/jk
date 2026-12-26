@@ -5,7 +5,6 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.engine.plugin.HeapLadder;
 import cc.jumpkick.engine.plugin.WorkerFate;
-import cc.jumpkick.engine.plugin.WorkerLeases;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
@@ -697,8 +696,8 @@ final class PluginFork {
                 return r;
             }
             long next = memory * 2;
-            String why = who + ": a tool it forked ran out of heap on " + WorkerLeases.format(memory)
-                    + " of memory, to run again on " + WorkerLeases.format(next);
+            String why = who + ": a tool it forked ran out of heap on " + HeapLadder.format(memory)
+                    + " of memory, to run again on " + HeapLadder.format(next);
             Map<String, Object> granted;
             try {
                 granted = x.rpc.call("worker/lease", J.obj("exec", x.exec, "bytes", next - memory, "why", why));

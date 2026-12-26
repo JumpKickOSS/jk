@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.test;
 
-import cc.jumpkick.engine.plugin.JobWorkers;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.jdk.JdkFingerprint;
 import java.io.BufferedReader;
@@ -26,9 +26,6 @@ import org.jspecify.annotations.Nullable;
  * JVM of the engine's JDK with a heap of its own, never in the engine's. The child writes each wanted
  * event as a line to a file the engine then streams; a child that runs out of its heap, fails or
  * passes {@link #TIMEOUT_SECONDS} leaves the recording unread, with the reason.
- *
- * <p>The child is a jk worker ({@link JobWorkers#start}): its heap is leased from the host's memory
- * like any other worker's, so it waits its turn rather than overbooking the machine.
  */
 public final class RecordingDump {
 
@@ -67,7 +64,7 @@ public final class RecordingDump {
             }
             ProcessBuilder pb =
                     new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile());
-            Process child = JobWorkers.start(pb);
+            Process child = ChildEnv.start(pb);
             boolean done;
             try {
                 done = child.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
