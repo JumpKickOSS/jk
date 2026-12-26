@@ -44,23 +44,11 @@ class WireKeyClosureTest {
     /** The scripts jk runs inside Gradle, whose output jk decodes. */
     private static final String GRADLE_SCRIPTS = "**/src/main/resources/**/*.gradle";
 
-    /**
-     * The one read written by tests alone: {@code sourceOutput} is a field of the Java compiler's
-     * spec-file entry (JavaIncrementalCompiler), which nothing but its tests calls. It goes with
-     * that entry.
-     */
-    private static final String PLUGIN_SPEC =
-            "shared/plugin-sdk/src/main/java/cc/jumpkick/plugin/protocol/PluginSpec.java:";
-
     @Test
     void every_json_key_read_is_written_somewhere_in_the_tree() {
         RepoText text = HouseTree.checkout();
         assertThat(reads(text).keySet()).as("keys read by literal").hasSizeGreaterThan(40);
-        List<String> orphans = new ArrayList<>(orphans(text));
-        assertThat(orphans.removeIf(site -> site.startsWith("\"sourceOutput\" at " + PLUGIN_SPEC)))
-                .as("the exception for sourceOutput is deleted once nothing needs it")
-                .isTrue();
-        assertThat(orphans)
+        assertThat(orphans(text))
                 .as("each reads a JSON key nothing in the tree writes: delete the read, or spell it as its writer does")
                 .isEmpty();
     }

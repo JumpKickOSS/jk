@@ -108,7 +108,7 @@ public final class ZincJavaCompiler {
 
     /**
      * The producer analyses of a resident host's compiles, decoded once and shared by every compile
-     * of the process, as {@link CompileServer}'s are; emptied by {@link #trimResident}.
+     * of the process; emptied by {@link #trimResident}.
      */
     private static final ProducerAnalysisCache RESIDENT_PRODUCERS = ProducerAnalysisCache.sizedToHeap();
 
@@ -606,7 +606,6 @@ public final class ZincJavaCompiler {
                     List.of(new Diag("ERROR", null, 0, 0, "incremental compile I/O failed: " + Errors.text(e))),
                     List.of());
         } catch (CompileFailed failed) {
-            CompileCancel.rethrowIfCancelled(failed);
             // The reporter's own rows carry javac's keys; the problems on the throw are the same
             // rows without them, so they stand in only when the reporter logged nothing.
             List<Diag> diags = new ArrayList<>(reporter.diagnostics());
@@ -619,7 +618,6 @@ public final class ZincJavaCompiler {
             }
             return new Result(false, diags, javac == null ? List.of() : javac.compiledSources());
         } catch (RuntimeException e) {
-            CompileCancel.rethrowIfCancelled(e);
             return new Result(false, List.of(new Diag("ERROR", null, 0, 0, crashed(e))), List.of());
         } finally {
             processors.release();

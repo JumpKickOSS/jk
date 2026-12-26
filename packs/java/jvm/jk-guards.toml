@@ -417,10 +417,6 @@ in     = "plugins/groovy-compiler/src/main/java/cc/jumpkick/groovy/compiler/Groo
 reason = "the pack host runs this worker in its own JVM and reads its replies as records, so the prefix has the one end that names the worker"
 
 [[guards.wire-prefix-pairs.allow]]
-in     = "plugins/java-compiler/src/main/java/cc/jumpkick/java/compiler/JavaIncrementalCompiler.java"
-reason = "the pack host runs this worker in its own JVM and reads its replies as records, so the prefix has the one end that names the worker"
-
-[[guards.wire-prefix-pairs.allow]]
 in     = "plugins/kotlin-compiler/src/main/java/cc/jumpkick/kotlin/compiler/KotlinCompiler.java"
 reason = "the pack host runs this worker in its own JVM and reads its replies as records, so the prefix has the one end that names the worker"
 

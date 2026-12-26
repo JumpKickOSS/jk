@@ -4,14 +4,8 @@ package cc.jumpkick.java.compiler;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.plugin.ProtocolWriter;
-import cc.jumpkick.plugin.protocol.PluginProtocol;
-import cc.jumpkick.plugin.protocol.SpecWriter;
 import cc.jumpkick.testing.Symlinks;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,11 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Drives the plugin's protocol end-to-end (in-process via {@link JavaIncrementalCompiler#run}): a real
- * annotation processor is ServiceLoader-discovered from a processor path, runs, and its
- * generated-file provenance is reported as JSONL.
+ * Incremental compiles with a real annotation processor, ServiceLoader-discovered from a processor
+ * path: what it generates is recorded, kept, pruned and regenerated.
  */
-class JavaIncrementalCompilerTest {
+class ZincProcessorCompileTest {
 
     @Test
     void compiles_with_processor_and_reports_provenance(@TempDir Path dir) throws Exception {
@@ -79,28 +72,14 @@ class JavaIncrementalCompilerTest {
 
         Path classOut = dir.resolve("classes");
         Path genOut = dir.resolve("gen-src");
-        Path spec = dir.resolve("spec.txt");
-        Files.write(
-                spec,
-                new SpecWriter()
-                        .op(PluginProtocol.OP_COMPILE, null, "jk-java-compiler")
-                        .configInt("release", 21)
-                        .layout(Map.of("classesDir", classOut, "sourceOutput", genOut))
-                        .source(src.toAbsolutePath())
-                        .cp(procDir, PluginProtocol.ROLE_COMPILE) // resolves @gen.Gen
-                        .cp(procDir, PluginProtocol.ROLE_PROCESSOR)
-                        .lines());
+        ZincJavaCompiler.Result r = compile(procDir, classOut, genOut, dir.resolve("zinc-work"), src);
 
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        int code = JavaIncrementalCompiler.compileSpec(
-                spec, new ProtocolWriter(new PrintStream(buf, true, StandardCharsets.UTF_8), "##JKJC:"));
-        String out = buf.toString(StandardCharsets.UTF_8);
-
-        assertThat(code).isZero();
-        assertThat(out).contains("\"t\":\"result\",\"status\":\"OK\"");
-        assertThat(out).contains("\"t\":\"provenance\"");
-        assertThat(out).contains("WidgetGen");
-        assertThat(out).contains("Widget.java");
+        assertThat(r.success()).isTrue();
+        assertThat(r.generated()).hasSize(1);
+        r.generated().forEach((generated, origins) -> {
+            assertThat(generated.toString()).contains("WidgetGen");
+            assertThat(origins).singleElement().satisfies(o -> assertThat(o).endsWith(Path.of("Widget.java")));
+        });
         assertThat(classOut.resolve("app/WidgetGen.class")).isRegularFile();
     }
 
@@ -123,18 +102,18 @@ class JavaIncrementalCompilerTest {
         Path genOut = dir.resolve("gen-src");
         Path workdir = dir.resolve("zinc-work");
 
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, base, user))
+        assertThat(compile(procDir, classOut, genOut, workdir, base, user).success())
                 .as("first compile")
-                .isZero();
+                .isTrue();
 
         // Change Base's return type so Zinc recompiles Base, then discovers User depends on the
         // changed signature and must follow — a second javac round inside one invocation. User
         // widens to long, so it stays well-typed and only the round count differs.
         Files.writeString(base, "package app; public class Base { public long n() { return 1L; } }");
 
-        String out = captureCompile(dir, procDir, classOut, genOut, workdir, base, user);
-        assertThat(out).doesNotContain("Cannot call init more than once");
-        assertThat(out).contains("\"t\":\"result\",\"status\":\"OK\"");
+        ZincJavaCompiler.Result r = compile(procDir, classOut, genOut, workdir, base, user);
+        assertThat(r.diagnostics()).noneMatch(d -> d.message().contains("Cannot call init more than once"));
+        assertThat(r.success()).isTrue();
     }
 
     /**
@@ -154,54 +133,41 @@ class JavaIncrementalCompilerTest {
         Path classOut = dir.resolve("classes");
         Path genOut = dir.resolve("gen-src");
         Path workdir = dir.resolve("zinc-work");
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, widget))
+        assertThat(compile(procDir, classOut, genOut, workdir, widget).success())
                 .as("first compile")
-                .isZero();
+                .isTrue();
         Path generated = genOut.resolve("app/WidgetGen.java");
         assertThat(generated).content().contains("return 1;");
 
         writeGenProcessor(procDir, "public int version() { return 2; }");
 
-        String out = captureCompile(dir, procDir, classOut, genOut, workdir, widget);
-        assertThat(out).contains("\"t\":\"result\",\"status\":\"OK\"");
-        assertThat(out).as("the whole compile says why").contains("\"reason\":\"annotation processors changed\"");
+        ZincJavaCompiler.Result r = compile(procDir, classOut, genOut, workdir, widget);
+        assertThat(r.success()).isTrue();
+        assertThat(r.fullReason()).as("the whole compile says why").isEqualTo("annotation processors changed");
         assertThat(generated).content().contains("return 2;");
         assertThat(classOut.resolve("app/WidgetGen.class")).isRegularFile();
 
         // Nothing changed since: the analysis is kept and the compile stays incremental.
-        assertThat(captureCompile(dir, procDir, classOut, genOut, workdir, widget))
-                .contains("\"t\":\"result\",\"status\":\"OK\"")
-                .doesNotContain("\"reason\"");
+        ZincJavaCompiler.Result again = compile(procDir, classOut, genOut, workdir, widget);
+        assertThat(again.success()).isTrue();
+        assertThat(again.fullReason()).isEmpty();
         assertThat(generated).content().contains("return 2;");
     }
 
     @Test
-    void zinc_compile_emits_compiled_source_list(@TempDir Path dir) throws Exception {
+    void a_compile_names_the_sources_it_compiled(@TempDir Path dir) throws Exception {
         Path src = dir.resolve("src/a/Hello.java");
         Files.createDirectories(src.getParent());
         Files.writeString(src, "package a; public class Hello { public int n() { return 1; } }");
         Path classOut = dir.resolve("classes");
         Path workdir = dir.resolve("zinc-work");
-        Path spec = dir.resolve("spec.txt");
-        Files.write(
-                spec,
-                new SpecWriter()
-                        .op(PluginProtocol.OP_COMPILE, null, "jk-java-compiler")
-                        .configInt("release", 25)
-                        .layout(Map.of("classesDir", classOut, "sourceOutput", dir.resolve("gen"), "workdir", workdir))
-                        .source(src.toAbsolutePath())
-                        .lines());
 
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        int code = JavaIncrementalCompiler.compileSpec(
-                spec, new ProtocolWriter(new PrintStream(buf, true, StandardCharsets.UTF_8), "##JKJC:"));
-        String out = buf.toString(StandardCharsets.UTF_8);
+        ZincJavaCompiler.Result r = ZincJavaCompiler.compileJava(new JavaCompileJob(
+                List.of(src), List.of(), classOut, workdir, dir.resolve("gen"), 25, List.of(), List.of()));
 
-        assertThat(code).isZero();
-        assertThat(out).contains("\"t\":\"result\"");
-        assertThat(out).contains("\"status\":\"OK\"");
-        assertThat(out).contains("\"compiled\":[");
-        assertThat(out).contains("Hello.java");
+        assertThat(r.success()).isTrue();
+        assertThat(r.compiledSources()).singleElement().satisfies(p -> assertThat(p)
+                .endsWith(Path.of("Hello.java")));
         assertThat(classOut.resolve("a/Hello.class")).isRegularFile();
         assertThat(workdir.resolve("zinc")).isRegularFile();
     }
@@ -222,18 +188,18 @@ class JavaIncrementalCompilerTest {
         Path genOut = dir.resolve("gen-src");
         Path workdir = dir.resolve("zinc-work");
 
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, src))
+        assertThat(compile(procDir, classOut, genOut, workdir, src).success())
                 .as("first compile")
-                .isZero();
+                .isTrue();
         assertThat(genOut.resolve("app/WidgetGen.java")).isRegularFile();
         assertThat(classOut.resolve("app/WidgetGen.class")).isRegularFile();
         assertThat(GeneratedProvenance.ledgerFor(classOut)).isRegularFile();
 
         // Same class, no annotation: the processor generates nothing this round.
         Files.writeString(src, "package app; public class Widget {}");
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, src))
+        assertThat(compile(procDir, classOut, genOut, workdir, src).success())
                 .as("second compile")
-                .isZero();
+                .isTrue();
 
         assertThat(genOut.resolve("app/WidgetGen.java")).doesNotExist();
         assertThat(classOut.resolve("app/WidgetGen.class")).doesNotExist();
@@ -258,15 +224,15 @@ class JavaIncrementalCompilerTest {
         Path genOut = dir.resolve("gen-src");
         Path workdir = dir.resolve("zinc-work");
 
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, widget, other))
+        assertThat(compile(procDir, classOut, genOut, workdir, widget, other).success())
                 .as("first compile")
-                .isZero();
+                .isTrue();
         assertThat(classOut.resolve("app/WidgetGen.class")).isRegularFile();
 
         Files.delete(widget);
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, other))
+        assertThat(compile(procDir, classOut, genOut, workdir, other).success())
                 .as("second compile")
-                .isZero();
+                .isTrue();
 
         assertThat(classOut.resolve("app/Widget.class")).doesNotExist();
         assertThat(genOut.resolve("app/WidgetGen.java")).doesNotExist();
@@ -299,15 +265,15 @@ class JavaIncrementalCompilerTest {
         Path genOut = link.resolve("gen-src");
         Path workdir = link.resolve("zinc-work");
 
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, src))
+        assertThat(compile(procDir, classOut, genOut, workdir, src).success())
                 .as("first compile")
-                .isZero();
+                .isTrue();
         assertThat(classOut.resolve("app/WidgetGen.class")).isRegularFile();
 
         Files.writeString(src, "package app; public class Widget {}");
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, src))
+        assertThat(compile(procDir, classOut, genOut, workdir, src).success())
                 .as("second compile")
-                .isZero();
+                .isTrue();
 
         // Through the link and through the real path: one file, and it is gone either way.
         assertThat(classOut.resolve("app/WidgetGen.class")).doesNotExist();
@@ -363,18 +329,18 @@ class JavaIncrementalCompilerTest {
         Path classOut = target.resolve("classes");
         Path genOut = target.resolve("generated-sources/annotations");
         Path workdir = dir.resolve("cache/incremental/compile-java");
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, widget, other))
+        assertThat(compile(procDir, classOut, genOut, workdir, widget, other).success())
                 .as("first compile")
-                .isZero();
+                .isTrue();
 
         cleanAndRestore(dir, target, classOut);
         Files.writeString(other, "package app; public class Other { int n() { return 1; } }");
 
-        assertThat(planOf(dir, procDir, classOut, genOut, workdir, widget, other))
-                .contains("\"outcome\":\"incremental\"");
-        String out = captureCompile(dir, procDir, classOut, genOut, workdir, widget, other);
-        assertThat(out).contains("\"t\":\"result\",\"status\":\"OK\"").contains("Other.java");
-        assertThat(out).doesNotContain("Widget.java");
+        ZincJavaCompiler.Result r = compile(procDir, classOut, genOut, workdir, widget, other);
+        assertThat(r.success()).isTrue();
+        assertThat(r.fullReason()).isEmpty();
+        assertThat(r.compiledSources()).singleElement().satisfies(p -> assertThat(p)
+                .endsWith(Path.of("Other.java")));
         assertThat(classOut.resolve("app/Widget.class")).isRegularFile();
     }
 
@@ -396,9 +362,9 @@ class JavaIncrementalCompilerTest {
         Path genOut = target.resolve("generated-sources/annotations");
         Path workdir = dir.resolve("cache/incremental/compile-java");
 
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, widget, other))
+        assertThat(compile(procDir, classOut, genOut, workdir, widget, other).success())
                 .as("first compile")
-                .isZero();
+                .isTrue();
         assertThat(classOut.resolve(generated)).isRegularFile();
 
         cleanAndRestore(dir, target, classOut);
@@ -406,12 +372,12 @@ class JavaIncrementalCompilerTest {
         assertThat(classOut.resolve(generated)).isRegularFile();
 
         Files.writeString(other, "package app; public class Other { int n() { return 1; } }");
-        assertThat(planOf(dir, procDir, classOut, genOut, workdir, widget, other))
-                .contains("\"outcome\":\"full\"")
-                .contains("generated-file ledger missing");
-        assertThat(compileBoth(dir, procDir, classOut, genOut, workdir, widget, other))
+        ZincJavaCompiler.Plan plan = ZincJavaCompiler.planJava(job(procDir, classOut, genOut, workdir, widget, other));
+        assertThat(plan.full()).isTrue();
+        assertThat(plan.reason()).contains("generated-file ledger missing");
+        assertThat(compile(procDir, classOut, genOut, workdir, widget, other).success())
                 .as("compile after the restore")
-                .isZero();
+                .isTrue();
 
         assertThat(classOut.resolve(generated)).isRegularFile();
         assertThat(classOut.resolve("app/Widget.class")).isRegularFile();
@@ -543,56 +509,14 @@ class JavaIncrementalCompilerTest {
         Files.writeString(services, "gen.ClassProc\n");
     }
 
-    /** Exit code of one {@code compileSpec} over {@code sources}, sharing {@code workdir} so Zinc stays incremental. */
-    private static int compileBoth(Path dir, Path procDir, Path classOut, Path genOut, Path workdir, Path... sources)
-            throws Exception {
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        return runSpec(dir, procDir, classOut, genOut, workdir, buf, sources);
+    /** One compile of {@code sources} with {@code procDir}'s processor; {@code workdir} keeps Zinc incremental. */
+    private static ZincJavaCompiler.Result compile(
+            Path procDir, Path classOut, Path genOut, Path workdir, Path... sources) {
+        return ZincJavaCompiler.compileJava(job(procDir, classOut, genOut, workdir, sources));
     }
 
-    /** As {@link #compileBoth} but returns the JSONL the run emitted. */
-    private static String captureCompile(
-            Path dir, Path procDir, Path classOut, Path genOut, Path workdir, Path... sources) throws Exception {
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        runSpec(dir, procDir, classOut, genOut, workdir, buf, sources);
-        return buf.toString(StandardCharsets.UTF_8);
-    }
-
-    private static int runSpec(
-            Path dir,
-            Path procDir,
-            Path classOut,
-            Path genOut,
-            Path workdir,
-            ByteArrayOutputStream buf,
-            Path... sources)
-            throws Exception {
-        return JavaIncrementalCompiler.compileSpec(
-                specFile(dir, procDir, classOut, genOut, workdir, sources),
-                new ProtocolWriter(new PrintStream(buf, true, StandardCharsets.UTF_8), "##JKJC:"));
-    }
-
-    /** The JSONL result of the forecast over the same spec a compile would run. */
-    private static String planOf(Path dir, Path procDir, Path classOut, Path genOut, Path workdir, Path... sources)
-            throws Exception {
-        StringBuilder out = new StringBuilder();
-        JavaIncrementalCompiler.planSpec(
-                specFile(dir, procDir, classOut, genOut, workdir, sources),
-                ProducerAnalysisCache.sizedToHeap(),
-                out::append);
-        return out.toString();
-    }
-
-    private static Path specFile(Path dir, Path procDir, Path classOut, Path genOut, Path workdir, Path... sources)
-            throws IOException {
-        var spec = new SpecWriter()
-                .op(PluginProtocol.OP_COMPILE, null, "jk-java-compiler")
-                .configInt("release", 21)
-                .layout(Map.of("classesDir", classOut, "sourceOutput", genOut, "workdir", workdir));
-        for (Path s : sources) spec = spec.source(s.toAbsolutePath());
-        spec = spec.cp(procDir, PluginProtocol.ROLE_COMPILE).cp(procDir, PluginProtocol.ROLE_PROCESSOR);
-        Path specFile = Files.createTempFile(dir, "spec", ".txt");
-        Files.write(specFile, spec.lines());
-        return specFile;
+    private static JavaCompileJob job(Path procDir, Path classOut, Path genOut, Path workdir, Path... sources) {
+        return new JavaCompileJob(
+                List.of(sources), List.of(procDir), classOut, workdir, genOut, 21, List.of(), List.of(procDir));
     }
 }
