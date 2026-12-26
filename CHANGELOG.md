@@ -2,9 +2,10 @@
 
 One `## <version>` section per release, newest first, written before the tag is pushed. The
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
-GitHub release's notes are that section (`scripts/release/publish.sh`).
+GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
+under `## Unreleased`, which the commit that sets the version renames.
 
-## 0.75.0
+## Unreleased
 
 - **A new dashboard, at the same address** (`jk web`), dark only for now. It shows projects, a run as
   it happens with its failures, a project's files with highlighting, and the daemon's figures and
