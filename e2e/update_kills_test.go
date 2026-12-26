@@ -231,7 +231,8 @@ func leftTemporaries(h *updateHome) []string {
 	for _, g := range []string{"bin/.*", "bin/*.old*", "packs.new-*", "packs.old-*", "versions/.*"} {
 		m, _ := filepath.Glob(filepath.Join(h.e.home, g))
 		for _, x := range m {
-			if filepath.Base(x) == ".lock" {
+			// The locks stay: a file removed under a waiter is a lock two processes hold.
+			if b := filepath.Base(x); b == ".lock" || b == ".download.lock" {
 				continue
 			}
 			out = append(out, strings.TrimPrefix(x, h.e.home+"/"))

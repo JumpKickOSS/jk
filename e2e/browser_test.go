@@ -159,13 +159,14 @@ func TestWaits(t *testing.T) {
 }
 
 // jk builds this repository, its dashboard first and then the jk that embeds it, and that jk serves
-// the page of the same build. npm's packages come from the network, as in the gate's web stage.
+// the page of the same build. Node and npm's packages come from the network, as in the gate's web stage.
 func TestJkBuildsItselfWithItsDashboard(t *testing.T) {
 	if _, err := exec.LookPath("npm"); err != nil {
 		t.Skip("no npm on PATH, which installs the dashboard's packages")
 	}
 	e := newEnv(t)
 	e.timeout = 15 * time.Minute
+	e.online = true
 	dir := copyWorkspace(t)
 	if r := e.jk(dir, "build", "-S"); r.code != 0 {
 		t.Fatalf("jk build of this repository: %s", r)

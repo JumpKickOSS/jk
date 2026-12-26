@@ -181,15 +181,12 @@ class ThirdPartyPluginsTest {
     }
 
     private static ActivePlugin declared(Path dir, String contributes) {
-        PluginDescriptor manifest = PluginDescriptors.parse(
-                """
+        PluginDescriptor manifest = PluginDescriptors.parse("""
                 [plugin]
                 id      = "hello"
                 table   = "hello"
                 version = "0.1.0"
-                """
-                        + contributes,
-                "hello.toml");
+                """ + contributes, "hello.toml");
         return new ActivePlugin(manifest, new PluginConfig("hello", Map.of()), dir, pathPin("hello.jar", SHA));
     }
 }
