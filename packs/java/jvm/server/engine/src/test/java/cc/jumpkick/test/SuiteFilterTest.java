@@ -6,8 +6,6 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.SuiteSettings;
-import cc.jumpkick.run.TestFailureInfo;
-import cc.jumpkick.run.TestSummary;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -152,17 +150,6 @@ class SuiteFilterTest {
                 .as("a directory suite without class-pattern suites")
                 .isEqualTo("e2e");
         assertThat(SuiteFilter.NONE.suiteOf("com.acme.FooTest")).isEqualTo("test");
-
-        TestSummary red = new TestSummary(
-                        3,
-                        1,
-                        2,
-                        0,
-                        List.of(
-                                new TestFailureInfo("g:m", "", "com.acme.FooIT", "x()", "", "boom", ""),
-                                new TestFailureInfo("g:m", "", "", "(test run)", "", "worker exited 1", "")))
-                .withSuites(all::suiteOf);
-        assertThat(red.failures()).extracting(TestFailureInfo::suite).containsExactly("integration", "");
     }
 
     @Test

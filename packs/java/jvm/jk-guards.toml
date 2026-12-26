@@ -1069,10 +1069,6 @@ in     = "cc.jumpkick.run.JkThreads#registerShutdownHook"
 reason = "the shutdown hook that stops the shared pools"
 
 [[guards.request-thread-carries-session.allow]]
-in     = "cc.jumpkick.run.BuildPlan#startInterpolationTimer"
-reason = "the progress interpolation timer eases step bars forward and reads no request"
-
-[[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.resolver.MemberSolves#runInOrder"
 reason = "the member-solve pool's factory; every task is wrapped by ContextPropagator on the submitting thread"
 
@@ -1110,11 +1106,11 @@ reason = "reads a training child's output to see it settle"
 
 [[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.tool.NativeImageDriver#forwardStdout"
-reason = "forwards native-image's output to the explicit TaskContext it was handed"
+reason = "forwards native-image's output to the explicit sink it was handed"
 
 [[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.tool.NativeImageDriver#forwardStream"
-reason = "forwards native-image's output to the explicit TaskContext it was handed"
+reason = "forwards native-image's output to the explicit sink it was handed"
 
 [[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.engine.plugin.WorkerAotCache#trainAsync"
@@ -1519,14 +1515,6 @@ in     = "cc.jumpkick.run.JkThreads#platformReal"
 reason = "live registry: the executor under the shared platform-thread pool, made on first use and shut down at exit"
 
 [[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.run.SessionCancel#hold"
-reason = "seam: does nothing by default; the planner binds it once to whichever session is current when a task waits"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.run.StepScope#ON_CLOSE"
-reason = "live registry: the listeners told when a step closes, each added once by its owner"
-
-[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.plugin.build.Transfers#REPLIES"
 reason = "seam: the forked plugin process's reply channel, installed once; null prints the report lines"
 
@@ -1609,10 +1597,6 @@ reason = "whether a request reads each manifest as the one project it declares, 
 [[guards.carried-value-owners.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/lock/HeldLock.java"
 reason = "the lock a guard run was handed, read by the rules it judges on pool threads"
-
-[[guards.carried-value-owners.allow]]
-in     = "shared/jk-api/src/main/java/cc/jumpkick/run/StepScope.java"
-reason = "the step a task reports to, and its locals"
 
 [[guards.carried-value-owners.allow]]
 in     = "server/engine/src/main/java/cc/jumpkick/task/ProjectedFiles.java"
@@ -1743,10 +1727,6 @@ reason = "one watchdog thread for every download body; it only closes a stalled 
 [[guards.executors-through-jkthreads.allow]]
 in     = "cc.jumpkick.jsonl.BoundedLineReader"
 reason = "one watchdog thread for every protocol stream; it only closes an idle one"
-
-[[guards.executors-through-jkthreads.allow]]
-in     = "cc.jumpkick.run.BuildPlan"
-reason = "the progress interpolation timer eases step bars forward and reads no request"
 
 
 # <javaHome>/bin/java written by hand drops the .exe Windows needs, and the fork is dead there.

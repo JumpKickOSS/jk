@@ -8,10 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import cc.jumpkick.engine.plugin.HostPressure;
 import cc.jumpkick.engine.plugin.WarmLinger;
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.run.BuildPlan;
-import cc.jumpkick.run.BuildPlanResult;
-import cc.jumpkick.run.Task;
-import cc.jumpkick.run.TaskKind;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -95,7 +91,7 @@ class KtsSessionTest {
         for (String name : List.of("alpha", "beta")) {
             Path project = Files.createDirectories(dir.resolve(name));
             Path out = Files.createDirectories(dir.resolve("out-" + name));
-            BuildLogicKtsHost.evaluate(script, project, out);
+            BuildLogicKtsHost.evaluate(script, project, out, () -> false);
             assertEquals(name, Files.readString(out.resolve("who.txt")).trim());
         }
 
@@ -112,9 +108,9 @@ class KtsSessionTest {
         Path cache = KtsSession.compiledScriptCache();
         Files.createDirectories(cache);
 
-        BuildLogicKtsHost.evaluate(script, project, out);
+        BuildLogicKtsHost.evaluate(script, project, out, () -> false);
         long after = jarCount(cache);
-        BuildLogicKtsHost.evaluate(script, project, out);
+        BuildLogicKtsHost.evaluate(script, project, out, () -> false);
         assertEquals(after, jarCount(cache));
     }
 
@@ -132,7 +128,7 @@ class KtsSessionTest {
             before = s.collect(Collectors.toSet());
         }
 
-        BuildLogicKtsHost.evaluate(script, project, out);
+        BuildLogicKtsHost.evaluate(script, project, out, () -> false);
         Path jar;
         try (Stream<Path> s = Files.list(cache)) {
             jar = s.filter(p -> !before.contains(p)).findFirst().orElseThrow();
@@ -141,7 +137,7 @@ class KtsSessionTest {
                 System.currentTimeMillis() - Duration.ofDays(40).toMillis());
         Files.setLastModifiedTime(jar, old);
 
-        BuildLogicKtsHost.evaluate(script, project, out);
+        BuildLogicKtsHost.evaluate(script, project, out, () -> false);
 
         assertThat(Files.getLastModifiedTime(jar).toMillis())
                 .as("a hit stamps the jar it served")
@@ -163,12 +159,12 @@ class KtsSessionTest {
         Path out = Files.createDirectories(dir.resolve("o"));
         Path cache = KtsSession.compiledScriptCache();
 
-        BuildLogicKtsHost.evaluate(script, project, out);
+        BuildLogicKtsHost.evaluate(script, project, out, () -> false);
         long pid = KtsSession.hostPid();
         PathUtil.deleteRecursivelyOrThrow(cache);
         Files.delete(out.resolve("a.txt"));
 
-        BuildLogicKtsHost.evaluate(script, project, out);
+        BuildLogicKtsHost.evaluate(script, project, out, () -> false);
         assertEquals("1", Files.readString(out.resolve("a.txt")).trim());
         assertThat(KtsSession.hostPid())
                 .as("the resident host served it; no restart")
@@ -192,7 +188,7 @@ class KtsSessionTest {
         Path project = Files.createDirectories(dir.resolve("world"));
         Path out = Files.createDirectories(dir.resolve("o"));
 
-        BuildLogicKtsHost.evaluate(script, project, out);
+        BuildLogicKtsHost.evaluate(script, project, out, () -> false);
         assertEquals(
                 "hello, world", Files.readString(out.resolve("greeting.txt")).trim());
     }
@@ -205,8 +201,8 @@ class KtsSessionTest {
         Path project = Files.createDirectories(dir.resolve("p"));
         Path out = Files.createDirectories(dir.resolve("o"));
 
-        IllegalStateException ex =
-                assertThrows(IllegalStateException.class, () -> BuildLogicKtsHost.evaluate(script, project, out));
+        IllegalStateException ex = assertThrows(
+                IllegalStateException.class, () -> BuildLogicKtsHost.evaluate(script, project, out, () -> false));
         assertThat(ex.getMessage()).contains("broken.kts");
     }
 
@@ -225,10 +221,10 @@ class KtsSessionTest {
         Path project = Files.createDirectories(dir.resolve("p"));
         Path out = Files.createDirectories(dir.resolve("o"));
 
-        assertThrows(IllegalStateException.class, () -> BuildLogicKtsHost.evaluate(suicide, project, out));
+        assertThrows(IllegalStateException.class, () -> BuildLogicKtsHost.evaluate(suicide, project, out, () -> false));
 
         // The engine is still here, and the next script gets a working session.
-        BuildLogicKtsHost.evaluate(survivor, project, out);
+        BuildLogicKtsHost.evaluate(survivor, project, out, () -> false);
         assertEquals("yes", Files.readString(out.resolve("alive.txt")).trim());
     }
 
@@ -243,7 +239,7 @@ class KtsSessionTest {
         KtsSession.shutdown(); // the shortened timeout applies to a host started after it
         WarmLinger.forTests(300);
         try {
-            BuildLogicKtsHost.evaluate(script, project, out);
+            BuildLogicKtsHost.evaluate(script, project, out, () -> false);
             long first = KtsSession.hostPid();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
             while (KtsSession.hostAlive() && System.nanoTime() < deadline) Thread.sleep(50);
@@ -251,7 +247,7 @@ class KtsSessionTest {
                     .as("the reaper ends an idle host")
                     .isFalse();
 
-            BuildLogicKtsHost.evaluate(script, project, out);
+            BuildLogicKtsHost.evaluate(script, project, out, () -> false);
             assertThat(KtsSession.hostPid()).isNotEqualTo(first);
         } finally {
             WarmLinger.forTests(-1);
@@ -280,7 +276,7 @@ class KtsSessionTest {
         Path outA = Files.createDirectories(dir.resolve("a"));
         Path outB = Files.createDirectories(dir.resolve("b"));
         // Compiled ahead, so the run after the cancel measures the host's readiness, not kotlinc.
-        BuildLogicKtsHost.evaluate(quick, project, outB);
+        BuildLogicKtsHost.evaluate(quick, project, outB, () -> false);
         long pid = KtsSession.hostPid();
 
         AtomicBoolean cancelled = new AtomicBoolean();
@@ -298,78 +294,10 @@ class KtsSessionTest {
         cancelled.set(true);
         build.join(TimeUnit.SECONDS.toMillis(30));
         Files.deleteIfExists(outB.resolve("quick.txt"));
-        BuildLogicKtsHost.evaluate(quick, project, outB);
+        BuildLogicKtsHost.evaluate(quick, project, outB, () -> false);
 
         assertThat(outcome.get())
                 .as("the run reports as cancelled, not as a script failure")
-                .isInstanceOf(KtsSession.Cancelled.class)
-                .hasMessageContaining("slow.kts")
-                .hasMessageContaining("cancelled");
-        assertThat(outA.resolve("done"))
-                .as("the script stopped where the interrupt found it")
-                .doesNotExist();
-        assertThat(outB.resolve("quick.txt")).exists();
-        assertThat(KtsSession.hostPid())
-                .as("a script that honours the interrupt leaves the host standing")
-                .isEqualTo(pid);
-    }
-
-    /**
-     * A sibling step's failure cancels the plan, and the plan's cancel — a different signal from
-     * the session's Ctrl-C — reaches the script in flight through the step's own probe. Left
-     * running, the script would hold the shared host, and its lock, for the next build.
-     */
-    @Test
-    void a_sibling_steps_failure_cancels_the_running_script_through_the_plans_cancel(@TempDir Path dir)
-            throws Exception {
-        KtsSession.cancelGraceForTests(Duration.ofSeconds(30));
-        Path slow = dir.resolve("slow.kts");
-        Files.writeString(slow, """
-                Files.writeString(outDir.resolve("started"), "1")
-                Thread.sleep(60_000)
-                Files.writeString(outDir.resolve("done"), "1")
-                """);
-        Path quick = dir.resolve("quick.kts");
-        Files.writeString(quick, "Files.writeString(outDir.resolve(\"quick.txt\"), \"1\")\n");
-        Path project = Files.createDirectories(dir.resolve("p"));
-        Path outA = Files.createDirectories(dir.resolve("a"));
-        Path outB = Files.createDirectories(dir.resolve("b"));
-        // Compiled ahead, so the run after the cancel measures the host's readiness, not kotlinc.
-        BuildLogicKtsHost.evaluate(quick, project, outB);
-        long pid = KtsSession.hostPid();
-
-        AtomicReference<Throwable> outcome = new AtomicReference<>();
-        BuildPlan plan = BuildPlan.builder("sibling-failure")
-                .addTask(Task.builder("script")
-                        .kind(TaskKind.IO)
-                        .execute(ctx -> {
-                            try {
-                                BuildLogicKtsHost.evaluate(slow, project, outA, ctx::cancelled);
-                            } catch (Throwable t) {
-                                outcome.set(t);
-                                throw t;
-                            }
-                        })
-                        .build())
-                .addTask(Task.builder("boom")
-                        .kind(TaskKind.IO)
-                        .execute(ctx -> {
-                            awaitFile(outA.resolve("started"));
-                            throw new IllegalStateException("a sibling step failed");
-                        })
-                        .build())
-                .build();
-
-        BuildPlanResult result = plan.run();
-        Files.deleteIfExists(outB.resolve("quick.txt"));
-        BuildLogicKtsHost.evaluate(quick, project, outB);
-
-        assertThat(result.success()).isFalse();
-        assertThat(result.cancelled())
-                .as("the sibling's failure cancelled the plan")
-                .isTrue();
-        assertThat(outcome.get())
-                .as("the plan's cancel reached the script, which reports as cancelled")
                 .isInstanceOf(KtsSession.Cancelled.class)
                 .hasMessageContaining("slow.kts")
                 .hasMessageContaining("cancelled");
@@ -408,7 +336,7 @@ class KtsSessionTest {
         Path outB = Files.createDirectories(dir.resolve("b"));
         // Starts the host whose pid the assertion below compares against; the seams take the
         // session lock, which the run in flight holds, so the pid is read before it starts.
-        BuildLogicKtsHost.evaluate(quick, project, outB);
+        BuildLogicKtsHost.evaluate(quick, project, outB, () -> false);
         long pid = KtsSession.hostPid();
 
         KtsSession.cancelGraceForTests(Duration.ofMillis(300));
@@ -438,7 +366,7 @@ class KtsSessionTest {
                 .isFalse();
 
         Files.deleteIfExists(outB.resolve("quick.txt"));
-        BuildLogicKtsHost.evaluate(quick, project, outB);
+        BuildLogicKtsHost.evaluate(quick, project, outB, () -> false);
         assertThat(outB.resolve("quick.txt")).exists();
         assertThat(KtsSession.hostPid()).as("the next script got a fresh host").isNotEqualTo(pid);
     }

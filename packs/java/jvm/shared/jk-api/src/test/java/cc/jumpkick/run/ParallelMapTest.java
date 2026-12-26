@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,6 +16,8 @@ import org.junit.jupiter.api.Test;
 
 /** A fan-out keeps input order and failures, and its work sees the caller's carried values on every thread. */
 class ParallelMapTest {
+
+    private static final ScopedValue<String> CARRIED = ScopedValue.newInstance();
 
     @Test
     void results_keep_the_input_order_on_both_sides_of_the_threshold() throws IOException {
@@ -49,24 +50,23 @@ class ParallelMapTest {
     }
 
     @Test
-    void every_item_sees_the_callers_step_whichever_thread_runs_it() throws Exception {
-        TaskContext step = step("test");
+    void every_item_sees_the_callers_carried_value_whichever_thread_runs_it() throws Exception {
+        ContextPropagator.carry(CARRIED);
         int n = ParallelMap.THRESHOLD * 4;
         List<Integer> in = IntStream.range(0, n).boxed().toList();
         Set<String> threads = ConcurrentHashMap.newKeySet();
         CountDownLatch spread = new CountDownLatch(2);
 
-        List<@Nullable TaskContext> seen = StepScope.call(
-                step,
-                () -> ParallelMap.<Integer, @Nullable TaskContext, Exception>map(in, i -> {
+        List<@Nullable String> seen = ScopedValue.where(CARRIED, "caller")
+                .call(() -> ParallelMap.<Integer, @Nullable String, Exception>map(in, i -> {
                     if (threads.add(Thread.currentThread().getName())) spread.countDown();
                     // Hold the first items until a second thread has joined, so the hop is proven, not hoped for.
                     if (i < 2) spread.await(10, TimeUnit.SECONDS);
-                    return StepScope.current();
+                    return ContextPropagator.get(CARRIED);
                 }));
 
         assertThat(threads).as("the work left the calling thread").hasSizeGreaterThan(1);
-        assertThat(seen).hasSize(n).allSatisfy(s -> assertThat(s).isSameAs(step));
+        assertThat(seen).hasSize(n).allSatisfy(s -> assertThat(s).isEqualTo("caller"));
     }
 
     @Test
@@ -77,18 +77,5 @@ class ParallelMapTest {
                         in, i -> ParallelMap.map(List.of(i, i), 2, j -> j).getFirst()))
                 .get(30, TimeUnit.SECONDS);
         assertThat(out).isEqualTo(in);
-    }
-
-    private static TaskContext step(String name) {
-        return (TaskContext) Proxy.newProxyInstance(
-                TaskContext.class.getClassLoader(),
-                new Class<?>[] {TaskContext.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "hashCode" -> System.identityHashCode(proxy);
-                    case "equals" -> proxy == args[0];
-                    case "toString" -> name;
-                    case "cancelled" -> false;
-                    default -> null;
-                });
     }
 }

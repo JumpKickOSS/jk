@@ -8,7 +8,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One plugin task on the module BuildPlan: declared inputs → tool run → declared outputs. Ordering
+ * One plugin task on the module's build plan: declared inputs → tool run → declared outputs. Ordering
  * is a <strong>requires</strong> graph (plus engine edges from {@code contributes*}), not fixed
  * lifecycle slots. The engine owns incrementality and skip-on-cache-hit.
  *
@@ -123,7 +123,7 @@ public final class TaskSpec {
 
     /**
      * Product stage for UI fold / ETA ({@code generate}, {@code compile}, {@code test},
-     * {@code package}, …). Matches {@code BuildStage#wireName()}. Omit to let the engine infer.
+     * {@code package}, …). Omit to let the engine infer.
      */
     public TaskSpec stage(@Nullable String stageWire) {
         this.stage = (stageWire == null || stageWire.isBlank()) ? null : stageWire.trim();

@@ -4,7 +4,6 @@ package cc.jumpkick.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.run.JkThreads;
-import cc.jumpkick.run.SessionCancel;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
@@ -24,7 +23,6 @@ class SessionPropagationTest {
     @AfterEach
     void tidy() {
         SessionContext.reset();
-        SessionCancel.bind(null); // undo any probe binding this test installed
     }
 
     private static Session sessionAt(String dir) {
@@ -104,25 +102,20 @@ class SessionPropagationTest {
 
     @Test
     void per_session_cancel_token_propagates_to_pool_tasks() throws Exception {
-        // Mirror the engine's binding: SessionCancel reads current().cancelled(). With the session
-        // now propagating to workers, a scoped session's cancel reaches async pool tasks too
-        // (this is the L7 async cancel-propagation fix).
-        SessionCancel.bind(() -> SessionContext.current().cancelled());
-
         Session cancelled = sessionAt("/tmp/jk-cancel");
         cancelled.cancel().cancel(); // signal this session's token before dispatch
 
-        boolean seenCancelled = SessionContext.where(
-                cancelled, () -> CompletableFuture.supplyAsync(SessionCancel::cancelled, JkThreads.platform())
-                        .get());
+        boolean seenCancelled = SessionContext.where(cancelled, () -> CompletableFuture.supplyAsync(
+                        () -> SessionContext.current().cancelled(), JkThreads.platform())
+                .get());
 
         assertThat(seenCancelled).isTrue();
 
         // And an un-cancelled session's task does not observe cancellation.
         Session live = sessionAt("/tmp/jk-live");
-        boolean seenLive = SessionContext.where(
-                live, () -> CompletableFuture.supplyAsync(SessionCancel::cancelled, JkThreads.platform())
-                        .get());
+        boolean seenLive = SessionContext.where(live, () -> CompletableFuture.supplyAsync(
+                        () -> SessionContext.current().cancelled(), JkThreads.platform())
+                .get());
         assertThat(seenLive).isFalse();
     }
 

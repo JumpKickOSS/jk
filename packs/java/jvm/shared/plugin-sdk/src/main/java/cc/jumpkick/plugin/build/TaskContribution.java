@@ -29,8 +29,8 @@ public interface TaskContribution {
     TaskContribution requires(String... taskNames);
 
     /**
-     * Product stage wire name ({@code generate}, {@code compile}, {@code test}, …). Matches
-     * BuildStage; omit to let the engine infer from contributions / name.
+     * Product stage wire name ({@code generate}, {@code compile}, {@code test}, …);
+     * omit to let the engine infer from contributions / name.
      */
     TaskContribution stage(@Nullable String stageWire);
 

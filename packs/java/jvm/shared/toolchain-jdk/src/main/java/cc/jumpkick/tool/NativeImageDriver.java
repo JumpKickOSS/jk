@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Driver for GraalVM {@code native-image}: find the launcher ({@link #resolve}), assemble the
- * command, exec. Stdout/stderr go to a caller sink (e.g. {@code TaskContext::output}); does not
+ * command, exec. Stdout/stderr go to a caller sink; does not
  * install GraalVM.
  */
 public final class NativeImageDriver {
@@ -138,7 +138,7 @@ public final class NativeImageDriver {
 
         // Do NOT use inheritIO() — it writes directly to fd 1/2, escaping the view
         // layer entirely. Instead each stream is drained line-by-line into the
-        // caller's sink (the engine's TaskContext::output), which renders output
+        // caller's sink, which renders output
         // above the TUI progress bar. No System.out/err, no reliance on a stream swap.
         Consumer<String> sink = (out == null) ? line -> {} : out;
         Path argFile = null;

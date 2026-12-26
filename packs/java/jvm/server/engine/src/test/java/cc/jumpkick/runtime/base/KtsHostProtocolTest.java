@@ -76,7 +76,7 @@ class KtsHostProtocolTest {
         Path outA = Files.createDirectories(dir.resolve("a"));
         Path outB = Files.createDirectories(dir.resolve("b"));
         // Compiled ahead, so the run after the interrupt measures the host's readiness, not kotlinc.
-        BuildLogicKtsHost.evaluate(quick, project, outB);
+        BuildLogicKtsHost.evaluate(quick, project, outB, () -> false);
         Files.delete(outB.resolve("quick.txt"));
         long pid = KtsSession.hostPid();
 
@@ -94,7 +94,7 @@ class KtsHostProtocolTest {
         KtsSession.cancelGraceForTests(Duration.ofSeconds(30));
         request.interrupt();
         request.join(TimeUnit.SECONDS.toMillis(30));
-        BuildLogicKtsHost.evaluate(quick, project, outB);
+        BuildLogicKtsHost.evaluate(quick, project, outB, () -> false);
 
         assertThat(outcome.get())
                 .as("the interrupt leaves the request as an interrupt")
