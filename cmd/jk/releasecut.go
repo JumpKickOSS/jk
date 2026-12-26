@@ -751,7 +751,8 @@ type releaseCut struct {
 }
 
 // run tags the release and commits the move to the next version, or takes back what it did of it:
-// then msg says why, what was taken back and what was left.
+// then msg says why, what was taken back and what was left. The caller says msg, then calls release:
+// until then an interrupt ends nothing, or jk could end without a word of what it took back.
 func (r *releaseCut) run(ctx context.Context, inv *args.Invocation, offline bool) (code int, msg string) {
 	defer r.c.survivePipeClose()()
 	r.git.dir = r.top
@@ -787,7 +788,6 @@ func (r *releaseCut) run(ctx context.Context, inv *args.Invocation, offline bool
 	r.hold = r.c.holdInterrupts(func() {
 		r.con.Warn(releaseTitle, "interrupted: taking the release of "+r.rec.Version+" back")
 	})
-	defer r.hold.release()
 	r.rec.ID = rand.Text()
 	if err := r.rec.save(true); err != nil {
 		return tui.ExitConfig, "could not record the release: " + err.Error() + nothing
@@ -847,10 +847,19 @@ func (r *releaseCut) run(ctx context.Context, inv *args.Invocation, offline bool
 		r.rec.Files, r.rec.Added = files, added
 		return r.undone(tui.ExitInterrupted, "")
 	}
+	r.release()
 	if err != nil {
 		r.con.Warn(releaseTitle, "the release is not on record, so --undo will not find it: "+err.Error())
 	}
 	return tui.ExitOK, ""
+}
+
+// release ends the hold on interrupts, if one is on.
+func (r *releaseCut) release() {
+	if r.hold != nil {
+		r.hold.release()
+		r.hold = nil
+	}
 }
 
 // tagLost is why the tag cannot be taken for the object jk made, "" when it still is that one.
@@ -1119,7 +1128,7 @@ func (r *releaseCut) undone(code int, why string) (int, string) {
 		_ = r.rec.save(false)
 	}
 	remote := r.stillOnRemote(tagID)
-	if r.hold.pressed() {
+	if r.hold.settle() {
 		if code = tui.ExitInterrupted; why == "" {
 			why = "interrupted"
 		} else {

@@ -565,7 +565,9 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	code, msg := cut.run(ctx, inv, req.Offline)
 	plan.Bumped = cut.bumped
 	if msg != "" {
-		return fail(code, msg)
+		code = fail(code, msg)
+		cut.release()
+		return code
 	}
 	if out := cut.outside(); len(out) > 0 {
 		plan.Outside = out

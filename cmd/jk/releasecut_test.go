@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -1286,5 +1288,53 @@ func TestReleaseTellsAGitThatFailed(t *testing.T) {
 		if !strings.Contains(said, "no resources left") {
 			t.Errorf("%s: %q does not tell what git said", what, said)
 		}
+	}
+}
+
+// pressAt interrupts jk as it writes what holds text, before the write is made.
+type pressAt struct {
+	io.Writer
+	text  string
+	press func()
+	once  sync.Once
+}
+
+func (p *pressAt) Write(b []byte) (int, error) {
+	if strings.Contains(string(b), p.text) {
+		p.once.Do(p.press)
+	}
+	return p.Writer.Write(b)
+}
+
+// An interrupt after the release was taken back and before that is said ends nothing: the person
+// is told what became of it.
+func TestReleaseInterruptedAsItSaysWhatItTookBack(t *testing.T) {
+	b := newCutBench(t)
+	head := b.git(b.dir, "rev-parse", "HEAD")
+	b.on["lock"] = b.writes(relock)
+	b.hook("pre-commit", "exit 1")
+	pressed := false
+	b.c.stderr = &pressAt{Writer: b.err, text: "took back", press: func() {
+		pressed = true
+		b.c.mu.Lock()
+		on := b.c.onSignal
+		b.c.mu.Unlock()
+		if on == nil {
+			t.Error("the interrupt would end jk before it said what it took back")
+			return
+		}
+		on(os.Interrupt)
+	}}
+	code, said := b.release("--no-push")
+	if !pressed || code != tui.ExitConfig {
+		t.Errorf("pressed %v, exit %d", pressed, code)
+	}
+	b.says("a late interrupt", said, "took back", "the checkout is as it was")
+	if strings.Contains(said, "interrupted") {
+		t.Errorf("it says it is taking back what it took back:\n%s", said)
+	}
+	b.asBefore(head, "")
+	if b.c.held != nil {
+		t.Error("the hold outlives the release")
 	}
 }
