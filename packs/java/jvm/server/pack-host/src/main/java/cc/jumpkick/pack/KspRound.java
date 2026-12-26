@@ -2,26 +2,19 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.KspProcessors;
-import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
+import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.JdkFingerprint;
-import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.runtime.PlannerKsp;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * The KSP round ahead of a Kotlin compile, run on the {@link Langs#POOL} worker (op {@link
@@ -29,6 +22,9 @@ import java.util.concurrent.TimeoutException;
  * laid into the action's four directories. {@link Langs#ksp} plans it.
  */
 final class KspRound {
+
+    /** What one KSP round may take. */
+    private static final Duration DEADLINE = Duration.ofMinutes(15);
 
     private KspRound() {}
 
@@ -57,7 +53,9 @@ final class KspRound {
                             "KSP " + J.str(spec, "version", "") + ": "
                                     + split.ksp().size() + " processor jar"
                                     + (split.ksp().size() == 1 ? "" : "s")));
-            Ran ran = fork(cmd, x.cwd());
+            ProcessBuilder ksp =
+                    new ProcessBuilder(cmd).directory(x.cwd().toFile()).redirectErrorStream(true);
+            Processes.Captured ran = Processes.capture(ksp, DEADLINE);
             if (!said(x, ran)) return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
             for (String[] sub : new String[][] {
                 {"kotlin", kotlinOut.toString()},
@@ -130,32 +128,8 @@ final class KspRound {
         return cmd;
     }
 
-    /** How the KSP JVM ended: within the time it has, its exit, and everything it printed. */
-    private record Ran(boolean done, int exit, String output) {}
-
-    private static Ran fork(List<String> cmd, Path cwd) throws IOException, InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder(cmd).directory(cwd.toFile()).redirectErrorStream(true);
-        Process proc = ChildEnv.start(pb);
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        Future<?> drain = JkThreads.platform().submit(() -> {
-            try (var in = proc.getInputStream()) {
-                in.transferTo(bytes);
-            } catch (IOException ignored) {
-                // closed with the process
-            }
-        });
-        boolean done = proc.waitFor(15, TimeUnit.MINUTES);
-        if (!done) proc.destroyForcibly();
-        try {
-            drain.get(5, TimeUnit.SECONDS);
-        } catch (ExecutionException | TimeoutException ignored) {
-            // the output read so far is what there is
-        }
-        return new Ran(done, done ? proc.exitValue() : -1, bytes.toString(StandardCharsets.UTF_8));
-    }
-
     /** KSP's warnings and notes as diagnostics; false, with an error saying why, when it failed. */
-    private static boolean said(PackWorkerMain.Exec x, Ran ran) {
+    private static boolean said(PackWorkerMain.Exec x, Processes.Captured ran) {
         for (String[] d : PlannerKsp.diagnostics(ran.output())) {
             x.event(
                     "diagnostic",
@@ -169,7 +143,7 @@ final class KspRound {
                                     "message",
                                     d[1])));
         }
-        if (ran.done() && ran.exit() == 0) return true;
+        if (ran.ok()) return true;
         String said = PickedUpOptions.drop(ran.output());
         x.event(
                 "diagnostic",
@@ -181,7 +155,7 @@ final class KspRound {
                                 "code",
                                 "java:ksp",
                                 "message",
-                                (ran.done() ? "KSP exited " + ran.exit() : "KSP timed out after 15 minutes")
+                                (!ran.timedOut() ? "KSP exited " + ran.exit() : "KSP timed out after 15 minutes")
                                         + (said.isBlank() ? "" : ":\n" + tailOf(said, 60)))));
         return false;
     }

@@ -109,10 +109,6 @@ owner      = "cc.jumpkick.plugin.build.TaskExec"
 instead    = "exec.tool(name | path), then run() / stream(sink) / start()"
 why        = "a hand-rolled fork is where the wrong JDK and the missing .exe get in"
 
-[[guards.plugin-fork-owner.allow]]
-in     = "cc.jumpkick.asyncapi.Protoc"
-reason = "runs inside a generator step's forked JVM, which carries nothing of jk's: protoc is the path the step handed as ${extra:protoc}"
-
 # jk's lint and Quarkus plugins run inside the pack host's JVM (InHostPlugins): their classes, and
 # the SDK and host classes their jars carry, share that JVM with every compile in it. A call that
 # ends the JVM there ends them all; only the plugins' fork entry points, which run in JVMs of their
@@ -1699,10 +1695,6 @@ hit      = 'try (InputStream in = p.getInputStream()) { out = new String(in.read
 miss     = 'try (InputStream in = Files.newInputStream(log)) { out = in.readAllBytes(); }'
 instead  = "cc.jumpkick.host.Processes.capture(command, timeout), or outputIfOk for a probe: it drains on platform threads and kills the tree at the deadline"
 why      = "a child that keeps its pipe open hangs a caller that reads to the end before it waits with a timeout"
-
-[[guards.process-output-owner.allow]]
-in     = "plugins/asyncapi/src/main/java/cc/jumpkick/asyncapi/Protoc.java"
-reason = "runs inside a generator step's forked JVM, which carries nothing of jk's; protoc's merged output is read to its end and waited for without a deadline"
 
 # jk reads a boolean in one way, EnvValues.parseBool: 1/true/yes/on against 0/false/no/off, trimmed,
 # whatever the case. A comparison with one of the words is a second truth set. The readers of

@@ -6,7 +6,6 @@ import static cc.jumpkick.compat.JkBuildRenderer.header;
 import static cc.jumpkick.compat.JkBuildRenderer.inlineTable;
 import static cc.jumpkick.compat.JkBuildRenderer.list;
 import static cc.jumpkick.compat.JkBuildRenderer.quote;
-import static cc.jumpkick.compat.JkBuildRenderer.safeKey;
 
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.EnvDecl;
@@ -17,6 +16,7 @@ import cc.jumpkick.model.SuiteSettings;
 import cc.jumpkick.model.TestCache;
 import cc.jumpkick.model.TestFailureMode;
 import cc.jumpkick.model.TestJdkSpec;
+import cc.jumpkick.util.MinimalToml;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -187,7 +187,7 @@ final class SplitTables {
      */
     static void profiles(StringBuilder sb, JkBuild jkBuild) {
         for (Profile p : jkBuild.profiles().byName().values()) {
-            String name = "profiles." + safeKey(p.name());
+            String name = "profiles." + MinimalToml.key(p.name());
             StringBuilder jvm = new StringBuilder();
             if (!p.javacArgs().isEmpty())
                 jvm.append("javac = ").append(list(p.javacArgs())).append('\n');

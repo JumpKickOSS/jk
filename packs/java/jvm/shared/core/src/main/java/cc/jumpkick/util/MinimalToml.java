@@ -3,12 +3,15 @@ package cc.jumpkick.util;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * TOML basic-string quoting ({@code \"} {@code \\} {@code \n}/{@code \r}/{@code \t},
  * and {@code \\uXXXX} for other controls).
  */
 public final class MinimalToml {
+
+    private static final Pattern BARE_KEY = Pattern.compile("[A-Za-z0-9_-]+");
 
     private MinimalToml() {}
 
@@ -25,12 +28,17 @@ public final class MinimalToml {
                 case '\r' -> sb.append("\\r");
                 case '\t' -> sb.append("\\t");
                 default -> {
-                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
+                    if (c < 0x20 || c == 0x7f) sb.append(String.format("\\u%04x", (int) c));
                     else sb.append(c);
                 }
             }
         }
         return sb.append('"').toString();
+    }
+
+    /** {@code name} as a TOML key: bare when the bare-key alphabet ({@code A-Za-z0-9_-}) holds it, else quoted. */
+    public static String key(String name) {
+        return BARE_KEY.matcher(name).matches() ? name : quote(name);
     }
 
     /**

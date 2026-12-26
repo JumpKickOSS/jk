@@ -3,7 +3,6 @@ package cc.jumpkick.host;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -78,9 +77,9 @@ public record Platform(String os, String arch) {
                 Os.isLinux(osName) ? "linux" : Os.isDarwin(osName) ? "darwin" : Os.isWindows(osName) ? "windows" : null;
         if (os == null || osArch == null) return null;
         String arch =
-                switch (osArch.toLowerCase(Locale.ROOT)) {
-                    case "amd64", "x86_64", "x64" -> "amd64";
-                    case "aarch64", "arm64" -> "arm64";
+                switch (ReleasePlatform.arch(osArch)) {
+                    case "x86_64" -> "amd64";
+                    case "aarch64" -> "arm64";
                     default -> null;
                 };
         return arch == null ? null : new Platform(os, arch);

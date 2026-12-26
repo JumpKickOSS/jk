@@ -287,6 +287,6 @@ class InterpolationTest {
     @Test
     void a_key_with_a_newline_is_spelled_quoted() {
         assertThat(Interpolation.spell(List.of("repositories", "a\nb", "url[0]")))
-                .isEqualTo("repositories.\"a\nb\".url[0]");
+                .isEqualTo("repositories.\"a\\nb\".url[0]");
     }
 }

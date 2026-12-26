@@ -4,21 +4,17 @@ package cc.jumpkick.guard.rules;
 import cc.jumpkick.config.RulePackDeclarations;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.Unzip;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.RepoStoreDirs;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Enumeration;
 import java.util.List;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -142,11 +138,6 @@ public final class GuardPacks {
         return null;
     }
 
-    /**
-     * Unpack a pack jar under {@code dir}, stamped with {@code sha256} so an unchanged pin is a stat,
-     * not a re-read. A pack is text — the fragment and its fixture sources — so {@code META-INF} and
-     * class files are left in the jar; a path that escapes the directory is refused.
-     */
     /** Whether {@code dir} holds an unpack of exactly these bytes. */
     public static boolean unpackedAs(Path dir, String sha256) throws IOException {
         Path stamp = dir.resolve(STAMP);
@@ -155,28 +146,17 @@ public final class GuardPacks {
                 && Files.isRegularFile(fragment(dir));
     }
 
+    /**
+     * Unpack a pack jar under {@code dir}, stamped with {@code sha256} so an unchanged pin is a stat,
+     * not a re-read. A pack is text — the fragment and its fixture sources — so {@code META-INF} and
+     * class files are left in the jar; a path that escapes the directory is refused.
+     */
     public static void unpack(Path jar, Path dir, String sha256) throws IOException {
         if (unpackedAs(dir, sha256)) return;
         if (Files.isDirectory(dir)) PathUtil.deleteRecursivelyOrThrow(dir);
-        Files.createDirectories(dir);
-        Path base = dir.toAbsolutePath().normalize();
-        try (ZipFile zip = new ZipFile(jar.toFile())) {
-            Enumeration<? extends ZipEntry> entries = zip.entries();
-            boolean fragmentSeen = false;
-            while (entries.hasMoreElements()) {
-                ZipEntry e = entries.nextElement();
-                String name = e.getName();
-                if (e.isDirectory()) continue;
-                if (name.startsWith("META-INF/") || name.endsWith(".class")) continue;
-                Path target = base.resolve(name).normalize();
-                if (!target.startsWith(base)) throw new IOException(jar + ": entry escapes the pack: " + name);
-                Files.createDirectories(target.getParent());
-                try (InputStream in = zip.getInputStream(e)) {
-                    Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
-                }
-                if (name.equals(FRAGMENT)) fragmentSeen = true;
-            }
-            if (!fragmentSeen) throw new IOException(jar + " carries no " + FRAGMENT + "; it is not a rule pack");
+        Unzip.into(jar, dir, name -> !name.startsWith("META-INF/") && !name.endsWith(".class"));
+        if (!Files.isRegularFile(fragment(dir))) {
+            throw new IOException(jar + " carries no " + FRAGMENT + "; it is not a rule pack");
         }
         Files.writeString(dir.resolve(STAMP), sha256 + "\n", StandardCharsets.UTF_8);
     }

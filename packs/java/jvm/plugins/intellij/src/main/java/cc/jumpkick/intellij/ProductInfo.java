@@ -2,6 +2,7 @@
 package cc.jumpkick.intellij;
 
 import cc.jumpkick.host.Os;
+import cc.jumpkick.host.ReleasePlatform;
 import cc.jumpkick.jsonl.MiniJson;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -10,7 +11,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -95,10 +95,18 @@ record ProductInfo(
         return "Linux";
     }
 
-    /** {@code product-info.json}'s name for this JVM's architecture: {@code amd64} or {@code aarch64}. */
+    /**
+     * {@code product-info.json}'s name for the architecture {@code osArch}: {@code amd64}, {@code
+     * aarch64}, else as it is, which no IDE has a launch entry for and is refused by that name.
+     */
+    static String arch(String osArch) {
+        String arch = ReleasePlatform.arch(osArch);
+        return arch.equals("x86_64") ? "amd64" : arch;
+    }
+
+    /** {@link #arch(String)} of this JVM. */
     static String hostArch() {
-        String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
-        return arch.equals("aarch64") || arch.equals("arm64") ? "aarch64" : "amd64";
+        return arch(System.getProperty("os.arch", ""));
     }
 
     /**

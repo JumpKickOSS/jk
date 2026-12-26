@@ -7,6 +7,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StaleScratch;
+import cc.jumpkick.host.Unzip;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.util.PoolUse;
 import java.io.IOException;
@@ -16,7 +17,6 @@ import java.net.URI;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -24,8 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -190,26 +188,11 @@ public final class AndroidSdkInstaller {
     }
 
     private static void extractInto(Path zip, Path staging, Path dir) throws IOException {
-        try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
-            for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
-                Path out = staging.resolve(entry.getName()).normalize();
-                if (!out.startsWith(staging)) {
-                    throw new IOException("zip entry escapes the extraction dir: " + entry.getName());
-                }
-                if (entry.isDirectory()) {
-                    Files.createDirectories(out);
-                } else {
-                    Files.createDirectories(out.getParent());
-                    Files.copy(in, out, StandardCopyOption.REPLACE_EXISTING);
-                    // Unix mode rides the "extra" high bits in java.util.zip only via ZipFile;
-                    // mark the obvious executables by location instead (bin-less SDK zips are
-                    // data-only; platform-tools' adb/fastboot live at the top level).
-                    String name = out.getFileName().toString().toLowerCase(Locale.ROOT);
-                    if (!name.contains(".") || name.endsWith(".sh")) {
-                        out.toFile().setExecutable(true);
-                    }
-                }
-            }
+        for (Path file : Unzip.into(zip, staging)) {
+            // The entries' Unix modes are not read here: mark the obvious executables by name instead
+            // (platform-tools' adb and fastboot live at the top level).
+            String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (!name.contains(".") || name.endsWith(".sh")) file.toFile().setExecutable(true);
         }
         Path root = singleTopLevel(staging);
         Files.createDirectories(dir.getParent());

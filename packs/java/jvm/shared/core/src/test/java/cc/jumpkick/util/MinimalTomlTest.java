@@ -72,4 +72,12 @@ class MinimalTomlTest {
 
         assertThat(MinimalToml.readFlat(text)).containsExactlyEntriesOf(values);
     }
+
+    @Test
+    void a_key_is_bare_only_in_the_bare_alphabet() {
+        assertThat(MinimalToml.key("jk-core_2")).isEqualTo("jk-core_2");
+        assertThat(MinimalToml.key("a.b")).isEqualTo("\"a.b\"");
+        assertThat(MinimalToml.key("été")).isEqualTo("\"été\"");
+        assertThat(MinimalToml.key("")).isEqualTo("\"\"");
+    }
 }

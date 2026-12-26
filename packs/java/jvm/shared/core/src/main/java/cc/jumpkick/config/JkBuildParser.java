@@ -41,7 +41,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -136,13 +135,12 @@ public final class JkBuildParser {
             StatIdentity identity, @Nullable String body, Map<Path, @Nullable FileStamp> catalog, boolean alone) {
 
         static ManifestStamp of(Path file, ByteSource read) throws IOException {
-            BasicFileAttributes attrs;
+            StatIdentity identity;
             try {
-                attrs = Files.readAttributes(file, BasicFileAttributes.class);
+                identity = StatIdentity.of(file);
             } catch (NoSuchFileException e) {
                 throw new JkBuildParseException("jk.toml not found: " + file);
             }
-            StatIdentity identity = StatIdentity.of(file, attrs);
             boolean settled = Settled.is(identity);
             return new ManifestStamp(
                     identity,

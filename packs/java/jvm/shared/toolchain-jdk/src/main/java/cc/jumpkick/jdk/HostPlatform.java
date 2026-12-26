@@ -2,7 +2,7 @@
 package cc.jumpkick.jdk;
 
 import cc.jumpkick.host.Os;
-import java.util.Locale;
+import cc.jumpkick.host.ReleasePlatform;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -47,10 +47,7 @@ public final class HostPlatform {
 
     static String mapArch(String osArch) {
         if (osArch == null) return UNSUPPORTED;
-        return switch (osArch.toLowerCase(Locale.ROOT)) {
-            case "amd64", "x86_64", "x64" -> "x86_64";
-            case "aarch64", "arm64" -> "aarch64";
-            default -> UNSUPPORTED;
-        };
+        String arch = ReleasePlatform.arch(osArch);
+        return arch.equals("x86_64") || arch.equals("aarch64") ? arch : UNSUPPORTED;
     }
 }
