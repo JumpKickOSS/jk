@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 func statTimes(st *syscall.Stat_t) (read, changed time.Time) {
@@ -44,7 +46,7 @@ func openPaths(root string) ([]string, error) {
 	if len(out) == 0 {
 		return nil, errors.Join(errors.New("lsof says nothing"), err)
 	}
-	root, err = filepath.EvalSymlinks(root) // /private/var, as lsof names it
+	root, err = osfile.EvalLinks(root) // /private/var, as lsof names it
 	if err != nil {
 		return nil, err
 	}
