@@ -2,7 +2,9 @@ package srctree
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -68,21 +70,15 @@ func TestAliases(t *testing.T) {
 			t.Errorf("Text(%q) = %+v", rel, got)
 		}
 	}
-	for _, rel := range []string{".env.production", "tls/server-certificate.pem", "a long name.txt"} {
+	for i, rel := range []string{".env.production", "tls/server-certificate.pem", "a long name.txt"} {
 		long := filepath.Join(dir, filepath.FromSlash(rel))
-		in, err := windows.UTF16PtrFromString(long)
-		if err != nil {
-			t.Fatal(err)
-		}
-		buf := make([]uint16, windows.MAX_LONG_PATH)
-		n, err := windows.GetShortPathName(in, &buf[0], uint32(len(buf)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		short := filepath.Base(windows.UTF16ToString(buf[:n]))
+		short := shortName(t, long)
 		if short == filepath.Base(long) {
-			t.Logf("%s has no short name: its volume makes none", rel)
-			continue
+			// This volume makes none: it is given one, which an elevated account may do.
+			short = "ALIAS~" + strconv.Itoa(i+1)
+			if out, err := exec.Command("fsutil", "file", "setshortname", long, short).CombinedOutput(); err != nil {
+				t.Skipf("%s has no short name, and cannot be given one: %s", rel, out)
+			}
 		}
 		if _, err := os.Stat(filepath.Join(filepath.Dir(long), short)); err != nil {
 			t.Fatalf("the short name %s of %s: %v", short, rel, err)
@@ -92,4 +88,19 @@ func TestAliases(t *testing.T) {
 			t.Errorf("Text(%q) = %+v, by the short name of %s", alias, got, rel)
 		}
 	}
+}
+
+// shortName is the 8.3 name of the file at p, its own name where it has none.
+func shortName(t *testing.T, p string) string {
+	t.Helper()
+	in, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetShortPathName(in, &buf[0], uint32(len(buf)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Base(windows.UTF16ToString(buf[:n]))
 }
