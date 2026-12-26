@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -252,7 +253,7 @@ func TestPlanActions(t *testing.T) {
 	}
 	// The host's executables: the build's own output directory (go build ./... links every main
 	// package anyway; a separate link did it again).
-	if len(build.Outputs) != 2 || build.Outputs[1] != (protocol.OutputDecl{Name: "bin", Path: "go/bin/linux-amd64", Kind: "dir"}) {
+	if len(build.Outputs) != 2 || !reflect.DeepEqual(build.Outputs[1], protocol.OutputDecl{Name: "bin", Path: "go/bin/linux-amd64", Kind: "dir"}) {
 		t.Errorf("build outputs %+v", build.Outputs)
 	}
 	if actionByID(res, "planmod:go:link:cmd/app") != nil {

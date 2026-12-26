@@ -433,6 +433,15 @@ func collect(pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.
 			outs[o.Name] = info
 			continue
 		}
+		for _, s := range o.Scratch {
+			p := filepath.Join(info.Path, filepath.FromSlash(s))
+			if err := JudgeOutputPath(pa.ID+": output "+o.Name, p, false, nil, info.Path); err != nil {
+				return st, err
+			}
+			if err := os.RemoveAll(p); err != nil {
+				return st, err
+			}
+		}
 		d, files, links, err := digestTree(info.Path)
 		if err != nil {
 			return st, err

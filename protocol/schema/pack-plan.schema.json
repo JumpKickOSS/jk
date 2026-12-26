@@ -606,6 +606,14 @@
         "keepTimes": {
           "type": "boolean",
           "description": "A restore lays the output's files down with the modification times they had when it was stored (a JVM's startup cache refuses a jar whose time moved). Store packed only."
+        },
+        "scratch": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Paths below a directory output that its tool keeps for itself (a bundler's cache): removed after the run, neither digested nor stored. Not with store digest or marked."
         }
       },
       "required": [

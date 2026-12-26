@@ -265,7 +265,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			ID: prefix + "build", Member: m.id, Kind: KindBuild, Label: pmLabel(m.manager, script), Stage: "compile",
 			Toolchain: tok,
 			Inputs:    inputs,
-			Outputs:   []protocol.OutputDecl{{Name: o.Name(), Path: o.Dir, Kind: "dir", Base: protocol.BaseMember, Optional: o.Framework == "plain" && m.cfg.Out == ""}},
+			Outputs:   []protocol.OutputDecl{{Name: o.Name(), Path: o.Dir, Kind: "dir", Base: protocol.BaseMember, Optional: o.Framework == "plain" && m.cfg.Out == "", Scratch: o.scratch()}},
 			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 				value("script", script), value("command", m.pj.Scripts[script]), value("out", o.Dir), value("manager", pm.identity)}},
 			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(script, nil)...), Env: env, Problems: tscProblems}},

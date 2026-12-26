@@ -173,6 +173,15 @@ func detectOutput(dir string, pj *PackageJSON, cfg Config) Output {
 	return o
 }
 
+// scratch is what the framework's build keeps for itself in its output: next build's compiler
+// cache, tens of megabytes that no server reads and that every build would store.
+func (o Output) scratch() []string {
+	if o.Framework == "next" && o.Dir == ".next" {
+		return []string{"cache"}
+	}
+	return nil
+}
+
 func frameworkOutput(dir string, pj *PackageJSON) Output {
 	has := func(glob string) string {
 		m, _ := filepath.Glob(filepath.Join(dir, glob))

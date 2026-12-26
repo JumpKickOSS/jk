@@ -348,7 +348,8 @@ func TestMissingBuildScriptSeverity(t *testing.T) {
 }
 
 // The source a build and its tests read leaves out what the framework's build writes beside the
-// sources: next build's next-env.d.ts.
+// sources: next build's next-env.d.ts. What it keeps for itself in its output, its cache, is not
+// stored.
 func TestSourceInputsLeaveOutWhatTheBuildWrites(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -373,6 +374,9 @@ func TestSourceInputsLeaveOutWhatTheBuildWrites(t *testing.T) {
 			}
 			if got := slices.Contains(build.Inputs[0].Exclude, "next-env.d.ts"); got != c.out {
 				t.Errorf("next-env.d.ts left out: %v, want %v (%v)", got, c.out, build.Inputs[0].Exclude)
+			}
+			if got := slices.Contains(build.Outputs[0].Scratch, "cache"); got != c.out {
+				t.Errorf("%s/cache left out of the store: %v, want %v", build.Outputs[0].Path, got, c.out)
 			}
 		})
 	}

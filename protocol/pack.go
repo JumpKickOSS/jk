@@ -1441,6 +1441,11 @@ type OutputDecl struct {
 	// when it was stored, for a consumer that checks a file's time against a record of it (a
 	// JVM's startup cache refuses a jar whose time moved). Store packed only.
 	KeepTimes bool `json:"keepTimes,omitempty"`
+	// Scratch are paths below a directory output that its tool keeps for itself (a bundler's cache):
+	// jkd removes them after the run, so they are neither digested nor stored. jkd clears the
+	// output before a run, so no later one would have read them. Not of an output its tool updates
+	// in place (store digest or marked).
+	Scratch []string `json:"scratch,omitempty"`
 }
 
 // InterfaceDecl declares an output's interface digest.
