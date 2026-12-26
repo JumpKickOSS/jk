@@ -235,6 +235,45 @@ class RepositoryLoginsTest {
         assertThat(Path.of(spec + ".out")).doesNotExist();
     }
 
+    /** A secret the plugin's own table names is its own, whoever wrote the plugin. */
+    @Test
+    void a_declared_plugin_reads_its_own_tables_secret_from_its_standard_input() throws Exception {
+        Path spec = spec("own-secret");
+        StepSecrets secrets = StepSecrets.read(J.obj("db-password", "DB_PASSWORD"), Map.of("DB_PASSWORD", TOKEN)::get);
+        PluginFork.Result r = PluginFork.fork(
+                "login-fixture",
+                classpath,
+                true,
+                LoginFixturePlugin.PREFIX,
+                spec,
+                System.getProperty("java.home"),
+                null,
+                null,
+                () -> false,
+                null,
+                secrets.beside(Map.of()));
+        assertThat(r.exit()).as(r.failure()).isZero();
+        assertThat(Path.of(spec + ".own")).hasContent(TOKEN);
+        assertThat(Files.readAllLines(Path.of(spec + ".proc")))
+                .containsExactly("command-line false", "environment false");
+        noSecretIn("the spec file", Files.readString(spec));
+    }
+
+    @Test
+    void a_secret_is_masked_in_what_the_run_says_and_an_unset_one_is_named() {
+        StepSecrets secrets = StepSecrets.read(
+                J.obj("db-password", "DB_PASSWORD", "other", "OTHER"),
+                Map.of("DB_PASSWORD", TOKEN, "OTHER", TOKEN + "-longer")::get);
+        PluginFork.Result r = secrets.mask(new PluginFork.Result(
+                1, List.of(), "login with " + TOKEN + " failed", List.of("tried " + TOKEN + "-longer")));
+        assertThat(r.failure()).isEqualTo("login with *** failed\ntried ***");
+        assertThat(secrets.env(J.obj("PGPASSWORD", "db-password", "NONE", "absent")))
+                .isEqualTo(Map.of("PGPASSWORD", TOKEN));
+        assertThatThrownBy(() -> StepSecrets.read(J.obj("db-password", "DB_PASSWORD"), name -> null))
+                .hasMessageContaining("DB_PASSWORD (db-password)")
+                .hasMessageContaining(".env");
+    }
+
     @Test
     void jkds_answer_is_read_and_a_withheld_login_refuses_a_declared_plugins_step() {
         RepositoryLogins.Handed h = RepositoryLogins.handed(J.obj(

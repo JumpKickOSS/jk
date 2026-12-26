@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/phases"
@@ -112,6 +115,9 @@ type Plan struct {
 	// (PlanResult.UnknownSuites), as UnmatchedTests are; Suites every suite the calls said their
 	// members have, sorted.
 	UnknownSuites, Suites []string
+	// Needs are the toolchains the packs' plans found they need and were not given
+	// (PlanResult.Needs): a caller that can bind them plans again.
+	Needs []Need
 	// Packages is, per pack, what its deps/resolve answered, in its order.
 	Packages map[string][]protocol.ResolvedPackage
 	// Images are the container images the packs planned, as they planned them.
@@ -119,6 +125,12 @@ type Plan struct {
 	root   string // the workspace's
 	// session holds the calls the plan answered from the plan cache, for Prime.
 	session *planSession
+}
+
+// Need is a pack's PlanResult.Needs entry.
+type Need struct {
+	Pack string
+	protocol.ToolchainNeed
 }
 
 // PlannedMember is a member and what its pack read of it.
@@ -198,6 +210,9 @@ func (e *PlanError) Error() string {
 	}
 	return "plan: " + strings.Join(parts, "; ")
 }
+
+// readRounds numbers the passes over a workspace's members (MemberReadParams.Round).
+var readRounds atomic.Int64
 
 // Plan reads every member through its pack, resolves where a pack owns resolution, asks each
 // pack to plan its members, validates the actions, and joins them into one graph. Packs whose
@@ -341,7 +356,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	var problems []string
 	diag := func(pack, phase string, ds []protocol.Diagnostic) {
 		for _, d := range ds {
-			plan.Diagnostics = append(plan.Diagnostics, PackDiagnostic{Pack: pack, Phase: phase, Diagnostic: d})
+			plan.Diagnostics = appendNew(plan.Diagnostics, PackDiagnostic{Pack: pack, Phase: phase, Diagnostic: d})
 		}
 	}
 	tally := func(reused bool) {
@@ -353,6 +368,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 
 	// member/read
+	round := "p" + strconv.FormatInt(readRounds.Add(1), 10)
 	for _, mem := range req.Members {
 		h := hosts[mem.Pack]
 		params := protocol.MemberReadParams{
@@ -362,8 +378,13 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		var r protocol.MemberReadResult
 		reused, err := m.planCall(ctx, ps, h, descs[mem.Pack], idents[mem.Pack], "member/read", []string{mem.Dir}, params, &r,
-			true, func() bool { return true }, func() (err error) { r, err = h.ReadMember(ctx, params); return err },
-			func() *protocol.PlanReads { return r.Reads })
+			true, func() bool { return true }, func() (err error) {
+				// Not in params, which key the kept answer: a round is this plan's alone.
+				p := params
+				p.Round = round
+				r, err = h.ReadMember(ctx, p)
+				return err
+			}, func() *protocol.PlanReads { return r.Reads })
 		if err != nil {
 			return nil, err
 		}
@@ -604,6 +625,11 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			}
 		}
 		slices.Sort(plan.Suites)
+		for _, n := range r.Needs {
+			if cand[n.Member] && n.Request.Role != "" {
+				plan.Needs = append(plan.Needs, Need{Pack: p, ToolchainNeed: n})
+			}
+		}
 		diag(p, PhasePlan, r.Diagnostics)
 		v := validator{pack: p, desc: descs[p], members: cand, known: plan.Actions, packages: resolved[p]}
 		fresh := v.check(r.Actions)
@@ -1116,4 +1142,15 @@ func unmatchedTests(sofar, call []string, first bool) []string {
 		return slices.Clone(call)
 	}
 	return slices.DeleteFunc(sofar, func(c string) bool { return !slices.Contains(call, c) })
+}
+
+// appendNew is ds with d, unless the pack said d in an earlier phase: resolving and planning both
+// read a member, and each answer says what is wrong with it.
+func appendNew(ds []PackDiagnostic, d PackDiagnostic) []PackDiagnostic {
+	if slices.ContainsFunc(ds, func(e PackDiagnostic) bool {
+		return e.Pack == d.Pack && e.Phase != d.Phase && reflect.DeepEqual(e.Diagnostic, d.Diagnostic)
+	}) {
+		return ds
+	}
+	return append(ds, d)
 }

@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.ProjectAlone;
 import cc.jumpkick.config.Request;
+import cc.jumpkick.config.RequestScope;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.time.Clock;
 import java.io.IOException;
@@ -103,9 +104,15 @@ final class Manifests {
 
     /**
      * As {@link #reading}, a root's manifest read as its workspace's: for jk's own code that walks a
-     * workspace from its root ({@code WorkspaceLoader}: the export generators).
+     * workspace from its root ({@code WorkspaceLoader}: the export generators). What it derived and
+     * listed goes with it, whatever thread still holds the request.
      */
     <T> T readingAsWorkspace(ProjectAlone.Body<T> body) throws Exception {
-        return Request.of(CALLS.incrementAndGet(), new IoLedger()).call(body::run);
+        IoLedger ledger = new IoLedger();
+        try {
+            return Request.of(CALLS.incrementAndGet(), ledger).call(body::run);
+        } finally {
+            RequestScope.release(ledger);
+        }
     }
 }

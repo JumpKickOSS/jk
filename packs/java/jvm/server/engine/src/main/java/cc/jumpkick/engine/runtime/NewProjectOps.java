@@ -341,8 +341,8 @@ public final class NewProjectOps {
     private static Located locate(String ref, @Nullable String lang, Path cwd) throws IOException {
         Optional<Path> local = localTemplate(ref, cwd);
         if (local.isPresent()) return new Located(local.get(), Optional.empty(), null, true);
-        Optional<TemplateSpec> spec = resolveIndexed(ref, lang, cwd);
-        if (spec.isEmpty() && fetchFrameworkPlugin(ref)) spec = resolveIndexed(ref, lang, cwd);
+        Optional<TemplateSpec> spec = resolveIndexed(ref, lang);
+        if (spec.isEmpty() && fetchFrameworkPlugin(ref)) spec = resolveIndexed(ref, lang);
         if (spec.isPresent() && inJar(spec.get())) {
             Path extracted = extract(spec.get());
             return new Located(extracted, spec, extracted, false);
@@ -353,7 +353,7 @@ public final class NewProjectOps {
         Path root = resolveTemplate(ref, lang, cwd);
         // resolveTemplate may have freshened the official cache; re-resolve so layout metadata is
         // honored identically on cold and warm caches.
-        if (spec.isEmpty()) spec = resolveIndexed(ref, lang, cwd);
+        if (spec.isEmpty()) spec = resolveIndexed(ref, lang);
         return new Located(root, spec, null, false);
     }
 
@@ -386,17 +386,12 @@ public final class NewProjectOps {
                 Objects.requireNonNull(spec.pluginId(), "pluginId"), spec.language(), spec.framework(), spec.name());
     }
 
-    private static Optional<TemplateSpec> resolveIndexed(@Nullable String ref, @Nullable String lang, Path cwd) {
-        try {
-            return Giter8TemplateIndex.resolve(ref, lang, Giter8TemplateIndex.searchRoots(cwd));
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+    private static Optional<TemplateSpec> resolveIndexed(@Nullable String ref, @Nullable String lang) {
+        return Giter8TemplateIndex.resolve(ref, lang, Giter8TemplateIndex.searchRoots());
     }
 
-    private static Optional<Path> indexedRoot(@Nullable String ref, @Nullable String lang, Path cwd)
-            throws IOException {
-        Optional<TemplateSpec> spec = resolveIndexed(ref, lang, cwd);
+    private static Optional<Path> indexedRoot(@Nullable String ref, @Nullable String lang) throws IOException {
+        Optional<TemplateSpec> spec = resolveIndexed(ref, lang);
         if (spec.isEmpty()) {
             try {
                 OfficialTemplatesFreshen.refreshQuiet(s -> {}, ProxyEnvironment.ambient()::gitHttpProxy);
@@ -405,7 +400,7 @@ public final class NewProjectOps {
                 Log.debug("resolveIndexed: best-effort", e);
             }
             Giter8TemplateIndex.invalidate();
-            spec = resolveIndexed(ref, lang, cwd);
+            spec = resolveIndexed(ref, lang);
         }
         if (spec.isEmpty()) return Optional.empty();
         TemplateSpec s = spec.get();
@@ -415,7 +410,7 @@ public final class NewProjectOps {
 
     /**
      * Resolve a template ref: absolute/relative path, catalog/plugin id via {@link
-     * Giter8TemplateIndex} (local roots + monorepo dogfood + official cache freshen).
+     * Giter8TemplateIndex} (the user's template directories, the packs' own, the official cache freshened).
      */
     static Path resolveTemplate(String ref, Path cwd) throws IOException {
         return resolveTemplate(ref, null, cwd);
@@ -427,13 +422,13 @@ public final class NewProjectOps {
 
         boolean twoSegments = ref.matches("[a-z][a-z0-9-]*/[a-z][a-z0-9-]*");
         if (ref.matches("[a-z][a-z0-9-]*") || twoSegments || ref.matches("[a-z]+/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*")) {
-            Optional<Path> indexed = indexedRoot(ref, lang, cwd);
+            Optional<Path> indexed = indexedRoot(ref, lang);
             if (indexed.isPresent()) return indexed.get();
 
             // A framework jk knows names its templates, never a GitHub owner: a miss lists them.
             String framework = frameworkOf(ref);
-            if (framework != null && knownFramework(framework, cwd)) {
-                throw new IllegalArgumentException(noSuchTemplate(ref, framework, cwd));
+            if (framework != null && knownFramework(framework)) {
+                throw new IllegalArgumentException(noSuchTemplate(ref, framework));
             }
             // A two-segment ref that misses the catalog may be a GitHub owner/repo shorthand —
             // catalog first (framework/name is the documented meaning), remote clone on miss.
@@ -483,15 +478,15 @@ public final class NewProjectOps {
     }
 
     /** A first-party plugin's framework, or one some listed template is under. */
-    private static boolean knownFramework(String framework, Path cwd) {
+    private static boolean knownFramework(String framework) {
         if (PluginTableRegistry.builtInId(framework).isPresent()) return true;
-        return Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots(cwd)).stream()
+        return Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots()).stream()
                 .anyMatch(t -> t.framework().equals(framework));
     }
 
     /** The miss of {@code ref} under a framework jk knows, with the templates it does have. */
-    private static String noSuchTemplate(String ref, String framework, Path cwd) {
-        List<String> ids = Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots(cwd)).stream()
+    private static String noSuchTemplate(String ref, String framework) {
+        List<String> ids = Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots()).stream()
                 .filter(t -> t.framework().equals(framework))
                 .map(t -> framework + "/" + t.name())
                 .distinct()
@@ -513,7 +508,7 @@ public final class NewProjectOps {
         String sep = templatesDir.contains("\\") ? "\\" : "/";
         String name = twoSegments ? ref.substring(ref.indexOf('/') + 1) : ref;
         String catalogue = officialUrl.isBlank() ? "the templates the packs ship" : officialUrl;
-        return "template not found: " + ref + "\nlooked in $JK_TEMPLATES, " + templatesDir + ", templates/ and "
+        return "template not found: " + ref + "\nlooked in $JK_TEMPLATES, " + templatesDir + " and "
                 + catalogue + "\nto add one, write " + templatesDir + sep + "<lang>" + sep + "<framework>" + sep
                 + name + ".g8 with a .jk-template.toml";
     }

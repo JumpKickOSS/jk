@@ -36,7 +36,6 @@ run-system-properties = { "grails.project.target.dir" = "target" }
 
 [schema]
 version      = { type = "string", required = true, example = "8.1.1", hint = "Apache grails-bom version (org.grails is the pre-ASF line and has no 8.x)" }
-boot-version = { type = "string", default = "4", hint = "the Spring Boot loader line matching this Grails release" }
 
 # ---- Declarative contributions — pure data, evaluated engine-side with zero plugin code.
 
@@ -89,11 +88,13 @@ kind = "resource"
 dir  = "grails-app/views"
 kind = "resource"
 
-# The Boot loader the grails-jar packager explodes at the jar root — version-locked to the
-# Boot line this Grails release targets, fetched engine-side, handed to the worker by name.
+# The Boot loader the grails-jar packager explodes at the jar root, of the Boot the project's own
+# graph resolved (the Grails BOM's, or a newer one it asked for), so a jar never starts with another
+# Boot's loader and a release of Boot moves nothing.
 [[contribute.packager-dependency]]
 artifact   = "spring-boot-loader"
-coordinate = "org.springframework.boot:spring-boot-loader:^${config.boot-version}"
+coordinate = "org.springframework.boot:spring-boot-loader"
+version-of = "org.springframework.boot:spring-boot"
 
 # ---- Import — jk import's Gradle-plugin mapping: the Grails Gradle plugin id is
 # recognized and consumed (its version is the Grails Gradle tooling line, not the BOM pin —

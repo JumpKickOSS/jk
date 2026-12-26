@@ -242,7 +242,12 @@ func (h *host) sweep(del bool, out io.Writer) error {
 			fmt.Fprintf(out, "goes    %8s  %s: %s\n", size(f.size), f.path, reason)
 			continue
 		}
-		if err := remove(p); err != nil {
+		if err := remove(p); refusedAsOpen(err) {
+			// What openPaths missed: a program whose current folder it is.
+			stays++
+			fmt.Fprintf(out, "stays   %8s  %s: in use by a program Windows does not name\n", size(f.size), f.path)
+			continue
+		} else if err != nil {
 			failed++
 			fmt.Fprintf(out, "failed  %8s  %s: %v\n", size(f.size), f.path, err)
 			continue

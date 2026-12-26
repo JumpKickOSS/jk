@@ -143,4 +143,30 @@ class GuardPacksPinTest {
         }
         return jar;
     }
+
+    @Test
+    void two_groups_packs_of_one_artifact_name_are_both_unpacked(@TempDir Path tmp) throws Exception {
+        GuardPacks.Coordinate ours = coordinate("cc.jumpkick.guards:library:0.51.1");
+        GuardPacks.Coordinate theirs = coordinate("com.acme.guards:library:1.0.0");
+        Path store = tmp.resolve("store");
+        String hex = Hashing.sha256Hex(shelve(store, ours));
+        String hexToo = Hashing.sha256Hex(shelve(store, theirs));
+        Path root = project(tmp, ours, ours.version(), hex);
+        Files.writeString(
+                root.resolve(GuardsPresence.RULES_FILE),
+                "[guards]\nextends = [\"" + ours.gav() + "\", \"" + theirs.gav() + "\"]\n");
+        String origin = "jumpkick+https://jumpkick.build/repo/";
+        LOCKS.put(
+                root,
+                Lockfile.EMPTY.withPlugins(List.of(
+                        Lockfile.PluginEntry.fetched(ours.ga(), ours.version(), "sha256:" + hex, origin),
+                        Lockfile.PluginEntry.fetched(theirs.ga(), theirs.version(), "sha256:" + hexToo, origin))));
+
+        assertThat(ensure(root, store)).isEmpty();
+        assertThat(GuardPacks.unpackedDir(root, ours)).isNotEqualTo(GuardPacks.unpackedDir(root, theirs));
+        assertThat(GuardPacks.unpackedAs(GuardPacks.unpackedDir(root, ours), hex))
+                .isTrue();
+        assertThat(GuardPacks.unpackedAs(GuardPacks.unpackedDir(root, theirs), hexToo))
+                .isTrue();
+    }
 }

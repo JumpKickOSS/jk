@@ -170,8 +170,8 @@ final class ProcessorLoaders {
     /**
      * The loaders of one processor path at one digest, idle ones waiting for the next compile. Each
      * compile holds a loader of its own: processor classes keep static state (caches, registries)
-     * that compiles of different modules running at once would otherwise share. Built under the
-     * cache's lock and read under it.
+     * that compiles of different modules running at once would otherwise share. Read and
+     * changed under the cache's lock.
      */
     static final class Pool {
         final List<Path> path;
@@ -284,20 +284,34 @@ final class ProcessorLoaders {
      * <p>Reuse is bounded by that digest, not the job: the engine keeps a worker for a short linger
      * after its build, and a later build's processor path is digested the same way, so a loader
      * outlives its build only while the path still reads as what it loaded.
+     *
+     * <p>The cache's lock is held only to take a loader from its pool: reading a path and loading
+     * its processors take long, and a compile on another path does not wait for them.
      */
-    static synchronized ProcessorLoad processorsFor(List<Path> processorPath) {
+    static ProcessorLoad processorsFor(List<Path> processorPath) {
         if (processorPath == null || processorPath.isEmpty()) return ProcessorLoad.none();
         List<Path> key = List.copyOf(processorPath);
+        Pool pool = pool(key);
+        for (ProcessorLoad idle; (idle = takeIdle(pool)) != null; ) {
+            if (idle.stillSees(key)) return idle.handedOut(key, idle.released);
+            idle.retire();
+        }
+        // A pool evicted meanwhile takes this loader back no more: it closes with its compile.
+        return loadProcessors(key, pool).handedOut(key, null);
+    }
+
+    private static synchronized Pool pool(List<Path> key) {
         Pool pool = PROCESSOR_LOADERS.get(key);
         if (pool == null) {
             pool = new Pool(key);
             PROCESSOR_LOADERS.put(key, pool);
         }
-        for (ProcessorLoad idle; (idle = pool.idle.pollFirst()) != null; ) {
-            if (idle.stillSees(key)) return idle.handedOut(key, idle.released);
-            idle.retire();
-        }
-        return loadProcessors(key, pool).handedOut(key, null);
+        return pool;
+    }
+
+    /** A loader of {@code pool} no compile holds, now the caller's; null when none is idle. */
+    private static synchronized @Nullable ProcessorLoad takeIdle(Pool pool) {
+        return pool.idle.pollFirst();
     }
 
     private static ProcessorLoad loadProcessors(List<Path> processorPath, Pool pool) {

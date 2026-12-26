@@ -29,7 +29,6 @@ final class DependencyEntryKeys {
             "tag",
             "branch",
             "rev",
-            "submodules",
             "verify-signed");
 
     /** Every key of a {@code [workspace.java.dependencies]} entry: a shared coordinate or git source. */
@@ -43,7 +42,6 @@ final class DependencyEntryKeys {
             "tag",
             "branch",
             "rev",
-            "submodules",
             "verify-signed");
 
     private DependencyEntryKeys() {}

@@ -65,9 +65,20 @@ func TestUnmatchedSelection(t *testing.T) {
 			}
 		})
 	}
-	if got := noTestRan(askedOf(&protocol.TestSelection{Containers: []string{"a"}, Cases: []string{"TestNope"}})); got !=
-		"no test ran: the test selection a#TestNope matches none" {
-		t.Errorf("noTestRan: %q", got)
+	asked := askedOf(&protocol.TestSelection{Containers: []string{"a"}, Cases: []string{"TestNope"}})
+	for _, c := range []struct {
+		ev   protocol.JobEvent
+		want string
+	}{
+		{&protocol.TestCase{Result: protocol.TestResult{Outcome: protocol.TestPassed}}, "no test ran: the test selection a#TestNope matches none"},
+		{&protocol.TestCase{Result: protocol.TestResult{Outcome: protocol.TestSkipped, Message: "no database\nat x"}},
+			"no test ran: every test the selection a#TestNope matches was skipped: no database"},
+		{&protocol.TestContainer{Result: protocol.TestContainerResult{Tests: 2, Skipped: 2}},
+			"no test ran: every test the selection a#TestNope matches was skipped"},
+	} {
+		if got := noTestRan(asked, skippedTest(c.ev)); got != c.want {
+			t.Errorf("noTestRan: %q, want %q", got, c.want)
+		}
 	}
 }
 

@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.config.Request;
+import cc.jumpkick.config.RequestScope;
+import cc.jumpkick.testing.FakeClock;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -175,5 +180,33 @@ class WorkspacesTest {
 
     private static String manifest(String name, int release) {
         return "name = \"" + name + "\"\n[java]\nversion = " + release + "\ngroup = \"g\"\n";
+    }
+
+    /** A host that only plans never compiles, so no settle follows: its requests bound what it holds. */
+    @Test
+    void aHostThatOnlyPlansHoldsABoundedNumberOfWorkspaces(@TempDir Path tmp) throws Exception {
+        FakeClock clock = new FakeClock();
+        Workspaces ws = new Workspaces(clock);
+        List<Path> roots = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            Path r = workspace(tmp.resolve("w" + i), "w" + i, 25);
+            roots.add(r);
+            read(ws, r);
+            clock.advance(Duration.ofNanos(Workspaces.DROP_IDLE_NANOS + 1));
+        }
+        assertThat(ws.roots()).hasSizeLessThanOrEqualTo(Workspaces.keep() + 1).contains(roots.get(8));
+        assertThat(read(ws, roots.get(0))).containsEntry("name", "w0");
+    }
+
+    /** What a request derived and listed ends with it, though a thread of it still holds the request. */
+    @Test
+    void aRequestsDerivedFactsGoWithIt() throws Exception {
+        Request held = new Manifests().reading(() -> {
+            RequestScope.current().get("fact", k -> "derived");
+            assertThat(RequestScope.current().size()).isEqualTo(1);
+            return requireNonNull(Request.current());
+        });
+        int left = held.call(() -> RequestScope.current().size());
+        assertThat(left).isZero();
     }
 }

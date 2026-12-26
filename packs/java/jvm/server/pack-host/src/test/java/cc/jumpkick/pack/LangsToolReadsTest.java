@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.Hashing;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +12,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -91,5 +98,34 @@ class LangsToolReadsTest {
         } finally {
             Langs.TOOLS.remove(key);
         }
+    }
+
+    /** Planners that want one compiler at once resolve it once, and another's does not wait for it. */
+    @Test
+    void aToolAskedForAtOnceIsResolvedOnce() throws Exception {
+        Langs.Tool t = tool(dir.resolve("once.jar"));
+        AtomicInteger resolved = new AtomicInteger();
+        CountDownLatch other = new CountDownLatch(1);
+        try (ExecutorService planners = Executors.newFixedThreadPool(5)) {
+            List<Future<Langs.Tool>> answers = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                answers.add(planners.submit(() -> Langs.once("test-once@1", () -> {
+                    resolved.incrementAndGet();
+                    if (!other.await(60, TimeUnit.SECONDS)) throw new IOException("the other key waited");
+                    return t;
+                })));
+            }
+            planners.submit(() -> Langs.once("test-once@2", () -> {
+                        other.countDown();
+                        return t;
+                    }))
+                    .get(60, TimeUnit.SECONDS);
+            for (Future<Langs.Tool> a : answers)
+                assertThat(a.get(60, TimeUnit.SECONDS)).isSameAs(t);
+        } finally {
+            Langs.TOOLS.remove("test-once@1");
+            Langs.TOOLS.remove("test-once@2");
+        }
+        assertThat(resolved).hasValue(1);
     }
 }

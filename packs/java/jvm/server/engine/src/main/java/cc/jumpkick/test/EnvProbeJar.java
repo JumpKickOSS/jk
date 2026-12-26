@@ -2,8 +2,8 @@
 package cc.jumpkick.test;
 
 import cc.jumpkick.host.AtomicWrites;
-import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.task.FileHashMemo;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -50,7 +50,7 @@ public final class EnvProbeJar {
 
     static Path jar(Path runnerJar, Path cacheDir) throws IOException {
         // The manifest's shape is part of the name: a jar cut before it changed is never taken for one after.
-        String name = "env-probe-3-" + Hashing.sha256Hex(runnerJar).substring(0, 16) + ".jar";
+        String name = "env-probe-3-" + FileHashMemo.contentHash(runnerJar).substring(0, 16) + ".jar";
         Path jar = cacheDir.resolve(name);
         if (Files.isRegularFile(jar)) {
             Files.setLastModifiedTime(jar, FileTime.fromMillis(Clock.SYSTEM.millis()));

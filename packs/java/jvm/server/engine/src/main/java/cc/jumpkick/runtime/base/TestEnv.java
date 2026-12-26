@@ -152,24 +152,11 @@ public final class TestEnv {
      * that needs the value keyed declares the name in {@code [test] env}.
      *
      * <p>A module that sets {@code JK_HOME} itself wins — the sandbox is a default, not an override.
+     *
+     * <p>Nothing is created: a plan asks what the environment is of every suite, most of which no
+     * run follows. {@link #launch} makes the sandbox.
      */
     public static WorkerEnv forModule(JkBuild project, Path moduleDir, BuildLayout layout) throws IOException {
-        return forModule(project, moduleDir, layout, true);
-    }
-
-    /**
-     * {@link #forModule} without seeding the sandbox store: the same environment for a caller that
-     * launches no suite into it and only asks what it is.
-     */
-    public static WorkerEnv forModuleUnseeded(JkBuild project, Path moduleDir, BuildLayout layout) throws IOException {
-        return forModule(project, moduleDir, layout, false);
-    }
-
-    /** The {@code TERM} every test JVM gets unless the module declares its own. */
-    static final String TERM = "dumb";
-
-    private static WorkerEnv forModule(JkBuild project, Path moduleDir, BuildLayout layout, boolean seed)
-            throws IOException {
         Path target = layout.moduleTargetDir();
         Map<String, String> out = new LinkedHashMap<>();
         // Caller's PATH/HOME/… first so a declared [test] env entry can still replace them.
@@ -184,15 +171,10 @@ public final class TestEnv {
         // shell runs the same. A module that needs the caller's declares TERM in [env].
         out.put("TERM", TERM);
         // Sandbox next so a declared value replaces it. The home and the temp root are outside the
-        // project (TestHomes). Prepared here — created and stamped as in use — so anything the
-        // build stages into it before the suite launches survives the reaper another module's
-        // preparation may run meanwhile.
-        Path sandboxHome = TestHomes.prepare(moduleDir);
-        Path m2 = sandboxM2(sandboxHome);
-        if (seed) warmStore(sandboxHome, m2);
-        // Created and emptied at launch, not here. The slot already exists,
-        // so its real spelling can be had now.
-        out.putAll(sandbox(sandboxHome, m2, TestHomes.tmpFor(moduleDir).toString()));
+        // project (TestHomes).
+        Path sandboxHome = TestHomes.pathFor(moduleDir);
+        out.putAll(sandbox(
+                sandboxHome, sandboxM2(sandboxHome), TestHomes.tmpFor(moduleDir).toString()));
         EnvConfig policy = project.build().env();
         out.putAll(WorkerEnv.declared(policy, moduleDir, target));
         Map<String, String> testEnv = TestEnvValues.resolve(
@@ -200,6 +182,30 @@ public final class TestEnv {
         out.putAll(testEnv);
         out.putIfAbsent(SearchCeiling.ENV, ceilings(out.get(TMPDIR), shortTempRoot()));
         return WorkerEnv.policy(policy).with(out);
+    }
+
+    /** The {@code TERM} every test JVM gets unless the module declares its own. */
+    static final String TERM = "dumb";
+
+    /**
+     * The sandbox of the suite about to run in {@code moduleDir} under {@code env} ({@link
+     * #forModule}'s values): held first, so no reaper takes it, then created, stamped and warmed. To
+     * be closed when the suite's last JVM ended. A suite whose module names a home and a temp root
+     * of its own uses none.
+     */
+    public static TestHomes.Hold launch(Path moduleDir, Map<String, ?> env) throws IOException {
+        Path home = TestHomes.pathFor(moduleDir);
+        boolean homed = home.toString().equals(env.get(JK_HOME));
+        if (!homed && !TestHomes.tmpFor(moduleDir).toString().equals(env.get(TMPDIR))) return TestHomes.hold();
+        TestHomes.Hold hold = TestHomes.hold(TestHomes.slotFor(moduleDir));
+        try {
+            if (homed) warmStore(TestHomes.prepare(moduleDir), sandboxM2(home));
+            else TestHomes.prepareSlot(moduleDir);
+            return hold;
+        } catch (IOException | RuntimeException e) {
+            hold.close();
+            throw e;
+        }
     }
 
     /**

@@ -1395,7 +1395,7 @@ whose every request is jkd's `fetch/get` or the new `fetch/put` (pack or worker 
 login it holds for the realm, so the worker never sees one), signed by `GpgSigner` over `[publish]
 key-file` with the caller's `JK_GPG_PASSPHRASE`, or Central's bundle (`CentralBundle`,
 `CentralBudget`'s size line). The install and publish kinds are never plan-cached. Not done: Sigstore, `jk
-install --destination jk` and launcher shims, `lib-versions` in the lib dir, the native image's
+install --destination jk` and launcher shims, the native image's
 heap retries, and the framework batteries other than Spring Boot's jar and Micronaut
 (still refused, `Unsupported`; the generators run since branch `plugins`; Kotlin, Scala and Groovy
 compile since branch `langs`); `jk run` gained only `[java.application] jvm-args`, and `jk dev` is
@@ -1490,8 +1490,8 @@ Quarkus, Helidon, JavaFX, Grails, Hibernate, Android,
 IntelliJ, lint, minified, jenkins-test, schema-registry and plugin commands (third-party
 `[plugins]` run since branch `pluginspi`, below); within a carried plugin, a step that reads the compiled classes, contributes classes or
 feeds the tests is warned and not run (Spring Boot's `spring-aot`, named by its manifest's
-`native-image-step`, runs for `jk native` alone: `Plugins.nativeStep`), and runtime entries, secrets,
-repositories and source roots are not handed to a step. The plugin worker is a fresh fork per step
+`native-image-step`, runs for `jk native` alone: `Plugins.nativeStep`), and runtime entries,
+repositories and source roots are not handed to a step (a secret of its table is, as `env:NAME`). The plugin worker is a fresh fork per step
 (jk's own posture for build plugins), not a pooled jkd worker: nothing is kept warm.
 
 **Third-party build plugins and `jk trust plugin` (branch `pluginspi`, 2026-12-01).** A member
@@ -4628,7 +4628,7 @@ update` resolves it again (`jk update <name>` that one); `jk lock` of every memb
 pins used. A pinned commit already fetched builds offline and with the repository gone; a tree id
 that differs from the pin's fails. Unlike a path include, a git include is not kept in the cached
 workspace: every job includes it again from the lock's pin, which is what lets `jk update` move it.
-Not done: submodules, `verify-signed` (refused), shallow fetches (the mirror holds every branch and
+Not done: submodules (a warning names each when the commit is pinned), `verify-signed` (refused), shallow fetches (the mirror holds every branch and
 tag), the fetch as a scheduled action with progress (it runs inline in planning, before the plan
 is shown). Tests: `TestJavaGitDependency` (e2e: a `file://` repository, pinned, kept on the moved
 branch, moved by `jk update`, frozen with the repository gone, a missing tag, the cache's tree

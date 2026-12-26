@@ -2,6 +2,7 @@
 package cc.jumpkick.runtime.base;
 
 import cc.jumpkick.config.FormatStyles;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
@@ -213,7 +214,7 @@ public final class FormatPlans {
         }
         // A redo formats every file it was sent, settled stamps or not.
         if (redo) w.configBool("redo", true);
-        Path spec = dest != null ? dest : Files.createTempFile("jk-format-", ".spec");
+        Path spec = dest != null ? dest : HostTemp.file("format", ".spec");
         if (dest != null && dest.getParent() != null) Files.createDirectories(dest.getParent());
         Files.write(spec, w.lines(), StandardCharsets.UTF_8);
         return spec;

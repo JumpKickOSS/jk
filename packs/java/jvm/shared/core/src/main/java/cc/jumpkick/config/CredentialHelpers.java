@@ -5,12 +5,10 @@ import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.Processes;
 import cc.jumpkick.host.SearchPath;
 import cc.jumpkick.host.time.Clock;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -22,7 +20,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
@@ -38,7 +35,8 @@ import org.jspecify.annotations.Nullable;
  * so {@code gcloud}'s configuration and {@code PATH} match the user's terminal, and the executable
  * is looked up on that {@code PATH}. stdin is closed. Its trimmed stdout is the value. A non-zero
  * exit, empty output, or no answer within {@link #TIMEOUT} is an error naming the position and the
- * command, with the tail of its stderr. Each pipe is drained on a thread of its own.
+ * command, with the tail of its stderr. One that does not answer in time is ended with all it started
+ * ({@link Processes}).
  *
  * <p><b>Caching.</b> A value is reused for its time to live — {@link #DEFAULT_TTL}, or the {@code
  * #ttl=5m} suffix of the reference ({@code s}, {@code m} or {@code h}) — keyed by the argv and a
@@ -242,7 +240,7 @@ public final class CredentialHelpers {
         return Hashing.sha256Hex(out.toString());
     }
 
-    /** The process runner: argv under exactly {@code env}, stdin closed, both pipes on platform threads. */
+    /** The process runner: argv under exactly {@code env}, stdin closed. */
     static String run(List<String> argv, Map<String, String> env, Duration timeout, String where) {
         List<String> command = new ArrayList<>(argv);
         command.set(0, executable(argv.getFirst(), env, where));
@@ -256,34 +254,22 @@ public final class CredentialHelpers {
         } catch (IOException e) {
             throw new JkBuildParseException(where + " could not run `" + argv.getFirst() + "`: " + e.getMessage());
         }
-        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
-        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
-        Thread out = drain(process.getInputStream(), stdout, "jk-cmd-stdout");
-        Thread err = drain(process.getErrorStream(), stderr, "jk-cmd-stderr");
+        Processes.Captured ran;
         try {
-            process.getOutputStream().close();
-        } catch (IOException ignored) {
-            // a child that exited before reading stdin
-        }
-        try {
-            if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly();
-                throw new JkBuildParseException(where + " ran `" + String.join(" ", argv)
-                        + "`, which did not finish within "
-                        + (timeout.toMillis() % 1000 == 0 ? timeout.toSeconds() + "s" : timeout.toMillis() + "ms"));
-            }
-            out.join(timeout.toMillis());
-            err.join(timeout.toMillis());
-        } catch (InterruptedException e) {
-            process.destroyForcibly();
-            Thread.currentThread().interrupt();
+            ran = Processes.capture(pb, process, null, timeout, MAX_OUTPUT);
+        } catch (IOException interrupted) {
             throw new JkBuildParseException(where + " was interrupted waiting for `" + argv.getFirst() + "`");
         }
-        String value = stdout.toString(StandardCharsets.UTF_8).strip();
-        int exit = process.exitValue();
+        if (ran.timedOut()) {
+            throw new JkBuildParseException(where + " ran `" + String.join(" ", argv)
+                    + "`, which did not finish within "
+                    + (timeout.toMillis() % 1000 == 0 ? timeout.toSeconds() + "s" : timeout.toMillis() + "ms"));
+        }
+        String value = ran.output().strip();
+        int exit = ran.exit();
         if (exit != 0 || value.isEmpty()) {
             String why = exit != 0 ? "exited " + exit : "printed nothing";
-            String tail = stderrTail(stderr.toString(StandardCharsets.UTF_8), value);
+            String tail = stderrTail(ran.error(), value);
             throw new JkBuildParseException(where + " ran `" + String.join(" ", argv) + "`, which " + why
                     + (tail.isEmpty() ? "" : ": " + tail));
         }
@@ -298,22 +284,6 @@ public final class CredentialHelpers {
         String s = stderr.strip();
         if (!stdout.isEmpty()) s = s.replace(stdout, "***");
         return s.length() <= STDERR_TAIL ? s : "…" + s.substring(s.length() - STDERR_TAIL);
-    }
-
-    private static Thread drain(InputStream in, ByteArrayOutputStream sink, String name) {
-        return Thread.ofPlatform().daemon().name(name).start(() -> {
-            byte[] buf = new byte[8192];
-            try (in) {
-                int n;
-                while ((n = in.read(buf)) >= 0) {
-                    synchronized (sink) {
-                        if (sink.size() < MAX_OUTPUT) sink.write(buf, 0, Math.min(n, MAX_OUTPUT - sink.size()));
-                    }
-                }
-            } catch (IOException ignored) {
-                // the process was killed; what was read is what there is
-            }
-        });
     }
 
     /**

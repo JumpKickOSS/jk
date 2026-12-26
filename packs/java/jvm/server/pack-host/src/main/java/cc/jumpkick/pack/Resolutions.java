@@ -115,7 +115,9 @@ final class Resolutions {
      * One member's resolution: the lock and its classpaths, in classpath order. {@code testRunner}
      * is the part of {@code testRuntime} only the test platform jk adds reaches ({@link
      * ClasspathResolver#testRunnerOnlyRows}): the test JVM loads it beside jk's runner, apart from the
-     * tests' class path.
+     * tests' class path. {@code launched} is what {@code jk run} and {@code jk dev} start the program
+     * with: {@code runtime}, or with it the development scopes' packages when the member declares any
+     * ({@link ClasspathResolver#RUN}).
      */
     record Resolved(
             Lockfile lock,
@@ -126,6 +128,7 @@ final class Resolutions {
             List<Pkg> processors,
             List<Pkg> testProcessors,
             List<Pkg> runtime,
+            List<Pkg> launched,
             boolean declaredProcessors) {}
 
     /** Set to {@code 1} to resolve from the local store only (tests; machines without network). */
@@ -864,7 +867,8 @@ final class Resolutions {
                     x.testRuntime(),
                     x.processors(),
                     x.testProcessors(),
-                    x.runtime()));
+                    x.runtime(),
+                    x.launched()));
         }
         return out;
     }
@@ -1070,7 +1074,12 @@ final class Resolutions {
                 : List.of();
         List<Pkg> runtime =
                 pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
-        return new Resolved(lock, main, test, run, runner, proc, proc, runtime, declared);
+        boolean dev = !eff.dependencies().of(Scope.DEV).isEmpty()
+                || !eff.dependencies().of(Scope.TEST_DEV).isEmpty();
+        List<Pkg> launched = dev
+                ? pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUN, eff, m.dir())))
+                : runtime;
+        return new Resolved(lock, main, test, run, runner, proc, proc, runtime, launched, declared);
     }
 
     /**

@@ -3,9 +3,7 @@ package cc.jumpkick.tool;
 
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
-import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.host.Os;
-import cc.jumpkick.host.SearchPath;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,22 +15,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Driver for GraalVM {@code native-image}: find the launcher ({@link #resolve}), assemble the
- * command, exec. Stdout/stderr go to a caller sink; does not
+ * Driver for GraalVM {@code native-image}: assemble the command, exec. Stdout/stderr go to a caller sink; does not
  * install GraalVM.
  */
 public final class NativeImageDriver {
 
     /**
-     * One run of {@code launcher}, the {@code native-image} the caller found with {@link #resolve}
+     * One run of {@code launcher}, the {@code native-image} the caller found
      * in the environment the build was asked in. The run never searches for it: this process's own
      * {@code GRAALVM_HOME} and {@code PATH} are those of whichever shell started it.
      */
@@ -101,12 +96,6 @@ public final class NativeImageDriver {
 
     /** CreateProcess caps a command line near 8191 chars; leave room for the quoting we only estimate. */
     private static final int ARG_FILE_THRESHOLD = 8000;
-
-    /**
-     * The GraalVM the remedy installs. The {@code =} makes the vendor bind: without it a request is a
-     * preference, and any installed JDK of the line answers it.
-     */
-    private static final String INSTALLABLE = "=graalvm-ce-25";
 
     private NativeImageDriver() {}
 
@@ -336,93 +325,6 @@ public final class NativeImageDriver {
         t.setDaemon(true);
         t.start();
         return t;
-    }
-
-    /**
-     * Locate the {@code native-image} launcher, searching in order:
-     *
-     * <ol>
-     *   <li>{@code javaHome}: the JDK the project builds with
-     *   <li>{@code $GRAALVM_HOME}
-     *   <li>every {@code $PATH} entry
-     * </ol>
-     *
-     * <p>Which paths a home is searched at is {@link GraalLauncher}'s answer, not this class's: this
-     * method owns the search POLICY (which homes, in what order) and {@code GraalLauncher} owns the
-     * LAYOUT ({@code bin} vs {@code lib/svm/bin}, and the three filenames). Returns the first
-     * candidate that exists as a regular file.
-     *
-     * <p>{@code env} is the environment of the shell that asked for the build, never this process's:
-     * a daemon or a worker has the one of whichever shell started it, possibly days ago.
-     */
-    public static Optional<Path> resolve(@Nullable Path javaHome, Function<String, @Nullable String> env) {
-        // 1. Project-pinned JDK
-        Optional<Path> pinned = GraalLauncher.in(javaHome);
-        if (pinned.isPresent()) return pinned;
-
-        // 2. $GRAALVM_HOME
-        String graalHome = env.apply("GRAALVM_HOME");
-        if (graalHome != null && !graalHome.isBlank()) {
-            Optional<Path> fromEnv = GraalLauncher.in(Path.of(graalHome));
-            if (fromEnv.isPresent()) return fromEnv;
-        }
-
-        // 3. $PATH — where the launcher sits under an entry is GraalLauncher's business, not ours.
-        for (String dir : SearchPath.entries(env.apply("PATH"))) {
-            Path dirPath = SearchPath.path(dir);
-            if (dirPath == null) continue;
-            Optional<Path> onPath = GraalLauncher.onPathEntry(dirPath);
-            if (onPath.isPresent()) return onPath;
-        }
-
-        return Optional.empty();
-    }
-
-    /**
-     * A home the search looked in, and — when the caller knows it — where that home came from.
-     *
-     * <p>The origin is what makes the failure readable. A native build's home comes from one of
-     * several tiers (the client's answer for the module, the request's {@code $GRAALVM_HOME}, an
-     * installed Graal, the project's JDK), and a message naming only the home the last tier happened
-     * to hand back reads as though nothing else was tried: {@code ~/.jdks/graalvm-25}, resolved by
-     * the client and holding no launcher, went unmentioned while the message named the pinned
-     * Temurin — a JDK nobody had asked for GraalVM from.
-     */
-    public record Candidate(@Nullable String origin, Path home) {
-        public Candidate {
-            Objects.requireNonNull(home, "home");
-        }
-    }
-
-    /**
-     * The failure for a search that found no launcher, naming every home it looked in and in the
-     * order it looked — so the home the caller expected to work is in the message whether or not it
-     * was the last one tried.
-     */
-    public static IOException notFoundError(List<Candidate> checked) {
-        StringBuilder message = new StringBuilder(GraalLauncher.NAME)
-                .append(" binary not found.\n  Checked (")
-                .append(GraalLauncher.searchedDirs())
-                .append("):\n");
-        List<Path> shown = new ArrayList<>();
-        for (Candidate c : checked) {
-            // One line per home. Two tiers naming the same directory is normal — the project's JDK
-            // is often the home the client resolved — and printing it twice reads like two searches.
-            if (shown.contains(c.home())) continue;
-            shown.add(c.home());
-            message.append("    ").append(c.home());
-            if (c.origin() != null) message.append(" — ").append(c.origin());
-            message.append('\n');
-        }
-        return new IOException(message.append("    then $GRAALVM_HOME, and every PATH entry\n")
-                .append("  Install a GraalVM, then set GRAALVM_HOME to the home the second command prints:\n")
-                .append("    jk toolchain install jdk \"")
-                .append(INSTALLABLE)
-                .append("\"\n")
-                .append("    jk toolchain home jdk \"")
-                .append(INSTALLABLE)
-                .append("\"")
-                .toString());
     }
 
     /** Parsed {@code [N/M] label…} header, or {@code null} when the line is not a step header. */

@@ -10,6 +10,7 @@ import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
@@ -27,6 +28,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -84,6 +86,12 @@ final class MemberActions {
     final List<Object> diags;
     /** What plugin steps generate for the test compile alone (test protos), from {@link #pluginSteps}. */
     private final List<Object> testGenerated = new ArrayList<>();
+
+    /** Where those lie below the member's outputs. */
+    private final List<Object> testGeneratedDirs = new ArrayList<>();
+
+    /** The suite directories the selection compiles beside the default suite's ({@link #extraSuiteRoots}). */
+    List<String> suiteRoots = List.of();
 
     /** What the member's plugin steps hand every test JVM ({@link Plugins#ROLE_TEST_JVM_ARGS} inputs). */
     final List<Object> testJvmInputs = new ArrayList<>();
@@ -143,9 +151,10 @@ final class MemberActions {
         List<Object> out = new ArrayList<>();
         // The suite directories beside the default suite's that the selection compiles (jk's
         // TestSuites.compiled); none for the default suite alone.
-        List<String> suiteRoots = want.tests() ? extraSuiteRoots(m) : List.of();
+        suiteRoots = want.tests() ? extraSuiteRoots(m) : List.of();
         boolean testsHere = want.tests() && compilesTests(m, suiteRoots);
         boolean fixtures = want.tests() && hasFixtures(m);
+        if (want.tests() && !fixtures) missingFixtures();
         // A module without main sources still compiles (to an empty tree) when a sibling or its
         // own tests read its classes; it is cheap and keeps every edge uniform.
         Plugins.Packaging packaging = compileMain(args, release, out);
@@ -183,6 +192,26 @@ final class MemberActions {
         }
         return new JavacArgs(mainArgs, Planner.javacOptions(base, javac.forTests()), plugged);
     }
+
+    /**
+     * The output of a compile that holds the sources annotation processors generated in it, absent
+     * when they generated none: the guard reads what the build generated from it ({@link
+     * Quality#generated}), a failed test's location its file ({@link TestSites}).
+     */
+    static final String PROCESSED = "processed-sources";
+
+    private static Map<String, Object> processed(String path) {
+        return J.obj("name", PROCESSED, "path", path, "kind", "dir", "optional", true);
+    }
+
+    /** The directories of sources the build generates for the test compile, below the member's outputs. */
+    List<Object> generatedTestSources() {
+        List<Object> out = new ArrayList<>(testGeneratedDirs);
+        out.add(PROCESSED_TESTS);
+        return out;
+    }
+
+    private static final String PROCESSED_TESTS = "processed-test-sources";
 
     static final String MODULE_INFO = "module-info.java";
 
@@ -223,6 +252,13 @@ final class MemberActions {
             }
         }
         return null;
+    }
+
+    /** Where a module descriptor of the main classes may be: the main root and the versioned ones. */
+    private List<String> descriptorRoots() {
+        List<String> out = new ArrayList<>(List.of(mainRoot(l.mainSources())));
+        for (ReleaseSources e : b.build().multiRelease()) out.addAll(e.src());
+        return out;
     }
 
     /** The main source root: the main sources' glob up to its first wildcard segment. */
@@ -278,7 +314,7 @@ final class MemberActions {
             siblingClasspath.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         Planner.addPackages(ins, r.compileMain(), "classpath");
-        Planner.addPackages(ins, r.processors(), "processorpath");
+        processors(ins, r.processors());
         frontEnds(ins);
         Plugins.Packaging packaging = pluginSteps(args.plugged(), siblingClasspath, ins, out);
         ins.addAll(provided.compile().inputs());
@@ -287,6 +323,7 @@ final class MemberActions {
         // Kotlin, Groovy or Scala sources beside the Java (Langs): a compile ahead of javac, or a
         // joint Scala compile in its place.
         Langs.Tool scalaMain = langs(false, release, ins, null, out);
+        String moduleVersion = Versions.moduleVersion(m, descriptorRoots(), args.main(), seams.picked());
         Map<String, Object> compileAction = J.obj(
                 "id",
                 compile,
@@ -312,6 +349,7 @@ final class MemberActions {
                                 "interface",
                                 J.obj("from", "reported")),
                         J.obj("name", "diagnostics", "path", "compile-diagnostics.jsonl", "kind", "file"),
+                        processed(PROCESSED),
                         GraphFacts.output("compile-graph.jsonl")),
                 "toolchain",
                 toolchain,
@@ -322,6 +360,10 @@ final class MemberActions {
                         Integer.toString(release),
                         "args",
                         MiniJson.write(args.main()),
+                        "discoverProcessors",
+                        Boolean.toString(!r.declaredProcessors()),
+                        Versions.MODULE_VERSION,
+                        moduleVersion,
                         "resources",
                         mainRes.keyText(),
                         "versions",
@@ -340,6 +382,8 @@ final class MemberActions {
                                         release,
                                         "args",
                                         new ArrayList<Object>(args.main()),
+                                        Versions.MODULE_VERSION,
+                                        moduleVersion,
                                         "discoverProcessors",
                                         !r.declaredProcessors(),
                                         "extraSources",
@@ -452,6 +496,7 @@ final class MemberActions {
         out.addAll(CheckBesideTests.locked(steps.actions(), want.tests() && want.runTests()));
         compileInputs.addAll(steps.compileInputs());
         testGenerated.addAll(steps.testCompileInputs());
+        testGeneratedDirs.addAll(steps.testSourceDirs());
         testJvmInputs.addAll(steps.testJvmInputs());
         testJvmTools = steps.testJvmTools();
         oneTestJvm |= steps.oneTestJvm();
@@ -491,11 +536,14 @@ final class MemberActions {
     private Map<String, Object> compileFixtures(
             List<String> mainArgs, int release, List<Planner.SiblingOutput> testSiblings) {
         List<Object> ins = new ArrayList<>();
-        ins.add(J.obj("role", "source", "glob", Planner.sourceGlob(b.build().fixtures())));
+        FixtureRoots roots = Objects.requireNonNull(fixtureRoots(m), "fixtures planned without roots");
+        ins.add(J.obj("role", "source", "glob", Planner.sourceGlob(roots.sources())));
+        Resources resources = Resources.fixtures(roots);
+        resources.addInputs(ins);
         Planner.classpath(ins, compile, "classes", true);
         for (Planner.SiblingOutput s : testSiblings) Planner.classpath(ins, s.action(), s.output(), s.classes());
         Planner.addPackages(ins, r.compileTest(), "classpath");
-        Planner.addPackages(ins, r.processors(), "processorpath");
+        processors(ins, r.processors());
         return J.obj(
                 "id",
                 compileFixtures,
@@ -525,7 +573,16 @@ final class MemberActions {
                 "toolchain",
                 toolchain,
                 "key",
-                Planner.key(code, "release", Integer.toString(release), "args", MiniJson.write(mainArgs)),
+                Planner.key(
+                        code,
+                        "release",
+                        Integer.toString(release),
+                        "args",
+                        MiniJson.write(mainArgs),
+                        "discoverProcessors",
+                        Boolean.toString(!r.declaredProcessors()),
+                        "resources",
+                        resources.keyText()),
                 "run",
                 J.obj(
                         "worker",
@@ -533,7 +590,7 @@ final class MemberActions {
                                 "pool",
                                 PackWorkerMain.POOL_JAVAC,
                                 "spec",
-                                J.obj(
+                                resources.into(J.obj(
                                         "op",
                                         "compile",
                                         "release",
@@ -541,7 +598,7 @@ final class MemberActions {
                                         "args",
                                         new ArrayList<Object>(mainArgs),
                                         "discoverProcessors",
-                                        !r.declaredProcessors()))),
+                                        !r.declaredProcessors())))),
                 "reports",
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
                 "state",
@@ -570,8 +627,9 @@ final class MemberActions {
         if (fixtures) Planner.classpath(ins, compileFixtures, "classes", true);
         Planner.addPackages(ins, r.compileTest(), "classpath");
         ins.addAll(provided.testCompile().inputs());
-        Planner.addPackages(ins, r.testProcessors(), "processorpath");
+        processors(ins, r.testProcessors());
         Langs.Tool scalaTest = langs(true, testRelease, ins, compile, out);
+        String moduleVersion = Versions.moduleVersion(m, List.of(l.testRoot()), testArgs, seams.picked());
         Map<String, Object> compileTestAction = J.obj(
                 "id",
                 compileTest,
@@ -589,6 +647,7 @@ final class MemberActions {
                 J.list(
                         J.obj("name", "test-classes", "path", "test-classes", "kind", "dir"),
                         J.obj("name", "diagnostics", "path", "compile-test-diagnostics.jsonl", "kind", "file"),
+                        processed(PROCESSED_TESTS),
                         GraphFacts.output("compile-test-graph.jsonl")),
                 "toolchain",
                 toolchain,
@@ -599,6 +658,10 @@ final class MemberActions {
                         Integer.toString(testRelease),
                         "args",
                         MiniJson.write(testArgs),
+                        "discoverProcessors",
+                        Boolean.toString(!r.declaredProcessors()),
+                        Versions.MODULE_VERSION,
+                        moduleVersion,
                         "resources",
                         testRes.keyText()),
                 "run",
@@ -615,6 +678,8 @@ final class MemberActions {
                                         testRelease,
                                         "args",
                                         new ArrayList<Object>(testArgs),
+                                        Versions.MODULE_VERSION,
+                                        moduleVersion,
                                         "discoverProcessors",
                                         !r.declaredProcessors(),
                                         "extraSources",
@@ -669,15 +734,57 @@ final class MemberActions {
         return out;
     }
 
+    private static @Nullable FixtureRoots fixtureRoots(Members.Member s) {
+        return FixtureRoots.of(s.build().build(), s.simpleLayout());
+    }
+
     /**
-     * Whether {@code s} has test fixtures to compile ({@code [java.test] fixtures} holding Java);
-     * their root is reported as read.
+     * Whether {@code s} has test fixtures to compile or copy ({@link FixtureRoots}: Java sources, or
+     * resources alone); their roots are reported as read.
      */
     private boolean hasFixtures(Members.Member s) {
-        String root = s.build().build().fixtures();
-        if (root == null) return false;
-        seams.picked().readRoot(s.dir(), root);
-        return Planner.hasFiles(s.dir(), root, ".java");
+        FixtureRoots roots = fixtureRoots(s);
+        if (roots == null) return false;
+        seams.picked().readRoot(s.dir(), roots.sources());
+        seams.picked().readRoot(s.dir(), roots.resources());
+        return Planner.hasFiles(s.dir(), roots.sources(), ".java") || Planner.hasFiles(s.dir(), roots.resources(), "");
+    }
+
+    /** Says that {@code [java.test] fixtures} names a root that is not there: the tests miss what it was to hold. */
+    private void missingFixtures() {
+        FixtureRoots roots = fixtureRoots(m);
+        if (roots == null || !roots.declared() || Files.exists(m.dir().resolve(roots.sources()))) return;
+        diags.add(diagnostic(
+                "warning",
+                "java:fixtures",
+                m.name() + ": [java.test] fixtures names " + roots.sources()
+                        + ", which is not there: the module has no test fixtures"));
+    }
+
+    /**
+     * What a compile runs as annotation processors: the workspace members of the processor scope
+     * (their classes, what those need of the workspace, and their runtime packages), then the
+     * resolved {@code packages}.
+     */
+    private void processors(List<Object> ins, List<Resolutions.Pkg> packages) {
+        List<Resolutions.Pkg> all = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (String id : m.processorSiblings()) {
+            Members.Member s = seams.members().get(id);
+            if (s == null) continue;
+            List<Members.Member> trees = new ArrayList<>(List.of(s));
+            trees.addAll(seams.members().closure(id, false));
+            for (Members.Member t : trees) {
+                String action = ClassesTransform.classesAction(t);
+                if (seen.add(action)) {
+                    ins.add(J.obj("role", "processorpath", "action", action, "output", "classes"));
+                }
+            }
+            Resolutions.Resolved its = seams.resolutions().get(id);
+            if (its != null) all.addAll(its.runtime());
+        }
+        all.addAll(packages);
+        Planner.addPackages(ins, all, "processorpath");
     }
 
     /** {@link TestPick#extraSuiteRoots}, and what it read reported. */

@@ -885,6 +885,9 @@ final class LauncherPath {
         private final ConcurrentHashMap<String, Long> startNanos = new ConcurrentHashMap<>();
 
         private final AtomicBoolean failed = new AtomicBoolean(false);
+        /** The running containers a child of which has started. */
+        private final Set<String> entered = ConcurrentHashMap.newKeySet();
+
         /** The plan executing now, for the tests under a container the Platform skips whole. */
         private volatile @Nullable TestPlan plan;
 
@@ -948,11 +951,20 @@ final class LauncherPath {
         @Override
         public void executionSkipped(TestIdentifier id, String reason) {
             emitSkipped(id, reason);
+            if (!id.isTest()) skipUnder(id, reason);
+        }
+
+        /** Reports each test under container {@code id} skipped, and says how many there are. */
+        private int skipUnder(TestIdentifier id, @Nullable String reason) {
             TestPlan running = plan;
-            if (id.isTest() || running == null) return;
+            if (running == null) return 0;
+            int skipped = 0;
             for (TestIdentifier under : running.getDescendants(id)) {
-                if (under.isTest()) emitSkipped(under, reason);
+                if (!under.isTest()) continue;
+                emitSkipped(under, reason);
+                skipped++;
             }
+            return skipped;
         }
 
         private void emitSkipped(TestIdentifier id, @Nullable String reason) {
@@ -965,6 +977,7 @@ final class LauncherPath {
         @Override
         public void executionStarted(TestIdentifier id) {
             startNanos.put(id.getUniqueId(), Clock.SYSTEM.nanos());
+            id.getParentId().ifPresent(entered::add);
             // The environment probe attributes each lookup to the class whose tests are running.
             id.getSource()
                     .filter(ClassSource.class::isInstance)
@@ -981,9 +994,18 @@ final class LauncherPath {
             if (result.getStatus() == TestExecutionResult.Status.FAILED) {
                 failed.set(true);
             }
+            // An assumption that fails in @BeforeAll ends the class with none of its tests started, and
+            // the Platform names none of them: each is skipped, for that reason.
+            boolean ran = entered.remove(id.getUniqueId());
+            int skipped = 0;
+            if (id.isContainer() && !ran && result.getStatus() == TestExecutionResult.Status.ABORTED) {
+                skipped = skipUnder(
+                        id, result.getThrowable().map(Throwable::getMessage).orElse(null));
+            }
             Map<String, Object> p = identity(id);
             p.put("type", typeName(id));
             p.put("status", result.getStatus().name());
+            if (skipped > 0) p.put("tests_skipped", skipped);
             p.put("duration_ms", durationMs);
             result.getThrowable().ifPresent(t -> p.put("throwable", throwableMap(t)));
             emit(EventType.FINISHED, p);

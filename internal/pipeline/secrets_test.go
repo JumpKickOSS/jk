@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -322,7 +323,15 @@ type includingHost struct {
 	d    protocol.Descriptor
 	read func(protocol.MemberReadParams) protocol.MemberReadResult
 	more func(*rpc.Mux) // the methods it answers besides
-	conn *rpc.Conn      // jkd, once it serves
+	mu   sync.Mutex
+	conn *rpc.Conn // jkd, once it serves
+}
+
+// jkd is the connection to jkd of the host that serves.
+func (h *includingHost) jkd() *rpc.Conn {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.conn
 }
 
 func (h *includingHost) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
@@ -335,9 +344,13 @@ func (h *includingHost) Serve(ctx context.Context, rwc io.ReadWriteCloser) error
 	if h.more != nil {
 		h.more(mux)
 	}
-	h.conn = rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
+	// jkd may ask before NewConn has returned here.
+	h.mu.Lock()
+	conn := rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
+	h.conn = conn
+	h.mu.Unlock()
 	select {
-	case <-h.conn.Done():
+	case <-conn.Done():
 	case <-ctx.Done():
 	}
 	return nil

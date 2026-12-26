@@ -90,7 +90,8 @@ record PluginCode(
     PluginFork.Result fork(String id, String prefix, Path spec) throws IOException, InterruptedException {
         String javaHome = System.getProperty("java.home");
         if (trustKey == null) return PluginFork.run(id, prefix, spec, javaHome, null, null);
-        return PluginFork.runDeclared(id, classpath, trustKey, prefix, spec, javaHome, null, null, () -> false, null);
+        return PluginFork.runDeclared(
+                id, classpath, trustKey, prefix, spec, javaHome, null, null, () -> false, null, Map.of());
     }
 
     /**

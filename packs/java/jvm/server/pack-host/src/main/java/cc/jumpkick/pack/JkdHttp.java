@@ -36,9 +36,9 @@ import javax.net.ssl.SSLSession;
 import org.jspecify.annotations.Nullable;
 
 /**
- * jk's {@link Http} with every request sent through jkd's {@code fetch/get} ({@link #http}), for
- * the code the pack reuses that speaks HTTP itself rather than through a repository transport: the
- * advisory database's queries (audit), the JDK feed, a Gradle distribution an import provisions.
+ * jkd's {@code fetch/get} as what every {@link Http} of this process sends over ({@link #through}):
+ * the code the pack reuses that speaks HTTP itself rather than through a repository transport (the
+ * advisory database's queries, the JDK feed, a Gradle or Kotlin distribution, a tool by its URL).
  * So jkd's logins, proxies and offline setting apply to them as to a resolve's requests, and no
  * request leaves this process on its own. A GET or a POST (with its body in a file jkd reads) is
  * all jkd sends; jkd's answer becomes a 200 with the body and its ETag,
@@ -51,17 +51,12 @@ final class JkdHttp extends HttpClient {
     /** Send jk's HTTP through {@code caller} from now on ({@code null}: straight to the network). */
     static void through(JkdFetch.@Nullable Caller caller) {
         jkd = caller;
+        Http.sendThrough(caller == null ? null : new JkdHttp(caller));
     }
 
     /** jkd's fetch/get when jkd serves it to this process, else null: a repository's requests go out directly. */
     static JkdFetch.@Nullable Caller caller() {
         return jkd;
-    }
-
-    /** jk's HTTP client as this process sends it: through jkd when jkd serves fetch/get. */
-    static Http http() {
-        JkdFetch.Caller c = jkd;
-        return c == null ? new Http() : Http.over(new JkdHttp(c));
     }
 
     private final JkdFetch.Caller caller;

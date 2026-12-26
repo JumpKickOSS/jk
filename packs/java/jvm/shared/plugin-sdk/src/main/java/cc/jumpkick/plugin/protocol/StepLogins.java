@@ -19,7 +19,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The logins of a step's routed repositories ({@link RepositoryRoute}), handed to jk's own plugins
- * at run time and never written into the step's spec, which a plan carries and a cache keeps.
+ * at run time, and the secrets a plugin's own table names ({@link #secret}), handed to it whoever
+ * wrote it; never written into the step's spec, which a plan carries and a cache keeps.
  *
  * <p>In the pack's host the worker {@linkplain #install installs} a source the plugin's classes
  * ask while they read their spec. A forked plugin is started with {@code -D}{@value #PROPERTY}
@@ -39,6 +40,12 @@ public final class StepLogins {
     /** id and url to {@code {username or null, secret}}. */
     private static final AtomicReference<@Nullable BiFunction<String, String, @Nullable String @Nullable []>> SOURCE =
             new AtomicReference<>();
+
+    /**
+     * The id a secret of the plugin's own is handed under ({@code [java.jooq] jdbc-password}), its
+     * key in place of the URL: no repository has a blank id.
+     */
+    public static final String SECRET = "";
 
     private StepLogins() {}
 
@@ -61,6 +68,13 @@ public final class StepLogins {
         if (login == null || login.length != 2 || login[1] == null) return route;
         return new RepositoryRoute(
                 route.id(), route.url(), login[0], login[1], route.proxy(), route.claims(), route.blocked());
+    }
+
+    /** The secret of the plugin's own handed under {@code key}, or null when none was. */
+    public static @Nullable String secret(String key) {
+        BiFunction<String, String, @Nullable String @Nullable []> source = SOURCE.get();
+        @Nullable String @Nullable [] handed = source == null ? null : source.apply(SECRET, key);
+        return handed == null || handed.length != 2 ? null : handed[1];
     }
 
     /** One login as a line of {@link #readFrom}'s input. */

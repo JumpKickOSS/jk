@@ -392,6 +392,24 @@ class ToolPinsTest {
         return PluginBuild.stepTools(build, dir, cas, lock, lock, RepoGroupBuilder.buildFor(build, null, cas));
     }
 
+    /** A newer Boot published beside the one the project resolved: the loader is the project's. */
+    @Test
+    void a_grails_jars_loader_is_the_boot_the_lock_resolved(@TempDir Path tmp) throws Exception {
+        for (String tool : LOADERS) {
+            upstream.metadata(BOOT, tool, "4.1.1", "4.2.0")
+                    .jar(BOOT, tool, "4.1.1")
+                    .jar(BOOT, tool, "4.2.0");
+        }
+        JkBuild grails = module(tmp, "[java.grails]\nversion = \"8.0.0\"\n", BOOT);
+
+        Lockfile locked = pin(tmp, grails, bootLock(), null);
+
+        assertThat(locked.tools())
+                .extracting(t -> t.coordinate() + ":" + t.version())
+                .containsExactly(BOOT + ":spring-boot-loader:4.1.1");
+        assertThat(packagerTools(tmp, grails, locked)).containsOnlyKeys("spring-boot-loader");
+    }
+
     /** A Spring Boot module: 4.1.1 locked, 4.2.0 published beside it. */
     private JkBuild boot(Path dir, String selector) throws IOException {
         for (String tool : LOADERS) {

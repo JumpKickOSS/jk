@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.PickedUpOptions;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -51,7 +52,7 @@ class ClasspathAbiLargeJarTest {
                 .start();
         boolean done = fork.waitFor(5, TimeUnit.MINUTES);
         if (!done) fork.destroyForcibly();
-        String out = Files.readString(log, StandardCharsets.UTF_8);
+        String out = PickedUpOptions.drop(Files.readString(log, StandardCharsets.UTF_8));
         assertThat(done).as("fork finished: " + out).isTrue();
         assertThat(fork.exitValue()).as(out).isZero();
         assertThat(out.strip()).startsWith("abi:");

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.library;
 
+import cc.jumpkick.config.SearchCeiling;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.config.StampedMemo.FileStamp;
-import cc.jumpkick.config.WorkspaceModules;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.WorkingDirectory;
 import cc.jumpkick.lock.ManifestPaths;
 import java.io.IOException;
 import java.io.InputStream;
@@ -145,64 +146,25 @@ public final class LibraryCatalog {
     private record Sources(Path module, Path root, Path global) {}
 
     private static Sources sources(Path dir) {
-        Path moduleLibs = dir.toAbsolutePath().normalize().resolve(ManifestPaths.LIBRARIES);
+        Path moduleLibs = WorkingDirectory.resolve(dir).resolve(ManifestPaths.LIBRARIES);
         return new Sources(moduleLibs, projectFile(catalogRoot(dir)), downloadedFile());
     }
 
     /**
-     * Catalog root for {@code dir}: nearest ancestor workspace root (has {@code jk.toml} with
-     * {@code [workspace] members}) when {@code dir} <em>is</em> that root or a declared module;
-     * else the nearest ancestor that has {@code jk.toml} (standalone), else {@code dir} itself.
-     *
-     * <p>A nested {@code jk.toml} that is not a declared workspace module is its own catalog root
-     * (JUnit temps under {@code shared/core/build/tmp}, accidental inner projects).
+     * Catalog root for {@code dir}: the workspace root ({@link WorkspaceScan#owningRoot}) of the
+     * project {@code dir} lies in, so the catalog, the lock and the build name one root; that
+     * project itself when no workspace lists it; {@code dir} when it lies in none. Every step up
+     * stops below a {@link SearchCeiling}.
      */
     public static Path catalogRoot(Path dir) {
-        Path normalized = dir.toAbsolutePath().normalize();
-        Path candidate = normalized;
-        Path nearestJkTomlDir = null;
-        for (int depth = 0; depth < 8192 && candidate != null; depth++) {
-            Path jkToml = candidate.resolve(ManifestPaths.MANIFEST);
-            if (Files.isRegularFile(jkToml)) {
-                if (nearestJkTomlDir == null) nearestJkTomlDir = candidate;
-                if (declaresWorkspaceModules(jkToml)) {
-                    if (isWorkspaceOrDeclaredModule(candidate, nearestJkTomlDir, jkToml)) {
-                        return candidate;
-                    }
-                    return nearestJkTomlDir;
-                }
+        SearchCeiling ceiling = SearchCeiling.current();
+        Path start = WorkingDirectory.resolve(dir);
+        for (Path at = start; at != null; at = ceiling.above(at)) {
+            if (Files.isRegularFile(at.resolve(ManifestPaths.MANIFEST))) {
+                return WorkspaceScan.owningRoot(at).orElse(at);
             }
-            candidate = candidate.getParent();
         }
-        return nearestJkTomlDir != null ? nearestJkTomlDir : normalized;
-    }
-
-    /**
-     * True when {@code projectDir} is the workspace root or a module its {@code [workspace] members}
-     * lists — literally or through a glob entry such as {@code libs/*}. Membership is {@link
-     * WorkspaceModules#lists(Path, List, String)} so a glob-selected member sees the same catalog root
-     * as a literal one, and a directory the glob matches but the build never loads does not.
-     */
-    static boolean isWorkspaceOrDeclaredModule(Path workspaceRoot, Path projectDir, Path workspaceJkToml) {
-        if (workspaceRoot.equals(projectDir)) return true;
-        Path rel = workspaceRoot.relativize(projectDir);
-        if (rel.getNameCount() == 0 || rel.startsWith("..")) return false;
-        String relPath = rel.toString().replace('\\', '/');
-        return WorkspaceModules.lists(workspaceRoot, workspaceModulePaths(workspaceJkToml), relPath);
-    }
-
-    /**
-     * Does {@code jkToml} declare a non-empty {@code [workspace] members} array? Asked of
-     * {@link cc.jumpkick.config.WorkspaceScan}, not of the model: a catalog is loaded <em>inside</em>
-     * the model's parse, which would recurse.
-     */
-    static boolean declaresWorkspaceModules(Path jkToml) {
-        return !workspaceModulePaths(jkToml).isEmpty();
-    }
-
-    /** Entries of {@code [workspace] members} in {@code jkToml}, as written. Empty on unreadable. */
-    static List<String> workspaceModulePaths(Path jkToml) {
-        return WorkspaceScan.membersListed(jkToml);
+        return start;
     }
 
     /** Test seam: build a catalog from a single in-memory map. */

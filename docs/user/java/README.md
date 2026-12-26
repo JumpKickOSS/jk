@@ -156,9 +156,11 @@ downloads, from where and how large, with a progress bar on a terminal. Nothing 
 offline (`--offline`, `JK_OFFLINE`) or with `toolchain-download = false` (`[config]` in
 `~/.jk/config.toml` or a `jk.toml`, or `JK_TOOLCHAIN_DOWNLOAD=0`): jk then says so and names the
 command to run. `jk toolchain install jdk <N>` works with no JDK present: 25 straight from the
-pinned list, another line after the host's own JDK. `JK_PACK_HOST_JDK_URL` points the download at
-a mirror holding the same files (where jkd starts). Windows on arm64 has no pinned build (Temurin
-ships none): install a JDK 25 and set `JAVA_HOME`. A `JAVA_HOME` without `javac` (a runtime, not a
+pinned list, another line after the host's own JDK. It installs what the request names, whatever
+newer JDK is there; `ensure` and `home` take any JDK that satisfies it, as a build does.
+`JK_PACK_HOST_JDK_URL`, in the shell that runs jk, points the download at a mirror holding the same
+files. Alpine and other musl systems get Temurin's musl build. Windows on arm64 has no pinned build
+(Temurin ships none): install a JDK 25 and set `JAVA_HOME`. A `JAVA_HOME` without `javac` (a runtime, not a
 JDK) is passed over for another install: `jk doctor` and `jk toolchain list` name it and what it
 lacks, as does a build under `-v`. `JK_TOOLCHAIN_DISCOVER=off` makes jkd see only
 the toolchains in its store, none of the machine's (a CI that wants only what jk installed).
@@ -289,7 +291,8 @@ junit = "junit:junit:4.13.2"        # the platform's test bases are JUnit 3 Test
   `modules/`, `bin/` and the named bundled plugins) when the tests first run. A build that runs no
   test does not unpack it.
 - **Tests.** The test JVMs run on the distribution's own jars plus the platform test framework,
-  with the distribution's launcher flags from its `product-info.json`, a sandbox under
+  with the distribution's launcher flags from its `product-info.json`, configuration and
+  system directories of the run's own (new for each run), logs under
   `target/intellij-sandbox/<version>/`, the module's `plugin.xml` read from the classpath and the
   jars of every bundled plugin the named ones need (the `intellij-test-env` step, cached on the
   table). All of a module's tests run in one JVM, as one IDE. The IDE under test collects and sends

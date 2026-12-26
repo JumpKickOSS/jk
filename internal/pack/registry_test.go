@@ -36,15 +36,15 @@ func TestRegistryRequestsAreAnsweredForTheirJob(t *testing.T) {
 	}
 	first, second := mgr("/one"), mgr("/two")
 	off := &offlineCalls{}
-	defer off.serving("e1", callJob{env: map[string]string{"REPO_TOKEN": "made-up"}, root: "/two"})()
-	defer off.serving("e2", callJob{root: "/two"})()
+	defer off.serving("e1", callJob{env: map[string]string{"REPO_TOKEN": "made-up"}, by: second})()
+	defer off.serving("e2", callJob{by: second})()
 	defer off.begin("e2", true)()
 	mux := rpc.NewMux()
-	first.registryMethods("toy", off, &callWatches{}, func(root string) *Manager {
-		if root == "/two" {
-			return second
+	first.registryMethods("toy", off, &callWatches{}, func(token, _ string) (*Manager, error) {
+		if m := off.jobOf(token).by; m != nil {
+			return m, nil
 		}
-		return first
+		return first, nil
 	})(mux)
 	call := func(method string, p any) error {
 		raw, err := json.Marshal(p)
@@ -104,7 +104,7 @@ func TestRegistryRefusalCarriesItsStatus(t *testing.T) {
 		},
 	})
 	mux := rpc.NewMux()
-	m.registryMethods("toy", &offlineCalls{}, &callWatches{}, nil)(mux)
+	m.registryMethods("toy", &offlineCalls{}, &callWatches{}, func(string, string) (*Manager, error) { return m, nil })(mux)
 	for _, c := range []struct {
 		err  error
 		data string
@@ -154,7 +154,7 @@ func TestHostAsksForALogin(t *testing.T) {
 		},
 	})
 	p.m = New(Config{})
-	defer p.off.serving("r1", callJob{env: map[string]string{"REPO_TOKEN": "made-up"}, root: "/two"})()
+	defer p.off.serving("r1", callJob{env: map[string]string{"REPO_TOKEN": "made-up"}, by: p.users["/two"]})()
 	mux := rpc.NewMux()
 	p.loginMethods(mux)
 	for _, c := range []struct {
@@ -166,6 +166,8 @@ func TestHostAsksForALogin(t *testing.T) {
 		{"creds/login", `{"realm":"none","url":"https://r.example/m","token":"r1"}`, protocol.CredsLookupResult{}, ""},
 		{"creds/login", `{"realm":"open","url":"https://r.example/m","token":"r1"}`, protocol.CredsLookupResult{}, "readable by other users"},
 		{"creds/login", `{"realm":"corp","url":"https://r.example/m"}`, protocol.CredsLookupResult{}, ""},
+		{"creds/login", `{"realm":"corp","url":"https://r.example/m","token":"r9"}`, protocol.CredsLookupResult{}, "is not running"},
+		{"creds/forge", `{"forge":"github","host":"github.com","token":"r9"}`, protocol.CredsLookupResult{}, "is not running"},
 		{"creds/forge", `{"forge":"github","host":"github.com","token":"r1"}`, protocol.CredsLookupResult{Scheme: "bearer", Secret: "made-up"}, ""},
 		{"creds/forge", `{"forge":"github","host":"ghe.example","token":"r1"}`, protocol.CredsLookupResult{}, ""},
 	} {

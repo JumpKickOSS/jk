@@ -3,6 +3,7 @@ package cc.jumpkick.runtime.base;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.VersionSelector;
@@ -122,8 +123,11 @@ final class ToolClosure {
     }
 
     /** Record the closure's content hashes for a future warm build. */
+    /**
+     * Records the closure whole: a record cut at a line's end reads as a shorter classpath, and another
+     * daemon on this store may read while this one writes.
+     */
     static void writeCachedClosure(Path cacheFile, List<String> shas) throws IOException {
-        Files.createDirectories(cacheFile.getParent());
-        Files.write(cacheFile, shas, StandardCharsets.UTF_8);
+        AtomicWrites.replace(cacheFile, String.join("\n", shas) + "\n");
     }
 }

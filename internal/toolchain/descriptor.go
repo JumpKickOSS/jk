@@ -105,7 +105,7 @@ func (d Descriptor) Validate() error {
 		}
 	}
 	for _, f := range d.Inspect.Features {
-		if f.Name == "" || !relInside(f.Marker) {
+		if f.Name == "" || !relInside(f.Marker) || f.Table != "" && strings.ContainsAny(f.Table, "/ ") {
 			return fmt.Errorf("toolchain: %s: feature %q marker %q", d.Kind, f.Name, f.Marker)
 		}
 		if f.Activate != nil {

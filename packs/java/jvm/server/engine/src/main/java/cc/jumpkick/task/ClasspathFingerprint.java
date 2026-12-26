@@ -92,8 +92,8 @@ public final class ClasspathFingerprint {
             hashInto(abs, digests);
             return entryFromOutputDigests(digests);
         }
-        // Raw content for jars and non-jars alike: deterministic packaging makes raw stable. The memo is what
-        // stops every build from re-hashing each non-CAS jar (repos/ deps, sibling module jars,
+        // Raw content for jars and non-jars alike: deterministic packaging makes raw stable. The
+        // memo is what stops every build from re-hashing each non-CAS jar (repos/ deps, sibling module jars,
         // worker fat jars).
         if (attrs.isRegularFile()) return "file:" + FileHashMemo.contentHash(abs, attrs);
         return "missing:" + PortablePath.of(abs);

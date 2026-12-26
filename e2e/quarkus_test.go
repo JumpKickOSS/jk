@@ -36,7 +36,7 @@ group = "com.example"
 version = 25
 
 [java.quarkus]
-version = "3.40.1.1"
+version = "3.40.2.1"
 
 [java.dependencies]
 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
@@ -134,7 +134,7 @@ group = "com.example"
 version = 25
 
 [java.quarkus]
-version = "3.40.1.1"
+version = "3.40.2.1"
 
 [java.dependencies]
 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
@@ -221,7 +221,7 @@ group = "com.example"
 version = 25
 
 [java.quarkus]
-version = "3.40.1.1"
+version = "3.40.2.1"
 
 [java.dependencies]
 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }

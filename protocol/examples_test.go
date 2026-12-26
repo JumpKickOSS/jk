@@ -449,7 +449,7 @@ var exampleResults = map[string][]any{
 		Changes:     []LockChange{{Package: "maven:org.slf4j:slf4j-api", Change: "upgraded", From: "2.0.7", To: "2.0.9"}},
 		Diagnostics: []Diagnostic{exDiag},
 		Reads:       &PlanReads{Uncacheable: "resolved over the network"}}},
-	"plan/actions": {&PlanResult{Actions: []Action{exAction,
+	"plan/actions": {&PlanResult{Needs: []ToolchainNeed{{Member: "web", Request: ToolchainRequest{Kind: "acmert", Request: "=acme-3", Level: "3", Role: "press", Features: []string{"press"}}}}, Actions: []Action{exAction,
 		{ID: "app:go:test", Member: "app", Kind: "go:test", Key: KeyMaterial{Version: "go-1"},
 			Outputs: []OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
 			Run:     Run{Exec: &Exec{Argv: []string{"${toolchain}/bin/go", "test", "-json", "./..."}, Env: map[string]string{"GOFLAGS": "-mod=mod", "GOCACHEPROG": "${pack}/jk gocacheprog"}, Cwd: ".", MemoryBytes: 1 << 30, Stdout: "report", Stderr: "report"}},

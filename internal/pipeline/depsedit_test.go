@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"jumpkick.build/jk/internal/rpc"
@@ -15,14 +16,16 @@ import (
 
 // editingPack is a pack that adds a line per package to its member's manifest, reading it as deps/edit
 // begins and calling meanwhile before it answers.
-func editingPack(dir string, meanwhile func()) InProcessPack {
+func editingPack(meanwhile func()) InProcessPack {
 	host := &includingHost{d: protocol.Descriptor{Pack: "demo", Version: "1", Contract: protocol.ContractVersion, Depth: protocol.DepthIntercept, Resolution: "none",
 		NativeFiles: []protocol.NativeFile{{Pattern: "a.demo", Role: "marker"}},
 		Methods:     []string{"member/read", "deps/edit"}}}
-	host.read = func(protocol.MemberReadParams) (r protocol.MemberReadResult) { return r }
+	// Where jkd says the member is: it resolves the folder it was asked in (a short name on Windows).
+	var dir atomic.Value
+	host.read = func(p protocol.MemberReadParams) (r protocol.MemberReadResult) { dir.Store(p.Dir); return r }
 	host.more = func(mux *rpc.Mux) {
 		mux.Register("deps/edit", rpc.Typed(func(_ context.Context, p protocol.DepsEditParams) (r protocol.DepsEditResult, err error) {
-			f := filepath.Join(dir, "jk.toml")
+			f := filepath.Join(dir.Load().(string), "jk.toml")
 			b, err := os.ReadFile(f)
 			meanwhile()
 			r.Edits = []protocol.FileEdit{{File: f, Text: string(b) + "# " + p.Remove[0] + "\n"}}
@@ -37,7 +40,7 @@ func editingPipeline(t *testing.T, meanwhile func(manifest string)) (*Pipeline, 
 	dir := t.TempDir()
 	manifest := filepath.Join(dir, "jk.toml")
 	writeFiles(t, dir, map[string]string{"jk.toml": "name = \"app\"\npack = \"demo\"\n", "a.demo": ""})
-	p, err := New(Config{Home: t.TempDir(), HelperDir: t.TempDir(), InProcess: []InProcessPack{editingPack(dir, func() { meanwhile(manifest) })}})
+	p, err := New(Config{Home: t.TempDir(), HelperDir: t.TempDir(), InProcess: []InProcessPack{editingPack(func() { meanwhile(manifest) })}})
 	if err != nil {
 		t.Fatal(err)
 	}

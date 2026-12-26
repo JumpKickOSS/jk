@@ -20,7 +20,8 @@ import org.jspecify.annotations.Nullable;
  * {@code test/} and sibling suite dirs) answers nested collects as prefix filters.
  *
  * <p>One request retains at most {@value #MAX_RETAINED_BYTES} bytes; the root that would pass it,
- * and every one after, is walked live instead. Never {@code target/}, whose one carve-out is the
+ * and every one after, is walked live instead. They go with its {@link RequestScope}. Never
+ * {@code target/}, whose one carve-out is the
  * declared scratch root inside it ({@code tmp/}) — see {@link #isBuildOutput}.
  */
 public final class InputTrees {
@@ -38,7 +39,7 @@ public final class InputTrees {
 
     public static Snapshot of(Path root, String skipId) {
         Path abs = root.toAbsolutePath().normalize();
-        // Off a request nothing drops what is retained, so never retain: walk live.
+        // Off a request nothing releases retained bytes, so never retain: walk live.
         if (!RequestScope.hasRequest()) return live(abs, skipId);
         // Build output is never memoized: this job writes it, so a listing memoized at
         // one step is stale by the next. A generated-source root reached through the request
@@ -51,9 +52,9 @@ public final class InputTrees {
         if (hit != null) {
             return hit;
         }
-        // The whole miss path holds the table's monitor: one covering root is one walk and one
-        // pool charge no matter how many of a job's threads ask, and bytes/nodes/streamOnly need
-        // no finer discipline. Hits above stay lock-free.
+        // The whole miss path holds the table's monitor: one covering root is one walk no matter
+        // how many of a job's threads ask, and bytes/nodes/streamOnly need no finer discipline. Hits above stay
+        // lock-free.
         synchronized (table) {
             hit = table.byKey.get(key);
             if (hit != null) {
@@ -126,8 +127,7 @@ public final class InputTrees {
      * A retained walk: every regular file, and every directory the walk entered with its identity
      * at the time.
      */
-    public record Listing(
-            Path root, String skipId, List<FileRef> files, List<Path> directoryLinks, List<FileRef> directories)
+    public record Listing(Path root, String skipId, List<FileRef> files, List<FileRef> directories)
             implements Snapshot {
         Listing prefix(Path subRoot) {
             Path abs = subRoot.toAbsolutePath().normalize();
@@ -135,15 +135,11 @@ public final class InputTrees {
             for (FileRef f : files) {
                 if (f.path.startsWith(abs)) sub.add(f);
             }
-            List<Path> links = new ArrayList<>();
-            for (Path l : directoryLinks) {
-                if (l.toAbsolutePath().normalize().startsWith(abs)) links.add(l);
-            }
             List<FileRef> dirs = new ArrayList<>();
             for (FileRef d : directories) {
                 if (d.path.startsWith(abs)) dirs.add(d);
             }
-            return new Listing(abs, skipId, List.copyOf(sub), List.copyOf(links), List.copyOf(dirs));
+            return new Listing(abs, skipId, List.copyOf(sub), List.copyOf(dirs));
         }
 
         @Override
@@ -233,7 +229,7 @@ public final class InputTrees {
     /**
      * One job's memo. {@code byKey} reads are lock-free; everything else — including all writes to
      * {@code byKey} — is guarded by this table's monitor, held across the whole miss path so one
-     * covering root is one walk and one charge regardless of thread interleaving.
+     * covering root is one walk regardless of thread interleaving.
      */
     private static final class Table {
         final ConcurrentHashMap<Key, Snapshot> byKey = new ConcurrentHashMap<>();
@@ -265,7 +261,6 @@ public final class InputTrees {
             return live(root, skipId);
         }
         List<FileRef> files = new ArrayList<>();
-        List<Path> links = new ArrayList<>();
         List<FileRef> dirs = new ArrayList<>();
         long[] used = {0};
         try {
@@ -286,11 +281,6 @@ public final class InputTrees {
                     used[0] += add;
                     return ref;
                 }
-
-                @Override
-                public void directoryLink(Path link) {
-                    links.add(link.toAbsolutePath().normalize());
-                }
             });
         } catch (WalkLimitExceeded limit) {
             files.clear();
@@ -306,7 +296,7 @@ public final class InputTrees {
         // The walk of an absent root sees nothing, and so does that of one behind a directory that refuses.
         if (dirs.isEmpty()) return new Overflow(root, skipId);
         table.bytes += used[0];
-        return new Listing(root, skipId, List.copyOf(files), List.copyOf(links), List.copyOf(dirs));
+        return new Listing(root, skipId, List.copyOf(files), List.copyOf(dirs));
     }
 
     /**

@@ -158,7 +158,7 @@ func (m *Manager) extractOnce(ctx context.Context, h *Host, launch protocol.Work
 	}
 	defer unpin()
 	warm := launch.Reuse == "warm"
-	res, err := w.extract(ctx, p, what)
+	res, err := w.extract(ctx, m, p, what)
 	var we *WorkerError
 	switch {
 	case errors.As(err, &we):
@@ -172,13 +172,14 @@ func (m *Manager) extractOnce(ctx context.Context, h *Host, launch protocol.Work
 	return res, err
 }
 
-// extract sends one worker/extract with a fresh exec token. The fragments of its fragments events
+// extract sends one worker/extract with a fresh exec token, for by (execute). The fragments of its fragments events
 // come first in the answer, in the order they arrived, then the result's own. A worker that goes
 // away during it is a *WorkerError, saying whether it died of memory; one whose message passed the
 // framing's line bound is not (another worker would write the same message): that error says so.
-func (w *worker) extract(ctx context.Context, p protocol.WorkerExtractParams, what string) (protocol.ExtractResult, error) {
+func (w *worker) extract(ctx context.Context, by *Manager, p protocol.WorkerExtractParams, what string) (protocol.ExtractResult, error) {
 	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
 	w.retire.Store(false)
+	defer w.asks().serving(p.Exec, callJob{by: by})()
 	// Events run on the connection's read goroutine, one at a time, and every one sent before the
 	// result is handled before Call returns (internal/rpc, "Streams"): no lock is needed.
 	var streamed []json.RawMessage

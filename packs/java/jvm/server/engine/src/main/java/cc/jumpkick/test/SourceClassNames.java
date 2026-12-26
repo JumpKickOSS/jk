@@ -48,6 +48,15 @@ public final class SourceClassNames {
         return out;
     }
 
+    /** Whether {@code source} declares the top-level class {@code name}; not when it cannot be read. */
+    public static boolean declares(Path source, String name) {
+        try {
+            return declared(Files.readString(source, StandardCharsets.UTF_8)).contains(name);
+        } catch (IOException | RuntimeException unreadable) {
+            return false;
+        }
+    }
+
     /** The binary names of the types {@code text} declares outside any brace, in its package. */
     static List<String> declared(String text) {
         String code = masked(text);

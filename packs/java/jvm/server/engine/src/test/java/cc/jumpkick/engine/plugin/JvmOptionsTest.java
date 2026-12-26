@@ -15,7 +15,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -39,13 +38,13 @@ class JvmOptionsTest {
         List<String> out = new ArrayList<>(List.of("-XX:MaxMetaspaceSize=256m"));
         if (namedCollector) out.add("-XX:ActiveProcessorCount=" + cores(concurrency));
         out.addAll(List.of("-Xss512k", PreferIpv4.JVM_FLAG));
-        if (TMPDIR != null) out.add(TMPDIR);
+        out.add(TMPDIR);
         out.add("-XX:+ExitOnOutOfMemoryError");
         return out;
     }
 
-    /** jk's own forks keep their temporary files on disk ({@link HostTemp}); null off Linux. */
-    private static final @Nullable String TMPDIR = HostTemp.jvmFlag();
+    /** jk's own forks keep their temporary files where this JVM does ({@link HostTemp}). */
+    private static final String TMPDIR = HostTemp.jvmFlag();
 
     @Test
     void default_flags_are_50_percent_and_the_parallel_collector() {

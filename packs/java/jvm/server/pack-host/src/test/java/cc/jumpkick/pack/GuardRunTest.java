@@ -69,6 +69,8 @@ class GuardRunTest {
     @Test
     void theGeneratedSourcesOfACompileAreTheGuardsInputs() {
         Map<String, Object> compile = J.obj(
+                "id",
+                "compile",
                 "inputs",
                 J.list(
                         J.obj("role", "source", "path", "src/main/java/A.java"),
@@ -96,6 +98,7 @@ class GuardRunTest {
 
         assertThat(Quality.generated(compile, actions, "app"))
                 .containsExactly(
+                        J.obj("role", "generated:app", "action", "compile", "output", MemberActions.PROCESSED),
                         J.obj("role", "generated:app", "action", "step", "output", "java"),
                         J.obj("role", "generated:app", "action", "ksp", "output", "kotlin"));
     }

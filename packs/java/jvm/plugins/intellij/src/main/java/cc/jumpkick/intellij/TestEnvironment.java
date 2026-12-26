@@ -17,7 +17,8 @@ import java.util.List;
  * platform's own test runs do. Its classpath gains every bundled plugin the named ones require
  * ({@link PluginClosure}), which the IDE refuses to load them without.
  *
- * <p>The sandbox paths are relative: the test JVM starts in the module directory, so a replay of
+ * <p>The IDE's configuration and system directories are the run's own; its logs stay under the
+ * module's target. The sandbox paths are relative: the test JVM starts in the module directory, so a replay of
  * this step in another checkout of the module still names that checkout's sandbox. Paths in the
  * distribution start with {@link IntellijPlugin#IDE_HERE}, so a replay in another home names that
  * home's own.
@@ -56,7 +57,7 @@ final class TestEnvironment {
         }
         List<String> classpath = new ArrayList<>();
         for (String id : closure) {
-            if (named.contains(id)) continue; // already provided, with the compile classpath
+            if (named.contains(id)) continue; // already provided: the manifest's test-runtime classpath
             for (Path jar : pluginJars(ide.resolve("plugins").resolve(String.valueOf(info.pluginDir(id))))) {
                 classpath.add(IntellijPlugin.IDE_HERE + "/"
                         + ide.relativize(jar).toString().replace('\\', '/'));
@@ -68,8 +69,10 @@ final class TestEnvironment {
     /** {@code info}'s launcher flags, then the sandbox and class-loading flags of a test run. */
     static List<String> jvmArgs(ProductInfo info, String sandbox) {
         List<String> args = new ArrayList<>(info.jvmArgs());
-        args.add("-Didea.config.path=" + sandbox + "/config-test");
-        args.add("-Didea.system.path=" + sandbox + "/system-test");
+        // The IDE reads back the state it left in these two (its local history) and writes it again:
+        // each run has its own, or one run's result would hang on the last one's.
+        args.add("-Didea.config.path=" + IntellijPlugin.RUN_TMP + "/config-test");
+        args.add("-Didea.system.path=" + IntellijPlugin.RUN_TMP + "/system-test");
         args.add("-Didea.plugins.path=" + sandbox + "/plugins-test");
         args.add("-Didea.log.path=" + sandbox + "/log-test");
         // The module's plugin.xml is read off the classpath with the platform's, in one class loader.

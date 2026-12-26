@@ -8,6 +8,7 @@ import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.OwnerOnlyFiles;
@@ -219,7 +220,7 @@ public final class WorkerAotCache {
         Process p = null;
         try {
             OwnerOnlyFiles.createDirectories(Objects.requireNonNull(cache.getParent(), "cache dir"));
-            scratch = Files.createTempDirectory("jk-worker-aot-");
+            scratch = HostTemp.directory("worker-aot");
             Files.createDirectories(scratch.resolve("out"));
             // Not registered for request cancel: a cancelled build must not kill the recording the
             // next build maps.

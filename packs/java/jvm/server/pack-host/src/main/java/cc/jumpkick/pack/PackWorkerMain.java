@@ -4,12 +4,14 @@ package cc.jumpkick.pack;
 import cc.jumpkick.compile.AssemblyPackager;
 import cc.jumpkick.compile.ClasspathProcessors;
 import cc.jumpkick.compile.JarPackager;
+import cc.jumpkick.compile.LibDirLayout;
 import cc.jumpkick.compile.PackagedTree;
 import cc.jumpkick.config.FormatStyles;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.format.CodeFormatter;
 import cc.jumpkick.host.ClassPathJar;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.Log;
@@ -19,6 +21,7 @@ import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.java.compiler.JavaCompileJob;
 import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.MainClassScanner;
 import cc.jumpkick.layout.ResourceFilter;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.ProtocolWriter;
@@ -209,18 +212,26 @@ public final class PackWorkerMain {
         return "test".equals(J.str(J.map(params, "spec"), "op", ""));
     }
 
+    /** The answer for an execution cancelled before it began. */
+    private static Map<String, Object> cancelledResult(Exec x) {
+        return J.obj("exec", x.exec, "status", "cancelled", "exitCode", 130, "outputs", List.of());
+    }
+
     private Map<String, Object> execute(Map<String, Object> p, Rpc.Call call) throws Exception {
         inflight.incrementAndGet();
         started.incrementAndGet();
         Exec x = new Exec(rpc, J.str(p, "exec", ""), p);
         x.cancel = () -> call.cancelled;
         Outcome o;
-        try (KeyedLocks.Held held = ACTIONS.hold(x.key())) {
+        // An action already running here (a job cancelled and started again) is waited for, no
+        // longer than this job wants it.
+        try (KeyedLocks.Held held = ACTIONS.holdUnless(x.key(), x::cancelled)) {
+            if (held == null) return cancelledResult(x);
             Map<String, Object> spec = J.map(p, "spec");
             String op = J.str(spec, "op", "");
             HostSettle.begin(op);
             try {
-                o = run(op, x, spec, call);
+                o = Notices.to(d -> x.event("diagnostic", J.obj("diagnostic", d)), () -> run(op, x, spec, call));
             } finally {
                 HostSettle.end(op);
             }
@@ -366,7 +377,7 @@ public final class PackWorkerMain {
             for (String lib : J.strs(scala, "library"))
                 if (!classpath.contains(Path.of(lib))) classpath.add(Path.of(lib));
         }
-        List<String> args = J.strs(spec, "args");
+        List<String> args = GeneratedSources.unchecked(J.strs(spec, "args"), x.inputs(Plugins.ROLE_GENERATED_SOURCES));
         List<Path> processorPath = x.inputs("processorpath");
         if (processorPath.isEmpty() && J.bool(spec, "discoverProcessors")) {
             processorPath = ClasspathProcessors.discoveredPath(classpath);
@@ -381,6 +392,9 @@ public final class PackWorkerMain {
         List<String> diagLines = new ArrayList<>();
         Outcome failed = null;
         int errors = 0;
+        boolean processed = false;
+        // Laid before javac when a processor may read them, else beside the classes once compiled.
+        boolean laid = !sources.isEmpty() && !processorPath.isEmpty();
         PhaseTrace.mark("pack/compile-setup", phase, "at", at);
         if (!sources.isEmpty()) {
             Path state = x.stateDir();
@@ -401,6 +415,9 @@ public final class PackWorkerMain {
                 workdir = scratch.resolve("state");
                 generated = scratch.resolve("generated");
             }
+            if (laid && state != null) ProcessorResources.lay(x, spec, state, work);
+            else if (laid) copyResources(x, spec, work);
+            else if (state != null) ProcessorResources.clear(state, work);
             boolean ok = false;
             phase = PhaseTrace.start();
             GraphFacts.Session facts = GraphFacts.Session.open(x, work, previous, state == null ? null : workdir);
@@ -416,7 +433,7 @@ public final class PackWorkerMain {
                                 workdir,
                                 generated,
                                 release,
-                                args,
+                                Versions.stamped(args, sources, spec),
                                 processorPath,
                                 ZINC_PHASES));
                 ZincJavaCompiler.Result r = scala.isEmpty()
@@ -459,6 +476,8 @@ public final class PackWorkerMain {
                                         + " (" + how + ")"));
                 if (!r.success()) {
                     failed = new Outcome("failed", 1, List.of(), Math.max(errors, 1));
+                } else {
+                    processed = keepProcessed(x, generated);
                 }
                 ok = true;
             } finally {
@@ -481,11 +500,34 @@ public final class PackWorkerMain {
         }
         if (failed != null) return failed;
         phase = PhaseTrace.start();
-        layOutBeside(x, spec, classes, langClasses);
+        layOutBeside(x, spec, classes, langClasses, laid);
         String name = x.outputName("classes", "test-classes");
         String digest = interfaceDigest(classes);
         PhaseTrace.mark("pack/compile-digest", phase, "at", at);
-        return new Outcome("succeeded", 0, J.list(J.obj("name", name, "interfaceDigest", digest)), 0);
+        List<Object> outputs = J.list(J.obj("name", name, "interfaceDigest", digest));
+        if (!processed && x.optionalOutput(MemberActions.PROCESSED) != null) {
+            outputs.add(J.obj("name", MemberActions.PROCESSED, "absent", true));
+        }
+        return new Outcome("succeeded", 0, outputs, 0);
+    }
+
+    /**
+     * Lays the sources annotation processors generated in the compile ({@code generated}) at the
+     * action's {@link MemberActions#PROCESSED} output, when it declares one; whether there were any.
+     */
+    private static boolean keepProcessed(Exec x, Path generated) throws IOException {
+        Path out = x.optionalOutput(MemberActions.PROCESSED);
+        if (out == null) return false;
+        PathUtil.deleteRecursively(out);
+        if (!Files.isDirectory(generated)) return false;
+        boolean[] any = {false};
+        PathUtil.forEachRegularFile(generated, (f, attrs) -> {
+            Path to = out.resolve(generated.relativize(f).toString());
+            Files.createDirectories(to.getParent());
+            PathUtil.copyFile(f, to);
+            any[0] = true;
+        });
+        return any[0];
     }
 
     /**
@@ -512,6 +554,7 @@ public final class PackWorkerMain {
                     classes,
                     classpath,
                     args,
+                    spec,
                     processorPath,
                     scratch,
                     x);
@@ -544,17 +587,18 @@ public final class PackWorkerMain {
             generated.sort(null);
             sources.addAll(generated);
         }
-        for (String outside : J.strs(spec, "extraSources")) sources.add(Path.of(outside));
+        for (String outside : J.strs(spec, "extraSources")) sources.add(PathUtil.ofUtf8(outside));
         return sources;
     }
 
     /**
      * What joins the compiled classes after a successful compile: the Kotlin or Groovy sources'
      * graph facts, from the classes their compile wrote ({@link LangFacts}), added to javac's and
-     * the report published whole, those classes, the resources, and what plugin steps generated
-     * as resources.
+     * the report published whole, those classes, the resources (unless {@code resourcesLaid}
+     * before the compile), and what plugin steps generated as resources.
      */
-    private void layOutBeside(Exec x, Map<String, Object> spec, Path classes, List<Path> langClasses)
+    private void layOutBeside(
+            Exec x, Map<String, Object> spec, Path classes, List<Path> langClasses, boolean resourcesLaid)
             throws IOException {
         Path graph = x.optionalOutput("graph");
         if (graph != null) {
@@ -576,7 +620,7 @@ public final class PackWorkerMain {
         for (Path dir : langClasses) {
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes);
         }
-        copyResources(x, spec, classes);
+        if (!resourcesLaid) copyResources(x, spec, classes);
         copyClassResources(spec, classes);
         for (Path dir : x.inputs(Plugins.ROLE_GENERATED_RESOURCES)) {
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes);
@@ -592,7 +636,7 @@ public final class PackWorkerMain {
     static void copyFrontEnds(Exec x, Path classes) throws IOException {
         for (Map<String, Object> in : J.maps(x.params, "inputs")) {
             if (!MemberActions.ROLE_ASSETS.equals(J.str(in, "role"))) continue;
-            Path dir = Path.of(J.str(in, "path", ""));
+            Path dir = PathUtil.ofUtf8(J.str(in, "path", ""));
             String under = J.str(in, "name", MemberActions.ASSETS_ROOT);
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes.resolve(under));
         }
@@ -603,7 +647,7 @@ public final class PackWorkerMain {
         List<Path> out = new ArrayList<>();
         for (Map<String, Object> in : J.maps(x.params, "inputs")) {
             if ("classpath".equals(J.str(in, "role")) && J.str(in, "digest") != null) {
-                out.add(Path.of(J.str(in, "path", "")));
+                out.add(PathUtil.ofUtf8(J.str(in, "path", "")));
             }
         }
         return out;
@@ -819,19 +863,40 @@ public final class PackWorkerMain {
      * name), and the runnable jar written from the thin jar with a {@code Class-Path} naming them.
      */
     private Outcome libDir(Exec x, Map<String, Object> spec) throws IOException {
-        Path thin = x.inputs("jar").getFirst();
         Path app = x.output("jar");
         Path lib = x.output("lib");
         String dir = J.str(spec, "dir", "lib");
         Files.createDirectories(lib);
         List<String> names = new ArrayList<>();
-        for (Path dep : x.inputs("dependency")) {
-            String name = String.valueOf(dep.getFileName());
-            if (names.contains(name)) continue;
-            Files.copy(dep, lib.resolve(name), StandardCopyOption.REPLACE_EXISTING);
-            names.add(name);
+        for (LibDirLayout.Lib dep : LibJars.of(x, !J.bool(spec, "unversioned"))) {
+            Files.copy(dep.jar(), lib.resolve(dep.name()), StandardCopyOption.REPLACE_EXISTING);
+            names.add(dep.name());
         }
-        ClassPathJar.write(thin, app, ClassPathJar.under(dir, names), J.str(spec, "mainClass", ""));
+        List<Path> classes = x.inputs("classes");
+        String main = J.str(spec, "mainClass", "");
+        if (classes.isEmpty()) {
+            ClassPathJar.write(x.inputs("jar").getFirst(), app, ClassPathJar.under(dir, names), main);
+        } else {
+            // The member's own jar is a program that nests its classes: a plain jar of them.
+            if (main.isEmpty()) {
+                try {
+                    main = PluginFork.soleMain(classes.getFirst());
+                } catch (MainClassScanner.NoMainFoundException | MainClassScanner.AmbiguousMainException e) {
+                    x.event(
+                            "diagnostic",
+                            J.obj("diagnostic", J.obj("severity", "error", "message", String.valueOf(e.getMessage()))));
+                    return new Outcome("failed", 1, List.of(), 1);
+                }
+            }
+            Path thin = app.resolveSibling("." + app.getFileName() + ".thin");
+            packageJar(
+                    PackagedClasses.packagedClasses(classes.getFirst(), List.of()),
+                    thin,
+                    main,
+                    J.map(spec, "attributes"));
+            ClassPathJar.write(thin, app, ClassPathJar.under(dir, names), main);
+            Files.delete(thin);
+        }
         String unmet = JvmModules.layOut(x, spec, lib, names);
         if (unmet != null) {
             x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", unmet)));
@@ -852,7 +917,8 @@ public final class PackWorkerMain {
      * is not formatted again.
      */
     private Outcome format(Exec x, Map<String, Object> spec) throws Exception {
-        Path root = Path.of(J.str(spec, "root", x.cwd().toString()));
+        String rootText = J.str(spec, "root");
+        Path root = rootText == null ? x.cwd() : PathUtil.ofUtf8(rootText);
         boolean check = J.bool(spec, "check");
         FormatStyles.Resolved styles = new FormatStyles.Resolved(
                 J.str(spec, "javaStyle"),
@@ -868,7 +934,7 @@ public final class PackWorkerMain {
             return new Outcome("succeeded", 0, List.of(), 0);
         }
         Path state = x.stateDir();
-        Path dir = state != null ? state : Files.createTempDirectory("jk-format");
+        Path dir = state != null ? state : HostTemp.directory("format");
         Path formatterJar = Path.of(CodeFormatter.class
                 .getProtectionDomain()
                 .getCodeSource()
@@ -995,13 +1061,13 @@ public final class PackWorkerMain {
             for (Map<String, Object> o : J.maps(params, "outputs")) {
                 String path = J.str(o, "path");
                 if (path != null && !path.isBlank())
-                    return Path.of(path).toAbsolutePath().normalize();
+                    return PathUtil.ofUtf8(path).toAbsolutePath().normalize();
             }
             return Path.of(exec);
         }
 
         Path cwd() {
-            return Path.of(J.str(params, "cwd", ".")).toAbsolutePath();
+            return PathUtil.ofUtf8(J.str(params, "cwd", ".")).toAbsolutePath();
         }
 
         /** The caller's values of the variables the action keys on (an unset one is not here). */
@@ -1052,21 +1118,21 @@ public final class PackWorkerMain {
         @Nullable
         Path stateDir() {
             String d = J.str(params, "stateDir");
-            return d == null || d.isBlank() ? null : Path.of(d);
+            return d == null || d.isBlank() ? null : PathUtil.ofUtf8(d);
         }
 
         /** The path of a declared output, or null when the action declares none of that name. */
         @Nullable
         Path optionalOutput(String name) {
             for (Map<String, Object> o : J.maps(params, "outputs")) {
-                if (name.equals(J.str(o, "name"))) return Path.of(J.str(o, "path", ""));
+                if (name.equals(J.str(o, "name"))) return PathUtil.ofUtf8(J.str(o, "path", ""));
             }
             return null;
         }
 
         /** The path of the first declared output among these names. */
         Path output(String... names) {
-            return Path.of(J.str(outputDecl(names), "path", ""));
+            return PathUtil.ofUtf8(J.str(outputDecl(names), "path", ""));
         }
 
         String outputName(String... names) {

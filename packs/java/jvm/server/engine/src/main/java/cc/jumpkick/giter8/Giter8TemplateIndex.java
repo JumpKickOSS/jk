@@ -3,7 +3,6 @@ package cc.jumpkick.giter8;
 
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.JkDirs;
-import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.scaffold.NewProjectStep;
@@ -51,7 +50,7 @@ public final class Giter8TemplateIndex {
 
     /**
      * Disk always wins on id collision — {@code putIfAbsent} in root order ($JK_TEMPLATES,
-     * {@link JkDirs#templates()}, dogfood), plugin-bundled rows next, jk's shipped rows last. One
+     * {@link JkDirs#templates()}), plugin-bundled rows next, jk's shipped rows last. One
      * uniform local-wins rule: a user's copy of {@code java/spring-boot/hello} overrides the
      * plugin's bundled one, and a catalogue clone's {@code java/app} the shipped one.
      * The returned list is sorted by id ({@link TemplateSpec#idOf}) so every surface — CLI picker,
@@ -188,17 +187,17 @@ public final class Giter8TemplateIndex {
         return List.copyOf(names);
     }
 
-    public static List<Path> defaultSearchRoots(List<Path> extras) {
+    /**
+     * Where templates on disk are found: {@code $JK_TEMPLATES} and {@link JkDirs#templates()}, which
+     * the user filled. Never a {@code templates/} directory near the project or above it: another
+     * user of a shared directory could plant one there, and a new project's build scripts are its.
+     */
+    public static List<Path> searchRoots() {
         List<Path> roots = new ArrayList<>();
         String env = BuildEnv.get("JK_TEMPLATES");
         if (env != null && !env.isBlank()) roots.add(Path.of(env));
         roots.add(JkDirs.templates());
-        if (extras != null) {
-            for (Path p : extras) {
-                if (p != null) roots.add(p);
-            }
-        }
-        return roots;
+        return List.copyOf(roots);
     }
 
     static void scanRoot(Path root, Map<String, TemplateSpec> byId, String source) {
@@ -282,40 +281,5 @@ public final class Giter8TemplateIndex {
         if (!abs.startsWith(storeTemplates)) return false;
         Path rel = storeTemplates.relativize(abs);
         return rel.getNameCount() > 0 && LANGS.contains(rel.getName(0).toString());
-    }
-
-    public static List<Path> searchRoots(Path... hints) {
-        List<Path> extras = new ArrayList<>();
-        if (hints != null) {
-            for (Path h : hints) {
-                if (h != null) collectDogfood(h, extras);
-            }
-        }
-        String userDir = System.getProperty("user.dir");
-        if (userDir != null && !userDir.isBlank()) collectDogfood(Path.of(userDir), extras);
-        try {
-            var loc = Giter8TemplateIndex.class.getProtectionDomain().getCodeSource();
-            if (loc != null && loc.getLocation() != null) {
-                Path code = Path.of(loc.getLocation().toURI());
-                if (Files.isRegularFile(code)) code = code.getParent();
-                if (code != null) collectDogfood(code, extras);
-            }
-        } catch (Exception e) {
-            // best-effort
-            Log.debug("searchRoots: best-effort", e);
-        }
-        return defaultSearchRoots(extras);
-    }
-
-    private static void collectDogfood(Path start, List<Path> extras) {
-        Path walk = start.toAbsolutePath().normalize();
-        if (Files.isRegularFile(walk)) walk = walk.getParent();
-        for (int i = 0; i < 10 && walk != null; i++) {
-            Path dogfood = walk.resolve("templates");
-            if (Files.isDirectory(dogfood) && !extras.contains(dogfood)) {
-                extras.add(dogfood);
-            }
-            walk = walk.getParent();
-        }
     }
 }

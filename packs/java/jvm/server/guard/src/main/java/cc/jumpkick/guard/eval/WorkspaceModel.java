@@ -85,17 +85,20 @@ public final class WorkspaceModel {
 
     /**
      * Every class's module by internal name, spelled by {@link #rel}, over the workspace {@code ctx}'s
-     * root declares, once per lane run; empty when the root's manifest does not read.
+     * root declares, once per run; empty when the root's manifest does not read.
      */
     static Map<String, String> classModules(EvalContext ctx) {
-        return ctx.memo("classModules", c -> {
+        return ctx.workspace().derived(new ClassModules(ctx.root()), k -> {
             try {
-                return classModules(c, WorkspaceModules.of(c.root()));
+                return classModules(ctx, WorkspaceModules.of(k.root()));
             } catch (IOException unreadable) {
                 return Map.of();
             }
         });
     }
+
+    /** What {@link #classModules(EvalContext)} is kept under. */
+    private record ClassModules(Path root) {}
 
     /** The module of every class of {@code modules} by internal name, spelled by {@link #rel}. */
     static Map<String, String> classModules(EvalContext ctx, List<Path> modules) {

@@ -172,10 +172,6 @@ class ClasspathFingerprintTest {
         Path cache = dir.resolve("cache");
         SessionContext.where(Session.defaults().withCacheDir(cache), () -> {
             String fp1 = ClasspathFingerprint.entry(jar);
-            FileHashMemo.flush();
-            assertThat(Files.isRegularFile(cache.resolve("hash-memo/memo.v1")))
-                    .as("settled fingerprint reaches the one store file")
-                    .isTrue();
             assertThat(ClasspathFingerprint.entry(jar))
                     .as("memoized read agrees with the computed fingerprint")
                     .isEqualTo(fp1);

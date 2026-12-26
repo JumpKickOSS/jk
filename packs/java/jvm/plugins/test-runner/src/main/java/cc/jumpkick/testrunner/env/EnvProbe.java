@@ -9,9 +9,7 @@ import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -83,32 +81,22 @@ public final class EnvProbe {
      */
     static byte @Nullable [] repoint(byte[] bytes) {
         int count = u2(bytes, 8);
-        Map<Integer, String> utf8 = new HashMap<>();
-        Map<Integer, Integer> classNames = new HashMap<>();
-        Map<Integer, int[]> nameAndTypes = new HashMap<>();
-        List<int[]> methodRefs = new ArrayList<>(); // {offset of class index, class index, name-and-type index}
+        // Where each constant's body starts, past its tag; no constant is decoded until a method
+        // reference by one of the names asked for is found, which few classes have.
+        int[] body = new int[count];
+        int[] methodRefs = new int[count];
+        int refs = 0;
         int at = 10;
         for (int i = 1; i < count; i++) {
             int tag = bytes[at] & 0xff;
+            body[i] = at + 1;
             switch (tag) {
-                case 1 -> {
-                    int len = u2(bytes, at + 1);
-                    utf8.put(i, new String(bytes, at + 3, len, StandardCharsets.UTF_8));
-                    at += 3 + len;
-                }
-                case 7 -> {
-                    classNames.put(i, u2(bytes, at + 1));
-                    at += 3;
-                }
-                case 8, 16, 19, 20 -> at += 3;
+                case 1 -> at += 3 + u2(bytes, at + 1);
+                case 7, 8, 16, 19, 20 -> at += 3;
                 case 15 -> at += 4;
-                case 3, 4, 9, 11, 17, 18 -> at += 5;
+                case 3, 4, 9, 11, 12, 17, 18 -> at += 5;
                 case 10 -> {
-                    methodRefs.add(new int[] {at + 1, u2(bytes, at + 1), u2(bytes, at + 3)});
-                    at += 5;
-                }
-                case 12 -> {
-                    nameAndTypes.put(i, new int[] {u2(bytes, at + 1), u2(bytes, at + 3)});
+                    methodRefs[refs++] = at + 1;
                     at += 5;
                 }
                 case 5, 6 -> {
@@ -119,11 +107,13 @@ public final class EnvProbe {
             }
         }
         List<Integer> patch = new ArrayList<>(); // offset of each class index to name the recorder
-        for (int[] ref : methodRefs) {
-            Integer nameIndex = classNames.get(ref[1]);
-            int[] nat = nameAndTypes.get(ref[2]);
-            if (nameIndex == null || nat == null) continue;
-            if (REPOINTED.contains(utf8.get(nameIndex) + "." + utf8.get(nat[0]) + utf8.get(nat[1]))) patch.add(ref[0]);
+        for (int r = 0; r < refs; r++) {
+            int ref = methodRefs[r];
+            int nameAndType = body[u2(bytes, ref + 2)];
+            int name = body[u2(bytes, nameAndType)];
+            if (!named(bytes, name, REPOINTED)) continue;
+            if (REPOINTED.contains(utf8(bytes, body[u2(bytes, body[u2(bytes, ref)])]) + "." + utf8(bytes, name)
+                    + utf8(bytes, body[u2(bytes, nameAndType + 2)]))) patch.add(ref);
         }
         if (patch.isEmpty() || count + 2 > 0xffff) return null;
         int recorderName = count;
@@ -145,6 +135,24 @@ public final class EnvProbe {
         writeU2(out, recorderName);
         out.write(bytes, at, bytes.length - at);
         return out.toByteArray();
+    }
+
+    /** Whether the text at {@code at} is the method name of one of {@code calls}, {@code owner.name(...)...}. */
+    private static boolean named(byte[] b, int at, Set<String> calls) {
+        int len = u2(b, at);
+        for (String call : calls) {
+            int from = call.indexOf('.') + 1;
+            if (from + len >= call.length() || call.charAt(from + len) != '(') continue;
+            int i = 0;
+            while (i < len && b[at + 2 + i] == call.charAt(from + i)) i++;
+            if (i == len) return true;
+        }
+        return false;
+    }
+
+    /** The text whose length and bytes start at {@code at}. */
+    private static String utf8(byte[] b, int at) {
+        return new String(b, at + 2, u2(b, at), StandardCharsets.UTF_8);
     }
 
     private static int u2(byte[] b, int at) {

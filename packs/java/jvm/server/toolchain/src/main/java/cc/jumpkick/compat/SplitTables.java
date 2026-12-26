@@ -102,7 +102,9 @@ final class SplitTables {
                     .append(
                             build.fixtures().equals(BuildBlock.DEFAULT_FIXTURES)
                                     ? "true"
-                                    : quote(Objects.requireNonNull(build.fixtures())))
+                                    : build.fixtures().equals(BuildBlock.NO_FIXTURES)
+                                            ? "false"
+                                            : quote(Objects.requireNonNull(build.fixtures())))
                     .append('\n');
         if (!build.testExtraSrc().isEmpty())
             jvm.append("extra-src = ").append(list(build.testExtraSrc())).append('\n');

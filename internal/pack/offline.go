@@ -1,6 +1,8 @@
 package pack
 
 import (
+	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 
@@ -12,17 +14,21 @@ import (
 // a registry: requests by the token (a host request's) or execution id (a worker's) they carry,
 // and a count of offline calls that carry none, during which a fetch that names no request is
 // refused as well (it may be theirs).
+//
+// It also holds which workspace's manager each running call and execution is for (jobs): a host or
+// a warm worker serves every workspace of the daemon, so what it asks jkd for is answered by the
+// workspace the asking execution runs for, never by the one that started the process.
 type offlineCalls struct {
 	tokens    sync.Map // token or exec id -> struct{}
 	untokened atomic.Int64
-	jobs      sync.Map // token -> callJob, for the login a request of the call needs (creds/lookup)
+	jobs      sync.Map // token or exec id -> callJob
 }
 
-// callJob is what the job a call serves says of a login: its environment (nil: none known) and
-// the root of its workspace.
+// callJob is the job a call or an execution serves: its environment, for a login (nil: none known),
+// and the manager of its workspace, which answers what the call asks of a registry.
 type callJob struct {
-	env  map[string]string
-	root string
+	env map[string]string
+	by  *Manager
 }
 
 // serving records the job a call serves under its token while it runs, and returns its end.
@@ -42,6 +48,34 @@ func (o *offlineCalls) jobOf(token string) callJob {
 	v, _ := o.jobs.Load(token)
 	j, _ := v.(callJob)
 	return j
+}
+
+// answersFor is the manager a request of a worker process answers for: the one of the running
+// execution it names or, when it names none, the one every running execution is for. An error when
+// that leaves no single workspace: guessing would send one workspace's login or reach its
+// repositories for another's build.
+func (o *offlineCalls) answersFor(token string) (*Manager, error) {
+	if token != "" {
+		if m := o.jobOf(token).by; m != nil {
+			return m, nil
+		}
+		return nil, fmt.Errorf("the execution %s it names is not running", token)
+	}
+	var one *Manager
+	several := false
+	o.jobs.Range(func(_, v any) bool {
+		m := v.(callJob).by
+		several = one != nil && one != m
+		one = m
+		return !several
+	})
+	switch {
+	case several:
+		return nil, errors.New("it names no execution, and the worker runs some for several workspaces")
+	case one == nil:
+		return nil, errors.New("it names no execution, and the worker runs none")
+	}
+	return one, nil
 }
 
 // begin records an offline call under token ("" for one without), and returns its end.

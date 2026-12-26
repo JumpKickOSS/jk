@@ -75,7 +75,7 @@ class TestPickTest {
         members.read(J.obj("member", ".", "dir", dir.toString()));
         Members.Member m = members.get(".");
         TestPick pick = TestPick.of(J.obj("tests", J.obj("containers", List.of("com.example.GreeterTest"))));
-        List<String> layout = List.of("src/test/java");
+        List<String> layout = CaseLaunches.testSourceRoots(m, List.of());
         assertThat(pick.mayMatch(m, pick.forMember(m), layout)).isTrue();
         assertThat(pick.mayMatch(
                         m,
@@ -86,5 +86,28 @@ class TestPickTest {
                 .isTrue();
         TestPick other = TestPick.of(J.obj("tests", J.obj("containers", List.of("com.example.OtherTest"))));
         assertThat(other.mayMatch(m, other.forMember(m), layout)).isFalse();
+    }
+
+    /** An extra-src entry that is one file, and a Kotlin file its class's name does not name. */
+    @Test
+    void aClassIsFoundInASingleFileAndByWhatAKotlinFileDeclares(@TempDir Path dir) throws Exception {
+        Files.writeString(
+                dir.resolve("jk.toml"), "name = \"app\"\n[java.test]\nextra-src = [\"qa/GreeterTest.java\"]\n");
+        Files.writeString(
+                Files.createDirectories(dir.resolve("qa")).resolve("GreeterTest.java"),
+                "package com.example;\nclass GreeterTest {}\n");
+        Files.writeString(
+                Files.createDirectories(dir.resolve("src/test/kotlin")).resolve("Specs.kt"),
+                "package com.example\nclass FirstSpec\nclass SecondSpec\n");
+        Members members = new Members(() -> "s");
+        members.read(J.obj("member", ".", "dir", dir.toString()));
+        Members.Member m = members.get(".");
+        List<String> sources = CaseLaunches.testSourceRoots(m, List.of());
+        for (String asked : List.of("com.example.GreeterTest", "GreeterTest", "com.example.SecondSpec")) {
+            TestPick pick = TestPick.of(J.obj("tests", J.obj("containers", List.of(asked))));
+            assertThat(pick.mayMatch(m, pick.forMember(m), sources)).as(asked).isTrue();
+        }
+        TestPick other = TestPick.of(J.obj("tests", J.obj("containers", List.of("qa.GreeterTest2"))));
+        assertThat(other.mayMatch(m, other.forMember(m), sources)).isFalse();
     }
 }

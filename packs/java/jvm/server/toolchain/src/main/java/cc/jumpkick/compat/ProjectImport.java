@@ -3,6 +3,7 @@ package cc.jumpkick.compat;
 
 import cc.jumpkick.config.UserConfigEditor;
 import cc.jumpkick.gradle.GradleBuildImport;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.OwnerOnlyFiles;
@@ -429,7 +430,7 @@ public final class ProjectImport {
         Path dir = Objects.requireNonNull(out.toAbsolutePath().getParent());
         if (!single || out.getFileName().toString().equals(ManifestPaths.MANIFEST))
             return raised(report, raise, dir, progress);
-        Path scratch = Files.createTempDirectory("jk-import-");
+        Path scratch = HostTemp.directory("import");
         try {
             Path manifest = Files.copy(out, scratch.resolve(ManifestPaths.MANIFEST));
             ImportReport checked = raised(report, raise, scratch, progress);

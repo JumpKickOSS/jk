@@ -45,10 +45,15 @@ public sealed interface EnvRead {
     /** The prefix that makes a plugin table's string value a variable's name. */
     String PLUGIN_PREFIX = "env:";
 
+    /** The variable an {@code env:NAME} value names. */
+    static String pluginName(String value) {
+        return value.substring(PLUGIN_PREFIX.length()).trim();
+    }
+
     private static void collectPluginRefs(Map<String, Object> values, LinkedHashSet<String> names) {
         for (Object v : values.values()) {
             if (v instanceof String s && s.startsWith(PLUGIN_PREFIX)) {
-                names.add(s.substring(PLUGIN_PREFIX.length()).trim());
+                names.add(pluginName(s));
             } else if (v instanceof Map<?, ?> m) {
                 @SuppressWarnings("unchecked")
                 Map<String, Object> nested = (Map<String, Object>) m;

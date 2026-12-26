@@ -466,4 +466,63 @@ class AtomicWritesTest {
         assertThat(Arrays.copyOfRange(file, 8, file.length)).isEqualTo(payload);
         assertThat(positions).hasSize((payload.length + 2) / 3).startsWith(8L, 11L, 14L);
     }
+
+    /** A sweep asks before it takes a temp file: a fresh one of this class's names the file it is replacing. */
+    @Test
+    void a_fresh_temp_names_the_file_it_replaces_and_a_stale_or_foreign_one_none(@TempDir Path dir) throws IOException {
+        Path target = dir.resolve("jk-lock.toml");
+        Path temp = AtomicWrites.staging(target);
+        assertThat(AtomicWrites.inFlightTarget(temp)).isEqualTo(target);
+
+        Files.setLastModifiedTime(temp, FileTime.fromMillis(System.currentTimeMillis() - 120_000));
+        assertThat(AtomicWrites.inFlightTarget(temp))
+                .as("a crashed write's residue")
+                .isNull();
+        assertThat(AtomicWrites.inFlightTarget(Files.createFile(dir.resolve(".notes-draft.tmp"))))
+                .as("not one of these temp names")
+                .isNull();
+        assertThat(AtomicWrites.inFlightTarget(dir.resolve(".gone-1.tmp"))).isNull();
+    }
+
+    /**
+     * What a scanner reading a new tree does to its rename on Windows, in the denial's two shapes: it
+     * is tried again while the name is free, and a tree another process published first ends it.
+     */
+    @Test
+    void publish_waits_out_a_windows_denial_while_the_name_is_free(@TempDir Path dir) throws IOException {
+        List<Integer> backOffs = countBackOffs();
+        List<IOException> denials = List.of(new AccessDeniedException("jdk"), new FileSystemException("jdk"));
+        List<IOException> left = new ArrayList<>(denials);
+        AtomicWrites.Rename held = (from, to) -> {
+            if (!left.isEmpty()) throw left.remove(0);
+            Files.move(from, to);
+        };
+        Path target = dir.resolve("jdk");
+        AtomicWrites.publish(Files.createDirectory(dir.resolve("first")), target, held, true);
+        assertThat(target).isDirectory();
+        assertThat(backOffs).containsExactly(1, 2);
+
+        backOffs.clear();
+        left.addAll(denials);
+        Path second = Files.createDirectory(dir.resolve("second"));
+        assertThatIOException().isThrownBy(() -> AtomicWrites.publish(second, target, held, true));
+        assertThat(backOffs).as("another tree has the name").isEmpty();
+
+        left.clear();
+        left.addAll(denials);
+        assertThatIOException().isThrownBy(() -> AtomicWrites.publish(second, dir.resolve("free"), held, false));
+        assertThat(backOffs).as("a POSIX denial is final").isEmpty();
+    }
+
+    /** A POSIX rename would replace a file silently: only a tree is published, and never over a file. */
+    @Test
+    void publish_takes_only_a_tree_and_replaces_no_file(@TempDir Path dir) throws IOException {
+        Path file = Files.writeString(dir.resolve("staged"), "new");
+        Path target = Files.writeString(dir.resolve("target"), "original");
+        assertThatIOException().isThrownBy(() -> AtomicWrites.publish(file, target));
+        Path tree = Files.createDirectory(dir.resolve("tree"));
+        assertThatIOException().isThrownBy(() -> AtomicWrites.publish(tree, target));
+        assertThat(Files.readString(target)).isEqualTo("original");
+        assertThat(tree).isDirectory();
+    }
 }

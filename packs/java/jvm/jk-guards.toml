@@ -1069,10 +1069,6 @@ in     = "cc.jumpkick.resolver.MemberSolves#runInOrder"
 reason = "the member-solve pool's factory; every task is wrapped by ContextPropagator on the submitting thread"
 
 [[guards.request-thread-carries-session.allow]]
-in     = "cc.jumpkick.config.CredentialHelpers#drain"
-reason = "byte pump for a credential helper's output; the request is read on the calling thread"
-
-[[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.m2.MvnencPasswords#askAgent"
 reason = "watchdog that stops a gpg agent query that hangs; reads no request"
 
@@ -1243,6 +1239,10 @@ instead        = "StampedMemo.bounded(n) or a Request slot, or an allow entry na
 why            = "a static memo in the resident engine outlives every build that filled it and goes stale or grows for days"
 
 [[guards.engine-static-memo.allow]]
+in     = "cc.jumpkick.http.Http#sender"
+reason = "seam: what the pack host's clients send over (jkd's fetch/get), named once as it connects; null sends to the network"
+
+[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.host.ChildEnv#UNCLAIMED"
 reason = "live registry: one sink per class loader of a plugin loaded into the pack host (jk's lint and Quarkus), weakly keyed; empty in the engine"
 
@@ -1337,10 +1337,6 @@ reason = "TTL 5s: a directory's workspace root, re-walked after five seconds so 
 [[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.guard.eval.ClassPredicates#DOTTED"
 reason = "content-keyed: a compiled package pattern by its text"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.guard.eval.EvalContext#HIERARCHIES"
-reason = "live registry: the type hierarchy of each evaluation context alive now, held weakly"
 
 [[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.guard.eval.EvalContext#MEMOS"
@@ -1783,3 +1779,15 @@ hit      = 'version = "1.2.3"'
 miss     = 'name = "jk-host"'
 instead  = "drop the `version` key and inherit the root jk.toml version"
 why      = "an SDK with its own version drifts from the release the moment the release moves"
+
+# jkd gives every JVM jk starts one temporary directory in the jk home and sweeps it by the names
+# HostTemp makes. The overloads that take a directory are the caller's own business.
+[guards.temp-files-owner]
+kind       = "forbid"
+signatures = [
+  "java.nio.file.Files#createTempDirectory(java.lang.String,java.nio.file.attribute.FileAttribute[])",
+  "java.nio.file.Files#createTempFile(java.lang.String,java.lang.String,java.nio.file.attribute.FileAttribute[])",
+]
+owner      = "cc.jumpkick.host.HostTemp"
+instead    = "HostTemp.directory(name) or HostTemp.file(name, suffix); a step's own scratch when it has one"
+why        = "an entry under another name is never swept, and 4,300 of them once filled a machine's /tmp"

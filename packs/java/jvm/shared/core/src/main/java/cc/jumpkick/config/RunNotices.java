@@ -38,12 +38,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <h2>Where a note goes</h2>
  *
- * To the run's registered {@link Sink} when the engine opened one, and to the process
- * {@link Log} at warn otherwise. The engine opens a sink around every enveloped request — registered
- * where it binds the request and removed in the same {@code finally} — and its sink turns a note into a WARN
- * wire line the CLI already prints, so the warning reaches the user who can act on it rather than
- * only the engine log. The log remains for everything outside a request: engine housekeeping
- * and tests.
+ * To the run's registered {@link Sink} when one is open, and to the process {@link Log} at warn
+ * otherwise. The pack host opens one around every request and every execution
+ * ({@code cc.jumpkick.pack.Notices}) and turns a note into a warning diagnostic, so it reaches the
+ * user who can act on it. The log remains for everything outside a request: housekeeping and
+ * tests.
  */
 public final class RunNotices {
 

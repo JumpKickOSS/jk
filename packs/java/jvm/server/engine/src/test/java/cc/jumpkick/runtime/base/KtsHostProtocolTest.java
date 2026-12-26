@@ -76,14 +76,14 @@ class KtsHostProtocolTest {
         Path outA = Files.createDirectories(dir.resolve("a"));
         Path outB = Files.createDirectories(dir.resolve("b"));
         // Compiled ahead, so the run after the interrupt measures the host's readiness, not kotlinc.
-        BuildLogicKtsHost.evaluate(quick, project, outB, () -> false);
+        KtsSessionTest.evaluate(quick, project, outB);
         Files.delete(outB.resolve("quick.txt"));
         long pid = KtsSession.hostPid();
 
         AtomicReference<Throwable> outcome = new AtomicReference<>();
         Thread request = new Thread(() -> {
             try {
-                KtsSession.run(slow, project, outA, () -> false);
+                KtsSession.run(slow, project, outA, System.getenv(), () -> false, waits -> {});
             } catch (Throwable t) {
                 outcome.set(t);
             }
@@ -94,7 +94,7 @@ class KtsHostProtocolTest {
         KtsSession.cancelGraceForTests(Duration.ofSeconds(30));
         request.interrupt();
         request.join(TimeUnit.SECONDS.toMillis(30));
-        BuildLogicKtsHost.evaluate(quick, project, outB, () -> false);
+        KtsSessionTest.evaluate(quick, project, outB);
 
         assertThat(outcome.get())
                 .as("the interrupt leaves the request as an interrupt")
@@ -130,7 +130,7 @@ class KtsHostProtocolTest {
         Path outA = Files.createDirectories(dir.resolve("a"));
         Path outB = Files.createDirectories(dir.resolve("b"));
 
-        ProcessBuilder pb = KtsSession.hostProcess();
+        ProcessBuilder pb = KtsSession.hostProcess(System.getenv());
         try (WorkerCommands toHost = WorkerCommands.open()) {
             toHost.attach(pb);
             Process host = pb.start();
@@ -196,10 +196,10 @@ class KtsHostProtocolTest {
         Path project = Files.createDirectories(dir.resolve("p"));
         Path out = Files.createDirectories(dir.resolve("out"));
 
-        KtsSession.run(reads, project, out, () -> false);
+        KtsSession.run(reads, project, out, System.getenv(), () -> false, waits -> {});
         long pid = KtsSession.hostPid();
-        KtsSession.run(forks, project, out, () -> false);
-        KtsSession.run(quick, project, out, () -> false);
+        KtsSession.run(forks, project, out, System.getenv(), () -> false, waits -> {});
+        KtsSession.run(quick, project, out, System.getenv(), () -> false, waits -> {});
 
         assertThat(out.resolve("read.txt")).as("System.in was at its end").hasContent("0");
         assertThat(out.resolve("child.txt"))

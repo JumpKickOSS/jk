@@ -6,6 +6,7 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkM2Config;
 import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.http.CentralMirror;
@@ -653,7 +654,7 @@ public final class LockClosures {
         Path views = null;
         Map<Coordinate, String> known = trusted(asking.known(), asking.lock(), repos);
         try {
-            scratch = Files.createTempDirectory("jk-lock-closure-");
+            scratch = HostTemp.directory("lock-closure");
             seed = seed(view, known, cas, repos);
             Path classes = Files.createDirectories(scratch.resolve("classes"));
             SpecWriter writer = new SpecWriter()

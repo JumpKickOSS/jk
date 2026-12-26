@@ -45,7 +45,7 @@ class BehindTest {
     private static Resolutions.Resolved resolved(
             List<Resolutions.Pkg> compile, List<Resolutions.Pkg> runtime, List<Resolutions.Pkg> tests) {
         return new Resolutions.Resolved(
-                Lockfile.EMPTY, compile, compile, tests, List.of(), List.of(), List.of(), runtime, false);
+                Lockfile.EMPTY, compile, compile, tests, List.of(), List.of(), List.of(), runtime, runtime, false);
     }
 
     private static void read(Members members, Path dir, String name, String deps) throws Exception {

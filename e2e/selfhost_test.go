@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -392,6 +393,16 @@ func stopAndWait(t *testing.T, e *env) {
 	t.Logf("jkd (pid %d) still running 60s after shutdown", pid)
 }
 
+// copyJavaTree copies jk's Java tree src for a run of its tests: the starter guard packs its tests
+// read beside it (packs/java/guards) land beside the copy.
+func copyJavaTree(t *testing.T, src, dst string) {
+	t.Helper()
+	copySource(t, src, dst)
+	if guards := filepath.Join(filepath.Dir(src), "guards"); dirExists(guards) {
+		copySource(t, guards, filepath.Join(filepath.Dir(dst), "guards"))
+	}
+}
+
 // copySource copies a source tree, leaving out version control, build outputs and node modules.
 func copySource(t *testing.T, src, dst string) {
 	t.Helper()
@@ -424,6 +435,32 @@ func copySource(t *testing.T, src, dst string) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// gitInitCopy makes the copy a git repository of its own, as a checkout is: jk's tests run git in
+// their checkout (after every class, some of them), and a copy without one makes them fail
+// fast instead, or, with a worktree's .git file copied, run against the source repository.
+func gitInitCopy(t *testing.T, tree string, vars []string) {
+	t.Helper()
+	if _, err := os.Lstat(filepath.Join(tree, ".git")); err == nil {
+		t.Fatal("the copy holds a .git: git in it would reach the source repository")
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=bench", "-c", "user.email=bench@localhost",
+		"-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "copy"}} {
+		c := exec.Command("git", args...)
+		c.Dir, c.Env = tree, vars
+		if b, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, b)
+		}
+		if args[0] == "init" {
+			c := exec.Command("git", "rev-parse", "--show-toplevel", "--absolute-git-dir")
+			c.Dir, c.Env = tree, vars
+			b, err := c.Output()
+			if want := tree + "\n" + filepath.Join(tree, ".git") + "\n"; err != nil || string(b) != want {
+				t.Fatalf("git in the copy resolves to %q (%v), want its own repository", b, err)
+			}
+		}
 	}
 }
 
@@ -710,8 +747,9 @@ func TestSelfHostJavaTests(t *testing.T) {
 		e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS="+ms)
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
-	copySource(t, src, tree)
+	copyJavaTree(t, src, tree)
 	lockTree(t, e, tree)
+	gitInitCopy(t, tree, e.vars)
 	members := strings.Split(which, ",")
 	if which == "all" || which == "whole" {
 		members = workspaceMembers(t, tree)

@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.host.Os;
 import cc.jumpkick.host.Processes;
+import cc.jumpkick.host.UserHome;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.repo.RepoGroup;
@@ -14,11 +16,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /** A build-logic {@code .groovy} script compiles once into the groovy cache tier and runs from there. */
@@ -46,7 +54,7 @@ class BuildLogicGroovyCacheTest {
         Path jar = BuildLogicGroovyHost.compiledJar(script);
         assertThat(jar).doesNotExist();
 
-        String log = BuildLogicGroovyHost.evaluate(script, project, out, () -> false, REPOS);
+        String log = BuildLogicGroovyHost.evaluate(script, project, out, System.getenv(), () -> false, REPOS);
         assertThat(log).contains("ran in proj");
         assertThat(jar).isNotEmptyFile();
         FileTime compiled = Files.getLastModifiedTime(jar);
@@ -54,11 +62,29 @@ class BuildLogicGroovyCacheTest {
         Files.setLastModifiedTime(
                 jar,
                 FileTime.fromMillis(compiled.toMillis() - Duration.ofDays(40).toMillis()));
-        BuildLogicGroovyHost.evaluate(script, project, out, () -> false, REPOS);
+        BuildLogicGroovyHost.evaluate(script, project, out, System.getenv(), () -> false, REPOS);
         assertThat(out.resolve("n.txt")).hasContent("2");
         assertThat(Files.getLastModifiedTime(jar).toMillis())
                 .as("a hit stamps the jar it ran, the age the retention reads")
                 .isGreaterThan(compiled.toMillis() - Duration.ofDays(1).toMillis());
+    }
+
+    /** A script's JVM has the home its environment names, not the account's. */
+    @Test
+    void a_scripts_user_home_is_the_one_of_its_environment(@TempDir Path dir) throws Exception {
+        Path script = script(dir, "home.groovy", "println \"home ${System.getProperty('user.home')}\"");
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Map<String, String> env = new HashMap<>(System.getenv());
+        env.put(UserHome.variable(Os.isWindows()), home.toString());
+        String log = BuildLogicGroovyHost.evaluate(
+                script,
+                Files.createDirectories(dir.resolve("proj")),
+                Files.createDirectories(dir.resolve("out")),
+                env,
+                () -> false,
+                REPOS);
+        assertThat(log).contains("home " + home);
+        assertThat(KtsSession.hostProcess(env).command()).contains("-Duser.home=" + home);
     }
 
     /**
@@ -114,11 +140,11 @@ class BuildLogicGroovyCacheTest {
         Path script = script(dir, "before-package.groovy", "outDir.resolve('v.txt').toFile().text = 'one'\n");
         Path project = Files.createDirectories(dir.resolve("proj"));
         Path out = Files.createDirectories(dir.resolve("out"));
-        BuildLogicGroovyHost.evaluate(script, project, out, () -> false, REPOS);
+        BuildLogicGroovyHost.evaluate(script, project, out, System.getenv(), () -> false, REPOS);
         Path first = BuildLogicGroovyHost.compiledJar(script);
 
         Files.writeString(script, Files.readString(script).replace("'one'", "'two'"));
-        BuildLogicGroovyHost.evaluate(script, project, out, () -> false, REPOS);
+        BuildLogicGroovyHost.evaluate(script, project, out, System.getenv(), () -> false, REPOS);
 
         assertThat(BuildLogicGroovyHost.compiledJar(script)).isNotEqualTo(first).isNotEmptyFile();
         assertThat(out.resolve("v.txt")).hasContent("two");
@@ -131,7 +157,8 @@ class BuildLogicGroovyCacheTest {
         Path project = Files.createDirectories(dir.resolve("proj"));
         Path out = Files.createDirectories(dir.resolve("out"));
 
-        assertThatThrownBy(() -> BuildLogicGroovyHost.evaluate(script, project, out, () -> false, REPOS))
+        assertThatThrownBy(
+                        () -> BuildLogicGroovyHost.evaluate(script, project, out, System.getenv(), () -> false, REPOS))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("broken.groovy: 3")
                 .hasMessageNotContaining("Caught:");
@@ -153,7 +180,8 @@ class BuildLogicGroovyCacheTest {
         Path project = Files.createDirectories(dir.resolve("proj"));
         Path out = Files.createDirectories(dir.resolve("out"));
 
-        assertThatThrownBy(() -> BuildLogicGroovyHost.evaluate(script, project, out, () -> false, REPOS))
+        assertThatThrownBy(
+                        () -> BuildLogicGroovyHost.evaluate(script, project, out, System.getenv(), () -> false, REPOS))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("before the failure")
                 .hasMessageContaining("Caught: java.lang.IllegalArgumentException: no such template");
@@ -172,9 +200,47 @@ class BuildLogicGroovyCacheTest {
         Path project = Files.createDirectories(dir.resolve("proj"));
         Path out = Files.createDirectories(dir.resolve("out"));
 
-        BuildLogicGroovyHost.evaluate(script, project, out, () -> false, REPOS);
+        BuildLogicGroovyHost.evaluate(script, project, out, System.getenv(), () -> false, REPOS);
 
         assertThat(out.resolve("made-by-ant")).isDirectory();
         assertThat(out.resolve("p.txt")).hasContent("v");
+    }
+
+    /**
+     * A cancel ends what the script started too, and returns though that holds the script's output
+     * open; a script that ended well is not waited for by what it left running.
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void a_scripts_own_programs_do_not_outlive_its_cancel_nor_hold_its_end(@TempDir Path dir) throws Exception {
+        String starts = """
+                def child = new ProcessBuilder('sleep', '600').inheritIO().start()
+                outDir.resolve('pid.tmp').toFile().text = child.pid()
+                java.nio.file.Files.move(outDir.resolve('pid.tmp'), outDir.resolve('pid'))
+                """;
+        Path out = Files.createDirectories(dir.resolve("out"));
+        Path pid = out.resolve("pid");
+        Path waits = script(dir, "waits.groovy", starts + "child.waitFor()\n");
+        assertThatThrownBy(() ->
+                        BuildLogicGroovyHost.evaluate(waits, dir, out, System.getenv(), () -> Files.exists(pid), REPOS))
+                .hasMessageContaining("cancelled with its build");
+        Optional<ProcessHandle> child = ProcessHandle.of(Long.parseLong(Files.readString(pid)));
+        if (child.isPresent()) child.get().onExit().get(60, TimeUnit.SECONDS);
+
+        Files.delete(pid);
+        Path leaves = script(dir, "leaves.groovy", starts + "println 'left one running'\n");
+        String log = BuildLogicGroovyHost.evaluate(leaves, dir, out, System.getenv(), () -> false, REPOS);
+        assertThat(log).contains("left one running");
+        ProcessHandle.of(Long.parseLong(Files.readString(pid))).ifPresent(ProcessHandle::destroyForcibly);
+    }
+
+    /** A script's environment is the one it is given, and none of this process's. */
+    @Test
+    void a_script_sees_only_the_environment_it_is_given(@TempDir Path dir) throws Exception {
+        Path script = script(dir, "env.groovy", "println System.getenv().keySet().sort()\n");
+        Map<String, String> env = Map.of("RELEASE", "1.2.3");
+        String log = BuildLogicGroovyHost.evaluate(
+                script, dir, Files.createDirectories(dir.resolve("out")), env, () -> false, REPOS);
+        assertThat(log).contains("RELEASE").doesNotContain("PATH");
     }
 }

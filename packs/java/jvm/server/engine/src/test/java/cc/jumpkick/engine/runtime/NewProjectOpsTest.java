@@ -10,6 +10,7 @@ import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.giter8.ShippedTemplates;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
+import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.InstalledJdk;
 import cc.jumpkick.jdk.JdkInventory;
 import cc.jumpkick.model.ImageTable;
@@ -314,7 +315,7 @@ class NewProjectOpsTest {
 
     @Test
     void layout_simple_refused_when_template_metadata_omits_it(@TempDir Path temp) throws Exception {
-        Path templates = temp.resolve("templates");
+        Path templates = JkDirs.templates();
         Path g8 = templates.resolve("java").resolve("acme-trad-only.g8");
         Files.createDirectories(g8.resolve("src/main/g8"));
         Files.writeString(g8.resolve(".jk-template.toml"), """
@@ -328,11 +329,15 @@ class NewProjectOpsTest {
         Path parent = temp.resolve("apps");
         Files.createDirectories(parent);
 
-        assertThatThrownBy(() -> NewProjectOps.create(new NewProjectOps.Request(
-                        "widget", parent.toString(), "com.acme", "java", "simple", "acme-trad-only")))
-                .hasMessageContaining("does not support --layout simple")
-                .hasMessageContaining("traditional");
-        assertThat(parent.resolve("widget")).doesNotExist();
+        try {
+            assertThatThrownBy(() -> NewProjectOps.create(new NewProjectOps.Request(
+                            "widget", parent.toString(), "com.acme", "java", "simple", "acme-trad-only")))
+                    .hasMessageContaining("does not support --layout simple")
+                    .hasMessageContaining("traditional");
+            assertThat(parent.resolve("widget")).doesNotExist();
+        } finally {
+            PathUtil.deleteRecursively(g8);
+        }
     }
 
     /**
@@ -352,8 +357,7 @@ class NewProjectOpsTest {
     }
 
     @Test
-    void resolve_template_finds_dogfood_short_name(@TempDir Path temp) throws Exception {
-        // Unique short name so the official cache cannot steal the hit.
+    void a_templates_directory_above_the_project_is_no_catalogue(@TempDir Path temp) throws Exception {
         Path templates = temp.resolve("templates");
         Path g8 = templates.resolve("java").resolve("acme-demo.g8");
         Files.createDirectories(g8.resolve("src/main/g8"));
@@ -367,8 +371,12 @@ class NewProjectOpsTest {
         Files.writeString(g8.resolve("src/main/g8/jk.toml"), "name=demo\n");
         Path parent = temp.resolve("apps");
         Files.createDirectories(parent);
-        Path resolved = NewProjectOps.resolveTemplate("acme-demo", parent);
-        assertThat(resolved).isEqualTo(g8.toAbsolutePath().normalize());
+        // Another user of a shared directory could have put it there: its build scripts would run.
+        assertThatThrownBy(() -> NewProjectOps.resolveTemplate("acme-demo", parent))
+                .hasMessageContaining("template not found: acme-demo");
+        // By its path it is what the user asked for.
+        assertThat(NewProjectOps.resolveTemplate("../templates/java/acme-demo.g8", parent))
+                .isEqualTo(g8.toAbsolutePath().normalize());
     }
 
     @Test

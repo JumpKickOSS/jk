@@ -197,8 +197,53 @@ class NativesTest {
         assertThat(refusal("plain", 21))
                 .contains(
                         "severity=error",
-                        "plain: the GraalVM at " + dir.resolve("graal").toRealPath()
-                                + " is Java 21, and the code is compiled for Java 25");
+                        "plain: no GraalVM to link with: the JDK the module builds with, " + dir.resolve("graal")
+                                + ", is Java 21, and the code is compiled for Java 25");
+    }
+
+    /** A graal line that cannot read the member's classes is the manifest's mistake: nothing is asked of jkd. */
+    @Test
+    void aGraalLineBelowTheCodeIsRefused() throws Exception {
+        read("plain", MAIN + "[java.native]\ngraal = { version = \"21\" }\n");
+        assertThat(refusal("plain"))
+                .contains("[java.native] graal version = \"21\" is Java 21, and the code is compiled for Java 25");
+    }
+
+    /** With none that serves the plan says so and asks jkd for one, once: what jkd could not bind stays an error. */
+    @Test
+    void aPlanWithoutAGraalvmAsksForTheManifestsOne() throws Exception {
+        read("plain", MAIN + "[java.native]\ngraal = { vendor = \"graalce\", version = \"25\", required = true }\n");
+        Shipping.Context c = context("plain", List.of());
+        List<Object> diags = new ArrayList<>();
+        Natives.plan(c, members, repos(), J.obj("offline", true), diags, new ArrayList<>());
+        assertThat(diags.toString()).contains("severity=error", "graal requires graalvm-ce-25");
+        assertThat(c.picked().needs)
+                .containsExactly(J.obj(
+                        "member",
+                        "plain",
+                        "request",
+                        J.obj(
+                                "kind", "jdk",
+                                "role", "native",
+                                "request", "=graalvm-ce-25",
+                                "level", "25",
+                                "features", List.of("native-image"))));
+
+        Path bound = dir.resolve("bound");
+        Files.createDirectories(bound.resolve("bin"));
+        Files.writeString(bound.resolve("bin").resolve(GraalLauncher.filenames().getFirst()), "");
+        Files.writeString(
+                bound.resolve("release"),
+                "IMPLEMENTOR=\"GraalVM Community\"\nJAVA_VERSION=\"25.0.2\"\nJAVA_RUNTIME_VERSION=\"25.0.2+10\"\n");
+        c = context("plain", List.of());
+        c.picked().graals.put("plain", bound);
+        List<Object> out = new ArrayList<>();
+        Natives.plan(c, members, repos(), J.obj("offline", true), new ArrayList<>(), out);
+        assertThat(c.picked().needs).isEmpty();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> image = (Map<String, Object>) out.getLast();
+        assertThat(String.valueOf(spec(image).get("launcher"))).startsWith(bound.toString());
+        assertThat(image).as("the member stays on its own JDK").containsEntry("toolchain", "toolchain:jdk:x");
     }
 
     /** What a step may do ahead of an image, which no build of the jar takes from a plugin. */
@@ -245,7 +290,7 @@ class NativesTest {
         List<Object> out = new ArrayList<>();
         List<Object> diags = new ArrayList<>();
         Natives.plan(context(id, List.of()), members, repos(), J.obj("offline", true), diags, out);
-        assertThat(diags).isEmpty();
+        assertThat(diags).singleElement().asString().contains("severity=info", "linked with 25 at ");
         assertThat(out).isNotEmpty();
         return (Map<?, ?>) out.getLast();
     }
@@ -265,7 +310,7 @@ class NativesTest {
     }
 
     private static NativeTool.Found tool(Shipping.Context c) throws Exception {
-        return NativeTool.find(Path.of(c.jdk().home()), c.env(), c.picked().readFiles);
+        return NativeTool.find(Path.of(c.jdk().home()), c.env(), null, Natives.ask(c.m()), c.picked().readFiles);
     }
 
     /** The worker's spec of {@code action}. */
@@ -323,6 +368,7 @@ class NativesTest {
                         List.of(),
                         List.of(),
                         List.of(),
+                        List.of(),
                         false),
                 "toolchain:jdk:x",
                 new Planner.Jdk("toolchain:jdk:x", graal.toString()),
@@ -335,6 +381,7 @@ class NativesTest {
                 Map.of(),
                 List.of(),
                 List.of(),
+                PluginProvided.Lane.NONE,
                 Map.of(),
                 new Planner.Picked(TestPick.of(Map.of()), new ArrayList<>()));
     }

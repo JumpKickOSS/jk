@@ -14,7 +14,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -227,7 +227,7 @@ class JdkInstallerTest {
         JdkInstaller installer = new JdkInstaller(new Http(), new JdkRegistry(jdksRoot));
         JdkInstaller.DownloadedArchive dl = installer.download(entry, read -> {});
 
-        assertThatThrownBy(() -> installer.extractInstalled(entry, dl)).isInstanceOf(FileAlreadyExistsException.class);
+        assertThatThrownBy(() -> installer.extractInstalled(entry, dl)).isInstanceOf(FileSystemException.class);
 
         assertThat(target.resolve("bin/java")).doesNotExist();
         assertThat(JdkOwnership.isJkOwned(target)).isFalse();

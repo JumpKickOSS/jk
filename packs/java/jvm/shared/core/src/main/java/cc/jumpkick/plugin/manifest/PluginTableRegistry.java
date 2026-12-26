@@ -535,6 +535,7 @@ public final class PluginTableRegistry {
                 String v = getOr(table, name, () -> table.getString(name), where + " must be a string");
                 if (v == null || v.isBlank()) yield null;
                 checkOneOf(table, where, key, v);
+                if (key.secret()) checkSecret(table, name, where, v);
                 if (key.selector()) ManifestSelectors.checked(VersionSelector.parse(v), table, name, where);
                 checkMinVersion(table, tableName, key, v);
                 yield v;
@@ -588,11 +589,23 @@ public final class PluginTableRegistry {
                     if (!(val instanceof String str)) {
                         throw JkBuildParseException.at(map, k, where + "." + k + " must be a string");
                     }
+                    if (key.secret()) checkSecret(map, k, where + "." + k, str);
                     out.put(k, str);
                 }
                 yield out;
             }
         };
+    }
+
+    /** A secret names the variable it is in: jk.toml is no place for the value itself, which is never repeated. */
+    private static void checkSecret(TomlTable table, String key, String where, String value) {
+        if (value.startsWith(EnvRead.PLUGIN_PREFIX)
+                && !EnvRead.pluginName(value).isEmpty()) return;
+        throw JkBuildParseException.at(
+                table,
+                key,
+                where + " is a secret and does not belong in jk.toml: write it as \"env:NAME\", and set NAME in your"
+                        + " shell or in .env");
     }
 
     /** tomlj throws {@code TomlInvalidTypeException} on a mistyped key: refuse it at the key instead. */

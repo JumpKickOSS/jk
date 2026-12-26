@@ -174,6 +174,8 @@ type env struct {
 	// attr, when set, is how every process of the env starts (Windows: with another token, as
 	// the user's unelevated processes beside an elevated test).
 	attr *syscall.SysProcAttr
+	// online is a test that needs the network whole: a toolchain it downloads is no failure.
+	online bool
 }
 
 // tailBuffer keeps the last max bytes written to it.
@@ -962,7 +964,7 @@ func keepLogsOf(home, to string) error {
 // noOutsideToolchain fails a test that downloaded a toolchain from another machine without
 // JK_E2E_NETWORK=1: it passes for as long as that machine answers, and costs a download a run.
 func (e *env) noOutsideToolchain() {
-	if os.Getenv("JK_E2E_NETWORK") == "1" {
+	if e.online || os.Getenv("JK_E2E_NETWORK") == "1" {
 		return
 	}
 	for _, m := range downloadedToolchains(e.home) {

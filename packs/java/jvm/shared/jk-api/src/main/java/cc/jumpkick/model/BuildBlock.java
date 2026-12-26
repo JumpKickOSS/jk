@@ -49,7 +49,8 @@ public record BuildBlock(
         /**
          * {@code [java.test] fixtures}: module-relative source root compiled by
          * {@code compile-test-fixtures} into a directory that is never an artifact. {@code null}
-         * means none. Boolean {@code true} in the manifest stores {@link #DEFAULT_FIXTURES}.
+         * leaves it to the convention: {@code src/fixtures} when it is there. Boolean {@code true}
+         * in the manifest stores {@link #DEFAULT_FIXTURES}, {@code false} {@link #NO_FIXTURES}.
          */
         @Nullable String fixtures,
         /** {@code [test] workers}: {@code null} = inherit CLI/auto; {@code 0} = auto; {@code 1} = serial. */
@@ -262,6 +263,9 @@ public record BuildBlock(
     /** Default {@code [java.test] fixtures = true} root — {@code src/fixtures/java}. */
     public static final String DEFAULT_FIXTURES = "src/fixtures/java";
 
+    /** What {@code [java.test] fixtures = false} stores: the module has none, whatever lies in {@code src/fixtures}. */
+    public static final String NO_FIXTURES = "";
+
     public static final BuildBlock EMPTY = new BuildBlock(
             List.of(),
             List.of(),
@@ -335,7 +339,6 @@ public record BuildBlock(
         extraSrc = extraSrc == null ? List.of() : List.copyOf(new LinkedHashSet<>(extraSrc));
         generatedSrc = generatedSrc == null ? List.of() : List.copyOf(new LinkedHashSet<>(generatedSrc));
         testExtraSrc = testExtraSrc == null ? List.of() : List.copyOf(testExtraSrc);
-        if (fixtures != null && fixtures.isBlank()) fixtures = null;
         if (testWorkers != null && testWorkers < 0) testWorkers = 0;
         testSerialTags = testSerialTags == null ? List.of() : List.copyOf(testSerialTags);
         testExcludeClasses = testExcludeClasses == null ? List.of() : List.copyOf(testExcludeClasses);
@@ -372,11 +375,6 @@ public record BuildBlock(
         return List.copyOf(all);
     }
 
-    /** True when this module declares a fixtures source root. */
-    public boolean hasFixtures() {
-        return fixtures != null;
-    }
-
     /** Append {@code dirs} to {@code extra-src} (variant fold point). */
     public BuildBlock withExtraSrc(List<String> dirs) {
         if (dirs.isEmpty()) return this;
@@ -402,7 +400,7 @@ public record BuildBlock(
         return with(f -> f.kotlinPlugins = plugins);
     }
 
-    /** The same block with {@code [java.test] fixtures} set to {@code root}; {@code null} declares none. */
+    /** The same block with {@code [java.test] fixtures} set to {@code root}; {@code null} writes no key. */
     public BuildBlock withFixtures(@Nullable String root) {
         return with(f -> f.fixtures = root);
     }

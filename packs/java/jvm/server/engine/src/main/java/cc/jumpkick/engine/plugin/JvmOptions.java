@@ -226,11 +226,10 @@ public final class JvmOptions {
         if (!hasArgPrefix(extra, "-D" + PreferIpv4.PROPERTY)) {
             out.add(PreferIpv4.JVM_FLAG);
         }
-        // jk's own forks keep their temporary files on disk (HostTemp); the tuning's own -Djava.io.tmpdir
-        // wins.
+        // jk's own forks keep their temporary files with this JVM's (HostTemp); the tuning's own
+        // -Djava.io.tmpdir wins.
         if (!HostTemp.named(extra)) {
-            String tmpdir = HostTemp.jvmFlag();
-            if (tmpdir != null) out.add(tmpdir);
+            out.add(HostTemp.jvmFlag());
         }
         if (!hasArgPrefix(
                 extra, "-XX:+ExitOnOutOfMemoryError", "-XX:-ExitOnOutOfMemoryError", "-XX:+CrashOnOutOfMemoryError")) {

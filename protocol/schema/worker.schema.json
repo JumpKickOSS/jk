@@ -5,7 +5,7 @@
   "description": "jkd ↔ worker over the worker's stdio. jkd launches any argv a pack's descriptor names, with a byte memory budget, says worker/hello, then sends worker/execute requests (several at once up to the worker's concurrency). Each execution streams worker/event notifications carrying its exec token and ends with its response. $/cancel cancels one execution. A warm worker serves many executions; it reports its memory with worker/report.",
   "$defs": {
     "WorkerLaunch": {
-      "description": "How to start a worker of one pool. In argv and env values jkd substitutes ${toolchain} (the home of the action's toolchain), ${pack} (the pack's install directory), ${memoryBytes} and ${memoryMiB} (the budget, for runtimes that must be told at exec time, such as a JVM's heap flag). jkd also sets JK_MEMORY_BUDGET_BYTES in the environment.",
+      "description": "How to start a worker of one pool. In argv and env values jkd substitutes ${toolchain} (the home of the action's toolchain), ${pack} (the pack's install directory), ${memoryBytes} and ${memoryMiB} (the budget, for runtimes that must be told at exec time, such as a JVM's heap flag) and ${tmp} (the daemon's directory for temporary files, removed with it). jkd also sets JK_MEMORY_BUDGET_BYTES in the environment.",
       "type": "object",
       "properties": {
         "pool": {

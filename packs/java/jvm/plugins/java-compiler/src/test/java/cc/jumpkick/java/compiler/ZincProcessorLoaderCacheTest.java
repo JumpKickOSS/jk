@@ -8,6 +8,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -252,5 +257,51 @@ class ZincProcessorLoaderCacheTest {
         Files.createDirectories(services.getParent());
         Files.writeString(services, "gen.GenProc\n");
         return procDir;
+    }
+
+    /** A processor path that takes long to load holds up no compile on another path. */
+    @Test
+    void a_slow_load_does_not_hold_up_another_path(@TempDir Path tmp) throws Exception {
+        Path started = tmp.resolve("started");
+        Path go = tmp.resolve("go");
+        Path slow = Files.createDirectories(tmp.resolve("slow"));
+        Path source = Files.writeString(tmp.resolve("Slow.java"), """
+                import java.nio.file.*;
+                public class Slow extends javax.annotation.processing.AbstractProcessor {
+                    static {
+                        try {
+                            Files.createFile(Path.of("%s"));
+                            while (!Files.exists(Path.of("%s"))) Thread.sleep(10);
+                        } catch (Exception e) {
+                            throw new IllegalStateException(e);
+                        }
+                    }
+                    public boolean process(java.util.Set<? extends javax.lang.model.element.TypeElement> a,
+                            javax.annotation.processing.RoundEnvironment r) {
+                        return false;
+                    }
+                }
+                """.formatted(
+                        started.toString().replace("\\", "/"), go.toString().replace("\\", "/")));
+        assertThat(ToolProvider.getSystemJavaCompiler()
+                        .run(null, null, null, "-proc:none", "-d", slow.toString(), source.toString()))
+                .isZero();
+        Path services = Files.createDirectories(slow.resolve("META-INF/services"));
+        Files.writeString(services.resolve("javax.annotation.processing.Processor"), "Slow\n");
+        Path quick = writeGeneratingProcessor(tmp.resolve("quick"));
+        ExecutorService compiles = Executors.newFixedThreadPool(2);
+        try {
+            Future<ProcessorLoaders.ProcessorLoad> first = compiles.submit(() -> load(slow));
+            try {
+                while (!Files.exists(started) && !first.isDone()) Thread.sleep(10);
+                compiles.submit(() -> load(quick)).get(60, TimeUnit.SECONDS).release();
+                assertThat(first.isDone()).isFalse();
+            } finally {
+                Files.createFile(go);
+            }
+            first.get(60, TimeUnit.SECONDS).release();
+        } finally {
+            compiles.shutdownNow();
+        }
     }
 }

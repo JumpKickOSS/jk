@@ -1,7 +1,6 @@
 package pack
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -337,7 +336,7 @@ func (h *Host) tokenCall(ctx context.Context, method string, offline bool, param
 		defer c.p.subs.Delete(tok)
 	}
 	defer c.p.off.begin(tok, offline)()
-	defer c.p.off.serving(tok, callJob{env: JobEnvOf(ctx), root: h.m.cfg.WorkspaceRoot})()
+	defer c.p.off.serving(tok, callJob{env: JobEnvOf(ctx), by: h.m})()
 	w, end := c.p.watches.begin(tok)
 	defer end()
 	stop := make(chan struct{})
@@ -499,7 +498,6 @@ func hostIdentity(pack, dir, home string, argv []string, env map[string]string) 
 // acquire returns the running host the handle reaches, starting it if needed, and counts a call
 // in flight (released by the connection's release).
 func (h *Host) acquire(ctx context.Context) (*hostConn, error) {
-	hostCallsFrom(ctx).reach(h.name)
 	for {
 		p, err := h.proc(ctx)
 		if err != nil {
@@ -680,61 +678,6 @@ func (ph *planHolds) end() {
 	}
 }
 
-// HostCalls is what a job's calls under one context reach of the pack hosts: work that wants a
-// pack's host only when the job asks it anyway waits for that call (After) rather than starting
-// the host itself, so a job answered without its host (a plan from the plan cache) starts none.
-type HostCalls struct {
-	mu      sync.Mutex
-	reached map[string]bool
-	waiting map[string][]func()
-}
-
-type hostCallsKey struct{}
-
-// WithHostCalls is ctx with a record of the pack hosts the calls made under it reach.
-func WithHostCalls(ctx context.Context) (context.Context, *HostCalls) {
-	c := &HostCalls{reached: map[string]bool{}, waiting: map[string][]func(){}}
-	return context.WithValue(ctx, hostCallsKey{}, c), c
-}
-
-func hostCallsFrom(ctx context.Context) *HostCalls {
-	c, _ := ctx.Value(hostCallsKey{}).(*HostCalls)
-	return c
-}
-
-// After runs f when a call under the context first reaches pack's host (before that call readies
-// it, so a call f makes joins its start), or at once when one did already. f runs on the caller's
-// goroutine: it must not block.
-func (c *HostCalls) After(pack string, f func()) {
-	c.mu.Lock()
-	if !c.reached[pack] {
-		c.waiting[pack] = append(c.waiting[pack], f)
-		c.mu.Unlock()
-		return
-	}
-	c.mu.Unlock()
-	f()
-}
-
-// reach records a call to pack's host and runs what waited for the first.
-func (c *HostCalls) reach(pack string) {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	if c.reached[pack] {
-		c.mu.Unlock()
-		return
-	}
-	c.reached[pack] = true
-	fs := c.waiting[pack]
-	delete(c.waiting, pack)
-	c.mu.Unlock()
-	for _, f := range fs {
-		f()
-	}
-}
-
 // Hold keeps the host running until release is called, starting it if it is not: a caller whose
 // later calls rely on what earlier ones told the host (the members a plan read, then a model of
 // them) holds it across the work between, so the host does not idle out and come back empty. An
@@ -848,6 +791,19 @@ func (p *hostProc) detach(m *Manager) bool {
 	return p.gone
 }
 
+// answersFor is the manager a request the process sends is answered by: the one of the call or the
+// served pool's execution token names, else userFor its root. An error for a
+// token of nothing that runs and no root: whose request it was is not known.
+func (p *hostProc) answersFor(token, root string) (*Manager, error) {
+	if m := p.off.jobOf(token).by; m != nil {
+		return m, nil
+	}
+	if token != "" && root == "" {
+		return nil, fmt.Errorf("the request %s it names is not running, and it names no workspace", token)
+	}
+	return p.userFor(root), nil
+}
+
 // userFor is the manager a fetch/get of the process answers for: the workspace's whose root it
 // names, else the one of its last request's workspace, else the manager that started it.
 func (p *hostProc) userFor(root string) *Manager {
@@ -864,22 +820,23 @@ func (p *hostProc) userFor(root string) *Manager {
 
 // registryMethods registers what jkd serves a pack's host and workers to reach a package
 // registry under jkd's credentials: fetch/get (Config.Fetch, into the pack's cache directory) and
-// fetch/put (Config.Put), each answered by the manager route names for the request (the workspace
-// whose root it, or the call its token names, has), with that call's job environment for the login. Both are refused, sending nothing, when jkd is offline or
+// fetch/put (Config.Put), each answered by the manager route finds for the request's token and root (the
+// workspace it is for), with that call's job environment for the login, and refused when route finds
+// none. Both are refused, sending nothing, when jkd is offline or
 // the request they serve asked for no network (off: by its token, or while an offline call that
 // carries none is in flight on the connection); a fetch is recorded in watches (nil: nowhere) under
 // its token while it runs. With a Config.Home it also serves trust/plugins:
 // the plugin trust list under <Home>/state, checked and read by jkd.
-func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callWatches, route func(root string) *Manager) func(*rpc.Mux) {
-	if route == nil {
-		route = func(string) *Manager { return m }
-	}
+func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callWatches, route func(token, root string) (*Manager, error)) func(*rpc.Mux) {
 	return func(mux *rpc.Mux) {
 		if cache := m.packCache(pack); m.cfg.Fetch != nil && cache != nil {
 			dir := filepath.Join(cache.Dir, "fetch")
 			mux.Register("fetch/get", rpc.Typed(func(ctx context.Context, p protocol.FetchParams) (protocol.FetchResult, error) {
+				u, err := route(p.Token, p.Root)
+				if err != nil {
+					return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: %w; nothing is sent", webreq.Redact(p.URL), err)
+				}
 				job := off.jobOf(p.Token)
-				u := route(cmp.Or(p.Root, job.root))
 				if u.cfg.Offline || off.refuses(p.Token) {
 					return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: offline: nothing is sent (the request asked for no network)", webreq.Redact(p.URL))
 				}
@@ -912,8 +869,11 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 		}
 		if m.cfg.Put != nil {
 			mux.Register("fetch/put", rpc.Typed(func(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error) {
+				u, err := route(p.Token, p.Root)
+				if err != nil {
+					return protocol.PutResult{}, fmt.Errorf("fetch/put %s: %w; nothing is sent", webreq.Redact(p.URL), err)
+				}
 				job := off.jobOf(p.Token)
-				u := route(job.root)
 				if u.cfg.Offline || off.refuses(p.Token) {
 					return protocol.PutResult{}, fmt.Errorf("fetch/put %s: offline: nothing is sent (the request asked for no network)", webreq.Redact(p.URL))
 				}
@@ -943,14 +903,14 @@ func refusedByRegistry(err error) error {
 // creds/login (Config.Login) and creds/forge (Config.ForgeToken), each for the call its token names.
 // A worker has neither: it is handed the logins its action declared (worker/logins).
 func (p *hostProc) loginMethods(mux *rpc.Mux) {
-	serving := func(ctx context.Context, token, root string) (context.Context, *Manager) {
-		job := p.off.jobOf(token)
-		return WithJobEnv(WithPack(ctx, p.name), job.env), p.userFor(cmp.Or(root, job.root))
+	serving := func(ctx context.Context, token, root string) (context.Context, *Manager, error) {
+		m, err := p.answersFor(token, root)
+		return WithJobEnv(WithPack(ctx, p.name), p.off.jobOf(token).env), m, err
 	}
 	mux.Register("creds/login", rpc.Typed(func(ctx context.Context, q protocol.CredsLoginParams) (protocol.CredsLookupResult, error) {
-		ctx, m := serving(ctx, q.Token, q.Root)
-		if m.cfg.Login == nil {
-			return protocol.CredsLookupResult{}, nil
+		ctx, m, err := serving(ctx, q.Token, q.Root)
+		if err != nil || m.cfg.Login == nil {
+			return protocol.CredsLookupResult{}, err
 		}
 		l, ok, err := m.cfg.Login(ctx, q.Realm, q.URL)
 		if !ok {
@@ -959,9 +919,9 @@ func (p *hostProc) loginMethods(mux *rpc.Mux) {
 		return protocol.CredsLookupResult{Scheme: l.Scheme, Username: l.Username, Secret: l.Secret}, nil
 	}))
 	mux.Register("creds/forge", rpc.Typed(func(ctx context.Context, q protocol.CredsForgeParams) (protocol.CredsLookupResult, error) {
-		ctx, m := serving(ctx, q.Token, q.Root)
-		if m.cfg.ForgeToken == nil {
-			return protocol.CredsLookupResult{}, nil
+		ctx, m, err := serving(ctx, q.Token, q.Root)
+		if err != nil || m.cfg.ForgeToken == nil {
+			return protocol.CredsLookupResult{}, err
 		}
 		tok, ok, err := m.cfg.ForgeToken(ctx, q.Forge, q.Host)
 		if !ok {
@@ -979,7 +939,7 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 			f.(func(protocol.PackEventParams))(ev)
 		}
 	}))
-	m.registryMethods(p.name, &p.off, &p.watches, p.userFor)(mux)
+	m.registryMethods(p.name, &p.off, &p.watches, p.answersFor)(mux)
 	p.loginMethods(mux)
 	// A pool the host serves itself: its executions' events, reports and lease requests arrive here.
 	mux.Register(protocol.MethodWorkerEvent, rpc.Notification(func(_ context.Context, ev protocol.WorkerEvent) {
@@ -1028,7 +988,7 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 		var reserved int64
 		mem0, reserved = m.hostLease(p.memoryKey(), declared, d.Host.Memory)
 		mem, raisedNow := mem0.ceiling, mem0.raised
-		vals := launchVals{pack: p.dir, toolchain: p.home, memoryBytes: mem, platform: m.cfg.Platform}
+		vals := launchVals{pack: p.dir, toolchain: p.home, tmp: m.cfg.Tmp, memoryBytes: mem, platform: m.cfg.Platform}
 		launch := d.Host.For(m.cfg.Platform)
 		if err := m.machineRoom(ctx, spec.label, rememberedNeed(m.recallProcess(p.memoryKey()), d.Host.Memory.MinBytes), mem, nil); err != nil {
 			return nil, fmt.Errorf("pack host %s: %w", p.name, err)

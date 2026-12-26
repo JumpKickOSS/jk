@@ -28,7 +28,9 @@ type sourceFetch struct {
 	offline bool
 	env     []string
 	note    func(string)
-	pinned  []workspace.SourcePin
+	// warn takes what the person must know of a commit the job newly pins.
+	warn   func(string)
+	pinned []workspace.SourcePin
 }
 
 // gitStore is the cache git repositories are fetched into: <home>/cache/git.
@@ -101,6 +103,13 @@ func (f *sourceFetch) one(ctx context.Context, store *gitsrc.Store, in protocol.
 		return "", workspace.SourcePin{}, fmt.Errorf("%s: commit %s has tree %s here, and the lock says %s: the repository is not the one locked; jk update %s pins what it holds now", what, pin.Commit, got.Tree, pin.Tree, in.Name)
 	}
 	pin.Tree = got.Tree
+	if missing := submodulesUnder(got.Submodules, sub); len(missing) > 0 {
+		say := f.note // said when it was pinned
+		if !held || moving {
+			say = f.warn
+		}
+		say(fmt.Sprintf("%s: jk fetches no submodules, so the build sees an empty folder at %s", what, strings.Join(missing, ", ")))
+	}
 	dir := got.Dir
 	if sub != "" {
 		var exists, within bool
@@ -111,6 +120,18 @@ func (f *sourceFetch) one(ctx context.Context, store *gitsrc.Store, in protocol.
 		}
 	}
 	return dir, pin, nil
+}
+
+// submodulesUnder is those of subs (slash paths) inside sub, or that sub is inside of; every one
+// for the repository's root (sub "").
+func submodulesUnder(subs []string, sub string) []string {
+	var out []string
+	for _, s := range subs {
+		if sub == "" || strings.HasPrefix(s+"/", sub+"/") || strings.HasPrefix(sub+"/", s+"/") {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // insideTree is the directory sub (cleaned, with slashes) of the checkout top, whether it exists,

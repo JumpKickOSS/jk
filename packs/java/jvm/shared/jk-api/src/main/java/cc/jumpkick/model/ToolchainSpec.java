@@ -6,15 +6,15 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A toolchain declaration from {@code jk.toml} — {@code jdk} / {@code jdk-vendor} /
- * {@code jdk-version}, or the {@code [java.native]} trio for GraalVM — split into what the project
- * <em>suggests</em> and what it <em>requires</em>.
+ * A toolchain declaration from {@code jk.toml} (the {@code jdk} table, {@code [java.native]}'s {@code
+ * graal} table, {@code node}), split into what the project <em>suggests</em> and what it
+ * <em>requires</em>.
  *
  * <p>A bare spec is a suggestion: it is recorded in the lock and its major becomes a floor, so a
  * later build on a newer JDK is fine and an older one is not. A leading {@code =} makes the spec
  * required: the vendor, the version, or both must match exactly, and jk installs that toolchain
- * rather than settling for what is on the machine. The two axes are independent —
- * {@code jdk-vendor = "=corretto"} with {@code jdk-version = 25} requires Corretto at any 25+.
+ * rather than settling for what is on the machine. The tables say it with {@code required = true}
+ * ({@link JdkTable}).
  *
  * <p>{@code =} is this grammar's "required" marker. A dependency version needs no marker to pin;
  * a toolchain spec does, because its bare form is a suggestion.
@@ -70,32 +70,6 @@ public record ToolchainSpec(
         String spec = resolverSpec();
         if (spec.isEmpty() || isKeyword(spec) || Project.majorOf(spec) > 0 || fallbackMajor <= 0) return spec;
         return spec + "-" + fallbackMajor;
-    }
-
-    /**
-     * Merges the two ways of writing one toolchain: the combined {@code jdk} form and the
-     * {@code jdk-vendor} / {@code jdk-version} pair. Naming both is an error — they would have to
-     * be reconciled, and any rule for that would be a guess at what the author meant.
-     *
-     * @param label the key being read, for error text ({@code "jdk"}, {@code "[java.native].graal"})
-     */
-    public static ToolchainSpec of(
-            String label, @Nullable String combined, @Nullable String vendorRaw, @Nullable String versionRaw) {
-        String named = combined != null && !combined.isBlank() ? combined : null;
-        boolean hasParts = notBlank(vendorRaw) || notBlank(versionRaw);
-        if (named != null && hasParts) {
-            throw new IllegalArgumentException(
-                    label + " and " + label + "-vendor/" + label + "-version both set — use one or the other");
-        }
-        if (named != null) return parse(label, named);
-        if (!hasParts) return NONE;
-        Part vendor = part(label + "-vendor", vendorRaw, false);
-        Part version = part(label + "-version", versionRaw, true);
-        return new ToolchainSpec(
-                vendor.required ? "" : vendor.text,
-                version.required ? "" : version.text,
-                vendor.required ? vendor.text : "",
-                version.required ? version.text : "");
     }
 
     /**
@@ -159,10 +133,6 @@ public record ToolchainSpec(
 
     private static String join(String[] tok, int from, int to) {
         return String.join("-", Arrays.copyOfRange(tok, from, Math.max(from, to)));
-    }
-
-    private static boolean notBlank(@Nullable String s) {
-        return s != null && !s.isBlank();
     }
 
     private static String blankToEmpty(@Nullable String s) {

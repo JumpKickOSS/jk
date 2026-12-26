@@ -3,6 +3,7 @@ package cc.jumpkick.jdk;
 
 import cc.jumpkick.compat.ToolRegistry;
 import cc.jumpkick.discovery.ProbeSupport;
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
@@ -281,7 +282,7 @@ public final class JdkInstaller {
     private void moveIntoPlace(Path stagingDir, Path target, Path javaHome) throws IOException {
         clearEmptyTarget(target);
         try {
-            Files.move(ArchiveExtractor.root(stagingDir), target);
+            AtomicWrites.publish(ArchiveExtractor.root(stagingDir), target);
         } catch (FileSystemException raced) {
             deleteRecursively(stagingDir);
             if (!completeInstall(target, javaHome)) throw raced;

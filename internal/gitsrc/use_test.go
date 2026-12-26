@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -55,7 +56,10 @@ func TestEvictByUse(t *testing.T) {
 		}
 	}
 	age()
-	unlock := s.lock(urlKey(url))
+	unlock, err := s.lock(context.Background(), urlKey(url))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, k := range all {
 		if s.Evict(k, hour) {
 			t.Errorf("%s was removed while its repository is in use", k.Path)
@@ -73,7 +77,7 @@ func TestEvictByUse(t *testing.T) {
 		}
 	}
 	again, err := s.Checkout(ctx, nil, url, commit, false)
-	if err != nil || again != f {
+	if err != nil || !reflect.DeepEqual(again, f) {
 		t.Fatalf("the next checkout: %+v %v, want %+v", again, err, f)
 	}
 }

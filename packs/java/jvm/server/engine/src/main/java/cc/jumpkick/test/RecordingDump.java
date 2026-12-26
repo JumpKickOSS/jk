@@ -44,14 +44,15 @@ public final class RecordingDump {
      * streams ({@link #stream}) and deletes. Throws with the reason when the child could not read it.
      */
     public static Path dump(Path jfr, Map<String, List<String>> wanted) throws IOException {
-        Path out = Files.createTempFile(HostTemp.dir(), "jk-recording-", ".tsv");
-        Path log = Files.createTempFile(HostTemp.dir(), "jk-recording-", ".log");
+        Path out = HostTemp.file("recording", ".tsv");
+        Path log = HostTemp.file("recording", ".log");
         boolean ok = false;
         try {
             List<String> cmd = new ArrayList<>();
             cmd.add(JdkFingerprint.java(Path.of(System.getProperty("java.home")))
                     .toString());
             cmd.add(HEAP);
+            cmd.add(HostTemp.jvmFlag());
             cmd.add("-XX:+ExitOnOutOfMemoryError");
             cmd.add("-XX:TieredStopAtLevel=1");
             cmd.add("-cp");

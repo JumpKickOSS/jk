@@ -72,7 +72,7 @@ func (p *Pipeline) loadPacks() error {
 				p.log.Warn("pack has no describe file: it claims no member", "pack", d.Pack, "dir", d.Dir)
 				continue
 			}
-			p.descs = append(p.descs, withHostDownloads(*d.Static, d, p.getenv))
+			p.descs = append(p.descs, withHostDownloads(*d.Static, d))
 			if d.HostDownloads != nil {
 				if p.hostBoot == nil {
 					p.hostBoot = map[string]*pack.Descriptor{}

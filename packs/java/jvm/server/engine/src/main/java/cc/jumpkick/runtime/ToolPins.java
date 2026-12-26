@@ -68,7 +68,7 @@ public final class ToolPins {
                     : lock.forMember(lockDir.relativize(dir).toString().replace('\\', '/'));
             RepoGroup repos = null;
             for (PluginContributions.LockedTool tool :
-                    PluginContributions.lockedArtifacts(build, dir, view.platformPins())) {
+                    PluginContributions.lockedArtifacts(build, dir, view.versionPins())) {
                 if (repos == null) repos = repositories.apply(build, dir);
                 Coordinate coord = toolCoordinate(tool.id(), previous, repos, progress);
                 wanted.merge(coord, tool.host(), Boolean::logicalOr);

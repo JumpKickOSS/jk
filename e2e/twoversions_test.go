@@ -219,8 +219,9 @@ func TestJournalSkipsAnotherVersionsRun(t *testing.T) {
 			n, _ := ev["buildNumber"].(float64)
 			builds = append(builds, n)
 		case "diagnostic":
-			m, _ := ev["message"].(string)
-			info = info || ev["severity"] == "info" && ev["code"] == "core:journal-unread" && strings.HasPrefix(m, said)
+			d, _ := ev["diagnostic"].(map[string]any)
+			m, _ := d["message"].(string)
+			info = info || d["severity"] == "info" && d["code"] == "core:journal-unread" && strings.HasPrefix(m, said)
 		}
 	}
 	if len(builds) != 1 || builds[0] != 2 || !info {

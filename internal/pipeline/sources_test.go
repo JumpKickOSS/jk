@@ -77,7 +77,7 @@ func TestSourceFetch(t *testing.T) {
 	store := &gitsrc.Store{Dir: t.TempDir()}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := &sourceFetch{lock: c.lock, update: c.update, offline: c.offline, note: func(string) {}}
+			f := &sourceFetch{lock: c.lock, update: c.update, offline: c.offline, note: func(string) {}, warn: func(string) {}}
 			got, err := f.fetch(context.Background(), store, []protocol.Include{c.in})
 			if c.err != "" {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
@@ -102,7 +102,7 @@ func TestSourceFetch(t *testing.T) {
 	t.Run("a cache reached through a link", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "link")
 		osfiletest.DirLink(t, t.TempDir(), link)
-		f := &sourceFetch{note: func(string) {}}
+		f := &sourceFetch{note: func(string) {}, warn: func(string) {}}
 		got, err := f.fetch(context.Background(), &gitsrc.Store{Dir: filepath.Join(link, "git")}, []protocol.Include{in})
 		if err != nil {
 			t.Fatal(err)
@@ -148,6 +148,62 @@ func TestInsideTree(t *testing.T) {
 		dir, exists, inside := insideTree(top, c.sub)
 		if want := filepath.Join(top, filepath.FromSlash(c.sub)); dir != want || exists != c.exists || inside != c.inside {
 			t.Errorf("%s: %s, exists %v, inside %v; want %s, %v, %v", c.sub, dir, exists, inside, want, c.exists, c.inside)
+		}
+	}
+}
+
+// TestSourceFetchSubmodules: jk fetches no submodule, so a commit newly pinned whose built
+// directory holds one warns with its path; with the pin held it is a note.
+func TestSourceFetchSubmodules(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git on PATH")
+	}
+	dir, home := t.TempDir(), t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir, cmd.Env = dir, append(gitsrc.Env(nil), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	for _, d := range []string{"core", "docs"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, d, "jk.toml"), []byte("name = \"x\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", ".")
+	git("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("a", 40)+",core/vendor/proto")
+	git("commit", "-q", "-m", "one")
+	store := &gitsrc.Store{Dir: t.TempDir()}
+	for _, c := range []struct {
+		path string
+		want bool
+	}{{"", true}, {"core", true}, {"docs", false}} {
+		in := protocol.Include{Name: "core", Git: fileURL(dir), Ref: "branch:main", Path: c.path}
+		var notes, warns []string
+		fetch := func(l *workspace.Lock) *sourceFetch {
+			notes, warns = nil, nil
+			f := &sourceFetch{lock: l, note: func(s string) { notes = append(notes, s) }, warn: func(s string) { warns = append(warns, s) }}
+			if _, err := f.fetch(context.Background(), store, []protocol.Include{in}); err != nil {
+				t.Fatal(err)
+			}
+			return f
+		}
+		said := func(l []string) bool { return len(l) == 1 && strings.Contains(l[0], "core/vendor/proto") }
+		f := fetch(nil)
+		if said(warns) != c.want || len(notes) > 0 {
+			t.Errorf("path %q, newly pinned: warnings %q, notes %q; want a warning: %v", c.path, warns, notes, c.want)
+		}
+		fetch(&workspace.Lock{Sources: f.pinned})
+		if said(notes) != c.want || len(warns) > 0 {
+			t.Errorf("path %q, pin held: warnings %q, notes %q; want a note: %v", c.path, warns, notes, c.want)
 		}
 	}
 }

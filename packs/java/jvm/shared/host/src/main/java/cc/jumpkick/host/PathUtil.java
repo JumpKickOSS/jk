@@ -108,10 +108,10 @@ public final class PathUtil {
      *
      * <p>A link to a regular file is visited at the link's path with its target's attributes: a
      * compiler handed that path reads the target, so a key, a stamp and a fingerprint must too. A
-     * link to a directory is not entered — following one walks whatever tree it names, cycles and
-     * dependency link farms included — and is reported to {@link FileVisit#directoryLink} instead,
-     * so a reader of input roots can say so rather than leave the tree out in silence. A dangling
-     * link is skipped.
+     * link to a directory below {@code root} is not entered (nor is a Windows junction): following
+     * one walks whatever tree it names, cycles and dependency link farms included. {@code root} itself
+     * may be such a link: the directory it names is walked, its files under the link's path. A
+     * dangling link is skipped.
      */
     public static void forEachRegularFile(Path root, FileVisit visit) throws IOException {
         forEachRegularFile(root, dir -> false, visit);
@@ -148,22 +148,40 @@ public final class PathUtil {
         walkRegularFiles(root, skipDirectory, visit, true);
     }
 
+    /**
+     * The root of a walk: {@code walkFileTree} does not enter one that is a link, so the directory it
+     * names is walked, and each path is given as it lies under the link.
+     */
+    private record Linked(Path root, Path walked) {
+        static Linked of(Path root) throws IOException {
+            return new Linked(root, Files.isSymbolicLink(root) ? root.toRealPath() : root);
+        }
+
+        Path under(Path entry) {
+            // Joined as paths, not as text: the locale may not be able to spell a name.
+            return walked == root ? entry : root.resolve(walked.relativize(entry));
+        }
+    }
+
     private static void walkRegularFiles(Path root, Predicate<Path> skipDirectory, FileVisit visit, boolean tolerant)
             throws IOException {
         if (!Files.isDirectory(root)) return;
         WALKS.incrementAndGet();
-        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+        Linked shown = Linked.of(root);
+        Files.walkFileTree(shown.walked(), new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                if (!dir.equals(root) && skipDirectory.test(dir)) return FileVisitResult.SKIP_SUBTREE;
-                visit.directory(dir, attrs);
+                boolean below = !dir.equals(shown.walked());
+                Path named = shown.under(dir);
+                if (below && (attrs.isOther() || skipDirectory.test(named))) return FileVisitResult.SKIP_SUBTREE;
+                visit.directory(named, attrs);
                 return FileVisitResult.CONTINUE;
             }
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 if (attrs.isRegularFile()) {
-                    visit.accept(file, attrs);
+                    visit.accept(shown.under(file), attrs);
                 } else if (attrs.isSymbolicLink()) {
                     BasicFileAttributes target;
                     try {
@@ -171,8 +189,7 @@ public final class PathUtil {
                     } catch (IOException dangling) {
                         return FileVisitResult.CONTINUE;
                     }
-                    if (target.isRegularFile()) visit.accept(file, target);
-                    else if (target.isDirectory()) visit.directoryLink(file);
+                    if (target.isRegularFile()) visit.accept(shown.under(file), target);
                 }
                 return FileVisitResult.CONTINUE;
             }
@@ -203,9 +220,6 @@ public final class PathUtil {
     public interface FileVisit {
         void accept(Path file, BasicFileAttributes attrs) throws IOException;
 
-        /** A link to a directory the walk did not enter; ignored unless the reader asks. */
-        default void directoryLink(Path link) throws IOException {}
-
         /** A directory the walk entered, the root included, before its entries; ignored unless the reader asks. */
         default void directory(Path dir, BasicFileAttributes attrs) throws IOException {}
     }
@@ -220,16 +234,18 @@ public final class PathUtil {
     public static void forEachEntry(Path root, Predicate<Path> skipDirectory, EntryVisit visit) throws IOException {
         if (!Files.isDirectory(root)) return;
         WALKS.incrementAndGet();
-        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+        Linked shown = Linked.of(root);
+        Files.walkFileTree(shown.walked(), new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                if (!dir.equals(root) && skipDirectory.test(dir)) return FileVisitResult.SKIP_SUBTREE;
-                return visit.accept(dir, attrs) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
+                Path named = shown.under(dir);
+                if (!named.equals(root) && skipDirectory.test(named)) return FileVisitResult.SKIP_SUBTREE;
+                return visit.accept(named, attrs) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
             }
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                return visit.accept(file, attrs) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
+                return visit.accept(shown.under(file), attrs) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
             }
 
             @Override
@@ -257,16 +273,13 @@ public final class PathUtil {
     public static void forEachChild(Path dir, EntryVisit visit) throws IOException {
         if (!Files.isDirectory(dir)) return;
         WALKS.incrementAndGet();
-        // A walk does not enter a root that is a link, so list the directory it names.
-        Path listed = Files.isSymbolicLink(dir) ? dir.toRealPath() : dir;
-        Files.walkFileTree(listed, Set.of(), 1, new SimpleFileVisitor<>() {
+        Linked listed = Linked.of(dir);
+        Files.walkFileTree(listed.walked(), Set.of(), 1, new SimpleFileVisitor<>() {
             // Only the root reaches preVisitDirectory at maxDepth 1 — depth-1 directories
             // arrive via visitFile carrying their attributes — so the default CONTINUE is right.
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                // The name as a path, not as text: the locale may not be able to spell it.
-                Path child = listed == dir ? file : dir.resolve(file.getFileName());
-                return visit.accept(child, attrs) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
+                return visit.accept(listed.under(file), attrs) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
             }
 
             @Override
@@ -315,24 +328,25 @@ public final class PathUtil {
 
     /**
      * True if any regular file matching {@code filePred} exists under {@code root}. Terminates on
-     * the first hit. Missing root is false. Symlinks are not followed.
+     * the first hit. Missing root is false. Only {@code root} itself is followed when it is a link.
      */
     public static boolean anyRegularFile(Path root, Predicate<Path> skipDirectory, Predicate<Path> filePred)
             throws IOException {
         if (!Files.isDirectory(root)) return false;
         WALKS.incrementAndGet();
         boolean[] hit = {false};
-        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+        Linked shown = Linked.of(root);
+        Files.walkFileTree(shown.walked(), new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-                return !dir.equals(root) && skipDirectory.test(dir)
+                return !dir.equals(shown.walked()) && skipDirectory.test(shown.under(dir))
                         ? FileVisitResult.SKIP_SUBTREE
                         : FileVisitResult.CONTINUE;
             }
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                if (attrs.isRegularFile() && filePred.test(file)) {
+                if (attrs.isRegularFile() && filePred.test(shown.under(file))) {
                     hit[0] = true;
                     return FileVisitResult.TERMINATE;
                 }
@@ -357,10 +371,11 @@ public final class PathUtil {
         WALKS.incrementAndGet();
         boolean[] hit = {false};
         try {
-            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            Linked shown = Linked.of(root);
+            Files.walkFileTree(shown.walked(), new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                    return found(pred.test(file)
+                    return found(pred.test(shown.under(file))
                             && (attrs.isRegularFile() || attrs.isSymbolicLink() && Files.isRegularFile(file)));
                 }
 
@@ -368,7 +383,7 @@ public final class PathUtil {
                 public FileVisitResult visitFileFailed(Path file, IOException refused) {
                     return found(refused instanceof AccessDeniedException
                             && !Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)
-                            && pred.test(file));
+                            && pred.test(shown.under(file)));
                 }
 
                 private FileVisitResult found(boolean one) {
@@ -491,21 +506,23 @@ public final class PathUtil {
         boolean always = opts.contains(Copy.OVERWRITE_ALWAYS);
         boolean preserve = opts.contains(Copy.PRESERVE_ATTRIBUTES);
         int[] copied = {0};
-        Files.walkFileTree(from, new SimpleFileVisitor<>() {
+        Linked shown = Linked.of(from);
+        Files.walkFileTree(shown.walked(), new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                if (!dir.equals(from) && skipSubtree.test(dir)) return FileVisitResult.SKIP_SUBTREE;
+                if (!dir.equals(shown.walked()) && skipSubtree.test(shown.under(dir)))
+                    return FileVisitResult.SKIP_SUBTREE;
                 // Here, and only here: every file below has its parent by the time it is visited.
-                Files.createDirectories(under(to, from.relativize(dir)));
+                Files.createDirectories(under(to, shown.walked().relativize(dir)));
                 return FileVisitResult.CONTINUE;
             }
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 if (!attrs.isRegularFile()) return FileVisitResult.CONTINUE; // links, devices, sockets
-                Path target = under(to, from.relativize(file));
+                Path target = under(to, shown.walked().relativize(file));
                 if (skipTarget.test(target)) return FileVisitResult.CONTINUE;
-                if (link.test(file)) {
+                if (link.test(shown.under(file))) {
                     if (Linking.alreadyLinked(file, target)) return FileVisitResult.CONTINUE;
                     Linking.linkOrCopy(file, target);
                     copied[0]++;

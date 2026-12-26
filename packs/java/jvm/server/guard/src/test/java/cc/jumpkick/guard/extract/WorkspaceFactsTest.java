@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -47,6 +48,19 @@ class WorkspaceFactsTest {
         assertThat(app.resolve("target/incremental"))
                 .as("nothing is written beside them")
                 .doesNotExist();
+    }
+
+    /** Each module's lane asks for the map over every class of the workspace: it is made once a run. */
+    @Test
+    void what_the_lanes_derive_alike_is_computed_once(@TempDir Path root) {
+        WorkspaceFacts facts = new WorkspaceFacts(Map.of());
+        AtomicInteger computed = new AtomicInteger();
+        for (int lane = 0; lane < 3; lane++) {
+            assertThat(facts.<String, Integer>derived("map", k -> computed.incrementAndGet()))
+                    .isEqualTo(1);
+        }
+        assertThat(facts.<String, Integer>derived("another", k -> computed.incrementAndGet()))
+                .isEqualTo(2);
     }
 
     @Test

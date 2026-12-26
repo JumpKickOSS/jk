@@ -10,6 +10,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	"jumpkick.build/jk/internal/fstamp"
 )
 
 // PackageJSON is what the pack reads of a package.json.
@@ -168,6 +171,15 @@ func detectOutput(dir string, pj *PackageJSON, cfg Config) Output {
 		o.Dir = path.Clean(filepath.ToSlash(cfg.Out))
 	}
 	return o
+}
+
+// scratch is what the framework's build keeps for itself in its output: next build's compiler
+// cache, tens of megabytes that no server reads and that every build would store.
+func (o Output) scratch() []string {
+	if o.Framework == "next" && o.Dir == ".next" {
+		return []string{"cache"}
+	}
+	return nil
 }
 
 func frameworkOutput(dir string, pj *PackageJSON) Output {
@@ -408,14 +420,51 @@ func isFile(p string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
+// packageFiles remembers the package.json files read while their stamps hold: reading each member
+// of a workspace asks for every other member's (placeInWorkspace), and each job reads them all
+// again. Bounded at packageFilesMax, past which it starts again.
+var packageFiles struct {
+	sync.Mutex
+	m map[string]packageFile
+}
+
+const packageFilesMax = 20_000
+
+type packageFile struct {
+	stamp fstamp.Stamp
+	pj    *PackageJSON
+	err   error
+}
+
+// readPackageJSON is dir's package.json. The answer is shared: a caller changes nothing in it.
 func readPackageJSON(dir string) (*PackageJSON, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	file := filepath.Join(dir, filePackageJSON)
+	taken := time.Now()
+	st, _, err := fstamp.Stat(file)
 	if err != nil {
 		return nil, err
 	}
-	var pj PackageJSON
-	if err := json.Unmarshal(b, &pj); err != nil {
-		return nil, fmt.Errorf("package.json: %v", err)
+	packageFiles.Lock()
+	f, ok := packageFiles.m[file]
+	packageFiles.Unlock()
+	if ok && f.stamp == st {
+		return f.pj, f.err
 	}
-	return &pj, nil
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	f = packageFile{stamp: st, pj: &PackageJSON{}}
+	if err := json.Unmarshal(b, f.pj); err != nil {
+		f.pj, f.err = nil, fmt.Errorf("package.json: %v", err)
+	}
+	if !st.RacyNow(taken) {
+		packageFiles.Lock()
+		if packageFiles.m == nil || len(packageFiles.m) >= packageFilesMax {
+			packageFiles.m = map[string]packageFile{}
+		}
+		packageFiles.m[file] = f
+		packageFiles.Unlock()
+	}
+	return f.pj, f.err
 }

@@ -4,6 +4,7 @@ package cc.jumpkick.library;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.config.SearchCeiling;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -71,6 +72,26 @@ class LibraryCatalogLayeringTest {
                 .get()
                 .extracting(LibraryCatalog.Module::moduleKey)
                 .isEqualTo("com.acme:internal");
+    }
+
+    /** Above a ceiling lies no workspace of the project, so none of its short names either. */
+    @Test
+    void a_ceiling_keeps_an_outer_workspaces_names_out(@TempDir Path tmp) throws Exception {
+        Path ws = tmp.toAbsolutePath().normalize();
+        Path app = Files.createDirectories(ws.resolve("fence/app"));
+        Files.writeString(ws.resolve("jk.toml"), "[workspace]\nmembers = [\"fence/app\"]\n");
+        Files.writeString(ws.resolve("jk-libs.toml"), "[libraries]\ninternal = \"com.acme:internal\"\n");
+        Files.writeString(app.resolve("jk.toml"), "name = \"app\"\n");
+        assertThat(LibraryCatalog.catalogRoot(app)).isEqualTo(ws);
+
+        String ceiling = "jk.env." + SearchCeiling.ENV;
+        System.setProperty(ceiling, ws.resolve("fence").toString());
+        try {
+            assertThat(LibraryCatalog.catalogRoot(app)).isEqualTo(app);
+            assertThat(LibraryCatalog.forProject(app).lookup("internal")).isEmpty();
+        } finally {
+            System.clearProperty(ceiling);
+        }
     }
 
     /** The remembered {@code [workspace] members} scan is read again once the manifest changes. */

@@ -8,7 +8,6 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -142,8 +141,11 @@ public final class PluginTemplates {
         return PluginTableRegistry.archive(d.id());
     }
 
-    private static FileSystem zipfs(Path jar) throws IOException {
-        URI uri = URI.create("jar:" + jar.toAbsolutePath().toUri());
-        return FileSystems.newFileSystem(uri, Map.of());
+    /**
+     * A view of {@code jar} for this caller alone. Opened by its {@code jar:} URI it would be the one
+     * the whole process shares, which a second request that opens it meanwhile is refused.
+     */
+    static FileSystem zipfs(Path jar) throws IOException {
+        return FileSystems.newFileSystem(jar, Map.of());
     }
 }

@@ -92,26 +92,9 @@ public record StatIdentity(long size, long mtimeNanos, long ctimeNanos, String f
         return Math.max(mtime, Math.floorDiv(ctimeNanos, 1_000_000L));
     }
 
-    /** One token for persisting: {@code size:mtime:ctime:key}, read back by {@link #decode}. */
+    /** One token to compare or keep: {@code size:mtime:ctime:key}. */
     public String encode() {
         return size + ":" + mtimeNanos + ":" + ctimeNanos + ":" + fileKey;
-    }
-
-    /** The identity {@link #encode} wrote, or {@code null} for a token that is not one. */
-    public static @Nullable StatIdentity decode(String token) {
-        int a = token.indexOf(':');
-        int b = a < 0 ? -1 : token.indexOf(':', a + 1);
-        int c = b < 0 ? -1 : token.indexOf(':', b + 1);
-        if (c < 0) return null;
-        try {
-            return new StatIdentity(
-                    Long.parseLong(token.substring(0, a)),
-                    Long.parseLong(token.substring(a + 1, b)),
-                    Long.parseLong(token.substring(b + 1, c)),
-                    token.substring(c + 1));
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     /** A Windows file's {@code ChangeTime}, in nanoseconds since the epoch, and its volume and file id. */

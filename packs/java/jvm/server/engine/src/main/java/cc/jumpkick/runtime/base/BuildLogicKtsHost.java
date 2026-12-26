@@ -3,7 +3,9 @@ package cc.jumpkick.runtime.base;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Evaluates project build-logic {@code .kts} stem scripts through {@link KtsSession} — one child
@@ -42,11 +44,20 @@ public final class BuildLogicKtsHost {
      * use: buffered for the Ctrl-O peek ring, printed under {@code -v}. Discarding it here would
      * leave {@code error()} as the only way a script can reach the user, since a failure is the one
      * path that carries its output along.
+     *
+     * @param env the script's whole environment
+     * @param waits told, once, which other script this one waits for
      */
-    public static String evaluate(Path script, Path projectDir, Path outDir, BooleanSupplier cancelled)
+    public static String evaluate(
+            Path script,
+            Path projectDir,
+            Path outDir,
+            Map<String, String> env,
+            BooleanSupplier cancelled,
+            Consumer<String> waits)
             throws IOException, InterruptedException {
         // The owning step's cancel — a sibling step's failure or a Ctrl-C mid-script — stops the
         // script, not just the build waiting on it, and frees the shared host for the next build.
-        return KtsSession.run(script, projectDir, outDir, cancelled);
+        return KtsSession.run(script, projectDir, outDir, env, cancelled, waits);
     }
 }

@@ -65,6 +65,7 @@ class ToolRunTest {
                 .containsExactly(
                         JdkFingerprint.tool(tmp.resolve("jdk"), "java").toString(),
                         "-Duser.home=" + System.getProperty("user.home"),
+                        "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"),
                         "-cp",
                         Classpaths.join(cp),
                         "demo.Main",
@@ -94,6 +95,24 @@ class ToolRunTest {
                 .mainClass("demo.Main")
                 .command();
         assertThat(own).filteredOn(a -> a.startsWith("-Duser.home=")).containsExactly("-Duser.home=/elsewhere");
+    }
+
+    @Test
+    void a_java_fork_takes_this_jvms_temporary_directory_and_another_tool_does_not(@TempDir Path tmp) {
+        TaskExec.ToolRun java = new TaskExec.ToolRun(tmp.resolve("jdk"), "java");
+        assertThat(java.mainClass("demo.Main").command())
+                .contains("-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"));
+        List<String> own = new TaskExec.ToolRun(tmp.resolve("jdk"), "java")
+                .arg("-Djava.io.tmpdir=/elsewhere")
+                .mainClass("demo.Main")
+                .command();
+        assertThat(own)
+                .filteredOn(a -> a.startsWith("-Djava.io.tmpdir="))
+                .containsExactly("-Djava.io.tmpdir=/elsewhere");
+        assertThat(new TaskExec.ToolRun(tmp.resolve("jdk"), "javac")
+                        .arg("A.java")
+                        .command())
+                .noneMatch(a -> a.contains("java.io.tmpdir"));
     }
 
     /** A forked tool that prompts reads end of input at once rather than waiting on a pipe nobody writes. */

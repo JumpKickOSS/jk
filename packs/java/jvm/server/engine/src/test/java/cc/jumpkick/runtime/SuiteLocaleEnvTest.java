@@ -55,7 +55,7 @@ class SuiteLocaleEnvTest {
     }
 
     private Map<String, String> jvmEnv(JkBuild project, Map<String, String> shell) throws Exception {
-        return RequestShell.where(shell, () -> TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
+        return RequestShell.where(shell, () -> TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project))
                 .extras());
     }
 

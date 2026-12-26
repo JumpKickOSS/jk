@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.host;
 
+import cc.jumpkick.host.time.Clock;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -9,7 +10,9 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -20,6 +23,7 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntConsumer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Write via temp sibling + move ({@code REPLACE_EXISTING} fallback).
@@ -231,6 +235,32 @@ public final class AtomicWrites {
         return staging(parent, target, ownerOnly);
     }
 
+    /** A temp file older than this is a crashed write's residue, not a write in flight. */
+    private static final long IN_FLIGHT_MILLIS = 60_000;
+
+    /**
+     * The file a write in flight at {@code temp} is about to replace, when {@code temp} is named as
+     * this class names its temp files and was written within the last minute; null otherwise. A
+     * sweep that deletes what it does not own asks this first, so it does not take the temp out from
+     * under the rename.
+     */
+    public static @Nullable Path inFlightTarget(Path temp) {
+        String name = String.valueOf(temp.getFileName());
+        int dash = name.lastIndexOf('-');
+        int end = name.length() - ".tmp".length();
+        if (!name.startsWith(".") || !name.endsWith(".tmp") || dash <= 1 || dash + 1 >= end) return null;
+        for (int i = dash + 1; i < end; i++) {
+            if (!Character.isDigit(name.charAt(i))) return null;
+        }
+        try {
+            long age = Clock.SYSTEM.millis() - Files.getLastModifiedTime(temp).toMillis();
+            if (age > IN_FLIGHT_MILLIS) return null;
+        } catch (IOException gone) {
+            return null;
+        }
+        return temp.resolveSibling(name.substring(1, dash));
+    }
+
     /**
      * A temp sibling to write into, carrying the mode {@code target} should end up with.
      *
@@ -350,15 +380,54 @@ public final class AtomicWrites {
     }
 
     /**
-     * Atomically install {@code staging}, a file or a directory tree, as {@code target}, which must
-     * not already exist (no {@code REPLACE_EXISTING} — concurrent publish races surface as
-     * exists/not-empty errors). {@code staging} must be on {@code target}'s filesystem.
+     * Attempts before a denied {@link #publish} is final, about five seconds of them: Windows refuses
+     * to rename a directory while any process has a file under it open, and a virus scanner opens
+     * every file of a tree just written.
+     */
+    private static final int PUBLISH_ATTEMPTS = 250;
+
+    /**
+     * Rename {@code staging}, a whole directory tree, to {@code target} in one step, so {@code
+     * target} is absent or whole. Both must be on one filesystem.
+     *
+     * <p>A {@code target} that is a file, or a directory holding anything, refuses the rename and is
+     * left as it is, so of two that publish one tree the second is told so. An empty directory there
+     * is no refusal on POSIX, where the rename takes its place; Windows refuses it. A file is not
+     * published this way: a POSIX rename replaces an existing file without a word ({@link
+     * #moveInto} is the one that means to).
+     *
+     * <p>On Windows a denial is tried again while nothing is at {@code target} ({@link
+     * #PUBLISH_ATTEMPTS}); once something is, another process was first and the denial is final.
      */
     public static void publish(Path staging, Path target) throws IOException {
+        publish(staging, target, AtomicWrites::rename, Os.isWindows());
+    }
+
+    /** One rename of a tree; a seam for a denial no POSIX filesystem gives. */
+    @FunctionalInterface
+    interface Rename {
+        void run(Path from, Path to) throws IOException;
+    }
+
+    static void publish(Path staging, Path target, Rename rename, boolean windows) throws IOException {
+        if (!Files.isDirectory(staging)) throw new NotDirectoryException(staging.toString());
+        for (int attempt = 1; ; attempt++) {
+            try {
+                rename.run(staging, target);
+                return;
+            } catch (IOException e) {
+                if (!windows || !isTransientWindowsLock(e)) throw e;
+                if (attempt == PUBLISH_ATTEMPTS || Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw e;
+                backOff.accept(attempt);
+            }
+        }
+    }
+
+    private static void rename(Path from, Path to) throws IOException {
         try {
-            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE);
+            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
         } catch (AtomicMoveNotSupportedException e) {
-            Files.move(staging, target);
+            Files.move(from, to);
         }
     }
 

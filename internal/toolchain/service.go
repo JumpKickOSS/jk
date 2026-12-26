@@ -286,6 +286,8 @@ type InstallOptions struct {
 	// a caller that finds the identity installed, before or after waiting on the lock, never
 	// hears it.
 	Fetching func()
+	// Mirror, when set, says where the entry's URL is downloaded from.
+	Mirror func(url string) string
 }
 
 func (s *Service) report(p Progress) {
@@ -310,6 +312,9 @@ func defaultTransport() http.RoundTripper {
 // waits for the first and finds its install. The archive's sha256 is verified before anything is
 // unpacked.
 func (s *Service) Install(ctx context.Context, kind string, e Entry, opts InstallOptions) (Installed, error) {
+	if opts.Mirror != nil {
+		e.URL = opts.Mirror(e.URL)
+	}
 	report := s.report
 	if opts.Progress != nil {
 		report = func(p Progress) { s.report(p); opts.Progress(p) }

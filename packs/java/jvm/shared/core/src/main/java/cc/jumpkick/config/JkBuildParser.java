@@ -163,7 +163,7 @@ public final class JkBuildParser {
      *
      * <p>The ratio is the property is about, and it is not observable any other way — a
      * memo that returns the right answer while re-reading the file every time passes every
-     * correctness test there is. {@code FileHashMemo} exports the same pair for the same reason.
+     * correctness test there is.
      */
     private static final AtomicLong PARSE_REQUESTS = new AtomicLong();
 

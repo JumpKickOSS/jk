@@ -30,8 +30,12 @@ public final class ClasspathAbi {
 
     private static final AtomicLong EXTRACTS = new AtomicLong();
 
-    /** Memo keys carry the extractor's format, so a memo filled by an earlier {@link ClassAbi} is a miss. */
-    private static final String MEMO_NAMESPACE = "abi." + ClassAbi.FORMAT + ":";
+    /** The memo's key prefixes: what of an entry a token is about. */
+    private static final String ABI = "abi:";
+
+    private static final String RUNS = "runs:";
+
+    private static final String RESOURCES = "meta-inf:";
 
     private ClasspathAbi() {}
 
@@ -52,7 +56,7 @@ public final class ClasspathAbi {
 
     private static String token(Path abs, BasicFileAttributes attrs, String identity) throws IOException {
         if (identity.startsWith("missing:")) return identity;
-        String hit = AbiMemo.get(MEMO_NAMESPACE + identity);
+        String hit = AbiMemo.get(ABI + identity);
         if (hit != null) return hit;
         EXTRACTS.incrementAndGet();
         // The lines are digested as they are extracted, one class at a time, never held together:
@@ -61,9 +65,9 @@ public final class ClasspathAbi {
         // have produced — each line, "\n" between lines — so the token is the same word.
         Lines digest = new Lines();
         boolean runs = extract(abs, attrs, identity, digest);
-        AbiMemo.put(RUNS_NAMESPACE + identity, Boolean.toString(runs));
+        AbiMemo.put(RUNS + identity, Boolean.toString(runs));
         String abi = "abi:" + digest.hex();
-        AbiMemo.put(MEMO_NAMESPACE + identity, abi);
+        AbiMemo.put(ABI + identity, abi);
         return abi;
     }
 
@@ -88,27 +92,19 @@ public final class ClasspathAbi {
         return token(abs, attrs, identity) + "+" + resources(abs, identity);
     }
 
-    private static final String RUNS_NAMESPACE = "runs." + ClassAbi.FORMAT + ":";
-
     /** Whether a compile that finds {@code entry} on its classpath runs code of it ({@link CompilerExtensions}). */
     public static boolean runsInCompiles(Path entry) throws IOException {
         Path abs = entry.toAbsolutePath().normalize();
         String identity = ClasspathFingerprint.entry(abs);
         if (identity.startsWith("missing:")) return false;
-        String known = AbiMemo.get(RUNS_NAMESPACE + identity);
+        String known = AbiMemo.get(RUNS + identity);
         if (known == null) {
             known = Boolean.toString(
                     extract(abs, Files.readAttributes(abs, BasicFileAttributes.class), identity, new Lines()));
-            AbiMemo.put(RUNS_NAMESPACE + identity, known);
+            AbiMemo.put(RUNS + identity, known);
         }
         return Boolean.parseBoolean(known);
     }
-
-    /**
-     * Memo namespace of {@link #resources}: its own shape, apart from the ABI's. 2: Boot's {@code
-     * META-INF/build-info.properties} by its stable entries ({@link BuildInfoKeys#stableDigest}).
-     */
-    private static final String RESOURCES_NAMESPACE = "meta-inf.2:";
 
     /**
      * The entry's {@code META-INF} resources by name and content: {@code res:<sha256>}, or {@code
@@ -125,7 +121,7 @@ public final class ClasspathAbi {
 
     private static String resources(Path abs, String identity) throws IOException {
         if (identity.startsWith("missing:")) return "res:" + identity;
-        String hit = AbiMemo.get(RESOURCES_NAMESPACE + identity);
+        String hit = AbiMemo.get(RESOURCES + identity);
         if (hit != null) return hit;
         Map<String, String> found = new TreeMap<>();
         if (Files.isDirectory(abs)) {
@@ -158,7 +154,7 @@ public final class ClasspathAbi {
         Lines digest = new Lines();
         found.forEach((name, sha) -> digest.accept(name + ":" + sha));
         String token = found.isEmpty() ? "res:none" : "res:" + digest.hex();
-        AbiMemo.put(RESOURCES_NAMESPACE + identity, token);
+        AbiMemo.put(RESOURCES + identity, token);
         return token;
     }
 

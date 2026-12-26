@@ -22,8 +22,9 @@ import (
 //     green beside it. A pack that cannot tell lists none, so this rule never refuses a selector
 //     one of its members might hold.
 //   - After the run: when the job otherwise passed and no test case ran (passed, failed or
-//     aborted; skipped ones did not run) in any member, it fails, naming the selection. Cases
-//     replayed from the action cache ran. This rule holds every pack, including one that cannot
+//     aborted; skipped ones did not run) in any member, it fails, naming the selection, and why
+//     the first case was skipped when all it matched were. Cases replayed from the action cache
+//     ran. This rule holds every pack, including one that cannot
 //     say which container it found, and case names, which only each runner matches.
 //
 // A selector that matches in one member and not in the others is not refused: a case lives in
@@ -181,9 +182,34 @@ func readsAsContainer(s string) bool {
 	return false
 }
 
-// noTestRan is why a job that otherwise passed fails: its selection ran no test case.
-func noTestRan(a *askedTests) string {
-	return "no test ran: the test selection " + strings.Join(a.names(), ", ") + " matches none"
+// noTestRan is why a job that otherwise passed fails: its selection ran no test case. skipped is
+// what the first case it did find was skipped for, nil when it found none.
+func noTestRan(a *askedTests, skipped *string) string {
+	names := strings.Join(a.names(), ", ")
+	if skipped == nil {
+		return "no test ran: the test selection " + names + " matches none"
+	}
+	msg := "no test ran: every test the selection " + names + " matches was skipped"
+	if why, _, _ := strings.Cut(strings.TrimSpace(*skipped), "\n"); why != "" {
+		msg += ": " + why
+	}
+	return msg
+}
+
+// skippedTest is why the case e tells of was skipped ("" when it gives no reason, as a container's
+// counts do not); nil when e tells of none.
+func skippedTest(e protocol.JobEvent) *string {
+	switch ev := e.(type) {
+	case *protocol.TestCase:
+		if ev.Result.Outcome == protocol.TestSkipped {
+			return &ev.Result.Message
+		}
+	case *protocol.TestContainer:
+		if ev.Result.Skipped > 0 {
+			return new(string)
+		}
+	}
+	return nil
 }
 
 // ranTest reports whether a test event says a case ran: a case that passed, failed or aborted,

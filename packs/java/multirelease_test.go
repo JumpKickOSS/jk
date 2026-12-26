@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -75,7 +76,7 @@ class WhereTest {
 	}
 	defer z.Close()
 	have := map[string]bool{}
-	manifest := ""
+	manifest, descriptor := "", ""
 	for _, f := range z.File {
 		have[f.Name] = true
 		if f.Name == "META-INF/MANIFEST.MF" {
@@ -84,11 +85,20 @@ class WhereTest {
 			r.Close()
 			manifest = string(b)
 		}
+		if f.Name == "META-INF/versions/17/module-info.class" {
+			r, _ := f.Open()
+			b, _ := io.ReadAll(r)
+			r.Close()
+			descriptor = string(b)
+		}
 	}
 	for _, want := range []string{"com/example/Where.class", "META-INF/versions/17/module-info.class", "META-INF/versions/21/com/example/Where.class"} {
 		if !have[want] {
 			t.Errorf("the jar has no %s", want)
 		}
+	}
+	if !strings.Contains(descriptor, "0.1.0-SNAPSHOT") {
+		t.Error("the versioned module descriptor names no module version")
 	}
 	if have["module-info.class"] {
 		t.Error("the jar has a module-info.class at its root: the main compile (Java 8) took the descriptor")
@@ -98,5 +108,31 @@ class WhereTest {
 	}
 	if !strings.Contains(manifest, "Multi-Release: true") {
 		t.Errorf("the manifest has no Multi-Release: true:\n%s", manifest)
+	}
+}
+
+// TestJavaModuleVersion: a module's descriptor carries the member's version, as Maven's compiler
+// plugin stamps it, so Module.getDescriptor().version() says it to the module's tests; a new
+// version compiles the descriptor again.
+func TestJavaModuleVersion(t *testing.T) {
+	f := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "src/main/java/module-info.java"), "module app {\n    requires org.apache.commons.lang3;\n    exports com.example;\n}\n")
+	for _, version := range []string{"0.1.0", "0.2.0"} {
+		write(t, filepath.Join(dir, "jk.toml"), strings.Replace(fixtureToml, `version = "0.1.0"`, `version = "`+version+`"`, 1))
+		out := filepath.Join(t.TempDir(), "out")
+		b := newBuilder(t, f, dir, func(c *pack.Config) { c.OutputRoot = out })
+		did, _ := b.build()
+		expect(t, "build of "+version, did, map[string]string{"compile": "ran", "jar": "ran"})
+		if t.Failed() {
+			t.Fatalf("diagnostics: %v", b.diagnostics())
+		}
+		descriptor, err := os.ReadFile(filepath.Join(out, "classes", "module-info.class"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(descriptor), version+"-SNAPSHOT") {
+			t.Errorf("the descriptor of %s names no such module version", version)
+		}
 	}
 }

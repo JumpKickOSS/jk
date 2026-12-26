@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -213,6 +214,11 @@ class StartupCachesTest {
             assertThat(cache).exists();
         } finally {
             p.destroyForcibly().waitFor();
+        }
+        // A loaded macOS still lists a process it has reaped.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (StartupCaches.inUse(StartupCaches.OTHER_PROCESSES).contains(normal) && System.nanoTime() < deadline) {
+            Thread.sleep(50);
         }
         assertThat(StartupCaches.inUse(StartupCaches.OTHER_PROCESSES)).doesNotContain(normal);
     }
