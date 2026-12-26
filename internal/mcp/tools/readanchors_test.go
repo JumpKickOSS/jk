@@ -72,6 +72,48 @@ func TestReadCutDropsAnchorsFirst(t *testing.T) {
 	}
 }
 
+// The heading of a read names the lines it gives, and says when the line cap ended them before the
+// range asked for and the file did, with the range to ask for next: an agent must not take the end
+// of the answer for the end of the file.
+func TestReadSaysWhereItWasCut(t *testing.T) {
+	v := anchoredFile(t, 1000, nil) // big.x: 1000 lines, all of them f's extent
+	if err := os.WriteFile(filepath.Join(v.Root, "plain.txt"), []byte(strings.Repeat("a line\n", 1000)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v.Graph = v.Graph.WithUnread([]graph.UnreadFile{{Path: "plain.txt", Reason: "no graph extractor reads its kind", Unsearched: true}})
+	for _, tc := range []struct {
+		address, view string
+		head          string // the line above the source
+		last          int    // the last source line given
+	}{
+		{"big.x#line=1,1000", "", "big.x:1-400  [!] CUT at 400 lines, more follow: next big.x#line=401,800", 400},
+		{"big.x#line=801,1200", "", "big.x:801-1000", 1000},
+		{"big.x#line=1,400", "", "big.x:1-400", 400},
+		{"big.x#line=1,401", "", "big.x:1-400  [!] CUT at 400 lines, more follow: next big.x#line=401,401", 400},
+		{"big.x#line=600,5000", "", "big.x:600-999  [!] CUT at 400 lines, more follow: next big.x#line=1000,1399", 999},
+		{"big.x#line=700,5000", "", "big.x:700-1000", 1000},
+		{"big.x#line=1200,1300", "", "big.x: no line 1200 (the file ends before it)", 0},
+		{"big.x", "content", "big.x  [!] CUT at 400 lines, more follow: next big.x#line=401,800", 400},
+		{"f", "content", "big.f()  big.x:1-400  [!] CUT at 400 lines, more follow: next big.x#line=401,800", 400},
+		{"plain.txt", "content", "plain.txt  [!] CUT at 400 lines, more follow: next plain.txt#line=401,800", 400},
+		{"plain.txt#line=1,1000", "", "plain.txt:1-400  [!] CUT at 400 lines, more follow: next plain.txt#line=401,800", 400},
+		{"plain.txt#line=990,1100", "", "plain.txt:990-1000", 1000},
+	} {
+		text := readText(v, tc.address, tc.view, maxTokenBudget)
+		lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+		if !slices.Contains(lines, tc.head) {
+			t.Errorf("%s %s: want the heading\n%s\nin\n%s", tc.address, tc.view, tc.head, strings.Join(lines[:min(4, len(lines))], "\n"))
+		}
+		if tc.last > 0 && !strings.HasPrefix(lines[len(lines)-1], fmt.Sprintf("%d| ", tc.last)) {
+			t.Errorf("%s %s: ends with %q, want line %d", tc.address, tc.view, lines[len(lines)-1], tc.last)
+		}
+	}
+	// The budget cuts the lines, never the word that the cap cut them too.
+	if text := readText(v, "big.x#line=1,1000", "", minTokenBudget); !strings.Contains(text, "[!] CUT at 400 lines") || !strings.Contains(text, "TRUNCATED") {
+		t.Errorf("cut twice:\n%s", text)
+	}
+}
+
 // anchoredFile is a graph of big.x, n lines in one function, using env:NAME_<line> on each of
 // lines, and big.env defining each of them on the same line number.
 func anchoredFile(t testing.TB, n int, lines []int) GraphView {

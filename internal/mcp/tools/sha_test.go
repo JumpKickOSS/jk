@@ -267,3 +267,37 @@ func TestShaLineGivesWhatItNames(t *testing.T) {
 		}
 	}
 }
+
+// Only the files a sha line names are read: the rest are counted, here ones that are not there.
+func TestShaLineReadsOnlyWhatItNames(t *testing.T) {
+	root := t.TempDir()
+	var files []string
+	for i := range newSHAMax + 2000 {
+		f := "f" + strconv.Itoa(i) + ".x"
+		if i < newSHAMax {
+			if err := os.WriteFile(filepath.Join(root, f), []byte(f), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		files = append(files, f)
+	}
+	if line, given := shaLine("sha", root, files); len(given) != newSHAMax || !strings.HasSuffix(line, " +2000 more (read gives their sha)") {
+		t.Errorf("%d given: %q", len(given), line)
+	}
+}
+
+// BenchmarkShaLine is the sha line of a rename that edited 2,000 files of 8 KiB.
+func BenchmarkShaLine(b *testing.B) {
+	root := b.TempDir()
+	var files []string
+	for i := range 2000 {
+		f := "f" + strconv.Itoa(i) + ".x"
+		if err := os.WriteFile(filepath.Join(root, f), []byte(strings.Repeat("0123456\n", 1024)), 0o644); err != nil {
+			b.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	for b.Loop() {
+		shaLine("sha", root, files)
+	}
+}
