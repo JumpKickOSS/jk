@@ -3,7 +3,6 @@ package term
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"slices"
 	"sync"
 	"testing"
@@ -228,28 +227,14 @@ func TestNativeSessionDecodesThroughItsDevice(t *testing.T) {
 	}
 }
 
-func TestSuspendResumeAndChildHandoff(t *testing.T) {
+func TestSuspendResume(t *testing.T) {
 	dev := &fakeDevice{}
 	s := newNativeSession(dev)
 	s.Enter(ModePlanKeys)
 	s.suspendForStop()
 	s.resumeAfterStop()
-	s.restoreForChild()
-	s.resumeAfterStop() // stack cleared by the handoff: nothing to put back
-	want := []string{"apply plan-keys", "restore", "apply plan-keys", "restore"}
+	want := []string{"apply plan-keys", "restore", "apply plan-keys"}
 	if got := dev.history(); !slices.Equal(got, want) {
 		t.Errorf("calls %q, want %q", got, want)
-	}
-}
-
-func TestBeforeForegroundRunsOnEnterAndOut(t *testing.T) {
-	n := 0
-	SetBeforeForeground(func() { n++ })
-	defer SetBeforeForeground(nil)
-	s := newNativeSession(&fakeDevice{})
-	s.Enter(ModePrompt)
-	io.WriteString(s.Out(), "x")
-	if n != 2 {
-		t.Errorf("hook ran %d times, want 2", n)
 	}
 }

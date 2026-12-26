@@ -10,8 +10,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const isWindows = false
-
 func platformBootstrap()        {}
 func platformRestoreCodePages() {}
 

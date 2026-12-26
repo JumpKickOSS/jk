@@ -4,8 +4,6 @@ package term
 
 import "os"
 
-const isWindows = false
-
 func platformBootstrap()              {}
 func platformRestoreCodePages()       {}
 func probeNativeSize() (Window, bool) { return Window{}, false }

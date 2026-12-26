@@ -13,7 +13,6 @@ var (
 	kernel32              = windows.NewLazySystemDLL("kernel32.dll")
 	procPeekConsoleInputW = kernel32.NewProc("PeekConsoleInputW")
 	procReadConsoleInputW = kernel32.NewProc("ReadConsoleInputW")
-	procGetConsoleWindow  = kernel32.NewProc("GetConsoleWindow")
 )
 
 // sliceDuration is the pause after the input handle signalled with nothing to read.

@@ -161,7 +161,6 @@ func (s *nativeSession) Mode() Mode {
 }
 
 func (s *nativeSession) Enter(mode Mode) *ModeGuard {
-	foreground()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.live.Load() {
@@ -221,7 +220,6 @@ func (s *nativeSession) Drain(max time.Duration) {
 }
 
 func (s *nativeSession) Out() io.Writer {
-	foreground()
 	return sessionWriter{s}
 }
 
@@ -261,13 +259,6 @@ func (s *nativeSession) resumeAfterStop() {
 	if s.live.Load() && len(s.stack) > 0 {
 		s.dev.apply(s.stack[len(s.stack)-1])
 	}
-}
-
-func (s *nativeSession) restoreForChild() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.stack = nil
-	s.dev.restore()
 }
 
 // read and unread make the session the decoder's byte feed.

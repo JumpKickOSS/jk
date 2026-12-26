@@ -19,7 +19,6 @@ const (
 	ShowCursor        = CSI + "?25h"
 	EraseLineToEnd    = CSI + "K"
 	EraseDisplayToEnd = CSI + "0J"
-	ClearLine         = "\r" + EraseLineToEnd
 
 	// TaskbarIndeterminate is OSC 9;4 with no known progress.
 	TaskbarIndeterminate = OSC + "9;4;3" + BEL
@@ -31,37 +30,6 @@ const (
 
 // SGR wraps an SGR parameter body: CSI body m.
 func SGR(body string) string { return CSI + body + "m" }
-
-// FgBody is the truecolor foreground parameters 38;2;r;g;b.
-func FgBody(r, g, b int) string {
-	return "38;2;" + strconv.Itoa(r) + ";" + strconv.Itoa(g) + ";" + strconv.Itoa(b)
-}
-
-// BoldFgBody is bold then the truecolor foreground: 1;38;2;r;g;b.
-func BoldFgBody(r, g, b int) string { return "1;" + FgBody(r, g, b) }
-
-// CursorUp moves the cursor up n rows (CUU).
-func CursorUp(n int) string { return CSI + strconv.Itoa(n) + "A" }
-
-// CursorDown moves the cursor down n rows (CUD).
-func CursorDown(n int) string { return CSI + strconv.Itoa(n) + "B" }
-
-// CursorForward moves the cursor right n columns (CUF).
-func CursorForward(n int) string { return CSI + strconv.Itoa(n) + "C" }
-
-// CursorBack moves the cursor left n columns (CUB).
-func CursorBack(n int) string { return CSI + strconv.Itoa(n) + "D" }
-
-// CursorToColumn moves the cursor to the 1-based column col (CHA).
-func CursorToColumn(col int) string { return CSI + strconv.Itoa(col) + "G" }
-
-// CursorPrevLine moves the cursor to column 1, n rows up (CPL).
-func CursorPrevLine(n int) string { return CSI + strconv.Itoa(n) + "F" }
-
-// Hyperlink is text as an OSC 8 hyperlink to url, BEL terminated.
-func Hyperlink(url, text string) string {
-	return OSC + "8;;" + url + BEL + text + OSC + "8;;" + BEL
-}
 
 // TaskbarProgress is OSC 9;4 at percent.
 func TaskbarProgress(percent int) string { return OSC + "9;4;1;" + strconv.Itoa(percent) + BEL }

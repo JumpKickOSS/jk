@@ -46,23 +46,6 @@ func TestRenderNeverRewritesGlyphs(t *testing.T) {
 	}
 }
 
-func TestStyledStampsEveryCell(t *testing.T) {
-	s := StyledOf("A", Plain.Bold().Foreground(1, 2, 3)).Append("B", Plain.Bold().Foreground(4, 5, 6))
-	ansi := s.ANSI()
-	first, second := strings.Index(ansi, "1;38;2;1;2;3"), strings.Index(ansi, "1;38;2;4;5;6")
-	if first < 0 || second <= first {
-		t.Errorf("ANSI() = %q", ansi)
-	}
-	if s.PlainText() != "AB" || s.Columns() != 2 {
-		t.Errorf("PlainText %q Columns %d", s.PlainText(), s.Columns())
-	}
-	base := StyledOf("x", Plain)
-	_ = base.Append("y", Plain)
-	if base.PlainText() != "x" {
-		t.Errorf("Append changed its receiver: %q", base.PlainText())
-	}
-}
-
 func TestRenderRuns(t *testing.T) {
 	a := Plain.Underline().Foreground(1, 2, 3)
 	b := Plain.Underline().Foreground(4, 5, 6)

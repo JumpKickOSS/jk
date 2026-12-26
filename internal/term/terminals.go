@@ -3,7 +3,6 @@ package term
 import (
 	"os"
 	"sync"
-	"sync/atomic"
 
 	xterm "golang.org/x/term"
 )
@@ -12,7 +11,6 @@ import (
 var (
 	controlMu   sync.Mutex
 	controlling *nativeSession
-	beforeFg    atomic.Pointer[func()]
 )
 
 // Bootstrap prepares the process's own output for terminal sequences: on Windows it sets the
@@ -39,44 +37,8 @@ func Controlling() Session {
 	return controlling
 }
 
-func controllingIsTTY(windows bool, live, stdin, attended func() bool) bool {
-	return live() && (!windows || (stdin() && attended()))
-}
-
-// pseudoConsoleWindow is the window class of a pseudoconsole: Windows Terminal, ssh -t, an IDE.
-const pseudoConsoleWindow = "PseudoConsoleWindow"
-
-// consoleAttended decides from the console window's class (hasWindow false: the console has
-// none) and visibility whether a person can type into it. A pseudoconsole's window is never
-// visible yet always someone's terminal; a classic console window must be visible. The console
-// of a process started by WMI, a scheduled task or a service sits on a window station nobody
-// sees, and CREATE_NO_WINDOW gives none at all.
-func consoleAttended(class string, hasWindow, visible bool) bool {
-	if !hasWindow {
-		return false
-	}
-	return class == pseudoConsoleWindow || visible
-}
-
 // StderrIsTTY reports whether stderr is a terminal.
 func StderrIsTTY() bool { return xterm.IsTerminal(int(os.Stderr.Fd())) }
-
-// SetBeforeForeground sets a hook run whenever something takes the terminal in the foreground:
-// a raw or prompt mode, the controlling terminal's writer, or a child handoff. Their bytes bypass
-// stdout, so a startup indicator painted there must be cleared first.
-func SetBeforeForeground(hook func()) {
-	if hook == nil {
-		beforeFg.Store(nil)
-		return
-	}
-	beforeFg.Store(&hook)
-}
-
-func foreground() {
-	if h := beforeFg.Load(); h != nil {
-		(*h)()
-	}
-}
 
 // Shutdown restores the terminal's original settings (and on Windows the code pages, if still
 // UTF-8), closes the controlling terminal and forgets it. Safe to call from any goroutine, more
@@ -125,18 +87,6 @@ func ResumeAfterStop() {
 	controlMu.Unlock()
 	if s != nil {
 		s.resumeAfterStop()
-	}
-}
-
-// RestoreForChild applies the original settings and clears the mode stack, so a child process
-// that inherits the terminal sees a normal one. A no-op when no terminal was opened.
-func RestoreForChild() {
-	foreground()
-	controlMu.Lock()
-	s := controlling
-	controlMu.Unlock()
-	if s != nil {
-		s.restoreForChild()
 	}
 }
 

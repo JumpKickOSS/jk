@@ -9,8 +9,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const isWindows = true
-
 const cpUTF8 = 65001
 
 var (

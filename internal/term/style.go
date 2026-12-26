@@ -163,47 +163,6 @@ func RenderRuns(glyphs []rune, styles []Style) string {
 	return b.String()
 }
 
-// Span is text in one style.
-type Span struct {
-	Text  string
-	Style Style
-}
-
-// Styled is a list of styled spans. Append returns a new value; the receiver is unchanged.
-type Styled struct{ spans []Span }
-
-// StyledOf is text in style.
-func StyledOf(text string, style Style) Styled { return Styled{spans: []Span{{text, style}}} }
-
-// Append returns s followed by text in style.
-func (s Styled) Append(text string, style Style) Styled {
-	return Styled{spans: append(s.Spans(), Span{text, style})}
-}
-
-// Spans returns a copy of the spans.
-func (s Styled) Spans() []Span { return append([]Span(nil), s.spans...) }
-
-// ANSI concatenates each span's Render.
-func (s Styled) ANSI() string {
-	var b strings.Builder
-	for _, sp := range s.spans {
-		b.WriteString(sp.Style.Render(sp.Text))
-	}
-	return b.String()
-}
-
-// PlainText is the text without styles.
-func (s Styled) PlainText() string {
-	var b strings.Builder
-	for _, sp := range s.spans {
-		b.WriteString(sp.Text)
-	}
-	return b.String()
-}
-
-// Columns is the display width.
-func (s Styled) Columns() int { return Columns(s.PlainText()) }
-
 // ColorDepth is how many colours a terminal can show.
 type ColorDepth uint8
 
