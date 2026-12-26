@@ -10,27 +10,36 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// launch starts one resident process under a lease.
+// launch starts one resident process under a lease, which is released once the process has gone,
+// however the session came to end it.
 func (s *session) launch(owner string, spec ProcSpec, r *running) error {
 	var watch func(int)
+	release := func() {}
 	if s.c.Lease != nil {
-		w, release, err := s.c.Lease(s.ctx, owner)
+		w, done, err := s.c.Lease(s.ctx, owner)
 		if err != nil {
 			return fmt.Errorf("%s: %w", owner, err)
 		}
-		watch, r.release = w, release
+		watch = w
+		if done != nil {
+			release = done
+		}
 	}
 	p, err := s.c.Launch(spec)
 	if err != nil {
-		if r.release != nil {
-			r.release()
-		}
+		release()
 		return err
 	}
 	if watch != nil {
 		watch(p.PID())
 	}
 	r.p, r.started = p, s.c.now()
+	s.leases.Add(1)
+	go func() {
+		defer s.leases.Done()
+		<-p.Done()
+		release()
+	}()
 	return nil
 }
 
@@ -109,9 +118,6 @@ func (s *session) superviseCar(i int, r *running, failures int) {
 		}
 	}
 	<-r.p.Done()
-	if r.release != nil {
-		r.release()
-	}
 	s.mu.Lock()
 	stopping := s.stopping
 	if c.run == r {
@@ -127,7 +133,7 @@ func (s *session) superviseCar(i int, r *running, failures int) {
 	r.mu.Unlock()
 	if sc.Restart != RestartOnExit {
 		s.c.Emit(&protocol.SidecarExited{Name: sc.Name, Pid: r.p.PID(), Exit: code})
-		s.note(fmt.Sprintf("sidecar %s exited (%d); the session goes on without it", sc.Name, code))
+		s.warn(fmt.Sprintf("sidecar %s exited (%d); the session goes on without it", sc.Name, code))
 		return
 	}
 	if stable {
@@ -137,7 +143,7 @@ func (s *session) superviseCar(i int, r *running, failures int) {
 	}
 	if failures > MaxRestarts {
 		s.c.Emit(&protocol.SidecarExited{Name: sc.Name, Pid: r.p.PID(), Exit: code, GaveUp: true})
-		s.note(fmt.Sprintf("sidecar %s exited %d times in a row; jk dev gave up on it\n%s", sc.Name, MaxRestarts, r.tail()))
+		s.warn(fmt.Sprintf("sidecar %s exited %d times in a row; jk dev gave up on it\n%s", sc.Name, MaxRestarts, r.tail()))
 		return
 	}
 	backoff := min(30*time.Second, 500*time.Millisecond<<(failures-1))
@@ -148,7 +154,7 @@ func (s *session) superviseCar(i int, r *running, failures int) {
 		return
 	}
 	if err := s.launchCar(i, failures); err != nil {
-		s.note(err.Error())
+		s.warn(err.Error())
 	}
 }
 
@@ -236,9 +242,6 @@ func (s *session) startApp(ctx context.Context, program *protocol.RunCommand) er
 	if old != nil {
 		s.remember(old)
 		old.p.Stop(s.c.AppGrace)
-		if old.release != nil {
-			old.release()
-		}
 		s.c.Emit(&protocol.AppExited{Module: module(program), Pid: old.p.PID(), Exit: old.p.ExitCode()})
 	}
 	if ctx.Err() != nil {
@@ -256,7 +259,7 @@ func (s *session) startApp(ctx context.Context, program *protocol.RunCommand) er
 		s.mu.Unlock()
 	}
 	if r.held = takenBy(port, s.c.lookup, s.c.settle, s.c.every); r.held != nil {
-		s.note(r.held.takenNote())
+		s.warn(r.held.takenNote())
 	}
 	spec := ProcSpec{
 		Argv: append(slices.Clone(program.Argv), s.c.Args...), Dir: s.c.Dir, Label: "the app",
@@ -387,9 +390,6 @@ func (s *session) stopAll() {
 	s.mu.Unlock()
 	if app != nil {
 		app.p.Stop(s.c.AppGrace)
-		if app.release != nil {
-			app.release()
-		}
 	}
 	for i := len(cars) - 1; i >= 0; i-- {
 		s.mu.Lock()
@@ -399,6 +399,7 @@ func (s *session) stopAll() {
 			r.p.Stop(s.c.SidecarGrace)
 		}
 	}
+	s.leases.Wait()
 }
 
 func mergeEnv(a, b map[string]string) map[string]string {

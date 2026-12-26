@@ -145,7 +145,8 @@ type session struct {
 	cars     []*car
 	app      *running
 	appGen   int
-	lastPort int // the port the app's latest run logged: the next run is checked for a holder there
+	leases   sync.WaitGroup // the leases not yet released (launch)
+	lastPort int            // the port the app's latest run logged: the next run is checked for a holder there
 
 	exports map[string]string // JK_DEV_<NAME>_URL of every process with a ready URL
 }
@@ -162,7 +163,6 @@ type car struct {
 type running struct {
 	p       Process
 	started time.Time
-	release func()
 	pattern *regexp.Regexp
 	matched chan struct{}
 	now     func() time.Time // the session's clock
@@ -309,7 +309,7 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 		}
 	}
 	if len(s.cars) > 0 {
-		s.note(fmt.Sprintf("started %d sidecar(s): %s", len(s.cars), strings.Join(s.carNames(), ", ")))
+		s.c.Emit(&protocol.Note{Text: fmt.Sprintf("jk dev: started %d sidecar(s): %s", len(s.cars), strings.Join(s.carNames(), ", "))})
 	}
 	build(nil)
 	if s.c.Watch != nil {
@@ -359,9 +359,9 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 		case msgChange:
 			if s.c.Respec != nil && manifestChanged(m.paths) {
 				if spec, err := s.c.Respec(); err != nil {
-					s.note("jk.toml: " + err.Error())
+					s.warn("jk.toml: " + err.Error())
 				} else if !sameSidecars(spec, s.c.Spec) || spec.App.String() != s.c.Spec.App.String() || spec.App.Timeout != s.c.Spec.App.Timeout {
-					s.note("[dev] changed: restart jk dev to apply it (this session keeps the tables it started with)")
+					s.warn("[dev] changed: restart jk dev to apply it (this session keeps the tables it started with)")
 				}
 			}
 			if building {
@@ -385,32 +385,29 @@ func (s *session) loop(ctx context.Context, cancel context.CancelCauseFunc) erro
 			}
 		case msgAppFailed:
 			if m.gen == s.gen() {
-				s.note(m.why)
+				s.warn(m.why)
 			}
 		case msgAppExited:
 			if m.gen == s.gen() {
 				s.c.Emit(&protocol.AppExited{Module: module(program), Pid: m.pid, Exit: m.code})
 				s.mu.Lock()
 				a := s.app
-				if a != nil && a.release != nil {
-					a.release()
-				}
 				s.app = nil
 				s.mu.Unlock()
-				s.note(exitNote(a, m.code))
+				s.warn(exitNote(a, m.code))
 				if a != nil {
 					s.remember(a)
 				}
 				appReady = false
 			}
 		case msgWatchError:
-			s.note("watching stopped: " + m.err.Error())
+			s.warn("watching stopped: " + m.err.Error() + "; restart jk dev to have it build again on a change")
 		}
 		if appWanted && program != nil && s.beforeReady() {
 			appWanted = false
 			appReady = false
 			if err := s.startApp(ctx, program); err != nil {
-				s.note(err.Error())
+				s.warn(err.Error())
 				runningFP = ""
 			} else {
 				runningFP = wantedFP
@@ -476,7 +473,18 @@ func (s *session) send(m any) {
 	}
 }
 
-func (s *session) note(text string) { s.c.Emit(&protocol.Note{Text: "jk dev: " + text}) }
+// note says what the session does, which is what the person ran it for.
+func (s *session) note(text string) {
+	s.c.Emit(&protocol.Note{Text: "jk dev: " + text, Kind: protocol.NoteResult})
+}
+
+// WarnCode is the code of the warnings a session gives: what the person must act on to have it all
+// running again.
+const WarnCode = "core:dev"
+
+func (s *session) warn(text string) {
+	s.c.Emit(&protocol.DiagnosticEvent{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: WarnCode, Message: "jk dev: " + text}})
+}
 
 func (s *session) carNames() []string {
 	var out []string
@@ -543,6 +551,9 @@ func (s *session) watch(ctx context.Context) {
 		}
 		all, err := fswatch.Settle(ctx, s.c.Watch, paths, s.c.Debounce, MostDebounce)
 		if err != nil {
+			if ctx.Err() == nil {
+				s.send(msgWatchError{err})
+			}
 			return
 		}
 		s.send(msgChange{all})

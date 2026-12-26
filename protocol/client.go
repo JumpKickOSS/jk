@@ -651,6 +651,10 @@ type ProjectInfo struct {
 	Publish       *PublishInfo      `json:"publish,omitempty"`
 	Release       *ReleaseInfo      `json:"release,omitempty"`
 	Packs         PackSections      `json:"packs,omitempty"`
+	// ProjectFiles are the names (or one-segment patterns) of the files that make a directory a
+	// project: jk.toml and the loaded packs' own. A watcher tells by them a tool's output
+	// directory from a source directory of the same name.
+	ProjectFiles []string `json:"projectFiles,omitempty"`
 }
 
 // MemberInfo is one workspace member.

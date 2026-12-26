@@ -437,7 +437,7 @@ func (w writer) write(file, text string) error {
 		return nil
 	}
 	// Staged under the store's staging names, which no watch of the tree ever reports
-	// (fswatch.Skipped): the write is one rename, and its temp is no change.
+	// (fswatch.Poller): the write is one rename, and its temp is no change.
 	if err := cas.WriteFileAtomicIf(path, []byte(text), mode, ok); err != nil {
 		if undo != nil {
 			undo()

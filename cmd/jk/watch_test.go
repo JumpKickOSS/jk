@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -17,6 +18,58 @@ func (f *fakeWatcher) Wait(ctx context.Context) ([]string, error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+func (f *fakeWatcher) Changed() ([]string, error) {
+	select {
+	case c := <-f.ch:
+		return c, nil
+	default:
+		return nil, nil
+	}
+}
+
+// lateWatcher's first wait finds a change only once it was told to stop, as a poller in the middle
+// of its scan does; busy fails the test when two waits overlap.
+type lateWatcher struct {
+	t     *testing.T
+	busy  atomic.Bool
+	waits atomic.Int32
+}
+
+func (l *lateWatcher) Wait(ctx context.Context) ([]string, error) {
+	if !l.busy.CompareAndSwap(false, true) {
+		l.t.Error("two goroutines wait on the watcher at once")
+	}
+	defer l.busy.Store(false)
+	n := l.waits.Add(1)
+	<-ctx.Done()
+	if n == 1 {
+		time.Sleep(20 * time.Millisecond)
+		return []string{"late.go"}, nil
+	}
+	return nil, ctx.Err()
+}
+
+func (l *lateWatcher) Changed() ([]string, error) { return nil, nil }
+
+// An edit the watcher finds as the run ends starts the next run.
+func TestWatchLoopKeepsAnEditFoundAsARunEnds(t *testing.T) {
+	w := &lateWatcher{t: t}
+	stop := make(chan struct{})
+	began := make(chan struct{}, 10)
+	l := &watchLoop{w: w, debounce: time.Millisecond, verb: "build", stop: stop, note: func(string) {},
+		run: func(context.Context) (int, bool) { began <- struct{}{}; return 0, false }}
+	done := make(chan int)
+	go func() { done <- l.loop(context.Background()) }()
+	<-began
+	select {
+	case <-began:
+	case <-time.After(5 * time.Second):
+		t.Error("the edit was lost: no second run")
+	}
+	close(stop)
+	<-done
 }
 
 // A change while a run is in flight cancels it and starts another; one after a run finished
