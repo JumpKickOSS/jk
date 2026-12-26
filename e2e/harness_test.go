@@ -438,8 +438,9 @@ func slotCount(key string, def int) int {
 // table whose rows make the envs) held back the whole package, 35 s of each run and 200 s under
 // -race. The budget is CPU, this process's and its finished children's, not wall time: a few
 // skipping tests took 4.3 s of wall inside TestRepository's build beside the gate's other suites,
-// no test at fault, and a machine's load must not fail a test.
-const serialBudget = time.Second
+// no test at fault, and a machine's load must not fail a test. A hosted Windows runner's slower
+// cores spent 1.1 s on what the tests that skip before one do.
+const serialBudget = 2 * time.Second
 
 // serialPhase times the tests that run alone. Top-level tests run alone one after another, so
 // the CPU spent since the last hand-off (the run's start, a test going parallel, a test that ran

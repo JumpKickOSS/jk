@@ -14,9 +14,11 @@ batch suites e2e TestGoOldGoLineDownloadsCurrentGo
 batch suites e2e TestGuardHelperAlone
 batch suites e2e TestGuardHelperLeak
 batch suites e2e TestGuardHelperParallel
+batch suites e2e TestJavaBuildLogicKotlin
 batch suites e2e TestJavaCoverage
 batch suites e2e TestJavaDayOneExamples
 batch suites e2e TestJavaFirstRunNoJDK
+batch suites e2e TestJavaFixturesInOtherLanguages/Scala
 batch suites e2e TestJavaFormatKotlin
 batch suites e2e TestJavaFormatStyles
 batch suites e2e TestJavaGrails
@@ -34,7 +36,9 @@ batch suites e2e TestJavaLintBesideTests
 batch suites e2e TestJavaLintCancel
 batch suites e2e TestJavaLockRestoresMissingPins
 batch suites e2e TestJavaMinified
+batch suites e2e TestJavaNativeDownloadsGraalVM
 batch suites e2e TestJavaNativeImage
+batch suites e2e TestJavaNativeRequiredGraalVM
 batch suites e2e TestJavaNativeSpringBootImage
 batch suites e2e TestJavaPluginProtobuf
 batch suites e2e TestJavaQuarkus
@@ -73,9 +77,11 @@ merge suites e2e TestGoOldGoLineDownloadsCurrentGo
 merge suites e2e TestGuardHelperAlone
 merge suites e2e TestGuardHelperLeak
 merge suites e2e TestGuardHelperParallel
+merge suites e2e TestJavaBuildLogicKotlin
 merge suites e2e TestJavaCoverage
 merge suites e2e TestJavaDayOneExamples
 merge suites e2e TestJavaFirstRunNoJDK
+merge suites e2e TestJavaFixturesInOtherLanguages/Scala
 merge suites e2e TestJavaFormatKotlin
 merge suites e2e TestJavaFormatStyles
 merge suites e2e TestJavaGrails
@@ -93,7 +99,9 @@ merge suites e2e TestJavaLintBesideTests
 merge suites e2e TestJavaLintCancel
 merge suites e2e TestJavaLockRestoresMissingPins
 merge suites e2e TestJavaMinified
+merge suites e2e TestJavaNativeDownloadsGraalVM
 merge suites e2e TestJavaNativeImage
+merge suites e2e TestJavaNativeRequiredGraalVM
 merge suites e2e TestJavaNativeSpringBootImage
 merge suites e2e TestJavaPluginProtobuf
 merge suites e2e TestJavaQuarkus

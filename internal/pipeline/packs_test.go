@@ -394,6 +394,9 @@ func TestPackIDCollisions(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `named "acme"`) || !strings.Contains(err.Error(), filepath.Join(first, "acme")) {
 		t.Fatalf("an on-disk pack named as a built-in one: %v", err)
 	}
+	if left, _ := filepath.Glob(filepath.Join(root, "home", "state", "tmp", "*")); len(left) > 0 {
+		t.Errorf("a pipeline that did not open left %v", left)
+	}
 	p, err := New(Config{Home: filepath.Join(root, "home2"), Packs: []string{first, second}})
 	if err != nil {
 		t.Fatal(err)

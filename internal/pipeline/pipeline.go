@@ -318,6 +318,12 @@ func New(cfg Config) (*Pipeline, error) {
 	if p.scratch, err = scratch.Open(cfg.Home); err != nil {
 		return nil, fmt.Errorf("pipeline: temporary files: %w", err)
 	}
+	opened := false
+	defer func() {
+		if !opened {
+			_ = p.scratch.Close()
+		}
+	}()
 	// What a host or worker process held is the daemon's: one process serves every workspace.
 	if getenv(MemoryLearnEnv) != "0" {
 		if b := newProcessBook(p.journal); b != nil {
@@ -343,6 +349,7 @@ func New(cfg Config) (*Pipeline, error) {
 	}
 	p.claims = p.claims.WithAbsent(p.absentPack)
 	p.registerToolchains()
+	opened = true
 	return p, nil
 }
 

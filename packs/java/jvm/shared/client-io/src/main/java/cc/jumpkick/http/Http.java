@@ -880,7 +880,8 @@ public final class Http {
                 }
                 lastStatus = status;
                 answered = true;
-            } catch (RedirectRefusedException
+            } catch (OfflineException
+                    | RedirectRefusedException
                     | InFlightRequests.Aborted
                     | CentralMirror.BlockedException
                     | NotOnTheMirrorException

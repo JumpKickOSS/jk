@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.http.Http;
+import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.repo.ReleaseArtifacts;
 import cc.jumpkick.repo.ReleaseVerifier;
 import cc.jumpkick.testing.DeadEndpoint;
@@ -52,6 +53,20 @@ class JkdHttpTest {
                     .isInstanceOf(ReleaseArtifacts.NotPublished.class);
             assertThat(asked).containsExactly(tool.toString(), site + "/9.9.9/SHA256SUMS");
         }
+    }
+
+    /** An offline run's refusal says so, not that an address failed to answer. */
+    @Test
+    void anOfflineRefusalIsSaidAsOne() {
+        JkdHttp.through(new JkdFetch.Caller() {
+            @Override
+            public Map<String, Object> fetch(String url, @Nullable String realm) throws IOException {
+                throw new OfflineException(URI.create(url));
+            }
+        });
+        assertThatThrownBy(() -> new Http().get(URI.create("https://example.invalid/kotlin.zip")))
+                .isInstanceOf(OfflineException.class)
+                .hasMessageStartingWith("offline: ");
     }
 
     /** Of what a client sets on its request, jkd is told a signature over it, never a login. */
