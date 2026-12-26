@@ -307,7 +307,7 @@ final class MemberActions {
             siblingClasspath.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         Planner.addPackages(ins, r.compileMain(), "classpath");
-        processors(ins, r.processors());
+        processors(ins, r.processors(), false);
         frontEnds(ins);
         Plugins.Packaging packaging = pluginSteps(args.plugged(), siblingClasspath, ins, out);
         ins.addAll(provided.compile().inputs());
@@ -531,7 +531,7 @@ final class MemberActions {
         Planner.classpath(ins, compile, "classes", true);
         for (Planner.SiblingOutput s : testSiblings) Planner.classpath(ins, s.action(), s.output(), s.classes());
         Planner.addPackages(ins, r.compileTest(), "classpath");
-        processors(ins, r.processors());
+        processors(ins, r.processors(), false);
         return J.obj(
                 "id",
                 compileFixtures,
@@ -615,7 +615,7 @@ final class MemberActions {
         if (fixtures) Planner.classpath(ins, compileFixtures, "classes", true);
         Planner.addPackages(ins, r.compileTest(), "classpath");
         ins.addAll(provided.testCompile().inputs());
-        processors(ins, r.testProcessors());
+        processors(ins, r.testProcessors(), true);
         Langs.Tool scalaTest = langs(true, testRelease, ins, compile, out);
         Map<String, Object> compileTestAction = J.obj(
                 "id",
@@ -646,7 +646,7 @@ final class MemberActions {
                         "args",
                         MiniJson.write(testArgs),
                         "discoverProcessors",
-                        Boolean.toString(!r.declaredProcessors()),
+                        Boolean.toString(!r.declaredTestProcessors()),
                         "resources",
                         testRes.keyText()),
                 "run",
@@ -664,7 +664,7 @@ final class MemberActions {
                                         "args",
                                         new ArrayList<Object>(testArgs),
                                         "discoverProcessors",
-                                        !r.declaredProcessors(),
+                                        !r.declaredTestProcessors(),
                                         "extraSources",
                                         outsideTest.isEmpty() ? null : outsideTest,
                                         PluginProvided.SPEC,
@@ -749,10 +749,10 @@ final class MemberActions {
      * (their classes, what those need of the workspace, and their runtime packages), then the
      * resolved {@code packages}.
      */
-    private void processors(List<Object> ins, List<Resolutions.Pkg> packages) {
+    private void processors(List<Object> ins, List<Resolutions.Pkg> packages, boolean tests) {
         List<Resolutions.Pkg> all = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
-        for (String id : m.processorSiblings()) {
+        for (String id : m.processorSiblings(tests)) {
             Members.Member s = seams.members().get(id);
             if (s == null) continue;
             List<Members.Member> trees = new ArrayList<>(List.of(s));
@@ -946,7 +946,7 @@ final class MemberActions {
             }
             RepoGroup repos = repositories();
             // The compiler this compile loads, held to the jars the lock pins for it (CompilerPins).
-            boolean ksp = mix.kotlin() && !r.processors().isEmpty();
+            boolean ksp = mix.kotlin() && !(test ? r.testProcessors() : r.processors()).isEmpty();
             Map<String, Langs.Tool> tools = compilers(mix, ksp, repos);
             for (String warning : held(tools, repos)) diags.add(diagnostic("warning", "java:lock", warning));
             String lang = mix.kotlin() ? "kotlin" : "groovy";

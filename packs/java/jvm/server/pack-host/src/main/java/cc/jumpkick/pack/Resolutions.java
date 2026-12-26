@@ -117,7 +117,8 @@ final class Resolutions {
      * ClasspathResolver#testRunnerOnlyRows}): the test JVM loads it beside jk's runner, apart from the
      * tests' class path. {@code launched} is what {@code jk run} and {@code jk dev} start the program
      * with: {@code runtime}, or with it the development scopes' packages when the member declares any
-     * ({@link ClasspathResolver#RUN}).
+     * ({@link ClasspathResolver#RUN}). {@code declaredProcessors} and {@code declaredTestProcessors}:
+     * {@link ProcessorTables#declared}, of the main compile and of the tests'.
      */
     record Resolved(
             Lockfile lock,
@@ -129,7 +130,8 @@ final class Resolutions {
             List<Pkg> testProcessors,
             List<Pkg> runtime,
             List<Pkg> launched,
-            boolean declaredProcessors) {}
+            boolean declaredProcessors,
+            boolean declaredTestProcessors) {}
 
     /** Set to {@code 1} to resolve from the local store only (tests; machines without network). */
     static final String OFFLINE_ENV = "JK_PACK_JAVA_OFFLINE";
@@ -1068,10 +1070,8 @@ final class Resolutions {
         runRows.removeIf(row -> eff.build().testExcludesDependency(row.moduleGroup(), row.moduleArtifact()));
         List<Pkg> run = pkgs(cas, from, runRows);
         List<Pkg> runner = pkgs(cas, from, runnerRows(lock, eff, m.dir(), runRows));
-        boolean declared = !eff.dependencies().of(Scope.PROCESSOR).isEmpty();
-        List<Pkg> proc = declared
-                ? pkgs(cas, from, ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, eff, m.dir()))
-                : List.of();
+        List<Pkg> proc = processors(cas, from, lock, eff, m, false);
+        List<Pkg> testProc = processors(cas, from, lock, eff, m, true);
         List<Pkg> runtime =
                 pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
         boolean dev = !eff.dependencies().of(Scope.DEV).isEmpty()
@@ -1079,7 +1079,26 @@ final class Resolutions {
         List<Pkg> launched = dev
                 ? pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUN, eff, m.dir())))
                 : runtime;
-        return new Resolved(lock, main, test, run, runner, proc, proc, runtime, launched, declared);
+        return new Resolved(
+                lock,
+                main,
+                test,
+                run,
+                runner,
+                proc,
+                testProc,
+                runtime,
+                launched,
+                ProcessorTables.declared(eff, false),
+                ProcessorTables.declared(eff, true));
+    }
+
+    /** The packages of the main compile's processor path, or of the tests' ({@link ProcessorTables}). */
+    private static List<Pkg> processors(
+            Cas cas, RowRepositories from, Lockfile lock, JkBuild eff, Members.Member m, boolean tests)
+            throws IOException {
+        if (!ProcessorTables.any(eff, tests)) return List.of();
+        return pkgs(cas, from, ClasspathResolver.moduleRows(lock, ProcessorTables.of(eff, tests), eff, m.dir()));
     }
 
     /**

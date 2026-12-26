@@ -10,7 +10,6 @@ import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
@@ -141,8 +140,7 @@ final class CompilerPins {
             out.add(new Compiler("Kotlin", List.of(coordinate(KotlinBtaResolver.BTA_IMPL_MODULE, version))));
         }
         // KSP's round runs ahead of a Kotlin compile whose member has processors (Langs.ksp).
-        if ((main.kotlin() || test.kotlin())
-                && !b.dependencies().of(Scope.PROCESSOR).isEmpty()) {
+        if (main.kotlin() && ProcessorTables.any(b, false) || test.kotlin() && ProcessorTables.any(b, true)) {
             out.add(new Compiler("KSP", List.of(coordinate(KspResolver.KSP_AA_MODULE, KspResolver.versionFor(b)))));
         }
         if (main.groovy() || test.groovy()) {

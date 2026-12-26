@@ -58,8 +58,8 @@ final class Members {
      * A member as read: its manifest model, directory, siblings it depends on. {@code
      * assetSiblings} are members of another pack (a Node front end) whose static files the member
      * carries under {@code static/}: a workspace dependency on one, or {@code [java.node] dir}.
-     * {@code processorSiblings} run as annotation processors in its compiles, and are on no class
-     * path of it.
+     * {@code processorSiblings} run as annotation processors in its compiles, and {@code
+     * testProcessorSiblings} in its tests' alone; they are on no class path of it.
      */
     record Member(
             String id,
@@ -74,7 +74,17 @@ final class Members {
             List<String> testOutputSiblings,
             List<String> fixtureSiblings,
             List<String> processorSiblings,
+            List<String> testProcessorSiblings,
             @Nullable String rootGroup) {
+        /** The members that run as processors in the main compile, or in the tests' ({@link ProcessorTables}). */
+        List<String> processorSiblings(boolean tests) {
+            if (!tests) return processorSiblings;
+            if (!build.dependencies().testProcessorsInherit()) return testProcessorSiblings;
+            Set<String> all = new LinkedHashSet<>(processorSiblings);
+            all.addAll(testProcessorSiblings);
+            return List.copyOf(all);
+        }
+
         Project project() {
             return build.project();
         }
@@ -105,6 +115,7 @@ final class Members {
                     testOutputSiblings,
                     fixtureSiblings,
                     processorSiblings,
+                    testProcessorSiblings,
                     rootGroup);
         }
 
@@ -190,6 +201,7 @@ final class Members {
                 next.addAll(m.mainSiblings());
                 next.addAll(m.testSiblings());
                 next.addAll(m.processorSiblings());
+                next.addAll(m.testProcessorSiblings());
             }
             for (String n : next) if (keep.add(n)) reached.add(n);
         }
@@ -452,6 +464,7 @@ final class Members {
             List<String> next = new ArrayList<>(m.mainSiblings());
             next.addAll(m.testSiblings());
             next.addAll(m.processorSiblings());
+            next.addAll(m.testProcessorSiblings());
             for (String n : next) {
                 if (parent.putIfAbsent(n, at) == null) queue.add(n);
             }
@@ -514,6 +527,7 @@ final class Members {
                 m.testOutputSiblings(),
                 m.fixtureSiblings(),
                 m.processorSiblings(),
+                m.testProcessorSiblings(),
                 m.rootGroup());
         byId.put(id, out);
         return out;
@@ -755,12 +769,14 @@ final class Members {
                 List.copyOf(edges.testOutputSiblings()),
                 List.copyOf(edges.fixtureSiblings()),
                 List.copyOf(edges.processorSiblings()),
+                List.copyOf(edges.testProcessorSiblings()),
                 rootGroup);
         byId.put(id, m);
         List<Object> dependsOn = new ArrayList<>(mainSiblings);
         dependsOn.addAll(testSiblings);
         for (String a : assetSiblings) if (!dependsOn.contains(a)) dependsOn.add(a);
-        for (String a : edges.processorSiblings()) if (!dependsOn.contains(a)) dependsOn.add(a);
+        for (Set<String> ps : List.of(edges.processorSiblings(), edges.testProcessorSiblings()))
+            for (String a : ps) if (!dependsOn.contains(a)) dependsOn.add(a);
         String release = Integer.toString(m.release());
         return J.obj(
                 "name", m.name(),
@@ -873,7 +889,8 @@ final class Members {
             Set<String> frontEndNames,
             Set<String> testOutputSiblings,
             Set<String> fixtureSiblings,
-            Set<String> processorSiblings) {}
+            Set<String> processorSiblings,
+            Set<String> testProcessorSiblings) {}
 
     /**
      * The member's dependencies from its own text ({@code local}, where a sibling is still a
@@ -904,6 +921,7 @@ final class Members {
         // testFixtures(project(...))), a direct edge only, as jk's WorkspaceClasspath reads it.
         Set<String> fixtureSiblings = new LinkedHashSet<>();
         Set<String> processorSiblings = new LinkedHashSet<>();
+        Set<String> testProcessorSiblings = new LinkedHashSet<>();
         // In scope order: the model's map is an immutable copy, whose order differs from one JVM to
         // the next, and jkd replays a cached answer to a restarted host and compares the two.
         List<Map.Entry<Scope, List<Dependency>>> scopes =
@@ -919,7 +937,11 @@ final class Members {
                     String ref = d.workspaceName() != null ? d.workspaceName() : d.library();
                     String sibling = siblingByName.get(ref);
                     if (sibling != null) {
-                        (e.getKey() == Scope.PROCESSOR ? processorSiblings : test ? testSiblings : mainSiblings)
+                        (switch (e.getKey()) {
+                                    case PROCESSOR -> processorSiblings;
+                                    case TEST_PROCESSOR -> testProcessorSiblings;
+                                    default -> test ? testSiblings : mainSiblings;
+                                })
                                 .add(sibling);
                         if (test && d.kind() == DependencyKind.TESTS) testOutputSiblings.add(sibling);
                         if (test && d.fixtures()) fixtureSiblings.add(sibling);
@@ -963,7 +985,8 @@ final class Members {
                 frontEndNames,
                 testOutputSiblings,
                 fixtureSiblings,
-                processorSiblings);
+                processorSiblings,
+                testProcessorSiblings);
     }
 
     /** {@code b} without the workspace dependencies named {@code names}. */

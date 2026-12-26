@@ -476,7 +476,9 @@ final class Langs {
                                         "javaHome",
                                         jdk.home(),
                                         "discoverProcessors",
-                                        mix.groovy() && !mix.kotlin() && !r.declaredProcessors(),
+                                        mix.groovy()
+                                                && !mix.kotlin()
+                                                && !(test ? r.declaredTestProcessors() : r.declaredProcessors()),
                                         "moduleName",
                                         moduleName,
                                         "args",
