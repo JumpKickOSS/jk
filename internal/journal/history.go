@@ -69,13 +69,20 @@ func (j *Journal) readTestHistory(ws *wsState) (map[string]*TestHistory, []strin
 // eachLine calls fn with every line of r up to max bytes. A longer line is skipped, not the end
 // of the file (bufio.Scanner stops there, and a history rewritten from what it read would lose
 // every line after it). A last line without its newline is passed too; fn drops what does not
-// parse.
-func eachLine(r io.Reader, max int, fn func([]byte)) error {
+// parse. The line is fn's until it returns.
+func eachLine(r io.Reader, max int, fn func(line []byte)) error {
+	return eachLineAt(r, max, func(_ int64, line []byte) { fn(line) })
+}
+
+// eachLineAt is eachLine, with where each line begins in r.
+func eachLineAt(r io.Reader, max int, fn func(at int64, line []byte)) error {
 	br := bufio.NewReaderSize(r, 64<<10)
 	var long []byte
 	skipping := false
+	var at, next int64 // where the line begins, and what was read so far
 	for {
 		chunk, err := br.ReadSlice('\n')
+		next += int64(len(chunk))
 		switch {
 		case skipping:
 		case len(long)+len(chunk) > max:
@@ -91,9 +98,9 @@ func eachLine(r io.Reader, max int, fn func([]byte)) error {
 			line = long
 		}
 		if !skipping && len(line) > 0 {
-			fn(bytes.TrimSuffix(line, []byte{'\n'}))
+			fn(at, bytes.TrimSuffix(line, []byte{'\n'}))
 		}
-		skipping, long = false, nil
+		skipping, long, at = false, nil, next
 		if err != nil {
 			if err == io.EOF {
 				return nil
@@ -645,38 +652,101 @@ func (j *Journal) appendStepHistory(ws *wsState, rec *Record) error {
 	if werr != nil {
 		return werr
 	}
-	// Compact: past twice the runs kept, rewrite the newest.
-	runs := j.readStepRuns(ws)
-	if len(runs) > 2*j.opts.StepHistoryRuns {
-		runs = runs[len(runs)-j.opts.StepHistoryRuns:]
-		var out []byte
-		for i := range runs {
-			b, err := json.Marshal(&runs[i])
-			if err != nil {
-				return err
-			}
-			out = append(append(out, b...), '\n')
-		}
-		return cas.WriteFileAtomic(path, out, 0o600)
-	}
-	return nil
+	return j.compactStepHistory(path)
 }
 
-// readStepRuns reads the step history, oldest first.
-func (j *Journal) readStepRuns(ws *wsState) []StepRun {
+// compactStepHistory rewrites the history as its newest StepHistoryRuns lines once it holds more
+// than twice as many. The lines are counted and copied, never decoded: this runs as every job
+// settles.
+func (j *Journal) compactStepHistory(path string) error {
+	f, err := osfile.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	keep := j.opts.StepHistoryRuns
+	if at, err := lastLines(f, fi.Size(), 2*keep); err != nil || at == 0 {
+		return err
+	}
+	at, err := lastLines(f, fi.Size(), keep)
+	if err != nil {
+		return err
+	}
+	newest, err := io.ReadAll(io.NewSectionReader(f, at, fi.Size()-at))
+	if err != nil {
+		return err
+	}
+	f.Close() // Windows replaces no file that is open
+	return cas.WriteFileAtomic(path, newest, 0o600)
+}
+
+// lastLines is where the last n lines of the first size bytes of r begin: 0 when it holds no more
+// than n. A last line without its newline counts.
+func lastLines(r io.ReaderAt, size int64, n int) (int64, error) {
+	buf := make([]byte, 256<<10)
+	seen := 0
+	for end := size; end > 0; {
+		start := max(0, end-int64(len(buf)))
+		b := buf[:end-start]
+		if _, err := r.ReadAt(b, start); err != nil && err != io.EOF {
+			return 0, err
+		}
+		if end == size && b[len(b)-1] == '\n' {
+			b = b[:len(b)-1] // ends the last line, begins none
+		}
+		for {
+			i := bytes.LastIndexByte(b, '\n')
+			if i < 0 {
+				break
+			}
+			if seen++; seen == n {
+				return start + int64(i) + 1, nil
+			}
+			b = b[:i]
+		}
+		end = start
+	}
+	return 0, nil
+}
+
+// readStepRuns reads the step history's newest limit runs (0: every one), oldest first. Only
+// their part of the file is read.
+func (j *Journal) readStepRuns(ws *wsState, limit int) []StepRun {
 	f, err := osfile.Open(filepath.Join(j.wsDir(ws.key), stepHistoryFile))
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	var out []StepRun
-	_ = eachLine(f, 16<<20, func(line []byte) {
-		var r StepRun
-		if json.Unmarshal(line, &r) == nil {
-			out = append(out, r)
+	fi, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	for lines := limit; ; lines *= 2 {
+		var at int64
+		if limit > 0 {
+			if at, err = lastLines(f, fi.Size(), lines); err != nil {
+				return nil
+			}
 		}
-	})
-	return out
+		var out []StepRun
+		_ = eachLine(io.NewSectionReader(f, at, fi.Size()-at), 16<<20, func(line []byte) {
+			var r StepRun
+			if json.Unmarshal(line, &r) == nil {
+				out = append(out, r)
+			}
+		})
+		if limit > 0 && len(out) > limit {
+			out = out[len(out)-limit:]
+		}
+		if at == 0 || len(out) == limit {
+			return out
+		}
+		// A line among them was torn by a crash: further back for the run it stands for.
+	}
 }
 
 // StepRuns returns the workspace's recorded runs, newest first, at most limit (0: all kept).
@@ -686,12 +756,9 @@ func (j *Journal) StepRuns(workspace string, limit int) []StepRun {
 		return nil
 	}
 	ws.mu.Lock()
-	runs := j.readStepRuns(ws)
+	runs := j.readStepRuns(ws, max(0, limit))
 	ws.mu.Unlock()
 	slices.Reverse(runs)
-	if limit > 0 && len(runs) > limit {
-		runs = runs[:limit]
-	}
 	return runs
 }
 

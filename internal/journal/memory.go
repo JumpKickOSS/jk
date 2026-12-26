@@ -41,7 +41,7 @@ type MemorySample struct {
 
 // RecallMemory returns key's samples in workspace, newest first, none older than MemoryMaxAge.
 func (j *Journal) RecallMemory(workspace, key string) []MemorySample {
-	ws, _ := j.workspace(workspace, true)
+	ws, _ := j.workspace(workspace, false)
 	if ws == nil {
 		return nil
 	}

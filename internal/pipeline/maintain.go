@@ -100,6 +100,7 @@ type MaintainReport struct {
 	Outputs    int // output trees under <home>/out whose repository is gone (workspace.OrphanOutputDirs)
 	Kept       int // plan cache and digest files removed (pruneKept)
 	Toolchains int // toolchains jk installed, unused for toolchainWindow
+	Runs       int // journal runs past their window, in workspaces nobody builds in
 	// Tiers is what the limit took, tier by tier in its order.
 	Tiers []protocol.CacheTier
 	// FreedBytes is everything the pass removed; CacheBytes what the cache holds after it.
@@ -238,6 +239,12 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 			}
 			if err := os.RemoveAll(d); err == nil {
 				rep.Outputs++
+			}
+		}
+		if p.journal != nil {
+			n, err := p.journal.Prune()
+			if rep.Runs = n; err != nil {
+				p.log.Warn("pruning the journal", "err", err)
 			}
 		}
 		if managed["toolchains"] {

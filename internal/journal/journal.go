@@ -1,7 +1,6 @@
 package journal
 
 import (
-	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -83,7 +82,9 @@ type Options struct {
 }
 
 // Journal is the store of build records under one state directory. It is safe for concurrent
-// use; one daemon owns a state directory at a time.
+// use, and two daemons of one home may hold one each over the same directory: the files both
+// write are written under the workspace's lock, and each index follows what the other records
+// (refresh).
 type Journal struct {
 	root     string
 	opts     Options
@@ -97,6 +98,9 @@ type Journal struct {
 	// syncWritten (cas.SyncWritten; tests hold it).
 	syncs       sync.WaitGroup
 	syncWritten func(string) error
+	// scanMu serialises refresh; rootScanned (as wsState.scanned) is under it.
+	scanMu      sync.Mutex
+	rootScanned time.Time
 	// tail is the section another service ends a settled run's results file with (SetResultsTail).
 	tail atomic.Pointer[ResultsTail]
 }
@@ -138,6 +142,9 @@ type wsState struct {
 	// them (two versions share a home when CI runs the release a project's form chooses). They
 	// are listed by no query, counted in each, and go by their directory's age.
 	unread map[int64]bool
+	// scanned is the time stamp of the workspace's runs directory when the index last took all of
+	// it (Journal.scanRuns, under scanMu); zero: it is to be read again.
+	scanned time.Time
 }
 
 // lock takes the workspace's shared-file lock: ws.mu in this process and the workspace's lock
@@ -191,9 +198,10 @@ func Open(root string, opts Options) (*Journal, error) {
 		workspaces: map[string]*wsState{},
 		live:       map[*Recorder]struct{}{},
 	}
-	if err := j.load(); err != nil {
-		return nil, err
+	if _, err := os.ReadDir(filepath.Join(root, workspacesDir)); err != nil {
+		return nil, fmt.Errorf("journal: %w", err)
 	}
+	j.refresh() // the index, and the records a dead daemon left running
 	return j, nil
 }
 
@@ -244,17 +252,19 @@ func (j *Journal) runDir(key string, n int64) string {
 	return filepath.Join(j.wsDir(key), runsDir, strconv.FormatInt(n, 10))
 }
 
-// workspace returns the state for dir, creating its directory when create is set.
+// workspace returns the state for dir, creating its directory when create is set; nil when the
+// journal holds nothing of it.
 func (j *Journal) workspace(dir string, create bool) (*wsState, error) {
 	dir = cleanDir(dir)
 	key := WorkspaceKey(dir)
 	j.mu.Lock()
-	defer j.mu.Unlock()
-	if ws, ok := j.workspaces[key]; ok {
+	ws := j.workspaces[key]
+	j.mu.Unlock()
+	if ws != nil {
 		return ws, nil
 	}
 	if !create {
-		return nil, nil
+		return j.known(key), nil // the home's other daemon may have made it
 	}
 	if err := os.MkdirAll(filepath.Join(j.wsDir(key), runsDir), 0o700); err != nil {
 		return nil, err
@@ -265,53 +275,30 @@ func (j *Journal) workspace(dir string, create bool) (*wsState, error) {
 	if err := cas.WriteFileAtomic(filepath.Join(j.wsDir(key), workspaceFile), append(b, '\n'), 0o600); err != nil {
 		return nil, err
 	}
-	ws := &wsState{key: key, dir: dir, runs: map[int64]*Summary{}, unread: map[int64]bool{}}
-	j.workspaces[key] = ws
-	return ws, nil
+	return j.hold(key, dir), nil
 }
 
-// load reads every workspace's run heads and recovers running records left by a dead daemon.
-func (j *Journal) load() error {
-	entries, err := os.ReadDir(filepath.Join(j.root, workspacesDir))
-	if err != nil {
-		return fmt.Errorf("journal: %w", err)
+// known is the state of the workspace kept under key on disk; nil when there is none.
+func (j *Journal) known(key string) *wsState {
+	var id struct {
+		Dir string `json:"dir"`
 	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		key := e.Name()
-		var id struct {
-			Dir string `json:"dir"`
-		}
-		if b, err := os.ReadFile(filepath.Join(j.wsDir(key), workspaceFile)); err != nil || json.Unmarshal(b, &id) != nil || id.Dir == "" {
-			continue
-		}
-		ws := &wsState{key: key, dir: id.Dir, runs: map[int64]*Summary{}, unread: map[int64]bool{}}
+	if b, err := cas.ReadFile(filepath.Join(j.wsDir(key), workspaceFile)); err != nil || json.Unmarshal(b, &id) != nil || id.Dir == "" {
+		return nil
+	}
+	return j.hold(key, id.Dir)
+}
+
+// hold is the one state of the workspace under key, made when the journal holds none.
+func (j *Journal) hold(key, dir string) *wsState {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	ws, ok := j.workspaces[key]
+	if !ok {
+		ws = &wsState{key: key, dir: dir, runs: map[int64]*Summary{}, unread: map[int64]bool{}}
 		j.workspaces[key] = ws
-		runs, _ := os.ReadDir(filepath.Join(j.wsDir(key), runsDir))
-		for _, r := range runs {
-			n, err := strconv.ParseInt(r.Name(), 10, 64)
-			if err != nil || n <= 0 || !r.IsDir() {
-				continue
-			}
-			s, err := j.readSummary(key, n)
-			if errors.Is(err, ErrUnreadable) {
-				ws.unread[n] = true
-				continue
-			}
-			if err != nil {
-				continue // a directory reserved and never written: nothing to show
-			}
-			if s.State == StateRunning {
-				if rs := j.settleForeign(ws, n); rs != nil {
-					s = rs
-				}
-			}
-			ws.runs[n] = s
-		}
 	}
-	return nil
+	return ws
 }
 
 // ownerAlive reports whether the daemon named by a running record's owner still records it.
@@ -503,12 +490,10 @@ func (j *Journal) recover(ws *wsState, stub *Record) (*Summary, error) {
 	}
 	last := rec.BegunAt
 	if f, err := osfile.Open(filepath.Join(dir, DetailsFile)); err == nil {
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 64<<10), 16<<20)
-		for sc.Scan() {
-			e, err := protocol.DecodeJobEvent(sc.Bytes())
+		_ = eachLine(f, detailsLineMax, func(line []byte) {
+			e, err := protocol.DecodeJobEvent(line)
 			if err != nil {
-				continue // a torn last line
+				return // a torn last line
 			}
 			now := rec.BegunAt
 			if rec.StartedAt > 0 {
@@ -516,7 +501,7 @@ func (j *Journal) recover(ws *wsState, stub *Record) (*Summary, error) {
 			}
 			last = max(last, now)
 			acc.apply(e, now)
-		}
+		})
 		f.Close()
 	}
 	if fi, err := os.Stat(filepath.Join(dir, DetailsFile)); err == nil {
@@ -551,13 +536,7 @@ func (j *Journal) Begin(meta Meta) (*Recorder, error) {
 	if meta.Workspace == "" {
 		return nil, errors.New("journal: begin: no workspace")
 	}
-	ws, err := j.workspace(meta.Workspace, true)
-	if err != nil {
-		return nil, fmt.Errorf("journal: %w", err)
-	}
-	unlock := j.lock(ws)
-	n, err := j.reserve(ws)
-	unlock()
+	ws, n, err := j.reserveIn(meta.Workspace)
 	if err != nil {
 		return nil, fmt.Errorf("journal: %w", err)
 	}
@@ -603,6 +582,32 @@ func (j *Journal) Begin(meta Meta) (*Recorder, error) {
 	return r, nil
 }
 
+// reserveIn reserves the next build number of dir's workspace. A workspace retention removed
+// between the two (dropGone, this daemon's or the home's other) is made again, once.
+func (j *Journal) reserveIn(dir string) (ws *wsState, n int64, err error) {
+	for try := 0; ; try++ {
+		if ws, err = j.workspace(dir, true); err != nil {
+			return nil, 0, err
+		}
+		unlock := j.lock(ws)
+		n, err = j.reserve(ws)
+		unlock()
+		if try > 0 || !errors.Is(err, fs.ErrNotExist) {
+			return ws, n, err
+		}
+		j.forget(ws)
+	}
+}
+
+// forget drops ws from the index.
+func (j *Journal) forget(ws *wsState) {
+	j.mu.Lock()
+	if j.workspaces[ws.key] == ws {
+		delete(j.workspaces, ws.key)
+	}
+	j.mu.Unlock()
+}
+
 // reserve allocates the workspace's next build number by creating its run directory: Mkdir is
 // exclusive, so a number is never handed out twice, and the seq file keeps numbers rising after
 // retention deleted the newest directories' predecessors.
@@ -635,6 +640,7 @@ func (j *Journal) reserve(ws *wsState) (int64, error) {
 // Workspaces are the directories of every workspace the journal keeps runs of, as recorded: the
 // workspaces this home has built.
 func (j *Journal) Workspaces() []string {
+	j.refresh()
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	out := make([]string, 0, len(j.workspaces))
@@ -645,8 +651,11 @@ func (j *Journal) Workspaces() []string {
 }
 
 // Prune applies retention to every workspace: runs past the count, then runs past the age, never
-// one still being recorded.
+// one still being recorded; and a workspace whose directory is gone goes with its last run. A
+// workspace's own runs prune it as each settles, so this is for those nobody builds in: the
+// daemon's maintenance calls it.
 func (j *Journal) Prune() (removed int, err error) {
+	j.refresh()
 	j.mu.Lock()
 	all := make([]*wsState, 0, len(j.workspaces))
 	for _, ws := range j.workspaces {
@@ -659,8 +668,36 @@ func (j *Journal) Prune() (removed int, err error) {
 		if err == nil {
 			err = perr
 		}
+		j.dropGone(ws)
 	}
 	return removed, err
+}
+
+// dropGone removes what the journal keeps of a workspace whose directory no longer exists, once
+// retention took its last run: every start read it, and nothing would ever remove it. One that
+// never had a run goes by the age of its directory.
+func (j *Journal) dropGone(ws *wsState) {
+	if _, err := os.Stat(ws.dir); !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	dir := j.wsDir(ws.key)
+	if fi, err := os.Stat(filepath.Join(dir, workspaceFile)); err != nil || j.nowMs()-fi.ModTime().UnixMilli() <= j.opts.MaxAge.Milliseconds() {
+		return
+	}
+	unlock := j.lock(ws)
+	// Under the lock no daemon reserves a run here; one that comes after finds the directory gone
+	// and makes the workspace anew (reserveIn).
+	if runs, err := os.ReadDir(filepath.Join(dir, runsDir)); err != nil || len(runs) > 0 {
+		unlock()
+		return
+	}
+	for _, name := range []string{runsDir, workspaceFile, seqFile, memoryFile, testHistoryFile, stepHistoryFile} {
+		_ = os.RemoveAll(filepath.Join(dir, name))
+	}
+	j.forget(ws)
+	unlock()
+	_, _ = cas.RemoveLockFile(filepath.Join(dir, lockFile))
+	_ = os.Remove(dir) // only when nothing was made in it meanwhile
 }
 
 func (j *Journal) pruneWorkspace(ws *wsState) (int, error) {
