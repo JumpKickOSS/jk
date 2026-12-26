@@ -262,8 +262,8 @@ class OpenApiPresetPlanTest {
                                 PROJECT)
                         .reads())
                 .containsExactly("api");
-        assertThat(OpenApiPreset.referencedFrom("api/*.yaml")).isEmpty();
-        assertThat(OpenApiPreset.referencedFrom("openapi.yaml"))
+        assertThat(GeneratorEntry.referencedFrom("api/*.yaml")).isEmpty();
+        assertThat(GeneratorEntry.referencedFrom("openapi.yaml"))
                 .as("the module dir holds outputs")
                 .isEmpty();
     }

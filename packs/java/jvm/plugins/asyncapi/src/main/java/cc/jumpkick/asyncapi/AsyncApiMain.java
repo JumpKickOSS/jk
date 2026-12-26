@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.asyncapi;
 
+import cc.jumpkick.asyncapi.Documents.Located;
 import cc.jumpkick.avro.AvroMain;
 import cc.jumpkick.host.PathUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
@@ -22,8 +20,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * An AsyncAPI document's payload classes: {@code <jsonschema2pojo flag>… -- <document>…} writes
  * every {@code components.schemas} entry and every message payload of each document as a JSON
- * Schema, an internal {@code #/components/schemas/X} {@code $ref} rewritten to {@code X.json}, then
- * runs jsonschema2pojo over them. Messages are read from {@code components.messages} and from the
+ * Schema, with every schema in another file of the document's directory a {@code $ref} reaches
+ * ({@link Documents}), each {@code $ref} rewritten to the file its schema is written to, then runs
+ * jsonschema2pojo over them. Messages are read from {@code components.messages} and from the
  * channels, AsyncAPI 2.x ({@code publish} / {@code subscribe}) and 3.x ({@code messages}) alike. An
  * Avro payload is compiled by {@code AvroMain} when {@value #AVRO} says the Avro compiler is on the
  * classpath, and a Protobuf payload by protoc when {@value #PROTOC} names it; a payload in another
@@ -33,8 +32,6 @@ import org.jspecify.annotations.Nullable;
 public final class AsyncApiMain {
 
     private static final String CLI = "org.jsonschema2pojo.cli.Jsonschema2PojoCLI";
-    private static final String SCHEMAS = "#/components/schemas/";
-    private static final String MESSAGES = "#/components/messages/";
 
     private AsyncApiMain() {}
 
@@ -46,6 +43,9 @@ public final class AsyncApiMain {
 
     /** The flag naming the protobuf-java jar, whose well-known types protoc imports. */
     static final String PROTOBUF_JAVA = "--protobuf-java";
+
+    /** The flag naming the module: a document at its root may refer to no other file, for none is keyed. */
+    static final String MODULE = "--module";
 
     public static void main(String[] args) throws Exception {
         // One scratch tree for the schema files and protoc, gone when the step is: a step runs in
@@ -65,6 +65,7 @@ public final class AsyncApiMain {
         boolean avro = flags.remove(AVRO);
         String protoc = take(flags, PROTOC);
         String protobufJava = take(flags, PROTOBUF_JAVA);
+        String module = take(flags, MODULE);
         Path schemas = Files.createDirectories(work.resolve("schemas"));
         Path avsc = Files.createDirectories(work.resolve("avro"));
         Path protos = Files.createDirectories(work.resolve("proto"));
@@ -72,10 +73,13 @@ public final class AsyncApiMain {
         List<String> protoFiles = new ArrayList<>();
         boolean json = false;
         for (String document : documents) {
-            for (Path written : extract(Path.of(document), schemas, avsc, protos)) {
-                String file = written.toString();
-                if (file.endsWith(".avsc")) avroFiles.add(file);
-                else if (file.endsWith(".proto")) protoFiles.add(file);
+            Path file = Path.of(document).toAbsolutePath().normalize();
+            boolean atRoot = module != null
+                    && Path.of(module).toAbsolutePath().normalize().equals(file.getParent());
+            for (Path written : extract(new Documents(file, atRoot), schemas, avsc, protos)) {
+                String name = written.toString();
+                if (name.endsWith(".avsc")) avroFiles.add(name);
+                else if (name.endsWith(".proto")) protoFiles.add(name);
                 else json = true;
             }
         }
@@ -121,68 +125,67 @@ public final class AsyncApiMain {
         return value;
     }
 
-    /** As {@link #extract(Path, Path, Path, Path)}, with Avro and Protobuf payloads dropped. */
+    /** As {@link #extract(Documents, Path, Path, Path)}, with Avro and Protobuf payloads dropped. */
     static List<Path> extract(Path document, Path out) throws IOException {
-        return extract(document, out, null, null);
+        return extract(new Documents(document, false), out, null, null);
     }
 
     /**
-     * Writes {@code document}'s JSON schemas and payloads into {@code out}, one {@code <Name>.json}
-     * each, its Avro payloads into {@code avro}, one {@code <Name>.avsc} each, and its Protobuf
-     * payloads into {@code proto}, one {@code <name>.proto} each, each when it is not null. Returns
-     * the files written.
+     * Writes the document's JSON schemas and payloads into {@code out}, one {@code <Name>.json}
+     * each, with the schemas in other files they refer to; its Avro payloads into {@code avro}, one
+     * {@code <Name>.avsc} each, and its Protobuf payloads into {@code proto}, one {@code
+     * <name>.proto} each, each when it is not null. Returns the files written.
      */
-    static List<Path> extract(Path document, Path out, @Nullable Path avro, @Nullable Path proto) throws IOException {
+    static List<Path> extract(Documents docs, Path out, @Nullable Path avro, @Nullable Path proto) throws IOException {
         List<Path> written = new ArrayList<>();
-        String name = document.getFileName().toString().toLowerCase(Locale.ROOT);
-        ObjectMapper mapper = name.endsWith(".json") ? new ObjectMapper() : new ObjectMapper(new YAMLFactory());
-        JsonNode root = mapper.readTree(document.toFile());
-        Map<String, JsonNode> files = new LinkedHashMap<>();
-        for (Map.Entry<String, JsonNode> s :
-                root.path("components").path("schemas").properties()) {
-            files.put(className(s.getKey()), s.getValue());
+        Located root = docs.root();
+        SchemaFiles files = new SchemaFiles(docs);
+        Located components = root.at("components");
+        for (String name : names(components.at("schemas"))) {
+            files.component(name, components.at("schemas").at(name));
         }
-        Map<String, JsonNode> messages = new LinkedHashMap<>();
-        for (Map.Entry<String, JsonNode> m :
-                root.path("components").path("messages").properties()) {
-            messages.put(m.getKey(), m.getValue());
+        Map<String, Located> messages = new LinkedHashMap<>();
+        for (String name : names(components.at("messages"))) {
+            collect(name, components.at("messages").at(name), docs, messages);
         }
-        for (Map.Entry<String, JsonNode> channel : root.path("channels").properties()) {
-            JsonNode c = channel.getValue();
-            for (Map.Entry<String, JsonNode> m : c.path("messages").properties())
-                collect(m.getKey(), m.getValue(), root, messages);
+        for (String name : names(root.at("channels"))) {
+            Located channel = docs.follow(root.at("channels").at(name));
+            for (String m : names(channel.at("messages"))) {
+                collect(m, channel.at("messages").at(m), docs, messages);
+            }
             for (String op : List.of("publish", "subscribe")) {
-                JsonNode message = c.path(op).path("message");
-                if (message.isMissingNode()) continue;
-                String id = c.path(op).path("operationId").asText(channel.getKey() + "-" + op);
-                if (message.has("oneOf")) {
-                    int i = 0;
-                    for (JsonNode one : message.get("oneOf")) collect(id + "-" + i++, one, root, messages);
-                } else {
-                    collect(id, message, root, messages);
+                Located message = channel.at(op).at("message");
+                if (message.node().isMissingNode()) continue;
+                String id = channel.at(op).node().path("operationId").asText(name + "-" + op);
+                JsonNode oneOf = message.node().path("oneOf");
+                for (int i = 0; i < oneOf.size(); i++) {
+                    collect(id + "-" + i, new Located(oneOf.get(i), message.file()), docs, messages);
                 }
+                if (!message.node().has("oneOf")) collect(id, message, docs, messages);
             }
         }
         Map<String, JsonNode> avroFiles = new LinkedHashMap<>();
         Map<String, String> protoFiles = new LinkedHashMap<>();
-        messages.forEach((key, message) -> {
-            String messageName = message.path("name").asText(key);
-            String format = message.path("schemaFormat").asText("");
-            String protoText = protoOf(message.path("payload"), format);
-            if (protoText != null) {
-                protoFiles.putIfAbsent(className(messageName), protoText);
-                return;
+        List<Located> referred = new ArrayList<>();
+        for (Map.Entry<String, Located> e : messages.entrySet()) {
+            Payload payload = Payload.of(e.getValue(), docs);
+            if (payload.schema().node().isMissingNode()) continue;
+            String name = className(e.getValue().node().path("name").asText(e.getKey()));
+            if (payload.format().contains("protobuf")) {
+                JsonNode text = docs.follow(payload.schema()).node();
+                if (text.isTextual()) protoFiles.putIfAbsent(name, text.asText());
+            } else if (payload.format().contains("apache.avro")) {
+                avroFiles.putIfAbsent(name, docs.follow(payload.schema()).node());
+            } else if (!payload.isJsonSchema()) {
+                System.err.println("jk-asyncapi: " + e.getKey() + ": " + payload.format() + " payload not generated");
+            } else if (docs.target(payload.schema()) != null) {
+                referred.add(payload.schema());
+            } else {
+                files.payload(name, payload.schema());
             }
-            JsonNode avroSchema = avroOf(message.path("payload"), format);
-            if (avroSchema != null) {
-                avroFiles.putIfAbsent(className(messageName), avroSchema);
-                return;
-            }
-            JsonNode payload = schemaOf(message.path("payload"), format, key);
-            if (payload == null || payload.isMissingNode()) return;
-            if (payload.has("$ref") && payload.get("$ref").asText().startsWith(SCHEMAS)) return;
-            files.putIfAbsent(className(messageName), payload);
-        });
+        }
+        // What a payload is wholly a reference to is a class of its own name, taken after the document's.
+        for (Located payload : referred) files.referred(payload);
         if (proto != null) {
             Files.createDirectories(proto);
             for (Map.Entry<String, String> f : protoFiles.entrySet()) {
@@ -200,82 +203,52 @@ public final class AsyncApiMain {
                 written.add(file);
             }
         }
-        Files.createDirectories(out);
-        for (Map.Entry<String, JsonNode> f : files.entrySet()) {
-            JsonNode schema = rewrite(f.getValue().deepCopy());
-            Path file = out.resolve(f.getKey() + ".json");
-            Files.writeString(file, new ObjectMapper().writeValueAsString(schema));
-            written.add(file);
-        }
+        written.addAll(files.write(out));
         return written;
     }
 
-    /** A message, resolved through {@code #/components/messages/…}, under {@code key} unless already named. */
-    private static void collect(String key, JsonNode message, JsonNode root, Map<String, JsonNode> messages) {
-        JsonNode resolved = message;
-        String ref = message.path("$ref").asText("");
-        if (ref.startsWith(MESSAGES)) {
-            String target = ref.substring(MESSAGES.length());
-            if (messages.containsKey(target)) return;
-            resolved = root.path("components").path("messages").path(target);
-            key = target;
-        }
-        if (!resolved.isMissingNode()) messages.putIfAbsent(key, resolved);
+    private static List<String> names(Located object) {
+        List<String> out = new ArrayList<>();
+        object.node().fieldNames().forEachRemaining(out::add);
+        return out;
     }
 
     /**
-     * The JSON Schema a payload is: the payload itself, or a 3.x multi-format object's {@code
-     * schema}; null, with a warning, for a payload in another format.
+     * A message, or the one it refers to: under {@code key}, or the name of what it refers to. The
+     * same message met again is one; another of the same name gets a number.
      */
-    private static @Nullable JsonNode schemaOf(JsonNode payload, String messageFormat, String key) {
-        String format = messageFormat;
-        JsonNode schema = payload;
-        if (payload.has("schemaFormat") && payload.has("schema")) {
-            format = payload.get("schemaFormat").asText();
-            schema = payload.get("schema");
+    private static void collect(String key, Located message, Documents docs, Map<String, Located> messages)
+            throws IOException {
+        Documents.Place target = docs.target(message);
+        Located resolved = docs.follow(message);
+        if (resolved.node().isMissingNode()) return;
+        if (target != null && !target.at().matches()) key = target.name();
+        String free = key;
+        for (int i = 2; messages.containsKey(free); i++) {
+            if (messages.get(free).equals(resolved)) return;
+            free = key + i;
         }
-        if (format.isEmpty()
-                || format.contains("asyncapi")
-                || format.contains("schema+json")
-                || format.contains("schema+yaml")) return schema;
-        System.err.println("jk-asyncapi: " + key + ": " + format + " payload not generated");
-        return null;
+        messages.put(free, resolved);
     }
 
-    /** The Protobuf text a payload is, its own or a 3.x multi-format object's; null for any other format. */
-    private static @Nullable String protoOf(JsonNode payload, String messageFormat) {
-        String format = messageFormat;
-        JsonNode schema = payload;
-        if (payload.has("schemaFormat") && payload.has("schema")) {
-            format = payload.get("schemaFormat").asText();
-            schema = payload.get("schema");
-        }
-        return format.contains("protobuf") && schema.isTextual() ? schema.asText() : null;
-    }
-
-    /** The Avro schema a payload is, its own or a 3.x multi-format object's; null for any other format. */
-    private static @Nullable JsonNode avroOf(JsonNode payload, String messageFormat) {
-        String format = messageFormat;
-        JsonNode schema = payload;
-        if (payload.has("schemaFormat") && payload.has("schema")) {
-            format = payload.get("schemaFormat").asText();
-            schema = payload.get("schema");
-        }
-        return format.contains("apache.avro") && !schema.isMissingNode() ? schema : null;
-    }
-
-    /** {@code node} with every internal schema {@code $ref} pointing at the schema's file. */
-    private static JsonNode rewrite(JsonNode node) {
-        if (node instanceof ObjectNode object) {
-            JsonNode ref = object.get("$ref");
-            if (ref != null && ref.isTextual() && ref.asText().startsWith(SCHEMAS)) {
-                object.set("$ref", TextNode.valueOf(className(ref.asText().substring(SCHEMAS.length())) + ".json"));
+    /** A message's payload: its format, its own or a 3.x multi-format object's, and its schema. */
+    private record Payload(String format, Located schema) {
+        static Payload of(Located message, Documents docs) throws IOException {
+            String format = message.node().path("schemaFormat").asText("");
+            Located payload = message.at("payload");
+            Located multi = docs.follow(payload);
+            if (multi.node().has("schemaFormat") && multi.node().has("schema")) {
+                return new Payload(multi.node().get("schemaFormat").asText(), multi.at("schema"));
             }
-            for (Map.Entry<String, JsonNode> e : object.properties()) rewrite(e.getValue());
-        } else if (node.isArray()) {
-            for (JsonNode child : node) rewrite(child);
+            return new Payload(format, payload);
         }
-        return node;
+
+        boolean isJsonSchema() {
+            return format.isEmpty()
+                    || format.contains("asyncapi")
+                    || format.contains("schema+json")
+                    || format.contains("schema+yaml");
+        }
     }
 
     /** A schema or message name as a Java class name: {@code order-created} is {@code OrderCreated}. */
