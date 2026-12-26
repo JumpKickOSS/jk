@@ -198,7 +198,18 @@ func (w *ws) run(ctx context.Context, p *Plan) *sched.Result {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.sayFailures(r)
 	return r
+}
+
+// sayFailures logs why each failed step of r failed: a test that wanted another status prints the
+// statuses alone.
+func (w *ws) sayFailures(r *sched.Result) {
+	for _, id := range sortedKeys(r.Nodes) {
+		if n := r.Nodes[id]; n.Err != nil {
+			w.t.Logf("%s %s: %v", id, n.Status, n.Err)
+		}
+	}
 }
 
 // executed returns the executions logged since the last call, sorted as logged.

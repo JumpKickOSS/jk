@@ -32,6 +32,10 @@ type ToolchainResolver interface {
 // resolved as a bare kind through Resolve.
 type HostToolchainResolver interface {
 	ResolveHost(ctx context.Context, kind, request string) (home string, err error)
+	// HoldsHost reports whether home, which ResolveHost gave a job for the same kind and request (in
+	// this daemon or an earlier one), is still an install that satisfies it, and makes it ready to
+	// hand out as ResolveHost does.
+	HoldsHost(ctx context.Context, kind, request, home string) bool
 }
 
 // ToolchainIdentifier is implemented by a ToolchainResolver that can name the install at a home

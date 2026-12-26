@@ -588,6 +588,9 @@
         "path": {
           "type": "string"
         },
+        "reclaimableBytes": {
+          "type": "integer"
+        },
         "what": {
           "type": "string"
         }

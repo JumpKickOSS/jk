@@ -357,7 +357,8 @@ func keepDecl(g *graph.Graph, d graph.Node, kinds, vis []string, ext, impl map[s
 
 // --- read ---
 
-// readMaxLines bounds the source one content view reads per symbol.
+// readMaxLines bounds the source one content view reads per symbol or file; an answer it cuts says
+// so and names the next range (shown.cut).
 const readMaxLines = 400
 
 var lineRange = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`#line=(\d+)(?:,(\d+))?$`) })
@@ -422,25 +423,29 @@ func readText(v GraphView, address, view string, budget int) string {
 	if m := lineRange().FindStringSubmatch(address); m != nil {
 		address = strings.TrimSuffix(address, m[0])
 		from, _ = strconv.Atoi(m[1])
+		from = max(from, 1)
 		to = from
 		if m[2] != "" {
 			to, _ = strconv.Atoi(m[2])
+		}
+		if to < from {
+			return fmt.Sprintf("%s: the range ends before it starts: #line=<first>,<last>", m[0])
 		}
 	}
 	file := strings.TrimPrefix(address, "file:")
 	if g.Has(graph.FileID(file)) {
 		if from > 0 {
-			lines, _, err := sourceView(v, file, from, to)
+			sh, err := sourceView(v, file, from, to)
 			if err != nil {
 				return err.Error()
 			}
-			return graph.CutLines(append([]string{fmt.Sprintf("%s:%d-%d", file, from, to)}, lines...), budget, "Ask for fewer lines.")
+			return graph.CutLines(append([]string{sh.head()}, sh.lines...), budget, "Ask for fewer lines.")
 		}
 		out := query.FileOutline(g, file)
 		if view == "content" {
-			lines, _, err := sourceView(v, file, 1, 0)
+			sh, err := sourceView(v, file, 1, 0)
 			if err == nil {
-				return graph.CutLines(append([]string{file}, lines...), budget, "Ask for one declaration, or #line=N,M.")
+				return graph.CutLines(append([]string{file + sh.cut()}, sh.lines...), budget, "Ask for one declaration, or #line=N,M.")
 			}
 		}
 		return out.Text(budget)
@@ -452,15 +457,15 @@ func readText(v GraphView, address, view string, budget int) string {
 		if from == 0 && view != "content" {
 			return out
 		}
-		lines, _, err := sourceView(v, file, max(from, 1), to)
+		sh, err := sourceView(v, file, max(from, 1), to)
 		if err != nil {
 			return out + "\n" + err.Error()
 		}
-		head := file
+		head := file + sh.cut()
 		if from > 0 {
-			head = fmt.Sprintf("%s:%d-%d", file, from, to)
+			head = sh.head()
 		}
-		return graph.CutLines(append([]string{out, head}, lines...), budget, "Ask for fewer lines, or #line=N,M.")
+		return graph.CutLines(append([]string{out, head}, sh.lines...), budget, "Ask for fewer lines, or #line=N,M.")
 	}
 	if owner, ok := strings.CutSuffix(address, ".*"); ok {
 		nodes, closest := query.Resolve(g, owner)
@@ -540,23 +545,51 @@ func renderNode(v GraphView, n graph.Node, view string) string {
 	if n.File == "" || from == 0 {
 		return headline(n)
 	}
-	lines, last, err := sourceView(v, n.File, from, to)
+	sh, err := sourceView(v, n.File, from, to)
 	if err != nil {
 		return headline(n) + "\n" + err.Error()
 	}
-	return strings.Join(append([]string{fmt.Sprintf("%s  %s:%d-%d", n.Label(), n.File, from, last)}, lines...), "\n")
+	return strings.Join(append([]string{n.Label() + "  " + sh.head()}, sh.lines...), "\n")
 }
 
 // sourceView is lines from..to of a file the graph read, as sourceLines numbers them, then the
-// anchors named on the lines it returns (nothing when they name none), and the last line number
-// it returns. Every view of read that shows a file's lines takes them from here.
-func sourceView(v GraphView, file string, from, to int) ([]string, int, error) {
-	lines, err := sourceLines(v.Root, file, from, to)
+// anchors named on the lines it returns (nothing when they name none). Every view of read that
+// shows a file's lines takes them from here.
+func sourceView(v GraphView, file string, from, to int) (shown, error) {
+	sh, err := sourceLines(v.Root, file, from, to)
 	if err != nil {
-		return nil, 0, err
+		return shown{}, err
 	}
-	last := from + len(lines) - 1
-	return append(lines, query.AnchorsOn(v.Graph, file, from, last)...), last, nil
+	sh.lines = append(sh.lines, query.AnchorsOn(v.Graph, file, sh.from, sh.last)...)
+	return sh, nil
+}
+
+// shown is the source lines an answer gives of a file, and what it leaves out of those asked for.
+type shown struct {
+	file  string
+	lines []string // numbered; sourceView adds the anchors on them
+	// from and last are the first and last line given; last is from-1 when the file has no line
+	// from (it ends before).
+	from, last int
+	// next is the last line of the range to ask for next, when readMaxLines ended the lines
+	// before the range asked for and the file did; 0 when all that was asked for is given.
+	next int
+}
+
+// head names the lines given, not the ones asked for, and says when they were cut.
+func (s shown) head() string {
+	if s.last < s.from {
+		return fmt.Sprintf("%s: no line %d (the file ends before it)", s.file, s.from)
+	}
+	return fmt.Sprintf("%s:%d-%d", s.file, s.from, s.last) + s.cut()
+}
+
+// cut is what a heading says of lines left out: it stands before them, where no budget cuts it.
+func (s shown) cut() string {
+	if s.next == 0 {
+		return ""
+	}
+	return fmt.Sprintf("  [!] CUT at %d lines, more follow: next %s#line=%d,%d", readMaxLines, s.file, s.last+1, s.next)
 }
 
 // structure is a declaration's outline as the old engine's structure view gives it: every
@@ -603,7 +636,10 @@ func structure(g *graph.Graph, n graph.Node) []string {
 		line := fmt.Sprintf("%*d| %s%s", width, m.Span.Line(), strings.Repeat("  ", r.depth), head)
 		if r.depth == 0 && m.File != "" {
 			from, to := extent(g, m)
-			line += fmt.Sprintf("  %s:%d-%d", m.File, from, to)
+			line += fmt.Sprintf("  %s:%d", m.File, from)
+			if to > 0 {
+				line += fmt.Sprintf("-%d", to)
+			}
 		}
 		lines = append(lines, line)
 	}
@@ -621,7 +657,7 @@ func bySource(ns []graph.Node) []graph.Node {
 
 // extent is the lines a declaration spans: its extent when the extractor
 // gave one, else to the line before the next declaration in its file that is
-// not inside it.
+// not inside it (0: none follows, so to the end of the file).
 func extent(g *graph.Graph, n graph.Node) (int, int) {
 	from := n.Span.Line()
 	if n.Extent.Known() {
@@ -630,10 +666,10 @@ func extent(g *graph.Graph, n graph.Node) (int, int) {
 		}
 		return from, max(n.Extent.End.Line, from)
 	}
-	to := from + readMaxLines - 1
+	to := 0
 	for _, d := range g.FileDecls(n.File) {
 		if l := d.Span.Line(); l > from && d.Parent != n.ID && !isInside(g, d, n.ID) {
-			to = min(to, l-1)
+			to = l - 1
 			break
 		}
 	}
@@ -664,33 +700,43 @@ func isInside(g *graph.Graph, d graph.Node, owner string) bool {
 
 // sourceLines is lines from..to (to 0: the end) of the file at the
 // workspace-relative path, numbered "N| text", at most readMaxLines.
-func sourceLines(root, rel string, from, to int) ([]string, error) {
+func sourceLines(root, rel string, from, to int) (shown, error) {
+	sh := shown{file: rel, from: from, last: from - 1}
 	if root == "" {
-		return nil, errors.New("the graph names no workspace root to read sources from")
+		return sh, errors.New("the graph names no workspace root to read sources from")
 	}
 	clean := filepath.Clean(filepath.FromSlash(rel))
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return nil, fmt.Errorf("%s is outside the workspace", rel)
+		return sh, fmt.Errorf("%s is outside the workspace", rel)
 	}
 	f, err := os.Open(filepath.Join(root, clean))
 	if err != nil {
-		return nil, err
+		return sh, err
 	}
 	defer f.Close()
-	if to == 0 {
+	asked := to
+	if to == 0 || to-from >= readMaxLines {
 		to = from + readMaxLines - 1
 	}
-	to = min(to, from+readMaxLines-1)
 	width := len(strconv.Itoa(to))
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	var out []string
-	for i := 1; sc.Scan() && i <= to; i++ {
+	for i := 1; sc.Scan(); i++ {
+		if i > to {
+			if asked == 0 || asked > to {
+				sh.next = to + readMaxLines
+				if asked > 0 {
+					sh.next = min(sh.next, asked)
+				}
+			}
+			break
+		}
 		if i >= from {
-			out = append(out, fmt.Sprintf("%*d| %s", width, i, sc.Text()))
+			sh.lines = append(sh.lines, fmt.Sprintf("%*d| %s", width, i, sc.Text()))
+			sh.last = i
 		}
 	}
-	return out, sc.Err()
+	return sh, sc.Err()
 }
 
 // --- query ---

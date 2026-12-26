@@ -15,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/secrets"
+	"jumpkick.build/jk/internal/trust"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -194,11 +195,11 @@ func rewriteHeader(t *testing.T, path string, edit func(*keepHeader)) {
 	var descs []keptDesc
 	var entries []keptEntry
 	h := readHeader(t, path)
-	if ok, _ := readPlans(path, h, func(d keptDesc) { descs = append(descs, d) }, func(e keptEntry) { entries = append(entries, e) }); !ok {
+	if ok, _ := readPlans(path, h, func(d keptDesc) { descs = append(descs, d) }, func(keptHome) {}, func(e keptEntry) { entries = append(entries, e) }); !ok {
 		t.Fatal("the kept file does not read")
 	}
 	edit(&h)
-	if err := writePlans(path, h, descs, len(entries), func(i int) keptEntry { return entries[i] }); err != nil {
+	if err := writePlans(path, h, descs, nil, len(entries), func(i int) keptEntry { return entries[i] }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -301,18 +302,28 @@ func TestKeptStampsRoundTrip(t *testing.T) {
 	if err := os.WriteFile(f, []byte("a"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	list := filepath.Join(dir, trust.PluginsFileName) // a trust list others may write, on Unix
+	if err := os.WriteFile(list, []byte("plugins = []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(list, 0o666); err != nil {
+		t.Fatal(err)
+	}
 	s := newStampSet(time.Now(), "")
 	s.window = -1
+	if !s.addFile(list) || (runtime.GOOS != "windows" && s.files[list].untrusted == "") {
+		t.Fatalf("the trust list others may write: %+v", s.files[list])
+	}
 	if !s.addFile(f) || !s.addTree(dir) || !s.addFile(filepath.Join(dir, "absent")) {
 		t.Fatal("not stamped")
 	}
 	ks := keptStampsOf(s)
 	path := filepath.Join(t.TempDir(), "kept")
-	if err := writePlans(path, keepHeader{}, nil, 1, func(int) keptEntry { return keptEntry{Key: "k", Stamps: ks} }); err != nil {
+	if err := writePlans(path, keepHeader{}, nil, nil, 1, func(int) keptEntry { return keptEntry{Key: "k", Stamps: ks} }); err != nil {
 		t.Fatal(err)
 	}
 	var back keptStamps
-	if ok, _ := readPlans(path, keepHeader{}, func(keptDesc) {}, func(e keptEntry) { back = *e.Stamps }); !ok {
+	if ok, _ := readPlans(path, keepHeader{}, func(keptDesc) {}, func(keptHome) {}, func(e keptEntry) { back = *e.Stamps }); !ok {
 		t.Fatal("does not read back")
 	}
 	got := back.set()
@@ -475,7 +486,7 @@ func TestKeptFileReadOnlyWhole(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "kept")
 			if c.damage != nil {
-				if err := writePlans(path, h, []keptDesc{{Pack: "toy", Key: "d"}}, 3, entry); err != nil {
+				if err := writePlans(path, h, []keptDesc{{Pack: "toy", Key: "d"}}, nil, 3, entry); err != nil {
 					t.Fatal(err)
 				}
 				b, err := os.ReadFile(path)
@@ -488,7 +499,7 @@ func TestKeptFileReadOnlyWhole(t *testing.T) {
 			}
 			var descs []keptDesc
 			var got []keptEntry
-			ok, present := readPlans(path, c.want, func(d keptDesc) { descs = append(descs, d) }, func(e keptEntry) { got = append(got, e) })
+			ok, present := readPlans(path, c.want, func(d keptDesc) { descs = append(descs, d) }, func(keptHome) {}, func(e keptEntry) { got = append(got, e) })
 			if ok != c.ok || present != c.present {
 				t.Fatalf("ok %v present %v, want %v %v", ok, present, c.ok, c.present)
 			}
@@ -531,7 +542,7 @@ func TestPlanCacheWriteStreams(t *testing.T) {
 		t.Fatalf("writing a %d KiB file allocated %d KiB, want under a quarter of it", fi.Size()>>10, alloc>>10)
 	}
 	n := 0
-	if ok, _ := readPlans(path, keepHeader{}, func(keptDesc) {}, func(e keptEntry) {
+	if ok, _ := readPlans(path, keepHeader{}, func(keptDesc) {}, func(keptHome) {}, func(e keptEntry) {
 		if bytes.Equal(e.Result, result) {
 			n++
 		}

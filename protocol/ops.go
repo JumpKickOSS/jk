@@ -59,6 +59,9 @@ type StoragePart struct {
 	// Cache: the part is cache (jk can build or download it again): it counts against the
 	// limit and the retention pass may take it. A file linked into two parts counts in the first.
 	Cache bool `json:"cache,omitempty"`
+	// ReclaimableBytes is what of the git dependencies' part the limit may take now: not used within
+	// a day. The other parts do not say.
+	ReclaimableBytes int64 `json:"reclaimableBytes,omitempty"`
 }
 
 // CacheAccount is the cache against its limit: what the cache parts hold, the limit and where it
@@ -105,7 +108,7 @@ type CachePass struct {
 	Unmet string `json:"unmet,omitempty"`
 }
 
-// CacheTier is what the limit took from one tier (heavy, actions, go, packages, plan, graph,
+// CacheTier is what the limit took from one tier (heavy, actions, go, packages, plan, git, graph,
 // toolchains, in that order); the windows' removals are not in it.
 type CacheTier struct {
 	Name    string `json:"name"`

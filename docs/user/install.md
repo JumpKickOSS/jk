@@ -171,6 +171,13 @@ pwsh and powershell.
   `jk mcp` started through Scoop runs, `scoop uninstall jk` leaves Scoop's `jk.exe` behind: close
   the agent first. The formula has no `livecheck` block.
 - The macOS binaries are not notarized (a browser download is quarantined; `curl`, the installers
-  and Homebrew are not). On Windows the user service (`jk daemon install-service`, a Task
-  Scheduler task) does not restart a daemon that was killed.
+  and Homebrew are not).
+- On Windows the user service (`jk daemon install-service`, a Task Scheduler task at logon) is for
+  Windows 10 2004 (build 19041), Windows Server 2022, and later. Earlier builds (Windows 10 1809
+  and LTSC 2019, 1903, 1909, Server 2019) run the task with a console host that is said to drop
+  the quotes around a path, so a `jk.exe` or a `JK_HOME` with a space in its path would not start;
+  jk has not been tried there.
+- That task restarts a daemon that dies. A `jk.exe` that cannot be started at the logon (missing,
+  or held open by another program) is not tried again by itself: the next `jk` command starts the
+  task.
 - `jk activate` does not write an rc-file block.

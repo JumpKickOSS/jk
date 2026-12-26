@@ -1,6 +1,10 @@
 package mcp
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"strings"
+)
 
 // Tool is one MCP tool. Spec is the only place its wire name is written;
 // tools/list and tools/call both read it, so the two cannot drift.
@@ -104,12 +108,16 @@ func Envelope(typ string, fields Object, truncated bool, next any, hint string) 
 }
 
 // Structured is a result of an envelope with a one-line summary; an envelope
-// with an error field is flagged isError, so a failed action never reads as
-// success to a generic client.
+// with an error field is flagged isError and the text ends with the error, unless
+// the summary says it already: a host may show the model only the text, where
+// "workspace applied" must not stand for a refused edit.
 func Structured(envelope Object, summary string) Result {
 	r := Result{Text: summary, Structured: envelope}
 	if v, ok := envelope.Get("error"); ok && v != nil && v != "" {
 		r.IsError = true
+		if why := fmt.Sprint(v); !strings.Contains(summary, why) {
+			r.Text = strings.TrimSpace(summary) + ": " + why
+		}
 	}
 	return r
 }

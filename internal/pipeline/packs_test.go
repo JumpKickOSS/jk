@@ -586,6 +586,49 @@ func TestHostToolchainFromJobHints(t *testing.T) {
 	}
 }
 
+// An install an earlier daemon's job chose for a host is taken by the next one while it is there and
+// satisfies the request, whatever that daemon's own discovery finds, and its token then resolves.
+func TestHoldsHostTakesOnlyAnInstallThatFits(t *testing.T) {
+	root := t.TempDir()
+	hinted, found, old := filepath.Join(root, "client", "rt"), filepath.Join(root, "found", "rt"), filepath.Join(root, "old", "rt")
+	for home, version := range map[string]string{hinted: "3.2.0", found: "3.2.0", old: "2.9.0"} {
+		writeFiles(t, home, map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": version + "\n"})
+	}
+	d := staticDescriptor(t, found)
+	desc, _ := json.Marshal(d)
+	packs := filepath.Join(root, "packs")
+	writeFiles(t, filepath.Join(packs, "acme"), map[string]string{
+		"pack.json":     `{"pack":"acme","describe":"describe.json","host":{"argv":["${toolchain}/bin/acme"],"toolchain":"acmert","toolchainRequest":"3","memory":{"defaultBytes":1048576}}}`,
+		"describe.json": string(desc),
+	})
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{packs}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bg := context.Background()
+	defer p.Close(bg)
+	for _, c := range []struct {
+		name, kind, home string
+		want             bool
+	}{
+		{"the install the job named", "acmert", hinted, true},
+		{"one that no longer satisfies the request", "acmert", old, false},
+		{"one that is gone", "acmert", filepath.Join(root, "gone"), false},
+		{"a kind no pack describes", "other", hinted, false},
+	} {
+		if got := (resolver{p}).HoldsHost(bg, c.kind, "3", c.home); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	tok, err := resolver{p}.Identify(bg, "acmert", hinted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home, err := (resolver{p}).Resolve(bg, tok); err != nil || home != hinted {
+		t.Errorf("%s resolves to %s %v, want the held install %s", tok, home, err, hinted)
+	}
+}
+
 // An install the job's environment alone names, which a pack host runs on and then names as an
 // action's toolchain (the Java pack's own JDK for a javadoc or a jk run, ticket JK-R6VBD: JDK 25
 // only as JAVA_HOME, "toolchain:jdk:temurin-25.0.4.1 is not bound to an install"), resolves at

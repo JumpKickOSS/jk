@@ -282,10 +282,12 @@ func (fakeHostResolver) ResolveHost(_ context.Context, kind, request string) (st
 	return "/host/" + kind + "/" + request, nil
 }
 
+func (fakeHostResolver) HoldsHost(context.Context, string, string, string) bool { return true }
+
 // A worker runs on the action's toolchain of its kind, unless its pool names the level the worker
 // itself needs: then on an install satisfying that, as a pack host does.
 func TestWorkerToolchain(t *testing.T) {
-	m := &Manager{cfg: Config{Toolchains: fakeHostResolver{}}}
+	m := &Manager{cfg: Config{Toolchains: fakeHostResolver{}}, memo: newPlanMemo()}
 	cases := []struct {
 		name, request, action, want string
 	}{

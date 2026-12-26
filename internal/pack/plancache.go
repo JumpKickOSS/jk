@@ -25,6 +25,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/phases"
+	"jumpkick.build/jk/internal/trust"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -79,6 +80,9 @@ type planMemo struct {
 	entries map[string]*memoEntry
 	stats   PlanCacheStats
 	idents  map[string]string // pack -> its identity as the last plan took it (test/collect's keys)
+	// homes are the installs the last job with an environment chose for a host or a pool
+	// (Manager.hostHome); the file keeps them.
+	homes map[hostRequest]string
 	// after starts a settle's countdown; time.AfterFunc. Tests run the settle when they choose.
 	after func(time.Duration, func()) *time.Timer
 	// keep is the file the entries are kept in across daemons; nil keeps them in memory only.
@@ -95,7 +99,29 @@ type memoEntry struct {
 }
 
 func newPlanMemo() *planMemo {
-	return &planMemo{entries: map[string]*memoEntry{}, idents: map[string]string{}, after: time.AfterFunc}
+	return &planMemo{entries: map[string]*memoEntry{}, idents: map[string]string{}, homes: map[hostRequest]string{}, after: time.AfterFunc}
+}
+
+// hostRequest is what a pack asks of the install its host, or a pool of it, runs on.
+type hostRequest struct{ kind, request string }
+
+// chosenHome is the install the last job chose for the request; "" when none is known.
+func (pm *planMemo) chosenHome(kind, request string) string {
+	pm.load()
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	return pm.homes[hostRequest{kind, request}]
+}
+
+// choseHome notes the install a job chose for the request.
+func (pm *planMemo) choseHome(kind, request, home string) {
+	pm.load()
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	if q := (hostRequest{kind, request}); pm.homes[q] != home {
+		pm.homes[q] = home
+		pm.changed()
+	}
 }
 
 // get returns the stored answer under key when its stamps still hold; a stale entry is dropped.
@@ -732,6 +758,23 @@ type fileStamp struct {
 	exists bool
 	stamp  fstamp.Stamp
 	digest cas.Digest
+	// untrusted is why jkd refuses the file as a trust list ([trustRefusal]), "" for every other
+	// file and a list it takes.
+	untrusted string
+}
+
+// trustRefusal is why jkd would serve no entry of p, when p is a plugin trust list (trust/plugins),
+// and "" otherwise. An answer over the list depends on who may write it (owner, mode or ACL, its
+// directory's too on Windows) as much as on its bytes, and a permission alone moves neither the
+// bytes nor, for a directory's, the file's stamp: a check asks again each time.
+func trustRefusal(p string) string {
+	if filepath.Base(p) != trust.PluginsFileName {
+		return ""
+	}
+	if _, err := trust.LoadPlugins(filepath.Dir(p)); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 type dirStamp struct {
@@ -970,7 +1013,7 @@ func (s *stampSet) addFile(p string) bool {
 	if err != nil {
 		return false
 	}
-	s.files[p] = fileStamp{exists: true, stamp: st, digest: dg}
+	s.files[p] = fileStamp{exists: true, stamp: st, digest: dg, untrusted: trustRefusal(p)}
 	return true
 }
 
@@ -1251,6 +1294,9 @@ func (s *stampSet) moved() string {
 		if errors.Is(err, fs.ErrNotExist) != !f.exists {
 			return "file " + p + " appeared or went"
 		}
+		if err == nil && trustRefusal(p) != f.untrusted {
+			return "who may write the trust list " + p
+		}
 		if err == nil && f.exists && st != f.stamp {
 			if dg, _, err := cas.SumFile(p); err != nil || dg != f.digest {
 				return "file " + p
@@ -1317,7 +1363,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 			}
 			continue
 		}
-		if err != nil || !f.exists || fi.IsDir() {
+		if err != nil || !f.exists || fi.IsDir() || trustRefusal(p) != f.untrusted {
 			return false, nil
 		}
 		if st == f.stamp && !st.Racy(s.taken, s.win(st)) {
@@ -1328,7 +1374,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 			return false, nil
 		}
 		if !st.Racy(now, s.win(st)) {
-			renew().files[p] = fileStamp{exists: true, stamp: st, digest: dg}
+			renew().files[p] = fileStamp{exists: true, stamp: st, digest: dg, untrusted: f.untrusted}
 		}
 	}
 	for h, held := range s.holders {

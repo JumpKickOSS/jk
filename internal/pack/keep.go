@@ -233,6 +233,9 @@ type keptDesc struct {
 	Desc      []byte // JSON
 }
 
+// keptHome is an install a job chose (planMemo.homes).
+type keptHome struct{ Kind, Request, Home string }
+
 type keptEntry struct {
 	Key    string
 	Result []byte
@@ -260,6 +263,8 @@ type keptFile struct {
 	Exists bool
 	Stamp  fstamp.Stamp
 	Digest cas.Digest
+	// Untrusted is fileStamp.untrusted.
+	Untrusted string
 }
 
 type keptDir struct {
@@ -300,8 +305,9 @@ func (pm *planMemo) load() {
 	}
 	k.once.Do(func() {
 		descs := map[string]keptDesc{}
+		var homes []keptHome
 		var kept []keptEntry // whole or not at all
-		ok, present := readPlans(k.path, k.header, func(d keptDesc) { descs[d.Pack] = d }, func(e keptEntry) { kept = append(kept, e) })
+		ok, present := readPlans(k.path, k.header, func(d keptDesc) { descs[d.Pack] = d }, func(h keptHome) { homes = append(homes, h) }, func(e keptEntry) { kept = append(kept, e) })
 		pm.mu.Lock()
 		defer pm.mu.Unlock()
 		k.loaded = true
@@ -312,6 +318,11 @@ func (pm *planMemo) load() {
 			return
 		}
 		k.descs = descs
+		for _, h := range homes {
+			if q := (hostRequest{h.Kind, h.Request}); pm.homes[q] == "" {
+				pm.homes[q] = h.Home
+			}
+		}
 		for _, ke := range kept {
 			if _, have := pm.entries[ke.Key]; have || len(pm.entries) >= planMemoMax {
 				continue
@@ -322,14 +333,17 @@ func (pm *planMemo) load() {
 	})
 }
 
-// writePlans writes the plan cache's file at path: the header, the descriptors, the number of
-// entries, then each entry (entry(i), made as it is written).
-func writePlans(path string, h keepHeader, descs []keptDesc, n int, entry func(i int) keptEntry) error {
+// writePlans writes the plan cache's file at path: the header, the descriptors, the homes, the
+// number of entries, then each entry (entry(i), made as it is written).
+func writePlans(path string, h keepHeader, descs []keptDesc, homes []keptHome, n int, entry func(i int) keptEntry) error {
 	return writeKept(path, planKeepMagic, func(enc *gob.Encoder) error {
 		if err := enc.Encode(h); err != nil {
 			return err
 		}
 		if err := enc.Encode(descs); err != nil {
+			return err
+		}
+		if err := enc.Encode(homes); err != nil {
 			return err
 		}
 		if err := enc.Encode(n); err != nil {
@@ -344,9 +358,9 @@ func writePlans(path string, h keepHeader, descs []keptDesc, n int, entry func(i
 	})
 }
 
-// readPlans reads the plan cache's file writePlans wrote at path under h, giving each descriptor
-// and entry in turn.
-func readPlans(path string, h keepHeader, desc func(keptDesc), entry func(keptEntry)) (ok, present bool) {
+// readPlans reads the plan cache's file writePlans wrote at path under h, giving each descriptor,
+// home and entry in turn.
+func readPlans(path string, h keepHeader, desc func(keptDesc), home func(keptHome), entry func(keptEntry)) (ok, present bool) {
 	return readKept(path, planKeepMagic, h, func(dec *gob.Decoder) error {
 		var descs []keptDesc
 		if err := dec.Decode(&descs); err != nil {
@@ -354,6 +368,13 @@ func readPlans(path string, h keepHeader, desc func(keptDesc), entry func(keptEn
 		}
 		for _, d := range descs {
 			desc(d)
+		}
+		var homes []keptHome
+		if err := dec.Decode(&homes); err != nil {
+			return err
+		}
+		for _, h := range homes {
+			home(h)
 		}
 		var n int
 		if err := dec.Decode(&n); err != nil {
@@ -399,7 +420,7 @@ func (pm *planMemo) flushQuiet() {
 }
 
 // flush writes the memo's entries (not the private ones), the most recently used first up to
-// keepMaxBytes, and the descriptors of its packs' hosts, when something changed.
+// keepMaxBytes, the descriptors of its packs' hosts and the homes jobs chose, when something changed.
 func (pm *planMemo) flush() error {
 	k := pm.keep
 	if k == nil {
@@ -425,6 +446,10 @@ func (pm *planMemo) flush() error {
 		}
 	}
 	descs := maps.Clone(k.descs)
+	homes := make([]keptHome, 0, len(pm.homes))
+	for q, home := range pm.homes {
+		homes = append(homes, keptHome{Kind: q.kind, Request: q.request, Home: home})
+	}
 	pm.mu.Unlock()
 	if descs == nil {
 		descs = map[string]keptDesc{}
@@ -445,7 +470,7 @@ func (pm *planMemo) flush() error {
 		n++
 	}
 	// Each entry's stamps take the file's form only as it is written.
-	err := writePlans(k.path, k.header, kd, n, func(i int) keptEntry {
+	err := writePlans(k.path, k.header, kd, homes, n, func(i int) keptEntry {
 		s := all[i]
 		return keptEntry{Key: s.key, Result: s.e.result, Used: s.e.used.UnixNano(), Stamps: keptStampsOf(s.e.stamps)}
 	})
@@ -495,7 +520,7 @@ func keptStampsOf(s *stampSet) *keptStamps {
 	}
 	for _, p := range slices.Sorted(maps.Keys(s.files)) {
 		f := s.files[p]
-		ks.Files = append(ks.Files, keptFile{Path: p, Exists: f.exists, Stamp: f.stamp, Digest: f.digest})
+		ks.Files = append(ks.Files, keptFile{Path: p, Exists: f.exists, Stamp: f.stamp, Digest: f.digest, Untrusted: f.untrusted})
 		win(f.stamp)
 	}
 	for _, p := range slices.Sorted(maps.Keys(s.dirs)) {
@@ -530,7 +555,7 @@ func (ks *keptStamps) set() *stampSet {
 		}
 	}
 	for _, f := range ks.Files {
-		s.files[f.Path] = fileStamp{exists: f.Exists, stamp: f.Stamp, digest: f.Digest}
+		s.files[f.Path] = fileStamp{exists: f.Exists, stamp: f.Stamp, digest: f.Digest, untrusted: f.Untrusted}
 	}
 	for _, d := range ks.Dirs {
 		s.dirs[d.Path] = dirStamp{exists: d.Exists, listed: d.Listed, exact: d.Exact, refused: d.Refused, stamp: d.Stamp, listing: d.Listing}

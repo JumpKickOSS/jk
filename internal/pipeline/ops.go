@@ -207,6 +207,7 @@ var storageWhat = map[string]string{
 	"cache/packages": "package files laid down for builds",
 	"cache/packs":    "the packs' own caches",
 	"cache/go":       "the go command's cache index",
+	"cache/git":      "git dependencies: repositories and sources",
 	"cache/plan":     "planning answers kept across daemons",
 	"cache/digests":  "file digests kept across daemons",
 	"toolchains":     "toolchains jk installed",
@@ -273,8 +274,11 @@ func (p *Pipeline) StorageUsage(ctx context.Context, in protocol.StorageParams) 
 		if len(in.Parts) > 0 && !slices.Contains(in.Parts, name) && !slices.Contains(in.Parts, strings.TrimPrefix(name, "cache/")) {
 			continue
 		}
-		res.Parts = append(res.Parts, protocol.StoragePart{Name: name, Path: path, Bytes: b, Files: f,
-			What: storageWhat[name], Cache: cache[name]})
+		part := protocol.StoragePart{Name: name, Path: path, Bytes: b, Files: f, What: storageWhat[name], Cache: cache[name]}
+		if name == "cache/git" {
+			part.ReclaimableBytes = p.reclaimableGit(ctx)
+		}
+		res.Parts = append(res.Parts, part)
 		res.Bytes += b
 	}
 	return res, nil
@@ -385,6 +389,9 @@ func maintainNotes(rep MaintainReport) []string {
 		a.DeletedRecords, a.DeletedBlobs, a.SweptBlobs, humanBytes(a.FreedBytes+a.SweptBytes))}
 	if rep.Packages > 0 {
 		notes = append(notes, fmt.Sprintf("removed %d laid-down packages unused for 30 days", rep.Packages))
+	}
+	if rep.GitSources > 0 {
+		notes = append(notes, fmt.Sprintf("removed %d git repositories and sources unused for 30 days", rep.GitSources))
 	}
 	if rep.Toolchains > 0 {
 		notes = append(notes, fmt.Sprintf("removed %d toolchains jk installed, unused for 60 days", rep.Toolchains))
