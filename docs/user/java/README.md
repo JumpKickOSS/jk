@@ -35,6 +35,13 @@ assemble, image, release, audit, deny, deps, why, outdated, add, remove, update,
 repo, ide, vscode, sync, bsp (`packs/java/pack.json` `verbs`; `cmd/jk/harness.go`).
 
 `jk new` (alias `create`) and `jk init` make a project from a template (`jk template list`).
+**Moving a Maven or Gradle build to jk: run `jk import`, then ask a coding agent to finish.** The
+import carries over the common cases, which is most builds' most part (the aim is 80% and up). It
+cannot foresee every custom build script, plugin and quirk, and it does not pretend to: its report
+names what it left out. Hand the rest to your agent ("`jk import` has run; read its report, then make
+`jk build` and `jk test` pass, with the same tests as `mvn test` ran"). `jk skill import` tells the
+agent how to go about it. The old build's files stay where they are, so the two can be compared.
+
 `jk import` writes `jk.toml` from a Maven or Gradle build. Its first line says what it runs: a
 Gradle build's own scripts are evaluated to read the model (they are the project's code); a Maven
 build is read from its POMs, no Maven runs. The Gradle run gets a minimal environment: `PATH`,
@@ -43,8 +50,8 @@ Gradle reads itself stays reachable (a repository's login in `gradle.properties`
 home); a variable the build reads a login from does not pass unless you name it in your own
 configuration: `[import] env = ["ARTIFACTORY_USER", "ARTIFACTORY_PASSWORD"]` in
 `<home>/config.toml`, or `JK_IMPORT_ENV=ARTIFACTORY_USER,ARTIFACTORY_PASSWORD` in the shell that runs
-jk. jk's own secrets never pass. An agent's `import` over MCP is refused unless you allow it
-([../mcp.md](../mcp.md)).
+jk. jk's own secrets never pass. An agent's `import` over MCP runs as
+yours does ([../mcp.md](../mcp.md)).
 
 The Gradle a wrapper names is used only when its `distributionUrl` is the official distribution of
 that version (services.gradle.org, or the Gradle mirror in your `[mirrors]`), shared with jk's
