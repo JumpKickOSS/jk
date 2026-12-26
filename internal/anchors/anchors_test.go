@@ -203,3 +203,44 @@ func TestTail(t *testing.T) {
 		})
 	}
 }
+
+// An edit above a stale place moves it: the record follows the use to its new line, whether the graph
+// still shows it or (a mention, which links to nothing once no file defines the name) only the
+// text does, and drops it once the file no longer carries the name.
+func TestRecordFollowsAMovedPlace(t *testing.T) {
+	g0 := link(t, workspace)
+	files := with(workspace, map[string]string{".env": "SERVER_PORT=8080\nDB_URL=postgres://x\n"})
+	g1 := link(t, files)
+	var r Record
+	r.Update(g0, g1, []string{".env"}, nil)
+	places := func() []string {
+		var out []string
+		for _, p := range r.Places {
+			out = append(out, where(p))
+		}
+		slices.Sort(out)
+		return out
+	}
+	source := func(p string) ([]byte, error) { return []byte(files[p]), nil }
+	if got := places(); !slices.Equal(got, []string{"Dockerfile:2", "scripts/run.sh:2", "scripts/run.sh:3"}) {
+		t.Fatalf("after the rename: %v", got)
+	}
+	r.Places = append(r.Places, Place{Kind: "env", Old: "APP_PORT", File: "docs/setup.md", Line: 1, Edited: ".env", Anchor: "env:APP_PORT"})
+	files = with(files, map[string]string{
+		"scripts/run.sh": "#!/bin/sh\n# starts it\n\necho \"starting on ${APP_PORT}\"\nexec serve --db \"$DB_URL\" --port \"$APP_PORT\"\n",
+		"docs/setup.md":  "# Setup\n\nMY_APP_PORT is another.\nSet APP_PORT in .env.\n",
+	})
+	g2 := link(t, files)
+	r.Update(g1, g2, []string{"docs/setup.md", "scripts/run.sh"}, source)
+	if got := places(); !slices.Equal(got, []string{"Dockerfile:2", "docs/setup.md:4", "scripts/run.sh:4", "scripts/run.sh:5"}) {
+		t.Errorf("after lines above them: %v", got)
+	}
+	files = with(files, map[string]string{
+		"scripts/run.sh": "#!/bin/sh\n# starts it\n# now\n\necho \"starting on ${SERVER_PORT}\"\nexec serve --db \"$DB_URL\" --port \"$APP_PORT\"\n",
+		"docs/setup.md":  "# Setup\n\nMY_APP_PORT is another.\nSet SERVER_PORT in .env.\n",
+	})
+	r.Update(g2, link(t, files), []string{"docs/setup.md", "scripts/run.sh"}, source)
+	if got := places(); !slices.Equal(got, []string{"Dockerfile:2", "scripts/run.sh:6"}) {
+		t.Errorf("after fixing one use and the document: %v", got)
+	}
+}
