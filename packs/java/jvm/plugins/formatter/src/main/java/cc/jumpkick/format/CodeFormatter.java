@@ -28,9 +28,13 @@ import com.diffplug.spotless.scala.ScalaFmtStep;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -301,12 +305,8 @@ public final class CodeFormatter implements Plugin {
         if (r.bytes() != null) {
             Path file = r.file().toPath();
             try {
-                // An editor save since the read is the newer text: formatting the old one over it
-                // would lose the edit.
-                if (r.original() != null && !Arrays.equals(Files.readAllBytes(file), r.original())) {
-                    return new FileResult(r.file(), "error", "changed while it was formatted; left as it is");
-                }
-                writeAtomically(file, r.bytes());
+                String refused = writeAtomically(file, r.original(), r.bytes());
+                if (refused != null) return new FileResult(r.file(), "error", refused + "; left as it is");
             } catch (IOException e) {
                 return new FileResult(r.file(), "error", e.getMessage());
             }
@@ -317,11 +317,31 @@ public final class CodeFormatter implements Plugin {
 
     /**
      * {@code bytes} into {@code file} through a sibling temporary file moved over it, so a run
-     * killed mid-write leaves the file whole, old or new, never truncated.
+     * killed mid-write leaves the file whole, old or new, never truncated. The new bytes are on disk
+     * before the move, and the file is compared with {@code original}, what they were formatted from,
+     * right before it: an editor save since the read is the newer text. Answers why it wrote nothing,
+     * or null when it wrote.
      */
-    static void writeAtomically(Path link, byte[] bytes) throws IOException {
+    static @Nullable String writeAtomically(Path link, byte @Nullable [] original, byte[] bytes) throws IOException {
         // A symlinked source stays a link: its target is what is rewritten, keeping its mode.
-        AtomicWrites.replace(link.toRealPath(), bytes);
+        Path target = link.toRealPath();
+        if (!Files.isWritable(target)) return "read-only";
+        Path staged = AtomicWrites.staging(target);
+        boolean moved = false;
+        try {
+            try (FileChannel ch = FileChannel.open(staged, StandardOpenOption.WRITE)) {
+                AtomicWrites.writeFully(ch, ByteBuffer.wrap(bytes), 0);
+                ch.force(true);
+            }
+            if (original != null && !Arrays.equals(Files.readAllBytes(target), original)) {
+                return "changed while it was formatted";
+            }
+            AtomicWrites.moveInto(staged, target);
+            moved = true;
+            return null;
+        } finally {
+            if (!moved) Files.deleteIfExists(staged);
+        }
     }
 
     /**
@@ -387,6 +407,23 @@ public final class CodeFormatter implements Plugin {
         }
     }
 
+    /**
+     * The source {@code bytes} hold, or null when they are not UTF-8: decoding them anyway replaces
+     * each byte that is not with U+FFFD, which written back is the author's text lost.
+     */
+    private static @Nullable String decoded(byte[] bytes) {
+        try {
+            // A new decoder reports what it cannot read; new String(bytes, UTF_8) does not.
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            return null;
+        }
+    }
+
+    /** {@code bytes} for reading only, never to be written back: see {@link #decoded}. */
     private static String text(byte[] bytes) {
         return new String(bytes, StandardCharsets.UTF_8);
     }
@@ -649,8 +686,13 @@ public final class CodeFormatter implements Plugin {
             // be noticed downstream rather than written and stamped. Widening this needs a real lexer
             // per language, not a wider regex.
             byte[] input = original;
+            String source = decoded(original);
+            if (source == null) {
+                return new FileResult(
+                        ref.file(), "error", "not UTF-8; left as it is: convert it to UTF-8 to have it formatted");
+            }
             if (index != null && ref.kind() == Kind.JAVA) {
-                FqcnShortener.Result r = FqcnShortener.shorten(text(original), index.get(), syntax(ref.kind()));
+                FqcnShortener.Result r = FqcnShortener.shorten(source, index.get(), syntax(ref.kind()));
                 if (r.changed()) input = r.source().getBytes(StandardCharsets.UTF_8);
             }
 
