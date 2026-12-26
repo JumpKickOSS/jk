@@ -34,7 +34,7 @@
 //
 //   - Blobs are written 0400 (owner read-only) inside 0700 directories. Java wrote them with the
 //     process umask. Read-only is what makes the optional hard-link restore safe.
-//   - PutFile hashes the copy while writing it (one pass) for small files, and re-reads only a
+//   - PutFile hashes a small file in memory and puts those bytes, and re-reads only a staged
 //     clone. Java always copied and then re-read the staged file. The guarantee is the same: the
 //     blob's name is the hash of the bytes stored, whatever the source does meanwhile.
 //   - Staging names carry a random per-process nonce beside the pid.

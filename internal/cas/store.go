@@ -10,7 +10,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -218,6 +220,7 @@ func (s *Store) PutBytes(b []byte) (Info, error) {
 	if info, ok := s.reuse(d, target, int64(len(b))); ok {
 		return info, nil
 	}
+	t := phases.Clock()
 	shard := filepath.Dir(target)
 	if err := ensureShard(shard); err != nil {
 		return Info{}, err
@@ -234,6 +237,7 @@ func (s *Store) PutBytes(b []byte) (Info, error) {
 		os.Remove(tmp)
 		return Info{}, werr
 	}
+	phases.Kept.Write.Since(t)
 	return s.place(tmp, d, int64(len(b)))
 }
 
@@ -260,10 +264,13 @@ func (s *Store) stream(r io.Reader, want *Digest) (Info, error) {
 	return s.place(tmp, d, n)
 }
 
-// PutFile stores a copy of the file at src under the digest of the bytes the copy took. The copy
-// is staged first and the staged file, which nothing else writes, is what is hashed, so a source
-// rewritten during the put is stored under the hash of what was copied, never under another.
-// Never links: tools rewrite their outputs in place and must not reach a blob. Large files are
+// PutFile stores a copy of the file at src under the digest of the bytes the copy took: what is
+// hashed is what is stored, never the source again, so a source rewritten during the put is stored
+// under the hash of what was copied, never under another. Never links: tools rewrite their outputs
+// in place and must not reach a blob. A small file is read into memory and put from there, which
+// stages it in its blob's own folder; staging every one in a folder they share, from every lane at
+// once, was most of a small blob's cost on NTFS, and a file whose blob is there already writes
+// nothing. A large one is staged first, since its folder is known only once it is hashed, and is
 // cloned where the filesystem can (the clone shares extents with the source until either side is
 // written, and is as safe as a copy from an in-place rewrite).
 func (s *Store) PutFile(src string) (Info, error) {
@@ -273,6 +280,21 @@ func (s *Store) PutFile(src string) (Info, error) {
 	}
 	if !fi.Mode().IsRegular() {
 		return Info{}, fmt.Errorf("cas: %s is not a regular file", src)
+	}
+	if fi.Size() < CloneMinBytes {
+		buf := smallFiles.Get().(*[]byte)
+		defer smallFiles.Put(buf)
+		*buf = slices.Grow((*buf)[:0], int(fi.Size())+1)
+		b, whole, err := readSmall(src, (*buf)[:fi.Size()+1])
+		if testHookStaged != nil {
+			testHookStaged()
+		}
+		if err != nil {
+			return Info{}, err
+		}
+		if whole {
+			return s.PutBytes(b)
+		}
 	}
 	tmp := stagingName(s.shaRoot, "file")
 	var d Digest
@@ -290,6 +312,24 @@ func (s *Store) PutFile(src string) (Info, error) {
 		return Info{}, err
 	}
 	return s.place(tmp, d, n)
+}
+
+var smallFiles = sync.Pool{New: func() any { return new([]byte) }}
+
+// readSmall reads the file at p into buf, which is longer than the file was; whole is false when it is
+// not now.
+func readSmall(p string, buf []byte) (b []byte, whole bool, err error) {
+	defer phases.Kept.Read.Since(phases.Clock())
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	n, err := io.ReadFull(f, buf)
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return buf[:n], true, nil
+	}
+	return nil, false, err
 }
 
 // testHookStaged, when set, runs in PutFile between the copy and its hash.
