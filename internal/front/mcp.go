@@ -1,7 +1,9 @@
 package front
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -132,7 +134,7 @@ func (m *mcpBackends) Submit(_ context.Context, spec tools.JobSpec) (int64, erro
 	}
 	// The same job already running, in the same environment: its id, so a second build waits on it.
 	for _, j := range m.d().LiveJobs() {
-		if j.Verb == p.Verb && j.Dir == p.Dir && sameRequest(j.Request.Build, p.Build) && maps.Equal(j.Request.Env, p.Env) {
+		if sameJob(j.Request, p) {
 			return j.ID, nil
 		}
 	}
@@ -215,18 +217,29 @@ func agentEnv(env map[string]string) map[string]string {
 	return out
 }
 
+// sameJob reports whether the live job asked for in live is the one p asks for: the verb, the
+// project by its real path (a client may name it through a link), the arguments, the environment and
+// the whole request.
+func sameJob(live, p protocol.SubmitParams) bool {
+	return live.Verb == p.Verb && (live.Dir == p.Dir || osfile.RealPath(live.Dir) == osfile.RealPath(p.Dir)) &&
+		bytes.Equal(live.Args, p.Args) && maps.Equal(live.Env, p.Env) && sameRequest(live.Build, p.Build)
+}
+
+// sameRequest compares two requests as they are sent, so a field added to BuildRequest counts and an
+// empty list is the absent one; no request is the empty one.
 func sameRequest(a, b *protocol.BuildRequest) bool {
-	if a == nil || b == nil {
-		return a == b
+	enc := func(r *protocol.BuildRequest) []byte {
+		if r == nil {
+			r = &protocol.BuildRequest{}
+		}
+		text, err := json.Marshal(r)
+		if err != nil {
+			return nil
+		}
+		return text
 	}
-	if !slices.Equal(a.Members, b.Members) || a.SkipTests != b.SkipTests || !slices.Equal(a.SkipKinds, b.SkipKinds) || a.MembersOnly != b.MembersOnly || a.Workers != b.Workers || a.Check != b.Check || a.FreshenLock != b.FreshenLock || a.Relock != b.Relock ||
-		!slices.Equal(a.Update, b.Update) || !slices.Equal(a.LockMembers, b.LockMembers) || (a.Publish == nil) != (b.Publish == nil) || (a.Publish != nil && *a.Publish != *b.Publish) ||
-		(a.Tests == nil) != (b.Tests == nil) {
-		return false
-	}
-	return a.Tests == nil || (slices.Equal(a.Tests.Containers, b.Tests.Containers) && slices.Equal(a.Tests.Cases, b.Tests.Cases) &&
-		slices.Equal(a.Tests.Suites, b.Tests.Suites) && slices.Equal(a.Tests.IncludeTags, b.Tests.IncludeTags) &&
-		slices.Equal(a.Tests.ExcludeTags, b.Tests.ExcludeTags))
+	x, y := enc(a), enc(b)
+	return x != nil && bytes.Equal(x, y)
 }
 
 // Wait returns once the job settled and its record is written.

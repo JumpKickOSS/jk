@@ -2,8 +2,12 @@ package front
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -265,4 +269,83 @@ func TestTestCompilesFailedOver(t *testing.T) {
 	if line := tc.failedOver("/ws", map[string][]string{"other": {"other/O.x"}}); line != "" {
 		t.Errorf("for another member: %s", line)
 	}
+}
+
+// A build an agent asks for joins a running job only when that job is the one asked for: every field
+// of the request counts, one added later too, and the project is compared by its real path.
+func TestJoinOnlyTheSameJob(t *testing.T) {
+	dir := t.TempDir()
+	base := func() protocol.SubmitParams {
+		return protocol.SubmitParams{Verb: "build", Dir: dir, Env: map[string]string{"A": "1"}, Build: &protocol.BuildRequest{Members: []string{"impl"}, Tests: &protocol.TestSelection{Suites: []string{"unit"}}}}
+	}
+	if live := base(); !sameJob(live, base()) {
+		t.Errorf("the same job is not the same")
+	}
+	// How a client writes nothing, and who asked, change nothing.
+	live := base()
+	live.Build.SkipKinds, live.Origin, live.Trigger, live.Detach = []string{}, "cli", "manual", false
+	if !sameJob(live, base()) {
+		t.Errorf("an empty list is another job")
+	}
+	none, empty := base(), base()
+	none.Build, empty.Build = nil, &protocol.BuildRequest{}
+	if !sameJob(none, empty) {
+		t.Errorf("no request is not the empty one")
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err == nil {
+		live := base()
+		live.Dir = link
+		if !sameJob(live, base()) {
+			t.Errorf("the project named through a link is another job")
+		}
+	}
+	for name, change := range map[string]func(p *protocol.SubmitParams){
+		"verb": func(p *protocol.SubmitParams) { p.Verb = "test" },
+		"dir":  func(p *protocol.SubmitParams) { p.Dir = filepath.Join(dir, "x") },
+		"env":  func(p *protocol.SubmitParams) { p.Env = nil },
+		"args": func(p *protocol.SubmitParams) { p.Args = json.RawMessage(`{"a":1}`) },
+	} {
+		live := base()
+		change(&live)
+		if sameJob(live, base()) {
+			t.Errorf("another %s is the same job", name)
+		}
+	}
+	// Each field of the request and of its test selection, set in the running job alone.
+	each := func(typ reflect.Type, field func(*protocol.BuildRequest) reflect.Value) {
+		for i := range typ.NumField() {
+			live := base()
+			f := field(live.Build).Field(i)
+			f.Set(another(f))
+			if sameJob(live, base()) {
+				t.Errorf("a job with another %s.%s is taken for this one", typ.Name(), typ.Field(i).Name)
+			}
+		}
+	}
+	each(reflect.TypeFor[protocol.BuildRequest](), func(r *protocol.BuildRequest) reflect.Value { return reflect.ValueOf(r).Elem() })
+	each(reflect.TypeFor[protocol.TestSelection](), func(r *protocol.BuildRequest) reflect.Value { return reflect.ValueOf(r.Tests).Elem() })
+}
+
+// another is a value of v's type that v does not hold.
+func another(v reflect.Value) reflect.Value {
+	n := reflect.New(v.Type()).Elem()
+	switch v.Kind() {
+	case reflect.Bool:
+		n.SetBool(!v.Bool())
+	case reflect.Int:
+		n.SetInt(v.Int() + 1)
+	case reflect.String:
+		n.SetString(v.String() + "x")
+	case reflect.Slice:
+		n.Set(reflect.MakeSlice(v.Type(), v.Len()+1, v.Len()+1))
+	case reflect.Map:
+		n.Set(reflect.MakeMap(v.Type()))
+		n.SetMapIndex(reflect.ValueOf("x"), reflect.ValueOf(json.RawMessage(`1`)))
+	case reflect.Pointer:
+		if v.IsNil() {
+			n.Set(reflect.New(v.Type().Elem()))
+		}
+	}
+	return n
 }
