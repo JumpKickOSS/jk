@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.plugin.build.KeyProbe;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
 import java.util.List;
@@ -39,6 +40,25 @@ class PluginsTest {
                 null,
                 false,
                 null);
+    }
+
+    /** A source generator with {@code probe} as its key probe. */
+    static TaskDecl probed(@Nullable KeyProbe probe) {
+        return new TaskDecl(
+                "gen",
+                List.of(),
+                List.of("config"),
+                List.of("generated/gen"),
+                List.of(),
+                List.of(),
+                List.of("generated/gen"),
+                List.of(),
+                List.of(),
+                List.of(),
+                null,
+                null,
+                false,
+                probe);
     }
 
     @Test

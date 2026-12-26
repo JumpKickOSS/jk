@@ -283,6 +283,7 @@ public final class PackWorkerMain {
             case "test" -> new CaseRun(x, spec, call).run();
             case "format" -> format(x, spec);
             case PluginFork.OP -> PluginFork.step(x, spec);
+            case KeyProbes.OP -> KeyProbes.run(x, spec);
             case PluginFork.OP_PACKAGE -> PluginFork.packageArtifact(x, spec);
             case SourceTemplates.OP -> SourceTemplates.run(x, spec);
             case BuildLogic.OP -> BuildLogic.run(x, spec);

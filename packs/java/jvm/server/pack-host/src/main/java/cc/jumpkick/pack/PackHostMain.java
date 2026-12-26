@@ -734,6 +734,7 @@ public final class PackHostMain {
         private static List<Object> stepKinds() {
             return J.list(
                     J.obj("kind", Plugins.KIND_STEP, "label", "plugin step", "stage", "generate"),
+                    J.obj("kind", KeyProbes.KIND, "label", "key probe", "stage", "generate"),
                     J.obj("kind", SourceTemplates.KIND, "label", "source templates", "stage", "generate"),
                     J.obj("kind", BuildLogic.KIND, "label", "build logic", "stage", "generate"),
                     // A member's main compiles may run while the resolve runs (Planner.early), for

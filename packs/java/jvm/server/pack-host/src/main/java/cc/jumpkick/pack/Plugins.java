@@ -453,14 +453,18 @@ final class Plugins {
                         compileClasspathInputs,
                         repos);
                 List<String> keyed = new ArrayList<>(in.keyed());
+                String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
                 Map<String, Object> extras;
+                Map<String, Object> probe;
                 try {
                     extras = stepTools(tools, m, b, id, step, r.lock(), repos, picked, keyed);
+                    probe = KeyProbes.plan(
+                            m, id, a.config().env(), code, step, extras, in.ins(), toolchain, forkHome, packCode);
                 } catch (IOException | RuntimeException e) {
                     errors.add("[" + a.manifest().path() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
                 }
-                String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
+                if (probe != null) actions.add(probe);
                 actions.add(stepAction(
                         m,
                         b,
@@ -565,6 +569,7 @@ final class Plugins {
      */
     static @Nullable String nativeUnsupported(TaskDecl step) {
         if (step.transforms()) return "replaces the compiled classes";
+        if (step.keyProbe() != null) return "reads a live input, which jk native does not probe";
         if (!step.contributesSources().isEmpty()) return "contributes sources, which the compile would have read";
         if (feedsTestJvm(step) || step.testOnly()) return "contributes to the test JVM";
         String unread = unread(step, true);
