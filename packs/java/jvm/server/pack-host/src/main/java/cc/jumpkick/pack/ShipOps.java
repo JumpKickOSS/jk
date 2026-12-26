@@ -143,7 +143,7 @@ final class ShipOps {
         }
         sources.sort(null);
         List<Path> classpath = new ArrayList<>(x.inputs("classes"));
-        classpath.addAll(x.inputs("classpath"));
+        classpath.addAll(PluginProvided.compileClasspath(x, spec));
         Path scratch = Files.createTempDirectory(jar.getParent(), ".javadoc-");
         try {
             Path doc = Files.createDirectories(scratch.resolve("apidocs"));
