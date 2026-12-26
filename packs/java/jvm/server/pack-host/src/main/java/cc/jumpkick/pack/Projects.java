@@ -146,8 +146,7 @@ final class Projects {
                 params,
                 true,
                 dir.toString(),
-                J.str(p, "dir", parent.toString()),
-                null);
+                J.str(p, "dir", parent.toString()));
         Supplier<RepoGroup> repos =
                 () -> standalone ? Tools.repositories(jkd.get()) : Resolutions.forNewMember(parent, jkd.get());
         if (J.bool(p, "dryRun")) {

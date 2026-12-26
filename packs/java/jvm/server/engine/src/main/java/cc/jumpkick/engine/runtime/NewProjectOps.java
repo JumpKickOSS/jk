@@ -4,7 +4,6 @@ package cc.jumpkick.engine.runtime;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkTemplatesConfig;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.docs.AgentChoice;
 import cc.jumpkick.giter8.Giter8Apply;
 import cc.jumpkick.giter8.Giter8Maven;
 import cc.jumpkick.giter8.Giter8ShortNames;
@@ -68,8 +67,6 @@ public final class NewProjectOps {
      * template path resolves against (as it does when the form is built); {@code null} means
      * {@code parentDir}. A {@code standalone} project with no {@code java} answer targets the
      * machine's default JDK ({@link NewProjectJava}); a module keeps whatever its caller sent.
-     * {@code agents} is the agents setting a standalone project is wired for ({@link
-     * NewProjectAgents}); null wires nothing, and a module is never wired, its workspace root is.
      */
     public record Request(
             @Nullable String name,
@@ -82,36 +79,7 @@ public final class NewProjectOps {
             Map<String, String> templateParams,
             boolean relaxParent,
             @Nullable String targetDir,
-            @Nullable String cwd,
-            @Nullable AgentChoice agents) {
-        /** As the canonical shape, wiring no agent files. */
-        public Request(
-                @Nullable String name,
-                @Nullable String parentDir,
-                @Nullable String group,
-                @Nullable String lang,
-                @Nullable String layout,
-                @Nullable String template,
-                boolean standalone,
-                Map<String, String> templateParams,
-                boolean relaxParent,
-                @Nullable String targetDir,
-                @Nullable String cwd) {
-            this(
-                    name,
-                    parentDir,
-                    group,
-                    lang,
-                    layout,
-                    template,
-                    standalone,
-                    templateParams,
-                    relaxParent,
-                    targetDir,
-                    cwd,
-                    null);
-        }
-
+            @Nullable String cwd) {
         /** HTTP compact shape: a standalone project, relative template paths against {@code parentDir}. */
         public Request(
                 @Nullable String name,
@@ -121,10 +89,6 @@ public final class NewProjectOps {
                 @Nullable String layout,
                 @Nullable String template) {
             this(name, parentDir, group, lang, layout, template, true, Map.of(), false, null, null);
-        }
-
-        private boolean wired() {
-            return standalone && agents != null;
         }
     }
 
@@ -186,8 +150,7 @@ public final class NewProjectOps {
     /**
      * The exact file set a create would produce, discovered by scaffolding into a scratch
      * directory and deleting it — never a guessed list, and the real target is untouched. Runs
-     * the same validation as {@link #create}, so an occupied target refuses here too. The agent
-     * files a create would wire are listed with the template's.
+     * the same validation as {@link #create}, so an occupied target refuses here too.
      */
     public static Preview preview(Request req) throws IOException {
         return preview(req, () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
@@ -202,7 +165,6 @@ public final class NewProjectOps {
         Path probe = scratch.resolve(prep.name());
         try {
             scaffoldInto(prep, probe);
-            if (req.wired()) NewProjectAgents.wire(probe, Objects.requireNonNull(req.agents()));
             List<String> files = new ArrayList<>();
             PathUtil.forEachRegularFile(
                     probe,

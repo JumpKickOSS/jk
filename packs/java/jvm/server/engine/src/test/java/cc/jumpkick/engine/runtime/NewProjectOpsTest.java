@@ -44,8 +44,7 @@ class NewProjectOpsTest {
         Path root = result.path();
         assertThat(root).isEqualTo(temp.resolve("widget"));
         assertThat(root.resolve("jk.toml")).exists();
-        assertThat(root.resolve("AGENTS.md")).exists();
-        assertThat(Files.readString(root.resolve("AGENTS.md"))).contains("jk skill");
+        assertThat(root.resolve(".gitignore")).exists();
         String toml = Files.readString(root.resolve("jk.toml"));
         assertThat(toml).contains("name = \"widget\"").contains("group = \"com.acme\"");
         assertThat(toml).contains("main = \"com.acme.Main\"");
@@ -188,8 +187,8 @@ class NewProjectOpsTest {
     }
 
     @Test
-    void template_apply_seeds_agents_md_when_missing(@TempDir Path temp) throws Exception {
-        Path g8 = temp.resolve("seed-agents.g8");
+    void template_apply_seeds_a_gitignore_and_leaves_the_agent_guide_to_jkd(@TempDir Path temp) throws Exception {
+        Path g8 = temp.resolve("seed.g8");
         Files.createDirectories(g8.resolve("src/main/g8"));
         Files.writeString(g8.resolve("default.properties"), "name=demo\n");
         Files.writeString(g8.resolve("src/main/g8/jk.toml"), "name = \"$name$\"\n");
@@ -203,8 +202,8 @@ class NewProjectOpsTest {
                 "traditional",
                 g8.toAbsolutePath().toString()));
         assertThat(result.path().resolve("jk.toml")).exists();
-        assertThat(result.path().resolve("AGENTS.md")).exists();
-        assertThat(Files.readString(result.path().resolve("AGENTS.md"))).contains("jk skill");
+        assertThat(result.path().resolve(".gitignore")).exists();
+        assertThat(result.path().resolve("AGENTS.md")).doesNotExist();
     }
 
     @Test
