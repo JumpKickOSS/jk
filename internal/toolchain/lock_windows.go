@@ -19,11 +19,6 @@ func tryLock(f *os.File) (bool, error) {
 	return err == nil, err
 }
 
-// lockWait takes an exclusive lock on f, blocking until it is free.
-func lockWait(f *os.File) error {
-	return windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, new(windows.Overlapped))
-}
-
 // tryLockShared takes a shared lock on f without blocking: any number of shared holders, none
 // while an exclusive one has it (LockFileEx without LOCKFILE_EXCLUSIVE_LOCK). ok is false when an
 // exclusive holder has it.

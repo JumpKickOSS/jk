@@ -31,6 +31,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/secrets"
 )
@@ -85,8 +86,7 @@ type Store struct {
 	// Git is the program; "" is "git" on PATH.
 	Git string
 
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex
+	mu sync.Mutex
 	// held is, by tree directory, what its last full check saw (held.go): a later use whose
 	// stamps all hold stats the tree, without reading its record or listing its folders.
 	held map[string]*heldTree
@@ -172,7 +172,11 @@ func (s *Store) Resolve(ctx context.Context, env []string, url string, ref Ref) 
 		return "", err
 	}
 	key := urlKey(url)
-	defer s.lock(key)()
+	unlock, err := s.lock(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	db, err := s.mirror(ctx, env, key)
 	if err != nil {
 		return "", err
@@ -208,7 +212,11 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 		return Fetched{}, fmt.Errorf("git %s: %q is no full commit id", url, commit)
 	}
 	key := urlKey(url)
-	defer s.lock(key)()
+	unlock, err := s.lock(ctx, key)
+	if err != nil {
+		return Fetched{}, err
+	}
+	defer unlock()
 	dir := filepath.Join(s.Dir, "co", key, commit)
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		_ = os.Remove(recordPath(dir)) // the tree deleted: laid down again below
@@ -228,7 +236,6 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 		if offline {
 			return Fetched{}, fmt.Errorf("git %s: commit %s is not on this machine, and the job is offline: run it once online", url, commit)
 		}
-		var err error
 		if db, err = s.mirror(ctx, env, key); err != nil {
 			return Fetched{}, err
 		}
@@ -256,20 +263,15 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 	return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
 }
 
-// lock holds key's repository (its mirror and trees) for the caller, which runs the answer.
-func (s *Store) lock(key string) func() {
-	s.mu.Lock()
-	if s.locks == nil {
-		s.locks = map[string]*sync.Mutex{}
+// lock holds key's repository (its mirror and trees) for the caller, against every other job and
+// every other process on the store, until the caller runs the answer. A caller that waits for it
+// gives up when ctx ends.
+func (s *Store) lock(ctx context.Context, key string) (func(), error) {
+	dir := filepath.Join(s.Dir, "lock")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
 	}
-	l := s.locks[key]
-	if l == nil {
-		l = &sync.Mutex{}
-		s.locks[key] = l
-	}
-	s.mu.Unlock()
-	l.Lock()
-	return l.Unlock
+	return cas.LockFileContext(ctx, filepath.Join(dir, key))
 }
 
 func (s *Store) exists(db string) bool {
@@ -294,8 +296,11 @@ func (s *Store) mirror(ctx context.Context, env []string, key string) (string, e
 }
 
 // fetchFlags check every object a fetch brings (a malformed tree, a .git entry, a symlink out of
-// the tree are refused there) and keep git from pruning what a pin names.
-var fetchFlags = []string{"-c", "fetch.fsckObjects=true", "-c", "transfer.fsckObjects=true", "-c", "gc.auto=0"}
+// the tree are refused there), keep git from pruning what a pin names, and have it give up on an
+// HTTP server that sends nothing for two minutes. A server at work on a large repository sends a
+// few bytes every five seconds.
+var fetchFlags = []string{"-c", "fetch.fsckObjects=true", "-c", "transfer.fsckObjects=true", "-c", "gc.auto=0",
+	"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=120"}
 
 func (s *Store) fetch(ctx context.Context, env []string, db, url string) error {
 	args := append(slices.Clone(fetchFlags), "fetch", "--quiet", "--prune", "--no-tags", "--end-of-options", url,
@@ -325,7 +330,7 @@ func (s *Store) git(ctx context.Context, env []string, db string, args ...string
 	cmd := s.command(ctx, env, db, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := proc.RunGroup(cmd); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -338,6 +343,8 @@ func (s *Store) git(ctx context.Context, env []string, db string, args ...string
 	return stdout.String(), nil
 }
 
+// command is git with args on the mirror db, for proc.StartGroup or RunGroup: git fetches by helper
+// processes (git-remote-https, ssh, index-pack), and the end of ctx ends them all.
 func (s *Store) command(ctx context.Context, env []string, db string, args ...string) *exec.Cmd {
 	prog := s.Git
 	if prog == "" {

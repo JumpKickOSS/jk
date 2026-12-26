@@ -76,65 +76,35 @@ func (st *store) mkdir(parts ...string) (string, error) {
 	return p, os.MkdirAll(p, 0o700)
 }
 
-// lock takes the cross-process lock of one install, blocking while another process or goroutine
-// holds it. The blocking call cannot be interrupted, so it runs on its own goroutine: when ctx
-// ends first, lock returns and that goroutine lets go of the lock as soon as it gets it.
+// lock takes the cross-process lock of one install, waiting while another process or goroutine
+// holds it, until ctx ends (cas.LockFileContext).
 func (st *store) lock(ctx context.Context, kind, id string) (func(), error) {
-	dir, err := st.mkdir(locksDir, kind)
+	path, err := st.lockPath(kind, id)
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, id+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	release := func() { unlock(f); f.Close() }
-	ok, err := tryLock(f)
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	if ok {
-		return release, nil
+	if release, ok, err := cas.TryLockFile(path); ok || err != nil {
+		return release, err
 	}
 	if st.waiting != nil {
 		st.waiting()
 	}
-	done := make(chan error, 1)
-	go func() { done <- lockWait(f) }()
-	select {
-	case err := <-done:
-		if err != nil {
-			f.Close()
-			return nil, err
-		}
-		return release, nil
-	case <-ctx.Done():
-		go func() {
-			if <-done == nil {
-				unlock(f)
-			}
-			f.Close()
-		}()
-		return nil, ctx.Err()
-	}
+	return cas.LockFileContext(ctx, path)
 }
 
 // tryLockNow takes the lock only if it is free.
 func (st *store) tryLockNow(kind, id string) (func(), bool) {
+	path, err := st.lockPath(kind, id)
+	if err != nil {
+		return nil, false
+	}
+	release, ok, err := cas.TryLockFile(path)
+	return release, ok && err == nil
+}
+
+func (st *store) lockPath(kind, id string) (string, error) {
 	dir, err := st.mkdir(locksDir, kind)
-	if err != nil {
-		return nil, false
-	}
-	f, err := os.OpenFile(filepath.Join(dir, id+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, false
-	}
-	if ok, err := tryLock(f); err != nil || !ok {
-		f.Close()
-		return nil, false
-	}
-	return func() { unlock(f); f.Close() }, true
+	return filepath.Join(dir, id+".lock"), err
 }
 
 func readMarker(treeRoot string) (*Marker, error) {

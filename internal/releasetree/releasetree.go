@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -355,17 +354,9 @@ func gitOutput(ctx context.Context, dir string, args ...string) (out, said strin
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	cmd.WaitDelay = gitDrain
-	sweep := proc.OwnGroup(cmd)
-	err = cmd.Run()
-	switch {
-	case errors.Is(err, exec.ErrWaitDelay):
-		err = nil // git ended well, and what it started keeps its output open
-	case err != nil && ctx.Err() == nil && limited.Err() != nil:
-		sweep()
+	if err = proc.RunGroup(cmd); err != nil && ctx.Err() == nil && limited.Err() != nil {
 		e.Reset() // what a filter said before it hung is not the reason
 		err = fmt.Errorf("git %s did not end within %s (a filter or a hook of the repository that hangs?)", args[0], gitLimit)
-	case err != nil && ctx.Err() != nil:
-		sweep()
 	}
 	return o.String(), e.String(), err
 }
