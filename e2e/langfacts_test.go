@@ -113,6 +113,52 @@ func TestJavaGraphKotlinExact(t *testing.T) {
 	}
 }
 
+// What kotlinc hides from the classes it writes, each shape with what its usages say: the use
+// is listed, and the answer says complete only where every use was read. An inline function's or a
+// constant's list may lack one, so it never does; an operator's and a delegate's are leads.
+func TestJavaGraphKotlinHidden(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langfactshidden")
+	defer keepTree(t, e, dir, "langfactshidden")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
+	}
+	for _, c := range []struct {
+		shape, address, site string // site "" when no trace of the use is left
+		complete             bool
+		why                  string
+	}{
+		{"inline function", "twice", "Uses.kt:4", false, "the compiler may leave no trace of a use of"},
+		{"inline reified function", "kindOf", "Uses.kt:5", false, "the compiler may leave no trace of a use of"},
+		{"constant", "LIMIT", "", false, "the compiler may leave no trace of a use of"},
+		{"default argument", "pad", "Uses.kt:6", true, ""},
+		{"extension function", "shout", "Uses.kt:7", true, ""},
+		{"value-class parameter", "pay", "Uses.kt:8", true, ""},
+		{"@JvmName", "spelledInKotlin", "Uses.kt:9", false, "the compiler may leave no trace of a use of"},
+		{"operator", "Grid.get", "Uses.kt:11", false, "matched by name"},
+		{"delegated property", "Once.getValue", "Hidden.kt:15", false, "matched by name"},
+		{"accessor from Java", "Grid.getSize", "Reader.java:5", true, ""},
+	} {
+		t.Run(c.shape, func(t *testing.T) {
+			r := e.jk(dir, "code", "usages", c.address, "-v")
+			out := r.stdout + r.stderr
+			t.Logf("jk code usages %s (exit %d):\n%s", c.address, r.code, out)
+			if r.code != 0 || !strings.Contains(out, c.site) {
+				t.Errorf("want a use at %s", c.site)
+			}
+			if got := strings.Contains(out, "\nComplete:"); got != c.complete || !strings.Contains(out, c.why) {
+				t.Errorf("complete %v, want %v (because %q)", got, c.complete, c.why)
+			}
+		})
+	}
+	// A delete of one whose uses may be missing changes nothing.
+	r := e.jk(dir, "code", "delete", "LIMIT")
+	t.Logf("jk code delete LIMIT (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
+	if k := readFile(t, filepath.Join(dir, "src/main/kotlin/com/example/Hidden.kt")); r.code == 0 || !strings.Contains(k, "const val LIMIT") {
+		t.Errorf("a safe delete of a constant Kotlin reads went through (exit %d)", r.code)
+	}
+}
+
 // Groovy's facts: a statically compiled call is bound, and so is a dynamic one the code decides (a
 // static call of the only method of its name and arity); Java calls Groovy, Groovy calls Java.
 // TestJavaGraphGroovyDynamicCalls has the calls that stay dynamic.

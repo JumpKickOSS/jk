@@ -226,6 +226,12 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   wrote, and an edited file is unread until the next build; Scala has none. A Groovy field another
   member's compile does not write is still graded `inferred` unless it is `final`: the other
   compiles' facts are not checked for writes of it.
+- **Kotlin** compiles some uses away, and the answer says so. A call of an `inline` function is
+  copied into its caller, a `const val`'s value into its reader, and a `@JvmName` function has another
+  name in its classes: no answer about one says complete, a call that left a marker is listed by
+  name, and `jk code delete` refuses one. An operator (`a[i]`, `a + b`) and a delegated property's
+  `getValue` are listed on their line as `inferred`. Calls with default arguments, of extension functions, with value-class parameters and
+  of accessors are exact. A Java constant that Kotlin reads is copied too, and that is not said.
 - **Anchors**: routes come only from OpenAPI documents, tables and columns only from SQL files
   (`packs/sql`), ports only from manifests, compose files and container build files; code-side
   uses of a route, a port or an image are not extracted, nor JSON and bean properties
