@@ -21,9 +21,8 @@ import org.jspecify.annotations.Nullable;
  * Per-job input-tree snapshot. One covering {@code walkFileTree} of {@code src/} (compact: also
  * {@code test/} and sibling suite dirs) answers nested collects as prefix filters.
  *
- * <p>Retained bytes are live, not reserved: a job may grow until {@code min(vfs-max-mb, process
- * pool remaining)}. The process pool is 75% of {@code max-heap-mb}. A job that finds the pool
- * empty at first retain is sticky stream-only. Never {@code target/}, whose one carve-out is the
+ * <p>A job retains at most {@code vfs-max-mb} of listings and streams from there on; they go with
+ * its {@link RequestScope}. Never {@code target/}, whose one carve-out is the
  * declared scratch root inside it ({@code tmp/}) — see {@link #isBuildOutput}.
  */
 public final class InputTrees {
@@ -32,20 +31,18 @@ public final class InputTrees {
 
     private static final Object TABLE = new Object();
 
-    private static final AtomicLong POOL_USED = new AtomicLong();
-
     public static Snapshot of(Path root) {
         return of(root, WalkSkip.ID_NONE);
     }
 
     public static Snapshot of(Path root, String skipId) {
         Path abs = root.toAbsolutePath().normalize();
-        // Off a request nothing releases retained bytes, so never retain or charge: walk live.
+        // Off a request nothing releases retained bytes, so never retain: walk live.
         if (!RequestScope.hasRequest()) return live(abs, skipId);
         // Build output is never memoized: this job writes it, so a listing memoized at
         // one step is stale by the next. A generated-source root reached through the request
         // collectors (the groovyc compile set walks KSP and plugin-contributed roots under target/)
-        // is answered live on every ask — never retained, never charged, never memoized.
+        // is answered live on every ask — never retained, never memoized.
         if (isBuildOutput(abs)) return new BuildOutput(abs, skipId);
         Table table = table();
         Key key = new Key(abs, skipId);
@@ -54,9 +51,9 @@ public final class InputTrees {
             table.hits.incrementAndGet();
             return hit;
         }
-        // The whole miss path holds the table's monitor: one covering root is one walk and one
-        // pool charge no matter how many of a job's threads ask, and bytes/nodes/streamOnly need
-        // no finer discipline. Hits above stay lock-free.
+        // The whole miss path holds the table's monitor: one covering root is one walk no matter
+        // how many of a job's threads ask, and bytes/nodes/streamOnly need no finer discipline. Hits above stay
+        // lock-free.
         synchronized (table) {
             hit = table.byKey.get(key);
             if (hit != null) {
@@ -106,13 +103,6 @@ public final class InputTrees {
         }
         if (names.isEmpty()) UnreadableDirectory.requireKnown(dir);
         return List.copyOf(names);
-    }
-
-    /** Process pool ceiling: 75% of {@code max-heap-mb}. */
-    public static long poolMaxBytes() {
-        int heapMb = config().maxHeapMb();
-        if (heapMb <= 0) heapMb = JkEngineConfig.DEFAULT_MAX_HEAP_MB;
-        return (heapMb * 1024L * 1024L) * 3 / 4;
     }
 
     public sealed interface Snapshot {
@@ -247,7 +237,7 @@ public final class InputTrees {
     /**
      * One job's memo. {@code byKey} reads are lock-free; everything else — including all writes to
      * {@code byKey} — is guarded by this table's monitor, held across the whole miss path so one
-     * covering root is one walk and one pool charge regardless of thread interleaving.
+     * covering root is one walk regardless of thread interleaving.
      */
     private static final class Table {
         final ConcurrentHashMap<Key, Snapshot> byKey = new ConcurrentHashMap<>();
@@ -267,10 +257,8 @@ public final class InputTrees {
 
     private static JkEngineConfig config() {
         // Resolved once for the life of the process, as the docs promise for [engine] policy:
-        // resolve() scans config.toml, and this is called from walk-saving hot paths. A frozen
-        // config also keeps poolMaxBytes constant — the -Xmx this process booted with cannot
-        // change, so neither may the pool ceiling derived from it. Benign race: resolve() is
-        // deterministic within a process.
+        // resolve() scans config.toml, and this is called from walk-saving hot paths. Benign
+        // race: resolve() is deterministic within a process.
         JkEngineConfig r = resolved;
         if (r == null) {
             r = JkEngineConfig.resolve();
@@ -285,8 +273,7 @@ public final class InputTrees {
     private static void decideStream(Table table) {
         if (table.decided) return;
         table.decided = true;
-        int vfsMb = config().vfsMaxMb();
-        if (vfsMb == 0 || POOL_USED.get() >= poolMaxBytes()) table.streamOnly = true;
+        if (config().vfsMaxMb() == 0) table.streamOnly = true;
     }
 
     /** Caller holds the table's monitor. */
@@ -302,8 +289,7 @@ public final class InputTrees {
     /** Caller holds the table's monitor. */
     private static Snapshot load(Table table, Path root, String skipId) {
         if (table.streamOnly) return live(root, skipId);
-        long jobCap = config().vfsMaxMb() * 1024L * 1024L;
-        long room = Math.min(jobCap - table.bytes, poolMaxBytes() - POOL_USED.get());
+        long room = config().vfsMaxMb() * 1024L * 1024L - table.bytes;
         if (room <= 0) {
             table.streamOnly = true;
             return live(root, skipId);
@@ -350,10 +336,6 @@ public final class InputTrees {
         }
         // The walk of an absent root sees nothing, and so does that of one behind a directory that refuses.
         if (dirs.isEmpty()) return new Overflow(root, skipId);
-        if (!tryCharge(used[0])) {
-            table.streamOnly = true;
-            return live(root, skipId);
-        }
         table.bytes += used[0];
         table.nodes += files.size();
         return new Listing(root, skipId, List.copyOf(files), List.copyOf(links), List.copyOf(dirs));
@@ -385,15 +367,6 @@ public final class InputTrees {
         Path root = abs.getRoot();
         if (root != null) parent = root.resolve(parent);
         return Files.isRegularFile(parent.resolve(ManifestPaths.MANIFEST));
-    }
-
-    private static boolean tryCharge(long n) {
-        if (n <= 0) return true;
-        while (true) {
-            long cur = POOL_USED.get();
-            if (cur + n > poolMaxBytes()) return false;
-            if (POOL_USED.compareAndSet(cur, cur + n)) return true;
-        }
     }
 
     private static Predicate<Path> skipPred(String skipId) {
