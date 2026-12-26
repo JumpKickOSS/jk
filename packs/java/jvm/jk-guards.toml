@@ -1431,10 +1431,6 @@ in     = "cc.jumpkick.config.SessionContext#current"
 reason = "engine-process fact: the process's fallback session, installed at start; every request binds its own over it"
 
 [[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.layout.InputTrees#resolved"
-reason = "engine-process fact: [engine] policy is fixed for the process's life, as documented, and the pool ceiling derives from this JVM's -Xmx"
-
-[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.library.LibraryCatalog#bundledLayer"
 reason = "engine-process fact: the library catalogue bundled in this process's jar"
 
