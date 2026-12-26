@@ -29,8 +29,8 @@ import (
 // run does. A URL is code from the network: it runs only from a prefix `jk trust add` allowed.
 //
 // An installed tool is <home>/tools/<name>/tool.json (what was resolved) and a launcher,
-// <home>/bin/<name> (a .cmd on Windows), that starts the same program; jk tool list, uninstall
-// and dir read that layout.
+// <home>/bin/<name> (a .cmd on Windows), that has jk start the same program from it (jk tool exec),
+// with the environment jk tool run gives it; jk tool list, uninstall and dir read that layout.
 
 func toolCommand(c *client) *args.Command {
 	with := args.Value("<SPEC>", "An extra package on the tool's path (repeatable)", "-w", "--with").Repeat()
@@ -43,6 +43,11 @@ func toolCommand(c *client) *args.Command {
 	}
 	return &args.Command{Name: "tool", Help: "Run and install tools by coordinate (jkx)",
 		Subcommands: []*args.Command{run,
+			{
+				Name: "exec", Hidden: true, Help: "Run an installed tool (its launcher's)", Passthrough: true,
+				Params: []args.Param{{Name: "ARGS", Help: "The tool's tool.json, then its arguments", Arity: args.ZeroOrMore}},
+				Run:    c.cmdToolExec,
+			},
 			{
 				Name: "install", Help: "Install a tool's launcher in <home>/bin", OutputFormats: machineFormats,
 				Params:  []args.Param{{Name: "tool", Help: "The tool (a coordinate)", Arity: args.One}},
@@ -71,7 +76,12 @@ type installedTool struct {
 	Pack     string   `json:"pack"`
 	Identity string   `json:"identity"`
 	Argv     []string `json:"argv"`
-	Launcher string   `json:"launcher"`
+	// Env, EnvDefault and ArgvDefault are protocol.ToolResolveResult's: what the program gets
+	// beside its arguments, the defaults by the environment of each run.
+	Env         map[string]string `json:"env,omitempty"`
+	EnvDefault  map[string]string `json:"envDefault,omitempty"`
+	ArgvDefault []string          `json:"argvDefault,omitempty"`
+	Launcher    string            `json:"launcher"`
 }
 
 func (c *client) toolsDir() string { return filepath.Join(c.jkHome(), "tools") }
@@ -132,8 +142,34 @@ func (c *client) cmdToolRun(ctx context.Context, inv *args.Invocation) int {
 		}
 		return tui.ExitFailure
 	}
-	argv := withArgvDefaults(r.Argv, r.ArgvDefault, os.LookupEnv)
-	return c.runProgramEnv(&protocol.RunCommand{Program: r.Name, Argv: argv}, pos[1:], withEnvDefaults(r.Env, r.EnvDefault, os.LookupEnv))
+	return c.startTool(installedTool{Name: r.Name, Argv: r.Argv, Env: r.Env, EnvDefault: r.EnvDefault, ArgvDefault: r.ArgvDefault}, pos[1:])
+}
+
+// startTool runs t with args, its defaults taken where this environment leaves them.
+func (c *client) startTool(t installedTool, args []string) int {
+	argv := withArgvDefaults(t.Argv, t.ArgvDefault, os.LookupEnv)
+	return c.runProgramEnv(&protocol.RunCommand{Program: t.Name, Argv: argv}, args, withEnvDefaults(t.Env, t.EnvDefault, os.LookupEnv))
+}
+
+// cmdToolExec is what a launcher runs: the program of the tool.json it names.
+func (c *client) cmdToolExec(_ context.Context, inv *args.Invocation) int {
+	pos := inv.Positionals()
+	if len(pos) == 0 || pos[0] == "--help" {
+		fmt.Fprintln(c.stdout, "Usage: jk tool exec <tool.json> [ARGS...]: what an installed tool's launcher runs")
+		if len(pos) == 0 {
+			return args.ExitUsage
+		}
+		return 0
+	}
+	t, err := readTool(pos[0])
+	if err == nil && len(t.Argv) == 0 {
+		err = errors.New("it names no program")
+	}
+	if err != nil {
+		fmt.Fprintf(c.stderr, "jk: tool: %s: %v (install the tool again: jk tool install)\n", pos[0], err)
+		return tui.ExitFailure
+	}
+	return c.startTool(t, pos[1:])
 }
 
 func (c *client) cmdToolInstall(ctx context.Context, inv *args.Invocation) int {
@@ -152,12 +188,24 @@ func (c *client) cmdToolInstall(ctx context.Context, inv *args.Invocation) int {
 	if !launcherName().MatchString(name) {
 		return c.fail(con, "Tool", fmt.Sprintf("'%s' is no launcher name (letters, digits, . _ -): pass --name", name))
 	}
+	if strings.EqualFold(name, "jk") || strings.EqualFold(name, args.JkxName) {
+		return c.fail(con, "Tool", "'"+name+"' is jk's own name: pass --name another")
+	}
 	dir := filepath.Join(c.toolsDir(), name)
-	if _, err := os.Stat(filepath.Join(dir, "tool.json")); err == nil && !inv.IsSet("force") {
+	record := filepath.Join(dir, "tool.json")
+	old, err := readTool(record)
+	if err == nil && !inv.IsSet("force") {
 		return c.fail(con, "Tool", "a tool named '"+name+"' is installed: jk tool uninstall "+name+", or pass -F (--force) to replace it")
 	}
-	launcher, body := launcherFor(c.binDir(), name, r.Argv)
-	t := installedTool{Name: name, Spec: spec, Pack: r.Pack, Identity: r.Identity, Argv: r.Argv, Launcher: launcher}
+	launcher, body, err := c.launcherFor(name, record, runtime.GOOS == "windows")
+	if err != nil {
+		return c.fail(con, "Tool", err.Error())
+	}
+	if _, err := os.Lstat(launcher); err == nil && old.Launcher != launcher {
+		return c.fail(con, "Tool", launcher+" is there and jk tool install did not write it: move it away, or pass --name another")
+	}
+	t := installedTool{Name: name, Spec: spec, Pack: r.Pack, Identity: r.Identity, Argv: r.Argv,
+		Env: r.Env, EnvDefault: r.EnvDefault, ArgvDefault: r.ArgvDefault, Launcher: launcher}
 	b, _ := json.MarshalIndent(t, "", "  ")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return c.fail(con, "Tool", err.Error())
@@ -165,7 +213,7 @@ func (c *client) cmdToolInstall(ctx context.Context, inv *args.Invocation) int {
 	if err := os.MkdirAll(filepath.Dir(launcher), 0o755); err != nil {
 		return c.fail(con, "Tool", err.Error())
 	}
-	if err := transport.WriteOwnerOnly(filepath.Join(dir, "tool.json"), append(b, '\n')); err != nil {
+	if err := transport.WriteOwnerOnly(record, append(b, '\n')); err != nil {
 		return c.fail(con, "Tool", err.Error())
 	}
 	if err := os.WriteFile(launcher+".tmp", []byte(body), 0o755); err != nil {
@@ -185,27 +233,36 @@ func (c *client) cmdToolInstall(ctx context.Context, inv *args.Invocation) int {
 	return tui.ExitOK
 }
 
-// launcherFor is the launcher's path and text: a shell script, or a .cmd on Windows.
-func launcherFor(bin, name string, argv []string) (string, string) {
-	if runtime.GOOS == "windows" {
-		var b strings.Builder
-		b.WriteString("@echo off\r\n")
-		for i, a := range argv {
-			if i > 0 {
-				b.WriteByte(' ')
-			}
-			b.WriteString(`"` + strings.ReplaceAll(a, `"`, `""`) + `"`)
+// launcherFor is the path and text of name's launcher, which has jk run record (a tool.json): a
+// shell script, or a .cmd on Windows. It starts the jk beside it, so it goes with jk's updates, or
+// this one when the home has none.
+func (c *client) launcherFor(name, record string, windows bool) (path, body string, err error) {
+	exe := filepath.Join(c.binDir(), "jk")
+	if windows {
+		exe += ".exe"
+	}
+	if _, err := os.Stat(exe); err != nil {
+		if exe, err = executable(); err != nil {
+			return "", "", err
 		}
-		b.WriteString(" %*\r\n")
-		return filepath.Join(bin, name+".cmd"), b.String()
 	}
-	var b strings.Builder
-	b.WriteString("#!/bin/sh\n# Installed by jk tool install; jk tool uninstall " + name + " removes it.\nexec")
-	for _, a := range argv {
-		b.WriteString(" '" + strings.ReplaceAll(a, "'", `'\''`) + "'")
+	if windows {
+		// In a batch file %% is one %, and inside quotes nothing else is special.
+		q := func(s string) string { return `"` + strings.ReplaceAll(s, "%", "%%") + `"` }
+		return filepath.Join(c.binDir(), name+".cmd"), "@echo off\r\n" + q(exe) + " tool exec " + q(record) + " %*\r\n", nil
 	}
-	b.WriteString(" \"$@\"\n")
-	return filepath.Join(bin, name), b.String()
+	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	return filepath.Join(c.binDir(), name), "#!/bin/sh\n# Installed by jk tool install; jk tool uninstall " + name + " removes it.\n" +
+		"exec " + q(exe) + " tool exec " + q(record) + " \"$@\"\n", nil
+}
+
+// readTool reads a tool.json.
+func readTool(path string) (t installedTool, err error) {
+	b, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(b, &t)
+	}
+	return t, err
 }
 
 func dirOnPath(dir string) bool {
@@ -222,12 +279,7 @@ func (c *client) installedTools() ([]installedTool, error) {
 	}
 	var out []installedTool
 	for _, e := range ents {
-		b, err := os.ReadFile(filepath.Join(c.toolsDir(), e.Name(), "tool.json"))
-		if err != nil {
-			continue
-		}
-		var t installedTool
-		if json.Unmarshal(b, &t) == nil && t.Name != "" {
+		if t, err := readTool(filepath.Join(c.toolsDir(), e.Name(), "tool.json")); err == nil && t.Name != "" {
 			out = append(out, t)
 		}
 	}

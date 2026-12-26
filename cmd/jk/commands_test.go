@@ -679,17 +679,85 @@ func TestJkxAsksToolResolve(t *testing.T) {
 	}
 }
 
+// The launcher has jk run what was installed: the jk beside it, or this one when the home has none.
 func TestToolLauncher(t *testing.T) {
-	path, body := launcherFor("/home/u/.jk/bin", "gjf", []string{"/jdk/bin/java", "-cp", "/a b/x.jar", "it's.Main"})
-	if runtime.GOOS == "windows" {
-		if !strings.HasSuffix(path, "gjf.cmd") || !strings.Contains(body, `"/a b/x.jar"`) || !strings.HasSuffix(body, " %*\r\n") {
-			t.Errorf("%s %q", path, body)
-		}
-		return
+	h := newHarness(t, nil)
+	h.c.homeDir = filepath.Join(t.TempDir(), "it's 100%")
+	record := filepath.Join(h.c.toolsDir(), "gjf", "tool.json")
+	exe := filepath.Join(h.c.binDir(), "jk")
+	writeFile(t, exe, "")
+	writeFile(t, exe+".exe", "")
+	quoted := func(p string) string { return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'" }
+	path, body, err := h.c.launcherFor("gjf", record, false)
+	if err != nil || path != filepath.Join(h.c.binDir(), "gjf") || !strings.HasPrefix(body, "#!/bin/sh\n") ||
+		!strings.HasSuffix(body, "\nexec "+quoted(exe)+" tool exec "+quoted(record)+" \"$@\"\n") {
+		t.Errorf("%s %q %v", path, body, err)
 	}
-	want := "exec '/jdk/bin/java' '-cp' '/a b/x.jar' 'it'\\''s.Main' \"$@\"\n"
-	if path != "/home/u/.jk/bin/gjf" || !strings.HasPrefix(body, "#!/bin/sh\n") || !strings.HasSuffix(body, want) {
-		t.Errorf("%s %q", path, body)
+	path, body, err = h.c.launcherFor("gjf", record, true)
+	twice := func(p string) string { return `"` + strings.ReplaceAll(p, "%", "%%") + `"` }
+	if err != nil || path != filepath.Join(h.c.binDir(), "gjf.cmd") || body != "@echo off\r\n"+twice(exe+".exe")+" tool exec "+twice(record)+" %*\r\n" {
+		t.Errorf("%s %q %v", path, body, err)
+	}
+	if err := os.Remove(exe); err != nil {
+		t.Fatal(err)
+	}
+	self, _ := os.Executable()
+	if _, body, err = h.c.launcherFor("gjf", record, false); err != nil || !strings.Contains(body, quoted(self)+" tool exec") {
+		t.Errorf("no jk in the home: %q %v", body, err)
+	}
+}
+
+// An installed tool starts as jk tool run starts it, with the environment its harness resolved and
+// the caller's own where that has a say; no install replaces a file jk tool install did not write,
+// jk itself first.
+func TestToolInstall(t *testing.T) {
+	h := newHarness(t, nil)
+	h.d.running = true
+	answer := &protocol.ToolResolveResult{Pack: "java", Name: "mvn", Identity: "maven:x:y:1", Argv: []string{"/bin/sh", "-c", `echo "$JAVA_HOME|$MADE_UP|$*"`, "mvn"},
+		Env: map[string]string{"JAVA_HOME": "/made/up/jdk"}, EnvDefault: map[string]string{"MADE_UP": "default"}, ArgvDefault: []string{"-Dhome=${MADE_UP_HOME}", "-Dno=${MADE_UP_UNSET}"}}
+	h.d.answers = map[string]any{"tool/resolve": answer}
+	bin := h.c.binDir()
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".cmd"
+	}
+	writeFile(t, filepath.Join(bin, "jk"), "jk itself")
+	writeFile(t, filepath.Join(bin, "mine"+ext), "the owner's")
+	for name, say := range map[string]string{"jk": "jk's own name", "JKX": "jk's own name", "mine": "did not write it"} {
+		for _, force := range []bool{false, true} {
+			argv := []string{"tool", "install", "x:y", "-n", name, "--no-ansi"}
+			if force {
+				argv = append(argv, "-F")
+			}
+			h.err.b.Reset()
+			if code := h.run(argv...); code == 0 || !strings.Contains(strings.Join(strings.Fields(h.err.String()), " "), say) {
+				t.Errorf("%q: exit %d %q", argv, code, h.err.String())
+			}
+		}
+	}
+	for f, want := range map[string]string{"jk": "jk itself", "mine" + ext: "the owner's"} {
+		if b, _ := os.ReadFile(filepath.Join(bin, f)); string(b) != want {
+			t.Errorf("%s now holds %q", f, b)
+		}
+	}
+	if code := h.run("tool", "install", "x:y"); code != 0 {
+		t.Fatalf("install: %s", h.err.String())
+	}
+	if code := h.run("tool", "install", "x:y", "-F"); code != 0 {
+		t.Errorf("a second one with -F: %s", h.err.String())
+	}
+	if runtime.GOOS != "windows" {
+		t.Setenv("JAVA_HOME", "/the/shell's")
+		t.Setenv("MADE_UP", "")
+		t.Setenv("MADE_UP_HOME", "/h")
+		h.out.b.Reset()
+		record := filepath.Join(h.c.toolsDir(), "mvn", "tool.json")
+		if code := h.run("tool", "exec", record, "-v", "--help", "a b"); code != 0 || h.out.String() != "/made/up/jdk|default|-Dhome=/h -v --help a b\n" {
+			t.Errorf("exec: %d %q %q", code, h.out.String(), h.err.String())
+		}
+	}
+	if code := h.run("tool", "uninstall", "mvn"); code != 0 || fileExists(filepath.Join(bin, "mvn"+ext)) {
+		t.Errorf("uninstall: %d", code)
 	}
 }
 

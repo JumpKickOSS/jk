@@ -55,6 +55,7 @@ var rawWrites = map[string]struct {
 	// Streams the console does not own: a program jk starts, a question, a live region's moment.
 	"run.go:runProgramEnv":  {2, "the program jk run starts could not start, said beside its own output"},
 	"tool.go:cmdToolRun":    {2, "jk tool run's usage and failure, beside the tool's own output"},
+	"tool.go:cmdToolExec":   {2, "a launcher's usage and failure, beside the tool's own output"},
 	"shellenv.go:cmdShell":  {1, "the shell jk shell starts could not start"},
 	"ops.go:ask":            {1, "a question at a terminal, before its answer is read"},
 	"client.go:handleStop":  {1, "a Ctrl-Z that could not stop the build, said under the live region"},
