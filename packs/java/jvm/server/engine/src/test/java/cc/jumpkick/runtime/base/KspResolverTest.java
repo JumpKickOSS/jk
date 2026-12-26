@@ -23,7 +23,7 @@ class KspResolverTest {
 
     @Test
     void the_default_is_pinned() {
-        assertThat(KspResolver.DEFAULT_VERSION).isEqualTo("2.3.12");
+        assertThat(KspResolver.DEFAULT_VERSION).isEqualTo("2.3.16");
         assertThat(KspResolver.versionFor(JkBuildParser.parse(PROJECT))).isEqualTo(KspResolver.DEFAULT_VERSION);
     }
 

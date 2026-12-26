@@ -258,7 +258,7 @@ func TestJavaRootRepositoryServesTools(t *testing.T) {
 			func(*claims) string { return "[java]\ngroovy = \"6.0.0\"\n" },
 			map[string]string{"src/main/groovy/lib/A.groovy": "package lib\n\nclass A {}\n"}, []string{"build", "-S"}, nil, false},
 		{"ksp", []string{"com.google.devtools.ksp"}, func(c *claims) {
-			c.module("com.google.devtools.ksp", "symbol-processing-aa-embeddable", "2.3.12")
+			c.module("com.google.devtools.ksp", "symbol-processing-aa-embeddable", "2.3.16")
 			for _, a := range []string{"kotlin-build-tools-impl", "kotlin-compiler-embeddable"} {
 				fixtureModule(c.t, c.public.dir, "org.jetbrains.kotlin", a, "2.4.21", nil, nil)
 			}

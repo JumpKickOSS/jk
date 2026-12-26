@@ -170,7 +170,7 @@ final class ManifestBuildTable {
         Object rawKsp = build.get("ksp-version");
         if (rawKsp != null) {
             if (!(rawKsp instanceof String text) || text.isBlank()) {
-                throw new JkBuildParseException("[java.build].ksp-version must be a version string, e.g. \"2.3.12\"");
+                throw new JkBuildParseException("[java.build].ksp-version must be a version string, e.g. \"2.3.16\"");
             }
             if (!(VersionSelector.parse(text) instanceof VersionSelector.Exact exact)) {
                 throw new JkBuildParseException(
