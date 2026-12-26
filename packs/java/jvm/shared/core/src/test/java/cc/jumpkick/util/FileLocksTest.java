@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -61,8 +62,9 @@ class FileLocksTest {
 
     /**
      * Four threads take one file in turn while this thread drops idle entries as fast as it can, so
-     * the file's entry is retired and made again between takes. No two bodies ever overlap. On a
-     * busy machine the takers can be done before this thread has run: they go on until it dropped one.
+     * the file's entry is retired and made again between takes. No two bodies ever overlap. The
+     * takers pause after each take: an entry someone waits for is not idle, and four that only take
+     * leave none.
      */
     @Test
     void a_file_stays_exclusive_while_entries_are_dropped_around_it(@TempDir Path dir) throws Exception {
@@ -72,16 +74,16 @@ class FileLocksTest {
         Queue<Throwable> failures = new ConcurrentLinkedQueue<>();
         List<Thread> takers = new ArrayList<>();
         AtomicInteger retired = new AtomicInteger();
-        long giveUp = System.nanoTime() + Duration.ofSeconds(30).toNanos();
         for (int t = 0; t < 4; t++) {
             takers.add(Thread.ofPlatform().start(() -> {
                 try {
-                    for (int i = 0; i < 300 || (retired.get() == 0 && System.nanoTime() < giveUp); i++) {
+                    for (int i = 0; i < 300; i++) {
                         FileLocks.withLock(hot, () -> {
                             most.accumulateAndGet(inside.incrementAndGet(), Math::max);
                             Thread.yield();
                             inside.decrementAndGet();
                         });
+                        LockSupport.parkNanos(Duration.ofMillis(1).toNanos());
                     }
                 } catch (IOException | RuntimeException e) {
                     failures.add(e);
