@@ -5,6 +5,7 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.kotlin.KotlinResolver;
@@ -205,10 +206,13 @@ final class Langs {
     /** The compiler closures by language and version, resolved once per host. */
     static final Map<String, Tool> TOOLS = new ConcurrentHashMap<>();
 
-    /** A compiler's closure (the worker loads it), the jars its users compile against, and their digest. */
+    /** Held per key while its tool is resolved: planners that want one compiler resolve it once. */
+    private static final KeyedLocks<String> RESOLVING = new KeyedLocks<>();
+
     /** The Kotlin stdlib's package id. */
     private static final String KOTLIN_STDLIB = "maven:org.jetbrains.kotlin:kotlin-stdlib";
 
+    /** A compiler's closure (the worker loads it), the jars its users compile against, and their digest. */
     record Tool(
             String version,
             List<Path> closure,
@@ -244,6 +248,25 @@ final class Langs {
         return t;
     }
 
+    /** Resolves a tool from its repositories. */
+    interface Resolver {
+        Tool resolve() throws IOException, InterruptedException;
+    }
+
+    /** The tool under {@code key}, resolved by one of the planners that ask at once while the rest wait. */
+    static Tool once(String key, Resolver resolver) throws IOException, InterruptedException {
+        Tool t = held(key);
+        if (t != null) return t;
+        try (KeyedLocks.Held resolving = RESOLVING.hold(key)) {
+            t = held(key);
+            if (t == null) {
+                t = resolver.resolve();
+                TOOLS.put(key, t);
+            }
+            return t;
+        }
+    }
+
     /**
      * Records the jars of {@code tool} as read by the plan, with the content it hashed into the
      * compile's key, for jkd's plan cache (PlanReads): a plan whose worker spec names them is kept
@@ -261,51 +284,44 @@ final class Langs {
     }
 
     static Tool kotlin(String version, RepoGroup repos) throws IOException, InterruptedException {
-        String key = "kotlin@" + claimed(version, repos);
-        Tool t = held(key);
-        if (t != null) return t;
-        List<Path> closure = KotlinBtaResolver.resolveClasspath(repos, JkStores.storeCas(), version);
-        Path stdlib = KotlinBtaResolver.resolveStdlib(repos, JkStores.storeCas(), version);
-        t = tool(version, closure, List.of(stdlib), Map.of());
-        TOOLS.put(key, t);
-        return t;
+        return once("kotlin@" + claimed(version, repos), () -> {
+            List<Path> closure = KotlinBtaResolver.resolveClasspath(repos, JkStores.storeCas(), version);
+            Path stdlib = KotlinBtaResolver.resolveStdlib(repos, JkStores.storeCas(), version);
+            return tool(version, closure, List.of(stdlib), Map.of());
+        });
     }
 
     /** KSP's closure at {@code version} ({@link KspResolver#versionFor}). */
     static Tool ksp(String version, RepoGroup repos) throws IOException, InterruptedException {
-        String key = "ksp@" + claimed(version, repos);
-        Tool t = held(key);
-        if (t != null) return t;
-        t = tool(version, KspResolver.resolveClasspath(repos, JkStores.storeCas(), version), List.of(), Map.of());
-        TOOLS.put(key, t);
-        return t;
+        return once(
+                "ksp@" + claimed(version, repos),
+                () -> tool(
+                        version,
+                        KspResolver.resolveClasspath(repos, JkStores.storeCas(), version),
+                        List.of(),
+                        Map.of()));
     }
 
     static Tool groovy(String version, RepoGroup repos) throws IOException, InterruptedException {
-        String key = "groovy@" + claimed(version, repos);
-        Tool t = held(key);
-        if (t != null) return t;
-        List<Path> closure = GroovyToolResolver.resolveClasspath(repos, JkStores.storeCas(), version);
-        Path jar = GroovyToolResolver.resolveGroovyJar(repos, JkStores.storeCas(), version);
-        t = tool(version, closure, List.of(jar), Map.of());
-        TOOLS.put(key, t);
-        return t;
+        return once("groovy@" + claimed(version, repos), () -> {
+            List<Path> closure = GroovyToolResolver.resolveClasspath(repos, JkStores.storeCas(), version);
+            Path jar = GroovyToolResolver.resolveGroovyJar(repos, JkStores.storeCas(), version);
+            return tool(version, closure, List.of(jar), Map.of());
+        });
     }
 
-    static Tool scala(Members.Member m, Resolutions.Resolved r, RepoGroup repos) throws IOException {
+    static Tool scala(Members.Member m, Resolutions.Resolved r, RepoGroup repos)
+            throws IOException, InterruptedException {
         String version = ScalaCompile.version(m.build(), r.lock());
-        String key = "scala@" + claimed(version, repos);
-        Tool t = held(key);
-        if (t != null) return t;
-        // The member's repositories as the pack routes them (through jkd's fetch, its offline
-        // setting and logins), not jk's own: those asked the network directly.
-        ScalaCompile.Setup s = ScalaCompile.prepare(m.build(), r.lock(), JkStores.storeCas(), repos);
-        Map<String, Path> named = new LinkedHashMap<>();
-        named.put("bridge", s.bridgeJar());
-        named.put("compiler", s.compilerJar());
-        t = tool(s.version(), s.compilerClasspath(), s.libraryJars(), named);
-        TOOLS.put(key, t);
-        return t;
+        return once("scala@" + claimed(version, repos), () -> {
+            // The member's repositories as the pack routes them (through jkd's fetch, its offline
+            // setting and logins), not jk's own: those asked the network directly.
+            ScalaCompile.Setup s = ScalaCompile.prepare(m.build(), r.lock(), JkStores.storeCas(), repos);
+            Map<String, Path> named = new LinkedHashMap<>();
+            named.put("bridge", s.bridgeJar());
+            named.put("compiler", s.compilerJar());
+            return tool(s.version(), s.compilerClasspath(), s.libraryJars(), named);
+        });
     }
 
     /** A tool keyed by the content of every jar it loads or adds to a compile. */

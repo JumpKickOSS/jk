@@ -6,6 +6,7 @@ import cc.jumpkick.host.HostLoad;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.Processes;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.plugin.protocol.JUnitUniqueIds;
 import java.io.IOException;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -44,6 +46,12 @@ final class TestWatch {
 
     /** A suite run whole in one JVM, this long. */
     static final long DEFAULT_SUITE_MS = 30 * 60_000L;
+
+    /**
+     * The JVM that lists a suite's test classes, this long: a listing takes well under a second, and
+     * what holds one up (a static initialiser, an engine's own discovery) is the suite's code.
+     */
+    static final long DEFAULT_LISTING_MS = 2 * 60_000L;
 
     /** How long a thread dump may take before the JVM is killed without one. */
     static final long DUMP_MS = 30_000;
@@ -139,6 +147,43 @@ final class TestWatch {
         if (!pulled) return DEFAULT_SUITE_MS;
         return DEFAULT_PULL_MS
                 * HostLoad.factor(HostLoad.loadAverage(), Runtime.getRuntime().availableProcessors());
+    }
+
+    /** The window of the JVM that lists the classes: {@code [java.test] idle-timeout}, else a short one. */
+    static long listingMs(long setting) {
+        long ms = budgetMs(setting, true);
+        if (setting > 0) return ms;
+        return Math.min(
+                ms,
+                DEFAULT_LISTING_MS
+                        * HostLoad.factor(
+                                HostLoad.loadAverage(), Runtime.getRuntime().availableProcessors()));
+    }
+
+    /**
+     * Wait for test JVM {@code proc}, killing it and its children when the execution is cancelled
+     * or this watch says so ({@link #due}): taken for hung, or its runner returned and it did not
+     * exit. Its threads are dumped before the kill, which the watch decides again under its lock
+     * ({@link #act}). The JVM's exit status.
+     */
+    int await(Process proc, Path javaHome, BooleanSupplier cancelled) throws InterruptedException {
+        try {
+            while (!proc.waitFor(200, TimeUnit.MILLISECONDS)) {
+                if (cancelled.getAsBoolean()) Processes.killTree(proc);
+                else if (due() != Due.NONE)
+                    act(threadDump(javaHome, proc.pid()), proc.toHandle(), () -> Processes.killTree(proc));
+            }
+            return proc.exitValue();
+        } catch (InterruptedException e) {
+            Processes.killTree(proc);
+            throw e;
+        }
+    }
+
+    /** Why a JVM that printed nothing for its window was killed. */
+    String silence() {
+        return "printed nothing for " + words(budgetMs)
+                + ": taken for hung and killed (raise [java.test] idle-timeout if it is only slow)";
     }
 
     /** The JVM printed a line. */
@@ -352,11 +397,16 @@ final class TestWatch {
     /** What a hung JVM's report says: a failed case per running test (else for {@code held}, else the suite), and their names. */
     record Report(List<Map<String, Object>> cases, List<String> named, String why) {}
 
-    /** The report of this JVM, hung, with {@code dump} its threads; {@code testId} reads a unique id. */
+    /**
+     * The report of this JVM, hung, with {@code dump} its threads and {@code before} what it had run
+     * out of by then ({@link TestJvmEnd#before}); {@code testId} reads a unique id.
+     */
     Report report(
-            String dump, @Nullable String held, BiFunction<String, String, @Nullable Map<String, Object>> testId) {
-        String why = "printed nothing for " + words(budgetMs)
-                + ": taken for hung and killed (raise [java.test] idle-timeout if it is only slow)";
+            String dump,
+            @Nullable String held,
+            String before,
+            BiFunction<String, String, @Nullable Map<String, Object>> testId) {
+        String why = silence() + before;
         return report(dump, held, testId, "java.util.concurrent.TimeoutException", why);
     }
 

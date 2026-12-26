@@ -333,6 +333,7 @@ class TestStorePoolTest {
 
         var env = TestEnv.forModule(project, module, BuildLayout.of(module, project))
                 .extras();
+        TestEnv.launch(module, env).close();
 
         Path central = Path.of(env.get("JK_STORE_DIR")).resolve("repos/central");
         assertThat(TestStorePool.linksTo(
@@ -407,6 +408,7 @@ class TestStorePoolTest {
     private static Path sandboxStore(JkBuild project, Path module) throws Exception {
         var env = TestEnv.forModule(project, module, BuildLayout.of(module, project))
                 .extras();
+        TestEnv.launch(module, env).close();
         return Path.of(env.get("JK_STORE_DIR"));
     }
 

@@ -14,9 +14,11 @@ import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.Processes;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
+import cc.jumpkick.test.SuiteEnvReads;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -26,12 +28,16 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -87,7 +93,9 @@ import org.jspecify.annotations.Nullable;
  * interrupts the script and answers {@code CANCELLED} when it has stopped. A script that ignores
  * the interrupt would otherwise hold the lock for every later build, so a host that has not
  * answered within {@link #CANCEL_GRACE} is killed and the next script starts a fresh one. Either
- * way the run reports as {@link Cancelled}, not as a script failure.
+ * way what the script started ends with it, and the run reports as {@link Cancelled}, not as a
+ * script failure. A script that waits for its turn, or for the host to start, watches the same
+ * probe.
  *
  * <p>A request thread interrupted while it waits — a job torn down, a watch that gave up on it —
  * sends the same {@code CANCEL} before the interrupt goes on, so the script it leaves is not still
@@ -129,8 +137,12 @@ final class KtsSession {
     /** Queued in place of a reply when the host's stdout ends. */
     private static final String EOF = "\u0000eof";
 
-    private static final Object LOCK = new Object();
-    private static @Nullable KtsSession current;
+    /** Held by the script that runs, or by who ends the host. Fair: scripts run in the order they came. */
+    private static final ReentrantLock LOCK = new ReentrantLock(true);
+
+    /** The shared host; changed under {@link #LOCK} and read without it by {@link #shutdown} and the seams. */
+    private static volatile @Nullable KtsSession current;
+
     private static boolean hookRegistered;
     private static final Clock CLOCK = Clock.SYSTEM;
 
@@ -145,15 +157,27 @@ final class KtsSession {
      */
     private final BlockingQueue<String> replies = new LinkedBlockingQueue<>();
 
+    /** The last lines the host said on stderr: a JVM that dies says why there. */
+    private final ErrorTail errors;
+
+    /** The environment the host was started with, less what changes between two terminals. */
+    private final Map<String, String> env;
+
+    /** The script the host runs, for what a waiting one says; null between two. */
+    private volatile @Nullable Path running;
+
     /** When the last script finished, on the monotonic clock; the reaper measures idleness from it. */
     private long lastUsedNanos = CLOCK.nanos();
 
     /** The idle reaper, woken to leave when the session ends before its timeout. */
     private @Nullable Thread reaper;
 
-    private KtsSession(Process process, WorkerCommands toChild) {
+    private KtsSession(Process process, WorkerCommands toChild, Map<String, String> env) {
         this.process = process;
         this.toChild = toChild;
+        this.env = env;
+        this.errors = new ErrorTail(process);
+        Thread.ofPlatform().daemon().name("jk-kts-host-stderr").start(errors);
         BufferedReader fromChild =
                 new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
         // The .kts host outlives any one build, so the reader must not carry a request's session.
@@ -171,46 +195,106 @@ final class KtsSession {
 
     /**
      * Evaluate one script. Returns its captured stdout/stderr on success; throws with that output
-     * attached on failure, and {@link Cancelled} when {@code cancelled} flips while it runs.
+     * attached on failure, and {@link Cancelled} when {@code cancelled} flips while it runs or while
+     * it waits for its turn.
      *
-     * @param cancelled the owning build's cancel probe, watched while the script runs
+     * @param env the script's whole environment. The host is one process, so one started with
+     *     another environment is replaced.
+     * @param cancelled the owning build's cancel probe
+     * @param waits told, once, which script this one waits for
      */
-    static String run(Path script, Path projectDir, Path outDir, BooleanSupplier cancelled)
+    static String run(
+            Path script,
+            Path projectDir,
+            Path outDir,
+            Map<String, String> env,
+            BooleanSupplier cancelled,
+            Consumer<String> waits)
             throws IOException, InterruptedException {
-        synchronized (LOCK) {
-            if (current != null && !current.process.isAlive()) current = null;
-            if (current == null) current = start();
+        takeTurn(script, cancelled, waits);
+        try {
+            Map<String, String> wanted = steady(env);
             KtsSession session = current;
-            try {
-                return session.request(script, projectDir, outDir, cancelled);
-            } catch (SessionDied e) {
-                // The child is gone — its stdout ended before the OS has necessarily reaped it, so
-                // the liveness check below could still see it; the next script gets a new one
-                // rather than inheriting a corpse.
+            if (session != null && !(session.process.isAlive() && session.env.equals(wanted))) {
+                if (session.process.isAlive()) session.exit();
                 drop(session);
-                throw new IllegalStateException(
-                        "[java.build] logic: the .kts host died running " + script.getFileName()
-                                + "; System.exit or running out of memory in a script stops it"
-                                + (e.tail().isEmpty() ? "" : ":\n" + e.tail()),
-                        e);
-            } catch (Refused e) {
-                // The host was running another script when this RUN reached it: the protocol is
-                // out of step, and the running script's reply would land on a later request. The
-                // host goes; the next script starts a fresh one.
-                session.process.destroyForcibly();
-                session.process.waitFor(5, TimeUnit.SECONDS);
-                drop(session);
-                throw new IllegalStateException(
-                        "[java.build] logic: the .kts host refused " + script.getFileName() + ": " + e.getMessage()
-                                + "; it was restarted",
-                        e);
-            } finally {
-                // A host killed for ignoring a cancel — the probe's or an interrupt's — is dropped
-                // whichever way the request left, so the next script does not inherit a corpse.
-                if (!session.process.isAlive()) drop(session);
-                session.lastUsedNanos = CLOCK.nanos();
+                session = null;
             }
+            if (session == null) {
+                session = start(script, env, wanted, cancelled);
+                current = session;
+            }
+            return session.serve(script, projectDir, outDir, cancelled);
+        } finally {
+            LOCK.unlock();
         }
+    }
+
+    /** Take {@link #LOCK} for {@code script}; {@link Cancelled} when its build is, with nothing taken. */
+    private static void takeTurn(Path script, BooleanSupplier cancelled, Consumer<String> waits)
+            throws InterruptedException {
+        if (cancelled.getAsBoolean()) throw new Cancelled(script);
+        boolean said = false;
+        while (!LOCK.tryLock(CANCEL_POLL.toMillis(), TimeUnit.MILLISECONDS)) {
+            KtsSession busy = current;
+            Path before = busy == null ? null : busy.running;
+            if (cancelled.getAsBoolean()) throw new Cancelled(script);
+            if (said || before == null) continue;
+            said = true;
+            waits.accept(script.getFileName() + " waits for " + before + ": one .kts script runs at a time");
+        }
+    }
+
+    /**
+     * {@code env} without the names that change between two terminals of one user, for which no host is
+     * replaced ({@link SuiteEnvReads#volatileName}).
+     */
+    private static Map<String, String> steady(Map<String, String> env) {
+        Map<String, String> out = new HashMap<>(env);
+        out.keySet().removeIf(SuiteEnvReads::volatileName);
+        return Map.copyOf(out);
+    }
+
+    /** One script on this host. Under {@link #LOCK}. */
+    private String serve(Path script, Path projectDir, Path outDir, BooleanSupplier cancelled)
+            throws IOException, InterruptedException {
+        running = script;
+        try {
+            return request(script, projectDir, outDir, cancelled);
+        } catch (SessionDied e) {
+            // The child is gone — its stdout ended before the OS has necessarily reaped it, so
+            // the liveness check below could still see it; the next script gets a new one
+            // rather than inheriting a corpse.
+            drop(this);
+            String said = String.join("\n", e.tail(), errors.text()).strip();
+            throw new IllegalStateException(
+                    "[java.build] logic: the .kts host died running " + script.getFileName()
+                            + "; System.exit or running out of memory in a script stops it"
+                            + (said.isEmpty() ? "" : ":\n" + said),
+                    e);
+        } catch (Refused e) {
+            // The host was running another script when this RUN reached it: the protocol is
+            // out of step, and the running script's reply would land on a later request. The
+            // host goes; the next script starts a fresh one.
+            end();
+            drop(this);
+            throw new IllegalStateException(
+                    "[java.build] logic: the .kts host refused " + script.getFileName() + ": " + e.getMessage()
+                            + "; it was restarted",
+                    e);
+        } finally {
+            // A host killed for ignoring a cancel — the probe's or an interrupt's — is dropped
+            // whichever way the request left, so the next script does not inherit a corpse.
+            running = null;
+            if (!process.isAlive()) drop(this);
+            lastUsedNanos = CLOCK.nanos();
+        }
+    }
+
+    /** Kill the host with everything its scripts started, and wait until the OS says it is gone. */
+    private void end() throws InterruptedException {
+        Processes.killTree(process);
+        process.waitFor(5, TimeUnit.SECONDS);
     }
 
     /** Forget {@code session} as the shared host, let its reaper go and close its channel. Under {@link #LOCK}. */
@@ -220,28 +304,40 @@ final class KtsSession {
         session.toChild.close();
     }
 
-    /** Shut the session down, if one is running: the engine-stop drain, and the test seam. */
+    /**
+     * Shut the session down, if one is running: the engine-stop drain, and the test seam. A script
+     * still running after {@link #CANCEL_GRACE} is killed with its host: a stopping engine waits for
+     * none.
+     */
     static void shutdown() {
-        synchronized (LOCK) {
-            if (current == null) return;
-            KtsSession s = current;
+        boolean turn = false;
+        try {
+            turn = LOCK.tryLock(CANCEL_GRACE.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        KtsSession s = current;
+        if (!turn) {
+            if (s != null) Processes.killTree(s.process);
+            return;
+        }
+        try {
             current = null;
-            s.exit();
+            if (s != null) s.exit();
+        } finally {
+            LOCK.unlock();
         }
     }
 
     /** Test seam: whether a host is running. */
     static boolean hostAlive() {
-        synchronized (LOCK) {
-            return current != null && current.process.isAlive();
-        }
+        return hostPid() >= 0;
     }
 
     /** Test seam: the running host's pid, or -1; two runs served by one host see one pid. */
     static long hostPid() {
-        synchronized (LOCK) {
-            return current != null && current.process.isAlive() ? current.process.pid() : -1;
-        }
+        KtsSession s = current;
+        return s != null && s.process.isAlive() ? s.process.pid() : -1;
     }
 
     /** Ask the child to exit and wait briefly; a child that does not go is killed and waited for. */
@@ -249,9 +345,9 @@ final class KtsSession {
         dismissReaper();
         try {
             toChild.send("EXIT");
-            if (!process.waitFor(5, TimeUnit.SECONDS)) process.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
+            if (!process.waitFor(5, TimeUnit.SECONDS)) end();
         } catch (RuntimeException | InterruptedException e) {
-            process.destroyForcibly();
+            Processes.killTree(process);
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
         } finally {
             toChild.close();
@@ -318,16 +414,17 @@ final class KtsSession {
         try {
             toChild.send("CANCEL");
         } catch (RuntimeException e) {
-            process.destroyForcibly();
-            process.waitFor(5, TimeUnit.SECONDS);
+            end();
             return;
         }
         String reply = replies.poll(cancelGrace.toMillis(), TimeUnit.MILLISECONDS);
         if (reply == null || EOF.equals(reply)) {
-            process.destroyForcibly();
             // Waited for, so the caller's liveness check sees the kill and drops the session.
-            process.waitFor(5, TimeUnit.SECONDS);
+            end();
+            return;
         }
+        // The script stopped; a program it started did not hear the interrupt.
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
     }
 
     /** Whatever the child managed to say before dying — usually the JVM's own error. */
@@ -347,10 +444,11 @@ final class KtsSession {
 
     /**
      * The host process, ready to start: the provisioned Kotlin, the compiled host jar, and the
-     * compiled-script cache in its environment. Its stdout carries the protocol; stderr is dropped,
-     * since a JVM warning merged into stdout would be read as a reply.
+     * compiled-script cache beside {@code env} in its environment. Its stdout carries the protocol and its
+     * stderr is a pipe of its own ({@link ErrorTail}): a JVM warning merged into stdout would be
+     * read as a reply.
      */
-    static ProcessBuilder hostProcess() throws IOException, InterruptedException {
+    static ProcessBuilder hostProcess(Map<String, String> env) throws IOException, InterruptedException {
         Path kotlinHome = CompileToolchain.resolveKotlinHome(JkDirs.cache(), null, msg -> {
             // Silent: engine labels surface the task, not toolchain chatter.
         });
@@ -368,10 +466,8 @@ final class KtsSession {
         cmd.add("cc.jumpkick.kts.JkKtsHostKt");
         cmd = withPlannedHeap(cmd, plannedHeapFlag(LearnedHeaps.engine(), heapKey()));
 
-        ProcessBuilder pb = JavaHomes.underJdk(new ProcessBuilder(cmd), JavaHomes.runningJavaHome());
-        // Not redirectErrorStream: the child's stdout carries the protocol, and a JVM warning on
-        // stderr merged into it would be read as a reply.
-        pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+        ProcessBuilder pb = ChildEnv.replace(new ProcessBuilder(cmd), env);
+        JavaHomes.underJdk(pb, JavaHomes.runningJavaHome());
         Path cacheDir = compiledScriptCache();
         Files.createDirectories(cacheDir);
         ChildEnv.put(pb, "JK_KTS_CACHE", cacheDir.toString());
@@ -408,17 +504,21 @@ final class KtsSession {
                 Runtime.version().feature());
     }
 
-    private static KtsSession start() throws IOException, InterruptedException {
+    private static KtsSession start(
+            Path script, Map<String, String> env, Map<String, String> steady, BooleanSupplier cancelled)
+            throws IOException, InterruptedException {
         // Not registered for request cancel: this host outlives the build that started it and is
         // reused by later builds. The idle reaper and the shutdown hook own it. It is still contained.
         // The scope is what files the host's peak when it exits, so the next start is learned.
-        return HeapScope.fork(heapKey(), KtsSession::startBound);
+        return HeapScope.fork(heapKey(), () -> startBound(script, env, steady, cancelled));
     }
 
-    private static KtsSession startBound() throws IOException, InterruptedException {
+    private static KtsSession startBound(
+            Path script, Map<String, String> env, Map<String, String> steady, BooleanSupplier cancelled)
+            throws IOException, InterruptedException {
         AtomicReference<@Nullable KtsSession> started = new AtomicReference<>();
         WorkerCommands commands = WorkerCommands.open();
-        ProcessBuilder pb = hostProcess();
+        ProcessBuilder pb = hostProcess(env);
         commands.attach(pb);
         Process p;
         try {
@@ -431,24 +531,36 @@ final class KtsSession {
         try {
             registerShutdownHook();
             HostPressure.register(LEASE_NAME, KtsSession::shedIdle);
-            KtsSession session = new KtsSession(p, commands);
+            KtsSession session = new KtsSession(p, commands, steady);
             started.set(session);
-            String ready = session.replies.poll(START_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            String ready = session.awaitReady(script, cancelled);
             // The host connects before it says READY, so the connection is already waiting.
             if (!"READY".equals(ready) || !commands.connect(START_TIMEOUT)) {
                 String said = ready == null
                         ? " within " + START_TIMEOUT.toSeconds() + " s"
                         : EOF.equals(ready) || "READY".equals(ready) ? "" : " (said: " + ready + ")";
-                throw new IllegalStateException("[java.build] logic: the .kts host did not start" + said);
+                String errors = session.errors.text();
+                throw new IllegalStateException("[java.build] logic: the .kts host did not start" + said
+                        + (errors.isEmpty() ? "" : ":\n" + errors));
             }
             // Idle reaper of the shared .kts host; reads no session.
             session.reaper =
                     Thread.ofPlatform().daemon().name("jk-kts-host-reaper").start(() -> reap(session));
             return session;
         } catch (Throwable t) {
-            p.destroyForcibly();
+            Processes.killTree(p);
             commands.close();
             throw t;
+        }
+    }
+
+    /** The starting host's first line, null after {@link #START_TIMEOUT}; {@link Cancelled} with the build. */
+    private @Nullable String awaitReady(Path script, BooleanSupplier cancelled) throws InterruptedException {
+        long deadline = CLOCK.nanos() + START_TIMEOUT.toNanos();
+        while (true) {
+            String line = replies.poll(CANCEL_POLL.toMillis(), TimeUnit.MILLISECONDS);
+            if (line != null || CLOCK.nanos() - deadline >= 0) return line;
+            if (cancelled.getAsBoolean()) throw new Cancelled(script);
         }
     }
 
@@ -463,7 +575,8 @@ final class KtsSession {
         while (true) {
             long wait;
             long idleTimeoutNanos = TimeUnit.MILLISECONDS.toNanos(WarmLinger.millis());
-            synchronized (LOCK) {
+            LOCK.lock();
+            try {
                 if (current != session) return; // replaced or shut down by someone else
                 if (!session.process.isAlive()) {
                     current = null;
@@ -476,6 +589,8 @@ final class KtsSession {
                     return;
                 }
                 wait = idleTimeoutNanos - idle;
+            } finally {
+                LOCK.unlock();
             }
             try {
                 Thread.sleep(Duration.ofNanos(wait));
@@ -486,16 +601,19 @@ final class KtsSession {
     }
 
     /**
-     * The host is short of memory: end the host when it has been idle at least {@code minIdle}.
-     * Taking {@link #LOCK} lets a script in flight finish first.
+     * The host is short of memory: end the host when it has been idle at least {@code minIdle}. One
+     * with a script in flight is not idle, and is not waited for.
      */
     static int shedIdle(Duration minIdle) {
-        synchronized (LOCK) {
+        if (!LOCK.tryLock()) return 0;
+        try {
             KtsSession session = current;
             if (session == null || CLOCK.nanos() - session.lastUsedNanos < minIdle.toNanos()) return 0;
             current = null;
             session.exit();
             return 1;
+        } finally {
+            LOCK.unlock();
         }
     }
 
@@ -504,11 +622,14 @@ final class KtsSession {
      * script in flight finish first; the next script starts a fresh host.
      */
     private static void yieldLease(AtomicReference<@Nullable KtsSession> started) {
-        synchronized (LOCK) {
+        LOCK.lock();
+        try {
             KtsSession session = started.get();
             if (session == null || current != session) return;
             current = null;
             session.exit();
+        } finally {
+            LOCK.unlock();
         }
     }
 

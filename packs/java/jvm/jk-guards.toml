@@ -1097,10 +1097,6 @@ in     = "cc.jumpkick.util.AccessLedger#<clinit>"
 reason = "the shutdown hook that flushes the access ledgers"
 
 [[guards.request-thread-carries-session.allow]]
-in     = "cc.jumpkick.config.CredentialHelpers#drain"
-reason = "byte pump for a credential helper's output; the request is read on the calling thread"
-
-[[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.m2.MvnencPasswords#askAgent"
 reason = "watchdog that stops a gpg agent query that hangs; reads no request"
 

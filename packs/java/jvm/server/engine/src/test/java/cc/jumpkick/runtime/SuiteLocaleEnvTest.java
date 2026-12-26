@@ -58,9 +58,8 @@ class SuiteLocaleEnvTest {
     private Map<String, String> jvmEnv(JkBuild project, Map<String, String> shell) throws Exception {
         return WorkerEnv.withEngineEnvironment(
                 Map.of("PATH", "/engine/bin", "TERM", "xterm-256color"),
-                () -> RequestShell.where(
-                        shell, () -> TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                                .environment()));
+                () -> RequestShell.where(shell, () -> TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project))
+                        .environment()));
     }
 
     private JkBuild project(String tables) throws Exception {

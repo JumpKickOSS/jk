@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.plugin.manifest.PluginDescriptors;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -122,5 +123,20 @@ class PluginTemplatesTest {
         out.putNextEntry(new JarEntry(name));
         out.write(body.getBytes(StandardCharsets.UTF_8));
         out.closeEntry();
+    }
+
+    @Test
+    void two_requests_read_one_jar_at_once(@TempDir Path dir) throws Exception {
+        Path jar = dir.resolve("plug.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            put(out, "templates/java/twice/hello.g8/.jk-template.toml", meta("java", "twice", "hello"));
+            put(out, "templates/java/twice/hello.g8/default.properties", "name=d\n");
+        }
+        try (FileSystem other = PluginTemplates.zipfs(jar)) {
+            assertThat(PluginTemplates.scanJar("twice", jar))
+                    .extracting(TemplateSpec::id)
+                    .containsExactly("java/twice/hello");
+            assertThat(other.isOpen()).isTrue();
+        }
     }
 }

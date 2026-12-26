@@ -30,6 +30,7 @@ type discoveryCache struct {
 	mu      sync.Mutex
 	loaded  bool
 	entries map[string]cachedInspect
+	silent  map[string]silence // the homes whose probe did not answer lately, by real path
 }
 
 type cachedInspect struct {
@@ -267,7 +268,9 @@ func (s *Service) refusal(ctx context.Context, d Descriptor, home string, cache 
 		}
 		if sub == "" {
 			cache.mu.Lock()
-			why = cache.entries[at].Miss
+			if why = cache.silent[at].why; why == "" {
+				why = cache.entries[at].Miss
+			}
 			cache.mu.Unlock()
 		}
 	}
@@ -409,7 +412,11 @@ func (s *Service) inspectCached(ctx context.Context, d Descriptor, home string, 
 	st := s.stamp(d, home)
 	c.mu.Lock()
 	ent, hit := c.entries[home]
+	silent, wasSilent := c.silent[home]
 	c.mu.Unlock()
+	if wasSilent && silent.stamp == st && s.now().Before(silent.until) {
+		return Installed{}, false, false
+	}
 	changed := false
 	if !hit || ent.Stamp != st {
 		ent = cachedInspect{Stamp: st}
@@ -418,12 +425,17 @@ func (s *Service) inspectCached(ctx context.Context, d Descriptor, home string, 
 			if ctx.Err() != nil {
 				return Installed{}, false, false // do not cache a cancelled probe
 			}
+			var none *noAnswer
+			if errors.As(err, &none) {
+				return s.unanswered(home, st, none, c)
+			}
 			ent.Miss = err.Error()
 		} else {
 			ent.Vendor, ent.Version, ent.Features = vendor, version, features
 		}
 		c.mu.Lock()
 		c.entries[home] = ent
+		delete(c.silent, home)
 		c.mu.Unlock()
 		changed = true
 	}
@@ -440,6 +452,39 @@ func (s *Service) inspectCached(ctx context.Context, d Descriptor, home string, 
 	}
 	return Installed{Kind: d.Kind, Identity: id, Vendor: ent.Vendor, Version: v, Platform: s.platform,
 		Features: ent.Features}, changed, true
+}
+
+// noAnswer is a probe that did not say what the home is: it ran out of time, or did not start (a
+// machine out of memory or processes). It says nothing about the home.
+type noAnswer struct {
+	exe string
+	err error
+}
+
+func (e *noAnswer) Error() string { return fmt.Sprintf("probe %s: %v", e.exe, e.err) }
+func (e *noAnswer) Unwrap() error { return e.err }
+
+// silentFor is how long a home whose probe did not answer is not asked again: long enough that one
+// job's many questions wait for it once, and short enough that a machine that was only busy finds
+// its toolchain again.
+const silentFor = time.Minute
+
+// silence is a home's probe that did not answer, for jkd's memory alone.
+type silence struct {
+	stamp, why string
+	until      time.Time
+}
+
+// unanswered notes that home's probe did not answer, for silentFor and never on disk: a machine
+// under load is no reason to take an install for none until the next change of its files.
+func (s *Service) unanswered(home, stamp string, e *noAnswer, c *discoveryCache) (Installed, bool, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.silent == nil {
+		c.silent = map[string]silence{}
+	}
+	c.silent[home] = silence{stamp: stamp, why: e.Error() + "; it is asked again in a minute", until: s.now().Add(silentFor)}
+	return Installed{}, false, false
 }
 
 // inspect reads a home: markers, then the version file, then the probe.
@@ -522,8 +567,13 @@ func (s *Service) runProbe(ctx context.Context, p *Probe, home string) ([]byte, 
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stdout
 	}
-	if err := cmd.Run(); err != nil && ctx.Err() != nil {
-		return nil, fmt.Errorf("probe %s: %w", exe, ctx.Err())
+	if err := proc.RunGroup(cmd); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return nil, &noAnswer{exe, fmt.Errorf("no answer within %s", to)}
+		}
+		if cmd.Process == nil {
+			return nil, &noAnswer{exe, err}
+		}
 	}
 	// A non-zero exit still may have printed the version (some tools exit 1 on -version).
 	if p.Stream == "stderr" {
