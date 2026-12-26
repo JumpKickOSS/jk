@@ -1,0 +1,4 @@
+name = "lib"
+
+[java]
+kotlin = "2.4.21"

@@ -239,6 +239,10 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   functions, with value-class parameters and of accessors are exact. A Java constant that Kotlin
   reads is copied too: its readers are found by the name the source writes and listed as
   `inferred`, so an answer about a constant Kotlin may read is not complete.
+- **An inherited member** used through a subclass, in Kotlin, Groovy or Java, is a use of the class
+  or interface that declares it, the nearest one up the supertypes, as the JVM resolves it; a method
+  the compiler wrote only to pass a call on (`by`, `@Delegate`, a trait's, an interface's default)
+  is read as what it passes the call to.
 - **Anchors**: routes come from OpenAPI documents and from the calls in code that register or
   request them, helper functions followed: a Go route helper in the file that calls it, a client's
   wrapper across files. A Go helper another file declares, and one held in an object or passed as a

@@ -88,7 +88,7 @@ final class LangFacts {
     private LangFacts() {}
 
     /** Changes whenever the facts written for some source change. */
-    static final String VERSION = "3";
+    static final String VERSION = "4";
 
     static final String EXTRACTOR = "jvm-classes";
 
@@ -1026,6 +1026,7 @@ final class LangFacts {
                 for (MethodNode sm : s.methods()) {
                     if (!sm.name.equals(name) || !sm.desc.equals(desc)) continue;
                     if ((sm.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) != 0) continue;
+                    if (s.forwards().containsKey(sm.name + sm.desc)) continue; // no source writes it
                     String to = cls.methodId(s.name(), sm.name, sm.desc);
                     if (to != null && !to.equals(sym))
                         src.ref(sym, to, "overrides", src.span(t.start(), t.end()), null, null);

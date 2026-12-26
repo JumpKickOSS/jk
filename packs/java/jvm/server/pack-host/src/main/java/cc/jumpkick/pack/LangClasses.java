@@ -34,7 +34,13 @@ import org.objectweb.asm.tree.MethodNode;
  */
 final class LangClasses implements AutoCloseable {
 
-    /** A class's shape, as far as ids, overrides and constants need it. */
+    /** A method, by the class an instruction or a class names it in. */
+    record Member(String owner, String name, String desc) {}
+
+    /**
+     * A class's shape, as far as ids, overrides and constants need it; {@code forwards} are the
+     * methods its compiler wrote to pass a call on ({@link LangForwards}).
+     */
     record Shape(
             String name,
             int access,
@@ -42,7 +48,20 @@ final class LangClasses implements AutoCloseable {
             List<String> interfaces,
             List<MethodNode> methods,
             List<FieldNode> fields,
-            String[] origin) {}
+            Map<String, Member> forwards,
+            String[] origin) {
+
+        boolean isInterface() {
+            return (access & Opcodes.ACC_INTERFACE) != 0;
+        }
+
+        /** The method of this name and descriptor the class itself holds. */
+        @Nullable
+        MethodNode method(String name, String desc) {
+            for (MethodNode m : methods) if (m.name.equals(name) && m.desc.equals(desc)) return m;
+            return null;
+        }
+    }
 
     private final List<Path> dirs = new ArrayList<>();
     private final List<JarFile> jars = new ArrayList<>();
@@ -150,9 +169,19 @@ final class LangClasses implements AutoCloseable {
 
     private Shape shapeOf(InputStream in, String[] origin) throws IOException {
         ClassNode cn = new ClassNode();
-        new ClassReader(in).accept(cn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        ClassReader cr = new ClassReader(in);
+        cr.accept(cn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         learn(cn);
-        return new Shape(cn.name, cn.access, cn.superName, cn.interfaces, cn.methods, cn.fields, origin);
+        Map<String, Member> forwards = Map.of();
+        if ((cn.access & Opcodes.ACC_INTERFACE) == 0
+                && (cn.interfaces.contains("groovy/lang/GroovyObject")
+                        || !cn.interfaces.isEmpty() && LangFacts.kotlinKind(cn) == 1
+                        || cn.superName != null && groovy(cn))) {
+            ClassNode code = new ClassNode();
+            cr.accept(code, ClassReader.SKIP_FRAMES);
+            forwards = LangForwards.of(code);
+        }
+        return new Shape(cn.name, cn.access, cn.superName, cn.interfaces, cn.methods, cn.fields, forwards, origin);
     }
 
     /** {outer, simple} when {@code name} is a nested class, {"" , ""} when local or anonymous, else null. */
@@ -163,6 +192,116 @@ final class LangClasses implements AutoCloseable {
             n = inner.get(name);
         }
         return n;
+    }
+
+    /** Whether Groovy compiled the class: it gives each a metaclass of its own. */
+    private static boolean groovy(ClassNode cn) {
+        for (MethodNode m : cn.methods) if (m.name.equals("$getStaticMetaClass")) return true;
+        return false;
+    }
+
+    // ---- where a member is declared ------------------------------------------------------------
+
+    /**
+     * The method a call of {@code name} on class {@code owner} is of. A compiler names the
+     * receiver's class, whichever class or interface declares the method, so this is the JVM's
+     * lookup (JVMS 5.4.3.3): the class, its superclasses, then the most specific interface. What a
+     * compiler wrote is followed to what the source has: a bridge to the method it stands for, a
+     * forwarding method to its target. A method found nowhere stays {@code owner}'s.
+     */
+    Member declared(String owner, String name, String desc) {
+        return declared.computeIfAbsent(new Member(owner, name, desc), this::follow);
+    }
+
+    private final Map<Member, Member> declared = new HashMap<>();
+
+    private Member follow(Member called) {
+        Member m = LangForwards.unheld(called);
+        for (int hops = 0; hops < 10; hops++) {
+            Member at = lookup(m);
+            if (at == null) return m;
+            Shape s = shape(at.owner());
+            Member to = s == null ? null : s.forwards().get(at.name() + at.desc());
+            if (to == null) return at;
+            m = to;
+        }
+        return m;
+    }
+
+    private @Nullable Member lookup(Member m) {
+        List<Shape> found = new ArrayList<>(); // the interfaces that declare it
+        List<Shape> lineage = lineage(m.owner(), true);
+        for (Shape s : lineage) {
+            MethodNode mn = s.method(m.name(), m.desc());
+            if (mn == null) continue;
+            if ((mn.access & Opcodes.ACC_BRIDGE) != 0) {
+                String real = bridged(s, mn);
+                if (real != null) return new Member(s.name(), m.name(), real);
+                continue; // it makes an inherited method visible, or stands for one of another name
+            }
+            if (!s.isInterface() || s.name().equals(m.owner())) return new Member(s.name(), m.name(), m.desc());
+            if ((mn.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) == 0) found.add(s);
+        }
+        Shape best = null;
+        for (Shape s : found) {
+            if (best == null || supertypes(s.name()).contains(best)) best = s;
+        }
+        return best == null ? null : new Member(best.name(), m.name(), m.desc());
+    }
+
+    /** The descriptor of the method bridge {@code b} of {@code s} stands for; null when none of its name does. */
+    private @Nullable String bridged(Shape s, MethodNode b) {
+        Type[] wide = Type.getArgumentTypes(b.desc);
+        for (MethodNode m : s.methods()) {
+            if (!m.name.equals(b.name) || (m.access & Opcodes.ACC_SYNTHETIC) != 0) continue;
+            Type[] own = Type.getArgumentTypes(m.desc);
+            boolean fits = own.length == wide.length;
+            for (int i = 0; i < own.length && fits; i++) fits = narrows(own[i], wide[i]);
+            if (fits) return m.desc;
+        }
+        return null;
+    }
+
+    private boolean narrows(Type t, Type to) {
+        if (t.equals(to)) return true;
+        if (to.getSort() != Type.OBJECT || t.getSort() < Type.ARRAY) return false;
+        if (to.getInternalName().equals("java/lang/Object")) return true;
+        if (t.getSort() != Type.OBJECT) return false;
+        for (Shape s : supertypes(t.getInternalName())) if (s.name().equals(to.getInternalName())) return true;
+        return false;
+    }
+
+    /** The class or interface that declares the field an instruction names in {@code owner} (JVMS 5.4.3.2). */
+    String fieldOwner(String owner, String name) {
+        String at = fieldAt(owner, name);
+        return at == null ? owner : at;
+    }
+
+    private @Nullable String fieldAt(String owner, String name) {
+        for (String c = owner; c != null; ) {
+            Shape s = shape(c);
+            if (s == null) return null;
+            for (FieldNode f : s.fields()) if (f.name.equals(name)) return c;
+            for (String i : s.interfaces()) {
+                String at = fieldAt(i, name);
+                if (at != null) return at;
+            }
+            c = s.superName();
+        }
+        return null;
+    }
+
+    /** {@code name}, its superclasses ({@code Object} when {@code root}), then every interface of theirs. */
+    List<Shape> lineage(String name, boolean root) {
+        List<Shape> out = new ArrayList<>();
+        for (String c = name; c != null && (root || !c.equals("java/lang/Object")); ) {
+            Shape s = shape(c);
+            if (s == null) break;
+            out.add(s);
+            c = s.superName();
+        }
+        for (Shape s : supertypes(name)) if (s.isInterface() && !out.contains(s)) out.add(s);
+        return out;
     }
 
     // ---- ids ---------------------------------------------------------------------------------
@@ -266,6 +405,13 @@ final class LangClasses implements AutoCloseable {
     private String topLevel(String name) {
         String[] n = nesting(name);
         return n != null && !n[0].isEmpty() ? topLevel(n[0]) : name;
+    }
+
+    /** The graph id of the method a call of {@code name} on {@code owner} is of ({@link #declared}). */
+    @Nullable
+    String calledId(String owner, String name, String desc) {
+        Member m = declared(owner, name, desc);
+        return methodId(m.owner(), m.name(), m.desc());
     }
 
     /** Every supertype of {@code name}, transitively, nearest first; not Object. */

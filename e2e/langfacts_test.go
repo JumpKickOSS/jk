@@ -113,6 +113,87 @@ func TestJavaGraphKotlinExact(t *testing.T) {
 	}
 }
 
+// A compiler names the receiver's class in a call, whichever class or interface declares the member:
+// kotlinc's and groovyc's calls through a subclass are uses of the declaration, across members, so
+// that no answer about it says unused, a delete is refused and a rename follows them (JK-9AS9N).
+func TestJavaGraphInheritedMembers(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langfactsinherited")
+	defer keepTree(t, e, dir, "langfactsinherited")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
+	}
+	for _, c := range []struct {
+		shape, address string
+		sites, not     []string
+	}{
+		{"a Kotlin property's getter", "Entity.isNew", []string{"Uses.kt:4", "JavaUses.java:6"}, nil},
+		{"its setter", "Entity.setId", []string{"Uses.kt:5"}, nil},
+		{"the property", "Entity.id", []string{"Uses.kt:5"}, nil},
+		{"a property one class up", "Named.getName", []string{"Uses.kt:12"}, nil},
+		{"an override, the nearest", "Named.touch", []string{"Uses.kt:4"}, nil},
+		{"what it overrides", "Entity.touch", nil, []string{"Uses.kt:4"}},
+		{"a default argument", "Entity.reset", []string{"Uses.kt:6"}, nil},
+		{"a generic parameter's override", "Named.keep", []string{"Uses.kt:7"}, nil},
+		{"an interface's default, and through by", "Tagged.tag", []string{"Uses.kt:8", "Uses.kt:9", "JavaUses.java:5"}, nil},
+		{"an interface's property", "Tagged.getLevel", []string{"Uses.kt:11"}, nil},
+		{"a Java method", "Counter.bump", []string{"Uses.kt:10"}, nil},
+		{"a Java field", "Counter.count", []string{"Uses.kt:11"}, nil},
+		{"statically compiled Groovy, and through @Delegate", "Part.shown", []string{"Orders.groovy:8", "Orders.groovy:10", "Orders.groovy:17"}, nil},
+		{"a trait's method", "Labelled.label", []string{"Orders.groovy:9"}, nil},
+		{"a Groovy property", "Part.getCode", []string{"Orders.groovy:11"}, nil},
+		{"a static method", "Part.total", []string{"Orders.groovy:18"}, nil},
+	} {
+		t.Run(c.shape, func(t *testing.T) {
+			r := e.jk(dir, "code", "usages", c.address, "-v")
+			out := r.stdout + r.stderr
+			t.Logf("jk code usages %s (exit %d):\n%s", c.address, r.code, out)
+			at := map[string]bool{}
+			for _, ev := range events(t, e.jk(dir, "-O", "jsonl", "code", "usages", c.address).stdout) {
+				if ev["type"] == "graph-site" {
+					at[fmt.Sprintf("%s:%v", filepath.Base(fmt.Sprint(ev["file"])), ev["line"])] = true
+				}
+			}
+			for _, s := range c.sites {
+				if !at[s] {
+					t.Errorf("no use at %s: %v", s, at)
+				}
+			}
+			for _, s := range c.not {
+				if at[s] {
+					t.Errorf("a use at %s, which is another member's", s)
+				}
+			}
+		})
+	}
+	model := filepath.Join(dir, "lib/src/main/kotlin/com/example/Model.kt")
+	parts := filepath.Join(dir, "glib/src/main/groovy/com/example/Parts.groovy")
+	for _, c := range [][3]string{{"Entity.isNew", model, "val isNew"}, {"Entity.reset", model, "fun reset"}, {"Tagged.tag", model, "fun tag"}, {"Part.shown", parts, "String shown()"}} {
+		r := e.jk(dir, "code", "delete", c[0])
+		t.Logf("jk code delete %s (exit %d):\n%s%s", c[0], r.code, r.stdout, r.stderr)
+		if r.code == 0 || !strings.Contains(readFile(t, c[1]), c[2]) {
+			t.Errorf("a delete of %s, used through a subclass, went through (exit %d)", c[0], r.code)
+		}
+	}
+	// What nothing uses still goes.
+	if r := e.jk(dir, "code", "delete", "Entity.unused"); r.code != 0 || strings.Contains(readFile(t, model), "unused") {
+		t.Errorf("a delete of a method nothing uses (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	for _, c := range [][4]string{
+		{"Entity.reset", "clear", "fun clear(n: Int", "p.clear()"},
+		{"Named.name", "title", "var title: String?", "return p.title"},
+	} {
+		r := e.jk(dir, "code", "rename", c[0], c[1])
+		t.Logf("jk code rename %s %s (exit %d):\n%s%s", c[0], c[1], r.code, r.stdout, r.stderr)
+		if k := readFile(t, filepath.Join(dir, "app/src/main/kotlin/com/example/Uses.kt")); r.code != 0 || !strings.Contains(readFile(t, model), c[2]) || !strings.Contains(k, c[3]) {
+			t.Errorf("the rename of %s left its use through a subclass (exit %d):\n%s", c[0], r.code, k)
+		}
+	}
+	if b := e.jk(dir, "build"); b.code != 0 {
+		t.Errorf("the workspace does not build after the renames:\n%s", tail(b.stdout+b.stderr, 20))
+	}
+}
+
 // What kotlinc hides from the classes it writes, each shape with what its usages say: the use
 // is listed, and the answer says complete only where every use was read. An inline function's or a
 // constant's list may lack one, so it never does; an operator's and a delegate's are leads.

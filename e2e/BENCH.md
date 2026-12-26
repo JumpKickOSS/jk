@@ -1723,36 +1723,31 @@ gs-multi-module: the Java-only jk answered its 4 definition questions (recall 1.
 comparison is **not made yet**; the command is ready for a machine where Central answers or the
 corpus' packages are in the store.
 
-**Graph retrieval on jkd, the Kotlin row with it** (2026-12-26, JK-0QHYR; one run, load 18 to 24;
-`JK_E2E_NETWORK=1 JK_GR_REPOS=commons-cli,gs-uploading-files,spring-petclinic,spring-petclinic-kotlin`,
-clones at the commits the earlier bench pins). The bench now asks "What extends X?" with `extends=`;
-it had asked every subtype question with `implements=`, which no subclass answers.
+**Graph retrieval on jkd, the Kotlin row with it** (2026-12-26, JK-9AS9N and JK-YE5BF; one run, load 8
+to 16; `JK_E2E_NETWORK=1 JK_GR_REPOS=commons-cli,gs-uploading-files,spring-petclinic,spring-petclinic-kotlin`,
+clones at the commits the earlier bench pins; of gs-uploading-files the folder `complete/` alone, as
+that bench sets it up). "Before" is the same day's run without the two tickets (JK-0QHYR).
 
-| repository | kind | questions | recall | precision | tokens (median) |
-|---|---|---|---|---|---|
-| commons-cli | callers | 20 | 1.00 | 0.44 | 735 |
-| commons-cli | implementers | 4 | 0.68 | 1.00 | 391 |
-| commons-cli | overrides | 3 | 0.00 | – | 326 |
-| commons-cli | definition | 10 | 1.00 | 0.93 | 175 |
-| gs-uploading-files | definition | 10 | 1.00 | 1.00 | 179 |
-| spring-petclinic | callers | 15 | 1.00 | 0.50 | 713 |
-| spring-petclinic | implementers | 3 | 0.79 | 1.00 | 366 |
-| spring-petclinic | definition | 10 | 1.00 | 0.97 | 181 |
-| spring-petclinic-kotlin | callers | 16 | 0.83 | 0.76 | 646 |
-| spring-petclinic-kotlin | implementers | 3 | 0.79 | 1.00 | 539 |
-| spring-petclinic-kotlin | definition | 10 | 0.90 | 0.90 | 63 |
+| repository | kind | questions | recall, before | recall | precision, before | precision | tokens (median) |
+|---|---|---|---|---|---|---|---|
+| commons-cli | callers | 20 | 1.00 | 1.00 | 0.44 | 0.44 | 735 |
+| commons-cli | implementers | 4 | 0.68 | 1.00 | 1.00 | 0.88 | 436 |
+| commons-cli | overrides | 3 | 0.00 | 0.67 | – | 0.22 | 607 |
+| commons-cli | definition | 10 | 1.00 | 1.00 | 0.93 | 0.93 | 175 |
+| gs-uploading-files | definition | 10 | 1.00 | 1.00 | 1.00 | 1.00 | 179 |
+| spring-petclinic | callers | 15 | 1.00 | 1.00 | 0.50 | 0.50 | 713 |
+| spring-petclinic | implementers | 3 | 0.79 | 1.00 | 1.00 | 1.00 | 366 |
+| spring-petclinic | definition | 10 | 1.00 | 1.00 | 0.97 | 0.97 | 181 |
+| spring-petclinic-kotlin | callers | 16 | 0.83 | 0.98 | 0.76 | 0.81 | 653 |
+| spring-petclinic-kotlin | implementers | 3 | 0.79 | 1.00 | 1.00 | 1.00 | 539 |
+| spring-petclinic-kotlin | definition | 10 | 0.90 | 0.90 | 0.90 | 0.90 | 63 |
 
-The same bench on `main` (4dbc9afbb) with a Java pack assembled on 2026-12-25, before the Kotlin
-changes of the ticket, gives every one of these figures, the Java rows and the Kotlin row alike.
+What is under 1.00 in recall, by question:
 
-What is under 1.00, by question:
-
-- **Kotlin callers, a defect** (JK-9AS9N): `NamedEntity.getName` 1 of 8, `BaseEntity.getId` 1 of 5,
-  `BaseEntity.isNew` 0 of 4. A call through a subclass (`pet.isNew`) is recorded on the subclass,
-  which does not declare the member.
-- **overrides** (JK-YE5BF): `find name=parse kind=method implements=CommandLineParser` finds no
-  method; `usages` of the method names what implements it.
-- **implementers** (JK-YE5BF): `find` lists direct subtypes, the truth holds the indirect ones too.
+- **Kotlin callers, a defect** (JK-JN663): `NamedEntity.getName` 6 of 8. The two missed are
+  `it.name` in a lambda handed to `compareBy`, whose code kotlinc puts in a class of its own.
+- **overrides**: "What overrides Parser.flatten?" is asked with `implements=Parser`, and `Parser` is a
+  class: the answer has none, and names the `extends=` call that has them. The bench does not follow it.
 - **Kotlin definition**: `Pet.getVisits` is answered with `Pet.kt:54`, where the source declares it;
   the truth's lines (45 to 52) hold the property `visits`.
 
