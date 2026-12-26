@@ -796,15 +796,15 @@ reason = "the test JVM's environment probe: it stands in for System.getenv in th
 # ProcessBuilder.environment() is a System.getenv by another name and a write that does not clear it
 # first hands the child whichever shell started the engine. ChildEnv is the one place that writes it,
 # keeping one entry per name whatever its case on Windows (Path, not Path beside PATH). The spawners
-# that change the inherited copy in place are baselined; a new one composes the map through WorkerEnv
-# or TaskExec and hands it over with ChildEnv.
+# that change the inherited copy in place are baselined; a new one composes the map itself
+# or through TaskExec and hands it over with ChildEnv.
 [guards.child-env-owner]
 kind       = "forbid"
 scope      = ["server/*", "shared/*", "plugins/*"]
 signatures = ["java.lang.ProcessBuilder#environment(**)"]
 owner      = "cc.jumpkick.host.ChildEnv"
 baseline   = true
-instead    = "WorkerEnv.strict() / forModule(...).environment() for a worker, TaskExec.ToolRun for a plugin, BuildEnv.callerEnv() for a step that hands on the caller's shell; ChildEnv.replace / putAll / put to give it to the ProcessBuilder"
+instead    = "TaskExec.ToolRun for a plugin, BuildEnv.callerEnv() for a step that hands on the caller's shell; ChildEnv.replace / putAll / put to give it to the ProcessBuilder"
 why        = "a child's environment copied from the daemon is the engine's shell, not the `jk` command being served"
 
 [[guards.child-env-owner.allow]]
@@ -1571,10 +1571,6 @@ in     = "shared/core/src/main/java/cc/jumpkick/lock/HeldLock.java"
 reason = "the lock a guard run was handed, read by the rules it judges on pool threads"
 
 [[guards.carried-value-owners.allow]]
-in     = "server/engine/src/main/java/cc/jumpkick/task/ProjectedFiles.java"
-reason = "the output trees a forecast projects instead of reading"
-
-[[guards.carried-value-owners.allow]]
 in     = "server/pack-host/src/main/java/cc/jumpkick/pack/Rpc.java"
 reason = "the pack host's request token, so a fetch/get its solve sends from a pool thread names that request"
 
@@ -1602,10 +1598,6 @@ why      = "a scoped value nobody carries reads as unbound on the first pool thr
 [[guards.scoped-value-carried.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/config/SessionContext.java"
 reason = "INVOCATION is the CLI invocation's own thread; what a pool task needs of it, the session, rides the carried binding pinned on the submitter"
-
-[[guards.scoped-value-carried.allow]]
-in     = "server/engine/src/main/java/cc/jumpkick/engine/plugin/WorkerEnv.java"
-reason = "test seam: the environment a test's fork on its own thread filters instead of the engine's"
 
 [[guards.scoped-value-carried.allow]]
 in     = "server/pack-host/src/main/java/cc/jumpkick/pack/InHostPlugins.java"

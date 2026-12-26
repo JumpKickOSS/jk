@@ -3,21 +3,13 @@ package cc.jumpkick.engine.plugin;
 
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.TestEnvValues;
-import cc.jumpkick.host.ChildEnv;
-import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.Os;
-import cc.jumpkick.host.ProcessEnv;
-import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.model.EnvConfig;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -44,7 +36,7 @@ public final class WorkerEnv {
      * <p>{@code JAVA_HOME} is deliberately NOT here. It named a JDK, and the engine's copy of it
      * belongs to whichever shell started the daemon — so a worker's {@code JAVA_HOME} could
      * disagree with the JVM it was actually running in, and did. A worker is given the home it is
-     * launched under instead, by the fork site that chose it ({@link #withJavaHome}). Both
+     * launched under instead. Both
      * platforms' spellings, so the rule reads the same everywhere; {@link BuildEnv#MACHINE} is the
      * per-platform subset the client forwards on a request. {@code LC_*} is a prefix, matched in
      * {@link #allowed}. The proxy the machine talks through is part of how it talks:
@@ -102,9 +94,6 @@ public final class WorkerEnv {
             "JK_WORKER_AOT",
             "JK_ANDROID_FEED_URL");
 
-    /** Test seam: the environment {@link #environment()} filters instead of this process's. */
-    private static final ScopedValue<Map<String, String>> ENGINE = ScopedValue.newInstance();
-
     private final boolean inherit;
     private final Map<String, String> extras;
 
@@ -113,23 +102,9 @@ public final class WorkerEnv {
         this.extras = extras;
     }
 
-    /** The allow-list alone — what a worker gets when no module has said otherwise. */
-    public static WorkerEnv strict() {
-        return new WorkerEnv(false, Map.of());
-    }
-
     /** A module's inheritance policy alone — {@code [env] inherit} — with nothing laid on top yet. */
     public static WorkerEnv policy(EnvConfig config) {
         return new WorkerEnv(config.inherit(), Map.of());
-    }
-
-    /**
-     * A module's policy with its {@code [env] vars} resolved through the build's environment for
-     * {@code moduleDir}. {@code target} is what {@code ${target}} stands for; null when the worker
-     * has no build output to speak of.
-     */
-    public static WorkerEnv forModule(EnvConfig config, Path moduleDir, @Nullable Path target) {
-        return policy(config).with(declared(config, moduleDir, target));
     }
 
     /**
@@ -152,28 +127,6 @@ public final class WorkerEnv {
         return new WorkerEnv(inherit, Collections.unmodifiableMap(merged));
     }
 
-    /**
-     * This policy with {@code JAVA_HOME} set to the JDK the worker is launched under.
-     *
-     * <p>Every worker runs a {@code java} the fork site chose, and its {@code JAVA_HOME} has to be
-     * that same JDK: a child that reads the variable — a compiler plugin, a test that shells out,
-     * a toolchain probe — must not be told about a different one. The engine's own value is not an
-     * answer, because a resident daemon's environment is whichever shell started it. It rides in
-     * {@link #extras()}, so it also beats anything inherited.
-     */
-    public WorkerEnv withJavaHome(@Nullable Path javaHome) {
-        return javaHome == null
-                ? this
-                : with(Map.of(JAVA_HOME, javaHome.toAbsolutePath().toString()));
-    }
-
-    /** Entries the fork supplies unless {@link #extras()} already carries them. */
-    public WorkerEnv withDefaults(Map<String, String> defaults) {
-        Map<String, String> merged = new LinkedHashMap<>(defaults);
-        merged.putAll(extras);
-        return new WorkerEnv(inherit, Collections.unmodifiableMap(merged));
-    }
-
     /** True when the module opted into the engine's whole environment. */
     public boolean inherit() {
         return inherit;
@@ -184,105 +137,12 @@ public final class WorkerEnv {
         return extras;
     }
 
-    /**
-     * The child's complete environment: inherited names first, the request's {@code PATH}, proxy and
-     * display variables over the engine's, then {@link #extras()}. Under {@code inherit} the inherited names
-     * are the caller's whole shell ({@link BuildEnv#callerEnv}), not the daemon's.
-     */
-    public Map<String, String> environment() {
-        return compose(
-                ENGINE.orElse(inherit ? BuildEnv.callerEnv() : ProcessEnv.all()),
-                BuildEnv.fromRequest(),
-                inherit,
-                withEngineJvmAsLastResort(extras),
-                Os.isWindows());
-    }
-
-    /**
-     * The variables every JVM reads its options from, whatever starts it. A compiler worker never
-     * gets them, {@code [env] inherit} or not: a {@code -Duser.language} or a {@code -javaagent} in
-     * one changes what the compiler says without moving the compile's key.
-     */
-    static final Set<String> JVM_OPTIONS = Set.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
-
-    /** {@link #environment()} for a compiler worker: without {@link #JVM_OPTIONS}. */
-    public Map<String, String> compilerEnvironment() {
-        Map<String, String> env = ChildEnv.copyOf(environment());
-        env.keySet().removeIf(k -> JVM_OPTIONS.contains(k.toUpperCase(Locale.ROOT)));
-        return env;
-    }
-
-    /** The variable every worker's environment carries whatever the policy: {@link #withEngineJvmAsLastResort}. */
+    /** The variable every worker's environment carries whatever the policy: the JDK it runs on. */
     private static final String JAVA_HOME = "JAVA_HOME";
 
     /** Whether every worker's environment carries {@code name}, whatever the policy and the module declare. */
     public static boolean alwaysComposed(String name) {
         return JAVA_HOME.equals(name);
-    }
-
-    /**
-     * {@code extras} with {@code JAVA_HOME} defaulted to the JVM this engine is running in.
-     *
-     * <p>A worker always has one, and it always names the JDK the worker actually runs under. A fork
-     * that chose a JDK says so with {@link #withJavaHome} and wins here; the rest — the generic
-     * plugin forks, whose argv {@code JavaHomes.runningJavaHome()} heads — run in the engine's own
-     * JVM, so that is the honest answer for them and the default is not a guess.
-     *
-     * <p>What it is deliberately not is the engine's inherited {@code JAVA_HOME} variable. That
-     * one describes the shell that started the daemon and can name a different JDK entirely from
-     * the one the engine, and therefore the worker, is executing.
-     */
-    private static Map<String, String> withEngineJvmAsLastResort(Map<String, String> extras) {
-        if (extras.containsKey(JAVA_HOME)) return extras;
-        Map<String, String> out = new LinkedHashMap<>(extras);
-        out.put(JAVA_HOME, JavaHomes.runningJavaHome().toAbsolutePath().toString());
-        return Collections.unmodifiableMap(out);
-    }
-
-    /**
-     * A token that differs when two workers would see different environments — for a pool that
-     * shares one resident worker across the module's compiles.
-     */
-    public String fingerprint() {
-        StringBuilder sb = new StringBuilder(inherit ? "inherit" : "strict");
-        for (Map.Entry<String, String> e : new TreeMap<>(extras).entrySet()) {
-            sb.append('\n').append(e.getKey()).append('=').append(e.getValue());
-        }
-        return Hashing.sha256Hex(sb.toString()).substring(0, 16);
-    }
-
-    /**
-     * The pure rule: {@code base} whole when {@code inherit}, else only its {@link #allowed} names;
-     * {@code request} — the proxy and display variables of the shell running {@code jk} — over
-     * those, so the worker goes where the request goes and draws where it draws rather than where
-     * the engine's spawning shell did; {@code extras} on top in their own order. Windows variable
-     * names are case-insensitive, so there {@code Path} passes the {@code PATH} rule and lands under
-     * its own spelling, a later {@code PATH} replaces it rather than standing beside it (the child
-     * would read whichever the OS meets first), and a lookup by either spelling finds it.
-     *
-     * <p>jk's withheld names ({@link BuildEnv#withheld}: the cache key seed and jk's own
-     * credentials) never come from {@code engine} or {@code request}, {@code inherit} or not. One in
-     * {@code extras} was asked for by name (a manifest's {@code [env]} or {@code [test] env}, a fork
-     * site's own value), and passes, the seed excepted; {@link ChildEnv#FORWARDED} then names it,
-     * so {@link ChildEnv#withhold} keeps it for this worker and for a program it starts.
-     */
-    static Map<String, String> compose(
-            Map<String, String> engine,
-            Map<String, String> request,
-            boolean inherit,
-            Map<String, String> extras,
-            boolean caseInsensitive) {
-        Map<String, String> out = ChildEnv.map(caseInsensitive);
-        for (Map.Entry<String, String> e : engine.entrySet()) {
-            if (inherit || allowed(e.getKey(), caseInsensitive)) out.put(e.getKey(), e.getValue());
-        }
-        out.putAll(request);
-        out.keySet().removeIf(name -> BuildEnv.withheld(name) || ChildEnv.FORWARDED.equalsIgnoreCase(name));
-        out.putAll(extras);
-        out.keySet().removeIf(name -> BuildEnv.refused(name) || ChildEnv.FORWARDED.equalsIgnoreCase(name));
-        String forwarded = ChildEnv.forwardedValue(extras.keySet());
-        if (forwarded != null) out.put(ChildEnv.FORWARDED, forwarded);
-        return out;
     }
 
     /**
@@ -305,15 +165,6 @@ public final class WorkerEnv {
 
     private static final Set<String> SHELL_UPPER =
             Set.copyOf(SHELL.stream().map(n -> n.toUpperCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet()));
-
-    /**
-     * Test seam: run {@code body} with {@code engine} standing in for this process's environment, so
-     * a test can plant a secret in "the engine" without exporting one.
-     */
-    public static <T> T withEngineEnvironment(Map<String, String> engine, Callable<T> body) throws Exception {
-        Objects.requireNonNull(engine, "engine");
-        return ScopedValue.where(ENGINE, engine).<T, Exception>call(body::call);
-    }
 
     @Override
     public String toString() {

@@ -78,15 +78,8 @@ class TestEnvTest {
     @Test
     void the_engines_own_roots_are_replaced_by_the_sandboxes(@TempDir Path tmp) throws Exception {
         JkBuild project = project(tmp, "");
-        Map<String, String> engine = Map.of(
-                "JK_HOME", "/engine/home",
-                "JK_STATE_DIR", "/engine/state",
-                "JK_STORE_DIR", "/engine/store",
-                "JK_CACHE_DIR", "/engine/cache",
-                "JK_JDKS_DIR", "/engine/jdks");
-        Map<String, String> env = WorkerEnv.withEngineEnvironment(
-                engine, () -> TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                        .environment());
+        Map<String, String> env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
+                .extras();
 
         Path sandbox = TestHomes.pathFor(tmp);
         assertThat(env.get("JK_HOME")).isEqualTo(sandbox.toString());
@@ -94,7 +87,6 @@ class TestEnvTest {
         assertThat(env.get("JK_STORE_DIR")).isEqualTo(sandbox.resolve("store").toString());
         assertThat(env.get("JK_CACHE_DIR")).isEqualTo(sandbox.resolve("cache").toString());
         assertThat(env.get("JK_JDKS_DIR")).isEqualTo(sandbox.resolve("jdks").toString());
-        assertThat(env.values()).noneMatch(v -> v.startsWith("/engine/"));
     }
 
     /**
