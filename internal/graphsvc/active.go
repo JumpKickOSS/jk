@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 )
 
@@ -58,7 +59,8 @@ func (st *wsState) activate() error {
 	if err := os.MkdirAll(st.dir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(p, []byte(st.root+"\n"), 0o644); err != nil {
+	// Whole or not at all: an expiry reads it meanwhile.
+	if err := cas.WriteFileAtomic(p, []byte(st.root+"\n"), 0o644); err != nil {
 		return err
 	}
 	return os.Chtimes(p, now, now)
@@ -122,9 +124,8 @@ func (s *Service) Expire(ctx context.Context) (ExpireReport, error) {
 		if !e.IsDir() || !isStateDir(dir) {
 			continue
 		}
-		root, gone, unused := "", false, s.unused(dir, now)
-		if b, err := os.ReadFile(filepath.Join(dir, activeFile)); err == nil {
-			root = strings.TrimSpace(string(b))
+		root, gone, unused := s.rootOf(dir), false, s.unused(dir, now)
+		if root != "" {
 			if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 				gone = true
 			} else if err != nil && !unused {
@@ -136,9 +137,6 @@ func (s *Service) Expire(ctx context.Context) (ExpireReport, error) {
 		}
 		if !gone && !unused {
 			continue
-		}
-		if root == "" {
-			root = tableRoot(dir) // never activated, or an activation torn before its text
 		}
 		var n int64
 		// A question may have asked about it since the mark was read.
@@ -169,6 +167,27 @@ func (s *Service) Expire(ctx context.Context) (ExpireReport, error) {
 func (s *Service) unused(dir string, now time.Time) bool {
 	fi, err := os.Stat(filepath.Join(dir, activeFile))
 	return err != nil || now.Sub(fi.ModTime()) >= s.activeWindow()
+}
+
+// rootOf is the root whose state is in dir: what its mark says, else its table (never activated, or
+// a mark cut short), else the workspace this process keeps there; "" when nothing says.
+func (s *Service) rootOf(dir string) string {
+	if b, err := os.ReadFile(filepath.Join(dir, activeFile)); err == nil {
+		if root := strings.TrimSpace(string(b)); root != "" {
+			return root
+		}
+	}
+	if root := tableRoot(dir); root != "" {
+		return root
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for root, st := range s.ws {
+		if st.dir == dir {
+			return root
+		}
+	}
+	return ""
 }
 
 // tableRoot is the root the table in dir names, "" when it has none that reads.
@@ -305,12 +324,11 @@ func (s *Service) EvictLRU(ctx context.Context, need int64, grace time.Duration)
 		if !e.IsDir() || !isStateDir(dir) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, activeFile))
-		fi, serr := os.Stat(filepath.Join(dir, activeFile))
-		if err != nil || serr != nil {
+		fi, err := os.Stat(filepath.Join(dir, activeFile))
+		if err != nil {
 			continue // not graph-active: Expire's
 		}
-		cs = append(cs, cand{dir: dir, root: strings.TrimSpace(string(b)), at: fi.ModTime()})
+		cs = append(cs, cand{dir: dir, root: s.rootOf(dir), at: fi.ModTime()})
 	}
 	slices.SortStableFunc(cs, func(a, b cand) int { return a.at.Compare(b.at) })
 	now := s.cfg.Now()

@@ -3,6 +3,7 @@ package graphsvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -99,7 +100,9 @@ func TestQuestionsWhileItsGraphExpires(t *testing.T) {
 	asking.Wait()
 	stop()
 	expiring.Wait()
-	// Nothing asks: the next expiry takes it, and says so.
+	// Asked once more (an expiry may have come after the last question) and then no longer: the next
+	// expiry takes it, and says so.
+	mustGraph(t, s, root)
 	waitWritten(t, s, root)
 	before := forgot.Load()
 	old := day.Add(-24 * time.Hour)
@@ -143,6 +146,37 @@ func TestAnExpiredStateIsNotUsed(t *testing.T) {
 	defer release()
 	if st == old {
 		t.Error("a question after the expiry got the deleted state")
+	}
+}
+
+// An activation's mark that names no root (it is being written, or was cut short) is no sign that
+// the root is gone: the graph loaded from that directory is judged by its age, under its own lock.
+func TestAMarkWithoutItsRootIsNotAGoneRoot(t *testing.T) {
+	for _, table := range []bool{true, false} {
+		t.Run(fmt.Sprintf("table %v", table), func(t *testing.T) {
+			root := t.TempDir()
+			writeTree(t, root, fixture)
+			s := New(Config{StateDir: t.TempDir(), SweepEvery: -1}, &fakeSource{root: root})
+			t.Cleanup(func() { s.Close() })
+			mustGraph(t, s, root)
+			waitWritten(t, s, root)
+			dir := s.stateDirOf(root)
+			if err := os.WriteFile(filepath.Join(dir, activeFile), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if !table {
+				if err := os.Remove(filepath.Join(dir, "table.json")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rep, err := s.Expire(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(dir); err != nil || rep.Gone+rep.Unused != 0 {
+				t.Errorf("an expiry took a graph in use: %+v, %v", rep, err)
+			}
+		})
 	}
 }
 
