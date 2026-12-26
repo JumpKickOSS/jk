@@ -228,7 +228,7 @@ func (st *store) place(tree, kind, id string) error {
 	if err := st.sync(tree); err != nil {
 		return fmt.Errorf("toolchain: install %s: %w", target, err)
 	}
-	if err := os.Rename(tree, target); err != nil {
+	if err := osfile.MoveNew(tree, target, osfile.HeldWait); err != nil {
 		if st.marker(kind, id) != nil {
 			removeTree(tree)
 			return nil

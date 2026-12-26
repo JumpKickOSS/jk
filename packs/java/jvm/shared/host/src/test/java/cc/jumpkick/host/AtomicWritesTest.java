@@ -483,4 +483,46 @@ class AtomicWritesTest {
                 .isNull();
         assertThat(AtomicWrites.inFlightTarget(dir.resolve(".gone-1.tmp"))).isNull();
     }
+
+    /**
+     * What a scanner reading a new tree does to its rename on Windows, in the denial's two shapes: it
+     * is tried again while the name is free, and a tree another process published first ends it.
+     */
+    @Test
+    void publish_waits_out_a_windows_denial_while_the_name_is_free(@TempDir Path dir) throws IOException {
+        List<Integer> backOffs = countBackOffs();
+        List<IOException> denials = List.of(new AccessDeniedException("jdk"), new FileSystemException("jdk"));
+        List<IOException> left = new ArrayList<>(denials);
+        AtomicWrites.Rename held = (from, to) -> {
+            if (!left.isEmpty()) throw left.remove(0);
+            Files.move(from, to);
+        };
+        Path target = dir.resolve("jdk");
+        AtomicWrites.publish(Files.createDirectory(dir.resolve("first")), target, held, true);
+        assertThat(target).isDirectory();
+        assertThat(backOffs).containsExactly(1, 2);
+
+        backOffs.clear();
+        left.addAll(denials);
+        Path second = Files.createDirectory(dir.resolve("second"));
+        assertThatIOException().isThrownBy(() -> AtomicWrites.publish(second, target, held, true));
+        assertThat(backOffs).as("another tree has the name").isEmpty();
+
+        left.clear();
+        left.addAll(denials);
+        assertThatIOException().isThrownBy(() -> AtomicWrites.publish(second, dir.resolve("free"), held, false));
+        assertThat(backOffs).as("a POSIX denial is final").isEmpty();
+    }
+
+    /** A POSIX rename would replace a file silently: only a tree is published, and never over a file. */
+    @Test
+    void publish_takes_only_a_tree_and_replaces_no_file(@TempDir Path dir) throws IOException {
+        Path file = Files.writeString(dir.resolve("staged"), "new");
+        Path target = Files.writeString(dir.resolve("target"), "original");
+        assertThatIOException().isThrownBy(() -> AtomicWrites.publish(file, target));
+        Path tree = Files.createDirectory(dir.resolve("tree"));
+        assertThatIOException().isThrownBy(() -> AtomicWrites.publish(tree, target));
+        assertThat(Files.readString(target)).isEqualTo("original");
+        assertThat(tree).isDirectory();
+    }
 }
