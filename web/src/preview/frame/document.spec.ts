@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cleaned, holdImages, nameHeadings, placeholder, sectionOf } from './document';
+import { cleaned, drawnWidth, holdImages, nameHeadings, placeholder, sectionOf } from './document';
 
 const inDocument = (html: string) => {
   document.body.replaceChildren(cleaned(html));
@@ -14,6 +14,16 @@ it('leaves nothing of a document that acts or paints over the page', () => {
   for (const e of body.querySelectorAll('*')) for (const name of ['style', 'onclick', 'onerror', 'srcset']) expect(e.hasAttribute(name)).toBe(false);
   expect(body.querySelector('a')?.hasAttribute('href')).toBe(false);
   expect(body.querySelector('p')).toHaveTextContent('text');
+});
+
+it('keeps the boxes of a list, which nobody can tick, and no field to fill in', () => {
+  const body = inDocument('<input type="checkbox" checked><input type="password"><input name="q">');
+  expect([...body.querySelectorAll('input')].map((i) => [i.type, i.checked, i.disabled])).toEqual([['checkbox', true, true]]);
+});
+
+it('knows how wide a diagram was drawn', () => {
+  expect(drawnWidth('<svg id="d" width="100%" viewBox="-8 -8 449.2 262" style="max-width: 449px">')).toBe(450);
+  expect(drawnWidth('<svg width="100%">')).toBeUndefined();
 });
 
 it('finds a section by the name a link gives it', () => {

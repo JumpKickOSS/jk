@@ -14,6 +14,11 @@ export function cleaned(html: string): DocumentFragment {
     FORBID_ATTR: ['style', 'srcset'],
   });
   if (!content) throw new Error('the document could not be cleaned');
+  // A list's boxes to tick are all that a document has of these; nothing here is to be filled in.
+  for (const input of content.querySelectorAll('input')) {
+    if (input.type === 'checkbox') input.disabled = true;
+    else input.remove();
+  }
   return content;
 }
 
@@ -61,6 +66,12 @@ export function holdImages(content: ParentNode): Map<string, HTMLImageElement[]>
     waiting.set(src, [...(waiting.get(src) ?? []), image]);
   }
   return waiting;
+}
+
+/** How wide a diagram was drawn, in pixels: its SVG asks for all the room there is. */
+export function drawnWidth(svg: string): number | undefined {
+  const width = Number(/<svg[^>]*\sviewBox="[-\d.]+[ ,]+[-\d.]+[ ,]+([\d.]+)/.exec(svg)?.[1]);
+  return width > 0 ? Math.ceil(width) : undefined;
 }
 
 /** What stands for a picture that is not shown. */

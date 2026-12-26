@@ -1,5 +1,5 @@
 import type { FromFrame, OpenPreview, ToFrame } from '../messages';
-import { cleaned, holdImages, nameHeadings, placeholder, sectionOf } from './document';
+import { cleaned, drawnWidth, holdImages, nameHeadings, placeholder, sectionOf } from './document';
 import { TooLong, createHelper, type Helper } from './work';
 
 // The script of the preview's document (frame.html), which has an origin of its own, no network and
@@ -75,6 +75,8 @@ async function drawDiagrams(sources: HTMLElement[], script: string): Promise<voi
       const image = document.createElement('img');
       image.className = 'diagram';
       image.alt = 'Diagram';
+      const width = drawnWidth(svg);
+      if (width) image.width = width;
       // As a picture, an SVG's styles are its own, and nothing in it runs or loads.
       image.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
       await image.decode();

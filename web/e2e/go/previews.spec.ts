@@ -42,7 +42,7 @@ test('a hostile README changes nothing outside its frame', async ({ page }) => {
   expect(await pageItself(page)).toEqual({ ...before, address });
 
   // The markup that acts is gone; `owned` is what each of its scripts would have set.
-  const acting = 'script, style, form, button, iframe, meta, base, link, [onerror], [onload], [style]';
+  const acting = 'script, style, form, input, button, iframe, meta, base, link, [onerror], [onload], [style]';
   expect(await frame.getByRole('article').evaluate((b, what) => [...b.querySelectorAll(what)].map((e) => e.outerHTML), acting)).toEqual([]);
   expect(page.frames()).toHaveLength(2);
   expect(await page.frames()[1]?.evaluate(() => 'owned' in window)).toBe(false);
