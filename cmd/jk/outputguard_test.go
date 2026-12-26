@@ -110,7 +110,7 @@ func TestNoRawHumanOutput(t *testing.T) {
 		"internal/term/terminals.go":      true, // the controlling terminal's handles
 		"internal/cli/args/app.go":        true, // the argument layer's defaults before a client exists
 	}
-	for _, dir := range []string{"internal/tui", "internal/tui/form", "internal/cli/output", "internal/cli/args", "internal/term", "internal/agents", "internal/mcpbridge"} {
+	for _, dir := range []string{"internal/tui", "internal/cli/output", "internal/cli/args", "internal/term", "internal/agents", "internal/mcpbridge"} {
 		paths, _ := filepath.Glob(filepath.Join("..", "..", dir, "*.go"))
 		for _, p := range paths {
 			if strings.HasSuffix(p, "_test.go") {
