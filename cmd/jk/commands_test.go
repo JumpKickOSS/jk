@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -308,17 +310,32 @@ func TestJournalFallbacksAndErrors(t *testing.T) {
 
 func TestDotEnvAndEnv(t *testing.T) {
 	vals := map[string]string{"A": "it's", "B": "two\nlines", "C": "set"}
-	if got := exportLines(vals, map[string]string{"C": "x"}, false); got != "export A='it'\\''s'\nexport B='two\nlines'\n" {
+	if got := exportLines(vals, map[string]string{"C": "x"}, "sh"); got != "export A='it'\\''s'\nexport B='two\nlines'\n" {
 		t.Errorf("posix %q", got)
 	}
-	if got := exportLines(vals, nil, true); got != "set \"A=it's\"\nrem B left out: its value holds a line break, a quote or a percent sign, which cmd would interpret\nset \"C=set\"\n" {
+	if got := exportLines(vals, nil, "cmd"); got != "set \"A=it's\"\nrem B left out: its value holds a line break, a quote or a percent sign, which cmd would interpret\nset \"C=set\"\n" {
 		t.Errorf("windows %q", got)
 	}
 	// A repository's .env must not run a command through cmd: a quote would end `set "…"`.
 	for _, v := range []string{`x"&calc&rem "`, `a%PATH%b`} {
-		got := exportLines(map[string]string{"EVIL": v}, nil, true)
+		got := exportLines(map[string]string{"EVIL": v}, nil, "cmd")
 		if strings.Contains(got, "calc") || strings.Contains(got, "PATH") || !strings.HasPrefix(got, "rem EVIL left out") {
 			t.Errorf("windows, a value cmd would interpret: %q", got)
+		}
+	}
+	if got := exportLines(vals, nil, "pwsh"); got != "$Env:A = 'it''s'\n$Env:B = 'two'+\"`n\"+'lines'\n$Env:C = 'set'\n" {
+		t.Errorf("pwsh %q", got)
+	}
+	// Nor through PowerShell, which reads a typographic quote as the plain one.
+	if got := exportLines(map[string]string{"EVIL": "x\u2019; calc #"}, nil, "pwsh"); got != "$Env:EVIL = 'x\u2019\u2019; calc #'\n" {
+		t.Errorf("pwsh, a quote it would close on: %q", got)
+	}
+	for _, d := range []struct {
+		windows     bool
+		shell, want string
+	}{{false, "/usr/bin/fish", "sh"}, {true, "", "pwsh"}, {true, "/usr/bin/bash", "sh"}} {
+		if got := defaultExportShell(d.windows, d.shell); got != d.want {
+			t.Errorf("windows %v, SHELL=%s: %s", d.windows, d.shell, got)
 		}
 	}
 
@@ -327,23 +344,43 @@ func TestDotEnvAndEnv(t *testing.T) {
 	writeFile(t, filepath.Join(ws, "jk.toml"), "[workspace]\n")
 	writeFile(t, filepath.Join(member, "jk.toml"), "[project]\n")
 	writeFile(t, filepath.Join(ws, ".env"), "DB_URL=jdbc:h2:mem:t\nTOKEN=abcdefgh\n")
-	writeFile(t, filepath.Join(member, ".env"), "PORT=8080\n")
+	writeFile(t, filepath.Join(member, ".env"), "PORT=8080\nPIN=4711\n")
 	h := newHarness(t, map[string]string{})
 	h.c.getwd = func() (string, error) { return member, nil }
-	h.c.environ = func() []string { return []string{"DB_URL=from-shell", "JK_HOME=/h", "PATH=/bin"} }
+	h.c.environ = func() []string {
+		return []string{"DB_URL=from-shell", "PIN=0815", "JK_HOME=/h", "PATH=/bin",
+			"JK_GPG_PASSPHRASE=made-up-phrase", "JK_REPO_ACME_USERNAME=made-up-user", "JK_GITHUB_TOKEN=made-up-token", "NPM_TOKEN=made-up-npm"}
+	}
+	// No value of a secret's name shows, whichever layer set it and however it is asked for.
+	secret := []string{"from-shell", "jdbc:h2", "0815", "4711", "8080", "abcdefgh", "made-up"}
+	for _, argv := range [][]string{{"env"}, {"env", "-v"}, {"env", "-A", "-v"}, {"env", "-A", "-v", "-O", "jsonl"}} {
+		h.run(argv...)
+		for _, s := range secret {
+			if strings.Contains(h.out.String()+h.err.String(), s) {
+				t.Errorf("jk %s shows %q:\n%s", strings.Join(argv, " "), s, h.out.String())
+			}
+		}
+		if slices.Contains(argv, "jsonl") {
+			for _, n := range []string{"DB_URL", "JK_GPG_PASSPHRASE", "NPM_TOKEN"} {
+				if !regexp.MustCompile(`"name":"` + n + `","value":"\*\*\*","source":"shell[^"]*","secret":true`).MatchString(h.out.String()) {
+					t.Errorf("%s is not a secret in:\n%s", n, h.out.String())
+				}
+			}
+		}
+		h.out.b.Reset()
+	}
 	h.run("env", "-v")
 	for _, w := range []string{
-		"DB_URL    from-shell  shell (shadows .env (workspace: .env))",
+		"shell (shadows .env (workspace: .env))",
 		"shadowed file: ***",
-		"JK_HOME   /h", "PORT      ***", ".env (member: .env)  secret",
-		"TOKEN     ***", ".env (workspace: .env)",
+		".env (member: .env)  secret",
 	} {
 		if !strings.Contains(h.out.String(), w) {
 			t.Errorf("env lacks %q:\n%s", w, h.out.String())
 		}
 	}
-	if strings.Contains(h.out.String(), "PATH") {
-		t.Error("PATH listed without -A")
+	if !regexp.MustCompile(`JK_HOME +/h +shell\n`).MatchString(h.out.String()) || strings.Contains(h.out.String(), "/bin") {
+		t.Errorf("JK_HOME shown, PATH only under -A:\n%s", h.out.String())
 	}
 	h.out.b.Reset()
 	h.run("env", "-e")

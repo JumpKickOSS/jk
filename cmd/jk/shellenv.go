@@ -92,7 +92,13 @@ func syntaxFor(shell string) (shellSyntax, bool) {
 			return "set -gx " + k + " " + fq(v)
 		}, func(k string) string { return "set -eg " + k }, ":"}, true
 	case "pwsh", "powershell":
-		pq := func(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
+		// PowerShell reads the typographic quotes as ' too, so one left alone would end the string and
+		// run what follows; a line break is written so that each command stays one line, which is how
+		// Invoke-Expression gets them from a pipe.
+		pq := func(v string) string {
+			return "'" + strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b",
+				"\r", "'+\"`r\"+'", "\n", "'+\"`n\"+'").Replace(v) + "'"
+		}
 		sep := ":"
 		if filepath.Separator == '\\' {
 			sep = ";"
