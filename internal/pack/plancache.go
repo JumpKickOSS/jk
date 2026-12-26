@@ -80,6 +80,9 @@ type planMemo struct {
 	entries map[string]*memoEntry
 	stats   PlanCacheStats
 	idents  map[string]string // pack -> its identity as the last plan took it (test/collect's keys)
+	// homes are the installs the last job with an environment chose for a host or a pool
+	// (Manager.hostHome); the file keeps them.
+	homes map[hostRequest]string
 	// after starts a settle's countdown; time.AfterFunc. Tests run the settle when they choose.
 	after func(time.Duration, func()) *time.Timer
 	// keep is the file the entries are kept in across daemons; nil keeps them in memory only.
@@ -96,7 +99,29 @@ type memoEntry struct {
 }
 
 func newPlanMemo() *planMemo {
-	return &planMemo{entries: map[string]*memoEntry{}, idents: map[string]string{}, after: time.AfterFunc}
+	return &planMemo{entries: map[string]*memoEntry{}, idents: map[string]string{}, homes: map[hostRequest]string{}, after: time.AfterFunc}
+}
+
+// hostRequest is what a pack asks of the install its host, or a pool of it, runs on.
+type hostRequest struct{ kind, request string }
+
+// chosenHome is the install the last job chose for the request; "" when none is known.
+func (pm *planMemo) chosenHome(kind, request string) string {
+	pm.load()
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	return pm.homes[hostRequest{kind, request}]
+}
+
+// choseHome notes the install a job chose for the request.
+func (pm *planMemo) choseHome(kind, request, home string) {
+	pm.load()
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	if q := (hostRequest{kind, request}); pm.homes[q] != home {
+		pm.homes[q] = home
+		pm.changed()
+	}
 }
 
 // get returns the stored answer under key when its stamps still hold; a stale entry is dropped.

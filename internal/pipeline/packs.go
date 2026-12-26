@@ -202,6 +202,19 @@ func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string
 	return sel.Installed.Home, nil
 }
 
+// HoldsHost is pack.HostToolchainResolver's: an install a job chose is taken again while it is there
+// and satisfies request. Its token resolves to it from then on, as after ResolveHost.
+func (r resolver) HoldsHost(ctx context.Context, kind, request, home string) bool {
+	in, ok := r.p.tools.HomeSatisfies(ctx, kind, request, home)
+	if !ok {
+		return false
+	}
+	r.p.mu.Lock()
+	r.p.homes[in.Token()] = home
+	r.p.mu.Unlock()
+	return r.p.handOut(home) == nil
+}
+
 // hintedHost is the home some job's hints resolved for a host request (keys under base), the first
 // by key that still exists.
 func (p *Pipeline) hintedHost(base string) (string, bool) {

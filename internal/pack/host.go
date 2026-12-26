@@ -396,9 +396,7 @@ func (p *hostProc) stopConn(ctx context.Context, c *hostConn) {
 // process it reached last while that one runs or starts and is still the set's (a call without a
 // job's hints, a background graph pass, stays on the host the job's hints chose, as when the home
 // was resolved only at a start); else the set's process of the identity the pack resolves to now
-// (its directory made complete, its toolchain home resolved with the job's hints on ctx, or, for a
-// call without a job's environment, the home of the process the handle reached last: lastHome),
-// made when no workspace reached it yet. Nothing is started.
+// (its directory made complete, its toolchain home hostHome's), made when no workspace reached it yet. Nothing is started.
 func (h *Host) proc(ctx context.Context) (*hostProc, error) {
 	if h.inproc != nil {
 		return h.own, nil
@@ -413,16 +411,8 @@ func (h *Host) proc(ctx context.Context) (*hostProc, error) {
 	d := h.disk
 	var home string
 	if d.Host.Toolchain != "" {
-		home = h.lastHome(ctx)
-	}
-	if d.Host.Toolchain != "" && home == "" {
 		var err error
-		if r, ok := m.cfg.Toolchains.(HostToolchainResolver); ok {
-			home, err = r.ResolveHost(ctx, d.Host.Toolchain, d.Host.ToolchainRequest)
-		} else {
-			home, err = m.resolveToolchain(ctx, d.Host.Toolchain)
-		}
-		if err != nil {
+		if home, err = m.hostHome(ctx, d.Host.Toolchain, d.Host.ToolchainRequest); err != nil {
 			return nil, fmt.Errorf("pack host %s: toolchain %s: %w", h.name, d.Host.Toolchain, err)
 		}
 	}
@@ -438,25 +428,41 @@ func (h *Host) proc(ctx context.Context) (*hostProc, error) {
 	return p, nil
 }
 
-// lastHome is the toolchain home of the process the handle reached last, for a call that carries
-// no job's environment (project/info, the AGENTS.md refresh, a background graph pass), while that
-// home exists: such a call reaches the identity the last job's hints chose whether or not its
-// process still runs, rather than the install jkd's own environment would pick. Two installs of
-// one version (one named by the client's home variable, one found by discovery) otherwise gave
-// the same workspace two identities, the second one's plan-cache answers missed and a host was
-// started for what was known. A call with a job's environment resolves the home again ("").
-func (h *Host) lastHome(ctx context.Context) string {
-	if JobEnvOf(ctx) != nil {
-		return ""
+// hostHome is the install a pack host, or a worker pool that names a level of its own, runs on: of
+// kind, satisfying request. A call with a job's environment resolves it with that job's hints. One
+// without (project/info, the AGENTS.md refresh, a background graph pass, a job submitted with no
+// environment) takes the one the last job's hints chose for the same request while it is still
+// such an install, rather than what jkd's own environment would pick: this daemon's job, or an
+// earlier daemon's (the plan cache's file keeps it, keep.go). Two installs of one version (one
+// named by the client's home variable, one found by discovery) otherwise gave one workspace two
+// identities: the plan-cache answers under the other were missed, and a host was started for what
+// was known.
+func (m *Manager) hostHome(ctx context.Context, kind, request string) (string, error) {
+	r, _ := m.cfg.Toolchains.(HostToolchainResolver)
+	job := JobEnvOf(ctx) != nil
+	if !job {
+		if home := m.memo.chosenHome(kind, request); home != "" {
+			if r != nil && r.HoldsHost(ctx, kind, request, home) || r == nil && isDir(home) {
+				return home, nil
+			}
+		}
 	}
-	p := h.current()
-	if p == nil || p.home == "" {
-		return ""
+	var home string
+	var err error
+	if r != nil {
+		home, err = r.ResolveHost(ctx, kind, request)
+	} else {
+		home, err = m.resolveToolchain(ctx, kind)
 	}
-	if fi, err := os.Stat(p.home); err != nil || !fi.IsDir() {
-		return ""
+	if err == nil && job {
+		m.memo.choseHome(kind, request, home)
 	}
-	return p.home
+	return home, err
+}
+
+func isDir(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
 }
 
 // live is the process the handle reached last when it runs or starts and the set still holds it.

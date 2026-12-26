@@ -2408,12 +2408,13 @@ func (x *Executor) workerIdentity(ctx context.Context, pa *PlannedAction) (kind,
 }
 
 // workerToolchain is the install a worker of launch runs on for an action naming toolchain: one
-// satisfying the pool's own request when it has one (resolved as a host's is), else the action's
+// satisfying the pool's own request when it has one (resolved as a host's is, hostHome: a job
+// without an environment runs its workers where the last job with one did), else the action's
 // toolchain when it is of the pool's kind, else any install of the kind.
 func (m *Manager) workerToolchain(ctx context.Context, launch *protocol.WorkerLaunch, toolchain string) (string, error) {
 	if launch.ToolchainRequest != "" {
-		if r, ok := m.cfg.Toolchains.(HostToolchainResolver); ok {
-			home, err := r.ResolveHost(ctx, launch.Toolchain, launch.ToolchainRequest)
+		if _, ok := m.cfg.Toolchains.(HostToolchainResolver); ok {
+			home, err := m.hostHome(ctx, launch.Toolchain, launch.ToolchainRequest)
 			if err != nil {
 				return "", fmt.Errorf("worker pool %s: toolchain %s %s: %w", launch.Pool, launch.Toolchain, launch.ToolchainRequest, err)
 			}
