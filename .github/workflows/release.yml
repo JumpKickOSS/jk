@@ -199,6 +199,7 @@ jobs:
           subjects=$(sed -n '/subject-path: |/,/- name:/s|.*outputs\.version }}/||p' .github/workflows/release.yml)
           while read -r _ name; do
             covered=
+            # shellcheck disable=SC2254 # the subject paths are patterns
             while read -r p; do case "$name" in $p) covered=1 ;; esac; done <<<"$subjects"
             [ -n "$covered" ] || { echo "::error::SHA256SUMS lists $name, which the provenance step's subject-path does not name"; exit 1; }
           done <"$d/SHA256SUMS"

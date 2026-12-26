@@ -4,8 +4,9 @@
 # format, vet (on Linux also for the other two platforms), race tests in short mode (every package
 # but the end-to-end one), the third-party notices up to date, the release scripts' fixture tests,
 # the merge gate's path map (scripts/ci/affected-test.sh) and its temporary directories
-# (scripts/ci/run-tmp-test.sh), the performance budgets' limit moves
-# (perfgate -moves) and the installers' syntax.
+# (scripts/ci/run-tmp-test.sh), the tests that stand beside the scripts they test (step_scripts), the
+# performance budgets' limit moves (perfgate -moves), shellcheck over every shell script, actionlint
+# over the workflows where it is installed, and the installers' syntax.
 # The race tests run in the foreground; the other steps run beside them, and each one's output is
 # printed whole, in a fixed order, once the tests are done. The script fails when any step failed
 # and names each failed step.
@@ -65,6 +66,16 @@ step_affected() {
 # The merge gate's directory per run (scripts/ci/run-tmp.sh): what removes it, and what must not.
 step_run_tmp() { scripts/ci/run-tmp-test.sh; }
 
+# The scripts' own tests: each prints "<name>-test: passed".
+step_scripts() {
+  local rc=0
+  scripts/remote-check/name-test.sh || rc=1
+  if [ "$(go env GOOS)" = linux ]; then
+    scripts/ci/gate-test.sh || rc=1
+  fi
+  return "$rc"
+}
+
 # A performance limit moves only in a commit of its own, touching only e2e/perf-budgets.toml and
 # e2e/BENCH.md, with a new dated reason (AGENTS.md, "Performance budgets"): perfgate -moves over
 # the commits since the merge base with JK_GATE_BASE (default origin/main). A clone without that
@@ -78,14 +89,27 @@ step_budgets() {
   go run ./e2e/perfgate -moves "$base"
 }
 
+# Every shell script but the Java tree's, the records of finished experiments, and the files a test
+# reads as data.
+step_shellcheck() {
+  if ! command -v shellcheck >/dev/null 2>&1; then
+    echo "no shellcheck: the shell scripts not checked"
+    return 0
+  fi
+  git ls-files -z -- '*.sh' ':!packs/java/jvm' ':!docs' ':!spikes' ':!*/testdata/*' ':!e2e/agentbench/tasks' |
+    xargs -0 shellcheck
+}
+
+step_workflows() {
+  if ! command -v actionlint >/dev/null 2>&1; then
+    echo "no actionlint: the workflows not checked"
+    return 0
+  fi
+  actionlint
+}
+
 step_installers() {
   sh -n install.sh || return 1
-  if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -s sh install.sh || return 1
-    shellcheck scripts/ci/*.sh scripts/release/*.sh || return 1
-  else
-    echo "no shellcheck: install.sh checked for syntax only"
-  fi
   if command -v pwsh >/dev/null 2>&1 && pwsh -NoProfile -NonInteractive -Command exit >/dev/null 2>&1; then
     # shellcheck disable=SC2016 # PowerShell's own $variables
     pwsh -NoProfile -NonInteractive -Command '
@@ -99,7 +123,7 @@ step_installers() {
 }
 
 # Every step but the tests, in the order their output is printed.
-steps=(gofmt vet notices release_scripts affected run_tmp budgets installers)
+steps=(gofmt vet notices release_scripts affected run_tmp scripts budgets shellcheck workflows installers)
 pids=()
 for s in "${steps[@]}"; do
   "step_$s" >"$out/$s.log" 2>&1 </dev/null &

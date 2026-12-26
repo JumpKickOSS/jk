@@ -84,6 +84,7 @@ cd "${WORK}/src"
 SOURCES=(jkpg.c src/*.c src/postgres/*.c vendor/xxhash/xxhash.c vendor/upb/upb.c
   vendor/upb/third_party/utf8_range/utf8_range.c protobuf/pg_query.upb_minitable.c)
 mapfile -t SOURCES < <(printf '%s\n' "${SOURCES[@]}" | LC_ALL=C sort)
+# shellcheck disable=SC2016 # the inner shell's own $variables
 printf '%s\n' "${SOURCES[@]}" | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} \
   sh -c 'o="$1/$(echo "$2" | tr / _).o"; shift 2; exec "$@" -c "$0" -o "$o"' {} "${WORK}/obj" {} "${CC}" "${CFLAGS[@]}"
 OBJECTS=()

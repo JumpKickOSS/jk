@@ -32,6 +32,7 @@ EOF
 fi
 (
     cd "$work/project"
+    # shellcheck disable=SC2086 # -s and its file, or nothing
     HOME="$work/home" MAVEN_OPTS="-Duser.home=$work/home" JK_FORGE_CLI=0 \
         "$mvn" -B -ntp -Dmaven.repo.local="$repo" $settings package >"$work/seed.log" 2>&1 ||
         { cat "$work/seed.log" >&2; exit 1; }
