@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"jumpkick.build/jk/internal/buildstamp"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
@@ -50,31 +50,6 @@ type Dialer func(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloRes
 // ErrNotRunning is a dial without spawn that found no daemon.
 var ErrNotRunning = errors.New("no daemon is running")
 
-// commit is the VCS revision the binary was built from, as jkd spells its build id: twelve hex
-// digits, "+dirty" when the tree had changes; "" when not recorded.
-func commit() string {
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return ""
-	}
-	rev, dirty := "", false
-	for _, s := range bi.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			rev = s.Value
-		case "vcs.modified":
-			dirty = s.Value == "true"
-		}
-	}
-	if len(rev) > 12 {
-		rev = rev[:12]
-	}
-	if rev != "" && dirty {
-		rev += "+dirty"
-	}
-	return rev
-}
-
 // describe is "1.2.3 · commit abcdef012345".
 func describe(v, stamp string) string {
 	if stamp == "" {
@@ -108,7 +83,7 @@ func (c *client) roleCommand(name, help string, hidden bool) *args.Command {
 
 // versionLines follow "jk <version>" under -V -v: the client's build and the running daemon's.
 func (c *client) versionLines() []string {
-	lines := []string{"  client  " + describe(version, commit())}
+	lines := []string{"  client  " + describe(version, buildstamp.Commit())}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeProbe})
@@ -117,7 +92,7 @@ func (c *client) versionLines() []string {
 	}
 	defer d.Close()
 	line := "  daemon  " + describe(hello.Version, hello.BuildID) + " · pid " + strconv.Itoa(hello.PID)
-	if hello.BuildID != "" && commit() != "" && hello.BuildID != commit() {
+	if hello.BuildID != "" && buildstamp.Commit() != "" && hello.BuildID != buildstamp.Commit() {
 		line += " (not the client's build)"
 	}
 	return append(lines, line)
@@ -333,8 +308,8 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 	lines := []string{tui.Chip(t, icon, variant, "Daemon", head)}
 	row := func(label, value string) { lines = append(lines, tui.DetailRow(t, label, value)) }
 	row("Version", describe(s.Version, s.Identity.Commit))
-	client := describe(version, commit())
-	if s.Identity.Commit != "" && commit() != "" && s.Identity.Commit != commit() {
+	client := describe(version, buildstamp.Commit())
+	if s.Identity.Commit != "" && buildstamp.Commit() != "" && s.Identity.Commit != buildstamp.Commit() {
 		client += " (not the daemon's build)"
 	}
 	row("Client", client)

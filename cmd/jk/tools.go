@@ -16,6 +16,7 @@ import (
 	"jumpkick.build/jk/cmd/jk/internal/completion"
 	"jumpkick.build/jk/cmd/jk/internal/mcpbridge"
 	"jumpkick.build/jk/cmd/jk/internal/nerdfont"
+	"jumpkick.build/jk/internal/buildstamp"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/osfile"
@@ -459,7 +460,7 @@ func (c *client) checkConfig(inv *args.Invocation) doctorCheck {
 }
 
 func (c *client) checkClient() doctorCheck {
-	return doctorCheck{checkOK, "client", describe(version, commit()) + " · " + runtime.GOOS + "/" + runtime.GOARCH}
+	return doctorCheck{checkOK, "client", describe(version, buildstamp.Commit()) + " · " + runtime.GOOS + "/" + runtime.GOARCH}
 }
 
 func (c *client) checkTerminal(d output.Decision) doctorCheck {
@@ -586,7 +587,7 @@ func (c *client) checkOwnDaemon(ctx context.Context) []doctorCheck {
 	switch {
 	case s.Draining:
 		out = append(out, doctorCheck{checkWarn, "daemon", detail + " · stopping"})
-	case hello.BuildID != "" && commit() != "" && hello.BuildID != commit():
+	case hello.BuildID != "" && buildstamp.Commit() != "" && hello.BuildID != buildstamp.Commit():
 		out = append(out, doctorCheck{checkWarn, "daemon", detail + " · not the client's build"})
 	default:
 		out = append(out, doctorCheck{checkOK, "daemon", detail})
