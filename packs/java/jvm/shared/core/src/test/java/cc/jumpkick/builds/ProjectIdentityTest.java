@@ -52,6 +52,24 @@ class ProjectIdentityTest {
         }
     }
 
+    /** A CI checkout's origin may carry a token: it is no part of the project's name, and is kept nowhere. */
+    @Test
+    void a_remotes_login_is_no_part_of_the_identity() {
+        for (String remote : List.of(
+                "https://example.com/Acme/app.git",
+                "https://user:t0ken@example.com/acme/app.git",
+                "https://t0ken@example.com/acme/app/",
+                "https://user:p@ss@example.com/acme/app",
+                "git@example.com:acme/app.git")) {
+            assertThat(ProjectIdentity.canonicalizeRemote(remote)).as(remote).isEqualTo("https://example.com/acme/app");
+        }
+        assertThat(ProjectIdentity.canonicalizeRemote("https://example.com/acme/app@2"))
+                .isEqualTo("https://example.com/acme/app@2");
+        assertThat(ProjectIdentity.canonicalizeRemote("https://u:p@example.com"))
+                .isEqualTo("https://example.com");
+        assertThat(ProjectIdentity.canonicalizeRemote("/srv/git/App@1.git")).isEqualTo("/srv/git/app@1");
+    }
+
     @Test
     void coord_rename_preserves_identity_for_lockless_projects(@TempDir Path dir, @TempDir Path stateDir)
             throws Exception {
