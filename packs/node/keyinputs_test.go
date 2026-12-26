@@ -122,6 +122,9 @@ func TestNodeKeyKinds(t *testing.T) {
 			kinds.Moved(t, before, items(c.job), c.kind)
 		}) && whole
 	}
+	// jk image's: what lays a server out and installs its packages is TestServerImageKeys', and what the
+	// image's layers read is in the keys of jkd's own steps.
+	kinds.Cover(t, "app output", "deps output", "site output", "key npm", "key spec", "key install")
 	if whole {
 		kinds.Done(t)
 	}
