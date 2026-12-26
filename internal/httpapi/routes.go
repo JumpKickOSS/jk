@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
 )
 
 // EpochHeader carries the epoch a page latched. A request naming another epoch is a 409, so a tab
