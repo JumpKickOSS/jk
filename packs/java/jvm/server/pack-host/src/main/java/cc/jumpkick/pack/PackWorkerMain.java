@@ -369,6 +369,8 @@ public final class PackWorkerMain {
         if (processorPath.isEmpty() && J.bool(spec, "discoverProcessors")) {
             processorPath = ClasspathProcessors.discoveredPath(classpath);
         }
+        // A declared processor path is all javac looks for one on; scalac takes macros off the classpath.
+        if (!scala.isEmpty() || x.inputs("processorpath").isEmpty()) ExtensionHelpers.report(x, spec, !scala.isEmpty());
         if (processingOff(args)) processorPath = List.of();
         Path classes = x.output("classes", "test-classes");
         Path report = x.optionalOutput("diagnostics");

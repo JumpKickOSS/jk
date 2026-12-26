@@ -305,9 +305,12 @@ recur; `TestJavaWorkspace` checks a Lombok class in a test source). Since a sibl
 runs inside its dependents' compiles, a compile's reported interface is the ABI plus the `META-INF`
 resources by content (jk's `ClasspathAbi.tokenWithResources`), and for classes that register an
 annotation processor, a javac plugin or an Error Prone check, every file by content: a body edit to
-such a sibling recompiles its dependents (`TestJavaProcessorSiblingKeyedByContent`). A helper
-class of a processor that lives in a third sibling that registers nothing is still read by ABI
-there, as under jk's engine.
+such a sibling recompiles its dependents (`TestJavaProcessorSiblingKeyedByContent`). What the
+processor calls in other siblings counts too (`ExtensionHelpers`): the plan names each sibling's own
+siblings in the compile's spec, a compile that ran such code reports the trees it can have reached
+(`ExecReads.inputs`), and jkd keys the result over their content, so a helper's body edit compiles
+the processor's users again and no one else (`TestJavaCompileKeyFollowsWhatItReads`). Groovy AST
+transforms and Scala macros are such code as well, found by what their classes name.
 
 **Diagnostics** (the compiler's `Diag` → neutral `{severity, message, code (javac key),
 location}`) go to the compile's `diagnostics` report, one JSON object per line, not the event

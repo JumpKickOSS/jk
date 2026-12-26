@@ -99,6 +99,7 @@ final class LangCompile {
         }
         Files.createDirectories(work);
         Request req = request(x, spec);
+        if (!kotlin) ExtensionHelpers.report(x, spec, true);
         LangCompilers.Said said;
         boolean ok = false;
         try {

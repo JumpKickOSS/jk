@@ -539,6 +539,14 @@
             "minLength": 1
           },
           "description": "Names of the action's key.readable entries the execution read: each keyed by the value or digest the plan gave it."
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Names of the action's interface inputs whose whole content the execution depended on after all: each keyed by its content's digest."
         }
       },
       "additionalProperties": false

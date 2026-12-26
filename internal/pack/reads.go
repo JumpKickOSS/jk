@@ -32,8 +32,9 @@ import (
 
 // readsWith is spec keyed again over what rs names, valued now: each variable from the job's
 // environment, each file by content (absent as absent), each listing by its names, each readable
-// key item by what the plan gave it. since, when set, is when the run started: a file changed
-// after it is not keyed, and why says so. why is also set for a name the plan cannot value.
+// key item by what the plan gave it, each interface input by its content. since, when set, is
+// when the run started: a file changed after it is not keyed, and why says so. why is also set
+// for a name the plan cannot value.
 func (x *Executor) readsWith(pa *PlannedAction, spec action.Spec, rs *protocol.ExecReads, since time.Time) (out action.Spec, why string) {
 	return x.readsValued(pa, spec, rs, since, nil, nil)
 }
@@ -100,7 +101,27 @@ func (x *Executor) readsValued(pa *PlannedAction, spec action.Spec, rs *protocol
 		}
 		inputs["readable:"+m] = tok
 	}
+	for _, n := range rs.Inputs {
+		tok, ok := x.interfaceContent(pa, n)
+		if !ok {
+			return action.Spec{}, "its run read the content of input " + n + ", which its plan does not take by interface"
+		}
+		inputs["content:"+n] = tok
+	}
 	return spec.WithReads(inputs, env), ""
+}
+
+// interfaceContent is the content digest of the input pa takes by interface under name.
+func (x *Executor) interfaceContent(pa *PlannedAction, name string) (string, bool) {
+	for _, in := range pa.Inputs {
+		if in.Interface && in.Name == name {
+			x.mu.Lock()
+			o, ok := x.results[in.Action][in.Output]
+			x.mu.Unlock()
+			return o.Content, ok
+		}
+	}
+	return "", false
 }
 
 // readToken is a read file's token, its content's digest (absent, or unreadable), and when it
@@ -302,7 +323,7 @@ func (x *Executor) toShared(pa *PlannedAction, rs *protocol.ExecReads) ([]byte, 
 			return nil, false // the plan knows whose values it holds, a read set names no variable for it
 		}
 	}
-	out := protocol.ExecReads{Material: rs.Material}
+	out := protocol.ExecReads{Material: rs.Material, Inputs: rs.Inputs}
 	seal := x.envSeal()
 	for _, n := range rs.Env {
 		if x.opts.Secrets.Credential(n) {
@@ -356,7 +377,7 @@ func (x *Executor) fromShared(pa *PlannedAction, shared []byte) (*protocol.ExecR
 		}
 		return filepath.Join(base, filepath.FromSlash(p)), true
 	}
-	out := protocol.ExecReads{Material: rs.Material}
+	out := protocol.ExecReads{Material: rs.Material, Inputs: rs.Inputs}
 	for _, n := range rs.Env {
 		if n == "" || strings.ContainsAny(n, "=\x00") || x.opts.Secrets.Credential(n) {
 			return nil, "it names the variable " + strconv.Quote(n)
@@ -434,7 +455,7 @@ func normalReads(rs *protocol.ExecReads) protocol.ExecReads {
 		slices.Sort(s)
 		return slices.Compact(s)
 	}
-	out := protocol.ExecReads{Env: uniq(rs.Env), Files: uniq(rs.Files), Material: uniq(rs.Material)}
+	out := protocol.ExecReads{Env: uniq(rs.Env), Files: uniq(rs.Files), Material: uniq(rs.Material), Inputs: uniq(rs.Inputs)}
 	for _, d := range rs.Dirs {
 		out.Dirs = append(out.Dirs, protocol.ReadDir{Path: d.Path, Except: uniq(d.Except)})
 	}
