@@ -121,6 +121,10 @@ const formCode = "core:form"
 // (pipeline.SnapshotCode): a test that asserts the version fails for it, so the verdict carries it.
 const snapshotCode = "core:snapshot"
 
+// imageCode is what jk image's steps say (pipeline.ImageCode): the verdict carries where the image went
+// and its digest, the answer the agent asked for.
+const imageCode = "core:image"
+
 // agentMaxNotRun caps the N lines: one per cause.
 const agentMaxNotRun = 3
 
@@ -431,7 +435,7 @@ func (v *agentView) reason() (reason string, decided int) {
 func (v *agentView) notices(reason string) []string {
 	var out []string
 	for _, d := range v.r.Diagnostics {
-		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode &&
+		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode && d.Diagnostic.Code != imageCode &&
 			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, guardsNotRunSuffix) && !strings.HasSuffix(d.Diagnostic.Code, suiteUnreadableSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
 			continue
 		}
