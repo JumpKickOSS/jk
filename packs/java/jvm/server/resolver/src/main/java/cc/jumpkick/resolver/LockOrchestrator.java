@@ -786,7 +786,11 @@ public final class LockOrchestrator {
                 LanguageRuntimeInject.inject(project, sourceDir, bomConstraints, declared.main(), toolVersions);
         for (String note : injected.notes()) observer.onNote(note);
 
-        LockRoots.Roots roots = constraints.apply(declared.split(), injected.runtimes());
+        Set<String> runtimes = new HashSet<>(injected.runtimes());
+        for (LinkedHashMap<String, Dependency> graph : List.of(declared.main(), declared.test())) {
+            runtimes.addAll(LanguageRuntimeInject.followPlatform(graph, bomConstraints, carriedFloors::contains));
+        }
+        LockRoots.Roots roots = constraints.apply(declared.split(), runtimes);
         for (String line : constraints.renderedOverrides()) observer.onOverride(line);
         // The framework a suite declares is the framework it runs on: an injected engine's own edge
         // onto it takes the declared pin, as a transitive takes a direct dependency's in Maven. A
