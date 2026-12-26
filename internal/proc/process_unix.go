@@ -6,39 +6,72 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"sync/atomic"
+	"sync"
 	"syscall"
 )
 
 // sysProc puts the child in a process group of its own, which it leads, so one signal reaches the
 // whole tree it starts (unless a descendant leaves the group on purpose).
 type sysProc struct {
-	pid  atomic.Int64
-	keep bool
+	mu        sync.Mutex // held while a signal is sent, so release waits for it
+	pid       int        // the child's pid and group; 0 before it runs and once released
+	groupOnly bool       // the child is reaped already: only its group may still be its own
+	send      func(pid int, sig syscall.Signal) error
 }
 
-func newSysProc(cmd *exec.Cmd, keep bool) *sysProc {
+func newSysProc(cmd *exec.Cmd, _ bool) *sysProc {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	setDeathSignal(cmd.SysProcAttr)
-	return &sysProc{keep: keep}
+	return &sysProc{send: syscall.Kill}
 }
 
-func (s *sysProc) afterStart(pid int) { s.pid.Store(int64(pid)) }
+func (s *sysProc) afterStart(pid int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pid = pid
+}
 
 func (s *sysProc) terminate() { s.signal(syscall.SIGTERM) }
 
 func (s *sysProc) kill() { s.signal(syscall.SIGKILL) }
 
 func (s *sysProc) signal(sig syscall.Signal) {
-	pid := int(s.pid.Load())
-	if pid <= 1 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pid <= 1 {
 		return
 	}
-	_ = signalGroup(pid, sig)
-	_ = syscall.Kill(pid, sig)
+	if s.pid != syscall.Getpgrp() { // as signalGroup: never this process's own group
+		_ = s.send(-s.pid, sig)
+	}
+	if !s.groupOnly {
+		_ = s.send(s.pid, sig)
+	}
 }
 
-func (s *sysProc) release() {}
+// awaitExit blocks until the child has ended and leaves it unreaped, so its pid and group are
+// still its own; false when the OS cannot do that.
+func (s *sysProc) awaitExit() bool {
+	s.mu.Lock()
+	pid := s.pid
+	s.mu.Unlock()
+	return waitUnreaped(pid)
+}
+
+// reaped says the child was reaped before release: from here only its group is signalled, whose id
+// the OS keeps from reuse while a member lives.
+func (s *sysProc) reaped() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.groupOnly = true
+}
+
+// release lets go of the pid and the group: nothing is signalled after it returns.
+func (s *sysProc) release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pid = 0
+}
 
 // peak is the largest resident set of the child and the descendants it waited for.
 func (s *sysProc) peak(st *os.ProcessState) int64 {

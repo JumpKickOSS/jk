@@ -2009,10 +2009,12 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 				ended = x.opts.OnProcess(pid)
 			}
 		},
+		OnExit: func(int) {
+			if ended != nil {
+				ended()
+			}
+		},
 	})
-	if ended != nil {
-		ended()
-	}
 	p.tail.finish()
 	for _, c := range captures {
 		if cerr := c.close(); cerr != nil && err == nil {

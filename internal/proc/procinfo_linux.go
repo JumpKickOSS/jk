@@ -3,6 +3,7 @@ package proc
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -44,7 +45,28 @@ func processAlive(pid int, signal func(int) error, stat func(int) ([]string, str
 	return answers()
 }
 
-// ProcessStart reports when pid started.
+// startWord is pid's start in clock ticks since the boot, after the boot's id: "" when unknown.
+// Both stand still when the clock is stepped (a VM's resume, WSL after the host slept), as the boot
+// time ProcessStart adds the ticks to does not.
+func startWord(pid int) string { return startWordIn("/proc", pid) }
+
+func startWordIn(proc string, pid int) string {
+	b, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return ""
+	}
+	fields, _, ok := parseStat(string(b))
+	if !ok || len(fields) < 20 {
+		return ""
+	}
+	boot, err := os.ReadFile(filepath.Join(proc, "sys/kernel/random/boot_id"))
+	if err != nil {
+		return ""
+	}
+	return strings.ReplaceAll(strings.TrimSpace(string(boot)), "-", "") + "." + fields[19]
+}
+
+// ProcessStart reports when pid started, by the clock as it is now set.
 func ProcessStart(pid int) (time.Time, bool) {
 	fields, _, ok := statFields(pid)
 	if !ok || len(fields) < 20 {

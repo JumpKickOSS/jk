@@ -16,16 +16,16 @@ func TestJournalOptionsTellALivePredecessor(t *testing.T) {
 	if o.OwnerAlive == nil {
 		t.Fatal("no OwnerAlive: a successor would recover a live predecessor's runs")
 	}
-	if runtime.GOOS == "linux" && o.ProcessStart == 0 {
+	if runtime.GOOS == "linux" && o.ProcessStart == "" {
 		t.Error("no process start recorded")
 	}
-	self := journal.Owner{Instance: "x", PID: os.Getpid(), StartMs: o.ProcessStart}
+	self := journal.Owner{Instance: "x", PID: os.Getpid(), Start: o.ProcessStart}
 	if !o.OwnerAlive(self) {
 		t.Error("this process reads dead")
 	}
-	if o.ProcessStart != 0 {
+	if o.ProcessStart != "" {
 		reused := self
-		reused.StartMs -= 3_600_000 // the pid now names a later process
+		reused.Start += "1" // the pid now names a later process
 		if o.OwnerAlive(reused) {
 			t.Error("a reused pid reads alive")
 		}

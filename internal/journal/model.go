@@ -50,9 +50,9 @@ const StatusInterrupted = "interrupted"
 type Owner struct {
 	Instance string `json:"instance"`
 	PID      int    `json:"pid"`
-	// StartMs is the process's start instant (Unix ms) when the OS said, so a pid handed to a
-	// later process is not taken for the daemon that wrote the record.
-	StartMs int64 `json:"startMs,omitempty"`
+	// Start is the process's start as the OS keeps it (proc.Owner.Start), when it said, so a pid
+	// handed to a later process is not taken for the daemon that wrote the record.
+	Start string `json:"start,omitempty"`
 }
 
 // Record is the durable outcome of one job: record.json in its run directory. Additive and

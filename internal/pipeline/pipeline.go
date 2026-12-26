@@ -339,9 +339,9 @@ func New(cfg Config) (*Pipeline, error) {
 // predecessor still draining alone until that process (pid and start instant) is gone.
 func journalOptions() journal.Options {
 	return journal.Options{
-		ProcessStart: proc.CurrentOwner().StartMillis,
+		ProcessStart: proc.CurrentOwner().Start,
 		OwnerAlive: func(o journal.Owner) bool {
-			return proc.Owner{PID: o.PID, StartMillis: o.StartMs}.Alive()
+			return proc.Owner{PID: o.PID, Start: o.Start}.Alive()
 		},
 	}
 }

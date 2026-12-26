@@ -64,7 +64,7 @@ func (w *world) set(pid int, alive bool) {
 	w.alive[pid] = alive
 }
 
-func (w *world) owner(pid int) Owner { return Owner{PID: pid, StartMillis: int64(pid) * 1000} }
+func (w *world) owner(pid int) Owner { return Owner{PID: pid, Start: strconv.Itoa(pid * 1000)} }
 
 func (w *world) share(dir string, pid int) *HostLeases {
 	w.set(pid, true)
@@ -145,14 +145,15 @@ func TestHostLineRoundTrip(t *testing.T) {
 		text string
 		ok   bool
 	}{
-		{"42 1700000000000 4294967296 8 1073741824 2 1", true},
-		{"42 1700000000000 4294967296 8 1073741824 2 1 43:1700000000100 44:0", true},
-		{"42 1700000000000 4294967296 8", false},      // too few fields
-		{"x 1700000000000 4294967296 8 1 2 1", false}, // not a number
-		{"42 1700000000000 -1 8 1 2 1", false},        // negative budget
-		{"0 1700000000000 1 8 1 2 1", false},          // no pid
-		{"42 1700000000000 1 8 1 2 1 43", false},      // worker without a start
-		{"42 1700000000000 1 8 1 2 1 :5", false},      // worker without a pid
+		{"42:1700000000000 4294967296 8 1073741824 2 1", true},
+		{"42:1700000000000 4294967296 8 1073741824 2 1 43:0c5b.100 44:", true},
+		{"42:1700000000000 4294967296 8", false},      // too few fields
+		{"x:1700000000000 4294967296 8 1 2 1", false}, // not a number
+		{"42:1700000000000 -1 8 1 2 1", false},        // negative budget
+		{"0:1700000000000 1 8 1 2 1", false},          // no pid
+		{"42 4294967296 8 1 2 1", false},              // no start's place
+		{"42:1700000000000 1 8 1 2 1 43", false},      // worker without a start
+		{"42:1700000000000 1 8 1 2 1 :5", false},      // worker without a pid
 	}
 	for _, tt := range tests {
 		o, l, ok := parseHostLine(tt.text)
@@ -207,7 +208,7 @@ func TestACrashedDaemonsLeasesAreReclaimedAndItsWorkersStopped(t *testing.T) {
 	w.set(999, false) // the crashed daemon
 	w.set(5000, true) // a worker it left running
 	w.set(5001, false)
-	crashed := "999 999000 4294967296 8 3221225472 1 0 5000:5000000 5001:5001000\n"
+	crashed := "999:999000 4294967296 8 3221225472 1 0 5000:5000000 5001:5001000\n"
 	if err := os.WriteFile(filepath.Join(dir, HostLeaseFile), []byte(crashed), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +244,7 @@ func TestALineThatDoesNotParseIsDropped(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, HostLeaseFile), []byte("garbage here\n"), 0o600)
 	h := w.share(dir, 1001)
 	h.Publish(1, HostLine{Budget: GiB, SlotCap: 2})
-	if text := fileText(t, dir); strings.Contains(text, "garbage") || !strings.HasPrefix(text, "1001 1001000 1073741824 2 ") {
+	if text := fileText(t, dir); strings.Contains(text, "garbage") || !strings.HasPrefix(text, "1001:1001000 1073741824 2 ") {
 		t.Fatalf("file %q", text)
 	}
 }
@@ -422,7 +423,7 @@ func TestAReleaseTheFileCouldNotTakeIsRecordedOnceItCan(t *testing.T) {
 func TestOwnerAliveTellsAReusedPidApart(t *testing.T) {
 	t.Parallel()
 	me := OwnerOf(selfPID())
-	if me.StartMillis == 0 {
+	if me.Start == "" {
 		t.Skip("this OS does not report start instants")
 	}
 	tests := []struct {
@@ -432,7 +433,7 @@ func TestOwnerAliveTellsAReusedPidApart(t *testing.T) {
 	}{
 		{"this process", me, true},
 		{"start unknown", Owner{PID: me.PID}, true},
-		{"started a minute earlier: another process had the pid", Owner{PID: me.PID, StartMillis: me.StartMillis - 60_000}, false},
+		{"another start: another process had the pid", Owner{PID: me.PID, Start: me.Start + "1"}, false},
 		{"no such pid", Owner{PID: 1 << 30}, false},
 		{"pid zero", Owner{}, false},
 	}

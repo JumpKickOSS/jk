@@ -453,44 +453,40 @@ func plural(n int, one, many string) string {
 
 func renderHostLine(o Owner, l HostLine) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d %d %d %d %d %d %d", o.PID, o.StartMillis, max(0, l.Budget), max(0, l.SlotCap),
+	fmt.Fprintf(&b, "%s %d %d %d %d %d", o, max(0, l.Budget), max(0, l.SlotCap),
 		max(0, l.Bytes), max(0, l.Slots), max(0, l.Waiting))
 	for _, w := range l.Workers {
-		fmt.Fprintf(&b, " %d:%d", w.PID, w.StartMillis)
+		fmt.Fprintf(&b, " %s", w)
 	}
 	return b.String()
 }
 
 func parseHostLine(text string) (Owner, HostLine, bool) {
 	f := strings.Fields(text)
-	if len(f) < 7 {
+	if len(f) < 6 {
 		return Owner{}, HostLine{}, false
 	}
-	var n [7]int64
+	owner, ok := ParseOwner(f[0])
+	if !ok {
+		return Owner{}, HostLine{}, false
+	}
+	var n [5]int64
 	for i := range n {
-		v, err := strconv.ParseInt(f[i], 10, 64)
-		if err != nil {
+		v, err := strconv.ParseInt(f[1+i], 10, 64)
+		if err != nil || v < 0 {
 			return Owner{}, HostLine{}, false
 		}
 		n[i] = v
 	}
-	if n[0] <= 0 || n[0] > pidMax || n[2] < 0 || n[3] < 0 || n[4] < 0 || n[5] < 0 || n[6] < 0 {
-		return Owner{}, HostLine{}, false
-	}
-	line := HostLine{Budget: n[2], SlotCap: int(n[3]), Bytes: n[4], Slots: int(n[5]), Waiting: int(n[6])}
-	for _, w := range f[7:] {
-		p, s, ok := strings.Cut(w, ":")
-		if !ok || p == "" {
+	line := HostLine{Budget: n[0], SlotCap: int(n[1]), Bytes: n[2], Slots: int(n[3]), Waiting: int(n[4])}
+	for _, w := range f[6:] {
+		worker, ok := ParseOwner(w)
+		if !ok {
 			return Owner{}, HostLine{}, false
 		}
-		pid, err1 := strconv.Atoi(p)
-		start, err2 := strconv.ParseInt(s, 10, 64)
-		if err1 != nil || err2 != nil {
-			return Owner{}, HostLine{}, false
-		}
-		line.Workers = append(line.Workers, Owner{PID: pid, StartMillis: start})
+		line.Workers = append(line.Workers, worker)
 	}
-	return Owner{PID: int(n[0]), StartMillis: n[1]}, line, true
+	return owner, line, true
 }
 
 // replaceFile writes text to path through a sibling temporary file and a rename, so a reader never

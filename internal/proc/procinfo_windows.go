@@ -2,6 +2,7 @@ package proc
 
 import (
 	"os"
+	"strconv"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -28,6 +29,16 @@ func ProcessAlive(pid int) bool {
 		return false
 	}
 	return code == stillActive
+}
+
+// startWord is pid's creation time in nanoseconds, as the system noted it when the process
+// started; "" when unknown.
+func startWord(pid int) string {
+	t, ok := ProcessStart(pid)
+	if !ok {
+		return ""
+	}
+	return strconv.FormatInt(t.UnixNano(), 10)
 }
 
 // ProcessStart reports when pid started.

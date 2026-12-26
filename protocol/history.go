@@ -142,8 +142,8 @@ type HistoryLastResult struct {
 type RunOwner struct {
 	Instance string `json:"instance"`
 	PID      int    `json:"pid"`
-	// StartMs is the daemon process's start instant (Unix ms), when the OS said.
-	StartMs int64 `json:"startMs,omitempty"`
+	// Start is the daemon process's start as its OS keeps it, an opaque word, when the OS said.
+	Start string `json:"start,omitempty"`
 }
 
 // PhaseRecord is one coarse phase of a run at its latest status.

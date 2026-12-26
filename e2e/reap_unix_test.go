@@ -26,7 +26,7 @@ func ignoreStopSignals() { signal.Ignore(syscall.SIGINT, syscall.SIGTERM, syscal
 // terminate sends SIGTERM to o when it still is the process recorded: jkd drains and stops its
 // children.
 func terminate(o proc.Owner) {
-	if o.StartMillis > 0 && o.Alive() && o.PID != os.Getpid() {
+	if o.Start != "" && o.Alive() && o.PID != os.Getpid() {
 		_ = syscall.Kill(o.PID, syscall.SIGTERM)
 	}
 }

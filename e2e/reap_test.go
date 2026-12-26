@@ -45,7 +45,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -312,7 +311,7 @@ func (r *registry) note(home string, pid int) {
 		return
 	}
 	o := proc.OwnerOf(pid)
-	if o.StartMillis <= 0 || !o.Alive() {
+	if o.Start == "" || !o.Alive() {
 		return
 	}
 	r.mu.Lock()
@@ -323,7 +322,7 @@ func (r *registry) note(home string, pid int) {
 		}
 	}
 	r.seen[home] = append(r.seen[home], o)
-	fmt.Fprintf(r.f, "daemon %d %d %s\n", o.PID, o.StartMillis, home)
+	fmt.Fprintf(r.f, "daemon %s %s\n", o, home)
 }
 
 func (r *registry) seenCopy() map[string][]proc.Owner {
@@ -363,14 +362,9 @@ func readRegistry(path string) (homes map[string][]proc.Owner, err error) {
 				homes[rest] = nil
 			}
 		case "daemon":
-			f := strings.SplitN(rest, " ", 3)
-			if len(f) != 3 {
-				continue
-			}
-			pid, _ := strconv.Atoi(f[0])
-			start, _ := strconv.ParseInt(f[1], 10, 64)
-			if pid > 0 && start > 0 {
-				homes[f[2]] = append(homes[f[2]], proc.Owner{PID: pid, StartMillis: start})
+			word, home, _ := strings.Cut(rest, " ")
+			if o, ok := proc.ParseOwner(word); ok && o.Start != "" && home != "" {
+				homes[home] = append(homes[home], o)
 			}
 		}
 	}
@@ -442,7 +436,7 @@ func reapHome(home string, recorded []proc.Owner, logf func(string, ...any)) {
 	running := func() []proc.Owner {
 		var live []proc.Owner
 		for _, o := range cands {
-			if o.StartMillis > 0 && o.Alive() {
+			if o.Start != "" && o.Alive() {
 				live = append(live, o)
 			}
 		}
@@ -488,7 +482,7 @@ func (e *env) removeHome() {
 		live = append(live, proc.OwnerOf(pid))
 	}
 	for _, o := range live {
-		if o.StartMillis > 0 && o.Alive() {
+		if o.Start != "" && o.Alive() {
 			e.t.Fatalf("jkd (pid %d) for %s still runs after the daemon was stopped: the home cannot be removed under it", o.PID, e.home)
 		}
 	}
