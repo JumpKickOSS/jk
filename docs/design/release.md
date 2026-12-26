@@ -980,8 +980,9 @@ What goes where for 0.70.0:
 and moves the pointer only after `jk-dist verify` over HTTPS finds every file of the version served as
 signed. `scripts/release/hosting.sh` stages jk-java's `hosting/public` and `firebase.json` (by
 `git archive`, writing nothing there) with this repository's installers, and with `--deploy` runs
-`firebase-tools@15.30.2 deploy --only hosting --project jkbuild` once the served `LATEST` verifies
-with the built-in key. A Firebase deploy replaces the whole site, so the home page is deployed again
+`firebase deploy --only hosting --project jkbuild` once the served `LATEST` verifies with the
+built-in key. The Firebase CLI is the one `scripts/release/hosting/package-lock.json` locks, with
+everything it brings, by digest: `npm ci --ignore-scripts`, never `npx --yes`. A Firebase deploy replaces the whole site, so the home page is deployed again
 as jk-java has it.
 
 **What the old layout leaves behind** (nothing is deleted):
