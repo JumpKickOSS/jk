@@ -7,7 +7,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
@@ -84,5 +90,52 @@ class ToolArchivesTest {
             }
         }
         return file;
+    }
+
+    /**
+     * Two that unpack one archive over a torn directory: the second must not delete the whole tree
+     * the first published, which its step reads by then.
+     */
+    @Test
+    void a_tree_another_published_meanwhile_is_adopted(@TempDir Path tmp) throws Exception {
+        Path dir = tmp.resolve("unpacked/abc");
+        Path first = whole(tmp.resolve("first"));
+        Path second = whole(tmp.resolve("second"));
+        Files.createDirectories(dir).resolve("torn").toFile().createNewFile();
+
+        ToolClosures.publish(first, dir, ToolArchives::isUnpacked);
+        Object published = Files.readAttributes(dir, BasicFileAttributes.class).fileKey();
+        ToolClosures.publish(second, dir, ToolArchives::isUnpacked);
+
+        assertThat(dir.resolve("torn")).doesNotExist();
+        assertThat(dir.resolve("first")).as("the first tree stands").exists();
+        assertThat(Files.readAttributes(dir, BasicFileAttributes.class).fileKey())
+                .isEqualTo(published);
+        assertThat(second).doesNotExist();
+    }
+
+    @Test
+    void many_that_unpack_one_archive_at_once_share_one_tree(@TempDir Path tmp) throws Exception {
+        Path scratch = tmp.resolve("scratch");
+        Path archive = zip(tmp.resolve("ide.zip"), "lib/app.jar", "product-info.json");
+        try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
+            List<Future<Path>> all = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                all.add(threads.submit(() -> ToolArchives.unpack(archive, List.of(), scratch)));
+            }
+            for (Future<Path> one : all)
+                assertThat(one.get().resolve("lib/app.jar")).exists();
+        }
+        try (Stream<Path> left = Files.list(scratch.resolve("unpacked"))) {
+            assertThat(left.filter(p -> p.getFileName().toString().startsWith(".unpack-")))
+                    .isEmpty();
+        }
+    }
+
+    private static Path whole(Path dir) throws IOException {
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve(dir.getFileName().toString()), "x");
+        Files.writeString(dir.resolve(ToolArchives.COMPLETE), "x");
+        return dir;
     }
 }

@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -371,11 +372,16 @@ final class ToolClosures {
      * deleted: a step may be running on it.
      */
     static void publish(Path staging, Path dir) throws IOException {
+        publish(staging, dir, ToolClosures::complete);
+    }
+
+    /** {@link #publish(Path, Path)} for a tool's directory of any kind; {@code whole} tells a whole one. */
+    static void publish(Path staging, Path dir, Predicate<Path> whole) throws IOException {
         // Under the directory's lock, so the check and the replace are one step: two builders of
-        // one closure (two modules, two engines) cannot see it incomplete, and then one of them
+        // one directory (two modules, two engines) cannot see it incomplete, and then one of them
         // delete the whole directory the other just published and a step is reading.
         FileLocks.withLock(lockFile(dir), () -> {
-            if (complete(dir)) {
+            if (whole.test(dir)) {
                 PathUtil.deleteRecursively(staging);
                 return;
             }
@@ -383,7 +389,7 @@ final class ToolClosures {
             try {
                 AtomicWrites.publish(staging, dir);
             } catch (IOException e) {
-                if (!complete(dir)) throw e;
+                if (!whole.test(dir)) throw e;
                 PathUtil.deleteRecursively(staging);
             }
         });

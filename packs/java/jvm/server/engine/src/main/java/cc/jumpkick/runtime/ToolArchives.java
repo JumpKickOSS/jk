@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.ArchiveExtractor;
 import cc.jumpkick.task.FileHashMemo;
+import cc.jumpkick.util.FileLocks;
 import cc.jumpkick.util.ToolUse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -60,20 +60,25 @@ final class ToolArchives {
                             .substring(0, 12);
         }
         Path dir = toolsRoot.resolve(UNPACKED).resolve(sha);
-        if (Files.isRegularFile(dir.resolve(COMPLETE))) return dir;
+        if (isUnpacked(dir)) return dir;
+        // One extracts and the others wait for its tree: an IDE's archive is gigabytes unpacked.
+        return FileLocks.withLock(ToolClosures.lockFile(dir), () -> {
+            if (!isUnpacked(dir)) extract(archive, include, dir);
+            return dir;
+        });
+    }
+
+    private static void extract(Path archive, List<String> include, Path dir) throws IOException {
         Path staging = Files.createTempDirectory(Files.createDirectories(dir.getParent()), ".unpack-");
         try {
             if (include.isEmpty()) ArchiveExtractor.extract(archive, staging, "zip");
             else ArchiveExtractor.extractZip(archive, staging, matching(include));
             Files.writeString(staging.resolve(COMPLETE), archive.getFileName() + "\n");
-            if (Files.isDirectory(dir)) PathUtil.deleteRecursively(dir);
-            AtomicWrites.publish(staging, dir);
+            ToolClosures.publish(staging, dir, ToolArchives::isUnpacked);
         } catch (IOException e) {
             PathUtil.deleteRecursively(staging);
-            if (Files.isRegularFile(dir.resolve(COMPLETE))) return dir;
             throw new IOException("unpacking " + archive + " into " + dir + " failed: " + e.getMessage(), e);
         }
-        return dir;
     }
 
     /** Zip entry names that any of the {@code globs} (relative to the archive root) matches. */
