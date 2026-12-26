@@ -100,7 +100,7 @@ public final class SessionContext {
     /**
      * The open invocation starts its next pass: every {@link #perInvocation} fact is read again on its
      * next ask. A long-lived command ({@code jk watch}, {@code jk dev}) is one invocation for its whole
-     * life, and each change it rebuilds for is a pass; without this, a keychain login rotated or
+     * life, and each change it rebuilds for is a pass; without this, a login rotated or
      * removed while it runs would not reach the requests it sends. Outside an invocation there is
      * nothing to forget.
      */

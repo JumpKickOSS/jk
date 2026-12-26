@@ -16,7 +16,6 @@ import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.TestJvm;
-import cc.jumpkick.util.KeychainSandbox;
 import cc.jumpkick.util.TestHomes;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -37,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * instead of the shell that ran {@code jk}. The sandbox redirects the product layout per module
  * for exactly that reason; the machine seed is the matching answer for tools on {@code PATH}.
  *
- * <p>So {@code JK_HOME}, {@code JK_JDKS_DIR}, {@code JK_M2_LOCAL} and {@code JK_KEYCHAIN_SANDBOX} point
+ * <p>So {@code JK_HOME}, {@code JK_JDKS_DIR} and {@code JK_M2_LOCAL} point
  * at the module's throwaway sandbox ({@link TestHomes}) and the temp root at that sandbox's slot, unless the module says
  * otherwise. The three roots with their own override — {@code JK_STATE_DIR}, {@code JK_STORE_DIR},
  * {@code JK_CACHE_DIR} — are pinned under that home too: {@link WorkerEnv} lets the engine's own
@@ -206,7 +205,7 @@ public final class TestEnv {
     /**
      * The variables of the sandbox under {@code home}, whose local repository is {@code m2} and
      * whose temp root is {@code tmp}: the product layout, the temp root, the nested engine's
-     * listeners, the update policy, git's configuration and the keychain. Pure.
+     * listeners, the update policy and git's configuration. Pure.
      */
     static Map<String, String> sandbox(Path home, Path m2, String tmp) {
         Map<String, String> out = new LinkedHashMap<>();
@@ -232,10 +231,6 @@ public final class TestEnv {
         // makes lands in the sandbox.
         out.put(GIT_CONFIG_NOSYSTEM, "1");
         out.put(GIT_CONFIG_GLOBAL, home.resolve(GIT_CONFIG_FILE).toString());
-        // The OS keychain is the sandbox's: a login's secret goes to a file under the sandbox home,
-        // and a backend over the real Secret Service, macOS Keychain or Windows Credential Manager
-        // refuses, so no test reads, writes or deletes the credentials of whoever runs it.
-        out.put(KeychainSandbox.ENV, home.resolve(KeychainSandbox.DIR).toString());
         return out;
     }
 

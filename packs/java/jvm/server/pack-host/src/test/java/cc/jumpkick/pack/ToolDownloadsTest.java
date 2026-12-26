@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.compat.BuildTool;
 import cc.jumpkick.compat.ToolDistribution;
 import cc.jumpkick.http.CentralMirror;
+import cc.jumpkick.http.HttpStatusException;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -37,7 +38,7 @@ class ToolDownloadsTest {
         @Override
         public Map<String, Object> fetch(String url, String realm) throws IOException {
             asked.add(url);
-            if (refused.contains(url)) throw new IOException(url + ": HTTP 429");
+            if (refused.contains(url)) throw new HttpStatusException(429, url + ": HTTP 429");
             if (missing.contains(url)) return J.obj("notFound", true);
             Path f = Files.createTempFile(dir, "fetch", ".body");
             Files.writeString(f, url);

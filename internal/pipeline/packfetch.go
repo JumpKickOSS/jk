@@ -16,6 +16,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
@@ -120,8 +121,10 @@ type fetchError struct {
 	// refused is why a login stored for the request was not used (its path and reason, never
 	// its content), so a 401 names the file to fix rather than saying there is none.
 	refused error
-	until   time.Time // a rate-limited host is not asked again before
-	err     error
+	// elsewhere is the origins the realm's stored login is for, when none of them is this URL's.
+	elsewhere string
+	until     time.Time // a rate-limited host is not asked again before
+	err       error
 }
 
 func (e *fetchError) Error() string {
@@ -136,38 +139,70 @@ func (e *fetchError) Error() string {
 	if !e.until.IsZero() {
 		what += fmt.Sprintf(" (the host is rate-limiting this machine; jkd asks it again after %s)", e.until.Format(time.TimeOnly))
 	}
-	if e.status == http.StatusUnauthorized || e.status == http.StatusForbidden {
-		switch {
-		case e.sent != "":
-			what += fmt.Sprintf(" (sent the %s login jkd holds for it)", e.sent)
-		case e.refused != nil:
-			what += fmt.Sprintf(" (the login stored for it was not used: %v)", e.refused)
-		case e.realm != "":
-			what += fmt.Sprintf(" (realm %s: no login in %s for it; write one there, see internal/creds)", e.realm, e.dir)
-		}
+	if said := e.LoginSaid(); said != "" {
+		what += " (" + said + ")"
 	}
 	return what
 }
 
+// LoginSaid is, of a registry's 401 or 403, which login was sent or why none was: never the login.
+func (e *fetchError) LoginSaid() string {
+	switch {
+	case !denied(e.status):
+		return ""
+	case e.sent != "":
+		return fmt.Sprintf("sent the %s login jkd holds for it", e.sent)
+	case e.refused != nil:
+		return fmt.Sprintf("the login stored for it was not used: %v", e.refused)
+	case e.elsewhere != "":
+		return fmt.Sprintf("the login stored for %s is for %s and was not sent; if the repository moved, log in again", e.realm, e.elsewhere)
+	case e.realm != "":
+		return fmt.Sprintf("realm %s: no login in %s for it; write one there, see internal/creds", e.realm, e.dir)
+	}
+	return ""
+}
+
 func (e *fetchError) Unwrap() error { return e.err }
 
+// HTTPStatus is the registry's answer, 0 when it gave none.
+func (e *fetchError) HTTPStatus() int { return e.status }
+
 // login is the login jkd holds for a request to rawURL under realm, by the path a fetch takes
-// (the store, then the planning pack's creds/lookup), for worker/logins: the one place jkd hands a
-// login on, to a step whose action declared the registry (pack.Executor.loginGranter). Nothing of
-// it is logged; a store file that cannot be used is said by its path and reason alone.
-func (f *registryFetch) login(ctx context.Context, realm, rawURL string) (protocol.RegistryLogin, bool) {
-	cred, ok, _ := f.logins.find(ctx, realm, rawURL)
+// (the store, then the planning pack's creds/lookup): the one place jkd hands a login on, to a step
+// whose action declared the registry (pack.Executor.loginGranter) or a pack host's own client
+// (creds/login). Nothing of it is logged; a store file that cannot be used is the error, by its path
+// and reason alone.
+func (f *registryFetch) login(ctx context.Context, realm, rawURL string) (protocol.RegistryLogin, bool, error) {
+	cred, ok, err := f.logins.find(ctx, realm, rawURL)
 	if !ok {
-		return protocol.RegistryLogin{}, false
+		return protocol.RegistryLogin{}, false, err
 	}
 	l, ok := cred.Login()
 	if !ok {
-		return protocol.RegistryLogin{}, false
+		return protocol.RegistryLogin{}, false, nil
 	}
 	if l.Username != "" {
-		return protocol.RegistryLogin{Scheme: "basic", Username: l.Username, Secret: l.Secret}, true
+		return protocol.RegistryLogin{Scheme: "basic", Username: l.Username, Secret: l.Secret}, true, nil
 	}
-	return protocol.RegistryLogin{Scheme: "bearer", Secret: l.Secret}, true
+	return protocol.RegistryLogin{Scheme: "bearer", Secret: l.Secret}, true, nil
+}
+
+// forgeToken is the token jkd holds for the git forge named forge at host, found as jk auth finds
+// it, in the environment of the job on ctx (creds/forge).
+func (f *registryFetch) forgeToken(ctx context.Context, forge, host string) (string, bool, error) {
+	kind, err := creds.ForgeByID(forge)
+	if err != nil {
+		return "", false, err
+	}
+	if host, err = creds.ForgeHost(kind, host); err != nil {
+		return "", false, err
+	}
+	var env []string
+	for k, v := range pack.JobEnvOf(ctx) {
+		env = append(env, k+"="+v)
+	}
+	t, ok, err := creds.ForgeStore{Dir: creds.ForgeDir(f.logins.store.Dir), Env: env}.Resolve(kind, host)
+	return t.Token(), ok, err
 }
 
 func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchParams) (res protocol.FetchResult, err error) {
@@ -196,6 +231,8 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.logins.store.Dir, refused: cerr}
 	if ok {
 		fe.sent = cred.Scheme()
+	} else {
+		fe.elsewhere = f.logins.store.Elsewhere(p.Realm, p.URL)
 	}
 	for attempt := 0; ; attempt++ {
 		if until := f.net.coolUntil(u.Host); !until.IsZero() {
@@ -263,6 +300,12 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 		} else {
 			fe.status, fe.err = 0, err
 		}
+		if ok && denied(fe.status) {
+			if fresh, renewed := f.logins.asker.again(ctx, p.Realm, p.URL, cred); renewed {
+				cred = fresh
+				continue
+			}
+		}
 		if !retry || attempt+1 >= f.tries || ctx.Err() != nil {
 			return protocol.FetchResult{}, fe
 		}
@@ -273,6 +316,11 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 			f.net.wait(u.Host, wait)
 		}
 	}
+}
+
+// denied says a registry wants a login, or refuses the one it was sent.
+func denied(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden
 }
 
 type statusError struct {
@@ -412,6 +460,8 @@ func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol
 	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.logins.store.Dir, refused: cerr}
 	if ok {
 		fe.sent = cred.Scheme()
+	} else {
+		fe.elsewhere = f.logins.store.Elsewhere(p.Realm, p.URL)
 	}
 	for attempt := 0; ; attempt++ {
 		status, answer, err := f.putOnce(ctx, method, p, fi.Size(), func(r *http.Request) {
@@ -429,7 +479,11 @@ func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol
 		}
 		retry := err != nil || status == http.StatusTooManyRequests || status >= 500
 		if !retry || (method == http.MethodPost && err == nil) {
-			if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			if denied(status) {
+				if fresh, renewed := f.logins.asker.again(ctx, p.Realm, p.URL, cred); ok && renewed {
+					cred = fresh
+					continue
+				}
 				fe.status, fe.err = status, nil
 				return protocol.PutResult{}, fe
 			}

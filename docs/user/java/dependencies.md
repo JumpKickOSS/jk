@@ -270,8 +270,8 @@ stdin. `jk repo logout`, `jk repo list` (never prints a secret).
 
 Where a login comes from: jkd's store (`jk repo login`, `<jk home>/creds`), then what the harness
 finds as the Java-only jk did: the repository's inline credential in your user configuration,
-`JK_REPO_<ID>_USERNAME`/`_PASSWORD`/`_TOKEN` (each with `_FILE`) in the shell that ran `jk`, jk's
-login store, `settings.xml`'s `<server>`, the forge's token. A name-keyed login is sent only when
+`JK_REPO_<ID>_USERNAME`/`_PASSWORD`/`_TOKEN` (each with `_FILE`) in the shell that ran `jk`,
+`settings.xml`'s `<server>`, the forge's token (over https only). A name-keyed login is sent only when
 something the project does not control binds the id to the repository's address.
 
 A login goes to the scheme, host and port it was given for: a redirect elsewhere is followed without

@@ -813,9 +813,13 @@
       "additionalProperties": false
     },
     "CredsLookupParams": {
-      "description": "creds/lookup (jkd → pack, request; optional: the descriptor lists it): the login a request to url under realm needs, when jkd's own store holds none, from what the pack's ecosystem keeps logins in (its tool's settings, environment variables by its naming, an OS keychain record). The pack answers only for an origin it may send that login to.",
+      "description": "creds/lookup (jkd → pack, request; optional: the descriptor lists it): the login a request to url under realm needs, when jkd's own store holds none, from what the pack's ecosystem keeps logins in (its tool's settings, environment variables by its naming). The pack answers only for an origin it may send that login to.",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in a creds/forge the pack sends to answer it."
+        },
         "root": {
           "type": "string",
           "minLength": 1,
@@ -834,6 +838,10 @@
             "type": "string"
           },
           "description": "The job's environment when jkd knows the job (the caller's shell), for logins named by variables."
+        },
+        "refused": {
+          "type": "boolean",
+          "description": "The registry refused (401, 403) the login the pack last answered: one a helper command prints is printed anew."
         }
       },
       "required": [
@@ -856,6 +864,65 @@
           "type": "string"
         }
       },
+      "additionalProperties": false
+    },
+    "CredsLoginParams": {
+      "description": "creds/login (pack → jkd, request): the login a request to url under realm is sent with (jkd's store, then the pack's own creds/lookup), for a client of the pack's that opens the registry itself while the pack plans. A stored login that may not be used is an error naming its file.",
+      "type": "object",
+      "properties": {
+        "realm": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    },
+    "CredsForgeParams": {
+      "description": "creds/forge (pack → jkd, request): the token jkd holds for a git forge at host, for a package registry the forge runs: from the job's environment, the forge's own command, then jk auth login's store.",
+      "type": "object",
+      "properties": {
+        "forge": {
+          "type": "string",
+          "minLength": 1
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": ["forge", "host"],
+      "additionalProperties": false
+    },
+    "FetchErrorData": {
+      "description": "error.data of a fetch/get or fetch/put the registry refused: the HTTP status it answered. An error without it is one no registry answered.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "login": {
+          "type": "string",
+          "description": "For a 401 or 403: which login jkd sent, or why it sent none. Never the login itself."
+        }
+      },
+      "required": ["status"],
       "additionalProperties": false
     }
   }

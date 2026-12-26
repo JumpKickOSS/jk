@@ -803,7 +803,7 @@ func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]In
 		PlanCacheDir: filepath.Join(p.cfg.Home, "cache", "plan"), DigestDir: filepath.Join(p.cfg.Home, "cache", "digests"),
 		Pressure: p.pressure, Pools: p.sharedPools(), Hosts: p.hosts, Memory: p.memoryBook(root),
 		Machine: p.machine, ShedIdle: p.shedIdle,
-		Fetch: registry.fetch, Put: registry.put, Login: registry.login,
+		Fetch: registry.fetch, Put: registry.put, Login: registry.login, ForgeToken: registry.forgeToken,
 		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(p.getenv), NoPlanCache: p.getenv(PlanCacheEnv) == "0",
 		Logf:    func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
 		PackDir: p.packDir,

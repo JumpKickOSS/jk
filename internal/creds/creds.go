@@ -12,8 +12,8 @@
 //	<home>/creds/host/<host>      a login for an origin's every repository ("npm.corp.example",
 //	                              "repo.example_8443" for a port)
 //
-// The format is the Java engine's (shared/client-io RepoCredentialStore): the first line is the
-// scheme and the origins the login was stored for, then the secret's fields:
+// This package is their only reader and writer; a pack that needs one asks jkd (the pack contract's
+// creds/login). The first line is the scheme and the origins the login was stored for, then the secret's fields:
 //
 //	bearer https://npm.corp.example
 //	<token>
@@ -24,15 +24,14 @@
 //
 // A credential is sent only to an origin (scheme://host[:port]) its first line names; a host file
 // whose first line names none is bound to https://<host>. A repo file whose first line names no
-// origin is bound to nothing and never sent (the Java engine falls back to its name-keyed
-// bindings, which jkd does not have). A record whose secret is in an OS keychain (first line
-// ending in "keychain") is not read: jkd reads no keychain yet.
+// origin is bound to nothing and never sent. A record whose secret is in an OS keychain (first line
+// ending in "keychain") is refused: jkd reads no keychain.
 //
 // # Lookup
 //
 // For a download of url with realm r: the repo file of r when it is bound to url's origin, else
 // the host file of url's host when it is. Nothing else here: what another tool keeps (its
-// settings file, variables by its naming, a keychain record) is the pack's to look up, which jkd
+// settings file, variables by its naming) is the pack's to look up, which jkd
 // asks for (the pack contract's creds/lookup) when this store holds none.
 package creds
 
@@ -139,6 +138,34 @@ func (s Store) Lookup(realm, rawURL string) (c Credential, ok bool, err error) {
 		}
 	}
 	return Credential{}, false, errors.Join(errs...)
+}
+
+// Elsewhere is the origins realm's stored login is for, when it is stored and rawURL is at none of
+// them: why a repository that refuses a request was sent no login. "" otherwise.
+func (s Store) Elsewhere(realm, rawURL string) string {
+	p, err := s.RepoPath(realm)
+	u, uerr := url.Parse(rawURL)
+	if err != nil || uerr != nil || OwnerOnly(p) != nil {
+		return ""
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(b), "\n")
+	head := strings.Fields(first)
+	if len(head) < 2 {
+		return ""
+	}
+	var origins []string
+	for _, o := range head[1:] {
+		at, err := url.Parse(o)
+		if err != nil || at.Host == "" || webreq.Origin(at) == webreq.Origin(u) {
+			return ""
+		}
+		origins = append(origins, webreq.Origin(at))
+	}
+	return strings.Join(origins, " and ")
 }
 
 // read parses one file; bound is the origin a file that names none is bound to ("" none).
@@ -252,7 +279,7 @@ func (s Store) RepoPath(realm string) (string, error) {
 }
 
 // Record is a login's file text, bound to the origins of urls (each scheme://host[:port]; at least
-// one, http or https), in the Java engine's format, which Lookup reads.
+// one, http or https), as Lookup reads it.
 func Record(l Login, urls []string) ([]byte, []string, error) {
 	if strings.TrimSpace(l.Secret) == "" {
 		return nil, nil, errors.New("no secret")

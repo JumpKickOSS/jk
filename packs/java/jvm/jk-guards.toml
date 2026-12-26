@@ -476,10 +476,6 @@ in     = "server/engine/src/test/java/cc/jumpkick/engine/plugin/WorkerEnvTest.ja
 reason = "asserts XDG_RUNTIME_DIR, the session's runtime dir, reaches a worker beside WAYLAND_DISPLAY"
 
 [[guards.single-home-root.allow]]
-in     = "shared/client-io/src/main/java/cc/jumpkick/secret/HostSession.java"
-reason = "the D-Bus session bus is $XDG_RUNTIME_DIR/bus when no address is set; that directory is not a jk layout root"
-
-[[guards.single-home-root.allow]]
 in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/discovery/MiseProbe.java"
 reason = "reads mise's own layout (MISE_DATA_DIR, XDG_DATA_HOME, .local/share/mise) to discover JDKs"
 
@@ -1281,10 +1277,6 @@ why            = "a static memo in the resident engine outlives every build that
 [[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.host.ChildEnv#UNCLAIMED"
 reason = "live registry: one sink per class loader of a plugin loaded into the pack host (jk's lint and Quarkus), weakly keyed; empty in the engine"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.util.KeychainSandbox#REFUSED"
-reason = "live registry: a test JVM's refused asks of the real OS keychain, drained by HermeticReads at each class's end, at most 16, and empty outside a test sandbox"
 
 [[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.engine.plugin.MemoryHolds#BUILDS"

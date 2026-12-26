@@ -172,7 +172,8 @@ final class RepoReachability {
         for (Throwable t : Errors.chain(failure)) {
             if (t instanceof HttpStatusException answer && answer.refusesAccess()) {
                 return "HTTP " + answer.status()
-                        + (answer.status() == 401 ? ": it asks for credentials" : ": access refused");
+                        + (answer.status() == 401 ? ": it asks for credentials" : ": access refused")
+                        + (answer.login() == null ? "" : "; " + answer.login());
             }
         }
         return null;

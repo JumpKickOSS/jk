@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.ByteArrayOutputStream;
@@ -29,8 +30,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
@@ -70,8 +69,6 @@ final class JkdHttp extends HttpClient {
     JkdHttp(JkdFetch.Caller caller) {
         this.caller = caller;
     }
-
-    private static final Pattern STATUS = Pattern.compile("HTTP (\\d{3})");
 
     @Override
     public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)
@@ -118,12 +115,10 @@ final class JkdHttp extends HttpClient {
                     }
                     status = 200;
                 }
-            } catch (IOException refused) {
-                // jkd's error names the registry's answer: hand it back as that status, so jk's
-                // client judges a 4xx as it would (no retry), not as a network fault.
-                Matcher m = STATUS.matcher(String.valueOf(refused.getMessage()));
-                if (!m.find()) throw refused;
-                status = Integer.parseInt(m.group(1));
+            } catch (HttpStatusException refused) {
+                // The registry's answer: hand it back as that status, so jk's client judges a 4xx
+                // as it would (no retry), not as a network fault.
+                status = refused.status();
             }
             return response(request, handler, status, answer, etag);
         } finally {

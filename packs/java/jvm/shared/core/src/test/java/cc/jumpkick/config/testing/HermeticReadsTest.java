@@ -146,21 +146,6 @@ class HermeticReadsTest {
         assertThat(HermeticReads.isKeychainTool("")).isFalse();
     }
 
-    /** A refusal the sandbox kept fails the class that made it, even when the code swallowed it. */
-    @Test
-    void a_kept_keychain_refusal_names_the_class_and_what_it_asked() {
-        assertThat(HermeticReads.keychain("a.BTest", List.of())).isNull();
-        String message = HermeticReads.keychain(
-                "a.BTest",
-                List.of(
-                        "asked the real Secret Service while JK_KEYCHAIN_SANDBOX is set",
-                        "asked the real Secret Service while JK_KEYCHAIN_SANDBOX is set"));
-        assertThat(message)
-                .startsWith("a.BTest reached for the user's OS keychain")
-                .contains("JK_KEYCHAIN_SANDBOX")
-                .containsOnlyOnce("\n  asked the real Secret Service");
-    }
-
     @Test
     void the_failure_names_each_path_with_the_frames_that_reached_it() {
         String message = HermeticReads.message(
