@@ -469,17 +469,7 @@ public final class JkBuildParser {
      * disk; string parses use {@code catalog} as-is.
      */
     public static JkBuild parse(String toml, LibraryCatalog catalog) {
-        return parse(toml, catalog, null);
-    }
-
-    /**
-     * Full parse. {@code moduleDir} may be null (string parses); when set, loads third-party
-     * manifests from {@link PluginDescriptorStore}. Short-name resolution uses the catalog the
-     * caller supplied (disk parse passes {@link LibraryCatalog#forProject}).
-     */
-    private static JkBuild parse(String toml, LibraryCatalog catalog, @Nullable Path moduleDir) {
-        Objects.requireNonNull(toml, "toml");
-        return build(document(toml), catalog, moduleDir);
+        return build(document(toml), catalog, null);
     }
 
     private static JkBuild build(TomlParseResult result, LibraryCatalog catalog, @Nullable Path moduleDir) {

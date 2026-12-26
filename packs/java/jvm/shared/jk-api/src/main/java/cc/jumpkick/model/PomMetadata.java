@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.model;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
@@ -93,26 +92,5 @@ public record PomMetadata(
                 sbom,
                 provenance,
                 hold);
-    }
-
-    /**
-     * What Maven Central's validation requires and this table lacks, each as the key to add, in
-     * table order; empty when the POM would pass. {@code description} is satisfied by the
-     * project's own description.
-     */
-    public List<String> centralGaps(@Nullable String projectDescription) {
-        List<String> gaps = new ArrayList<>();
-        if (isBlank(description) && isBlank(projectDescription)) gaps.add("description");
-        if (isBlank(url)) gaps.add("url");
-        if (licenses.isEmpty()) gaps.add("licenses");
-        if (developers.isEmpty()) gaps.add("developers");
-        if (scm == null || isBlank(scm.url()) || isBlank(scm.connection()) || isBlank(scm.developerConnection())) {
-            gaps.add("scm");
-        }
-        return List.copyOf(gaps);
-    }
-
-    private static boolean isBlank(@Nullable String s) {
-        return s == null || s.isBlank();
     }
 }

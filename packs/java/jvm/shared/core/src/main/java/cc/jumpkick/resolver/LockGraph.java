@@ -33,7 +33,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class LockGraph {
 
-    private static final LockGraph EMPTY = new LockGraph(Map.of(), Map.of(), Map.of(), Set.of(), Map.of(), Map.of());
+    private static final LockGraph EMPTY = new LockGraph(Map.of(), Map.of(), Map.of(), Set.of(), Map.of());
 
     private final Map<String, Lockfile.Artifact> byModule;
     /** Artifact name → version-stripped dep modules, lock order. */
@@ -44,8 +44,6 @@ public final class LockGraph {
     private final Set<String> declaredRoots;
     /** Declared root GA → the selector the manifest wrote for it and the units that declared it. */
     private final Map<String, RootDeclaration> rootDeclarations;
-    /** Root GA jk added to a test graph (the manifest does not declare it) → why, and for which units. */
-    private final Map<String, AddedRoot> addedRoots;
     /** Dep module (and its GA alias) → parent artifact names; built on first reverse walk. */
     private @Nullable Map<String, Set<String>> reverse;
 
@@ -54,14 +52,12 @@ public final class LockGraph {
             Map<String, List<String>> forward,
             Map<String, List<String>> forwardSorted,
             Set<String> declaredRoots,
-            Map<String, RootDeclaration> rootDeclarations,
-            Map<String, AddedRoot> addedRoots) {
+            Map<String, RootDeclaration> rootDeclarations) {
         this.byModule = byModule;
         this.forward = forward;
         this.forwardSorted = forwardSorted;
         this.declaredRoots = declaredRoots;
         this.rootDeclarations = rootDeclarations;
-        this.addedRoots = addedRoots;
     }
 
     /**
@@ -74,18 +70,6 @@ public final class LockGraph {
         RootDeclaration withUnit(String unit) {
             return new RootDeclaration(selector, units == null ? unit : units + ", " + unit);
         }
-    }
-
-    /**
-     * A root jk adds to a module's test graph without the manifest declaring it: {@code reason} says
-     * why, {@code units} are the workspace units it was added for as {@link RootDeclaration#units()}.
-     */
-    public record AddedRoot(String reason, @Nullable String units) {}
-
-    /** Why jk added root {@code module}, or null when it is not a root jk added. */
-    public @Nullable String addedReason(String module) {
-        AddedRoot added = addedRoots.get(ga(module));
-        return added == null ? null : added.reason();
     }
 
     /**
@@ -129,7 +113,7 @@ public final class LockGraph {
             sorted.sort(null);
             forwardSorted.put(pkg.name(), List.copyOf(sorted));
         }
-        return new LockGraph(byModule, forward, forwardSorted, roots, rootDeclarations, Map.of());
+        return new LockGraph(byModule, forward, forwardSorted, roots, rootDeclarations);
     }
 
     /** The selector the manifest declares for root {@code module}, or null when it is not a declared root. */
@@ -139,14 +123,12 @@ public final class LockGraph {
     }
 
     /**
-     * The workspace units that declare root {@code module}, as {@link RootDeclaration#units()}, or
-     * that jk added it for; null for a single project or a module that is not a root.
+     * The workspace units that declare root {@code module}, as {@link RootDeclaration#units()};
+     * null for a single project or a module that is not a root.
      */
     public @Nullable String rootUnits(String module) {
         RootDeclaration d = rootDeclarations.get(ga(module));
-        if (d != null) return d.units();
-        AddedRoot added = addedRoots.get(ga(module));
-        return added == null ? null : added.units();
+        return d == null ? null : d.units();
     }
 
     /** The lock row for {@code moduleOrGa} (name / package key / GA alias), or null. */
@@ -183,12 +165,8 @@ public final class LockGraph {
         return declaredRoots;
     }
 
-    /**
-     * True when {@code module} is a root, matching package key or GA form: declared, or added by
-     * jk.
-     */
+    /** True when {@code module} is a declared root, matching package key or GA form. */
     public boolean isRoot(String module) {
-        if (addedRoots.containsKey(ga(module))) return true;
         if (declaredRoots.contains(module)) return true;
         String moduleGa = ga(module);
         if (declaredRoots.contains(moduleGa)) return true;

@@ -180,62 +180,6 @@ public record Dependency(
                 List.of());
     }
 
-    /** Every component but the exclusions; the edge prunes nothing. */
-    public Dependency(
-            String library,
-            String module,
-            VersionSelector version,
-            @Nullable GitSource gitSource,
-            @Nullable String sha256,
-            boolean pinned,
-            boolean optional,
-            @Nullable PathSource pathSource,
-            List<String> requestedFeatures,
-            boolean defaultFeatures,
-            DependencyKind kind,
-            boolean fixtures,
-            @Nullable String classifier) {
-        this(
-                library,
-                module,
-                version,
-                gitSource,
-                sha256,
-                pinned,
-                optional,
-                pathSource,
-                requestedFeatures,
-                defaultFeatures,
-                kind,
-                fixtures,
-                classifier,
-                List.of());
-    }
-
-    /** Defaults pathSource null, no feature selection, default-features true, kind main. */
-    public Dependency(
-            String library,
-            String module,
-            VersionSelector version,
-            @Nullable GitSource gitSource,
-            @Nullable String sha256,
-            boolean pinned,
-            boolean optional) {
-        this(
-                library,
-                module,
-                version,
-                gitSource,
-                sha256,
-                pinned,
-                optional,
-                null,
-                List.of(),
-                true,
-                DependencyKind.MAIN,
-                false);
-    }
-
     /** Defaults optional false, pathSource null, no feature selection, kind main. */
     public Dependency(
             String library,
@@ -460,26 +404,6 @@ public record Dependency(
                 impliedBy);
     }
 
-    /** The same edge to the local project at {@code pathSource} instead. */
-    public Dependency withPathSource(PathSource pathSource) {
-        return new Dependency(
-                library,
-                module,
-                version,
-                gitSource,
-                sha256,
-                pinned,
-                optional,
-                Objects.requireNonNull(pathSource, "pathSource"),
-                requestedFeatures,
-                defaultFeatures,
-                kind,
-                fixtures,
-                classifier,
-                exclusions,
-                impliedBy);
-    }
-
     /** The same edge as the one a plugin's {@code table} implies rather than a declared one. */
     public Dependency withImpliedBy(String table) {
         return new Dependency(
@@ -538,10 +462,6 @@ public record Dependency(
 
     public static Dependency of(String library, String module, VersionSelector version) {
         return new Dependency(library, module, version, null, null, false);
-    }
-
-    public static Dependency git(String module, GitSource source) {
-        return new Dependency(artifactOf(module), module, VersionSelector.parse("=git"), source, null, false);
     }
 
     public static Dependency git(String library, String module, GitSource source) {

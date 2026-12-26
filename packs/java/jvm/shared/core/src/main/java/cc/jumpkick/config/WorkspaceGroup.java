@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import cc.jumpkick.lock.ManifestPaths;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,13 +55,6 @@ public record WorkspaceGroup(
      *     root's verbs run it by default
      */
     public record Member(String path, Path dir, @Nullable String excludedBecause) {}
-
-    /** True when {@code dir}'s {@code jk.toml} declares {@code [workspaces]}. */
-    public static boolean declares(Path dir) {
-        Path manifest = dir.resolve(ManifestPaths.MANIFEST);
-        if (!Files.isRegularFile(manifest)) return false;
-        return TomlFile.read(manifest).hasTable(TABLE);
-    }
 
     /**
      * The refusal for a group root read as a project: it has no identity, dependencies or build of

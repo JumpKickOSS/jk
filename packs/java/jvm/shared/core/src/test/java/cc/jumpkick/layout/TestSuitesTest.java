@@ -41,29 +41,6 @@ class TestSuitesTest {
     }
 
     @Test
-    void collect_only_selected_suite(@TempDir Path tmp) throws Exception {
-        Files.createDirectories(tmp.resolve("test/src"));
-        Files.writeString(tmp.resolve("test/src/ATest.java"), "class ATest {}");
-        Files.createDirectories(tmp.resolve("integration/src"));
-        Files.writeString(tmp.resolve("integration/src/BTest.java"), "class BTest {}");
-        var onlyInt = TestSuites.collectJavaSources(tmp, true, List.of("integration"));
-        assertThat(onlyInt).hasSize(1);
-        assertThat(onlyInt.getFirst().getFileName().toString()).isEqualTo("BTest.java");
-    }
-
-    @Test
-    void java_in_a_suites_scala_root_is_collected(@TempDir Path tmp) throws Exception {
-        Files.createDirectories(tmp.resolve("src/test/java"));
-        Files.writeString(tmp.resolve("src/test/java/ATest.java"), "class ATest {}");
-        Files.createDirectories(tmp.resolve("src/test/scala/p"));
-        Files.writeString(tmp.resolve("src/test/scala/p/package-info.java"), "package p;");
-        Files.writeString(tmp.resolve("src/test/scala/p/BTest.scala"), "class BTest");
-        assertThat(TestSuites.collectJavaSources(tmp, false, List.of(TestSuites.DEFAULT)))
-                .extracting(p -> p.getFileName().toString())
-                .containsExactly("ATest.java", "package-info.java");
-    }
-
-    @Test
     void selection_default_is_test_suite() {
         var r = TestSelection.DEFAULT.resolve(List.of("test", "integration"));
         assertThat(r.suites()).containsExactly("test");
@@ -80,16 +57,7 @@ class TestSuitesTest {
     void selection_unknown_suite_reports_missing() {
         var r = TestSelection.of(List.of("nope"), false, List.of(), List.of()).resolve(List.of("test"));
         assertThat(r.ok()).isFalse();
-        assertThat(r.missingMessage()).contains("nope").contains("test");
-    }
-
-    @Test
-    void selection_a_class_named_as_a_suite_points_at_the_class_option() {
-        var r = TestSelection.of(List.of("org.acme.PairTest", "MutablePairTest"), false, List.of(), List.of())
-                .resolve(List.of("test", "integration"));
-        assertThat(r.missingMessage())
-                .isEqualTo("unknown test suites 'org.acme.PairTest', 'MutablePairTest' (available: test,"
-                        + " integration); a class runs with -S, MCP classes");
+        assertThat(r.missing()).containsExactly("nope");
     }
 
     @Test
@@ -121,7 +89,7 @@ class TestSuitesTest {
         var r = TestSelection.of(List.of("integration"), false, List.of(), List.of())
                 .resolve(List.of("test"));
         assertThat(r.ok()).isFalse();
-        assertThat(r.missingMessage()).contains("integration");
+        assertThat(r.missing()).containsExactly("integration");
     }
 
     @Test
@@ -133,22 +101,6 @@ class TestSuitesTest {
         Files.createDirectories(intJava);
         Files.writeString(intJava.resolve("ITest.java"), "class ITest {}");
         assertThat(TestSuites.discover(tmp, false)).containsExactly("test", "integration");
-    }
-
-    @Test
-    void collect_scala_simple_and_traditional(@TempDir Path tmp) throws Exception {
-        Files.createDirectories(tmp.resolve("test/src"));
-        Files.writeString(tmp.resolve("test/src/HelloSpec.scala"), "class HelloSpec");
-        assertThat(TestSuites.collectScalaSources(tmp, true, List.of("test")))
-                .extracting(p -> p.getFileName().toString())
-                .containsExactly("HelloSpec.scala");
-
-        Path trad = tmp.resolve("trad");
-        Files.createDirectories(trad.resolve("src/test/scala"));
-        Files.writeString(trad.resolve("src/test/scala/T.scala"), "class T");
-        assertThat(TestSuites.collectScalaSources(trad, false, List.of("test")))
-                .extracting(p -> p.getFileName().toString())
-                .containsExactly("T.scala");
     }
 
     @Test

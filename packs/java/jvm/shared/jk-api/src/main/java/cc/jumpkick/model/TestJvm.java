@@ -121,11 +121,6 @@ public record TestJvm(
         return new TestJvm(jvmArgs, systemProperties, locale, timezone, n, rerunApart);
     }
 
-    /** These settings with the rerun apart of a split suite's failed classes on or off. */
-    public TestJvm withRerunApart(boolean on) {
-        return new TestJvm(jvmArgs, systemProperties, locale, timezone, classesPerJvm, on);
-    }
-
     /**
      * The command-line form: the locale's {@code -Duser.*} properties and the zone's {@code
      * -Duser.timezone} first, so the same flag among the module's own wins, then the args, then one

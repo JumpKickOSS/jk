@@ -59,11 +59,6 @@ public record EnvConfig(
         return new EnvConfig(inherit, require, optional, vars, lines, strictTests, testScope);
     }
 
-    /** Literal values and the inheritance switch, no declared names. */
-    public EnvConfig(boolean inherit, List<EnvDecl.Set> vars) {
-        this(inherit, List.of(), List.of(), vars, Map.of());
-    }
-
     public boolean isEmpty() {
         return !inherit && !strict && require.isEmpty() && optional.isEmpty() && vars.isEmpty() && scope.isEmpty();
     }

@@ -50,23 +50,11 @@ public final class JkBuildEditor {
      */
     public static String addDependency(
             String content, Scope scope, String name, String group, String artifact, String versionLiteral) {
-        return addDependency(content, scope, name, group, artifact, versionLiteral, LibraryCatalog.bundled());
-    }
-
-    /** {@link #addDependency(String, Scope, String, String, String, String)} spelled against {@code catalog}. */
-    public static String addDependency(
-            String content,
-            Scope scope,
-            String name,
-            String group,
-            String artifact,
-            String versionLiteral,
-            LibraryCatalog catalog) {
-        return addDependency(content, scope, name, group, artifact, versionLiteral, null, catalog);
+        return addDependency(content, scope, name, group, artifact, versionLiteral, null, LibraryCatalog.bundled());
     }
 
     /**
-     * As {@link #addDependency(String, Scope, String, String, String, String, LibraryCatalog)}; a
+     * As {@link #addDependency(String, Scope, String, String, String, String)}; a
      * non-null {@code classifier} names the classified jar, which only the inline table can spell:
      *
      * <pre>{@code

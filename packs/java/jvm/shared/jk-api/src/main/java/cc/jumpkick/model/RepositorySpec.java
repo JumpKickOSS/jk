@@ -329,11 +329,6 @@ public record RepositorySpec(
         return publishUrl != null ? publishUrl : url;
     }
 
-    /** True when a version of the given kind is asked of this repository. */
-    public boolean serves(boolean snapshot) {
-        return snapshot ? snapshots : releases;
-    }
-
     /** Convenience: a repository with no inline credential, object-store, or exclusive groups. */
     public RepositorySpec(String name, URI url) {
         this(name, url, null, null, List.of());

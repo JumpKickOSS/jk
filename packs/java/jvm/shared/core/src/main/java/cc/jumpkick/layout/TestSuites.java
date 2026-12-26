@@ -335,15 +335,6 @@ public final class TestSuites {
         return hasSources(javaRoots(projectDir, compact, GUARD), List.of(), List.of(), List.of());
     }
 
-    /** The guard suite's Java sources, in path order; empty when there is no suite. */
-    public static List<Path> guardSources(Path projectDir, boolean compact) throws IOException {
-        List<Path> out = new ArrayList<>();
-        for (Path root : javaRoots(projectDir, compact, GUARD)) {
-            if (Files.isDirectory(root)) out.addAll(collectExt(root, ".java"));
-        }
-        return out;
-    }
-
     /** True if {@code name} is a legal suite identifier ({@code [a-z][a-z0-9_-]*}). */
     public static boolean isSuiteName(String name) {
         if (name == null || name.isEmpty()) return false;
@@ -405,41 +396,6 @@ public final class TestSuites {
         }
         Path base = projectDir.resolve("src").resolve(s);
         return List.of(base.resolve("scala"), base.resolve("java"));
-    }
-
-    /**
-     * Collect {@code .java} under the selected suites (deduped, stable order), those in a suite's
-     * Scala root included: they compile jointly with its Scala.
-     */
-    public static List<Path> collectJavaSources(Path projectDir, boolean compact, List<String> suites)
-            throws IOException {
-        LinkedHashSet<Path> out = new LinkedHashSet<>();
-        for (String suite : effectiveSuites(suites)) {
-            for (Path root : javaRoots(projectDir, compact, suite)) {
-                out.addAll(collectExt(root, ".java"));
-            }
-            for (Path root : scalaRoots(projectDir, compact, suite)) {
-                out.addAll(collectExt(root, ".java"));
-            }
-        }
-        return new ArrayList<>(out);
-    }
-
-    /** Collect {@code .scala} under the selected suites (deduped, stable order). */
-    public static List<Path> collectScalaSources(Path projectDir, boolean compact, List<String> suites)
-            throws IOException {
-        LinkedHashSet<Path> out = new LinkedHashSet<>();
-        for (String suite : effectiveSuites(suites)) {
-            for (Path root : scalaRoots(projectDir, compact, suite)) {
-                out.addAll(collectExt(root, ".scala"));
-            }
-        }
-        return new ArrayList<>(out);
-    }
-
-    private static List<String> effectiveSuites(List<String> suites) {
-        if (suites == null || suites.isEmpty()) return List.of(DEFAULT);
-        return suites;
     }
 
     @SafeVarargs

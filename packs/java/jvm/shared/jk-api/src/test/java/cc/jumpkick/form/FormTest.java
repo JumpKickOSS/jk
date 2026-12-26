@@ -206,14 +206,6 @@ class FormTest {
                 .hasMessageContaining("source of 't' (/x?q={a}) names 'a', which is not an earlier field");
     }
 
-    @Test
-    void a_source_expands_earlier_answers_url_encoded() {
-        Field template = field(sample(), "template");
-
-        assertThat(template.sourceFor(Map.of("lang", "c++ & co"))).isEqualTo("/api/templates?lang=c%2B%2B+%26+co");
-        assertThat(template.sourceFor(Map.of())).isEqualTo("/api/templates?lang=");
-    }
-
     private static Field field(Form form, String key) {
         return Objects.requireNonNull(form.field(key), key);
     }

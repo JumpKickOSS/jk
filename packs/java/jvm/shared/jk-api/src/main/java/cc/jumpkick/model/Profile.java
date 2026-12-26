@@ -32,8 +32,4 @@ public record Profile(
     public Profile(String name, @Nullable String inherits, List<String> javacArgs, List<String> jvmArgs) {
         this(name, inherits, javacArgs, jvmArgs, Map.of());
     }
-
-    public static Profile of(String name) {
-        return new Profile(name, null, List.of(), List.of());
-    }
 }

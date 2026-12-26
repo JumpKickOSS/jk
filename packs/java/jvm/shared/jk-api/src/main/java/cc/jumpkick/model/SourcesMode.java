@@ -8,8 +8,4 @@ public enum SourcesMode {
     PUBLISH,
     /** Built by {@code jk build} and uploaded by {@code jk publish}. */
     ALWAYS;
-
-    public boolean publishSources() {
-        return this != DISABLED;
-    }
 }

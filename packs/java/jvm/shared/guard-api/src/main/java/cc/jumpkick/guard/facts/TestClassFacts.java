@@ -2,7 +2,6 @@
 package cc.jumpkick.guard.facts;
 
 import cc.jumpkick.host.TestClassRule;
-import cc.jumpkick.host.TestTagRule;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -14,10 +13,9 @@ import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Which classes of a facts index the JUnit Platform would find tests in, by {@link TestClassRule},
- * and the tags that select them, by {@link TestTagRule}. A supertype or composed annotation is read
- * from the indexes given, then from {@code outside}; a type read from neither declares no test and
- * no tag, so a helper is never judged a test class on a guess.
+ * Which classes of a facts index the JUnit Platform would find tests in, by {@link TestClassRule}.
+ * A supertype or composed annotation is read from the indexes given, then from {@code outside}; a
+ * type read from neither declares no test, so a helper is never judged a test class on a guess.
  */
 public final class TestClassFacts {
 

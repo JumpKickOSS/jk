@@ -121,11 +121,6 @@ public record JkBuild(
         return application == null ? null : application.libDir();
     }
 
-    /** True when a {@code main} class is set — the {@code [java.application]} table declares one. */
-    public boolean isRunnable() {
-        return mainClass() != null;
-    }
-
     /** True when {@code [java.application]} is declared. */
     public boolean isApplication() {
         return application != null;
@@ -224,11 +219,6 @@ public record JkBuild(
     /** This build with its dependencies replaced — the variant dependency-overlay fold point. */
     public JkBuild withDependencies(Dependencies dependencies) {
         return toBuilder(project).dependencies(dependencies).build();
-    }
-
-    /** This build with its {@code [java.variants]} replaced. */
-    public JkBuild withVariants(Variants variants) {
-        return toBuilder(project).variants(variants).build();
     }
 
     /** This build with its {@code [java.features]} replaced. */
@@ -545,10 +535,6 @@ public record JkBuild(
          * build}, {@code jk install}, and {@code jk native}.
          */
         ALWAYS;
-
-        public boolean isEnabled() {
-            return this != DISABLED;
-        }
     }
 
     /**
@@ -628,16 +614,6 @@ public record JkBuild(
         /** Convenience for importers: no minified artifact, no native image, no config template. */
         public Application(String main, boolean assembly) {
             this(main, assembly, false, false, null);
-        }
-
-        /** Convenience: no native image, no config template. */
-        public Application(String main, boolean assembly, boolean minified) {
-            this(main, assembly, minified, false, null);
-        }
-
-        /** Convenience: no config template. */
-        public Application(String main, boolean assembly, boolean minified, boolean nativeImage) {
-            this(main, assembly, minified, nativeImage, null);
         }
     }
 

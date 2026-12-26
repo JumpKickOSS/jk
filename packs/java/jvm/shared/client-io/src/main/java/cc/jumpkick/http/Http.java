@@ -665,30 +665,6 @@ public final class Http {
                 null);
     }
 
-    /**
-     * As {@link #post} for a request that is not safe to repeat, such as an upload that creates a
-     * deployment: one attempt, so a 5xx or a reset after the server acted never makes it act twice.
-     * The body is a publisher so an upload can stream from a file rather than the heap.
-     */
-    public HttpResponse<byte[]> postOnce(URI uri, HttpRequest.BodyPublisher body, Map<String, String> headers)
-            throws IOException, InterruptedException {
-        Http once = new Http(
-                client,
-                new Duration[0],
-                centralMirror,
-                cooldown,
-                clock,
-                proxies,
-                deniedHosts,
-                requestTimeout,
-                false,
-                authorization,
-                bodyIdle,
-                bodyLimit,
-                addressGuard);
-        return once.sendWithRetry("POST", uri, postRequest(uri, body, headers), cappedBytes(uri), null);
-    }
-
     private HttpRequest postRequest(URI uri, HttpRequest.BodyPublisher body, Map<String, String> headers)
             throws IOException {
         checkOffline(uri);
@@ -733,11 +709,6 @@ public final class Http {
     public HttpResponse<byte[]> putFile(URI uri, Path file, Map<String, String> headers)
             throws IOException, InterruptedException {
         return put(uri, FileBody.of(file), headers);
-    }
-
-    /** DELETE with caller-supplied headers and the standard retry policy. */
-    public HttpResponse<byte[]> delete(URI uri, Map<String, String> headers) throws IOException, InterruptedException {
-        return sendUpload("DELETE", uri, HttpRequest.BodyPublishers.noBody(), headers);
     }
 
     private HttpResponse<byte[]> sendUpload(

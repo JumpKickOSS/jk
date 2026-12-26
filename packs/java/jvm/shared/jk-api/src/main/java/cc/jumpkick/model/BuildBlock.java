@@ -531,11 +531,6 @@ public record BuildBlock(
         return with(f -> f.testEnv = decls);
     }
 
-    /** The same block with {@code [test] tools} set. */
-    public BuildBlock withTestTools(List<String> tools) {
-        return with(f -> f.testTools = tools);
-    }
-
     /** The same block with {@code [java.test] jvm-args} / {@code system-properties} set. */
     public BuildBlock withTestFailures(TestFailureMode failures) {
         return with(f -> f.testFailures = failures);
@@ -769,12 +764,6 @@ public record BuildBlock(
                 Map<String, String> properties,
                 List<String> delimiters) {
             this(dirs, filtered, testDirs, testFiltered, properties, delimiters, List.of());
-        }
-
-        /** This table with {@code templates} as its source templates. */
-        public Resources withSourceTemplates(List<SourceTemplate> templates) {
-            return new Resources(
-                    dirs, filtered, testDirs, testFiltered, properties, delimiters, templates, fromClasses);
         }
 
         /** This table with {@code copies} as its class resources. */

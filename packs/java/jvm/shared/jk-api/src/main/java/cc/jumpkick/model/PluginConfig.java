@@ -92,10 +92,6 @@ public record PluginConfig(String id, Map<String, Object> values, Map<String, St
         return (Map<String, Map<String, Object>>) m;
     }
 
-    public long intValue(String key, long fallback) {
-        return values.get(key) instanceof Long l ? l : fallback;
-    }
-
     /** A {@code string-map} key ({@code options = { a = "1" }}); empty when absent. */
     @SuppressWarnings("unchecked")
     public Map<String, String> stringMap(String key) {

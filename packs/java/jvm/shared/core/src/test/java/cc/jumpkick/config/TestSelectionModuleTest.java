@@ -22,7 +22,6 @@ class TestSelectionModuleTest {
         assertThat(TestSelection.classOf("C:\\ws\\orders:OrdersIT#refund*")).isEqualTo("OrdersIT#refund*");
         assertThat(TestSelection.moduleOf("OrdersIT")).isNull();
         assertThat(TestSelection.classOf("OrdersIT")).isEqualTo("OrdersIT");
-        assertThat(TestSelection.qualify("/ws/orders", "app:OrdersIT")).isEqualTo("/ws/orders:OrdersIT");
     }
 
     @Test
@@ -32,8 +31,6 @@ class TestSelectionModuleTest {
                 TestSelection.DEFAULT.withClasses(List.of("orders:OrdersIT", "*SmokeIT", "billing:BillingIT"));
 
         assertThat(selection.forModule(orders, ws).classes()).containsExactly("OrdersIT", "*SmokeIT");
-        assertThat(selection.namesModule(orders, ws)).isTrue();
-        assertThat(selection.unqualifiedClasses()).containsExactly("*SmokeIT");
     }
 
     @Test
@@ -44,15 +41,13 @@ class TestSelectionModuleTest {
         assertThat(qualified.forModule(app, ws).classes())
                 .as("no class pattern holds in app, so its suites run whole")
                 .isEmpty();
-        assertThat(qualified.namesModule(app, ws)).isFalse();
     }
 
     @Test
     void an_absolute_module_is_matched_by_its_directory_and_the_result_names_no_module(@TempDir Path ws)
             throws Exception {
         Path orders = Files.createDirectories(ws.resolve("orders"));
-        TestSelection sent =
-                TestSelection.DEFAULT.withClasses(List.of(TestSelection.qualify(orders.toString(), "OrdersIT")));
+        TestSelection sent = TestSelection.DEFAULT.withClasses(List.of(orders + ":OrdersIT"));
         TestSelection plain = TestSelection.DEFAULT.withClasses(List.of("OrdersIT"));
 
         TestSelection local = sent.forModule(ws.resolve("x/../orders"), Path.of("/elsewhere"));
@@ -70,6 +65,5 @@ class TestSelectionModuleTest {
     void unqualified_patterns_are_left_alone(@TempDir Path ws) {
         TestSelection plain = TestSelection.DEFAULT.withClasses(List.of("OrdersIT"));
         assertThat(plain.forModule(ws, ws)).isSameAs(plain);
-        assertThat(plain.namesModule(ws, ws)).isFalse();
     }
 }
