@@ -60,6 +60,12 @@ func TestDashboardInABrowser(t *testing.T) {
 
 	// The workspace is made and built first; what the tests drive is the daemon that built it.
 	drive := func(t *testing.T, e *env, dir, specs string) {
+		// By its real path, as jkd knows it: macOS' temporary folders are behind a link, and Windows'
+		// may be spelled by a short name. The page finds a project by its path's digest.
+		dir, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if r := e.jk(dir, "test"); r.code != 0 {
 			t.Fatalf("the first run in %s: %s", dir, r)
 		}
