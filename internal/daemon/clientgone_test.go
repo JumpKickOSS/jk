@@ -4,8 +4,11 @@ import (
 	"context"
 	"io"
 	"net"
+	"runtime"
+	"slices"
 	"testing"
 	"time"
+	"weak"
 
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
@@ -63,27 +66,46 @@ func TestSubmitWhoseConnectionClosesFirstCancelsItsJob(t *testing.T) {
 	waitSettled(t, j, "a submit whose connection closed before its context ended")
 }
 
-// TestSessionEndCancelsItsJobs: whatever path a submit took, a connection that has closed leaves
-// none of the jobs it submitted (and did not detach) running.
+// TestSessionEndCancelsItsJobs: a connection that closes leaves none of the jobs it submitted (and
+// did not detach) running, and a job it detached runs on.
 func TestSessionEndCancelsItsJobs(t *testing.T) {
 	h := startDaemon(t, nil)
-	ours, theirs := net.Pipe()
-	go func() { _, _ = io.Copy(io.Discard, theirs) }()
-	h.d.openSession(ours)
-	var s *session
-	h.d.mu.Lock()
-	for x := range h.d.sessions {
-		s = x
+	c := h.dial()
+	detached := call[protocol.JobOutcome](t, c, "job/submit", selftest("detached", SelftestArgs{Steps: 1, Block: true}, true))
+	for range 2 {
+		go func() {
+			_ = c.conn.Call(context.Background(), "job/submit", selftest("owned", SelftestArgs{Steps: 1, Block: true}, false), nil)
+		}()
 	}
-	h.d.mu.Unlock()
-	// A job the session owns whose submit is not following it (as after the race above).
-	j, _, err := h.d.submit(s, selftest("owned", SelftestArgs{Steps: 1, Block: true}, false), nil)
-	if err != nil {
-		t.Fatal(err)
+	var owned []*Job
+	waitUntil(t, "two jobs of the connection", func() bool {
+		owned = slices.DeleteFunc(h.d.LiveJobs(), func(j *Job) bool { return j.ID == detached.Job })
+		return len(owned) == 2
+	})
+	_ = c.conn.Close()
+	for _, j := range owned {
+		waitSettled(t, j, "a job whose submitting connection closed")
 	}
-	s.mu.Lock()
-	s.owned = append(s.owned, j)
-	s.mu.Unlock()
-	theirs.Close()
-	waitSettled(t, j, "a job whose submitting connection closed")
+	h.waitSessions(0)
+	if _, done := h.d.Job(detached.Job).Outcome(); done {
+		t.Error("the detached job ended with the connection that submitted it")
+	}
+}
+
+// A connection that stays open (an IDE's build server) keeps none of the settled jobs the daemon
+// has forgotten: they and their event logs are collected (JK-D12HY).
+func TestAnOpenConnectionLetsGoOfForgottenJobs(t *testing.T) {
+	h := startDaemon(t, func(c *Config) { c.Retain = 1 })
+	c := h.dial()
+	submit := func() weak.Pointer[Job] {
+		out := call[protocol.JobOutcome](t, c, "job/submit", selftest("ide", SelftestArgs{Steps: 1}, false))
+		return weak.Make(h.d.Job(out.Job))
+	}
+	first := submit()
+	submit()
+	waitUntil(t, "the first job forgotten", func() bool { return h.d.Job(1) == nil })
+	waitUntil(t, "the first job collected", func() bool { runtime.GC(); return first.Value() == nil })
+	if n := h.sessions(); n != 1 {
+		t.Fatalf("%d sessions, want the one that is still open", n)
+	}
 }

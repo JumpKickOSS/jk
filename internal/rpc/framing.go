@@ -15,6 +15,10 @@ import (
 // bound of the implementation jkd replaces.
 const DefaultMaxLine = 64 << 20
 
+// keepBuffer is the largest buffer a reader or writer keeps between lines: one huge message (a
+// large plan's answer) must not pin tens of MiB for the life of its connection.
+const keepBuffer = 1 << 20
+
 // ErrLineTooLong is returned by LineReader.ReadLine for a line longer than the reader's bound.
 var ErrLineTooLong = errors.New("rpc: line exceeds maximum length")
 
@@ -62,6 +66,9 @@ func (lr *LineReader) ReadLine() ([]byte, error) {
 }
 
 func (lr *LineReader) readRaw() ([]byte, error) {
+	if cap(lr.buf) > keepBuffer {
+		lr.buf = nil // before the wait for the next line, which may be hours
+	}
 	lr.buf = lr.buf[:0]
 	tooLong := fmt.Errorf("%w (%d bytes)", ErrLineTooLong, lr.max)
 	for {
@@ -127,9 +134,14 @@ func (lw *LineWriter) WriteValue(v any) error {
 	if err := lw.enc.Encode(v); err != nil { // Encode appends '\n'
 		return err
 	}
+	return lw.flush()
+}
+
+// flush writes the buffered line, and lets go of a buffer over keepBuffer. Under the lock.
+func (lw *LineWriter) flush() error {
 	_, err := lw.w.Write(lw.buf.Bytes())
-	if lw.buf.Cap() > 1<<20 {
-		lw.buf = bytes.Buffer{} // do not pin one huge message's buffer
+	if lw.buf.Cap() > keepBuffer {
+		lw.buf = bytes.Buffer{}
 	}
 	return err
 }
@@ -152,6 +164,5 @@ func (lw *LineWriter) WriteLine(raw []byte) error {
 	lw.buf.Reset()
 	lw.buf.Write(raw)
 	lw.buf.WriteByte('\n')
-	_, err := lw.w.Write(lw.buf.Bytes())
-	return err
+	return lw.flush()
 }

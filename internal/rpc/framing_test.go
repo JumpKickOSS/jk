@@ -146,3 +146,39 @@ func TestLineWriterConcurrent(t *testing.T) {
 		}
 	}
 }
+
+// One huge line does not keep its buffer for the life of the connection: neither the reader,
+// waiting for the next line, nor the writer (JK-D12HY).
+func TestAHugeLinesBufferIsLetGo(t *testing.T) {
+	const huge = 8 << 20
+	r, w := io.Pipe()
+	waiting := make(chan struct{})
+	lr := NewLineReader(io.MultiReader(strings.NewReader(strings.Repeat("x", huge)+"\n"), readerFunc(func(p []byte) (int, error) {
+		close(waiting)
+		return r.Read(p)
+	})), 0)
+	if line, err := lr.ReadLine(); err != nil || len(line) != huge {
+		t.Fatalf("%d bytes, %v", len(line), err)
+	}
+	t.Logf("held after a %d byte line: %d bytes", huge, cap(lr.buf))
+	next := make(chan error, 1)
+	go func() { _, err := lr.ReadLine(); next <- err }()
+	<-waiting // the reader is blocked on the stream: it touches lr.buf no more until a line comes
+	if n := cap(lr.buf); n > keepBuffer {
+		t.Errorf("a reader waiting for its next line holds %d bytes", n)
+	}
+	w.Close()
+	<-next
+
+	lw := NewLineWriter(io.Discard)
+	if err := lw.WriteLine([]byte(strings.Repeat("x", huge))); err != nil {
+		t.Fatal(err)
+	}
+	if n := lw.buf.Cap(); n > keepBuffer {
+		t.Errorf("a writer holds %d bytes after a raw line", n)
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
