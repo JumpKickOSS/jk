@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/bundle"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -36,10 +37,10 @@ func (n treeCount) words() string {
 	return fmt.Sprintf("%d files", n.files)
 }
 
-func countFiles(files []treeFile) treeCount {
+func countFiles(files []bundle.File) treeCount {
 	n := treeCount{files: int64(len(files))}
 	for _, f := range files {
-		n.bytes += f.size
+		n.bytes += f.Size
 	}
 	return n
 }

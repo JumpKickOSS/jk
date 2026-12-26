@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/bundle"
 	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
@@ -48,7 +49,7 @@ const (
 
 // markedTree is a marked output's tree as a walk finds it.
 type markedTree struct {
-	files []treeFile        // its regular files, sorted by path
+	files []bundle.File     // its regular files, sorted by path
 	sums  map[string]string // of its links ("link:"), junctions ("junction:") and empty directories ("dir"): their part of the tree's digest
 	shape []string          // its shape lines, sorted
 	// unrestorable says why no other checkout could get the tree back as it is ("" when one can).
@@ -104,7 +105,7 @@ func walkMarkedTree(o protocol.OutputDecl, root string) (markedTree, error) {
 			if err != nil {
 				return err
 			}
-			t.files = append(t.files, treeFile{rel: rel, size: info.Size()})
+			t.files = append(t.files, bundle.File{Rel: rel, Size: info.Size()})
 		}
 		return nil
 	})
@@ -115,7 +116,7 @@ func walkMarkedTree(o protocol.OutputDecl, root string) (markedTree, error) {
 		t.sums[rel] = shapeDir
 		t.shape = append(t.shape, rel+"\x00\x00"+shapeDir)
 	}
-	slices.SortFunc(t.files, func(a, b treeFile) int { return strings.Compare(a.rel, b.rel) })
+	slices.SortFunc(t.files, func(a, b bundle.File) int { return strings.Compare(a.Rel, b.Rel) })
 	sort.Strings(t.shape)
 	if t.unrestorable == "" {
 		if err := linksStayInBase(o.Path, links); err != nil {
@@ -340,17 +341,17 @@ func collectMarked(ctx context.Context, pa *PlannedAction, o protocol.OutputDecl
 	if c != nil && into.begin != nil {
 		into.begin(n)
 	}
-	sums, saved, err := readTree(ctx, info.Path, t.files, c)
-	if errors.Is(err, errNotKept) {
+	sums, saved, err := bundle.Read(ctx, info.Path, t.files, c)
+	if errors.Is(err, bundle.ErrNotKept) {
 		// The run's result stands, as when any other output cannot be stored.
 		st.refused, c = err, nil
-		sums, saved, err = readTree(ctx, info.Path, t.files, nil)
+		sums, saved, err = bundle.Read(ctx, info.Path, t.files, nil)
 	}
 	if err != nil {
 		return err
 	}
 	for i, f := range t.files {
-		t.sums[f.rel] = sums[i]
+		t.sums[f.Rel] = sums[i]
 	}
 	info.Content = treeDigest(t.sums)
 	info.Marker = markerDigest(pa.markerPath(o))
@@ -366,13 +367,13 @@ func collectMarked(ctx context.Context, pa *PlannedAction, o protocol.OutputDecl
 }
 
 // storable says why c would not keep files (nil when it would): a name no record holds, or no room.
-func storable(files []treeFile, c *action.Cache) error {
+func storable(files []bundle.File, c *action.Cache) error {
 	var size int64
 	for _, f := range files {
-		if !action.IsSafeRelative(f.rel) {
-			return fmt.Errorf("output name %q is not a safe relative path", f.rel)
+		if !action.IsSafeRelative(f.Rel) {
+			return fmt.Errorf("output name %q is not a safe relative path", f.Rel)
 		}
-		size += f.size
+		size += f.Size
 	}
 	if !c.Admits(size) {
 		return action.ErrNotAdmitted

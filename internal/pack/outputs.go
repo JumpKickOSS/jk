@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/bundle"
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/toolchain"
@@ -151,7 +152,7 @@ type storedOutputs struct {
 	links  map[string][]string
 	// trees are the marked outputs, by name, whose files are in the store already (bundles.go);
 	// refused says why one is not though the run is to be kept.
-	trees   map[string]savedTree
+	trees   map[string]bundle.Saved
 	kept    treeCount // what trees hold
 	refused error
 	// plain: every file is under the member's output directory (StoreFiles' fast path).
@@ -394,7 +395,7 @@ func (pa *PlannedAction) currentOne(decl protocol.OutputDecl, o OutputInfo) bool
 // collect digests the declared outputs and their interfaces, and says what the cache keeps. The
 // files of a marked output go into the cache as they are read.
 func collect(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.ProducedOutput, into keeping) (storedOutputs, error) {
-	st := storedOutputs{files: map[string]action.File{}, packed: map[string]string{}, links: map[string][]string{}, trees: map[string]savedTree{}, plain: true}
+	st := storedOutputs{files: map[string]action.File{}, packed: map[string]string{}, links: map[string][]string{}, trees: map[string]bundle.Saved{}, plain: true}
 	reported := map[string]protocol.ProducedOutput{}
 	for _, p := range produced {
 		reported[p.Name] = p
@@ -546,12 +547,12 @@ func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spe
 	}
 	for _, name := range sortedKeys(st.trees) {
 		tree := st.trees[name]
-		d, err := c.PutBytes(tree.index)
+		d, err := c.PutBytes(tree.Index)
 		if err != nil {
 			return fmt.Errorf("output %s: index: %w", name, err)
 		}
 		blobs[recIndex+name] = d
-		for i, d := range tree.bundles {
+		for i, d := range tree.Blobs {
 			blobs[bundleName(name, i)] = d
 		}
 	}

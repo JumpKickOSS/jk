@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/bundle"
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
@@ -135,7 +136,7 @@ func TestStepPhases(t *testing.T) {
 // wall is known.
 func TestRestoreCounts(t *testing.T) {
 	r := newMarkedRig(t)
-	const files = 3 * bundleFiles
+	const files = 3 * bundle.MaxFiles
 	write := func(_ context.Context, c *CoreRun) error {
 		nm := c.outs["modules"].Path
 		if err := os.MkdirAll(nm, 0o755); err != nil {

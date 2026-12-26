@@ -357,12 +357,28 @@ never links. The tar was slower here and 43% larger (`e2e/BENCH.md`, "Big trees"
 
 **Bundles** (JK-N31ZT). A blob a file was right for restoring on btrfs and wrong for the first
 install on NTFS, where making and renaming 17,415 blobs took 19 s beside npm's 8.5 s. The files are
-now kept in path order in bundles of about 0.5 to 4 MiB, a file of 512 KiB and over alone (so it is
-still cloned), and an index says which files each holds (`internal/pack/bundles.go`). The tree is
-read once, on eight lanes, and each file is still laid down in its place with no byte shared with the
-cache. Where a bundle ends is decided by the names in it, so two locks' trees share the bundles of
-what they have in common; within one tree a text many packages hold is no longer kept once
-(`e2e/BENCH.md`, "What a first web install costs").
+kept in bundles instead (`internal/bundle`, which knows nothing of installs):
+
+- The files in path order, their bytes one after another; a run of them is one blob. A file of 256 KiB
+  and over is a blob alone, so its blob is its bytes and is cloned where the file system can.
+- A run ends before it would pass 1 MiB or 1,024 files and, once it holds 128 KiB, before a file whose
+  name's hash says so (one in 128). Only names and sizes decide, so a package more or less moves the
+  ends near it and no others, and two locks' trees share the bundles of what they have in common.
+- The record names the runs in order (`@tree/<output>/<number>`), and an index (`@index/<output>`), text:
+  a line `<files> <bytes>` for each run, then a line `<bytes> <x or -> <path>` for each file of it.
+  A file's place is the sum of the sizes before it. The links and empty directories are a list beside
+  it (`@links/<output>`).
+- A save reads each file once: for its own digest, which the tree's is made of, and into its run. A
+  restore reads and checks a whole run before it writes a file of it, creates each file in place, and
+  lays the marker last. A current marker opens neither the index nor a run.
+
+Nothing is dead in a store of such runs: a run lives while a record names it, and goes with the last
+one. What a changed package costs is the runs around it and the index, written whole. Within one tree
+a text many packages hold is no longer kept once. Considered and measured: runs of up to 4 MiB (a
+third more written for each change, four times the memory), and an index that names a digest, a run
+and an offset for every file, so that a save writes only the bytes an earlier tree lacks (its index
+is 2.5 times the size, which takes back what it saves, and a small tree after a large one keeps the
+large one's runs: 53 MiB of dead bytes; `e2e/BENCH.md`, "What a first web install costs").
 
 On the TypeScript package below, a fresh checkout's whole `jk build` (install and `lib/` restored,
 tests cached) takes 0.051–0.058 s against npm's own `npm ci` with its warm cache at 0.41–0.44 s
