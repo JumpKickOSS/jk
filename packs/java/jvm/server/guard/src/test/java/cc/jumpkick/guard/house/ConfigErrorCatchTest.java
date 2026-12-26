@@ -3,8 +3,8 @@ package cc.jumpkick.guard.house;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.guard.api.Blank;
-import cc.jumpkick.guard.api.Text;
+import cc.jumpkick.host.CodeText;
+import cc.jumpkick.testing.RepoText;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -34,7 +34,7 @@ class ConfigErrorCatchTest {
 
     @Test
     void no_broad_catch_swallows_a_config_error() {
-        Text text = HouseTree.checkout();
+        RepoText text = HouseTree.checkout();
         assertThat(doors(text))
                 .as("methods whose javadoc declares @throws UserConfigParseException, the reads this rule follows")
                 .hasSizeGreaterThan(3);
@@ -112,13 +112,13 @@ class ConfigErrorCatchTest {
     }
 
     /** The reads: every method whose javadoc declares the throw, so a new strict reader is followed. */
-    private static List<Callee> doors(Text text) {
+    private static List<Callee> doors(RepoText text) {
         List<Callee> out = new ArrayList<>();
         for (String rel : HouseTree.mainJava(text)) for (String d : declaredReads(text, rel)) out.add(callee(d, rel));
         return out;
     }
 
-    private static List<String> sites(Text text) {
+    private static List<String> sites(RepoText text) {
         List<Callee> doors = doors(text);
         List<String> files = HouseTree.mainJava(text);
         // One hop: a method that calls a read is a read to a caller in its own module.
@@ -162,10 +162,10 @@ class ConfigErrorCatchTest {
     private record Method(String name, int open, int close) {}
 
     /** The methods {@code rel} declares to throw {@code UserConfigParseException}, as "owner TAB name". */
-    private static List<String> declaredReads(Text text, String rel) {
-        String raw = text.blanked(rel, Blank.NONE);
+    private static List<String> declaredReads(RepoText text, String rel) {
+        String raw = text.blanked(rel, CodeText.Blank.NONE);
         if (!raw.contains("UserConfigParseException")) return List.of();
-        List<Method> types = types(text.blanked(rel, Blank.COMMENTS_AND_STRINGS));
+        List<Method> types = types(text.blanked(rel, CodeText.Blank.COMMENTS_AND_STRINGS));
         List<String> out = new ArrayList<>();
         Matcher doc = THROWS_CONFIG_ERROR.matcher(raw);
         while (doc.find()) {
@@ -176,8 +176,8 @@ class ConfigErrorCatchTest {
     }
 
     /** The methods of {@code rel} that call one of {@code doors}, as "owner TAB name". */
-    private static List<String> wrappersIn(Text text, String rel, List<Callee> doors) {
-        String code = text.blanked(rel, Blank.COMMENTS_AND_STRINGS);
+    private static List<String> wrappersIn(RepoText text, String rel, List<Callee> doors) {
+        String code = text.blanked(rel, CodeText.Blank.COMMENTS_AND_STRINGS);
         Pattern direct = calls(doors, List.of(), rel);
         if (!direct.matcher(code).find()) return List.of();
         List<Method> types = types(code);
@@ -193,8 +193,8 @@ class ConfigErrorCatchTest {
      * One "line TAB site" per broad catch in {@code rel}, on a try around a read or a wrapper of its
      * module, that neither lets the config error through nor renders it.
      */
-    private static List<String> broadCatches(Text text, String rel, List<Callee> doors, List<Callee> wrappers) {
-        String code = text.blanked(rel, Blank.COMMENTS_AND_STRINGS);
+    private static List<String> broadCatches(RepoText text, String rel, List<Callee> doors, List<Callee> wrappers) {
+        String code = text.blanked(rel, CodeText.Blank.COMMENTS_AND_STRINGS);
         List<String> out = new ArrayList<>();
         if (!code.contains("catch")) return out;
         Pattern reach = calls(doors, wrappers, rel);

@@ -104,6 +104,5 @@ class PartialClassesViewTest {
         assertThat(result.tightened()).isPositive();
         assertThat(result.baseline().of("r").entries("m")).isEmpty();
         assertThat(result.unseen()).isEmpty();
-        assertThat(result.unseenModules()).isZero();
     }
 }

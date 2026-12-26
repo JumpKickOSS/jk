@@ -37,12 +37,9 @@ public final class Evaluators {
         BY_KIND.put(Kind.COUPLING, new CouplingEvaluator());
         BY_KIND.put(Kind.SPLIT_PACKAGE, new SplitPackageEvaluator());
         BY_KIND.put(Kind.API, new ApiEvaluator());
-        BY_KIND.put(Kind.TIERS, new TiersEvaluator());
         BY_KIND.put(Kind.TOOLCHAIN, new ToolchainEvaluator());
-        BY_KIND.put(Kind.TEST, new TestEvaluator());
         BY_KIND.put(Kind.PARITY, new ParityEvaluator());
         BY_KIND.put(Kind.GENERATED, new GeneratedEvaluator());
-        BY_KIND.put(Kind.OUTPUT, new OutputEvaluator());
     }
 
     /** Test seam: drop every registration and reinstall the shipped evaluators. */
@@ -71,12 +68,7 @@ public final class Evaluators {
         return switch (laneOf(rule)) {
             case OUTPUT -> "jk guard does not read jars, POMs, coverage or lint reports yet";
             case HOOK -> "jk has no commit-message hook";
-            default ->
-                rule.kind() == Kind.TEST
-                        ? "jk runs no guard tests"
-                        : readsTestClasses(rule)
-                                ? "jk guard compiles no tests, and the rule reads their classes"
-                                : null;
+            default -> readsTestClasses(rule) ? "jk guard compiles no tests, and the rule reads their classes" : null;
         };
     }
 
@@ -125,7 +117,6 @@ public final class Evaluators {
     /** The lane a rule runs in; the kind's default unless one of its keys moves it. */
     public static Lane laneOf(Rule rule) {
         return switch (rule.kind()) {
-            case TEST -> "workspace".equals(rule.table().getString("lane")) ? Lane.WORKSPACE : Lane.MODULE;
             case LAYERS -> {
                 String edges = rule.table().isString("edges")
                         ? String.valueOf(rule.table().getString("edges"))

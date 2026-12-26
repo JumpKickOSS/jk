@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.guard.house;
 
-import cc.jumpkick.guard.api.Text;
-import cc.jumpkick.guard.api.runtime.TextView;
 import cc.jumpkick.testing.RepoRoot;
+import cc.jumpkick.testing.RepoText;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,12 +16,12 @@ final class HouseTree {
 
     private HouseTree() {}
 
-    static Text checkout() {
+    static RepoText checkout() {
         return of(RepoRoot.find(HouseTree.class));
     }
 
-    static Text of(Path root) {
-        return new TextView(root, List.of(root));
+    static RepoText of(Path root) {
+        return new RepoText(root);
     }
 
     /** {@code body} written as the file {@code rel} under {@code root}. */
@@ -33,7 +32,7 @@ final class HouseTree {
     }
 
     /** Every module's production Java sources, from the root. */
-    static List<String> mainJava(Text text) {
+    static List<String> mainJava(RepoText text) {
         return text.files("**/src/main/java/**/*.java").stream()
                 .filter(rel -> !rel.startsWith(FIXTURES))
                 .toList();

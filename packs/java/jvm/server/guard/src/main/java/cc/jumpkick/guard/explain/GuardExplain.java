@@ -3,7 +3,6 @@ package cc.jumpkick.guard.explain;
 
 import cc.jumpkick.guard.baseline.Baseline;
 import cc.jumpkick.guard.baseline.BaselineFile;
-import cc.jumpkick.guard.eval.GuardSuites;
 import cc.jumpkick.guard.rules.GuardRules;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.guard.rules.LoadError;
@@ -64,9 +63,7 @@ public final class GuardExplain {
     public static Result explain(Path root, GuardsConfig config, @Nullable String ruleId, @Nullable Path store)
             throws IOException {
         Path rulesFile = GuardsPresence.rulesFile(root);
-        if (!Files.isRegularFile(rulesFile)
-                && !config.declared()
-                && GuardSuites.declaredAcrossWorkspace(root).isEmpty()) {
+        if (!Files.isRegularFile(rulesFile) && !config.declared()) {
             return Result.error("no guards here: no " + GuardsPresence.RULES_FILE + " in " + root
                     + " (jk guard explain --schema <kind> shows how to write the first rule)");
         }
@@ -84,12 +81,6 @@ public final class GuardExplain {
         }
         List<Card> cards = new ArrayList<>();
         for (Rule r : new TreeMap<>(load.rules().rules()).values()) {
-            cards.add(card(r, baseline, summaries.getOrDefault(r.id(), List.of())));
-        }
-        // Guard tests the compiled suites declare read as cards too: kind `test`, source = the method.
-        for (GuardSuites.Located g : GuardSuites.declaredAcrossWorkspace(root).values()) {
-            if (load.rules().rules().containsKey(g.declared().id())) continue;
-            Rule r = GuardSuites.rule(g.declared(), root, g.module());
             cards.add(card(r, baseline, summaries.getOrDefault(r.id(), List.of())));
         }
         String rulesSha = Files.isRegularFile(rulesFile) ? Hashing.sha256Hex(rulesFile) : "absent";
@@ -114,22 +105,13 @@ public final class GuardExplain {
         return new Result(null, renderCatalog(cards, rulesSha, baselineSha), json(cards, rulesSha, baselineSha));
     }
 
-    /** {@code --schema <kind>}: the kind's keys and one example; {@code guard-test}: the skeleton. */
+    /** {@code --schema <kind>}: the kind's keys and one example. */
     public static Result schema(String what) {
-        if (what.equals("guard-test")) {
-            return new Result(
-                    null,
-                    GUARD_TEST_SKELETON,
-                    JsonFields.object()
-                            .string("kind", "guard-test")
-                            .string("schema", GUARD_TEST_SKELETON)
-                            .finish());
-        }
         var kind = Kind.byId(what);
         if (kind.isEmpty()) {
             List<String> ids = new ArrayList<>();
             for (Kind k : Kind.values()) ids.add(k.id());
-            return Result.error("unknown kind `" + what + "`; kinds are " + String.join(", ", ids) + ", guard-test");
+            return Result.error("unknown kind `" + what + "`; kinds are " + String.join(", ", ids));
         }
         String text = SchemaText.render(kind.get());
         return new Result(
@@ -174,7 +156,7 @@ public final class GuardExplain {
                 population,
                 baseline.of(r.id()).entries().size(),
                 last,
-                r.kind() == Kind.TEST ? "guard tests (src/guard)" : r.source().layerLabel());
+                r.source().layerLabel());
     }
 
     static String renderCard(Card c, String rulesSha, String baselineSha) {
@@ -354,31 +336,4 @@ public final class GuardExplain {
     private static String q(String a) {
         return a.length() > 3 ? a.substring(0, 3) : a;
     }
-
-    static final String GUARD_TEST_SKELETON = """
-            // jk does not run guard tests: `jk guard` warns of a src/guard suite and judges nothing in it.
-            // Declare the rule in jk-guards.toml, or write it as a test under src/test.
-            // The form jk reads the ids of: src/guard/java/<pkg>/HouseRules.java
-            @GuardSuite(scope = Scope.MODULE)          // MODULE: lane guard:<module>; WORKSPACE: guard-workspace
-            final class HouseRules {
-
-                @Guard(id = "<rule-id>",                 // the diagnostic code; shares the namespace with TOML ids
-                       why = "<one sentence: the invariant this protects>",
-                       instead = "<the sanctioned alternative an agent applies>")
-                @Fixture("guard-fixtures/<rule-id>")     // must bite: a tree the rule fails on
-                void rule(Facts facts, Violations v) {
-                    for (CallSite s : facts.calls(Sig.of("java.lang.String#replace(**)"))) {
-                        v.add(s, "<what is wrong at this site>");
-                    }
-                }
-            }
-
-            injectable: Facts (classes(), calls(Sig), fieldRefs(), annotations(on), constants(owner),
-                        packageEdges(), testClasses(), classDirs())
-                        Model (modules(), deps(module, scope), lock(), tiers(), toolchain())
-                        Text  (files(glob), blanked(path, mode), literals(path), lines(path)) — WORKSPACE scope
-                        Output (poms(), jars(), coverage())
-                        Violations (add(Site, detail); fingerprints, instead and why are the engine's)
-            exemptions: @Allow(in = "<module or class glob>", reason = "…") — never a suppression comment
-            """;
 }

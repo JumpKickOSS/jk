@@ -6,15 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.SearchCeiling;
 import cc.jumpkick.engine.plugin.WorkerEnv;
-import cc.jumpkick.guard.api.Blank;
-import cc.jumpkick.guard.api.Text;
-import cc.jumpkick.guard.api.runtime.TextView;
+import cc.jumpkick.host.CodeText;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
 import cc.jumpkick.testing.RepoRoot;
+import cc.jumpkick.testing.RepoText;
 import cc.jumpkick.wire.EnginePaths;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -172,7 +171,7 @@ class TestEnvForwardedTest {
     }
 
     private static Scan scan(Path root) {
-        Text text = new TextView(root, List.of(root));
+        RepoText text = new RepoText(root);
         JkBuild workspace = parse(text, "jk.toml");
         Map<String, List<String>> sourcesByType = new HashMap<>();
         for (String f : text.files("**/src/**/*.java")) {
@@ -224,8 +223,8 @@ class TestEnvForwardedTest {
         return new Scan(reads, sites, used);
     }
 
-    private static JkBuild parse(Text text, String manifest) {
-        return JkBuildParser.parse(text.blanked(manifest, Blank.NONE));
+    private static JkBuild parse(RepoText text, String manifest) {
+        return JkBuildParser.parse(text.blanked(manifest, CodeText.Blank.NONE));
     }
 
     /** Inherited from the engine (the allow-list on either platform's spelling) or set by the launcher. */
@@ -243,11 +242,11 @@ class TestEnvForwardedTest {
     }
 
     /** Every environment read in one source file: by name, through the map, or by a JUnit condition. */
-    private static List<Read> reads(Text text, String rel, Map<String, List<String>> sourcesByType) {
-        String code = text.blanked(rel, Blank.COMMENTS_AND_STRINGS);
+    private static List<Read> reads(RepoText text, String rel, Map<String, List<String>> sourcesByType) {
+        String code = text.blanked(rel, CodeText.Blank.COMMENTS_AND_STRINGS);
         if (!code.contains("getenv") && !code.contains("ProcessEnv.get") && !code.contains("IfEnvironmentVariable"))
             return List.of();
-        String src = text.blanked(rel, Blank.COMMENTS);
+        String src = text.blanked(rel, CodeText.Blank.COMMENTS);
         if (src.length() != code.length())
             throw new IllegalStateException(rel + ": the two blanked views differ in length; offsets do not line up");
         List<Read> out = new ArrayList<>();
@@ -284,7 +283,7 @@ class TestEnvForwardedTest {
 
     /** The name {@code arg} spells: a literal, a constant of this file, or {@code Type.CONSTANT}; else null. */
     private static @Nullable String resolve(
-            Text text, String src, String arg, Map<String, List<String>> sourcesByType) {
+            RepoText text, String src, String arg, Map<String, List<String>> sourcesByType) {
         Matcher lit = LITERAL.matcher(arg);
         if (lit.matches()) return lit.group(1);
         Matcher constant = CONSTANT.matcher(arg);
@@ -295,7 +294,7 @@ class TestEnvForwardedTest {
             return d.find() ? d.group(1) : null;
         }
         for (String owner : sourcesByType.getOrDefault(constant.group(1), List.of())) {
-            Matcher d = declared.matcher(text.blanked(owner, Blank.COMMENTS));
+            Matcher d = declared.matcher(text.blanked(owner, CodeText.Blank.COMMENTS));
             if (d.find()) return d.group(1);
         }
         return null;

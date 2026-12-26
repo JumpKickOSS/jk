@@ -1371,10 +1371,6 @@ in     = "cc.jumpkick.repo.DownloadSlots#LEGS"
 reason = "lock registry: one leg semaphore per repository host asked, that host's queue for the engine's life"
 
 [[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.guard.api.runtime.TreeWalks#HOLDERS"
-reason = "stamped: each read re-stats every directory the kept walk listed and walks again on any move; 8 trees at most"
-
-[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.repo.RepoGroup#ARTIFACT_HIT_CACHE"
 reason = "content-keyed: an artifact hit by the repositories asked and its coordinate, never a -SNAPSHOT one: a release coordinate's bytes do not change, each hit re-stats its file, misses are not kept, 16384 at most"
 
@@ -1544,10 +1540,6 @@ why        = "a thread-local is left on a pool thread by one request and missing
 [[guards.thread-local-owner.allow]]
 in     = "cc.jumpkick.mvn.ReactorModelResolver"
 reason = "the cycle check's stack of POMs being built on this thread: a recursion on one thread, empty again when it unwinds"
-
-[[guards.thread-local-owner.allow]]
-in     = "cc.jumpkick.guard.api.runtime.GuardExtension"
-reason = "the id of the guard method running on this test thread, set and cleared around it by asGuard"
 
 [[guards.thread-local-owner.allow]]
 in     = "cc.jumpkick.host.ChildEnv"

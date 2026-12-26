@@ -2,7 +2,7 @@
 form = 2
 
 [inputs]
-java = "sha256:ffb1cd2ef7e7435bd2302ce8a06c6890c7d8af1dcd2ead3a763cc90e84b7572f"
+java = "sha256:c7061b74fb863c3aea51d44ee15a15291143dc7f60b95ad71131a7e2f216cd3a"
 
 [pack.java]
 platforms = [
@@ -1551,17 +1551,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/java-compiler" = ["main"]
 "server/engine" = ["test"]
 "server/pack-host" = ["main"]
-
-[[pack.java.artifact]]
-name = "com.tngtech.archunit:archunit:jar:"
-version = "1.5.1"
-checksum = "sha256:a4dbfc51c90005ad6ac9967672a7efb43aa6928287a57238b28e60e0a75c5c6f"
-deps = ["org.slf4j:slf4j-api:jar:@2.0.19"]
-licenses = ["Apache-2.0", "BSD"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"shared/guard-api" = ["provided", "test"]
 
 [[pack.java.artifact]]
 name = "com.uber.nullaway:nullaway:jar:"
@@ -3823,17 +3812,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/spring-boot" = ["test"]
 "plugins/taglib" = ["test"]
 "plugins/test-runner" = ["provided", "test"]
-"server/engine" = ["main", "test"]
-"server/guard" = ["main", "test"]
+"server/engine" = ["test"]
+"server/guard" = ["test"]
 "server/io" = ["test"]
-"server/pack-host" = ["main", "test"]
+"server/pack-host" = ["test"]
 "server/resolver" = ["test"]
 "server/test-orchestrator" = ["test"]
 "server/toolchain" = ["test"]
 "shared/client-io" = ["test"]
 "shared/core" = ["test"]
 "shared/dynamic-surface" = ["test"]
-"shared/guard-api" = ["main", "test"]
+"shared/guard-api" = ["test"]
 "shared/host" = ["test"]
 "shared/ide" = ["test"]
 "shared/jk-api" = ["test"]
@@ -4999,17 +4988,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/spring-boot" = ["test"]
 "plugins/taglib" = ["test"]
 "plugins/test-runner" = ["test"]
-"server/engine" = ["main", "test"]
-"server/guard" = ["main", "test"]
+"server/engine" = ["test"]
+"server/guard" = ["test"]
 "server/io" = ["test"]
-"server/pack-host" = ["main", "test"]
+"server/pack-host" = ["test"]
 "server/resolver" = ["test"]
 "server/test-orchestrator" = ["test"]
 "server/toolchain" = ["test"]
 "shared/client-io" = ["test"]
 "shared/core" = ["test"]
 "shared/dynamic-surface" = ["test"]
-"shared/guard-api" = ["main", "test"]
+"shared/guard-api" = ["test"]
 "shared/host" = ["test"]
 "shared/ide" = ["test"]
 "shared/jk-api" = ["test"]
@@ -5232,17 +5221,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/spring-boot" = ["test"]
 "plugins/taglib" = ["test"]
 "plugins/test-runner" = ["provided", "test"]
-"server/engine" = ["main", "test"]
-"server/guard" = ["main", "test"]
+"server/engine" = ["test"]
+"server/guard" = ["test"]
 "server/io" = ["test"]
-"server/pack-host" = ["main", "test"]
+"server/pack-host" = ["test"]
 "server/resolver" = ["test"]
 "server/test-orchestrator" = ["test"]
 "server/toolchain" = ["test"]
 "shared/client-io" = ["test"]
 "shared/core" = ["test"]
 "shared/dynamic-surface" = ["test"]
-"shared/guard-api" = ["main", "test"]
+"shared/guard-api" = ["test"]
 "shared/host" = ["test"]
 "shared/ide" = ["test"]
 "shared/jk-api" = ["test"]
@@ -5405,17 +5394,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/spring-boot" = ["test"]
 "plugins/taglib" = ["test"]
 "plugins/test-runner" = ["provided", "test"]
-"server/engine" = ["main", "test"]
-"server/guard" = ["main", "test"]
+"server/engine" = ["test"]
+"server/guard" = ["test"]
 "server/io" = ["test"]
-"server/pack-host" = ["main", "test"]
+"server/pack-host" = ["test"]
 "server/resolver" = ["test"]
 "server/test-orchestrator" = ["test"]
 "server/toolchain" = ["test"]
 "shared/client-io" = ["test"]
 "shared/core" = ["test"]
 "shared/dynamic-surface" = ["test"]
-"shared/guard-api" = ["main", "test"]
+"shared/guard-api" = ["test"]
 "shared/host" = ["test"]
 "shared/ide" = ["test"]
 "shared/jk-api" = ["test"]
@@ -6172,16 +6161,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.slf4j:slf4j-api:jar:"
-version = "2.0.19"
-checksum = "sha256:e91ff6d720609e7a194ffe758c3ed5c84e798617ae07b0a0f6a4fe229741b4bb"
-licenses = ["MIT"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"shared/guard-api" = ["provided", "test"]
-
-[[pack.java.artifact]]
-name = "org.slf4j:slf4j-api:jar:"
 version = "2.0.20"
 checksum = "sha256:7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439"
 licenses = ["MIT"]
@@ -6436,16 +6415,16 @@ digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e0
 digest = "sha256:3f1d9256c054d2df90a6aebc3341bcdc5f2a6851299c4337b9ee1e4b6d0848f4"
 
 [pack.java.members."server/engine"]
-digest = "sha256:4a322dfa85c251c1e1ec0dc26e27ce06290c2f8833e330a9f91476f784de856d"
+digest = "sha256:0a2257ee109ee4c09fe2f420895cb1623e5ca8096625496ff13b91af292c4d02"
 
 [pack.java.members."server/guard"]
-digest = "sha256:f911b0c94b2ce616a9f02ab5dc4268596cac2cce0373e33383b69886aa32b57c"
+digest = "sha256:3679f9353474ff588f2e8a81236430c6606140391f011f674c1f3608030c8b3b"
 
 [pack.java.members."server/io"]
 digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."server/pack-host"]
-digest = "sha256:d549ab87a996e13243adafb41933e17c4b2ae745a3d16370f06c646a5eb57561"
+digest = "sha256:644e4215a6dab19794a70bd4d947aedd8491799d899ce9698d324a13b1f14b08"
 
 [pack.java.members."server/resolver"]
 digest = "sha256:e9e3a63dee47e25471978fc14755e5de0fcab49ce0ad7df46171e58b4a50d833"
@@ -6466,7 +6445,7 @@ digest = "sha256:4581be6421a8f3afe363e95c172e8078c2006f632e719d322b85da52dd54656
 digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."shared/guard-api"]
-digest = "sha256:f54351fa503ae8c915dd091466895c34ea7e43020b288f65ae3c8a3ce8c024dd"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."shared/host"]
 digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"

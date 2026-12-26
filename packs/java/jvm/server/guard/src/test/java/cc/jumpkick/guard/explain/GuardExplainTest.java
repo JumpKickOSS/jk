@@ -124,21 +124,13 @@ class GuardExplainTest {
     }
 
     @Test
-    void schema_prints_a_kind_or_the_guard_test_skeleton() {
+    void schema_prints_a_kind() {
         GuardExplain.Result forbid = GuardExplain.schema("forbid");
         assertThat(forbid.error()).isNull();
         assertThat(forbid.text()).startsWith("kind = \"forbid\"").contains("example:");
         assertThat(Jsonl.str(forbid.json(), "kind")).isEqualTo("forbid");
-        GuardExplain.Result skeleton = GuardExplain.schema("guard-test");
-        assertThat(skeleton.text())
-                .contains("@GuardSuite(")
-                .contains("@Guard(id = ")
-                .contains("Violations v");
         GuardExplain.Result unknown = GuardExplain.schema("forbidden");
-        assertThat(unknown.error())
-                .contains("unknown kind `forbidden`")
-                .contains("forbid")
-                .contains("guard-test");
+        assertThat(unknown.error()).contains("unknown kind `forbidden`").contains("forbid");
     }
 
     @Test
