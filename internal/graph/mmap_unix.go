@@ -4,6 +4,7 @@ package graph
 
 import (
 	"os"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -32,5 +33,14 @@ func mapFile(path string) (data []byte, release func(), err error) {
 }
 
 // dropResident tells the kernel the mapped pages of data are not needed now: they leave this
-// process's resident set (they stay in the page cache) and fault back in when read.
-func dropResident(data []byte) { _ = unix.Madvise(data, unix.MADV_DONTNEED) }
+// process's resident set (they stay in the page cache) and fault back in when read. data may start
+// inside its mapping (a delta's segment, past the header): the kernel takes whole pages, so the
+// first one is let go too. data must be mapped, never the heap's.
+func dropResident(data []byte) {
+	if len(data) == 0 {
+		return
+	}
+	first := unsafe.Pointer(&data[0])
+	in := int(uintptr(first) & uintptr(os.Getpagesize()-1))
+	_ = unix.Madvise(unsafe.Slice((*byte)(unsafe.Add(first, -in)), len(data)+in), unix.MADV_DONTNEED)
+}
