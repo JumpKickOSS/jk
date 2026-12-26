@@ -2,7 +2,7 @@
 form = 2
 
 [inputs]
-java = "sha256:4ef4923f9f4afd708f6a4ce3e88a335014d9cc84ca8a37d2857ca38e37d5d7c2"
+java = "sha256:b6bb983eaae5df5d880d368e317d8dd5af4faa3a91d1980384fc0fc7db40a848"
 
 [pack.java]
 platforms = [
@@ -37,8 +37,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.diffplug.spotless:spotless-lib:jar:"
-version = "4.10.4"
-checksum = "sha256:efd428f9e4fdf187dc0eca0aee020d639874cd839b458f39566bf105f61502aa"
+version = "4.12.0"
+checksum = "sha256:ef1b90784d99b5a2ba4f72d26eba61375a8e94d544d36f144067d945fad01eb2"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -48,9 +48,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.eed3si9n:shaded-jawn-parser_3:jar:"
-version = "1.3.2"
-checksum = "sha256:5b815a3b05960149a8310a288c2f5f3662fc833c1474079e76b31b2c4dc6d4b3"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "1.7.0"
+checksum = "sha256:d4d812ffe12e9d910cf4bf32b6e93a311e90238cc9a59af04ee99b5887e0f5b0"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -63,7 +63,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "com.eed3si9n:shaded-scalajson_3:jar:"
 version = "1.0.0-M4"
 checksum = "sha256:d4997e6dfcdc24db0502a7bae6d44ac2e78e6f683e61b287cb756d9b2559cd33"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -74,9 +74,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.eed3si9n:sjson-new-core_3:jar:"
-version = "0.15.0"
-checksum = "sha256:b51f27ada484f6aedfcf15ac86d27029e23422a4ebf50eef0e0a93e93a8b2fdf"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "0.15.1"
+checksum = "sha256:b5833accc89949cb50ff90f49ffa3af1a57f602b844825ae8a1fa30483022222"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -87,13 +87,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.eed3si9n:sjson-new-scalajson_3:jar:"
-version = "0.15.0"
-checksum = "sha256:5aa0f4e14e23f0be71c38035d4ff809fe88d93a7f9e18073244454460a86da73"
+version = "0.15.1"
+checksum = "sha256:050669c78b1f6dcec712eb9b66fdf8b42b1592ef3e8b6030caf182dd66d8141f"
 deps = [
-  "com.eed3si9n:shaded-jawn-parser_3:jar:@1.3.2",
+  "com.eed3si9n:shaded-jawn-parser_3:jar:@1.7.0",
   "com.eed3si9n:shaded-scalajson_3:jar:@1.0.0-M4",
-  "com.eed3si9n:sjson-new-core_3:jar:@0.15.0",
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
+  "com.eed3si9n:sjson-new-core_3:jar:@0.15.1",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -105,8 +105,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.fasterxml.jackson.core:jackson-annotations:jar:"
-version = "2.22"
-checksum = "sha256:21ddb598807d3a51a876704eb979d9296e1c6a6f47ab1826ff88c6d6a127a2d0"
+version = "2.23"
+checksum = "sha256:e5b60c3088e0887b290ff9226394354589a1dad583743944b7f5538661056b4c"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -118,8 +118,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.fasterxml.jackson.core:jackson-core:jar:"
-version = "2.22.4"
-checksum = "sha256:2d30c375cddea9657a1e1ef97547a2694b663b355facb4de53a097782b312d1a"
+version = "2.23.1"
+checksum = "sha256:1c12e69c46a89eef0d503b7e34bf9c9571e7e1d1b01e700b64bfea6f09c9b0c2"
 licenses = ["Apache-2.0"]
 pinned-by = "jk.toml:jackson-core"
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -132,11 +132,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.fasterxml.jackson.core:jackson-databind:jar:"
-version = "2.22.4"
-checksum = "sha256:d4cbf8947087f305869826801913abdc50735a1fab2074a1993e7bc67ca974a3"
+version = "2.23.1"
+checksum = "sha256:cf26cec378c03dd1608031508327240b1c639d12d0a9d1570120ce4c5e3cfb14"
 deps = [
-  "com.fasterxml.jackson.core:jackson-annotations:jar:@2.22",
-  "com.fasterxml.jackson.core:jackson-core:jar:@2.22.4",
+  "com.fasterxml.jackson.core:jackson-annotations:jar:@2.23",
+  "com.fasterxml.jackson.core:jackson-core:jar:@2.23.1",
 ]
 licenses = ["Apache-2.0"]
 pinned-by = "jk.toml:jackson-databind"
@@ -150,26 +150,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:jar:"
-version = "2.21.0"
-checksum = "sha256:5d184579144780c38962a5f475ed2485e8a29f36cc59ca237135b19e9b642420"
+version = "2.23.1"
+checksum = "sha256:4859c885aa21d9b2ef973861070d29415de0e3c173a87ddc5405a2f3a63cd117"
 deps = [
-  "com.fasterxml.jackson.core:jackson-core:jar:@2.22.4",
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.22.4",
-  "org.yaml:snakeyaml:jar:@2.4",
-]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/json-schema" = ["test"]
-
-[[pack.java.artifact]]
-name = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:jar:"
-version = "2.22.4"
-checksum = "sha256:2f55e2b864f6354b24d4bcccd488f7c4a3fce4977f8c8dbad07242a68e11dde9"
-deps = [
-  "com.fasterxml.jackson.core:jackson-core:jar:@2.22.4",
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.22.4",
+  "com.fasterxml.jackson.core:jackson-core:jar:@2.23.1",
+  "com.fasterxml.jackson.core:jackson-databind:jar:@2.23.1",
   "org.yaml:snakeyaml:jar:@2.5",
 ]
 licenses = ["Apache-2.0"]
@@ -177,15 +162,16 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["provided", "test"]
+"plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
 name = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:jar:"
-version = "2.22.4"
-checksum = "sha256:ec961697cbd631935b6fb6f673406861c75243521fb67fec10b59f1412ac50f7"
+version = "2.23.1"
+checksum = "sha256:fbc23ad6b34329ca7a7722e0f6d8a646d619e0f561f5b102ff36f8a99a8ad2c5"
 deps = [
-  "com.fasterxml.jackson.core:jackson-annotations:jar:@2.22",
-  "com.fasterxml.jackson.core:jackson-core:jar:@2.22.4",
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.22.4",
+  "com.fasterxml.jackson.core:jackson-annotations:jar:@2.23",
+  "com.fasterxml.jackson.core:jackson-core:jar:@2.23.1",
+  "com.fasterxml.jackson.core:jackson-databind:jar:@2.23.1",
 ]
 licenses = ["Apache-2.0"]
 pinned-by = "jk.toml:jackson-datatype-jsr310"
@@ -196,8 +182,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.fasterxml.woodstox:woodstox-core:jar:"
-version = "7.2.1"
-checksum = "sha256:95d5a916ab82aca0a8c4ca8a2cf7e4fd7eab18817c24f1fdc7738e15d2a58845"
+version = "7.2.2"
+checksum = "sha256:3bd35f778fb15cd517fae51961ba7a9388eae8e4a836fac1166c7f70740e55cd"
 deps = ["org.codehaus.woodstox:stax2-api:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -209,11 +195,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.github.ben-manes.caffeine:caffeine:jar:"
-version = "3.0.5"
-checksum = "sha256:8a9b54d3506a3b92ee46b217bcee79196b21ca6d52dc2967c686a205fb2f9c15"
+version = "3.3.1"
+checksum = "sha256:1f916d052a3f8c0c10951f343f043f176ff2d3c2f9e380e15f0be673c5e67c48"
 deps = [
-  "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
-  "org.checkerframework:checker-qual:jar:@4.2.3",
+  "com.google.errorprone:error_prone_annotations:jar:@2.54.0",
+  "org.jspecify:jspecify:jar:@1.0.1",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -264,6 +250,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/sigstore" = ["processor"]
 "shared/toolchain-jdk" = ["processor"]
 "shared/wire" = ["processor"]
+
+[[pack.java.artifact]]
+name = "com.github.javaparser:javaparser-core:jar:"
+version = "3.28.2"
+checksum = "sha256:b5499a3b1c40b16c0671fabe478c9aafeab38160c6fde74a6c13f42d86716ecd"
+licenses = ["LGPL-3.0-only", "Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/asyncapi" = ["test"]
+"plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
 name = "com.github.kevinstern:software-and-algorithms:jar:"
@@ -339,7 +336,7 @@ deps = [
   "com.github.stephenc.jcip:jcip-annotations:jar:@1.0-1",
   "com.google.code.gson:gson:jar:@2.14.0",
   "jaxen:jaxen:jar:@2.0.6",
-  "net.sf.saxon:Saxon-HE:jar:@12.10",
+  "net.sf.saxon:Saxon-HE:jar:@13.1",
   "org.apache.bcel:bcel:jar:@6.13.0",
   "org.apache.commons:commons-lang3:jar:@3.21.0",
   "org.apache.commons:commons-text:jar:@1.15.0",
@@ -384,9 +381,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.api.grpc:proto-google-common-protos:jar:"
-version = "2.74.0"
-checksum = "sha256:cc899ad12f3f522bfedb3765015be10d961eff5cd1f7b48839c972522ba17d02"
-deps = ["com.google.protobuf:protobuf-java:jar:@4.35.1"]
+version = "2.78.0"
+checksum = "sha256:31048b6ce4bf3e68776e3e7adb4c7a133964fa170c135fea0a9d4e09ea33b221"
+deps = ["com.google.protobuf:protobuf-java:jar:@4.36.2"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -426,8 +423,62 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.auto.service:auto-service-annotations:jar:"
-version = "1.0.1"
-checksum = "sha256:c7bec54b7b5588b5967e870341091c5691181d954cf2039f1bf0a6eeb837473b"
+version = "1.1.1"
+checksum = "sha256:16a76dd00a2650568447f5d6e3a9e2c809d9a42367d56b45215cfb89731f4d24"
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/antlr" = ["processor"]
+"plugins/asyncapi" = ["processor"]
+"plugins/auditor" = ["processor"]
+"plugins/avro" = ["processor"]
+"plugins/formatter" = ["processor"]
+"plugins/generator" = ["processor"]
+"plugins/grails" = ["processor"]
+"plugins/groovy-compiler" = ["processor"]
+"plugins/hibernate" = ["processor"]
+"plugins/image-builder" = ["processor"]
+"plugins/intellij" = ["processor"]
+"plugins/java-compiler" = ["processor"]
+"plugins/javafx" = ["processor"]
+"plugins/jaxb" = ["processor"]
+"plugins/jooq" = ["processor"]
+"plugins/json-schema" = ["processor"]
+"plugins/kotlin-compiler" = ["processor"]
+"plugins/lint" = ["processor"]
+"plugins/localizer" = ["processor"]
+"plugins/micronaut" = ["processor"]
+"plugins/minified" = ["processor"]
+"plugins/openapi" = ["processor"]
+"plugins/protobuf" = ["processor"]
+"plugins/publisher" = ["processor"]
+"plugins/quarkus" = ["processor"]
+"plugins/spring-boot" = ["processor"]
+"plugins/taglib" = ["processor"]
+"plugins/test-runner" = ["processor"]
+"server/engine" = ["processor"]
+"server/guard" = ["processor"]
+"server/io" = ["processor"]
+"server/resolver" = ["processor"]
+"server/test-orchestrator" = ["processor"]
+"server/toolchain" = ["processor"]
+"shared/client-io" = ["processor"]
+"shared/core" = ["processor"]
+"shared/dynamic-surface" = ["processor"]
+"shared/guard-api" = ["processor"]
+"shared/host" = ["processor"]
+"shared/ide" = ["processor"]
+"shared/jk-api" = ["processor"]
+"shared/plugin-sdk" = ["processor"]
+"shared/sigstore" = ["processor"]
+"shared/toolchain-jdk" = ["processor"]
+"shared/wire" = ["processor"]
+
+[[pack.java.artifact]]
+name = "com.google.auto.value:auto-value-annotations:jar:"
+version = "1.11.1"
+checksum = "sha256:6c61a11420a5cddf3313888e9d335d5eedfbeb9a8da26591470fbfe61f5bf859"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -486,51 +537,7 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/antlr" = ["processor"]
-"plugins/asyncapi" = ["processor"]
-"plugins/auditor" = ["processor"]
-"plugins/avro" = ["processor"]
-"plugins/formatter" = ["processor"]
-"plugins/generator" = ["processor"]
-"plugins/grails" = ["processor"]
-"plugins/groovy-compiler" = ["processor"]
-"plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["main", "processor"]
-"plugins/intellij" = ["processor"]
-"plugins/java-compiler" = ["processor"]
-"plugins/javafx" = ["processor"]
-"plugins/jaxb" = ["processor"]
-"plugins/jooq" = ["processor"]
-"plugins/json-schema" = ["processor"]
-"plugins/kotlin-compiler" = ["processor"]
-"plugins/lint" = ["processor"]
-"plugins/localizer" = ["processor"]
-"plugins/micronaut" = ["processor"]
-"plugins/minified" = ["processor"]
-"plugins/openapi" = ["processor"]
-"plugins/protobuf" = ["processor"]
-"plugins/publisher" = ["processor"]
-"plugins/quarkus" = ["processor"]
-"plugins/spring-boot" = ["processor"]
-"plugins/taglib" = ["processor"]
-"plugins/test-runner" = ["processor"]
-"server/engine" = ["processor"]
-"server/guard" = ["processor"]
-"server/io" = ["processor"]
-"server/resolver" = ["processor"]
-"server/test-orchestrator" = ["processor"]
-"server/toolchain" = ["processor"]
-"shared/client-io" = ["processor"]
-"shared/core" = ["processor"]
-"shared/dynamic-surface" = ["processor"]
-"shared/guard-api" = ["processor"]
-"shared/host" = ["processor"]
-"shared/ide" = ["processor"]
-"shared/jk-api" = ["processor"]
-"shared/plugin-sdk" = ["processor"]
-"shared/sigstore" = ["processor"]
-"shared/toolchain-jdk" = ["processor"]
-"shared/wire" = ["processor"]
+"plugins/image-builder" = ["main"]
 
 [[pack.java.artifact]]
 name = "com.google.auto:auto-common:jar:"
@@ -599,11 +606,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.cloud.tools:jib-core:jar:"
-version = "0.28.2"
-checksum = "sha256:575adde5886ea9b5e741b855c2f029485a4f0ca29b9ce12fa4850208622ebc87"
+version = "0.28.4"
+checksum = "sha256:27faef4c7df69c03df978a8dce0f5ebb598eaef37ec91d402572b15f8aad7060"
 deps = [
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.22.4",
-  "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:jar:@2.22.4",
+  "com.fasterxml.jackson.core:jackson-databind:jar:@2.23.1",
+  "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:jar:@2.23.1",
   "com.google.auth:google-auth-library-oauth2-http:jar:@1.10.0",
   "com.google.cloud.tools:jib-build-plan:jar:@0.4.0",
   "com.google.guava:guava:jar:@33.8.0-jre",
@@ -655,8 +662,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/asyncapi" = ["test"]
-"plugins/json-schema" = ["test"]
 "plugins/quarkus" = ["provided"]
 
 [[pack.java.artifact]]
@@ -675,10 +680,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/sigstore" = ["main"]
 
 [[pack.java.artifact]]
-name = "com.google.code.javaparser:javaparser:jar:"
-version = "1.0.11"
-checksum = "sha256:d3bfe5fe6fea64af17b919b9f27958f5c32f99125bb808cc82d1055b99597d82"
-licenses = []
+name = "com.google.code.gson:gson:jar:"
+version = "2.15.0"
+checksum = "sha256:96d3dd843dc2911de01cdabcd50064cb9e860353102a0a78c96fd833d396fc7d"
+deps = ["com.google.errorprone:error_prone_annotations:jar:@2.50.0"]
+licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -687,8 +693,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.errorprone:error_prone_annotation:jar:"
-version = "2.50.0"
-checksum = "sha256:aa9b67a3aa3418b366e26594e1ae35d100ad3369cd1010ae7d4782d984ea9aaf"
+version = "2.54.0"
+checksum = "sha256:15a80abb359a7f331e0795efcb7c18eaf0c4054287bae34468c6e5784ce0ef0b"
 deps = ["com.google.guava:guava:jar:@33.8.0-jre"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -748,9 +754,18 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/quarkus" = ["provided"]
+
+[[pack.java.artifact]]
+name = "com.google.errorprone:error_prone_annotations:jar:"
+version = "2.50.0"
+checksum = "sha256:4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a"
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
 "plugins/asyncapi" = ["test"]
 "plugins/json-schema" = ["test"]
-"plugins/quarkus" = ["provided"]
 
 [[pack.java.artifact]]
 name = "com.google.errorprone:error_prone_annotations:jar:"
@@ -760,6 +775,20 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/image-builder" = ["main"]
+"plugins/lint" = ["test"]
+"plugins/publisher" = ["main"]
+"server/pack-host" = ["main"]
+"shared/sigstore" = ["main"]
+
+[[pack.java.artifact]]
+name = "com.google.errorprone:error_prone_annotations:jar:"
+version = "2.54.0"
+checksum = "sha256:9f3877ad183ae1bd881f5fa609e3a912652e93b7b60029aa3b416c28adfa2829"
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
 "plugins/antlr" = ["processor"]
 "plugins/asyncapi" = ["processor"]
 "plugins/auditor" = ["processor"]
@@ -769,7 +798,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["main", "processor"]
+"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -777,13 +806,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/jooq" = ["processor"]
 "plugins/json-schema" = ["processor"]
 "plugins/kotlin-compiler" = ["processor"]
-"plugins/lint" = ["test", "processor"]
+"plugins/lint" = ["processor"]
 "plugins/localizer" = ["processor"]
 "plugins/micronaut" = ["processor"]
 "plugins/minified" = ["processor"]
 "plugins/openapi" = ["processor"]
 "plugins/protobuf" = ["processor"]
-"plugins/publisher" = ["main", "processor"]
+"plugins/publisher" = ["processor"]
 "plugins/quarkus" = ["processor"]
 "plugins/spring-boot" = ["processor"]
 "plugins/taglib" = ["processor"]
@@ -791,7 +820,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "server/engine" = ["processor"]
 "server/guard" = ["processor"]
 "server/io" = ["processor"]
-"server/pack-host" = ["main"]
 "server/resolver" = ["processor"]
 "server/test-orchestrator" = ["processor"]
 "server/toolchain" = ["processor"]
@@ -803,24 +831,25 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/ide" = ["processor"]
 "shared/jk-api" = ["processor"]
 "shared/plugin-sdk" = ["processor"]
-"shared/sigstore" = ["main", "processor"]
+"shared/sigstore" = ["processor"]
 "shared/toolchain-jdk" = ["processor"]
 "shared/wire" = ["processor"]
 
 [[pack.java.artifact]]
 name = "com.google.errorprone:error_prone_check_api:jar:"
-version = "2.50.0"
-checksum = "sha256:ee935a4f42ac409fb0a471affea938c3050c6887dbaadb106868936d83d8c8f1"
+version = "2.54.0"
+checksum = "sha256:1019b21fc08e7c28011f1870171ae46590b93028fd1e299de2ab310b69491de2"
 deps = [
-  "com.github.ben-manes.caffeine:caffeine:jar:@3.0.5",
+  "com.github.ben-manes.caffeine:caffeine:jar:@3.3.1",
   "com.github.kevinstern:software-and-algorithms:jar:@1.0",
-  "com.google.auto.value:auto-value-annotations:jar:@1.9",
-  "com.google.errorprone:error_prone_annotation:jar:@2.50.0",
-  "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
+  "com.google.auto.value:auto-value-annotations:jar:@1.11.1",
+  "com.google.errorprone:error_prone_annotation:jar:@2.54.0",
+  "com.google.errorprone:error_prone_annotations:jar:@2.54.0",
   "io.github.eisop:dataflow-errorprone:jar:@3.41.0-eisop1",
-  "io.github.java-diff-utils:java-diff-utils:jar:@4.12",
+  "io.github.java-diff-utils:java-diff-utils:jar:@4.18",
   "javax.inject:javax.inject:jar:@1",
   "org.jspecify:jspecify:jar:@1.0.1",
+  "org.safere:safere:jar:@1.1.0",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -874,22 +903,25 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.errorprone:error_prone_core:jar:"
-version = "2.50.0"
-checksum = "sha256:40a88d3ea732fac3a57ae0e2b27f1729ce76cc41857bcd63d5845e79eae5f72e"
+version = "2.54.0"
+checksum = "sha256:a705da376a52c871eb6421f62071be09dd0fa661aa23f87ff67a8f70a37df7cc"
 deps = [
-  "com.google.auto.service:auto-service-annotations:jar:@1.0.1",
-  "com.google.auto.value:auto-value-annotations:jar:@1.9",
+  "com.google.auto.service:auto-service-annotations:jar:@1.1.1",
+  "com.google.auto.value:auto-value-annotations:jar:@1.11.1",
   "com.google.auto:auto-common:jar:@1.2.2",
-  "com.google.errorprone:error_prone_annotation:jar:@2.50.0",
-  "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
-  "com.google.errorprone:error_prone_check_api:jar:@2.50.0",
-  "com.google.googlejavaformat:google-java-format:jar:@1.35.0",
+  "com.google.errorprone:error_prone_annotation:jar:@2.54.0",
+  "com.google.errorprone:error_prone_annotations:jar:@2.54.0",
+  "com.google.errorprone:error_prone_check_api:jar:@2.54.0",
+  "com.google.googlejavaformat:google-java-format:jar:@2.0.0",
   "com.google.guava:guava:jar:@33.8.0-jre",
-  "com.google.protobuf:protobuf-java:jar:@4.33.2",
+  "com.google.protobuf:protobuf-java:jar:@4.36.2",
   "io.github.eisop:dataflow-errorprone:jar:@3.41.0-eisop1",
   "javax.inject:javax.inject:jar:@1",
+  "org.commonmark:commonmark-ext-gfm-tables:jar:@0.33.0",
+  "org.commonmark:commonmark:jar:@0.33.0",
   "org.jspecify:jspecify:jar:@1.0.1",
-  "org.pcollections:pcollections:jar:@4.0.1",
+  "org.pcollections:pcollections:jar:@5.0.0",
+  "org.yaml:snakeyaml:jar:@2.7",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -904,6 +936,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
+"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -917,6 +950,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/minified" = ["processor"]
 "plugins/openapi" = ["processor"]
 "plugins/protobuf" = ["processor"]
+"plugins/publisher" = ["processor"]
 "plugins/quarkus" = ["processor"]
 "plugins/spring-boot" = ["processor"]
 "plugins/taglib" = ["processor"]
@@ -935,41 +969,19 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/ide" = ["processor"]
 "shared/jk-api" = ["processor"]
 "shared/plugin-sdk" = ["processor"]
+"shared/sigstore" = ["processor"]
 "shared/toolchain-jdk" = ["processor"]
 "shared/wire" = ["processor"]
-
-[[pack.java.artifact]]
-name = "com.google.errorprone:error_prone_core:jar:"
-version = "2.50.0"
-checksum = "sha256:40a88d3ea732fac3a57ae0e2b27f1729ce76cc41857bcd63d5845e79eae5f72e"
-deps = [
-  "com.google.auto.service:auto-service-annotations:jar:@1.0.1",
-  "com.google.auto.value:auto-value-annotations:jar:@1.9",
-  "com.google.auto:auto-common:jar:@1.2.2",
-  "com.google.errorprone:error_prone_annotation:jar:@2.50.0",
-  "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
-  "com.google.errorprone:error_prone_check_api:jar:@2.50.0",
-  "com.google.googlejavaformat:google-java-format:jar:@1.35.0",
-  "com.google.guava:guava:jar:@33.8.0-jre",
-  "com.google.protobuf:protobuf-java:jar:@4.35.1",
-  "io.github.eisop:dataflow-errorprone:jar:@3.41.0-eisop1",
-  "javax.inject:javax.inject:jar:@1",
-  "org.jspecify:jspecify:jar:@1.0.1",
-  "org.pcollections:pcollections:jar:@4.0.1",
-]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["processor"]
-"plugins/publisher" = ["processor"]
-"shared/sigstore" = ["processor"]
 
 [[pack.java.artifact]]
 name = "com.google.googlejavaformat:google-java-format:jar:"
-version = "1.35.0"
-checksum = "sha256:b2a52e363d51dd86b3b38d1a8dd51538541b42ff1048769684681c676550f043"
-deps = ["com.google.guava:guava:jar:@33.8.0-jre"]
+version = "2.0.0"
+checksum = "sha256:7a03f28f7379dcb32e5fc5a6ded62524c4a31e9616e3b477a2f71d7124c5ccad"
+deps = [
+  "com.google.guava:guava:jar:@33.8.0-jre",
+  "org.commonmark:commonmark-ext-gfm-tables:jar:@0.33.0",
+  "org.commonmark:commonmark:jar:@0.33.0",
+]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -1025,7 +1037,7 @@ name = "com.google.guava:failureaccess:jar:"
 version = "1.0.1"
 checksum = "sha256:a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -1123,6 +1135,28 @@ pinned-by = "jk.toml:guava"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/image-builder" = ["main", "processor"]
+"plugins/lint" = ["test", "processor"]
+"plugins/publisher" = ["main", "processor"]
+"server/pack-host" = ["main"]
+"shared/sigstore" = ["main", "processor"]
+
+[[pack.java.artifact]]
+name = "com.google.guava:guava:jar:"
+version = "33.8.0-jre"
+checksum = "sha256:97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161"
+deps = [
+  "com.google.errorprone:error_prone_annotations:jar:@2.54.0",
+  "com.google.guava:failureaccess:jar:@1.0.3",
+  "com.google.guava:listenablefuture:jar:@9999.0-empty-to-avoid-conflict-with-guava",
+  "com.google.j2objc:j2objc-annotations:jar:@3.1",
+  "org.jspecify:jspecify:jar:@1.0.1",
+]
+licenses = ["Apache-2.0"]
+pinned-by = "jk.toml:guava"
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
 "plugins/antlr" = ["processor"]
 "plugins/asyncapi" = ["processor"]
 "plugins/auditor" = ["processor"]
@@ -1132,7 +1166,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["main", "processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -1140,20 +1173,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/jooq" = ["processor"]
 "plugins/json-schema" = ["processor"]
 "plugins/kotlin-compiler" = ["processor"]
-"plugins/lint" = ["test", "processor"]
 "plugins/localizer" = ["processor"]
 "plugins/micronaut" = ["processor"]
 "plugins/minified" = ["processor"]
 "plugins/openapi" = ["processor"]
 "plugins/protobuf" = ["processor"]
-"plugins/publisher" = ["main", "processor"]
 "plugins/spring-boot" = ["processor"]
 "plugins/taglib" = ["processor"]
 "plugins/test-runner" = ["processor"]
 "server/engine" = ["processor"]
 "server/guard" = ["processor"]
 "server/io" = ["processor"]
-"server/pack-host" = ["main"]
 "server/resolver" = ["processor"]
 "server/test-orchestrator" = ["processor"]
 "server/toolchain" = ["processor"]
@@ -1165,7 +1195,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/ide" = ["processor"]
 "shared/jk-api" = ["processor"]
 "shared/plugin-sdk" = ["processor"]
-"shared/sigstore" = ["main", "processor"]
 "shared/toolchain-jdk" = ["processor"]
 "shared/wire" = ["processor"]
 
@@ -1246,8 +1275,8 @@ checksum = "sha256:30175271ea9bf3465db1e108851db1846febd0f7dd43b9be32e6a57665b48
 deps = [
   "com.google.guava:guava:jar:@33.8.0-jre",
   "com.google.http-client:google-http-client:jar:@2.2.0",
-  "org.apache.httpcomponents.client5:httpclient5:jar:@5.6.5",
-  "org.apache.httpcomponents.core5:httpcore5:jar:@5.4.4",
+  "org.apache.httpcomponents.client5:httpclient5:jar:@5.7",
+  "org.apache.httpcomponents.core5:httpcore5:jar:@5.5.1",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -1284,7 +1313,7 @@ deps = [
   "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
   "com.google.guava:guava:jar:@33.8.0-jre",
   "com.google.j2objc:j2objc-annotations:jar:@3.1",
-  "io.grpc:grpc-context:jar:@1.83.1",
+  "io.grpc:grpc-context:jar:@1.85.0",
   "io.opencensus:opencensus-api:jar:@0.31.1",
   "io.opencensus:opencensus-contrib-http-util:jar:@0.31.1",
   "org.apache.httpcomponents:httpclient:jar:@4.5.14",
@@ -1320,7 +1349,7 @@ name = "com.google.j2objc:j2objc-annotations:jar:"
 version = "2.8"
 checksum = "sha256:f02a95fa1a5e95edb3ed859fd0fb7df709d121a35290eff8b74dce2ab7f4d6ed"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -1434,13 +1463,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.protobuf:protobuf-java-util:jar:"
-version = "4.35.1"
-checksum = "sha256:ed75aaf651a243a943ae73413acf96cb4b02fdae14a11ae05c8e66a4489e23f3"
+version = "4.36.2"
+checksum = "sha256:b67a109066cf06f60bb447a6cbcc6709b94d1a5a41ced84330d68e8023e8e0c5"
 deps = [
   "com.google.code.findbugs:jsr305:jar:@3.0.2",
   "com.google.code.gson:gson:jar:@2.14.0",
   "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
-  "com.google.protobuf:protobuf-java:jar:@4.35.1",
+  "com.google.protobuf:protobuf-java:jar:@4.36.2",
 ]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -1453,8 +1482,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.protobuf:protobuf-java:jar:"
-version = "4.33.2"
-checksum = "sha256:c5b582aa127fb62c5fc3077329d522dfb7930b4e9a625c08760b681b2ba5aab7"
+version = "4.36.2"
+checksum = "sha256:0773e72eaf375e1285df330575bfec5bda5da674d544d0e142a17f89c8f754da"
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -1468,6 +1497,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
+"plugins/image-builder" = ["main", "processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -1481,6 +1511,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/minified" = ["processor"]
 "plugins/openapi" = ["processor"]
 "plugins/protobuf" = ["processor"]
+"plugins/publisher" = ["main", "processor"]
 "plugins/quarkus" = ["processor"]
 "plugins/spring-boot" = ["processor"]
 "plugins/taglib" = ["processor"]
@@ -1488,6 +1519,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "server/engine" = ["processor"]
 "server/guard" = ["processor"]
 "server/io" = ["processor"]
+"server/pack-host" = ["main"]
 "server/resolver" = ["processor"]
 "server/test-orchestrator" = ["processor"]
 "server/toolchain" = ["processor"]
@@ -1499,21 +1531,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/ide" = ["processor"]
 "shared/jk-api" = ["processor"]
 "shared/plugin-sdk" = ["processor"]
+"shared/sigstore" = ["main", "processor"]
 "shared/toolchain-jdk" = ["processor"]
 "shared/wire" = ["processor"]
-
-[[pack.java.artifact]]
-name = "com.google.protobuf:protobuf-java:jar:"
-version = "4.35.1"
-checksum = "sha256:a4345ba2aa009912ff6f90467fea2d104605256b72c50840d75f13256638a472"
-licenses = ["BSD-3-Clause"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main", "processor"]
-"plugins/publisher" = ["main", "processor"]
-"server/pack-host" = ["main"]
-"shared/sigstore" = ["main", "processor"]
 
 [[pack.java.artifact]]
 name = "com.h2database:h2:jar:"
@@ -1527,8 +1547,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.h2database:h2:jar:"
-version = "2.5.252"
-checksum = "sha256:90b11dc413da82070ef15fc943282c1408e6ffd34fa68998335fea8603b5ff20"
+version = "2.6.260"
+checksum = "sha256:f56d88d44918981255857ae400f0df7f81cc4b085dd93b0aedccd76f76b9dbc7"
 licenses = ["MPL-2.0", "EPL-1.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -1559,14 +1579,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.puppycrawl.tools:checkstyle:jar:"
-version = "14.3.0"
-checksum = "sha256:131555de8f1621b3058249c782982f201adca22372cdecc96b8b1f5435d91796"
+version = "14.5.0"
+checksum = "sha256:9446483b60cfce75a84c53efad13c921ffbf909fc219f560c4c6fd0b001fc417"
 deps = [
   "com.google.guava:guava:jar:@33.8.0-jre",
   "commons-beanutils:commons-beanutils:jar:@1.11.0",
   "commons-logging:commons-logging:jar:@1.4.0",
   "info.picocli:picocli:jar:@4.7.7",
-  "net.sf.saxon:Saxon-HE:jar:@12.10",
+  "net.sf.saxon:Saxon-HE:jar:@13.1",
   "org.antlr:antlr4-runtime:jar:@4.13.2",
   "org.reflections:reflections:jar:@0.10.2",
   "org.slf4j:slf4j-api:jar:@2.0.20",
@@ -1598,12 +1618,21 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/hibernate" = ["test"]
+
+[[pack.java.artifact]]
+name = "com.sun.istack:istack-commons-runtime:jar:"
+version = "4.1.3"
+checksum = "sha256:e31e150981cbffe0dc999c5b0d8f0abd4c93f4beda87a7637cdddc6c09eb0fcf"
+licenses = ["BSD-3-Clause"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
 "plugins/jaxb" = ["test"]
 
 [[pack.java.artifact]]
 name = "com.sun.istack:istack-commons-tools:jar:"
-version = "4.1.2"
-checksum = "sha256:85b4fe7ad6fdfc64a586133f039d3de7b51db2c8111a1aa98a267891e27f386f"
+version = "4.1.3"
+checksum = "sha256:c777011947b57c0ec74ca872f9699edc0c2f9e1a6ebf3b2383821a43121316ab"
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -1612,8 +1641,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.sun.xml.bind.external:relaxng-datatype:jar:"
-version = "4.0.9"
-checksum = "sha256:89933721c2dc654049ebea84a33e2f3d36e918e5871ccb6f08df1960779c5cb9"
+version = "4.0.10"
+checksum = "sha256:1eaad4d8aa66e45b5f6637a8052f0af76d2c0a4132dc4529e3e120d3f7b53f84"
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -1622,9 +1651,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.sun.xml.bind.external:rngom:jar:"
-version = "4.0.9"
-checksum = "sha256:b3daa8902535f33ff90d66c2c327b95b3827f0b36a31f9a2c1094d7b82263e1b"
-deps = ["com.sun.xml.bind.external:relaxng-datatype:jar:@4.0.9"]
+version = "4.0.10"
+checksum = "sha256:13f925c2ef0a6d96887ec99fee5156b06008da7b4fc3cba59406b2b040cdfa8d"
+deps = ["com.sun.xml.bind.external:relaxng-datatype:jar:@4.0.10"]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -1666,11 +1695,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.uber.nullaway:nullaway:jar:"
-version = "0.14.2"
-checksum = "sha256:eb02eb2da5ee30bcac4621a259a84153b20690078dc47ef920589b8371f456ed"
+version = "0.14.4"
+checksum = "sha256:98c2efffc689fe6061b62da5390f6bbd53ddd88445b22d46e8946665669044ed"
 deps = [
   "com.google.guava:guava:jar:@33.8.0-jre",
-  "org.checkerframework:dataflow-nullaway:jar:@4.2.3",
+  "org.checkerframework:dataflow-nullaway:jar:@4.3.1",
   "org.jspecify:jspecify:jar:@1.0.1",
 ]
 licenses = ["MIT"]
@@ -1731,7 +1760,7 @@ deps = [
   "commons-collections:commons-collections:jar:@3.2.2",
   "commons-logging:commons-logging:jar:@1.4.0",
 ]
-excluded-by = ["commons-logging:commons-logging <- com.puppycrawl.tools:checkstyle@14.3.0"]
+excluded-by = ["commons-logging:commons-logging <- com.puppycrawl.tools:checkstyle@14.5.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -1773,10 +1802,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "commons-codec:commons-codec:jar:"
-version = "1.22.1"
-checksum = "sha256:78a5d732fbd715e2d10bd7150d2f8030bae57267f8aacc5c88f642cb6c2e5d3f"
+version = "1.23.0"
+checksum = "sha256:47504a3ce71d73a1b0af07675546b8d8c5af87f82ef12b6381f9eb3c17dd5a5b"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -1784,8 +1813,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "commons-codec:commons-codec:jar:"
-version = "1.22.1"
-checksum = "sha256:78a5d732fbd715e2d10bd7150d2f8030bae57267f8aacc5c88f642cb6c2e5d3f"
+version = "1.23.0"
+checksum = "sha256:47504a3ce71d73a1b0af07675546b8d8c5af87f82ef12b6381f9eb3c17dd5a5b"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -1815,23 +1844,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "commons-io:commons-io:jar:"
-version = "2.21.0"
-checksum = "sha256:7d643a2afea8b058b762aa6fb90e5b256f6c729739f8b3784c3370ddc609e88d"
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/asyncapi" = ["test"]
-"plugins/json-schema" = ["test"]
-
-[[pack.java.artifact]]
-name = "commons-io:commons-io:jar:"
 version = "2.22.0"
 checksum = "sha256:2b9a7b1f726fb86216dbd2c8321eabe0221dbd5b1be81c18e1cb53811b104758"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/asyncapi" = ["test"]
+"plugins/json-schema" = ["test"]
 "plugins/lint" = ["test"]
 
 [[pack.java.artifact]]
@@ -1847,24 +1867,24 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "dev.sigstore:sigstore-java:jar:"
-version = "2.3.0"
-checksum = "sha256:84186ec9195529ceca6ad11aa687ea716b3df517c8c944ea27c754256561ba1a"
+version = "2.4.0"
+checksum = "sha256:4ebf3c3c6d42e63e3599349a57588a861e09f0cef3bc4d426012f63a4f4a50e0"
 deps = [
-  "com.google.api.grpc:proto-google-common-protos:jar:@2.74.0",
+  "com.google.api.grpc:proto-google-common-protos:jar:@2.78.0",
   "com.google.code.gson:gson:jar:@2.14.0",
   "com.google.http-client:google-http-client-apache-v5:jar:@2.2.0",
   "com.google.http-client:google-http-client-gson:jar:@2.2.0",
   "com.google.oauth-client:google-oauth-client-java6:jar:@1.39.0",
   "com.google.oauth-client:google-oauth-client-jetty:jar:@1.39.0",
   "com.google.oauth-client:google-oauth-client:jar:@1.39.0",
-  "com.google.protobuf:protobuf-java-util:jar:@4.35.1",
-  "com.google.protobuf:protobuf-java:jar:@4.35.1",
+  "com.google.protobuf:protobuf-java-util:jar:@4.36.2",
+  "com.google.protobuf:protobuf-java:jar:@4.36.2",
   "io.github.erdtman:java-json-canonicalization:jar:@1.1",
-  "io.grpc:grpc-netty-shaded:jar:@1.83.1",
-  "io.grpc:grpc-protobuf:jar:@1.83.1",
-  "io.grpc:grpc-stub:jar:@1.83.1",
-  "org.bouncycastle:bcpkix-jdk18on:jar:@1.85",
-  "org.bouncycastle:bcutil-jdk18on:jar:@1.85",
+  "io.grpc:grpc-netty-shaded:jar:@1.85.0",
+  "io.grpc:grpc-protobuf:jar:@1.85.0",
+  "io.grpc:grpc-stub:jar:@1.85.0",
+  "org.bouncycastle:bcpkix-jdk18on:jar:@1.86",
+  "org.bouncycastle:bcutil-jdk18on:jar:@1.86",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -1875,24 +1895,24 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "dev.sigstore:sigstore-java:jar:"
-version = "2.3.0"
-checksum = "sha256:84186ec9195529ceca6ad11aa687ea716b3df517c8c944ea27c754256561ba1a"
+version = "2.4.0"
+checksum = "sha256:4ebf3c3c6d42e63e3599349a57588a861e09f0cef3bc4d426012f63a4f4a50e0"
 deps = [
-  "com.google.api.grpc:proto-google-common-protos:jar:@2.74.0",
+  "com.google.api.grpc:proto-google-common-protos:jar:@2.78.0",
   "com.google.code.gson:gson:jar:@2.14.0",
   "com.google.http-client:google-http-client-apache-v5:jar:@2.2.0",
   "com.google.http-client:google-http-client-gson:jar:@2.2.0",
   "com.google.oauth-client:google-oauth-client-java6:jar:@1.39.0",
   "com.google.oauth-client:google-oauth-client-jetty:jar:@1.39.0",
   "com.google.oauth-client:google-oauth-client:jar:@1.39.0",
-  "com.google.protobuf:protobuf-java-util:jar:@4.35.1",
-  "com.google.protobuf:protobuf-java:jar:@4.35.1",
+  "com.google.protobuf:protobuf-java-util:jar:@4.36.2",
+  "com.google.protobuf:protobuf-java:jar:@4.36.2",
   "io.github.erdtman:java-json-canonicalization:jar:@1.1",
-  "io.grpc:grpc-netty-shaded:jar:@1.83.1",
-  "io.grpc:grpc-protobuf:jar:@1.83.1",
-  "io.grpc:grpc-stub:jar:@1.83.1",
-  "org.bouncycastle:bcpkix-jdk18on:jar:@1.85",
-  "org.bouncycastle:bcutil-jdk18on:jar:@1.86",
+  "io.grpc:grpc-netty-shaded:jar:@1.85.0",
+  "io.grpc:grpc-protobuf:jar:@1.85.0",
+  "io.grpc:grpc-stub:jar:@1.85.0",
+  "org.bouncycastle:bcpkix-jdk18on:jar:@1.86",
+  "org.bouncycastle:bcutil-jdk18on:jar:@1.87",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -1915,8 +1935,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "io.get-coursier:interface:jar:"
 version = "1.0.29-M4"
 checksum = "sha256:a9173f8348005f7a64ae4748854c473e8acdc3433afad0cd37d82167aec272fc"
-deps = ["org.scala-lang:scala-library:jar:@3.10.0", "org.slf4j:slf4j-api:jar:@1.7.36"]
-excluded-by = ["org.scala-lang:scala-library <- org.scala-lang:scala3-repl_3@3.10.0"]
+deps = ["org.scala-lang:scala-library:jar:@3.10.1", "org.slf4j:slf4j-api:jar:@1.7.36"]
+excluded-by = ["org.scala-lang:scala-library <- org.scala-lang:scala3-repl_3@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -1992,8 +2012,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.github.java-diff-utils:java-diff-utils:jar:"
-version = "4.12"
-checksum = "sha256:9990a2039778f6b4cc94790141c2868864eacee0620c6c459451121a901cd5b5"
+version = "4.18"
+checksum = "sha256:a20d8f538a1254dde49370cc06466aff7df7e8cbc75d1077e14f5c951d2f8bfa"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -2046,8 +2066,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.grpc:grpc-api:jar:"
-version = "1.83.1"
-checksum = "sha256:96a94b488a8a9a922e9e455ac4c87d9edcb37be4ed79ec1f14e98da267a6c505"
+version = "1.85.0"
+checksum = "sha256:ed3c4a65360039ef8e4e124ae5eae01196699188056c8c64ba90379f2e4afef2"
 deps = [
   "com.google.code.findbugs:jsr305:jar:@3.0.2",
   "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
@@ -2064,9 +2084,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.grpc:grpc-context:jar:"
-version = "1.83.1"
-checksum = "sha256:8224f45eccae567d68e34e7e0d2fde2f4ed36afc56d6496470f5c156b886b768"
-deps = ["io.grpc:grpc-api:jar:@1.83.1"]
+version = "1.85.0"
+checksum = "sha256:9314fdb8ec68d34f631685b3f57fc7d5a631f6756af96777b069de6457fcf677"
+deps = ["io.grpc:grpc-api:jar:@1.85.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -2078,15 +2098,15 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.grpc:grpc-core:jar:"
-version = "1.83.1"
-checksum = "sha256:e417d5fe3b273aba8e24c5bf8edaf400297ae88a2ede828a2b75c3403b3d13e3"
+version = "1.85.0"
+checksum = "sha256:d1bc51fe50b89a8d4e0272f66a595e179975fb9a187db1c44344e4a5d3bbeaab"
 deps = [
   "com.google.android:annotations:jar:@4.1.1.4",
   "com.google.code.gson:gson:jar:@2.14.0",
   "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
   "com.google.guava:guava:jar:@33.8.0-jre",
-  "io.grpc:grpc-api:jar:@1.83.1",
-  "io.grpc:grpc-context:jar:@1.83.1",
+  "io.grpc:grpc-api:jar:@1.85.0",
+  "io.grpc:grpc-context:jar:@1.85.0",
   "io.perfmark:perfmark-api:jar:@0.27.0",
   "org.codehaus.mojo:animal-sniffer-annotations:jar:@1.27",
 ]
@@ -2101,14 +2121,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.grpc:grpc-netty-shaded:jar:"
-version = "1.83.1"
-checksum = "sha256:fc7a54cca004df57d8d416f335e851d53b188926b598151c5714498ff60dced5"
+version = "1.85.0"
+checksum = "sha256:415a9f779830688539e3f00973e8d0202507161ec34625036d9722f465d3f9e9"
 deps = [
   "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
   "com.google.guava:guava:jar:@33.8.0-jre",
-  "io.grpc:grpc-api:jar:@1.83.1",
-  "io.grpc:grpc-core:jar:@1.83.1",
-  "io.grpc:grpc-util:jar:@1.83.1",
+  "io.grpc:grpc-api:jar:@1.85.0",
+  "io.grpc:grpc-core:jar:@1.85.0",
+  "io.grpc:grpc-util:jar:@1.85.0",
   "io.perfmark:perfmark-api:jar:@0.27.0",
   "org.codehaus.mojo:animal-sniffer-annotations:jar:@1.27",
 ]
@@ -2123,14 +2143,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.grpc:grpc-protobuf-lite:jar:"
-version = "1.83.1"
-checksum = "sha256:70fd274685f8f8b94aeecfd082168ce9518d04da9add5192aeffd46f582de103"
+version = "1.85.0"
+checksum = "sha256:9c995c54ead173f2b7786efa93f6cdc9b60690ea27c6589dde0344742de32e53"
 deps = [
   "com.google.code.findbugs:jsr305:jar:@3.0.2",
   "com.google.guava:guava:jar:@33.8.0-jre",
-  "io.grpc:grpc-api:jar:@1.83.1",
+  "io.grpc:grpc-api:jar:@1.85.0",
 ]
-excluded-by = ["com.google.protobuf:protobuf-javalite <- io.grpc:grpc-protobuf@1.83.1"]
+excluded-by = ["com.google.protobuf:protobuf-javalite <- io.grpc:grpc-protobuf@1.85.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -2142,15 +2162,15 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.grpc:grpc-protobuf:jar:"
-version = "1.83.1"
-checksum = "sha256:f58e9b04850e8d5a820081de1ba1d93fd641af3182e743f4066818645f1ee58f"
+version = "1.85.0"
+checksum = "sha256:6253906acb24a55933701d96009c7aafef1ed98d12e6bf3b8efe41b60c969e54"
 deps = [
-  "com.google.api.grpc:proto-google-common-protos:jar:@2.74.0",
+  "com.google.api.grpc:proto-google-common-protos:jar:@2.78.0",
   "com.google.code.findbugs:jsr305:jar:@3.0.2",
   "com.google.guava:guava:jar:@33.8.0-jre",
-  "com.google.protobuf:protobuf-java:jar:@4.35.1",
-  "io.grpc:grpc-api:jar:@1.83.1",
-  "io.grpc:grpc-protobuf-lite:jar:@1.83.1",
+  "com.google.protobuf:protobuf-java:jar:@4.36.2",
+  "io.grpc:grpc-api:jar:@1.85.0",
+  "io.grpc:grpc-protobuf-lite:jar:@1.85.0",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -2163,12 +2183,12 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.grpc:grpc-stub:jar:"
-version = "1.83.1"
-checksum = "sha256:431c1280d85dd34c93f2ede7cc192c591b660a1becb6053da1423b0a6526c86a"
+version = "1.85.0"
+checksum = "sha256:a707ebb7720c40d8b40e131008a1c48f7cabfc9366a4b019156020a63d31c4d5"
 deps = [
   "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
   "com.google.guava:guava:jar:@33.8.0-jre",
-  "io.grpc:grpc-api:jar:@1.83.1",
+  "io.grpc:grpc-api:jar:@1.85.0",
   "org.codehaus.mojo:animal-sniffer-annotations:jar:@1.27",
 ]
 licenses = ["Apache-2.0"]
@@ -2182,12 +2202,12 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.grpc:grpc-util:jar:"
-version = "1.83.1"
-checksum = "sha256:4e722bf41a8d305e0436f16e69f7787ce5a227dc0dac45be06e8c197f08275e4"
+version = "1.85.0"
+checksum = "sha256:a4c68bccb7cb5946134d5238ec106101cba4f1a0d89935ee622ab6e43160ccf5"
 deps = [
   "com.google.guava:guava:jar:@33.8.0-jre",
-  "io.grpc:grpc-api:jar:@1.83.1",
-  "io.grpc:grpc-core:jar:@1.83.1",
+  "io.grpc:grpc-api:jar:@1.85.0",
+  "io.grpc:grpc-core:jar:@1.85.0",
   "org.codehaus.mojo:animal-sniffer-annotations:jar:@1.27",
 ]
 licenses = ["Apache-2.0"]
@@ -2203,7 +2223,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "io.opencensus:opencensus-api:jar:"
 version = "0.31.1"
 checksum = "sha256:f1474d47f4b6b001558ad27b952e35eda5cc7146788877fc52938c6eba24b382"
-deps = ["io.grpc:grpc-context:jar:@1.83.1"]
+deps = ["io.grpc:grpc-context:jar:@1.85.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -2242,8 +2262,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-app-model:jar:"
-version = "3.40.1.1"
-checksum = "sha256:7c5b893181d3072273d279cdce8cc2b2ee0f1f578d75c6ddc4158c7a89a4b8a0"
+version = "3.40.2.1"
+checksum = "sha256:c457139b0fd2cd49318cd85521ef11bcb2e761af22e7036d4698b7a2298733f2"
 deps = [
   "io.quarkus:quarkus-fs-util:jar:@1.4.2",
   "io.smallrye.classfile:jdk-classfile-backport:jar:@26",
@@ -2258,13 +2278,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-core:jar:"
-version = "3.40.1.1"
-checksum = "sha256:e703f3ac4a68f12633054d10ba19f9eebd3004d544f20546ce580c15789ac377"
+version = "3.40.2.1"
+checksum = "sha256:94a21faf0da765c9f698bdb443972171e7d98367c74507212f25984913d2484c"
 deps = [
-  "io.quarkus:quarkus-bootstrap-app-model:jar:@3.40.1.1",
-  "io.quarkus:quarkus-bootstrap-json:jar:@3.40.1.1",
-  "io.quarkus:quarkus-classloader-commons:jar:@3.40.1.1",
-  "io.quarkus:quarkus-value-registry:jar:@3.40.1.1",
+  "io.quarkus:quarkus-bootstrap-app-model:jar:@3.40.2.1",
+  "io.quarkus:quarkus-bootstrap-json:jar:@3.40.2.1",
+  "io.quarkus:quarkus-classloader-commons:jar:@3.40.2.1",
+  "io.quarkus:quarkus-value-registry:jar:@3.40.2.1",
   "io.smallrye.common:smallrye-common-io:jar:@2.19.0",
 ]
 licenses = ["Apache-2.0"]
@@ -2275,10 +2295,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-json:jar:"
-version = "3.40.1.1"
-checksum = "sha256:1d6048756bb4ffc745521d2716a3da641767eea7b6c5db82be5e776de2cf0c78"
+version = "3.40.2.1"
+checksum = "sha256:89c6429456d6bdefa387ef1edd842d83cb57af2f16cdd093854a1c3f8af2e319"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2286,12 +2306,12 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-maven-resolver:jar:"
-version = "3.40.1.1"
-checksum = "sha256:05bae76b2f4431068451bbe3564a218c53c742c9595d27e25c3eb45cfa4f3232"
+version = "3.40.2.1"
+checksum = "sha256:0cf763bbb7dfe416dff01fcb62bef8b4410e3e632ebef930ff01a36e857932a6"
 deps = [
-  "io.quarkus:quarkus-bootstrap-app-model:jar:@3.40.1.1",
-  "io.quarkus:quarkus-bootstrap-maven4-resolver:jar:@3.40.1.1",
-  "io.quarkus:quarkus-classloader-commons:jar:@3.40.1.1",
+  "io.quarkus:quarkus-bootstrap-app-model:jar:@3.40.2.1",
+  "io.quarkus:quarkus-bootstrap-maven4-resolver:jar:@3.40.2.1",
+  "io.quarkus:quarkus-classloader-commons:jar:@3.40.2.1",
   "io.quarkus:quarkus-fs-util:jar:@1.4.2",
   "io.smallrye.beanbag:smallrye-beanbag-maven:jar:@1.6.1",
   "org.apache.maven.resolver:maven-resolver-connector-basic:jar:@1.9.27",
@@ -2314,17 +2334,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-maven4-resolver:jar:"
-version = "3.40.1.1"
-checksum = "sha256:a945bb14d33d217ef06e6f1b7eaaf3c455d41187d0b3dbbeb3513d4b986a1b9d"
+version = "3.40.2.1"
+checksum = "sha256:631fb5ae50a8ff6f60025bd98cfee9280d721fffbd8ad64cb6fbebe50c7e7547"
 deps = [
   "javax.inject:javax.inject:jar:@1",
   "org.apache.maven:maven-resolver-provider:jar:@3.9.16",
   "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.0.1",
 ]
 excluded-by = [
-  "javax.inject:javax.inject <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.apache.maven:maven-resolver-provider <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.eclipse.sisu:org.eclipse.sisu.inject <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
+  "javax.inject:javax.inject <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.apache.maven:maven-resolver-provider <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.eclipse.sisu:org.eclipse.sisu.inject <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -2334,10 +2354,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-classloader-commons:jar:"
-version = "3.40.1.1"
-checksum = "sha256:994e101c013bdfbedde8a0c9e331e4deb997720c69449e84ea11026a49143b35"
+version = "3.40.2.1"
+checksum = "sha256:a006556d039bf7ac6fb8d78d085f51e57ea42a49ee6d745ee8a6336b70c1886f"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2348,7 +2368,7 @@ name = "io.quarkus:quarkus-fs-util:jar:"
 version = "1.4.2"
 checksum = "sha256:a6034133b21de4e3aee4bc9e250f8416abfbdc0c86e6e0737f766415c3866169"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2356,10 +2376,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-value-registry:jar:"
-version = "3.40.1.1"
-checksum = "sha256:eeb25bcab4c92b57dfb9fc4d16ba1bb1e2cf382d6eca5879a6537434485ab4bf"
+version = "3.40.2.1"
+checksum = "sha256:59e51786470895330130ce86572c16ba43157c44363d15dc11ec113703a558dd"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2381,7 +2401,7 @@ name = "io.smallrye.beanbag:smallrye-beanbag-maven:jar:"
 version = "1.6.1"
 checksum = "sha256:69eee1ea15ce2a9923ae0377847d1b0dc0fd44396bed50929b532b95ee623b1a"
 deps = [
-  "commons-codec:commons-codec:jar:@1.22.1",
+  "commons-codec:commons-codec:jar:@1.23.0",
   "io.smallrye.beanbag:smallrye-beanbag-sisu:jar:@1.6.1",
   "io.smallrye.common:smallrye-common-constraint:jar:@2.19.0",
   "javax.inject:javax.inject:jar:@1",
@@ -2405,25 +2425,25 @@ deps = [
   "org.codehaus.plexus:plexus-cipher:jar:@2.0",
   "org.codehaus.plexus:plexus-interpolation:jar:@1.26",
   "org.codehaus.plexus:plexus-sec-dispatcher:jar:@2.0",
-  "org.codehaus.plexus:plexus-utils:jar:@4.1.0",
+  "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
   "org.codehaus.plexus:plexus-xml:jar:@4.0.2",
   "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.0.1",
   "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:@1.0.1",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 excluded-by = [
-  "commons-io:commons-io <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.apache.httpcomponents:httpclient <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.apache.httpcomponents:httpcore <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.apache.maven.resolver:maven-resolver-transport-wagon <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.apache.maven.wagon:wagon-file <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.apache.maven.wagon:wagon-http <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.apache.maven.wagon:wagon-http-shared <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.apache.maven.wagon:wagon-provider-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.jsoup:jsoup <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
+  "commons-io:commons-io <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.apache.httpcomponents:httpclient <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.apache.httpcomponents:httpcore <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.apache.maven.resolver:maven-resolver-transport-wagon <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.apache.maven.wagon:wagon-file <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.apache.maven.wagon:wagon-http <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.apache.maven.wagon:wagon-http-shared <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.apache.maven.wagon:wagon-provider-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.jsoup:jsoup <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2464,7 +2484,7 @@ name = "io.smallrye.classfile:jdk-classfile-backport:jar:"
 version = "26"
 checksum = "sha256:2eb2741b04c632ca361fb7dc947e993785639e76233129e84b2c85d618ae12ca"
 licenses = ["GPL-2.0-with-classpath-exception"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2475,7 +2495,7 @@ name = "io.smallrye.common:smallrye-common-annotation:jar:"
 version = "2.19.0"
 checksum = "sha256:a29ef5d8ed9e306ed683a4d680bb1c03f89c41196aa0a41c95eb0dda8e81e346"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2487,7 +2507,7 @@ version = "2.19.0"
 checksum = "sha256:4454a2f32caeadb47cf6f0565c667f64c21facbee959cf15bcfc8ec8755c471a"
 deps = ["org.jboss.logging:jboss-logging:jar:@3.6.3.Final"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2498,7 +2518,7 @@ name = "io.smallrye.common:smallrye-common-cpu:jar:"
 version = "2.19.0"
 checksum = "sha256:845825ee711b0e0511c2cd12430680b767c6ee69e60d6b32bb90befd52420927"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2513,7 +2533,7 @@ deps = [
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2528,7 +2548,7 @@ deps = [
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2546,7 +2566,7 @@ deps = [
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2561,7 +2581,7 @@ deps = [
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2572,7 +2592,7 @@ name = "io.smallrye.common:smallrye-common-os:jar:"
 version = "2.19.0"
 checksum = "sha256:ac12ba8e86119ebd0a3b14d1053a3b6a4722f63978e9c718fb1ffcbbd4e3a3b5"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2584,7 +2604,7 @@ version = "2.19.0"
 checksum = "sha256:56b3173ab124b82559fe6f16bfcbefbe7f904c0e53d2507bb2e3606b43d6d1de"
 deps = ["io.smallrye.common:smallrye-common-constraint:jar:@2.19.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2596,7 +2616,7 @@ version = "2.19.0"
 checksum = "sha256:973738a728d8efac3c0ab75d3a54236ce5f9c435b4b4a2f9bc0f16a0c46001ff"
 deps = ["io.smallrye.common:smallrye-common-function:jar:@2.19.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2635,8 +2655,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "jakarta.json.bind:jakarta.json.bind-api:jar:"
-version = "2.0.0"
-checksum = "sha256:a5e606b5888b412b48907ad688b34dfe4e30ae8189c6f27cc0491b8f3c036287"
+version = "3.0.4"
+checksum = "sha256:974e3c073e8058278ff599281c691a1ec2e6337e796b8168ac5be6bb91f920d7"
 licenses = ["EPL-2.0", "GNU General Public License, version 2 with the GNU Classpath Exception"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -2706,6 +2726,16 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/hibernate" = ["test"]
+
+[[pack.java.artifact]]
+name = "jakarta.xml.bind:jakarta.xml.bind-api:jar:"
+version = "4.0.6"
+checksum = "sha256:242e48e2c0c243bcf4a2d5c94242040eba2b6bf7cc89dd8e7fdd36959c874a0d"
+deps = ["jakarta.activation:jakarta.activation-api:jar:@2.1.4"]
+licenses = ["BSD-3-Clause"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
 "plugins/jaxb" = ["test"]
 
 [[pack.java.artifact]]
@@ -2713,7 +2743,7 @@ name = "javax.annotation:javax.annotation-api:jar:"
 version = "1.3.2"
 checksum = "sha256:e04ba5195bcd555dc95650f7cc614d151e4bcd52d29a10b8aa2197f3ab89ab9b"
 licenses = ["CDDL + GPLv2 with classpath exception"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2724,7 +2754,7 @@ name = "javax.inject:javax.inject:jar:"
 version = "1"
 checksum = "sha256:91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2818,8 +2848,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "joda-time:joda-time:jar:"
-version = "2.14.0"
-checksum = "sha256:1e2da6f9eb65f20a25d9a3186831ed2b3fb14f7a48e1ef8206135ee58cb143d3"
+version = "2.15.2"
+checksum = "sha256:c902595aa95e026ac4f7fb4573df05661d716b6675215c1ab30e5b7473b28b17"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -2992,9 +3022,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "net.sf.saxon:Saxon-HE:jar:"
-version = "12.10"
-checksum = "sha256:b571af282f25d7301059f788b9a149aab8b5cdc14ef3d212dc5425d3dcbb9a97"
-deps = ["org.xmlresolver:xmlresolver:jar:@5.3.3", "org.xmlresolver:xmlresolver:jar:data@5.3.3"]
+version = "13.1"
+checksum = "sha256:91986ee8d80c4bafce10decfff01e618c00bd6368f0103da59b2b88b19cf75d3"
+deps = ["org.xmlresolver:xmlresolver:jar:@6.1.0", "org.xmlresolver:xmlresolver:jar:data@6.1.0"]
 licenses = ["MPL-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -3071,7 +3101,7 @@ name = "org.apache.avro:avro-compiler:jar:"
 version = "1.12.2"
 checksum = "sha256:2fc749a84cb3b8c9124a29c8b1eb135d021521b12f6a29dd9b7b1e95be398325"
 deps = [
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.22.4",
+  "com.fasterxml.jackson.core:jackson-databind:jar:@2.23.1",
   "org.apache.avro:avro:jar:@1.12.2",
   "org.apache.commons:commons-text:jar:@1.15.0",
   "org.apache.velocity:velocity-engine-core:jar:@2.4.1",
@@ -3089,7 +3119,7 @@ name = "org.apache.avro:avro-idl:jar:"
 version = "1.12.2"
 checksum = "sha256:b4b44005c8d7a5ff0f7a4602d9fca2517efb3c282b28c5ba03b44e8eebfff7ec"
 deps = [
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.22.4",
+  "com.fasterxml.jackson.core:jackson-databind:jar:@2.23.1",
   "org.antlr:antlr4-runtime:jar:@4.13.2",
   "org.apache.avro:avro:jar:@1.12.2",
   "org.apache.commons:commons-lang3:jar:@3.20.0",
@@ -3107,8 +3137,8 @@ name = "org.apache.avro:avro:jar:"
 version = "1.12.2"
 checksum = "sha256:6522e2a146b859ad158bb024dcc3b0bc826680794a2523b0881dafcbd59ce2df"
 deps = [
-  "com.fasterxml.jackson.core:jackson-core:jar:@2.22.4",
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.22.4",
+  "com.fasterxml.jackson.core:jackson-core:jar:@2.23.1",
+  "com.fasterxml.jackson.core:jackson-databind:jar:@2.23.1",
   "org.apache.commons:commons-compress:jar:@1.28.0",
   "org.slf4j:slf4j-api:jar:@2.0.18",
 ]
@@ -3166,8 +3196,8 @@ version = "1.28.0"
 checksum = "sha256:e1522945218456f3649a39bc4afd70ce4bd466221519dba7d378f2141a4642ca"
 deps = [
   "commons-codec:commons-codec:jar:@1.19.0",
-  "commons-io:commons-io:jar:@2.21.0",
-  "org.apache.commons:commons-lang3:jar:@3.20.0",
+  "commons-io:commons-io:jar:@2.22.0",
+  "org.apache.commons:commons-lang3:jar:@3.22.0",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -3190,7 +3220,7 @@ name = "org.apache.commons:commons-lang3:jar:"
 version = "3.20.0"
 checksum = "sha256:69e5c9fa35da7a51a5fd2099dfe56a2d8d32cf233e2f6d770e796146440263f4"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3204,9 +3234,7 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/asyncapi" = ["test"]
 "plugins/avro" = ["test"]
-"plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
 name = "org.apache.commons:commons-lang3:jar:"
@@ -3219,6 +3247,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/lint" = ["test"]
 
 [[pack.java.artifact]]
+name = "org.apache.commons:commons-lang3:jar:"
+version = "3.22.0"
+checksum = "sha256:2ea88052c8662bf51874f4159467ba24b040b22dfd54d2596e11936896c76192"
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/asyncapi" = ["test"]
+"plugins/json-schema" = ["test"]
+
+[[pack.java.artifact]]
 name = "org.apache.commons:commons-text:jar:"
 version = "1.15.0"
 checksum = "sha256:58d2da30f058512a1e7f914e39241deca4dff5c27a085b4ed2faa9e7208067f6"
@@ -3227,9 +3266,7 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/asyncapi" = ["test"]
 "plugins/avro" = ["test"]
-"plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
 name = "org.apache.commons:commons-text:jar:"
@@ -3243,9 +3280,21 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/lint" = ["test"]
 
 [[pack.java.artifact]]
+name = "org.apache.commons:commons-text:jar:"
+version = "1.15.0"
+checksum = "sha256:58d2da30f058512a1e7f914e39241deca4dff5c27a085b4ed2faa9e7208067f6"
+deps = ["org.apache.commons:commons-lang3:jar:@3.22.0"]
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/asyncapi" = ["test"]
+"plugins/json-schema" = ["test"]
+
+[[pack.java.artifact]]
 name = "org.apache.groovy:groovy:jar:"
-version = "6.0.0"
-checksum = "sha256:6bcbec490ac1ade0dca6566dca9d02897cbb8fc31ee4008e950451aa83b1ac76"
+version = "6.0.2"
+checksum = "sha256:b5459c0955f0fcb9c393e394eef63de03f82f6aafb83d93699a5aac380af8654"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -3254,11 +3303,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.httpcomponents.client5:httpclient5:jar:"
-version = "5.6.5"
-checksum = "sha256:a10b555f7c85a720d1011a086d679d854b155816cde91a40198cc98c2b0867e8"
+version = "5.7"
+checksum = "sha256:2b81445126eab0a58ec70c3b5e9ba80a10a5b2362c18c457c8a2a1c13e42b8ee"
 deps = [
-  "org.apache.httpcomponents.core5:httpcore5-h2:jar:@5.4.4",
-  "org.apache.httpcomponents.core5:httpcore5:jar:@5.4.4",
+  "org.apache.httpcomponents.core5:httpcore5-h2:jar:@5.5.1",
+  "org.apache.httpcomponents.core5:httpcore5:jar:@5.5.1",
   "org.slf4j:slf4j-api:jar:@1.7.36",
 ]
 licenses = ["Apache-2.0"]
@@ -3272,11 +3321,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.httpcomponents.client5:httpclient5:jar:"
-version = "5.6.5"
-checksum = "sha256:a10b555f7c85a720d1011a086d679d854b155816cde91a40198cc98c2b0867e8"
+version = "5.7"
+checksum = "sha256:2b81445126eab0a58ec70c3b5e9ba80a10a5b2362c18c457c8a2a1c13e42b8ee"
 deps = [
-  "org.apache.httpcomponents.core5:httpcore5-h2:jar:@5.4.4",
-  "org.apache.httpcomponents.core5:httpcore5:jar:@5.4.4",
+  "org.apache.httpcomponents.core5:httpcore5-h2:jar:@5.5.1",
+  "org.apache.httpcomponents.core5:httpcore5:jar:@5.5.1",
   "org.slf4j:slf4j-api:jar:@2.0.20",
 ]
 licenses = ["Apache-2.0"]
@@ -3288,9 +3337,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.httpcomponents.core5:httpcore5-h2:jar:"
-version = "5.4.4"
-checksum = "sha256:9a61441889f9b222ce99581977cc549b4dfca7ac9d2841582c1e57a31fa65b48"
-deps = ["org.apache.httpcomponents.core5:httpcore5:jar:@5.4.4"]
+version = "5.5.1"
+checksum = "sha256:8ec04a5eb2db96024b2a5d30d1d23eec7e1f0766ebc1a7f0adca8287469aeecc"
+deps = ["org.apache.httpcomponents.core5:httpcore5:jar:@5.5.1"]
 licenses = ["Apache-2.0"]
 pinned-by = "jk.toml:httpcore5-h2"
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -3303,8 +3352,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.httpcomponents.core5:httpcore5:jar:"
-version = "5.4.4"
-checksum = "sha256:b08e3c3a440fec2029e89980134c7c787dd6796454641ad1eafb81478d7e8b0b"
+version = "5.5.1"
+checksum = "sha256:daffd4ebfd5833b9c902b68b4ed685e54696d7666c1780a838e565feaaadd30e"
 licenses = ["Apache-2.0"]
 pinned-by = "jk.toml:httpcore5"
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -3347,13 +3396,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.apache.httpcomponents:httpclient:jar:"
 version = "4.5.14"
 checksum = "sha256:c8bc7e1c51a6d4ce72f40d2ebbabf1c4b68bfe76e732104b04381b493478e9d6"
-deps = ["commons-codec:commons-codec:jar:@1.22.1", "org.apache.httpcomponents:httpcore:jar:@4.4.16"]
+deps = ["commons-codec:commons-codec:jar:@1.23.0", "org.apache.httpcomponents:httpcore:jar:@4.4.16"]
 excluded-by = [
   "commons-codec:commons-codec <- org.apache.maven.resolver:maven-resolver-transport-http@1.9.27",
   "commons-logging:commons-logging <- org.apache.maven.resolver:maven-resolver-transport-http@1.9.27",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3363,7 +3412,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.apache.httpcomponents:httpclient:jar:"
 version = "4.5.14"
 checksum = "sha256:c8bc7e1c51a6d4ce72f40d2ebbabf1c4b68bfe76e732104b04381b493478e9d6"
-deps = ["commons-codec:commons-codec:jar:@1.22.1", "org.apache.httpcomponents:httpcore:jar:@4.4.16"]
+deps = ["commons-codec:commons-codec:jar:@1.23.0", "org.apache.httpcomponents:httpcore:jar:@4.4.16"]
 excluded-by = ["commons-logging:commons-logging <- com.google.http-client:google-http-client@2.2.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -3376,7 +3425,7 @@ name = "org.apache.httpcomponents:httpcore:jar:"
 version = "4.4.16"
 checksum = "sha256:6c9b3dd142a09dc468e23ad39aad6f75a0f2b85125104469f026e52a474e464f"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3421,7 +3470,7 @@ name = "org.apache.maven.resolver:maven-resolver-api:jar:"
 version = "1.9.27"
 checksum = "sha256:a895d222283666a7320ddc76615e2e93a41fabd93ce9a6bf9ddee39272bb87b4"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3438,7 +3487,7 @@ deps = [
   "org.slf4j:slf4j-api:jar:@2.0.18",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3456,7 +3505,7 @@ deps = [
   "org.slf4j:slf4j-api:jar:@2.0.18",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3468,7 +3517,7 @@ version = "1.9.27"
 checksum = "sha256:b39ecd4da98fdac5068e6f5d16910a71f4e4d48e95e17d107f6603e18f2b3fdf"
 deps = ["org.slf4j:slf4j-api:jar:@2.0.18"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1 (maven-resolver family)"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1 (maven-resolver family)"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3480,7 +3529,7 @@ version = "1.9.27"
 checksum = "sha256:1cab02f45bc58d5f4d8e084eaf032f13ea1a5fc9021d8bd74f8360ebb6593e5a"
 deps = ["org.apache.maven.resolver:maven-resolver-api:jar:@1.9.27"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3495,9 +3544,9 @@ deps = [
   "org.apache.maven.resolver:maven-resolver-spi:jar:@1.9.27",
   "org.slf4j:slf4j-api:jar:@2.0.18",
 ]
-excluded-by = ["org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1"]
+excluded-by = ["org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3509,7 +3558,7 @@ version = "1.9.27"
 checksum = "sha256:723f3d9d717a693d0aac589e266b995f76e9c63edd48ecc8a0cf9e86a77e459c"
 deps = [
   "com.google.code.gson:gson:jar:@2.13.2",
-  "commons-codec:commons-codec:jar:@1.22.1",
+  "commons-codec:commons-codec:jar:@1.23.0",
   "org.apache.httpcomponents:httpclient:jar:@4.5.14",
   "org.apache.httpcomponents:httpcore:jar:@4.4.16",
   "org.apache.maven.resolver:maven-resolver-api:jar:@1.9.27",
@@ -3519,7 +3568,7 @@ deps = [
   "org.slf4j:slf4j-api:jar:@2.0.18",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3531,7 +3580,7 @@ version = "1.9.27"
 checksum = "sha256:74a12548f0d6aad13c728666288c1e81201c24bd05bb4e4ec8c1558517b379a7"
 deps = ["org.apache.maven.resolver:maven-resolver-api:jar:@1.9.27"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3544,10 +3593,10 @@ checksum = "sha256:b613357e1bad4dfc1dead801691c9460f9585fe7c6b466bc25186212d7d18
 deps = ["org.slf4j:slf4j-api:jar:@2.0.18"]
 excluded-by = [
   "commons-io:commons-io <- org.apache.maven:maven-core@3.9.16, org.apache.maven:maven-embedder@3.9.16",
-  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
+  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3555,8 +3604,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.maven:maven-api-annotations:jar:"
-version = "4.0.0-rc-6"
-checksum = "sha256:93a14f4aaef8aeac26bb80df784743d0fdac7b8eb699a928c19efa6c2745b565"
+version = "4.0.0-rc-7"
+checksum = "sha256:cf5a2a8b3df0e2e7fddb4ef9418d805071c1f55abaf9eb13dfc26c52e00e6810"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -3588,9 +3637,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.maven:maven-api-xml:jar:"
-version = "4.0.0-rc-6"
-checksum = "sha256:9dad0b3b411a5ef2637f8ab01dbff28e4c78dc5ae5e8a90284d25d077e134439"
-deps = ["org.apache.maven:maven-api-annotations:jar:@4.0.0-rc-6"]
+version = "4.0.0-rc-7"
+checksum = "sha256:1f8940f04bc8b9582c2269ee39536d4971ef4877cb164c43ab5bb88eaab435fa"
+deps = ["org.apache.maven:maven-api-annotations:jar:@4.0.0-rc-7"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -3601,9 +3650,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.maven:maven-artifact:jar:"
-version = "3.10.0"
-checksum = "sha256:5f97d58b507cd49887ce5f50e41832573ea204e9cf6705c9187a51b8ade9b543"
-deps = ["org.codehaus.plexus:plexus-utils:jar:@4.1.0"]
+version = "3.10.3"
+checksum = "sha256:e5044315a2f99866089144f7862d257480f01f167f6c428d6b75f4f369bc01f7"
+deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -3616,9 +3665,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.apache.maven:maven-artifact:jar:"
 version = "3.9.16"
 checksum = "sha256:54cc1c1ef932e3d4a903352111b42b4d3c3ed8e7a1d0de73b625309d9c3ad3e8"
-deps = ["org.codehaus.plexus:plexus-utils:jar:@4.1.0"]
+deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3626,8 +3675,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.maven:maven-builder-support:jar:"
-version = "3.10.0"
-checksum = "sha256:ff90d659e923d250464213b89fd452bd3591d5e40c86ad33c389f6894b3796a0"
+version = "3.10.3"
+checksum = "sha256:32444a6d18ba51082aca43e59a98198b02b4d65d78d49d967a5bf6a968478dff"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -3641,7 +3690,7 @@ name = "org.apache.maven:maven-builder-support:jar:"
 version = "3.9.16"
 checksum = "sha256:02972384eae3495801565fd27abb84cfd75a8e6d2cbb1ae0c556752ebc2b1cde"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3673,18 +3722,18 @@ deps = [
   "org.codehaus.plexus:plexus-classworlds:jar:@2.6.0",
   "org.codehaus.plexus:plexus-component-annotations:jar:@2.2.0",
   "org.codehaus.plexus:plexus-interpolation:jar:@1.26",
-  "org.codehaus.plexus:plexus-utils:jar:@4.1.0",
+  "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
   "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.0.1",
   "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:@1.0.1",
   "org.ow2.asm:asm:jar:@9.10.1",
   "org.slf4j:slf4j-api:jar:@2.0.18",
 ]
 excluded-by = [
-  "org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
+  "org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3715,16 +3764,16 @@ deps = [
   "org.codehaus.plexus:plexus-classworlds:jar:@2.6.0",
   "org.codehaus.plexus:plexus-interpolation:jar:@1.26",
   "org.codehaus.plexus:plexus-sec-dispatcher:jar:@2.0",
-  "org.codehaus.plexus:plexus-utils:jar:@4.1.0",
+  "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
   "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:@1.0.1",
   "org.slf4j:slf4j-api:jar:@2.0.18",
 ]
 excluded-by = [
-  "org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
-  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1",
+  "org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3732,55 +3781,15 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.maven:maven-model-builder:jar:"
-version = "3.10.0"
-checksum = "sha256:581a3b95631cfd547a0221ee17a94b3d9a478b24a82c042684a1897c1a7f416e"
+version = "3.10.3"
+checksum = "sha256:bedde5fe97be6613065ab62714bc1cd2175af48e416f6167d131b7afecfa8d69"
 deps = [
   "javax.inject:javax.inject:jar:@1",
-  "org.apache.maven:maven-artifact:jar:@3.10.0",
-  "org.apache.maven:maven-builder-support:jar:@3.10.0",
-  "org.apache.maven:maven-model:jar:@3.10.0",
-  "org.codehaus.plexus:plexus-interpolation:jar:@1.30.0",
-  "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.1.0",
-  "org.ow2.asm:asm:jar:@9.10.1",
-  "org.slf4j:slf4j-api:jar:@2.0.19",
-]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"server/toolchain" = ["main"]
-
-[[pack.java.artifact]]
-name = "org.apache.maven:maven-model-builder:jar:"
-version = "3.10.0"
-checksum = "sha256:581a3b95631cfd547a0221ee17a94b3d9a478b24a82c042684a1897c1a7f416e"
-deps = [
-  "javax.inject:javax.inject:jar:@1",
-  "org.apache.maven:maven-artifact:jar:@3.10.0",
-  "org.apache.maven:maven-builder-support:jar:@3.10.0",
-  "org.apache.maven:maven-model:jar:@3.10.0",
-  "org.codehaus.plexus:plexus-interpolation:jar:@1.30.0",
-  "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.1.0",
-  "org.ow2.asm:asm:jar:@9.11.1",
-  "org.slf4j:slf4j-api:jar:@2.0.19",
-]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"server/engine" = ["main"]
-
-[[pack.java.artifact]]
-name = "org.apache.maven:maven-model-builder:jar:"
-version = "3.10.0"
-checksum = "sha256:581a3b95631cfd547a0221ee17a94b3d9a478b24a82c042684a1897c1a7f416e"
-deps = [
-  "javax.inject:javax.inject:jar:@1",
-  "org.apache.maven:maven-artifact:jar:@3.10.0",
-  "org.apache.maven:maven-builder-support:jar:@3.10.0",
-  "org.apache.maven:maven-model:jar:@3.10.0",
-  "org.codehaus.plexus:plexus-interpolation:jar:@1.30.0",
-  "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.1.0",
+  "org.apache.maven:maven-artifact:jar:@3.10.3",
+  "org.apache.maven:maven-builder-support:jar:@3.10.3",
+  "org.apache.maven:maven-model:jar:@3.10.3",
+  "org.codehaus.plexus:plexus-interpolation:jar:@1.30.1",
+  "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.1.2",
   "org.ow2.asm:asm:jar:@9.11.1",
   "org.slf4j:slf4j-api:jar:@2.0.20",
 ]
@@ -3788,7 +3797,9 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"server/engine" = ["main"]
 "server/pack-host" = ["main"]
+"server/toolchain" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.apache.maven:maven-model-builder:jar:"
@@ -3804,7 +3815,7 @@ deps = [
   "org.ow2.asm:asm:jar:@9.10.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3812,9 +3823,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.maven:maven-model:jar:"
-version = "3.10.0"
-checksum = "sha256:a958d15168ffba8fe3a2e936c1bc43604ccfbc46d117dfc0ead58e724badf08f"
-deps = ["org.codehaus.plexus:plexus-utils:jar:@4.1.0"]
+version = "3.10.3"
+checksum = "sha256:aa4c9c86469b754962e32b025f15fa5debe544123e162afdec77639401c99b38"
+deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -3827,9 +3838,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.apache.maven:maven-model:jar:"
 version = "3.9.16"
 checksum = "sha256:f59d86a507c241bf17bbf050050d1b8b9c0d34d5010a7e2386c3cab7c83b93de"
-deps = ["org.codehaus.plexus:plexus-utils:jar:@4.1.0"]
+deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3843,12 +3854,12 @@ deps = [
   "org.apache.maven:maven-artifact:jar:@3.9.16",
   "org.apache.maven:maven-model:jar:@3.9.16",
   "org.codehaus.plexus:plexus-classworlds:jar:@2.6.0",
-  "org.codehaus.plexus:plexus-utils:jar:@4.1.0",
+  "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
   "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:@1.0.1",
 ]
-excluded-by = ["org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1"]
+excluded-by = ["org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3858,9 +3869,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.apache.maven:maven-repository-metadata:jar:"
 version = "3.9.16"
 checksum = "sha256:bc3dd413b89a16b695f35a5d0496b58ea2787c30b7b6062c130d24d6d764720f"
-deps = ["org.codehaus.plexus:plexus-utils:jar:@4.1.0"]
+deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3879,10 +3890,10 @@ deps = [
   "org.apache.maven:maven-model-builder:jar:@3.9.16",
   "org.apache.maven:maven-model:jar:@3.9.16",
   "org.apache.maven:maven-repository-metadata:jar:@3.9.16",
-  "org.codehaus.plexus:plexus-utils:jar:@4.1.0",
+  "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3898,10 +3909,10 @@ deps = [
   "org.apache.maven:maven-settings:jar:@3.9.16",
   "org.codehaus.plexus:plexus-interpolation:jar:@1.26",
   "org.codehaus.plexus:plexus-sec-dispatcher:jar:@2.0",
-  "org.codehaus.plexus:plexus-utils:jar:@4.1.0",
+  "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3911,9 +3922,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.apache.maven:maven-settings:jar:"
 version = "3.9.16"
 checksum = "sha256:322ae5b23f4b7b6ce7896bd33a793143dbbbbcc16c4475e2d7eebbd8f755da92"
-deps = ["org.codehaus.plexus:plexus-utils:jar:@4.1.0"]
+deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3936,11 +3947,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.apache.maven:maven-xml:jar:"
-version = "4.0.0-rc-6"
-checksum = "sha256:1ba37789d4dd50cc31d6b838de71a8e73b440bdaf60d6264c2e2d1acef68d8bd"
+version = "4.0.0-rc-7"
+checksum = "sha256:3c4d6b0330f25f4d097b7af19be46d26be5a7e315cf1af24900f67138a6ad398"
 deps = [
-  "com.fasterxml.woodstox:woodstox-core:jar:@7.2.1",
-  "org.apache.maven:maven-api-xml:jar:@4.0.0-rc-6",
+  "com.fasterxml.woodstox:woodstox-core:jar:@7.2.2",
+  "org.apache.maven:maven-api-xml:jar:@4.0.0-rc-7",
   "org.codehaus.woodstox:stax2-api:jar:@4.3.0",
 ]
 licenses = ["Apache-2.0"]
@@ -3960,8 +3971,18 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/asyncapi" = ["test"]
 "plugins/avro" = ["test"]
+
+[[pack.java.artifact]]
+name = "org.apache.velocity:velocity-engine-core:jar:"
+version = "2.4.1"
+checksum = "sha256:1c19157d1171d560088e485be97c93a7a2f7e9f56e517f0a30273c5c39df6231"
+deps = ["org.apache.commons:commons-lang3:jar:@3.22.0", "org.slf4j:slf4j-api:jar:@2.0.18"]
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/asyncapi" = ["test"]
 
 [[pack.java.artifact]]
 name = "org.apiguardian:apiguardian-api:jar:"
@@ -4085,9 +4106,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.bouncycastle:bcpg-jdk18on:jar:"
-version = "1.86"
-checksum = "sha256:8a52ea45b2063f6d41b8ca94409f255a1f4604922f7451c18a7cfd3a3c5b85ab"
-deps = ["org.bouncycastle:bcprov-jdk18on:jar:@1.86", "org.bouncycastle:bcutil-jdk18on:jar:@1.86"]
+version = "1.87"
+checksum = "sha256:e947b0a18f4f5fc62c925b65f0eaf5987ed3605c6f8b42147d8ac72f11351234"
+deps = ["org.bouncycastle:bcprov-jdk18on:jar:@1.87", "org.bouncycastle:bcutil-jdk18on:jar:@1.87"]
 licenses = ["MIT", "Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4097,9 +4118,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.bouncycastle:bcpkix-jdk18on:jar:"
-version = "1.85"
-checksum = "sha256:c9f82b2d4e99c4bbdfccf684e52cc06ea06a0b567bfd0d08f9c5a3f417055996"
-deps = ["org.bouncycastle:bcutil-jdk18on:jar:@1.85"]
+version = "1.86"
+checksum = "sha256:8d8b41a4b149bdae8d331f059a578870954d1e3ff29f8269a9eb3ee19a7e4ef7"
+deps = ["org.bouncycastle:bcutil-jdk18on:jar:@1.86"]
 licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4109,26 +4130,15 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.bouncycastle:bcpkix-jdk18on:jar:"
-version = "1.85"
-checksum = "sha256:c9f82b2d4e99c4bbdfccf684e52cc06ea06a0b567bfd0d08f9c5a3f417055996"
-deps = ["org.bouncycastle:bcutil-jdk18on:jar:@1.86"]
+version = "1.86"
+checksum = "sha256:8d8b41a4b149bdae8d331f059a578870954d1e3ff29f8269a9eb3ee19a7e4ef7"
+deps = ["org.bouncycastle:bcutil-jdk18on:jar:@1.87"]
 licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
-
-[[pack.java.artifact]]
-name = "org.bouncycastle:bcprov-jdk18on:jar:"
-version = "1.85"
-checksum = "sha256:20af26bf6060bb8005cc2389916812c1e0e998dc48d2ced7131b89461b54cff7"
-licenses = ["MIT"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
-"shared/sigstore" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.bouncycastle:bcprov-jdk18on:jar:"
@@ -4138,20 +4148,19 @@ licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/publisher" = ["main"]
-"server/pack-host" = ["main"]
+"plugins/image-builder" = ["main"]
+"shared/sigstore" = ["main"]
 
 [[pack.java.artifact]]
-name = "org.bouncycastle:bcutil-jdk18on:jar:"
-version = "1.85"
-checksum = "sha256:590f55ed5d68529239898a4a5c4f730b6e37f45d1cfa3fbe51f8485abe32c42d"
-deps = ["org.bouncycastle:bcprov-jdk18on:jar:@1.85"]
+name = "org.bouncycastle:bcprov-jdk18on:jar:"
+version = "1.87"
+checksum = "sha256:12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa"
 licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
-"shared/sigstore" = ["main"]
+"plugins/publisher" = ["main"]
+"server/pack-host" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.bouncycastle:bcutil-jdk18on:jar:"
@@ -4162,13 +4171,25 @@ licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/image-builder" = ["main"]
+"shared/sigstore" = ["main"]
+
+[[pack.java.artifact]]
+name = "org.bouncycastle:bcutil-jdk18on:jar:"
+version = "1.87"
+checksum = "sha256:af46dd381553fdc466cd0c18f8bf2144c7dbcb7337eee3e16cab15e96613ddf0"
+deps = ["org.bouncycastle:bcprov-jdk18on:jar:@1.87"]
+licenses = ["MIT"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.checkerframework:checker-qual:jar:"
-version = "4.2.3"
-checksum = "sha256:f868f731f6e37db3e1c2140d06016477989959a2d13fc5bed9c46760cffd5ba0"
+version = "4.3.1"
+checksum = "sha256:66c061a19e20fb005c173169534aba7bf78e904a8a6da6fe8c6e97d277f6d347"
 licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4221,9 +4242,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.checkerframework:dataflow-nullaway:jar:"
-version = "4.2.3"
-checksum = "sha256:0524cc55673ac10f08d74ca659f7a12c9ce74fba1120a61950c5011b843fb25e"
-deps = ["org.checkerframework:checker-qual:jar:@4.2.3"]
+version = "4.3.1"
+checksum = "sha256:dc7b9ceddc9a68a1ffa9d66b5d62967ca3843712a671127c5a6c184f23a4f940"
+deps = ["org.checkerframework:checker-qual:jar:@4.3.1"]
 licenses = ["GPL-2.0-with-classpath-exception"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4293,7 +4314,7 @@ version = "2.0"
 checksum = "sha256:9a7f1b5c5a9effd61eadfd8731452a2f76a8e79111fac391ef75ea801bea203a"
 deps = ["javax.inject:javax.inject:jar:@1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4304,7 +4325,7 @@ name = "org.codehaus.plexus:plexus-classworlds:jar:"
 version = "2.6.0"
 checksum = "sha256:52f77c5ec49f787c9c417ebed5d6efd9922f44a202f217376e4f94c0d74f3549"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4325,7 +4346,7 @@ name = "org.codehaus.plexus:plexus-interpolation:jar:"
 version = "1.26"
 checksum = "sha256:b3b5412ce17889103ea564bcdfcf9fb3dfa540344ffeac6b538a73c9d7182662"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4333,8 +4354,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.codehaus.plexus:plexus-interpolation:jar:"
-version = "1.30.0"
-checksum = "sha256:457307267f6d2ea2582f5449df9350b86728f46c23ccd486341087ace473e9a1"
+version = "1.30.1"
+checksum = "sha256:2eae20215d286bc263e13583c4235544ce306a501c93f2001e6fc6e33d8f78e9"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4350,10 +4371,10 @@ checksum = "sha256:873139960c4c780176dda580b003a2c4bf82188bdce5bb99234e224ef7acf
 deps = [
   "javax.inject:javax.inject:jar:@1",
   "org.codehaus.plexus:plexus-cipher:jar:@2.0",
-  "org.codehaus.plexus:plexus-utils:jar:@4.1.0",
+  "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4361,8 +4382,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.codehaus.plexus:plexus-utils:jar:"
-version = "4.1.0"
-checksum = "sha256:6a2fe69e98301882bb2bb05afe36414eb82d6f7c63299cccdb2dc02b4358a968"
+version = "4.3.0"
+checksum = "sha256:e8984b1f5c10e1b9e7abcce7f073f215b99b5a50b185256b7cb55575aefb96b5"
 licenses = ["Apache-2.0"]
 pinned-by = "jk.toml:plexus-utils"
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -4386,11 +4407,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.codehaus.plexus:plexus-xml:jar:"
-version = "4.2.0"
-checksum = "sha256:db143f794bd815ccff8025fd6758b168564f51ae1c78d20f5a1a356ba212303e"
+version = "4.2.2"
+checksum = "sha256:53b84f8f7441093e13d3b2cbc3d0935048e7cc9a264ae68ea9130c7d8b5f3b7e"
 deps = [
-  "org.apache.maven:maven-api-xml:jar:@4.0.0-rc-6",
-  "org.apache.maven:maven-xml:jar:@4.0.0-rc-6",
+  "org.apache.maven:maven-api-xml:jar:@4.0.0-rc-7",
+  "org.apache.maven:maven-xml:jar:@4.0.0-rc-7",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -4411,6 +4432,115 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "server/engine" = ["main"]
 "server/pack-host" = ["main"]
 "server/toolchain" = ["main"]
+
+[[pack.java.artifact]]
+name = "org.commonmark:commonmark-ext-gfm-tables:jar:"
+version = "0.33.0"
+checksum = "sha256:0c7d4dd4a65e76526f5ab6f8a5ad5c6148f8bd4d9b48b021ea4529088070cb19"
+deps = ["org.commonmark:commonmark:jar:@0.33.0"]
+licenses = ["BSD-2-Clause"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/antlr" = ["processor"]
+"plugins/asyncapi" = ["processor"]
+"plugins/auditor" = ["processor"]
+"plugins/avro" = ["processor"]
+"plugins/formatter" = ["processor"]
+"plugins/generator" = ["processor"]
+"plugins/grails" = ["processor"]
+"plugins/groovy-compiler" = ["processor"]
+"plugins/hibernate" = ["processor"]
+"plugins/image-builder" = ["processor"]
+"plugins/intellij" = ["processor"]
+"plugins/java-compiler" = ["processor"]
+"plugins/javafx" = ["processor"]
+"plugins/jaxb" = ["processor"]
+"plugins/jooq" = ["processor"]
+"plugins/json-schema" = ["processor"]
+"plugins/kotlin-compiler" = ["processor"]
+"plugins/lint" = ["processor"]
+"plugins/localizer" = ["processor"]
+"plugins/micronaut" = ["processor"]
+"plugins/minified" = ["processor"]
+"plugins/openapi" = ["processor"]
+"plugins/protobuf" = ["processor"]
+"plugins/publisher" = ["processor"]
+"plugins/quarkus" = ["processor"]
+"plugins/spring-boot" = ["processor"]
+"plugins/taglib" = ["processor"]
+"plugins/test-runner" = ["processor"]
+"server/engine" = ["processor"]
+"server/guard" = ["processor"]
+"server/io" = ["processor"]
+"server/resolver" = ["processor"]
+"server/test-orchestrator" = ["processor"]
+"server/toolchain" = ["processor"]
+"shared/client-io" = ["processor"]
+"shared/core" = ["processor"]
+"shared/dynamic-surface" = ["processor"]
+"shared/guard-api" = ["processor"]
+"shared/host" = ["processor"]
+"shared/ide" = ["processor"]
+"shared/jk-api" = ["processor"]
+"shared/plugin-sdk" = ["processor"]
+"shared/sigstore" = ["processor"]
+"shared/toolchain-jdk" = ["processor"]
+"shared/wire" = ["processor"]
+
+[[pack.java.artifact]]
+name = "org.commonmark:commonmark:jar:"
+version = "0.33.0"
+checksum = "sha256:9f92ba931b9318d091f3491291858eb61b518b0b554cb79520cf645d55c3b533"
+licenses = ["BSD-2-Clause"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/antlr" = ["processor"]
+"plugins/asyncapi" = ["processor"]
+"plugins/auditor" = ["processor"]
+"plugins/avro" = ["processor"]
+"plugins/formatter" = ["processor"]
+"plugins/generator" = ["processor"]
+"plugins/grails" = ["processor"]
+"plugins/groovy-compiler" = ["processor"]
+"plugins/hibernate" = ["processor"]
+"plugins/image-builder" = ["processor"]
+"plugins/intellij" = ["processor"]
+"plugins/java-compiler" = ["processor"]
+"plugins/javafx" = ["processor"]
+"plugins/jaxb" = ["processor"]
+"plugins/jooq" = ["processor"]
+"plugins/json-schema" = ["processor"]
+"plugins/kotlin-compiler" = ["processor"]
+"plugins/lint" = ["processor"]
+"plugins/localizer" = ["processor"]
+"plugins/micronaut" = ["processor"]
+"plugins/minified" = ["processor"]
+"plugins/openapi" = ["processor"]
+"plugins/protobuf" = ["processor"]
+"plugins/publisher" = ["processor"]
+"plugins/quarkus" = ["processor"]
+"plugins/spring-boot" = ["processor"]
+"plugins/taglib" = ["processor"]
+"plugins/test-runner" = ["processor"]
+"server/engine" = ["processor"]
+"server/guard" = ["processor"]
+"server/io" = ["processor"]
+"server/resolver" = ["processor"]
+"server/test-orchestrator" = ["processor"]
+"server/toolchain" = ["processor"]
+"shared/client-io" = ["processor"]
+"shared/core" = ["processor"]
+"shared/dynamic-surface" = ["processor"]
+"shared/guard-api" = ["processor"]
+"shared/host" = ["processor"]
+"shared/ide" = ["processor"]
+"shared/jk-api" = ["processor"]
+"shared/plugin-sdk" = ["processor"]
+"shared/sigstore" = ["processor"]
+"shared/toolchain-jdk" = ["processor"]
+"shared/wire" = ["processor"]
 
 [[pack.java.artifact]]
 name = "org.dom4j:dom4j:jar:"
@@ -4451,7 +4581,7 @@ version = "1.0.1"
 checksum = "sha256:dec3f14deb30fd2e8a9b44708da83830cddf29f35d4e3b28d21e94f9b050f8f8"
 deps = ["org.ow2.asm:asm:jar:@9.10.1"]
 licenses = ["EPL-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4459,19 +4589,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.eclipse.sisu:org.eclipse.sisu.inject:jar:"
-version = "1.1.0"
-checksum = "sha256:f3edea5119c91be496e3ff55948fa16c89cdbacf9c2e74bdc9fafda1a3faba20"
-deps = ["org.ow2.asm:asm:jar:@9.10.1"]
-licenses = ["EPL-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"server/toolchain" = ["main"]
-
-[[pack.java.artifact]]
-name = "org.eclipse.sisu:org.eclipse.sisu.inject:jar:"
-version = "1.1.0"
-checksum = "sha256:f3edea5119c91be496e3ff55948fa16c89cdbacf9c2e74bdc9fafda1a3faba20"
+version = "1.1.2"
+checksum = "sha256:6e1b54f45c95627d02808979a3357f6d937088739668feea552c825c6cbbe07f"
 deps = ["org.ow2.asm:asm:jar:@9.11.1"]
 licenses = ["EPL-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -4479,6 +4598,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.artifact.members]
 "server/engine" = ["main"]
 "server/pack-host" = ["main"]
+"server/toolchain" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:"
@@ -4487,11 +4607,11 @@ checksum = "sha256:b5ab4bc809e04d6c84168165cfae3f6e6b93623fe8e0b58f7da5594150806
 deps = [
   "org.codehaus.plexus:plexus-classworlds:jar:@2.6.0",
   "org.codehaus.plexus:plexus-component-annotations:jar:@2.2.0",
-  "org.codehaus.plexus:plexus-utils:jar:@4.1.0",
+  "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
   "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.0.1",
 ]
 licenses = ["EPL-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4511,8 +4631,25 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.glassfish.jaxb:codemodel:jar:"
-version = "4.0.9"
-checksum = "sha256:12c9ba587b85af187a71b25c531c9929bd1a53da334d102e485468a493a1f1d7"
+version = "4.0.10"
+checksum = "sha256:a51bb7523b247f42684e1aba0e9969b173c325b73a97ed2d13c02da5d73f8a2c"
+licenses = ["BSD-3-Clause"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/jaxb" = ["test"]
+
+[[pack.java.artifact]]
+name = "org.glassfish.jaxb:jaxb-core:jar:"
+version = "4.0.10"
+checksum = "sha256:fb6fa5d85cc721637b675c60985dc75ee4c589efa765083dafe85a2e2e293873"
+deps = [
+  "com.sun.istack:istack-commons-runtime:jar:@4.1.3",
+  "jakarta.activation:jakarta.activation-api:jar:@2.1.4",
+  "jakarta.xml.bind:jakarta.xml.bind-api:jar:@4.0.6",
+  "org.eclipse.angus:angus-activation:jar:@2.0.3",
+  "org.glassfish.jaxb:txw2:jar:@4.0.10",
+]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4537,16 +4674,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/hibernate" = ["test"]
 
 [[pack.java.artifact]]
-name = "org.glassfish.jaxb:jaxb-core:jar:"
-version = "4.0.9"
-checksum = "sha256:6b014df25d22c8446cc2df0a378c5b2137747f197a731d99eb24c756b26f7e8d"
-deps = [
-  "com.sun.istack:istack-commons-runtime:jar:@4.1.2",
-  "jakarta.activation:jakarta.activation-api:jar:@2.1.4",
-  "jakarta.xml.bind:jakarta.xml.bind-api:jar:@4.0.5",
-  "org.eclipse.angus:angus-activation:jar:@2.0.3",
-  "org.glassfish.jaxb:txw2:jar:@4.0.9",
-]
+name = "org.glassfish.jaxb:jaxb-runtime:jar:"
+version = "4.0.10"
+checksum = "sha256:69ea07f52466a10eba204489999e07444a3f2d0ead072dd3418f1a195b54e3a5"
+deps = ["org.glassfish.jaxb:jaxb-core:jar:@4.0.10"]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4565,10 +4696,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/hibernate" = ["test"]
 
 [[pack.java.artifact]]
-name = "org.glassfish.jaxb:jaxb-runtime:jar:"
-version = "4.0.9"
-checksum = "sha256:93e09b7316b6af68d6e2083e4c297daf28e8957f45d725077af812c0b12c39ab"
-deps = ["org.glassfish.jaxb:jaxb-core:jar:@4.0.9"]
+name = "org.glassfish.jaxb:jaxb-xjc:jar:"
+version = "4.0.10"
+checksum = "sha256:95157f90f08d4a3bb643d8cce3f1961c0bcd7577d86b5537f4985729cac69f44"
+deps = [
+  "com.sun.istack:istack-commons-tools:jar:@4.1.3",
+  "com.sun.xml.bind.external:rngom:jar:@4.0.10",
+  "com.sun.xml.dtd-parser:dtd-parser:jar:@1.5.1",
+  "org.glassfish.jaxb:codemodel:jar:@4.0.10",
+  "org.glassfish.jaxb:jaxb-core:jar:@4.0.10",
+  "org.glassfish.jaxb:xsom:jar:@4.0.10",
+]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4576,17 +4714,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/jaxb" = ["test"]
 
 [[pack.java.artifact]]
-name = "org.glassfish.jaxb:jaxb-xjc:jar:"
-version = "4.0.9"
-checksum = "sha256:5556b3d06a4af1bbcd9d68ef80dbaa04bdc686c246c89b3d98db4acf7f8faf90"
-deps = [
-  "com.sun.istack:istack-commons-tools:jar:@4.1.2",
-  "com.sun.xml.bind.external:rngom:jar:@4.0.9",
-  "com.sun.xml.dtd-parser:dtd-parser:jar:@1.5.1",
-  "org.glassfish.jaxb:codemodel:jar:@4.0.9",
-  "org.glassfish.jaxb:jaxb-core:jar:@4.0.9",
-  "org.glassfish.jaxb:xsom:jar:@4.0.9",
-]
+name = "org.glassfish.jaxb:txw2:jar:"
+version = "4.0.10"
+checksum = "sha256:dec9b70428259cd9483e4ada4b6e74283adbb15cf8c218ee862563528b65982f"
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4604,20 +4734,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/hibernate" = ["test"]
 
 [[pack.java.artifact]]
-name = "org.glassfish.jaxb:txw2:jar:"
-version = "4.0.9"
-checksum = "sha256:d6343e5945d87266ca4e8974a0a2a876e1bd147a00fb65ed3f2e1a3a00f3a82a"
-licenses = ["BSD-3-Clause"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/jaxb" = ["test"]
-
-[[pack.java.artifact]]
 name = "org.glassfish.jaxb:xsom:jar:"
-version = "4.0.9"
-checksum = "sha256:be584192033acb7424e0edb283e18f83ae681a46c9e3218fb4377f4df870ed07"
-deps = ["com.sun.xml.bind.external:relaxng-datatype:jar:@4.0.9"]
+version = "4.0.10"
+checksum = "sha256:88e15e885470251397ccf7e88724a9ede84778a48a1704117aab964f6bb18521"
+deps = ["com.sun.xml.bind.external:relaxng-datatype:jar:@4.0.10"]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4637,8 +4757,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.hibernate.orm:hibernate-core:jar:"
-version = "7.4.13.Final"
-checksum = "sha256:02c8c3789931a009f04175de7a6b9f99c9bf87346936fe56cb934197cf8f0dd3"
+version = "7.4.18.Final"
+checksum = "sha256:fdb08f5a28c35c916f18db9287b4ca470a7bd730236eccee50c4e68a53596313"
 deps = [
   "jakarta.inject:jakarta.inject-api:jar:@2.0.1",
   "jakarta.persistence:jakarta.persistence-api:jar:@3.2.0",
@@ -4672,7 +4792,7 @@ version = "2.0.0.Final"
 checksum = "sha256:ce4088809c7512228cb34b54686223dec45532b97366a36830f82926b58a4c6c"
 deps = ["org.jboss.logging:jboss-logging:jar:@3.6.3.Final"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4683,7 +4803,7 @@ name = "org.jboss.logging:jboss-logging:jar:"
 version = "3.6.3.Final"
 checksum = "sha256:7c12ee575508f81e22b1db9334b969d0ec54ef0fd1dcba24eeab1a44235fc366"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4714,9 +4834,9 @@ deps = [
   "org.eclipse.parsson:parsson:jar:@1.1.7",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
-excluded-by = ["org.jboss.modules:jboss-modules <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.1.1"]
+excluded-by = ["org.jboss.modules:jboss-modules <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4727,7 +4847,7 @@ name = "org.jboss.slf4j:slf4j-jboss-logmanager:jar:"
 version = "1.1.0.Final"
 checksum = "sha256:1470840f56dee84303b0a81202c4b47f4b54815e9731e44cddb81c38df5e6d4d"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4735,8 +4855,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jetbrains.kotlin:kotlin-build-tools-api:jar:"
-version = "2.4.21"
-checksum = "sha256:c5cd6a49bd072b529ae10809111c16a7aa0f92147e95d288354017fd65799461"
+version = "2.5.0"
+checksum = "sha256:68077e48da6fe8ebcaf03371eb7e0b0103e75256e8a37f57b60fd8e48d3e6b7a"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4746,14 +4866,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jetbrains.kotlin:kotlin-compiler-embeddable:jar:"
-version = "2.4.21"
-checksum = "sha256:ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02"
+version = "2.5.0"
+checksum = "sha256:16f389272d6bfd2a02dde9b2f5b99048de8a55ffa03877accb45ec46fba15b81"
 deps = [
-  "org.jetbrains.kotlin:kotlin-build-tools-api:jar:@2.4.21",
-  "org.jetbrains.kotlin:kotlin-daemon-embeddable:jar:@2.4.21",
+  "org.jetbrains.kotlin:kotlin-build-tools-api:jar:@2.5.0",
+  "org.jetbrains.kotlin:kotlin-daemon-embeddable:jar:@2.5.0",
   "org.jetbrains.kotlin:kotlin-reflect:jar:@1.6.10",
-  "org.jetbrains.kotlin:kotlin-script-runtime:jar:@2.4.21",
-  "org.jetbrains.kotlin:kotlin-stdlib:jar:@2.4.21",
+  "org.jetbrains.kotlin:kotlin-stdlib:jar:@2.5.0",
   "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:jar:@1.8.0",
 ]
 licenses = ["Apache-2.0"]
@@ -4764,8 +4883,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jetbrains.kotlin:kotlin-daemon-embeddable:jar:"
-version = "2.4.21"
-checksum = "sha256:7b3ef24674e5bcffcadfc4e43202ea314194939ecbcdd90a4770b2f1b04e0d07"
+version = "2.5.0"
+checksum = "sha256:68e7b6065b9270e64143b73156898182f9c167c4922ad921d5c1791872a52f8d"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4776,18 +4895,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.jetbrains.kotlin:kotlin-reflect:jar:"
 version = "1.6.10"
 checksum = "sha256:3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203"
-deps = ["org.jetbrains.kotlin:kotlin-stdlib:jar:@2.4.21"]
-excluded-by = ["org.jetbrains.kotlin:kotlin-stdlib <- org.jetbrains.kotlin:kotlin-compiler-embeddable@2.4.21"]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"shared/plugin-sdk" = ["test"]
-
-[[pack.java.artifact]]
-name = "org.jetbrains.kotlin:kotlin-script-runtime:jar:"
-version = "2.4.21"
-checksum = "sha256:a658cf5902a1525a06c264a5e42b437e97a6679ddeef8ca641246f270cf6a013"
+deps = ["org.jetbrains.kotlin:kotlin-stdlib:jar:@2.5.0"]
+excluded-by = ["org.jetbrains.kotlin:kotlin-stdlib <- org.jetbrains.kotlin:kotlin-compiler-embeddable@2.5.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4796,8 +4905,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jetbrains.kotlin:kotlin-stdlib:jar:"
-version = "2.4.21"
-checksum = "sha256:bd8250210584cb659847dce9cda660f8e9906e5def7fbebcea93dc6dcb6a88a3"
+version = "2.5.0"
+checksum = "sha256:6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7"
 deps = ["org.jetbrains:annotations:jar:@13.0"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -4810,10 +4919,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:jar:"
 version = "1.8.0"
 checksum = "sha256:9860906a1937490bf5f3b06d2f0e10ef451e65b95b269f22daf68a3d1f5065c5"
-deps = ["org.jetbrains.kotlin:kotlin-stdlib:jar:@2.4.21", "org.jetbrains:annotations:jar:@13.0"]
+deps = ["org.jetbrains.kotlin:kotlin-stdlib:jar:@2.5.0", "org.jetbrains:annotations:jar:@13.0"]
 excluded-by = [
-  "org.jetbrains.kotlin:kotlin-stdlib <- org.jetbrains.kotlin:kotlin-compiler-embeddable@2.4.21",
-  "org.jetbrains:annotations <- org.jetbrains.kotlin:kotlin-compiler-embeddable@2.4.21",
+  "org.jetbrains.kotlin:kotlin-stdlib <- org.jetbrains.kotlin:kotlin-compiler-embeddable@2.5.0",
+  "org.jetbrains:annotations <- org.jetbrains.kotlin:kotlin-compiler-embeddable@2.5.0",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -4846,8 +4955,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jline:jline-native:jar:"
-version = "4.3.1"
-checksum = "sha256:ff94ab4bccc3c1549444082ce07a2760cbf1ad4dae04e43508597bd802bcb231"
+version = "4.4.8"
+checksum = "sha256:606dcaa307c04080ad0d18fc150b078d84c2b7933e893434c7d7004c72ddfffc"
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4856,9 +4965,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jline:jline-reader:jar:"
-version = "4.3.1"
-checksum = "sha256:02aa899906086ce9d9c992bb05aed776045e5915a180e717dcb661fb87ab84d3"
-deps = ["org.jline:jline-terminal:jar:@4.3.1"]
+version = "4.4.8"
+checksum = "sha256:e7b290a93586d0a44fdc216290824a402c03f257eb8f662bb32c5ab7db552686"
+deps = ["org.jline:jline-terminal:jar:@4.4.8"]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4880,9 +4989,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jline:jline-terminal-jni:jar:"
-version = "4.3.1"
-checksum = "sha256:1c4873798f36412827087013e424199bced29da7c8421f3850cfe7f31f274c1c"
-deps = ["org.jline:jline-native:jar:@4.3.1", "org.jline:jline-terminal:jar:@4.3.1"]
+version = "4.4.8"
+checksum = "sha256:7b129a86bb2608eb4b3f342445a42e17c5d1a274296cda84f6cc92bbbd2abf91"
+deps = ["org.jline:jline-native:jar:@4.4.8", "org.jline:jline-terminal:jar:@4.4.8"]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4904,9 +5013,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jline:jline-terminal:jar:"
-version = "4.3.1"
-checksum = "sha256:272927363471fdbf2f38710befbfe866acc1ed3472062a8ced02b16686f27bcc"
-deps = ["org.jline:jline-native:jar:@4.3.1"]
+version = "4.4.8"
+checksum = "sha256:04eeba70db2eaef85a6c9e2a2413667833730189fd2359540ac4e9d8902becb1"
+deps = ["org.jline:jline-native:jar:@4.4.8"]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4915,9 +5024,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jooq:jooq-codegen:jar:"
-version = "3.21.9"
-checksum = "sha256:363273aa2cb7fcc320170330dad8e84627c8b4edbffb26e17e6a1628b8f9abd3"
-deps = ["org.jooq:jooq-meta:jar:@3.21.9", "org.jooq:jooq:jar:@3.21.9"]
+version = "3.21.10"
+checksum = "sha256:92689cb41113f56b5f872568776e5f270039f22bcb9d5af769a81cab5296520a"
+deps = ["org.jooq:jooq-meta:jar:@3.21.10", "org.jooq:jooq:jar:@3.21.10"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4926,9 +5035,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jooq:jooq-meta-extensions:jar:"
-version = "3.21.9"
-checksum = "sha256:19608a883d6084bbc77635b1dc1ef8007591db1d088c1d76b3162b6714ad6f8e"
-deps = ["com.h2database:h2:jar:@2.4.240", "org.jooq:jooq-meta:jar:@3.21.9"]
+version = "3.21.10"
+checksum = "sha256:6f9e9699a0967a6507023d7933fe1b6a29500d47afdfb77f2a52fd7960bafc00"
+deps = ["com.h2database:h2:jar:@2.4.240", "org.jooq:jooq-meta:jar:@3.21.10"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4937,9 +5046,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jooq:jooq-meta:jar:"
-version = "3.21.9"
-checksum = "sha256:dc29003b1fade93315294546d589373b9c5a90110e2ba3f8440c59cd3643adf0"
-deps = ["jakarta.xml.bind:jakarta.xml.bind-api:jar:@4.0.2", "org.jooq:jooq:jar:@3.21.9"]
+version = "3.21.10"
+checksum = "sha256:a943adbcdb558a54a2cbed1882761db04a26e64ab0a55ede6cf7ee7c705bf830"
+deps = ["jakarta.xml.bind:jakarta.xml.bind-api:jar:@4.0.2", "org.jooq:jooq:jar:@3.21.10"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4948,8 +5057,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jooq:jooq:jar:"
-version = "3.21.9"
-checksum = "sha256:e6cde9651d6795c8a6d3b10043c1edb1f3c2211fa28b15e6d537f078b1584583"
+version = "3.21.10"
+checksum = "sha256:e02139e3f7538b969fccc0173650462b16bf60d909732a42b6f45f48f31a90cd"
 deps = ["io.r2dbc:r2dbc-spi:jar:@1.0.0.RELEASE"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -4959,12 +5068,12 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jsonschema2pojo:jsonschema2pojo-cli:jar:"
-version = "1.3.3"
-checksum = "sha256:ff220f89484aacb82e3e64b4dc72936c3e2b530eda6c2bbdf9930530cfea3d76"
+version = "1.3.4"
+checksum = "sha256:29274e8eac186dad37ee3a9d5d8f93300961678346a924df715acc9f2927b9e3"
 deps = [
   "com.beust:jcommander:jar:@1.82",
   "com.google.code.findbugs:annotations:jar:@3.0.1u2",
-  "org.jsonschema2pojo:jsonschema2pojo-core:jar:@1.3.3",
+  "org.jsonschema2pojo:jsonschema2pojo-core:jar:@1.3.4",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -4975,59 +5084,32 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.jsonschema2pojo:jsonschema2pojo-core:jar:"
-version = "1.3.3"
-checksum = "sha256:4c20b83876de5abb2c14e429ae1785fa291d98d460374ba21d8dbc8680450dba"
+version = "1.3.4"
+checksum = "sha256:139564106baeab8d7c19975eb74d6e0f8bca73c303e75877bc9f6d494b2d7809"
 deps = [
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.22.4",
-  "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:jar:@2.21.0",
+  "com.fasterxml.jackson.core:jackson-databind:jar:@2.23.1",
+  "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:jar:@2.23.1",
+  "com.github.javaparser:javaparser-core:jar:@3.28.2",
   "com.google.code.findbugs:annotations:jar:@3.0.1u2",
   "com.google.code.findbugs:jsr305:jar:@3.0.2",
-  "com.google.code.gson:gson:jar:@2.13.2",
-  "com.google.code.javaparser:javaparser:jar:@1.0.11",
+  "com.google.code.gson:gson:jar:@2.15.0",
   "com.sun.codemodel:codemodel:jar:@2.6",
-  "commons-io:commons-io:jar:@2.21.0",
-  "jakarta.json.bind:jakarta.json.bind-api:jar:@2.0.0",
+  "commons-io:commons-io:jar:@2.22.0",
+  "jakarta.json.bind:jakarta.json.bind-api:jar:@3.0.4",
   "jakarta.validation:jakarta.validation-api:jar:@3.1.1",
   "javax.json.bind:javax.json.bind-api:jar:@1.0",
   "javax.validation:validation-api:jar:@2.0.1.Final",
-  "joda-time:joda-time:jar:@2.14.0",
-  "org.apache.commons:commons-lang3:jar:@3.20.0",
+  "joda-time:joda-time:jar:@2.15.2",
+  "org.apache.commons:commons-lang3:jar:@3.22.0",
   "org.apache.commons:commons-text:jar:@1.15.0",
-  "tools.jackson.core:jackson-databind:jar:@3.1.7",
-]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/json-schema" = ["test"]
-
-[[pack.java.artifact]]
-name = "org.jsonschema2pojo:jsonschema2pojo-core:jar:"
-version = "1.3.3"
-checksum = "sha256:4c20b83876de5abb2c14e429ae1785fa291d98d460374ba21d8dbc8680450dba"
-deps = [
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.22.4",
-  "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:jar:@2.22.4",
-  "com.google.code.findbugs:annotations:jar:@3.0.1u2",
-  "com.google.code.findbugs:jsr305:jar:@3.0.2",
-  "com.google.code.gson:gson:jar:@2.13.2",
-  "com.google.code.javaparser:javaparser:jar:@1.0.11",
-  "com.sun.codemodel:codemodel:jar:@2.6",
-  "commons-io:commons-io:jar:@2.21.0",
-  "jakarta.json.bind:jakarta.json.bind-api:jar:@2.0.0",
-  "jakarta.validation:jakarta.validation-api:jar:@3.1.1",
-  "javax.json.bind:javax.json.bind-api:jar:@1.0",
-  "javax.validation:validation-api:jar:@2.0.1.Final",
-  "joda-time:joda-time:jar:@2.14.0",
-  "org.apache.commons:commons-lang3:jar:@3.20.0",
-  "org.apache.commons:commons-text:jar:@1.15.0",
-  "tools.jackson.core:jackson-databind:jar:@3.1.7",
+  "tools.jackson.core:jackson-databind:jar:@3.3.1",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["test"]
+"plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
 name = "org.jspecify:jspecify:jar:"
@@ -5560,17 +5642,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.ow2.asm:asm-analysis:jar:"
-version = "9.10.1"
-checksum = "sha256:dede75a21306b65974ecd8f87114ff6970f09fb794157a4ca09ab25c888c2bfc"
-deps = ["org.ow2.asm:asm-tree:jar:@9.10.1"]
-licenses = ["BSD-3-Clause"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/java-compiler" = ["test"]
-
-[[pack.java.artifact]]
-name = "org.ow2.asm:asm-analysis:jar:"
 version = "9.11"
 checksum = "sha256:a1421c20978ca0a330f241b17923a751a23fb1c9423fda1aba7591bb086b01d8"
 deps = ["org.ow2.asm:asm-tree:jar:@9.11"]
@@ -5581,10 +5652,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/lint" = ["test"]
 
 [[pack.java.artifact]]
-name = "org.ow2.asm:asm-commons:jar:"
-version = "9.10.1"
-checksum = "sha256:6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895"
-deps = ["org.ow2.asm:asm-tree:jar:@9.10.1", "org.ow2.asm:asm:jar:@9.10.1"]
+name = "org.ow2.asm:asm-analysis:jar:"
+version = "9.11.1"
+checksum = "sha256:3a91769287d0a186333d6e384e5d4eec37e4b8f705dcf920ff4aea4cc452fac2"
+deps = ["org.ow2.asm:asm-tree:jar:@9.11.1"]
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5611,19 +5682,9 @@ licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/java-compiler" = ["test"]
 "server/engine" = ["main"]
 "server/pack-host" = ["main"]
-
-[[pack.java.artifact]]
-name = "org.ow2.asm:asm-tree:jar:"
-version = "9.10.1"
-checksum = "sha256:3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b"
-deps = ["org.ow2.asm:asm:jar:@9.10.1"]
-licenses = ["BSD-3-Clause"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/java-compiler" = ["test"]
 
 [[pack.java.artifact]]
 name = "org.ow2.asm:asm-tree:jar:"
@@ -5645,23 +5706,9 @@ licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/java-compiler" = ["test"]
 "server/engine" = ["main"]
 "server/pack-host" = ["main"]
-
-[[pack.java.artifact]]
-name = "org.ow2.asm:asm-util:jar:"
-version = "9.10.1"
-checksum = "sha256:1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c"
-deps = [
-  "org.ow2.asm:asm-analysis:jar:@9.10.1",
-  "org.ow2.asm:asm-tree:jar:@9.10.1",
-  "org.ow2.asm:asm:jar:@9.10.1",
-]
-licenses = ["BSD-3-Clause"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/java-compiler" = ["test"]
 
 [[pack.java.artifact]]
 name = "org.ow2.asm:asm-util:jar:"
@@ -5679,6 +5726,21 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/lint" = ["test"]
 
 [[pack.java.artifact]]
+name = "org.ow2.asm:asm-util:jar:"
+version = "9.11.1"
+checksum = "sha256:23fdffacdfc38f447cbd8b80e058f462451fa5d4709e437067d530fa6513579d"
+deps = [
+  "org.ow2.asm:asm-analysis:jar:@9.11.1",
+  "org.ow2.asm:asm-tree:jar:@9.11.1",
+  "org.ow2.asm:asm:jar:@9.11.1",
+]
+licenses = ["BSD-3-Clause"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/java-compiler" = ["test"]
+
+[[pack.java.artifact]]
 name = "org.ow2.asm:asm:jar:"
 version = "9.10.1"
 checksum = "sha256:ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb"
@@ -5686,9 +5748,7 @@ licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/java-compiler" = ["test"]
 "plugins/quarkus" = ["provided"]
-"server/toolchain" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.ow2.asm:asm:jar:"
@@ -5708,9 +5768,11 @@ licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/java-compiler" = ["test"]
 "server/engine" = ["main"]
 "server/guard" = ["main"]
 "server/pack-host" = ["main"]
+"server/toolchain" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.ow2.asm:asm:jar:"
@@ -5724,8 +5786,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.pcollections:pcollections:jar:"
-version = "4.0.1"
-checksum = "sha256:1f82766d7c3221930854033bebff5073ea46b43f27326074bbe15d148c18bfb3"
+version = "5.0.0"
+checksum = "sha256:d42da212e052cbeedfea5eb20641b74ee574bc02302c584a16718db5376fa92c"
 licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5814,10 +5876,64 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/lint" = ["test"]
 
 [[pack.java.artifact]]
+name = "org.safere:safere:jar:"
+version = "1.1.0"
+checksum = "sha256:2e5cdb15a1ada9927b5d520ec99d3f3e52a7f65d1984b7254832216330db6359"
+licenses = ["BSD-3-Clause"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/antlr" = ["processor"]
+"plugins/asyncapi" = ["processor"]
+"plugins/auditor" = ["processor"]
+"plugins/avro" = ["processor"]
+"plugins/formatter" = ["processor"]
+"plugins/generator" = ["processor"]
+"plugins/grails" = ["processor"]
+"plugins/groovy-compiler" = ["processor"]
+"plugins/hibernate" = ["processor"]
+"plugins/image-builder" = ["processor"]
+"plugins/intellij" = ["processor"]
+"plugins/java-compiler" = ["processor"]
+"plugins/javafx" = ["processor"]
+"plugins/jaxb" = ["processor"]
+"plugins/jooq" = ["processor"]
+"plugins/json-schema" = ["processor"]
+"plugins/kotlin-compiler" = ["processor"]
+"plugins/lint" = ["processor"]
+"plugins/localizer" = ["processor"]
+"plugins/micronaut" = ["processor"]
+"plugins/minified" = ["processor"]
+"plugins/openapi" = ["processor"]
+"plugins/protobuf" = ["processor"]
+"plugins/publisher" = ["processor"]
+"plugins/quarkus" = ["processor"]
+"plugins/spring-boot" = ["processor"]
+"plugins/taglib" = ["processor"]
+"plugins/test-runner" = ["processor"]
+"server/engine" = ["processor"]
+"server/guard" = ["processor"]
+"server/io" = ["processor"]
+"server/resolver" = ["processor"]
+"server/test-orchestrator" = ["processor"]
+"server/toolchain" = ["processor"]
+"shared/client-io" = ["processor"]
+"shared/core" = ["processor"]
+"shared/dynamic-surface" = ["processor"]
+"shared/guard-api" = ["processor"]
+"shared/host" = ["processor"]
+"shared/ide" = ["processor"]
+"shared/jk-api" = ["processor"]
+"shared/plugin-sdk" = ["processor"]
+"shared/sigstore" = ["processor"]
+"shared/toolchain-jdk" = ["processor"]
+"shared/wire" = ["processor"]
+
+[[pack.java.artifact]]
 name = "org.scala-lang.modules:scala-parallel-collections_3:jar:"
-version = "1.2.0"
-checksum = "sha256:de814a415584199a6e3e680319d16b25c069aa69db08938c97c04f4b28e54a84"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "1.3.0"
+checksum = "sha256:bae23c7f2eedd9c6066ececf3d686ab458b40845794f7997697f2fb8ea92b560"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5828,9 +5944,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang.modules:scala-parser-combinators_3:jar:"
-version = "2.1.0"
-checksum = "sha256:9c89c87206aab894492fcb94e380cb7db47ba32aa4977238484bff633d4d6172"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "2.5.0"
+checksum = "sha256:b0bd92c899104db8ce82b675a6bc54cfd9da80b81a6ce4c15451819dfd5b12cc"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5841,9 +5957,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang.modules:scala-xml_3:jar:"
-version = "2.0.1"
-checksum = "sha256:c649c3aa411dc7d0b8eb249ef745b08c4f931d5fb09fc2a8f2f068fcf4c54354"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "2.5.0"
+checksum = "sha256:831cf06fde3143e631db9f2b4f819b0bbecc8bf83aadb908b5bc80e406976310"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5854,8 +5970,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang:scala-library:jar:"
-version = "3.10.0"
-checksum = "sha256:b47befb29e02bbc08a10bbd387b35cf80ff9bf04fda8fdf3dda6c8ad6895f325"
+version = "3.10.1"
+checksum = "sha256:ff0a773187f827ea7b596e4f370098abc417d6a4de24858ff907bbb6af97b9a5"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5866,14 +5982,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang:scala3-compiler_3:jar:"
-version = "3.10.0"
-checksum = "sha256:51e241938950723faebe420eb4d3bd4da3a1b686f6be574ad0ff4040a6b4bc1f"
+version = "3.10.1"
+checksum = "sha256:786e93def1988c1c59d6348d335333f3624cfaee0d4191cbcc9040b46aa11992"
 deps = [
-  "org.ow2.asm:asm-commons:jar:@9.10.1",
-  "org.ow2.asm:asm-util:jar:@9.10.1",
-  "org.scala-lang:scala3-interfaces:jar:@3.10.0",
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
-  "org.scala-lang:tasty-core_3:jar:@3.10.0",
+  "org.ow2.asm:asm-commons:jar:@9.11.1",
+  "org.ow2.asm:asm-util:jar:@9.11.1",
+  "org.scala-lang:scala3-interfaces:jar:@3.10.1",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
+  "org.scala-lang:tasty-core_3:jar:@3.10.1",
   "org.scala-sbt:compiler-interface:jar:@2.0.4",
 ]
 licenses = ["Apache-2.0"]
@@ -5884,10 +6000,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang:scala3-directives-parser_3:jar:"
-version = "3.10.0"
-checksum = "sha256:2d28f3366f452296134228b0a165ca33cf9a962ae97566085ba59c8031cc2b2b"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
-excluded-by = ["org.scala-lang:scala3-library_3 <- org.scala-lang:scala3-repl_3@3.10.0"]
+version = "3.10.1"
+checksum = "sha256:25dff9d1cb98fe00cefde42374f91e6be4d9d0ee453e9fcb2d7154826964c21f"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
+excluded-by = ["org.scala-lang:scala3-library_3 <- org.scala-lang:scala3-repl_3@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5896,8 +6012,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang:scala3-interfaces:jar:"
-version = "3.10.0"
-checksum = "sha256:2293237c57462efcc200e1cf9ec7b5764c17458b3886689cc16c5ec9a5552ddf"
+version = "3.10.1"
+checksum = "sha256:a39fb9ea2bbacfc9a4c602a28bc9954fea8d2c48ee9e366fb3485160eb151dfc"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5906,9 +6022,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang:scala3-library_3:jar:"
-version = "3.10.0"
-checksum = "sha256:4daaede24ddfeea082bbed096ba0c492d99e8428632e9fd3c38f82cf7aad4b63"
-deps = ["org.scala-lang:scala-library:jar:@3.10.0"]
+version = "3.10.1"
+checksum = "sha256:de6f5d7f9175fd0c1043bb2ca26f349959e00d4c9dbfd1a1f30f6144843a3d13"
+deps = ["org.scala-lang:scala-library:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5919,15 +6035,15 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang:scala3-repl_3:jar:"
-version = "3.10.0"
-checksum = "sha256:648c00039a5b4234ba5e618fe9df615c14cd87a679d3943d915f3ccd2a451f0f"
+version = "3.10.1"
+checksum = "sha256:88cfa65d3bd8b7581de1f78bb7b02dc172e6d675d7f52a180956490143e933a7"
 deps = [
   "io.get-coursier:interface:jar:@1.0.29-M4",
-  "org.jline:jline-reader:jar:@4.3.1",
-  "org.jline:jline-terminal-jni:jar:@4.3.1",
-  "org.jline:jline-terminal:jar:@4.3.1",
-  "org.scala-lang:scala3-compiler_3:jar:@3.10.0",
-  "org.scala-lang:scala3-directives-parser_3:jar:@3.10.0",
+  "org.jline:jline-reader:jar:@4.4.8",
+  "org.jline:jline-terminal-jni:jar:@4.4.8",
+  "org.jline:jline-terminal:jar:@4.4.8",
+  "org.scala-lang:scala3-compiler_3:jar:@3.10.1",
+  "org.scala-lang:scala3-directives-parser_3:jar:@3.10.1",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -5937,9 +6053,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang:scala3-sbt-bridge:jar:"
-version = "3.10.0"
-checksum = "sha256:c74f713b223693b361a5204c2d319b926565cf394370462fe7777e20c9022439"
-deps = ["org.scala-lang:scala3-compiler_3:jar:@3.10.0", "org.scala-lang:scala3-repl_3:jar:@3.10.0"]
+version = "3.10.1"
+checksum = "sha256:5b4e5f158d08206b357ccb3d4640af7b5969d73f7b8d034cc69e88f8fa5806dc"
+deps = ["org.scala-lang:scala3-compiler_3:jar:@3.10.1", "org.scala-lang:scala3-repl_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5948,9 +6064,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-lang:tasty-core_3:jar:"
-version = "3.10.0"
-checksum = "sha256:cd8088db4457e84610cfdf0381e8c2f92f409fb565ad5d792a3bdc7d37526058"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "3.10.1"
+checksum = "sha256:536b6c5b85ee5a59986b218bc8143fd8a8b59d1bbbb218a9c780f96b1bcca6fc"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5979,15 +6095,26 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/java-compiler" = ["main", "test"]
+"plugins/java-compiler" = ["test"]
+
+[[pack.java.artifact]]
+name = "org.scala-sbt:compiler-interface:jar:"
+version = "2.1.3"
+checksum = "sha256:d991622dfb70119e62aac1d6f7c59b1de28bcaedbf374423604dadd5995d253d"
+deps = ["org.scala-sbt:util-interface:jar:@2.0.12"]
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/java-compiler" = ["main"]
 "server/engine" = ["test"]
 "server/pack-host" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:io_3:jar:"
-version = "1.12.2"
-checksum = "sha256:197c2f0d117e94004c6ad99e05595e2505dbebeabdd970257b9433e738c11296"
-deps = ["com.swoval:file-tree-views:jar:@2.1.12", "org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "1.13.6"
+checksum = "sha256:f9955a13363d10908c9f0d5e2bc9312d98f5b2bf0ed987673ce4c86f045a6d8f"
+deps = ["com.swoval:file-tree-views:jar:@2.1.12", "org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5998,8 +6125,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:launcher-interface:jar:"
-version = "1.6.0"
-checksum = "sha256:1246aef4ba5fe940b1789d2feed34b1fbb899bed246a2411b1e4d4696cbc557e"
+version = "1.7.1"
+checksum = "sha256:40a52b6d973813ae2f123ff6f4ef7ef57c71a5022aef799de24b9398aa6aa494"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -6010,11 +6137,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:sbinary_3:jar:"
-version = "0.5.1"
-checksum = "sha256:efe8db08477fc22781dbbd9b225576b4132a844820cee7ed758fdda23e9181a5"
+version = "0.6.0"
+checksum = "sha256:6c7e65a95d8dc2680687397fdd0e72c5c8e4a36ae257d5ed604fe71616d718b7"
 deps = [
-  "org.scala-lang.modules:scala-xml_3:jar:@2.0.1",
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
+  "org.scala-lang.modules:scala-xml_3:jar:@2.5.0",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
 ]
 licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6026,9 +6153,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:util-control_3:jar:"
-version = "2.0.0"
-checksum = "sha256:612281270d520a6204cfa60cad1336b207d14499b3f85a8bc9987fcff018602f"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "2.0.12"
+checksum = "sha256:cae00f03b6eda182a13e55688ea4bc2d29652e1cc8eb8138481ec27109646a29"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -6039,9 +6166,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:util-core_3:jar:"
-version = "2.0.0"
-checksum = "sha256:0797c940dcd41d3906519514abadf84ada4374046d12b5310afb27ebea41f103"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "2.0.12"
+checksum = "sha256:ee86051e4da6533a8a9bfae72e922852ab85e549e97db2a3cf980aad9fc722f6"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -6058,26 +6185,36 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/java-compiler" = ["main", "test"]
+"plugins/java-compiler" = ["test"]
+
+[[pack.java.artifact]]
+name = "org.scala-sbt:util-interface:jar:"
+version = "2.0.12"
+checksum = "sha256:96a8e0c4fea9ae089ae03cf9f4ce33d2c332e41532f9d9a055795e19a9962871"
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/java-compiler" = ["main"]
 "server/engine" = ["test"]
 "server/pack-host" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:util-logging_3:jar:"
-version = "2.0.0"
-checksum = "sha256:60110caa6473262d386cde839890fc9d219b3c1dcf8281eb8c313e5097408742"
+version = "2.0.12"
+checksum = "sha256:bc28d91a54195f5ed6c9a54ba57c26b366ffa88a80b3a4767cdbeebd366b6254"
 deps = [
-  "com.eed3si9n:sjson-new-core_3:jar:@0.15.0",
-  "com.eed3si9n:sjson-new-scalajson_3:jar:@0.15.0",
+  "com.eed3si9n:sjson-new-core_3:jar:@0.15.1",
+  "com.eed3si9n:sjson-new-scalajson_3:jar:@0.15.1",
   "com.lmax:disruptor:jar:@3.4.2",
   "org.jline:jline-native:jar:@3.27.1",
   "org.jline:jline-terminal-jni:jar:@3.27.1",
   "org.jline:jline-terminal:jar:@3.27.1",
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
   "org.scala-sbt.jline:jline:jar:@2.14.7-sbt-9a88bc413e2b34a4580c001c654d1a7f4f65bf18",
-  "org.scala-sbt:io_3:jar:@1.12.2",
-  "org.scala-sbt:util-core_3:jar:@2.0.0",
-  "org.scala-sbt:util-interface:jar:@2.0.0",
+  "org.scala-sbt:io_3:jar:@1.13.6",
+  "org.scala-sbt:util-core_3:jar:@2.0.12",
+  "org.scala-sbt:util-interface:jar:@2.0.12",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6089,9 +6226,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:util-relation_3:jar:"
-version = "2.0.0"
-checksum = "sha256:9945b3d32d81ffa813f3594ab36b389eb7e37a4274262b68cce10602654723de"
-deps = ["org.scala-lang:scala3-library_3:jar:@3.10.0"]
+version = "2.0.12"
+checksum = "sha256:93a5f64db71f08b030b2b7968592d95e73b5b994cd82a0a577b2db4439296c94"
+deps = ["org.scala-lang:scala3-library_3:jar:@3.10.1"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -6102,12 +6239,12 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:zinc-apiinfo_3:jar:"
-version = "2.0.4"
-checksum = "sha256:5295de5a1d63fda68391546ff626f718125c430daa3b4607c84541ae1a7e6449"
+version = "2.1.3"
+checksum = "sha256:38d1cadd41a93678ea39180e3f3c5fbc399b57f7773379ad6d79158e8fae2b8d"
 deps = [
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
-  "org.scala-sbt:compiler-interface:jar:@2.0.4",
-  "org.scala-sbt:zinc-classfile_3:jar:@2.0.4",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
+  "org.scala-sbt:compiler-interface:jar:@2.1.3",
+  "org.scala-sbt:zinc-classfile_3:jar:@2.1.3",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6119,13 +6256,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:zinc-classfile_3:jar:"
-version = "2.0.4"
-checksum = "sha256:ed7f56d04913befa24a6fc6018f699b566e792aa993a5166ca0a80d1580bd615"
+version = "2.1.3"
+checksum = "sha256:5b357527b07dc3b1b8146b93f5afd7c9b5f7794064dbb4ef1ec9bfa6cc0522a4"
 deps = [
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
-  "org.scala-sbt:compiler-interface:jar:@2.0.4",
-  "org.scala-sbt:io_3:jar:@1.12.2",
-  "org.scala-sbt:util-logging_3:jar:@2.0.0",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
+  "org.scala-sbt:compiler-interface:jar:@2.1.3",
+  "org.scala-sbt:io_3:jar:@1.13.6",
+  "org.scala-sbt:util-logging_3:jar:@2.0.12",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6137,13 +6274,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:zinc-classpath_3:jar:"
-version = "2.0.4"
-checksum = "sha256:9f42b1b6e28d1fa90158750964fee58aa286e7e82f7aef48bbb9d38c74465921"
+version = "2.1.3"
+checksum = "sha256:216f1b72668d523ba06c79c4f038c3e947cc642666209561772e64873c9e5647"
 deps = [
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
-  "org.scala-sbt:compiler-interface:jar:@2.0.4",
-  "org.scala-sbt:io_3:jar:@1.12.2",
-  "org.scala-sbt:launcher-interface:jar:@1.6.0",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
+  "org.scala-sbt:compiler-interface:jar:@2.1.3",
+  "org.scala-sbt:io_3:jar:@1.13.6",
+  "org.scala-sbt:launcher-interface:jar:@1.7.1",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6155,19 +6292,19 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:zinc-compile-core_3:jar:"
-version = "2.0.4"
-checksum = "sha256:39ab30c1368deea7050f18d0ab3bf570496e8cc4b6c21a2ae7506b6f25765c11"
+version = "2.1.3"
+checksum = "sha256:c96bd997a8042f8012393a0271b60ea2ac9a8666b87876651a8f3dfd11124e0f"
 deps = [
-  "org.scala-lang.modules:scala-parser-combinators_3:jar:@2.1.0",
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
-  "org.scala-sbt:compiler-interface:jar:@2.0.4",
-  "org.scala-sbt:io_3:jar:@1.12.2",
-  "org.scala-sbt:launcher-interface:jar:@1.6.0",
-  "org.scala-sbt:util-control_3:jar:@2.0.0",
-  "org.scala-sbt:util-logging_3:jar:@2.0.0",
-  "org.scala-sbt:zinc-apiinfo_3:jar:@2.0.4",
-  "org.scala-sbt:zinc-classfile_3:jar:@2.0.4",
-  "org.scala-sbt:zinc-classpath_3:jar:@2.0.4",
+  "org.scala-lang.modules:scala-parser-combinators_3:jar:@2.5.0",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
+  "org.scala-sbt:compiler-interface:jar:@2.1.3",
+  "org.scala-sbt:io_3:jar:@1.13.6",
+  "org.scala-sbt:launcher-interface:jar:@1.7.1",
+  "org.scala-sbt:util-control_3:jar:@2.0.12",
+  "org.scala-sbt:util-logging_3:jar:@2.0.12",
+  "org.scala-sbt:zinc-apiinfo_3:jar:@2.1.3",
+  "org.scala-sbt:zinc-classfile_3:jar:@2.1.3",
+  "org.scala-sbt:zinc-classpath_3:jar:@2.1.3",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6179,18 +6316,18 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:zinc-core_3:jar:"
-version = "2.0.4"
-checksum = "sha256:cea9d9114b19c9bcfe9b137f1a135d915a003a553ff27e595bd97b7949a12f62"
+version = "2.1.3"
+checksum = "sha256:69c7d9e4e8f92361bc497f2b9c4be861831562936361f65c7f9c5f4677a3d9de"
 deps = [
-  "org.scala-lang.modules:scala-parallel-collections_3:jar:@1.2.0",
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
-  "org.scala-sbt:compiler-interface:jar:@2.0.4",
-  "org.scala-sbt:io_3:jar:@1.12.2",
-  "org.scala-sbt:util-logging_3:jar:@2.0.0",
-  "org.scala-sbt:util-relation_3:jar:@2.0.0",
-  "org.scala-sbt:zinc-apiinfo_3:jar:@2.0.4",
-  "org.scala-sbt:zinc-classpath_3:jar:@2.0.4",
-  "org.scala-sbt:zinc-compile-core_3:jar:@2.0.4",
+  "org.scala-lang.modules:scala-parallel-collections_3:jar:@1.3.0",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
+  "org.scala-sbt:compiler-interface:jar:@2.1.3",
+  "org.scala-sbt:io_3:jar:@1.13.6",
+  "org.scala-sbt:util-logging_3:jar:@2.0.12",
+  "org.scala-sbt:util-relation_3:jar:@2.0.12",
+  "org.scala-sbt:zinc-apiinfo_3:jar:@2.1.3",
+  "org.scala-sbt:zinc-classpath_3:jar:@2.1.3",
+  "org.scala-sbt:zinc-compile-core_3:jar:@2.1.3",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6202,14 +6339,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:zinc-persist_3:jar:"
-version = "2.0.4"
-checksum = "sha256:174d4f169a8baf36eeead33c9485eb6f5e9c3973f4775b2c1833d1c98ec1d9f6"
+version = "2.1.3"
+checksum = "sha256:3fbf0e7ada3673482b1104b07a5d2a24bdf3a056dfd741b93b6aafd116bbe2f6"
 deps = [
-  "org.scala-lang.modules:scala-parallel-collections_3:jar:@1.2.0",
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
-  "org.scala-sbt:sbinary_3:jar:@0.5.1",
-  "org.scala-sbt:zinc-compile-core_3:jar:@2.0.4",
-  "org.scala-sbt:zinc-core_3:jar:@2.0.4",
+  "org.scala-lang.modules:scala-parallel-collections_3:jar:@1.3.0",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
+  "org.scala-sbt:sbinary_3:jar:@0.6.0",
+  "org.scala-sbt:zinc-compile-core_3:jar:@2.1.3",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6221,14 +6357,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.scala-sbt:zinc_3:jar:"
-version = "2.0.4"
-checksum = "sha256:83ef81980ff8ab819d2367b1cb23ee8df0cc2e6f4fe76b8f9cd42e70eac05bfd"
+version = "2.1.3"
+checksum = "sha256:46eb99dc9330ffb09e39d1de46253f5a98ed27732edc2129f75c1e0571ea19b5"
 deps = [
-  "org.scala-lang:scala3-library_3:jar:@3.10.0",
-  "org.scala-sbt:zinc-classfile_3:jar:@2.0.4",
-  "org.scala-sbt:zinc-compile-core_3:jar:@2.0.4",
-  "org.scala-sbt:zinc-core_3:jar:@2.0.4",
-  "org.scala-sbt:zinc-persist_3:jar:@2.0.4",
+  "org.scala-lang:scala3-library_3:jar:@3.10.1",
+  "org.scala-sbt:zinc-classfile_3:jar:@2.1.3",
+  "org.scala-sbt:zinc-compile-core_3:jar:@2.1.3",
+  "org.scala-sbt:zinc-core_3:jar:@2.1.3",
+  "org.scala-sbt:zinc-persist_3:jar:@2.1.3",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6267,7 +6403,7 @@ name = "org.slf4j:slf4j-api:jar:"
 version = "2.0.18"
 checksum = "sha256:44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55"
 licenses = ["MIT"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.1.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -6292,8 +6428,6 @@ licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"server/engine" = ["main"]
-"server/toolchain" = ["main"]
 "shared/guard-api" = ["provided", "test"]
 
 [[pack.java.artifact]]
@@ -6306,7 +6440,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.artifact.members]
 "plugins/formatter" = ["main"]
 "plugins/lint" = ["test"]
+"server/engine" = ["main"]
 "server/pack-host" = ["main"]
+"server/toolchain" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.slf4j:slf4j-nop:jar:"
@@ -6356,8 +6492,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.xmlresolver:xmlresolver:jar:"
-version = "5.3.3"
-checksum = "sha256:1fe4d5b92f708dcdb82dbce12919e0171e6b5ca62c6dca6220483625098feb5f"
+version = "6.1.0"
+checksum = "sha256:bf787a469cfc591e3a896dc8ef388c2c8bce11500cc7d37aed16113728382033"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -6366,23 +6502,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.xmlresolver:xmlresolver:jar:data"
-version = "5.3.3"
-checksum = "sha256:b0c487ad2f3e558be8d829c916d2458d10aca6a5bafa7a4d0524b70845e48a5c"
+version = "6.1.0"
+checksum = "sha256:1d6e4db99401ae8ba3c390ab7cb4d794a46084e1a36bdcafae91e2338e7c5b0d"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/lint" = ["test"]
-
-[[pack.java.artifact]]
-name = "org.yaml:snakeyaml:jar:"
-version = "2.4"
-checksum = "sha256:ef779af5d29a9dde8cc70ce0341f5c6f7735e23edff9685ceaa9d35359b7bb7f"
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
 name = "org.yaml:snakeyaml:jar:"
@@ -6393,11 +6519,66 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["provided", "test"]
+"plugins/json-schema" = ["test"]
+
+[[pack.java.artifact]]
+name = "org.yaml:snakeyaml:jar:"
+version = "2.7"
+checksum = "sha256:2e194eba45a67dee19a4e272f4a04b18de8054e9f598b094382f6dae0b0e4b5e"
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/antlr" = ["processor"]
+"plugins/asyncapi" = ["processor"]
+"plugins/auditor" = ["processor"]
+"plugins/avro" = ["processor"]
+"plugins/formatter" = ["processor"]
+"plugins/generator" = ["processor"]
+"plugins/grails" = ["processor"]
+"plugins/groovy-compiler" = ["processor"]
+"plugins/hibernate" = ["processor"]
+"plugins/image-builder" = ["processor"]
+"plugins/intellij" = ["processor"]
+"plugins/java-compiler" = ["processor"]
+"plugins/javafx" = ["processor"]
+"plugins/jaxb" = ["processor"]
+"plugins/jooq" = ["processor"]
+"plugins/json-schema" = ["processor"]
+"plugins/kotlin-compiler" = ["processor"]
+"plugins/lint" = ["processor"]
+"plugins/localizer" = ["processor"]
+"plugins/micronaut" = ["processor"]
+"plugins/minified" = ["processor"]
+"plugins/openapi" = ["processor"]
+"plugins/protobuf" = ["processor"]
+"plugins/publisher" = ["processor"]
+"plugins/quarkus" = ["processor"]
+"plugins/spring-boot" = ["processor"]
+"plugins/taglib" = ["processor"]
+"plugins/test-runner" = ["processor"]
+"server/engine" = ["processor"]
+"server/guard" = ["processor"]
+"server/io" = ["processor"]
+"server/resolver" = ["processor"]
+"server/test-orchestrator" = ["processor"]
+"server/toolchain" = ["processor"]
+"shared/client-io" = ["processor"]
+"shared/core" = ["processor"]
+"shared/dynamic-surface" = ["processor"]
+"shared/guard-api" = ["processor"]
+"shared/host" = ["processor"]
+"shared/ide" = ["processor"]
+"shared/jk-api" = ["processor"]
+"shared/plugin-sdk" = ["processor"]
+"shared/sigstore" = ["processor"]
+"shared/toolchain-jdk" = ["processor"]
+"shared/wire" = ["processor"]
 
 [[pack.java.artifact]]
 name = "tools.jackson.core:jackson-core:jar:"
-version = "3.1.7"
-checksum = "sha256:7608c367fd8a92666d28711519599543c180298259963184ce04d2947a8f71e7"
+version = "3.3.1"
+checksum = "sha256:8a5fb3771f8ead7123bde52b5cf8d704e2e528547f0a67a1cf12b459971226eb"
 licenses = ["Apache-2.0"]
 pinned-by = "jk.toml:tools-jackson-core"
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -6408,11 +6589,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "tools.jackson.core:jackson-databind:jar:"
-version = "3.1.7"
-checksum = "sha256:48c781de87e2016e1f0d973748a27130f11643e7ac080173f40e2d9669d84be3"
+version = "3.3.1"
+checksum = "sha256:da2c7a89502cec02cbfaa725a27ea7fe7b3668f01040f1fd8be0de739b7994a0"
 deps = [
-  "com.fasterxml.jackson.core:jackson-annotations:jar:@2.22",
-  "tools.jackson.core:jackson-core:jar:@3.1.7",
+  "com.fasterxml.jackson.core:jackson-annotations:jar:@2.23",
+  "tools.jackson.core:jackson-core:jar:@3.3.1",
 ]
 licenses = ["Apache-2.0"]
 pinned-by = "jk.toml:tools-jackson-databind"
@@ -6425,139 +6606,139 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.members]
 
 [pack.java.members."plugins/antlr"]
-digest = "sha256:a1ae4efa9645a53f75382fab8de46172212995f41d2905abaeccbb59391cfde2"
+digest = "sha256:ff0fd2d7b64db3a1132cc65d4ab81404ac364fa26adeec732d588c5377d3184e"
 
 [pack.java.members."plugins/asyncapi"]
-digest = "sha256:1c4a59c8aeee3ddeeee124de11e4c67a3ad6de546d06ae8f8704b883d2fcf138"
+digest = "sha256:1461d0c82d313a64fab984c9f6514a2d0a9244bc6cd547fbf906e6f83febfd39"
 
 [pack.java.members."plugins/auditor"]
-digest = "sha256:b096d8a4bd25bc9936d377b7b4763317a9ff706554a9b285d8be2a3642b296ec"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."plugins/avro"]
-digest = "sha256:28a6d7b2ab0ffec8034f409870305f6b1de40a1253b64af8a150f6625e588cb8"
+digest = "sha256:6fb04c168591a980f3421f54409fc199785c1680b1e5b1e17f8680cfb2dd69af"
 
 [pack.java.members."plugins/formatter"]
-digest = "sha256:bf204b4c5e56c51da229ce6ebf86212db2ae56404fb4099ec470575dcc853042"
+digest = "sha256:3687401d3c57b0d0aeb7f532e8e334e0c4729957d88419ee831e4c3bf28fa04f"
 
 [pack.java.members."plugins/generator"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/grails"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/groovy-compiler"]
-digest = "sha256:2824c309090a8febbcc77d3932d99383ebc83fa7b49e743f7a0ec4f0d7e56c24"
+digest = "sha256:ca81b20dd04dd04d429689bf443523a2b20cda0d5ac475012f7555ce70ffa4bb"
 
 [pack.java.members."plugins/hibernate"]
-digest = "sha256:c29fb86e5ec4ceb376b127aab84a1ad2cdcfbcd399d82b48111dc6ad1b21cbb4"
+digest = "sha256:5cd8897f3c237a7965a605c674c18df96b42fe46ee7d5ed947bdf9f699523824"
 
 [pack.java.members."plugins/image-builder"]
-digest = "sha256:3a0fe0ed73b23c41dac72135f614c33cc14649e6ef315ac7edcfd458cbcb62b6"
+digest = "sha256:b35cf609b6ad054dd788a3fa7818e508c44eaadddaa35f3ddbd02c9cb83c59f4"
 
 [pack.java.members."plugins/intellij"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/java-compiler"]
-digest = "sha256:4a6e4229c4eb007873a2023d5a7738969a388cde480d6003bc9ac9566130e089"
+digest = "sha256:b68d65b482ba8594e19e336c85e9c3b433061ad268090726689c9bd9c19238d3"
 
 [pack.java.members."plugins/javafx"]
-digest = "sha256:74fb73c1c7c766b476c413756f3f999af91c742ccf2cda4d38c170341c20e123"
+digest = "sha256:2ee9e2b8614b0e862f642a5f40c5c294039ad10a3c407b0f3998e97d73fcf0b4"
 
 [pack.java.members."plugins/jaxb"]
-digest = "sha256:ada610f862958e14f14c3f104a233164fb56df9068724bdd623fad33d62295c6"
+digest = "sha256:9d62d6079e50e06129e9b102c7097331b4ce1bc9a24013fd4d07bbb1d835af8e"
 
 [pack.java.members."plugins/jooq"]
-digest = "sha256:6d2991c2ba369e2867ff1002889300d920e2e39c26273de0e5d531ee79e4d65e"
+digest = "sha256:44f6d4907292403fd845c77aa2e7ad724c4990a29eb249c40e44a9dfb0e79f18"
 
 [pack.java.members."plugins/json-schema"]
-digest = "sha256:8b72ea514c2d9163dc7bde86feaa16e8be7b9de04ab7fcf1cd8373ac163fdd46"
+digest = "sha256:80bad0dd725a5800ab42625ac42e083ef517653072e93d04644ac1656b299cc9"
 
 [pack.java.members."plugins/kotlin-compiler"]
-digest = "sha256:380476e6dc719cdef97522293873539d3a6d7d5d66ebad3c5914d5713ea03af8"
+digest = "sha256:21ad3bd1dcbaef0956f8dd08ea9a7ce9b63141361eb7be9bc7dd7fb6f13fb3f0"
 
 [pack.java.members."plugins/lint"]
-digest = "sha256:605d4ccc0ae11556753708c3041ece7d7784aa5f5053e64c8c4a9b0a0ae21b99"
+digest = "sha256:a76444ade7bc2d05bf2f88c1f87db61404b24363e1a4369278fcc6098646edd0"
 
 [pack.java.members."plugins/localizer"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/micronaut"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/minified"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/openapi"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/protobuf"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/publisher"]
-digest = "sha256:bdc565397fb8eed697ec4fca6dd59885dc994275860f45fdfbaf2d8969b0293a"
+digest = "sha256:207aa679fd7082f9b4d47280dda34c99e36e1348b991a37c9d1b5ff85d376ae4"
 
 [pack.java.members."plugins/quarkus"]
-digest = "sha256:4a61f1e009bd35518b77addb41e3abe60b678ca9f4810a4234c80166048e5e66"
+digest = "sha256:177ab7283024b6f4292cf41d01320fd2a47fe4f89748fd5d19cf751759ad2899"
 
 [pack.java.members."plugins/spring-boot"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/taglib"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/test-runner"]
-digest = "sha256:d9d2701fc590e2edab984955e15b3d9bc26e4b091cb2396e4b4f2d6c98f5ace4"
+digest = "sha256:3f1d9256c054d2df90a6aebc3341bcdc5f2a6851299c4337b9ee1e4b6d0848f4"
 
 [pack.java.members."server/engine"]
-digest = "sha256:029275a3fa7e16c95219894d5ebe6bfe338eebd91695759d64a291d2524eeb9d"
+digest = "sha256:4a322dfa85c251c1e1ec0dc26e27ce06290c2f8833e330a9f91476f784de856d"
 
 [pack.java.members."server/guard"]
-digest = "sha256:afd835da6f7ab5958b7aa02c6dad583a352edfc39d81de6c8821b6b35977166f"
+digest = "sha256:f911b0c94b2ce616a9f02ab5dc4268596cac2cce0373e33383b69886aa32b57c"
 
 [pack.java.members."server/io"]
-digest = "sha256:b096d8a4bd25bc9936d377b7b4763317a9ff706554a9b285d8be2a3642b296ec"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."server/pack-host"]
-digest = "sha256:95436b385253cc7f6132be65b8099ed27e84b584507745be2c51829b09c94748"
+digest = "sha256:d549ab87a996e13243adafb41933e17c4b2ae745a3d16370f06c646a5eb57561"
 
 [pack.java.members."server/resolver"]
-digest = "sha256:bd11c8cf91fb9032620869bc70dd65cd5dde5783c78e60c72763605a5f289781"
+digest = "sha256:e9e3a63dee47e25471978fc14755e5de0fcab49ce0ad7df46171e58b4a50d833"
 
 [pack.java.members."server/test-orchestrator"]
-digest = "sha256:b096d8a4bd25bc9936d377b7b4763317a9ff706554a9b285d8be2a3642b296ec"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."server/toolchain"]
-digest = "sha256:71151dd8adad649a3f4e0756465058c28a84d830e8029dacc23a625154cf28d6"
+digest = "sha256:f7df07d446e19cb3a535be6e8d84faad00fc317fcd2f6bd14a46224653a204da"
 
 [pack.java.members."shared/client-io"]
-digest = "sha256:61aaa09c65be868eed42a0a02703a6ca46185da0a140e778a341119a7ac3ee8b"
+digest = "sha256:eadd8a9d84cbbf0816b74f45305b184549546e4d61770d1a340897409cea96d3"
 
 [pack.java.members."shared/core"]
-digest = "sha256:d2b7f82d3f12ed967679351bd6323126638f62b5fd8def0915e8586dc498588d"
+digest = "sha256:4581be6421a8f3afe363e95c172e8078c2006f632e719d322b85da52dd546568"
 
 [pack.java.members."shared/dynamic-surface"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."shared/guard-api"]
-digest = "sha256:30e31f4123088c20c3ec162e7751762df47214e5fb3ce5801f9feeb286cc22bd"
+digest = "sha256:f54351fa503ae8c915dd091466895c34ea7e43020b288f65ae3c8a3ce8c024dd"
 
 [pack.java.members."shared/host"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."shared/ide"]
-digest = "sha256:b096d8a4bd25bc9936d377b7b4763317a9ff706554a9b285d8be2a3642b296ec"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."shared/jk-api"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."shared/plugin-sdk"]
-digest = "sha256:f361a19476080673a5919a1df510c9cbd201a5d7af61253b7d1c2c799de316e2"
+digest = "sha256:2fafacd594dbc2f46261df31c5523611dad7729bceb79e3c68f739d3281fbb29"
 
 [pack.java.members."shared/sigstore"]
-digest = "sha256:6e96d245d6ba158390dfe5a669e71eb0894da984695c8d3701517ffdbc9702f8"
+digest = "sha256:0feebf7bc9dd6a32edffe8d661a7192543b4295d2c9e4e165ed10a86746b149c"
 
 [pack.java.members."shared/toolchain-jdk"]
-digest = "sha256:b096d8a4bd25bc9936d377b7b4763317a9ff706554a9b285d8be2a3642b296ec"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."shared/wire"]
-digest = "sha256:2f819ddbe62954b61468edcb23ed3bb7eb25f0aee110c9ebc073bbed074eb569"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
