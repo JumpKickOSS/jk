@@ -16,6 +16,7 @@ import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.MavenLayout;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.Pom;
+import cc.jumpkick.repo.PomParseException;
 import cc.jumpkick.repo.RepoArtifactResolver;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.SpdxLicenses;
@@ -447,17 +448,12 @@ final class LockfileAssembler {
             // Jar miss for a bare-GA dep whose POM packaging is aar: probe packaging
             // only on miss — the warm path stays probe-free — and rewrite to .aar
             // instead of silently writing a checksum-less row.
-            try {
-                if ("aar".equals(pomBuilder.build(coord).packaging())) {
-                    coord = new Coordinate(coord.group(), coord.artifact(), coord.version(), null, "aar");
-                    packageName = PackageId.of(coord.group(), coord.artifact(), "aar", "")
-                            .key();
-                    artifactFile = coord.artifact() + "-" + coord.version() + ".aar";
-                    hit = group.tryFetchArtifact(coord, abort).orElse(null);
-                }
-            } catch (Exception e) {
-                // no POM / unparseable — keep the jar coordinate
-                Log.debug("toArtifact: no POM / unparseable", e);
+            if (packagedAsAar(coord, pomBuilder)) {
+                coord = new Coordinate(coord.group(), coord.artifact(), coord.version(), null, "aar");
+                packageName =
+                        PackageId.of(coord.group(), coord.artifact(), "aar", "").key();
+                artifactFile = coord.artifact() + "-" + coord.version() + ".aar";
+                hit = group.tryFetchArtifact(coord, abort).orElse(null);
             }
         }
         if (hit != null) {
@@ -511,6 +507,17 @@ final class LockfileAssembler {
                         pinnedBy,
                         mod.excluded())
                 .withLicenses(licensesOf(coord, pomBuilder));
+    }
+
+    /** Whether {@code coord}'s POM says {@code aar}; false when there is none or it does not read as one. */
+    private static boolean packagedAsAar(Coordinate coord, EffectivePomBuilder pomBuilder)
+            throws IOException, InterruptedException {
+        try {
+            return "aar".equals(pomBuilder.build(coord).packaging());
+        } catch (MavenRepo.ArtifactNotFoundException | PomParseException e) {
+            Log.debug("no POM names the packaging of " + coord, e);
+            return false;
+        }
     }
 
     /**
@@ -592,10 +599,11 @@ final class LockfileAssembler {
     }
 
     /** The licences {@code coord}'s effective POM declares, as SPDX ids where they map; null when it cannot be read. */
-    private static @Nullable List<String> licensesOf(Coordinate coord, EffectivePomBuilder pomBuilder) {
+    private static @Nullable List<String> licensesOf(Coordinate coord, EffectivePomBuilder pomBuilder)
+            throws InterruptedException {
         try {
             return SpdxLicenses.of(pomBuilder.build(coord).licenses());
-        } catch (Exception e) {
+        } catch (IOException | RuntimeException e) {
             Log.debug("licensesOf: no POM / unparseable, licences not recorded", e);
             return null;
         }
@@ -606,24 +614,26 @@ final class LockfileAssembler {
      * {@code pom}, or a relocation stub, whose POM points at the target and stands beside no jar
      * of its own.
      */
-    private static boolean isPomOnlyPackage(Coordinate coord, EffectivePomBuilder pomBuilder) {
+    private static boolean isPomOnlyPackage(Coordinate coord, EffectivePomBuilder pomBuilder)
+            throws IOException, InterruptedException {
         if (coord.type() != null && "pom".equalsIgnoreCase(coord.type())) {
             return true;
         }
         try {
             Pom.Relocation moved = pomBuilder.build(coord).relocation();
             return moved != null && moved.redirects(coord);
-        } catch (Exception e) {
+        } catch (MavenRepo.ArtifactNotFoundException | PomParseException e) {
             Log.debug("isPomOnlyPackage: no POM / unparseable, the jar is asked for", e);
             return false;
         }
     }
 
     /** True when the POM of {@code coord} declares {@code packaging=pom}: a BOM, an aggregator, or an assembly beside its jar. */
-    private static boolean pomPackaged(Coordinate coord, EffectivePomBuilder pomBuilder) {
+    private static boolean pomPackaged(Coordinate coord, EffectivePomBuilder pomBuilder)
+            throws IOException, InterruptedException {
         try {
             return "pom".equalsIgnoreCase(pomBuilder.build(coord).packaging());
-        } catch (Exception e) {
+        } catch (MavenRepo.ArtifactNotFoundException | PomParseException e) {
             Log.debug("pomPackaged: no POM / unparseable", e);
             return false;
         }
