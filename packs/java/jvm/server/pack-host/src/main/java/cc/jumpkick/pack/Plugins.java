@@ -324,13 +324,23 @@ final class Plugins {
             List<Object> compileInputs,
             List<Object> testCompileInputs,
             List<Object> testJvmInputs,
+            StepJvmArgs.Tools testJvmTools,
             boolean oneTestJvm,
             @Nullable String classesAction,
             List<String> problems,
             List<String> nativeOnly,
             List<String> errors) {
-        static final Planned NONE =
-                new Planned(List.of(), List.of(), List.of(), List.of(), false, null, List.of(), List.of(), List.of());
+        static final Planned NONE = new Planned(
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                new StepJvmArgs.Tools(),
+                false,
+                null,
+                List.of(),
+                List.of(),
+                List.of());
     }
 
     /**
@@ -390,6 +400,7 @@ final class Plugins {
         List<Object> compileIns = new ArrayList<>();
         List<Object> testCompileIns = new ArrayList<>();
         List<Object> testJvmIns = new ArrayList<>();
+        StepJvmArgs.Tools testJvmTools = new StepJvmArgs.Tools();
         boolean oneTestJvm = false;
         String classesAction = null;
         List<String> problems = new ArrayList<>();
@@ -491,6 +502,7 @@ final class Plugins {
                                         : transform ? "compile" : check(step) ? "check" : "generate"));
                 StepJvmArgs.planned(step, stepId, step.contributesTestJvmArgs(), ROLE_TEST_JVM_ARGS, testJvmIns);
                 StepJvmArgs.planned(step, stepId, step.contributesTestClasspath(), ROLE_TEST_CLASSPATH, testJvmIns);
+                if (feedsTestJvm(step)) testJvmTools.add(extras, keyed);
                 if (step.oneTestJvm()) oneTestJvm = true;
                 for (String rel : step.contributesSources()) {
                     compileIns.add(J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
@@ -510,12 +522,16 @@ final class Plugins {
                 compileIns,
                 testCompileIns,
                 testJvmIns,
+                testJvmTools,
                 oneTestJvm,
                 classesAction,
                 problems,
                 nativeOnly,
                 errors);
     }
+
+    /** What the key's line of a tool, by its content, starts with. */
+    static final String TOOL = "tool:";
 
     /**
      * The tools {@code step} reads, fetched as the lock pins them and keyed by their bytes in
@@ -538,14 +554,14 @@ final class Plugins {
         for (Map.Entry<String, Path> t :
                 tools.fetch(deps, JkStores.storeCas(), lock, repos).entrySet()) {
             extras.put(t.getKey(), t.getValue().toString());
-            keyed.add("tool:" + t.getKey() + "=" + picked.readTool(t.getValue()));
+            keyed.add(TOOL + t.getKey() + "=" + picked.readTool(t.getValue()));
         }
         for (LockClosures.Repo closure :
                 tools.lockClosures(b, m.dir(), JkStores.storeCas(), lock, plugin, step.name(), repos)) {
             Path repo = closure.materialize();
             picked.readToolDirectory(repo);
             extras.put(closure.extra(), repo.toString());
-            keyed.add("tool:" + closure.token());
+            keyed.add(TOOL + closure.token());
         }
         return extras;
     }
@@ -1178,7 +1194,7 @@ final class Plugins {
                         b, m.dir(), JkStores.storeCas(), r.lock(), repos)
                 .entrySet()) {
             extras.put(t.getKey(), t.getValue().toString());
-            keyed.add("tool:" + t.getKey() + "=" + picked.readTool(t.getValue()));
+            keyed.add(TOOL + t.getKey() + "=" + picked.readTool(t.getValue()));
         }
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_PACKAGE, null, id)
