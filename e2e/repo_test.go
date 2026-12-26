@@ -21,8 +21,14 @@ const nestedEnv = "JK_E2E_NESTED"
 // copyRepo copies this repository's working tree (tracked and untracked files, not ignored ones)
 // to a temporary directory, so nothing here touches the checkout. It leaves out the root jk.toml and
 // its lock: the copy is the Go module alone, a project with no jk.toml, and not the workspace whose
-// dashboard installs npm packages from the network (scripts/ci/web.sh builds that one).
+// dashboard installs npm packages from the network (TestJkBuildsItselfWithItsDashboard's).
 func copyRepo(t *testing.T) string {
+	t.Helper()
+	return copyWorkspace(t, "jk.toml", "jk-lock.toml")
+}
+
+// copyWorkspace is copyRepo but for the files named, relative to the root, which it leaves out.
+func copyWorkspace(t *testing.T, without ...string) string {
 	t.Helper()
 	root, err := repoRoot()
 	if err != nil {
@@ -36,7 +42,7 @@ func copyRepo(t *testing.T) string {
 	}
 	dst := filepath.Join(t.TempDir(), "jkd")
 	for _, rel := range files {
-		if rel == "jk.toml" || rel == "jk-lock.toml" {
+		if slices.Contains(without, rel) {
 			continue
 		}
 		src := filepath.Join(root, filepath.FromSlash(rel))

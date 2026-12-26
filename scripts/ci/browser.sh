@@ -3,6 +3,8 @@
 # real jkd in a private home, with a small Go project and, where the Java pack is assembled, a Java
 # one. It wants what scripts/ci/web.sh leaves: web/node_modules and web/dist, which the jk it builds
 # embeds. Where no browser starts it skips and says why (the last line it prints begins `browser:`).
+# Beside it, that jk builds this repository, dashboard and all, and the jk it built serves the page
+# (npm's packages come from the network).
 #
 #   scripts/ci/browser.sh
 #
@@ -16,7 +18,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 log=$(mktemp "${TMPDIR:-${RUNNER_TEMP:-/var/tmp}}/jk-browser.XXXXXX") || exit 2
 trap 'rm -f "$log"' EXIT
-JK_FORGE_CLI=0 go test -tags browser ./e2e -run '^TestDashboardInABrowser$' -count=1 -v -timeout 25m 2>&1 | tee "$log"
+JK_FORGE_CLI=0 go test -tags browser ./e2e -run '^(TestDashboardInABrowser|TestJkBuildsItselfWithItsDashboard)$' -count=1 -v -timeout 25m 2>&1 | tee "$log"
 rc=${PIPESTATUS[0]}
 if [ "$rc" -ne 0 ]; then
   echo "browser: FAILED"

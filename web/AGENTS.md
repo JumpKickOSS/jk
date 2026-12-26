@@ -78,7 +78,8 @@ the change broke. Never write a type of the wire by hand.
 
 `jk build` at the root builds this member, then the Go module that embeds it. `jk test -m web` runs
 the type check, ESLint (a warning fails) and Vitest; `scripts/ci/web.sh --test` does so with the
-released jk that CI and the release use.
+released jk that CI and the release use. `jk dev` (`CONTRIBUTING.md`) shows an edit on the page at
+once, over a jkd of this tree.
 
 `scripts/ci/browser.sh` opens the page of the last build in a real browser (Playwright): a test there
 fails on any error in the console, a refusal by the content policy and a request to another origin.
