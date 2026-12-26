@@ -165,6 +165,7 @@ func (p *Pipeline) Maintain(ctx context.Context, force bool) (MaintainReport, er
 	p.maint.mu.Lock()
 	defer p.maint.mu.Unlock()
 	p.scratch.Sweep(ctx, time.Now())
+	p.forgetGone(time.Now())
 	last := readLastPass(p.lastPassPath())
 	vol, verr := p.volume()
 	limit, lerr := ReadCacheLimit(p.cfg.Home, p.getenv, vol, verr)
@@ -577,7 +578,7 @@ func (p *Pipeline) letGo(root string) {
 	p.holdMu.Lock()
 	defer p.holdMu.Unlock()
 	for h, release := range p.holds {
-		if h == root || strings.HasPrefix(h, root+string(filepath.Separator)) {
+		if osfile.Holds(root, h) {
 			release()
 			delete(p.holds, h)
 		}

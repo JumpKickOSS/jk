@@ -53,18 +53,11 @@ public final class TaglibPreset implements Plugin, BuildExtension {
             inputs.add(dir + "/**/*.jelly");
             args.add("${module.dir}/" + dir);
         }
-        return new GeneratorEntry(
-                "taglib",
-                null,
-                null,
-                TaglibMain.class.getName(),
-                inputs,
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/taglib",
-                classpath,
-                List.of(),
-                null);
+        return GeneratorEntry.named("taglib")
+                .main(TaglibMain.class.getName())
+                .inputs(inputs)
+                .args(args)
+                .classpath(classpath)
+                .build();
     }
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.antlr;
 
+import cc.jumpkick.generate.ToolMain;
 import java.io.File;
-import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -42,14 +42,14 @@ public final class AntlrMain {
         List<Path> grammars = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--out" -> out = value(args, ++i);
-                case "--src" -> src = value(args, ++i);
-                case "--lib" -> lib = value(args, ++i);
-                case "--package" -> pkg = value(args, ++i);
+                case "--out" -> out = ToolMain.value(args, ++i);
+                case "--src" -> src = ToolMain.value(args, ++i);
+                case "--lib" -> lib = ToolMain.value(args, ++i);
+                case "--package" -> pkg = ToolMain.value(args, ++i);
                 case "--no-listener" -> toolArgs.set(0, "-no-listener");
                 case "--visitor" -> toolArgs.set(1, "-visitor");
-                case "--encoding" -> toolArgs.addAll(List.of("-encoding", value(args, ++i)));
-                case "--arg" -> toolArgs.add(value(args, ++i));
+                case "--encoding" -> toolArgs.addAll(List.of("-encoding", ToolMain.value(args, ++i)));
+                case "--arg" -> toolArgs.add(ToolMain.value(args, ++i));
                 default -> {
                     if (args[i].startsWith("--")) throw new IllegalArgumentException("unknown option " + args[i]);
                     grammars.add(Path.of(args[i]).toAbsolutePath().normalize());
@@ -110,17 +110,7 @@ public final class AntlrMain {
         ClassLoader loader = AntlrMain.class.getClassLoader();
         Class<?> toolType = Class.forName(TOOL, true, loader);
         Object tool = toolType.getConstructor(String[].class).newInstance((Object) argv.toArray(String[]::new));
-        try {
-            toolType.getMethod("processGrammarsOnCommandLine").invoke(tool);
-        } catch (InvocationTargetException e) {
-            if (e.getCause() instanceof Exception cause) throw cause;
-            throw e;
-        }
+        ToolMain.invoke(toolType.getMethod("processGrammarsOnCommandLine"), tool);
         return (int) toolType.getMethod("getNumErrors").invoke(tool);
-    }
-
-    private static String value(String[] args, int at) {
-        if (at >= args.length) throw new IllegalArgumentException(args[at - 1] + " needs a value");
-        return args[at];
     }
 }

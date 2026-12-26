@@ -1,11 +1,11 @@
 package gopack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"go/version"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -401,7 +402,7 @@ func (h *HTTPIndex) Releases(ctx context.Context) ([]Release, error) {
 			}
 		}
 	}
-	data, ferr := h.fetch(ctx)
+	data, ferr := packsdk.FetchIndex(ctx, h.Client, cmp.Or(h.URL, IndexURL))
 	if ferr == nil {
 		rs, err := ParseReleases(data)
 		if err == nil {
@@ -419,30 +420,6 @@ func (h *HTTPIndex) Releases(ctx context.Context) ([]Release, error) {
 		}
 	}
 	return nil, ferr
-}
-
-func (h *HTTPIndex) fetch(ctx context.Context) ([]byte, error) {
-	u := h.URL
-	if u == "" {
-		u = IndexURL
-	}
-	c := h.Client
-	if c == nil {
-		c = &http.Client{Timeout: 30 * time.Second}
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", u, resp.Status)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 }
 
 // DownloadFor is the archive of release ver for platform p, as the daemon's installer wants it:

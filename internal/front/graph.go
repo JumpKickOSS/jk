@@ -1,6 +1,7 @@
 package front
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -210,13 +211,13 @@ func memberStatus(m graphsvc.MemberStatus) protocol.GraphMemberStatus {
 			ms.Note += "; " + m.Again
 		}
 		if m.Pending {
-			ms.Note += " (" + firstNonEmpty(m.Progress, "exact pass pending") + ")"
+			ms.Note += " (" + cmp.Or(m.Progress, "exact pass pending") + ")"
 			p := wirePass(m.Pass)
 			p.Member = m.Dir
 			ms.Pass = &p
 		}
 	case m.Pending:
-		ms.Note = firstNonEmpty(m.Progress, "exact pass pending")
+		ms.Note = cmp.Or(m.Progress, "exact pass pending")
 		p := wirePass(m.Pass)
 		p.Member = m.Dir
 		ms.Pass = &p
@@ -265,15 +266,6 @@ func statusTier(st graphsvc.Status) string {
 		return "exact"
 	}
 	return "mixed"
-}
-
-func firstNonEmpty(s ...string) string {
-	for _, x := range s {
-		if x != "" {
-			return x
-		}
-	}
-	return ""
 }
 
 // touchedMembers is the members of the never-compiled files the question asked with ctx touches

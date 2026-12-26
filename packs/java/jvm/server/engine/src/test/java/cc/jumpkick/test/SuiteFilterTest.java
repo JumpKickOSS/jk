@@ -4,8 +4,12 @@ package cc.jumpkick.test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.model.DeclaredSuite;
+import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.SuiteSettings;
+import cc.jumpkick.orchestrator.SuiteChoice;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -254,6 +258,30 @@ class SuiteFilterTest {
                 .as("no tag suite selected: one launch")
                 .extracting(SuiteFilter.Launch::suites)
                 .containsExactly(Set.of("test", "e2e"));
+    }
+
+    /** The wall and the grouping go by one rule: the launch the default suite is in is always walled. */
+    @Test
+    void the_default_suites_launch_is_the_fast_tier_whatever_is_selected() {
+        JkBuild project = JkBuildParser.parse("""
+                name = "m"
+                version = "1.0.0"
+
+                [test.suites.slow]
+                tags = ["slow"]
+
+                [java.test.suites.api]
+                classes = ["*Api"]
+                """);
+        List<String> selected = List.of("test", "slow", "api", "integration", "e2e");
+        List<SuiteFilter.Launch> launches =
+                SuiteFilter.launches(selected, project.build().runSuites());
+        assertThat(launches).extracting(SuiteFilter.Launch::suites).contains(Set.of("test", "api", "e2e"));
+        for (SuiteFilter.Launch launch : launches) {
+            assertThat(SuiteChoice.fastTier(launch.suites(), TestSelection.DEFAULT, project))
+                    .as("%s", launch.suites())
+                    .isEqualTo(launch.suites().contains("test"));
+        }
     }
 
     @Test

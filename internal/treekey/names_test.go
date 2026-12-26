@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/fstamp"
 )
 
 // TestNames: the names digest moves when an entry is made, removed, renamed or changes kind, at
@@ -124,5 +126,33 @@ func TestNames(t *testing.T) {
 	defer func() { namesMax = NamesLimit }()
 	if _, err := Names(root, "none", nil); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("past the limit: %v, want ErrTooLarge", err)
+	}
+}
+
+// A listing slow enough to carry a directory out of its racy window is not remembered: an entry
+// made in the same tick while it was read moves no stamp.
+func TestSlowListingIsNotRemembered(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Changed a moment from now, so the test's own pace does not take it out of its window first.
+	at := time.Now().Add(200 * time.Millisecond)
+	if err := os.Chtimes(root, at, at); err != nil {
+		t.Fatal(err)
+	}
+	st, _, err := fstamp.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow := func(string, string, bool) bool {
+		time.Sleep(time.Until(at) + fstamp.WindowFor(st) + 50*time.Millisecond)
+		return false
+	}
+	if _, err := Names(root, "slow", slow); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadNames(root + "\x00slow"); ok {
+		t.Error("a listing made while the directory could still change unseen was remembered")
 	}
 }

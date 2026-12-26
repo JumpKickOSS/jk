@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -476,7 +477,7 @@ func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
 			if m.Note != "" {
 				v += " (" + m.Note + ")"
 			}
-			row("Member", firstNonEmpty(m.Member, ".")+": "+v)
+			row("Member", cmp.Or(m.Member, ".")+": "+v)
 		}
 	}
 	con.Out(lines...)

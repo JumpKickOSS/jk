@@ -3,12 +3,12 @@ package cc.jumpkick.asyncapi;
 
 import cc.jumpkick.asyncapi.Documents.Located;
 import cc.jumpkick.avro.AvroMain;
+import cc.jumpkick.generate.ToolMain;
 import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -110,11 +110,8 @@ public final class AsyncApiMain {
         }
         if (!json) return;
         flags.addAll(List.of("-T", "JSONSCHEMA", "-s", schemas.toString()));
-        try {
-            Class.forName(CLI).getMethod("main", String[].class).invoke(null, (Object) flags.toArray(String[]::new));
-        } catch (InvocationTargetException e) {
-            throw e.getCause() instanceof Exception cause ? cause : e;
-        }
+        ToolMain.invoke(
+                Class.forName(CLI).getMethod("main", String[].class), null, (Object) flags.toArray(String[]::new));
     }
 
     /** The value after {@code flag}, both removed from {@code flags}; null when it is not there. */

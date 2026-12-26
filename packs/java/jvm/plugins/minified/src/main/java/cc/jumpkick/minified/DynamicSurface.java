@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.surface;
+package cc.jumpkick.minified;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -12,18 +12,11 @@ import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The parts of a program that static analysis cannot see: reflection, proxies, resources,
- * serialization, service loading, JNI. R8 and GraalVM {@code native-image} both need this
- * information and neither can derive it, so jk models it once and emits it in both formats.
- *
- * <p>Entries carry a {@link Kind}, not a format. The two emitters disagree about what several
- * kinds mean — a {@link Kind#GENERIC_REFLECTION} type is a class-level keep for R8 and nothing at
- * all for native-image — and a converter between the two file formats could not express that.
- *
- * <p>Merging is a union with deterministic ordering, so profiles and sources combine without a
- * precedence fight. See {@code docs/features/dynamic-surface.md}.
+ * The parts of a program that static analysis cannot see, as far as R8 must be told of them:
+ * reflection, proxies, serialization, service loading, JNI. Merging is a union in a fixed order, so
+ * the sources combine without a precedence and the rules are the same on every run.
  */
-public record DynamicSurface(List<Entry> entries) {
+record DynamicSurface(List<Entry> entries) {
 
     public DynamicSurface {
         Objects.requireNonNull(entries, "entries");
@@ -38,60 +31,30 @@ public record DynamicSurface(List<Entry> entries) {
         return new DynamicSurface(List.of(entries));
     }
 
-    /** Why a name is in the surface. Determines what each emitter writes, or whether it writes. */
+    /** Why a name is in the surface, which decides the rule that keeps it. */
     public enum Kind {
         /** The type is looked up or instantiated reflectively. */
         REFLECTIVE_TYPE,
         /** A specific field or method is accessed reflectively; {@code members} names it. */
         REFLECTIVE_MEMBER,
         /**
-         * The type's own generic signature is read at runtime ({@code Class#getTypeParameters}).
-         * R8 in {@code --classfile} mode keeps a class's signature only when the class itself is
-         * kept, so this needs a class-level rule. Graal retains signatures unasked, so the
-         * native-image emitter skips it.
-         */
-        GENERIC_REFLECTION,
-        /**
          * A {@code java.lang.reflect.Proxy} declaration. {@code name} is the proxy's ordered,
-         * comma-joined interface list ({@code "a.B,c.D"} — class names cannot contain a comma):
-         * GraalVM matches proxy registrations by the exact ordered list, so splitting a
-         * multi-interface proxy into per-interface entries would register proxies that never
-         * match the runtime lookup.
+         * comma-joined interface list ({@code "a.B,c.D"}: a class name holds no comma).
          */
         PROXY_INTERFACE,
-        /** A resource loaded by name or glob. {@code name} is the resource path or glob. */
-        RESOURCE,
-        /**
-         * A resource in the legacy split-schema Java-regex syntax that has no faithful glob
-         * translation; {@code name} is the regex. Emitted as a split-format {@code
-         * resource-config.json} beside the unified file, which native-image still honors —
-         * re-emitting a regex as a glob would match nothing.
-         */
-        RESOURCE_PATTERN,
-        /**
-         * A resource a library's config explicitly excludes; {@code name} is a Java regex.
-         * Re-emitted into the split-format {@code resource-config.json} excludes — native-image
-         * merges includes and excludes across config files and exclusion wins, which is exactly
-         * what happens when the library's own config sits on the image classpath.
-         */
-        RESOURCE_EXCLUDE_PATTERN,
         /** The type crosses a serialization boundary. */
         SERIALIZATION_TYPE,
         /** An implementation named by a service file or marker index. */
         SERVICE_IMPLEMENTATION,
         /** The type is reached from native code. */
         JNI_TYPE,
-        /**
-         * A specific field or method is accessed from native code; {@code members} names it.
-         * Distinct from {@link #REFLECTIVE_MEMBER} so the entry lands in the {@code jni} section
-         * of reachability metadata, not {@code reflection}.
-         */
+        /** A specific field or method is accessed from native code; {@code members} names it. */
         JNI_MEMBER
     }
 
     /**
      * Tag a member name as a field ({@code f:}). Members carry their kind as a prefix so a
-     * recorded {@code Field} access is not re-emitted as a method registration.
+     * field's rule is not written as a method's.
      */
     public static String fieldMember(String name) {
         return "f:" + name;
@@ -104,8 +67,8 @@ public record DynamicSurface(List<Entry> entries) {
 
     /**
      * Tag a class name as a serialization {@code customTargetConstructorClass} ({@code c:}) —
-     * carried in {@code members} on a {@link Kind#SERIALIZATION_TYPE} entry so the declared
-     * deserialization constructor survives the round trip.
+     * carried in {@code members} on a {@link Kind#SERIALIZATION_TYPE} entry so that class's
+     * constructors are kept too.
      */
     public static String customConstructorMember(String name) {
         return "c:" + name;
@@ -115,7 +78,7 @@ public record DynamicSurface(List<Entry> entries) {
      * One dynamic entry point.
      *
      * @param kind why {@code name} is in the surface
-     * @param name a fully-qualified class name, or a resource path for {@link Kind#RESOURCE}
+     * @param name a fully-qualified class name, or a proxy's interfaces
      * @param members member names for {@link Kind#REFLECTIVE_MEMBER}; empty means the whole type.
      *     Names are tagged {@code f:} or {@code m:} ({@link #fieldMember})
      * @param origin where this came from ({@code index}, {@code library}, {@code user}) — carried so a surprising rule can be traced back
@@ -152,8 +115,7 @@ public record DynamicSurface(List<Entry> entries) {
 
     /**
      * Union of {@code this} and {@code others}. Entries with the same kind and name collapse into
-     * one whose members are the union of both and whose origin lists every contributor, so a rule
-     * observed by two profiles is one rule that credits both.
+     * one whose members are the union of both and whose origin lists every contributor.
      */
     public DynamicSurface merge(@Nullable DynamicSurface... others) {
         List<Entry> all = new ArrayList<>(entries);

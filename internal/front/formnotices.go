@@ -3,13 +3,13 @@ package front
 import (
 	"encoding/json"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/protocol"
 )
@@ -84,7 +84,7 @@ func (n *formNotices) postscript(dir, text string) string {
 	n.expire()
 	var sb strings.Builder
 	for _, d := range slices.Sorted(maps.Keys(n.byDir)) {
-		if !related(d, dir) {
+		if !osfile.Holds(d, dir) && !osfile.Holds(dir, d) {
 			continue
 		}
 		for _, h := range n.byDir[d] {
@@ -95,15 +95,6 @@ func (n *formNotices) postscript(dir, text string) string {
 		delete(n.byDir, d)
 	}
 	return sb.String()
-}
-
-// related reports whether a and b are one directory or one holds the other.
-func related(a, b string) bool {
-	inside := func(x, y string) bool {
-		r, err := filepath.Rel(y, x)
-		return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
-	}
-	return inside(a, b) || inside(b, a)
 }
 
 // heardForm keeps the form notice of a job an MCP call started; a shell's job told its own

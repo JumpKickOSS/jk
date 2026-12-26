@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
@@ -353,6 +355,29 @@ func TestHistoryWireTypesMatchJournal(t *testing.T) {
 		}
 		if got := names(wt); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s vs %s: journal+extra %v, wire %v", jt.Name(), wt.Name(), want, got)
+		}
+	}
+}
+
+// Records name a workspace by its real path, so the runs under a directory are found through a link too.
+func TestHistoryUnderALink(t *testing.T) {
+	root := osfile.RealPath(t.TempDir())
+	j, err := journal.Open(filepath.Join(root, "journal"), journal.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, link := filepath.Join(root, "ws"), filepath.Join(root, "link")
+	if err := os.Mkdir(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(ws, link); err != nil {
+		t.Skip(err)
+	}
+	recordRun(t, j, ws, ws, 1, protocol.JobSucceeded, protocol.TestPassed, 1500)
+	for _, under := range []string{ws, link} {
+		page, err := JournalHistory{J: j}.HistoryList(t.Context(), protocol.HistoryListParams{Under: under})
+		if err != nil || len(page.Runs) != 1 {
+			t.Errorf("under %s: %d runs, %v; want 1", under, len(page.Runs), err)
 		}
 	}
 }

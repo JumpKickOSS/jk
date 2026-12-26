@@ -334,32 +334,12 @@ func cutPrefixes(dir, msg string) string {
 	}
 }
 
-// relWithin is p relative to base when p is base or below it (relUnder), else p as it is.
+// relWithin is p relative to base when p is base or below it (osfile.BelowReal), else p as it is.
 func relWithin(base, p string) string {
-	if r, ok := relUnder(base, p); ok {
+	if r, ok := osfile.BelowReal(base, p); ok {
 		return r
 	}
 	return p
-}
-
-// relUnder is p relative to base when p is base or below it. They are compared as written, then
-// by their real paths: jkd names every directory by its real path (a workspace is one directory
-// however it is reached), while base is often the working directory as the person's shell spells
-// it ($PWD, through a link such as macOS's /var).
-func relUnder(base, p string) (string, bool) {
-	if r, ok := below(base, p); ok {
-		return r, true
-	}
-	return below(osfile.RealPath(base), osfile.RealPath(p))
-}
-
-// below is p relative to base when, as written, p is base or below it.
-func below(base, p string) (string, bool) {
-	r, err := filepath.Rel(base, p)
-	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return r, true
 }
 
 // projectError is an error's message without the RPC wrapping.

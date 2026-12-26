@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
 )
@@ -53,7 +54,7 @@ var managers = []string{"npm", "pnpm", "yarn", "bun"}
 func detectManager(dir string, pj *PackageJSON, cfg Config) Manager {
 	m := Manager{Dir: dir}
 	for _, l := range lockFiles {
-		if isFile(filepath.Join(dir, l.file)) {
+		if osfile.IsFile(filepath.Join(dir, l.file)) {
 			m.Name, m.Lock = l.manager, l.file
 			break
 		}
@@ -267,7 +268,7 @@ func lookManager(name string, env map[string]string, plat protocol.Platform) str
 			continue
 		}
 		for _, x := range exts {
-			if p := filepath.Join(d, name+x); isFile(p) {
+			if p := filepath.Join(d, name+x); osfile.IsFile(p) {
 				return p
 			}
 		}
@@ -281,9 +282,9 @@ func corepack(home string, plat protocol.Platform) bool {
 		return false
 	}
 	if plat.OS == "windows" {
-		return isFile(filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(corepackJS, "${toolchain}/"))))
+		return osfile.IsFile(filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(corepackJS, "${toolchain}/"))))
 	}
-	return isFile(filepath.Join(home, "bin", "corepack"))
+	return osfile.IsFile(filepath.Join(home, "bin", "corepack"))
 }
 
 // versionCache remembers what an executable's --version answered, by its path, size and time.

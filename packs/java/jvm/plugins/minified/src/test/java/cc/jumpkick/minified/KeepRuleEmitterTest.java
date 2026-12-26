@@ -1,22 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.surface;
+package cc.jumpkick.minified;
 
-import static cc.jumpkick.surface.DynamicSurface.Kind.GENERIC_REFLECTION;
-import static cc.jumpkick.surface.DynamicSurface.Kind.JNI_TYPE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.PROXY_INTERFACE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.REFLECTIVE_MEMBER;
-import static cc.jumpkick.surface.DynamicSurface.Kind.REFLECTIVE_TYPE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.RESOURCE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.SERIALIZATION_TYPE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.SERVICE_IMPLEMENTATION;
+import static cc.jumpkick.minified.DynamicSurface.Kind.JNI_TYPE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.PROXY_INTERFACE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.REFLECTIVE_MEMBER;
+import static cc.jumpkick.minified.DynamicSurface.Kind.REFLECTIVE_TYPE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.SERIALIZATION_TYPE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.SERVICE_IMPLEMENTATION;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.surface.DynamicSurface.Entry;
+import cc.jumpkick.minified.DynamicSurface.Entry;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** One model, two formats — including the kinds where the two disagree. */
-class EmittersTest {
+/** The rule each kind of entry becomes. */
+class KeepRuleEmitterTest {
 
     @Test
     void an_initializer_member_has_no_return_type() {
@@ -74,10 +72,9 @@ class EmittersTest {
     }
 
     @Test
-    void each_kind_emits_its_own_shape_and_a_resource_none() {
+    void each_kind_emits_its_own_shape() {
         DynamicSurface surface = DynamicSurface.of(
                 Entry.type(REFLECTIVE_TYPE, "com.acme.R", "x"),
-                Entry.type(GENERIC_REFLECTION, "com.acme.G", "x"),
                 Entry.type(SERVICE_IMPLEMENTATION, "com.acme.S", "x"),
                 Entry.type(JNI_TYPE, "com.acme.N", "x"),
                 Entry.type(PROXY_INTERFACE, "com.acme.I", "x"),
@@ -85,13 +82,10 @@ class EmittersTest {
 
         assertThat(KeepRuleEmitter.emit(surface))
                 .contains("-keep class com.acme.R { *; }")
-                .contains("-keep class com.acme.G { *; }")
                 .contains("-keep class com.acme.S { *; }")
                 .contains("-keep class com.acme.N { *; }")
                 .contains("-keep interface com.acme.I { *; }")
                 .contains("-keepclassmembers class com.acme.Z");
-        assertThat(KeepRuleEmitter.emit(DynamicSurface.of(Entry.type(RESOURCE, "config/app.yml", "x"))))
-                .doesNotContain("-keep");
         assertThat(KeepRuleEmitter.emit(DynamicSurface.empty())).isEmpty();
     }
 }

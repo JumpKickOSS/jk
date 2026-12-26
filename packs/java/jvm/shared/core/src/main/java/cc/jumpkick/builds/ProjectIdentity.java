@@ -200,7 +200,11 @@ public record ProjectIdentity(
         return url == null ? null : url.trim();
     }
 
-    private static String canonicalizeRemote(String remote) {
+    /**
+     * One spelling of a remote, without the login a URL may carry: a clone made with a token and one
+     * made without it are the same project, and the token is no part of what names it.
+     */
+    static String canonicalizeRemote(String remote) {
         String r = remote.trim();
         // git@host:path.git → https://host/path (stable-ish)
         if (r.startsWith("git@")) {
@@ -211,6 +215,12 @@ public record ProjectIdentity(
                 if (path.endsWith(".git")) path = path.substring(0, path.length() - 4);
                 r = "https://" + host + "/" + path;
             }
+        }
+        int authority = r.indexOf("://") + 3;
+        if (authority > 2) {
+            int slash = r.indexOf('/', authority);
+            int login = r.lastIndexOf('@', slash < 0 ? r.length() : slash);
+            if (login >= authority) r = r.substring(0, authority) + r.substring(login + 1);
         }
         if (r.endsWith(".git")) r = r.substring(0, r.length() - 4);
         if (r.endsWith("/")) r = r.substring(0, r.length() - 1);

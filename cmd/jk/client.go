@@ -3,13 +3,14 @@ package main
 import (
 	"context"
 	"io"
-	"jumpkick.build/jk/internal/release"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/release"
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/cmd/jk/internal/nerdfont"

@@ -1,6 +1,7 @@
 package mavenpack
 
 import (
+	"cmp"
 	"encoding/xml"
 	"fmt"
 	"os"
@@ -181,8 +182,8 @@ func (r *Reactor) props(m Module) map[string]string {
 	}
 	p := m.POM
 	out["project.artifactId"] = p.ArtifactID
-	out["project.version"] = firstNonEmpty(p.Version, p.Parent.Version)
-	out["project.groupId"] = firstNonEmpty(p.GroupID, p.Parent.GroupID)
+	out["project.version"] = cmp.Or(p.Version, p.Parent.Version)
+	out["project.groupId"] = cmp.Or(p.GroupID, p.Parent.GroupID)
 	out["project.parent.version"] = p.Parent.Version
 	out["project.packaging"] = p.Packaging
 	return out
@@ -211,15 +212,6 @@ func expand(s string, props map[string]string) (string, bool) {
 		}
 	}
 	return s, !strings.Contains(s, "${")
-}
-
-func firstNonEmpty(xs ...string) string {
-	for _, x := range xs {
-		if x != "" {
-			return x
-		}
-	}
-	return ""
 }
 
 // artifactFile is the file a module's package phase writes under target, when the POM names it

@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
-	"jumpkick.build/jk/internal/creds"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +23,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"jumpkick.build/jk/internal/creds"
 
 	"jumpkick.build/jk/internal/gopack"
 	"jumpkick.build/jk/internal/pack"

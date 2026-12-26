@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/srctree"
 	"jumpkick.build/jk/internal/workspace"
@@ -72,7 +73,7 @@ func (p *Pipeline) unbuiltEmbeds(ctx context.Context, mgr *pack.Manager, w *work
 				reads[u.ID] = builds
 			}
 			for _, b := range builds {
-				if out := filepath.Join(u.Read.Dir, filepath.FromSlash(b.Dir)); dirWithin(dir, out) {
+				if out := filepath.Join(u.Read.Dir, filepath.FromSlash(b.Dir)); osfile.Holds(out, dir) {
 					found[out] = built{u, b}
 					for f := range fs {
 						files[out] = append(files[out], f)
@@ -147,7 +148,7 @@ func builtOutside(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace
 		}
 		if slices.ContainsFunc(r.Builds, func(b protocol.BuiltDir) bool {
 			built := filepath.Join(m.Dir, filepath.FromSlash(b.Dir))
-			return slices.ContainsFunc(slices.Collect(maps.Keys(named[id])), func(dir string) bool { return dirWithin(dir, built) })
+			return slices.ContainsFunc(slices.Collect(maps.Keys(named[id])), func(dir string) bool { return osfile.Holds(built, dir) })
 		}) {
 			out = append(out, id)
 		}
@@ -158,10 +159,6 @@ func builtOutside(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace
 func withRoot(in protocol.MemberReadParams, root string) protocol.MemberReadParams {
 	in.Root = root
 	return in
-}
-
-func dirWithin(dir, base string) bool {
-	return dir == base || strings.HasPrefix(dir, base+string(filepath.Separator))
 }
 
 // listMember is what to write in the root's jk.toml to make id a member beside the ones there are.

@@ -1,38 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.surface;
+package cc.jumpkick.minified;
 
-import static cc.jumpkick.surface.DynamicSurface.Kind.GENERIC_REFLECTION;
-import static cc.jumpkick.surface.DynamicSurface.Kind.PROXY_INTERFACE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.REFLECTIVE_MEMBER;
-import static cc.jumpkick.surface.DynamicSurface.Kind.REFLECTIVE_TYPE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.RESOURCE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.SERVICE_IMPLEMENTATION;
+import static cc.jumpkick.minified.DynamicSurface.Kind.JNI_TYPE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.PROXY_INTERFACE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.REFLECTIVE_MEMBER;
+import static cc.jumpkick.minified.DynamicSurface.Kind.REFLECTIVE_TYPE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.SERVICE_IMPLEMENTATION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.surface.DynamicSurface.Entry;
+import cc.jumpkick.minified.DynamicSurface.Entry;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** The model and its merge; the emitters are covered separately. */
+/** The model and its merge. */
 class DynamicSurfaceTest {
 
     @Test
     void merging_unions_members_and_credits_every_origin() {
-        DynamicSurface a =
-                DynamicSurface.of(new Entry(REFLECTIVE_MEMBER, "com.acme.A", Set.of("run"), "train:default"));
-        DynamicSurface b = DynamicSurface.of(new Entry(REFLECTIVE_MEMBER, "com.acme.A", Set.of("stop"), "train:prod"));
+        DynamicSurface a = DynamicSurface.of(new Entry(REFLECTIVE_MEMBER, "com.acme.A", Set.of("run"), "library:a"));
+        DynamicSurface b = DynamicSurface.of(new Entry(REFLECTIVE_MEMBER, "com.acme.A", Set.of("stop"), "library:b"));
 
         assertThat(a.merge(b).entries()).singleElement().satisfies(e -> {
             assertThat(e.members()).containsExactly("run", "stop");
-            assertThat(e.origin()).isEqualTo("train:default,train:prod");
+            assertThat(e.origin()).isEqualTo("library:a,library:b");
         });
     }
 
     @Test
     void the_same_name_under_different_kinds_stays_separate() {
         DynamicSurface merged = DynamicSurface.of(Entry.type(REFLECTIVE_TYPE, "com.acme.A", "index"))
-                .merge(DynamicSurface.of(Entry.type(GENERIC_REFLECTION, "com.acme.A", "user")));
+                .merge(DynamicSurface.of(Entry.type(JNI_TYPE, "com.acme.A", "user")));
 
         assertThat(merged.entries()).hasSize(2);
     }
@@ -69,10 +67,10 @@ class DynamicSurfaceTest {
     void of_filters_by_kind() {
         DynamicSurface surface = DynamicSurface.of(
                 Entry.type(REFLECTIVE_TYPE, "com.acme.A", "x"),
-                Entry.type(RESOURCE, "config/app.yml", "x"),
+                Entry.type(SERVICE_IMPLEMENTATION, "com.acme.S", "x"),
                 Entry.type(PROXY_INTERFACE, "com.acme.I", "x"));
 
-        assertThat(surface.of(RESOURCE)).extracting(Entry::name).containsExactly("config/app.yml");
+        assertThat(surface.of(SERVICE_IMPLEMENTATION)).extracting(Entry::name).containsExactly("com.acme.S");
     }
 
     @Test

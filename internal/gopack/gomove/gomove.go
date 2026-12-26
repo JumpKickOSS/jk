@@ -224,7 +224,7 @@ func (ld Loader) load(ctx context.Context) (*module, error) {
 // respelled is ld with Dir spelled under Root when it is the same directory as one under Root
 // with links resolved; else ld as it is.
 func (ld Loader) respelled() Loader {
-	if ld.Root == "" || inside(ld.Root, ld.Dir) {
+	if ld.Root == "" || osfile.Holds(ld.Root, ld.Dir) {
 		return ld
 	}
 	root, err := osfile.EvalLinks(ld.Root)
@@ -232,18 +232,12 @@ func (ld Loader) respelled() Loader {
 		return ld
 	}
 	dir, err := osfile.EvalLinks(ld.Dir)
-	if err != nil || !inside(root, dir) {
+	if err != nil || !osfile.Holds(root, dir) {
 		return ld
 	}
 	r, _ := filepath.Rel(root, dir)
 	ld.Dir = filepath.Join(ld.Root, r)
 	return ld
-}
-
-// inside reports whether path p is dir or under it, as spelled.
-func inside(dir, p string) bool {
-	r, err := filepath.Rel(dir, p)
-	return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) && !filepath.IsAbs(r)
 }
 
 // sameDir reports whether a and b name one directory, however each is spelled.
@@ -289,8 +283,8 @@ func (m *module) abs(p string) string { return filepath.Join(m.ld.Root, filepath
 func (m *module) importPathOf(dir string) string {
 	best, bestDir := "", ""
 	for p, d := range m.mods {
-		r, err := filepath.Rel(d, dir)
-		if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		r, ok := osfile.Below(d, dir)
+		if !ok {
 			continue
 		}
 		if len(d) > len(bestDir) {

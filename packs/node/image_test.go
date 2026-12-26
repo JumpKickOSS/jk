@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack/packtest"
 	"jumpkick.build/jk/protocol"
 )
@@ -210,7 +212,7 @@ func (r *npmRegistry) add(t *testing.T, name string, manifest map[string]any, fi
 	for k, v := range files {
 		all[k] = v
 	}
-	for _, f := range sortedKeys(all) {
+	for _, f := range slices.Sorted(maps.Keys(all)) {
 		_ = tw.WriteHeader(&tar.Header{Name: "package/" + f, Mode: 0o644, Size: int64(len(all[f])), Typeflag: tar.TypeReg})
 		_, _ = tw.Write([]byte(all[f]))
 	}
@@ -271,7 +273,7 @@ func nodeHome(t *testing.T) (home, version string) {
 		home = filepath.Dir(home)
 		npm = filepath.Join(home, "bin", "npm")
 	}
-	if !isFile(npm) {
+	if !osfile.IsFile(npm) {
 		t.Skip("no npm beside node")
 	}
 	out, err := exec.Command(exe, "--version").Output()

@@ -81,6 +81,16 @@ public record DeclaredSuite(
         return Collections.unmodifiableMap(out);
     }
 
+    /**
+     * Whether the suite claims tests by tag, so its tests may reach what the default suite's may not.
+     * The one rule the test JVMs' grouping ({@code SuiteFilter.launches}) and the default tier's wall
+     * ({@code SuiteChoice.fastTier}) both go by: apart, a tag suite would share the default suite's
+     * JVM and take its wall away.
+     */
+    public boolean claimsTags() {
+        return !tags.isEmpty();
+    }
+
     /** A suite of the tests tagged with any of {@code tags}. */
     public static DeclaredSuite ofTags(List<String> tags) {
         return new DeclaredSuite(List.of(), tags, List.of(), List.of());

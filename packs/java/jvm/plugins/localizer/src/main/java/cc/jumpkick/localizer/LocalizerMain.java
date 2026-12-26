@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.localizer;
 
+import cc.jumpkick.generate.ToolMain;
 import java.io.File;
 import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.file.FileSystems;
@@ -38,10 +38,10 @@ public final class LocalizerMain {
         List<File> dirs = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--out" -> out = value(args, ++i);
-                case "--mask" -> mask = value(args, ++i);
-                case "--encoding" -> encoding = value(args, ++i);
-                case "--key-pattern" -> keyPattern = value(args, ++i);
+                case "--out" -> out = ToolMain.value(args, ++i);
+                case "--mask" -> mask = ToolMain.value(args, ++i);
+                case "--encoding" -> encoding = ToolMain.value(args, ++i);
+                case "--key-pattern" -> keyPattern = ToolMain.value(args, ++i);
                 case "--strict-types" -> strictTypes = true;
                 case "--access-modifier-annotations" -> accessModifierAnnotations = true;
                 default -> {
@@ -69,11 +69,15 @@ public final class LocalizerMain {
             collect(root.toFile(), bundle, found);
             found.sort(null);
             for (Path file : found) {
-                call(generate, generator, file.toFile(), root.relativize(file).toString());
+                ToolMain.invoke(
+                        generate,
+                        generator,
+                        file.toFile(),
+                        root.relativize(file).toString());
                 bundles++;
             }
         }
-        call(generatorType.getMethod("build"), generator);
+        ToolMain.invoke(generatorType.getMethod("build"), generator);
         System.out.println("localizer: " + bundles + (bundles == 1 ? " bundle" : " bundles") + " -> " + out);
     }
 
@@ -99,20 +103,5 @@ public final class LocalizerMain {
             case "equals" -> methodArgs != null && proxy == methodArgs[0];
             default -> null;
         };
-    }
-
-    /** Invoke, surfacing the generator's own exception rather than the reflective wrapper. */
-    private static @Nullable Object call(Method method, Object target, Object... methodArgs) throws Exception {
-        try {
-            return method.invoke(target, methodArgs);
-        } catch (InvocationTargetException e) {
-            if (e.getCause() instanceof Exception cause) throw cause;
-            throw e;
-        }
-    }
-
-    private static String value(String[] args, int at) {
-        if (at >= args.length) throw new IllegalArgumentException(args[at - 1] + " needs a value");
-        return args[at];
     }
 }

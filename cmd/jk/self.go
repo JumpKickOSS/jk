@@ -3,11 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
-	"jumpkick.build/jk/protocol"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/protocol"
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"

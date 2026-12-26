@@ -2,10 +2,11 @@ package pipeline
 
 import (
 	"fmt"
-	"jumpkick.build/jk/internal/callform"
 	"slices"
 	"strings"
 	"unicode"
+
+	"jumpkick.build/jk/internal/callform"
 
 	"jumpkick.build/jk/protocol"
 )

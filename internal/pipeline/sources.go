@@ -144,8 +144,7 @@ func insideTree(top, sub string) (dir string, exists, inside bool) {
 	if err != nil || terr != nil {
 		return dir, false, false
 	}
-	rel, err := filepath.Rel(realTop, real)
-	return dir, true, err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return dir, true, osfile.Holds(realTop, real)
 }
 
 // inside is p (a directory in a repository, as a manifest writes it) cleaned, with either

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // tsReach is what a package's tsconfig and jsconfig files lead to, at any depth.
@@ -54,7 +56,7 @@ func (tc *tsconfig) extended(f string) (files, packages []string) {
 			continue
 		}
 		at := fromDir(filepath.Dir(f), e)
-		if !isFile(at) {
+		if !osfile.IsFile(at) {
 			at += ".json"
 		}
 		files = append(files, at)
@@ -86,7 +88,7 @@ func followTSConfigs(dir string) tsReach {
 			continue
 		}
 		seen[f] = true
-		if !isFile(f) {
+		if !osfile.IsFile(f) {
 			continue
 		}
 		out.files = append(out.files, f)
@@ -102,7 +104,7 @@ func followTSConfigs(dir string) tsReach {
 				continue
 			}
 			at := fromDir(filepath.Dir(f), r.Path)
-			if !isFile(at) {
+			if !osfile.IsFile(at) {
 				at = filepath.Join(at, "tsconfig.json")
 			}
 			queue = append(queue, at)

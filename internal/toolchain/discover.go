@@ -103,8 +103,6 @@ func (s *Service) Discover(ctx context.Context, kind string) ([]Installed, error
 	return s.DiscoverFor(ctx, kind, nil)
 }
 
-// DiscoverFor is Discover that also reads the descriptor's variables from hints, the asker's
-// environment: a home a hint names comes first (source "hint:<variable>"), then jkd's own.
 // systemShimDirs are, per OS, directories whose executables forward to something installed
 // elsewhere and are no toolchain's own: macOS's /usr/bin holds only Apple's tools and shims (it is
 // sealed: nothing else installs there), and its java and javac shims run whichever JDK
@@ -119,6 +117,8 @@ var systemShimDirs = map[string][]string{"darwin": {"/usr/bin"}}
 // toolchains.
 const DiscoverEnv = "JK_TOOLCHAIN_DISCOVER"
 
+// DiscoverFor is Discover that also reads the descriptor's variables from hints, the asker's
+// environment: a home a hint names comes first (source "hint:<variable>"), then jkd's own.
 func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]Installed, error) {
 	d, err := s.descriptor(kind)
 	if err != nil {
@@ -187,7 +187,7 @@ func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]
 			if seen[real] {
 				break
 			}
-			if storeRoot != "" && within(storeRoot, real) {
+			if storeRoot != "" && osfile.Holds(storeRoot, real) {
 				seen[real] = true
 				break // the store's own installs are listed by Managed
 			}
@@ -326,12 +326,6 @@ func realPath(p string) (string, error) {
 	return osfile.RealPath(p), nil
 }
 
-func within(root, p string) bool {
-	rel, err := filepath.Rel(root, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
-}
-
-// expand resolves "~" and environment references in a pattern.
 // DiscoveryDirs is the directories whose entries discovery of kind lists: each directory pattern
 // up to its first wildcard, expanded. An install unpacked into one, or removed from it, moves that
 // directory's modification time. None when discovery is off.
@@ -353,6 +347,7 @@ func (s *Service) DiscoveryDirs(kind string) []string {
 	return out
 }
 
+// expand resolves "~" and environment references in a pattern.
 func (s *Service) expand(p string) string {
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		p = s.homeDir + p[1:]

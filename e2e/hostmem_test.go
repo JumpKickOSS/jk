@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/transport"
 )
 
@@ -75,16 +76,11 @@ func hostSnapshot(t *testing.T, dir, label string, pid int) string {
 // jcmdFor is the jcmd of the JDK the process runs on, else the test JDK's.
 func jcmdFor(pid int) string {
 	if exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid)); err == nil {
-		if j := filepath.Join(filepath.Dir(exe), "jcmd"); isFile(j) {
+		if j := filepath.Join(filepath.Dir(exe), "jcmd"); osfile.IsFile(j) {
 			return j
 		}
 	}
 	return filepath.Join(jdkHome(), "bin", exe("jcmd"))
-}
-
-func isFile(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.Mode().IsRegular()
 }
 
 // hostPeakWatch follows the Java host's resident set while a build runs and takes a snapshot each

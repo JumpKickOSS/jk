@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -491,7 +492,7 @@ func (l *Lock) Encode() ([]byte, error) {
 	}
 	if len(l.Inputs) > 0 {
 		b.WriteString("\n[inputs]\n")
-		for _, k := range sortedKeys(l.Inputs) {
+		for _, k := range slices.Sorted(maps.Keys(l.Inputs)) {
 			fmt.Fprintf(&b, "%s = %s\n", tomlKey(k), tomlString(l.Inputs[k]))
 		}
 	}
@@ -553,7 +554,7 @@ func (l *Lock) Encode() ([]byte, error) {
 		fmt.Fprintf(&b, "commit = %s\n", tomlString(p.Commit))
 		fmt.Fprintf(&b, "tree = %s\n", tomlString(p.Tree))
 	}
-	for _, id := range sortedKeys(l.Packs) {
+	for _, id := range slices.Sorted(maps.Keys(l.Packs)) {
 		dec := json.NewDecoder(bytes.NewReader(l.Packs[id]))
 		dec.UseNumber()
 		var v any
@@ -679,15 +680,6 @@ func (h *lockHasher) sum() []byte {
 
 // ---- deterministic TOML writer for pack sections ----
 
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 func sortedCopy(s []string) []string {
 	c := slices.Clone(s)
 	sort.Strings(c)
@@ -720,7 +712,7 @@ func isTableArray(v any) bool {
 // tables): its plain keys, then its sub-tables and arrays of tables, each group sorted by key. A
 // row leads with its name and version: what it is, on the lines beside its header.
 func writeTable(b *bytes.Buffer, path []string, obj map[string]any, isRow bool) error {
-	keys := sortedKeys(obj)
+	keys := slices.Sorted(maps.Keys(obj))
 	if isRow {
 		slices.SortStableFunc(keys, func(x, y string) int { return leading(x) - leading(y) })
 		fmt.Fprintf(b, "\n[[%s]]\n", dotted(path))
@@ -835,7 +827,7 @@ func inlineValue(v any, where string) (string, error) {
 		}
 		return "[" + strings.Join(parts, ", ") + "]", nil
 	case map[string]any:
-		keys := sortedKeys(t)
+		keys := slices.Sorted(maps.Keys(t))
 		parts := make([]string, len(keys))
 		for i, k := range keys {
 			s, err := inlineValue(t[k], where+"."+k)

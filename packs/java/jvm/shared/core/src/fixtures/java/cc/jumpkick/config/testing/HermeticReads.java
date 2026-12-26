@@ -7,6 +7,9 @@ import cc.jumpkick.testing.RepoRoot;
 import cc.jumpkick.testing.ShortTempDirs;
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -94,7 +97,6 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
     record Fence(
             List<Path> denied,
             List<Path> allowed,
-            List<Path> readable,
             List<Path> own,
             @Nullable Path checkout) {
 
@@ -120,11 +122,6 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
                 if (name != null && name.toString().endsWith(".git") && namesCheckout(at, checkout)) return true;
             }
             return false;
-        }
-
-        /** Whether reading {@code path} is denied: {@link #denies}, less the trees still read on purpose. */
-        boolean deniesRead(Path path) {
-            return denies(path) && !under(path, readable);
         }
 
         /** Whether a {@code git} started in {@code directory} with {@code command} reads the checkout's repository. */
@@ -489,12 +486,7 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
         if (raw == null || raw.isBlank()) return null;
         Path p = path(raw);
         if (p == null || !fence.denies(p)) return null;
-        boolean write = type.equals("jdk.FileWrite");
-        if (!fence.deniesRead(p)) {
-            // A read there is the known gap; so is the access stamp the store keeps beside it.
-            if (!write || isAccessLedger(p)) return null;
-        }
-        return (write ? "wrote " : "read ") + p;
+        return (type.equals("jdk.FileWrite") ? "wrote " : "read ") + p;
     }
 
     /**
@@ -521,24 +513,14 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
         addBoth(denied, Path.of("/etc/gitconfig"));
         Path checkout = checkout(anchor);
         if (checkout != null) addBoth(denied, checkout.resolve(".git"));
-        // The JDK and the suite's own classpath (jars in ~/.m2 among them) are keyed by the build:
-        // reading them is the run.
+        // The JDK, the suite's own classpath (jars in ~/.m2 among them) and the test runner's are keyed by
+        // the build: reading them is the run.
         addBoth(allowed, Path.of(System.getProperty("java.home")));
         for (String entry : System.getProperty("java.class.path", "").split(File.pathSeparator)) {
             Path p = entry.isBlank() ? null : path(entry);
             if (p != null) addBoth(allowed, p);
         }
-        // TODO(JK-S589D): stop reading these. Read (and stamped in its access ledger) on purpose: a
-        // workspace-built worker's POM closure is read from the developer's real store and Maven-local tree
-        // (PomRuntimeClasspath.unsandboxedProductStore), on a resolver thread no frame ties to it.
-        List<Path> readable = new ArrayList<>();
-        addBoth(readable, realHome.resolve("store"));
-        // The jk that runs the suite: its test runner loads from the pack it installed.
-        addBoth(readable, realHome.resolve("pack-payloads"));
-        if (userHome != null && !userHome.isBlank()) {
-            addBoth(readable, Path.of(userHome).resolve(".jk").resolve("store"));
-            addBoth(readable, Path.of(userHome).resolve(".m2").resolve("repository"));
-        }
+        for (Path p : runnerPath()) addBoth(allowed, p);
         // Engines a test starts live in its own sandbox slot or under its temp roots.
         List<Path> own = new ArrayList<>();
         Path sandbox = jkHome == null ? null : path(jkHome);
@@ -550,7 +532,28 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
         // The short @TempDir root, under the home the environment names: a private home's when the
         // run was given one, while user.home keeps the account's.
         addBoth(own, ShortTempDirs.path());
-        return new Fence(List.copyOf(denied), List.copyOf(allowed), List.copyOf(readable), List.copyOf(own), checkout);
+        return new Fence(List.copyOf(denied), List.copyOf(allowed), List.copyOf(own), checkout);
+    }
+
+    /** The name of the loader jk's test JVMs load the runner in, below the tests' own class path. */
+    private static final String RUNNER_LOADER = "jk-test-runner";
+
+    /**
+     * The jars jk's test runner and the platform jars beside it load from, which no class path names:
+     * the entries of the loader its own thread has. Empty in a JVM another runner started.
+     */
+    static List<Path> runnerPath() {
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (!(thread.getContextClassLoader() instanceof URLClassLoader loader)) continue;
+            if (!RUNNER_LOADER.equals(loader.getName())) continue;
+            List<Path> out = new ArrayList<>();
+            for (URL url : loader.getURLs()) {
+                Path p = path(new File(URI.create(url.toString())).getPath());
+                if (p != null) out.add(p);
+            }
+            return out;
+        }
+        return List.of();
     }
 
     /**
@@ -663,14 +666,6 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
             String n = name.toString();
             if (prev.equals("state") && n.equals("engine")) return true;
             prev = n;
-        }
-        return false;
-    }
-
-    /** Whether {@code p} is a store tree's access ledger ({@code <tree>/.access/...}). */
-    static boolean isAccessLedger(Path p) {
-        for (Path name : p) {
-            if (name.toString().equals(".access")) return true;
         }
         return false;
     }

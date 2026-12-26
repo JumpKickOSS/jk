@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.surface;
+package cc.jumpkick.minified;
 
-import static cc.jumpkick.surface.DynamicSurface.Kind.JNI_TYPE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.PROXY_INTERFACE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.REFLECTIVE_MEMBER;
-import static cc.jumpkick.surface.DynamicSurface.Kind.REFLECTIVE_TYPE;
-import static cc.jumpkick.surface.DynamicSurface.Kind.RESOURCE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.JNI_TYPE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.PROXY_INTERFACE;
+import static cc.jumpkick.minified.DynamicSurface.Kind.REFLECTIVE_MEMBER;
+import static cc.jumpkick.minified.DynamicSurface.Kind.REFLECTIVE_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.surface.DynamicSurface.Entry;
+import cc.jumpkick.minified.DynamicSurface.Entry;
 import org.junit.jupiter.api.Test;
 
 /** Library-published Graal metadata becoming R8 keep rules, which is the point of the model. */
@@ -28,8 +27,8 @@ class NativeImageMetadataTest {
 
     @Test
     void the_unified_schema_reads_every_section() {
-        // The real unified shapes: proxies are reflection entries with a map-shaped type, and
-        // resources are a flat glob array.
+        // The real unified shapes: proxies are reflection entries with a map-shaped type. A
+        // resource is no class, so R8 needs no rule for it.
         String body = """
                 {
                   "reflection": [
@@ -47,46 +46,7 @@ class NativeImageMetadataTest {
         assertThat(surface.of(JNI_TYPE)).extracting(Entry::name).containsExactly("com.acme.N");
         // One entry per proxy declaration, carrying the whole ordered list.
         assertThat(surface.of(PROXY_INTERFACE)).extracting(Entry::name).containsExactly("com.acme.I,com.acme.J");
-        assertThat(surface.of(RESOURCE)).extracting(Entry::name).containsExactly("config/*.yml");
-    }
-
-    @Test
-    void glob_to_regex_converts_exactly() {
-        assertThat(NativeImageMetadata.globToRegex("secrets/**")).isEqualTo("\\Qsecrets/\\E.*");
-        assertThat(NativeImageMetadata.globToRegex("config/*.yml")).isEqualTo("\\Qconfig/\\E[^/]*\\Q.yml\\E");
-        assertThat(NativeImageMetadata.globToRegex("application.yml")).isEqualTo("\\Qapplication.yml\\E");
-    }
-
-    @Test
-    void regex_to_glob_translates_only_the_faithful_forms() {
-        assertThat(NativeImageMetadata.regexToGlob("\\Qapplication.yml\\E")).isEqualTo("application.yml");
-        assertThat(NativeImageMetadata.regexToGlob("\\Qconfig/\\E.*")).isEqualTo("config/**");
-        assertThat(NativeImageMetadata.regexToGlob("config/.*")).isEqualTo("config/**");
-        assertThat(NativeImageMetadata.regexToGlob(".*")).isEqualTo("**");
-        assertThat(NativeImageMetadata.regexToGlob(".*\\Q/app.yml\\E")).isEqualTo("**/app.yml");
-        assertThat(NativeImageMetadata.regexToGlob("application\\.yml")).isEqualTo("application.yml");
-        // A `.*` glued to a non-slash neighbour cannot become `**` (GraalVM requires ** to be a
-        // whole level) and `*` would stop crossing directories — untranslatable.
-        assertThat(NativeImageMetadata.regexToGlob("\\Qmessages\\E.*")).isNull();
-        // A bare `.` matches any character; a quoted `*` has no glob escape; classes stay regex.
-        assertThat(NativeImageMetadata.regexToGlob("application.yml")).isNull();
-        assertThat(NativeImageMetadata.regexToGlob("\\Qweird*name\\E")).isNull();
-        assertThat(NativeImageMetadata.regexToGlob("[abc]+")).isNull();
-        assertThat(NativeImageMetadata.regexToGlob("\\d+")).isNull();
-    }
-
-    @Test
-    void the_tracing_agent_writes_resources_as_a_bare_list() {
-        // What `-agentlib:native-image-agent` actually produces, as opposed to the nested
-        // {"resources": {"includes": [...]}} the split schema uses.
-        String body = """
-                {"reflection": [], "resources": [{"glob":"META-INF/micronaut"},{"glob":"application.properties"}]}
-                """;
-
-        assertThat(NativeImageMetadata.parse("x/reachability-metadata.json", body, "train")
-                        .of(RESOURCE))
-                .extracting(Entry::name)
-                .containsExactly("META-INF/micronaut", "application.properties");
+        assertThat(surface.entries()).hasSize(3);
     }
 
     @Test
@@ -131,6 +91,8 @@ class NativeImageMetadataTest {
                 .isTrue();
         assertThat(NativeImageMetadata.isMetadataFile("META-INF/native-image/g/a/reachability-metadata.json"))
                 .isTrue();
+        assertThat(NativeImageMetadata.isMetadataFile("META-INF/native-image/g/a/resource-config.json"))
+                .isFalse();
         // native-image.properties carries build flags, not surface; it is not ours to interpret.
         assertThat(NativeImageMetadata.isMetadataFile("META-INF/native-image/g/a/native-image.properties"))
                 .isFalse();
@@ -199,41 +161,6 @@ class NativeImageMetadataTest {
         assertThat(KeepRuleEmitter.emit(surface))
                 .contains("-keep interface com.acme.J { *; }")
                 .contains("-keep interface com.acme.I { *; }");
-    }
-
-    @Test
-    void split_schema_resource_patterns_are_globs_only_when_a_glob_says_the_same() {
-        String body = """
-                {"resources":{"includes":[
-                  {"pattern":"\\\\Qapplication.yml\\\\E"},{"pattern":".*[.]properties$"}
-                ]}}
-                """;
-
-        DynamicSurface surface = NativeImageMetadata.parse("x/resource-config.json", body, "lib");
-
-        assertThat(surface.of(RESOURCE)).extracting(Entry::name).containsExactly("application.yml");
-        assertThat(surface.of(DynamicSurface.Kind.RESOURCE_PATTERN))
-                .extracting(Entry::name)
-                .containsExactly(".*[.]properties$");
-    }
-
-    @Test
-    void resource_excludes_are_read_and_keep_no_class() {
-        // A library's excludes are part of its declared surface; glob excludes convert exactly.
-        String body = """
-                {"resources":{
-                  "includes":[{"pattern":"\\\\Qapplication.yml\\\\E"}],
-                  "excludes":[{"pattern":".*\\\\.key"},{"glob":"secrets/**"}]
-                }}
-                """;
-
-        DynamicSurface surface = NativeImageMetadata.parse("x/resource-config.json", body, "lib");
-
-        assertThat(surface.of(RESOURCE)).extracting(Entry::name).containsExactly("application.yml");
-        assertThat(surface.of(DynamicSurface.Kind.RESOURCE_EXCLUDE_PATTERN))
-                .extracting(Entry::name)
-                .containsExactly(".*\\.key", "\\Qsecrets/\\E.*");
-        assertThat(KeepRuleEmitter.emit(surface)).isEmpty();
     }
 
     @Test

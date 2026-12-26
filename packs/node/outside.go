@@ -2,12 +2,14 @@ package nodepack
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/protocol"
 )
@@ -87,7 +89,7 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 			pc.tsconfigs[u.dir] = ts
 		}
 		for _, f := range ts.files {
-			if !within(f, m.dir) {
+			if !osfile.Holds(m.dir, f) {
 				file("config", f)
 			}
 		}
@@ -95,12 +97,12 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 			use(p.memberNamed(pc.root, n))
 		}
 		for _, d := range ts.projects {
-			if within(d, m.dir) {
+			if osfile.Holds(m.dir, d) {
 				continue
 			}
 			// A project of the member that holds this one (the workspace's root) is read alone, not with
 			// all that member has.
-			if o := p.memberAt(pc.root, d); o != nil && !within(m.dir, o.dir) {
+			if o := p.memberAt(pc.root, d); o != nil && !osfile.Holds(o.dir, m.dir) {
 				use(o)
 			} else if !seen[d] {
 				seen[d] = true
@@ -111,7 +113,7 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 		}
 		// Read where it lies, whatever a build of its package writes: no build comes first.
 		for _, d := range ts.sources {
-			if !within(d, m.dir) && !seen[d] {
+			if !osfile.Holds(m.dir, d) && !seen[d] {
 				seen[d] = true
 				t := sourceTree{dir: d, exclude: p.excludesBelow(pc.root, d)}
 				r.trees = append(r.trees, t)
@@ -121,7 +123,7 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 	}
 	uses := func(u *member) {
 		for _, id := range u.uses {
-			use(p.member(pc.root, id))
+			use(p.members.Get(pc.root, id))
 		}
 	}
 	settings(m)
@@ -148,17 +150,8 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 
 // relIn is f relative to root, slashed; ok is false when it is not below it.
 func relIn(root, f string) (string, bool) {
-	rel, err := filepath.Rel(root, f)
-	if root == "" || err != nil || !filepath.IsLocal(rel) {
-		return "", false
-	}
-	return filepath.ToSlash(rel), true
-}
-
-func (p *Pack) member(root, id string) *member {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.members[memberKey(root, id)]
+	rel, ok := osfile.Below(root, f)
+	return filepath.ToSlash(rel), ok && root != ""
 }
 
 // memberNamed is the workspace's member whose package a module specifier names ("@w/tsconfig" or
@@ -171,17 +164,15 @@ func (p *Pack) memberNamed(root, spec string) *member {
 
 // memberAt is the workspace's innermost member holding dir.
 func (p *Pack) memberAt(root, dir string) *member {
-	return p.findMember(root, func(m *member) bool { return within(dir, m.dir) })
+	return p.findMember(root, func(m *member) bool { return osfile.Holds(m.dir, dir) })
 }
 
 // excludesBelow are the exclude patterns of dir as a source tree: neverSources, and the outputs of the
 // members of root's workspace that hold it or lie below it, the reading one's own among them.
 func (p *Pack) excludesBelow(root, dir string) []string {
 	ex := neverSources()
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for k, m := range p.members {
-		if !strings.HasPrefix(k, memberKey(root, "")) || m.out.Dir == "" {
+	for _, m := range p.members.In(root) {
+		if m.out.Dir == "" {
 			continue
 		}
 		if rel, ok := relIn(dir, filepath.Join(m.dir, filepath.FromSlash(outputTop(m.out.Dir)))); ok && rel != "." {
@@ -199,11 +190,9 @@ func (p *Pack) excludesBelow(root, dir string) []string {
 
 // findMember is the member of root's workspace match takes, the one of the longest directory.
 func (p *Pack) findMember(root string, match func(*member) bool) *member {
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	var best *member
-	for k, m := range p.members {
-		if strings.HasPrefix(k, memberKey(root, "")) && match(m) && (best == nil || len(m.dir) > len(best.dir)) {
+	for _, m := range p.members.In(root) {
+		if match(m) && (best == nil || len(m.dir) > len(best.dir)) {
 			best = m
 		}
 	}
@@ -213,7 +202,7 @@ func (p *Pack) findMember(root string, match func(*member) bool) *member {
 // sharedConfig are the shared configuration files in the directories above dir, up to the root.
 func (pc *planCtx) sharedConfig(dir string) []string {
 	var out []string
-	for d := filepath.Clean(dir); pc.root != "" && d != filepath.Clean(pc.root) && within(d, pc.root); {
+	for d := filepath.Clean(dir); pc.root != "" && d != filepath.Clean(pc.root) && osfile.Holds(pc.root, d); {
 		d = filepath.Dir(d)
 		fs, ok := pc.configs[d]
 		if !ok {
@@ -237,7 +226,7 @@ func filesMatching(dir string, patterns []string) []string {
 		if e.IsDir() || !slices.ContainsFunc(patterns, func(p string) bool { ok, _ := path.Match(p, n); return ok }) {
 			continue
 		}
-		if f := filepath.Join(dir, n); isFile(f) {
+		if f := filepath.Join(dir, n); osfile.IsFile(f) {
 			out = append(out, f)
 		}
 	}
@@ -270,7 +259,7 @@ func jsonStrings(raw json.RawMessage) []string {
 				walk(e)
 			}
 		case map[string]any:
-			for _, k := range sortedKeys(x) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				walk(x[k])
 			}
 		}

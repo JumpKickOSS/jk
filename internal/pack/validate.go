@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
@@ -512,15 +513,13 @@ func checkTreeOutputs(actions map[string]*PlannedAction, outputRoot string) (map
 	}
 	var problems []string
 	paths := map[string]bool{}
-	sep := string(filepath.Separator)
-	under := func(p, q string) bool { return p == q || strings.HasPrefix(p, q+sep) }
 	for i, a := range all {
 		paths[a.path] = true
-		if outputRoot != "" && (under(a.path, filepath.Clean(outputRoot)) || under(filepath.Clean(outputRoot), a.path)) {
+		if outputRoot != "" && (osfile.Holds(outputRoot, a.path) || osfile.Holds(a.path, outputRoot)) {
 			problems = append(problems, fmt.Sprintf("output %s/%s (%s) overlaps jkd's output directory %s", a.action, a.output, a.path, outputRoot))
 		}
 		for _, b := range all[i+1:] {
-			if under(a.path, b.path) || under(b.path, a.path) {
+			if osfile.Holds(b.path, a.path) || osfile.Holds(a.path, b.path) {
 				problems = append(problems, fmt.Sprintf("output %s/%s (%s) overlaps %s/%s (%s)", a.action, a.output, a.path, b.action, b.output, b.path))
 			}
 		}

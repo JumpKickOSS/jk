@@ -69,23 +69,17 @@ public final class AsyncApiPreset implements Plugin, BuildExtension {
         args.addAll(List.of(AsyncApiMain.MODULE, "${module.dir}"));
         args.add("--");
         args.add("${inputs}");
-        return new GeneratorEntry(
-                "asyncapi",
-                TOOL,
-                TOOL_COORDINATE,
-                AsyncApiMain.class.getName(),
-                src,
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/asyncapi",
-                withAvroMain(classpath),
-                List.of(),
-                null,
-                src.stream()
+        return GeneratorEntry.named("asyncapi")
+                .tool(TOOL, TOOL_COORDINATE)
+                .main(AsyncApiMain.class.getName())
+                .inputs(src)
+                .args(args)
+                .classpath(withAvroMain(classpath))
+                .reads(src.stream()
                         .flatMap(s -> GeneratorEntry.referencedFrom(s).stream())
                         .distinct()
-                        .toList());
+                        .toList())
+                .build();
     }
 
     /** {@code classpath} and the jar carrying {@link AvroMain}, which compiles the Avro payloads. */

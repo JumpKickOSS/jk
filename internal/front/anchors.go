@@ -4,19 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/anchors"
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/protocol"
 )
@@ -112,12 +112,12 @@ func (a *anchorPush) quietBefore(ctx context.Context, root string) {
 		a.mu.Lock()
 		busy, last := false, time.Time{}
 		for d, n := range a.jobs {
-			if n > 0 && within(d, root) {
+			if n > 0 && osfile.Holds(root, d) {
 				busy = true
 			}
 		}
 		for d, t := range a.lastEnd {
-			if within(d, root) && t.After(last) {
+			if osfile.Holds(root, d) && t.After(last) {
 				last = t
 			}
 		}
@@ -135,12 +135,6 @@ func (a *anchorPush) quietBefore(ctx context.Context, root string) {
 		case <-time.After(wait):
 		}
 	}
-}
-
-// within reports whether dir is root or below it.
-func within(dir, root string) bool {
-	rel, err := filepath.Rel(root, dir)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // noteSession records that session submitted job.

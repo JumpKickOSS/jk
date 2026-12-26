@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.surface;
+package cc.jumpkick.minified;
 
 import java.util.Set;
 import java.util.StringJoiner;
@@ -12,11 +12,11 @@ import org.jspecify.annotations.Nullable;
  * the first thing anyone reads when R8 kept something surprising, so a rule that is slightly
  * broader but obvious beats a narrow one nobody can follow.
  */
-public final class KeepRuleEmitter {
+final class KeepRuleEmitter {
 
     private KeepRuleEmitter() {}
 
-    public static String emit(DynamicSurface surface) {
+    static String emit(DynamicSurface surface) {
         StringBuilder out = new StringBuilder();
         String currentOrigin = null;
         for (DynamicSurface.Entry entry : surface.entries()) {
@@ -35,15 +35,12 @@ public final class KeepRuleEmitter {
 
     private static @Nullable String rule(DynamicSurface.Entry entry) {
         return switch (entry.kind()) {
-            // A resource is not a class; R8 passes non-class entries through untouched.
-            case RESOURCE, RESOURCE_PATTERN, RESOURCE_EXCLUDE_PATTERN -> null;
             case REFLECTIVE_MEMBER, JNI_MEMBER -> {
                 String cls = className(entry.name());
                 if (cls == null) yield null;
                 if (entry.members().isEmpty()) yield "-keep class " + cls + " { *; }";
                 // A member spec needs a type: `*** name;` is any field of that name, and
                 // `*** name(...);` any method. A member's tag (`f:`/`m:`) says which it is.
-
                 // Initializers are the exception — they have no return type, and Graal's
                 // reflect-config lists constructors under `methods` as `<init>`.
                 StringJoiner members = new StringJoiner(" ");
@@ -59,8 +56,8 @@ public final class KeepRuleEmitter {
                 yield "-keep class " + cls + " { " + members + " }";
             }
             case PROXY_INTERFACE -> {
-                // One proxy declaration carries its whole ordered interface list, comma-joined
-                // ; R8 has no proxy concept, so each interface gets its own keep.
+                // One proxy declaration carries its whole ordered interface list, comma-joined;
+                // R8 has no proxy concept, so each interface gets its own keep.
                 StringBuilder rules = new StringBuilder();
                 for (String iface : entry.name().split(",")) {
                     String cls = className(iface);
@@ -77,8 +74,8 @@ public final class KeepRuleEmitter {
                         .append(cls)
                         .append(" { java.lang.Object writeReplace(); java.lang.Object readResolve();")
                         .append(" <init>(...); }");
-                // The declared deserialization constructor lives on another class ("c:" member,
-                // ); its constructors are invoked reflectively, so they need keeping too.
+                // The declared deserialization constructor lives on another class ("c:" member);
+                // its constructors are invoked reflectively, so they need keeping too.
                 for (String member : entry.members()) {
                     String ctor = member.startsWith("c:") ? className(member.substring(2)) : null;
                     if (ctor != null) {
@@ -88,7 +85,7 @@ public final class KeepRuleEmitter {
                 yield rules.toString();
             }
             // Everything else needs the class itself retained, members included.
-            case REFLECTIVE_TYPE, GENERIC_REFLECTION, SERVICE_IMPLEMENTATION, JNI_TYPE -> {
+            case REFLECTIVE_TYPE, SERVICE_IMPLEMENTATION, JNI_TYPE -> {
                 String cls = className(entry.name());
                 yield cls == null ? null : "-keep class " + cls + " { *; }";
             }
@@ -103,8 +100,7 @@ public final class KeepRuleEmitter {
      * metadata routinely registers arrays ({@code {"name":"byte[]"}}, {@code [Ljava.lang.String;})
      * and primitives; interpolated verbatim they produce {@code -keep class byte[]}, which is not
      * ProGuard syntax and aborts R8. Primitives and primitive arrays need no keeping;
-     * a reference array keeps its element class. The reachability emitter is untouched — Graal
-     * accepts the original names, so they pass through verbatim there.
+     * a reference array keeps its element class.
      */
     static @Nullable String className(String name) {
         String n = name;

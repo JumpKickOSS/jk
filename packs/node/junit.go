@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/packsdk/junit"
@@ -57,7 +56,7 @@ func collectJUnit(label, root, dir string, files []string, sel selectFunc) (prot
 				continue
 			}
 			if filepath.IsAbs(s.Name) && dir != "" {
-				if rel, err := filepath.Rel(dir, s.Name); err == nil && !strings.HasPrefix(rel, "..") {
+				if rel, ok := osfile.Below(dir, s.Name); ok {
 					s.Name = filepath.ToSlash(rel)
 				}
 			}

@@ -66,18 +66,11 @@ public final class JaxbPreset implements Plugin, BuildExtension {
         if (config.bool("extension", false)) args.add("-extension");
         args.addAll(GeneratorEntry.anchorPathFlags(config.stringList("arguments"), PATH_FLAGS));
         args.add("${module.dir}/" + src);
-        return new GeneratorEntry(
-                "jaxb",
-                TOOL,
-                TOOL_COORDINATE,
-                MAIN,
-                inputs,
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/jaxb",
-                List.of(),
-                List.of(),
-                null);
+        return GeneratorEntry.named("jaxb")
+                .tool(TOOL, TOOL_COORDINATE)
+                .main(MAIN)
+                .inputs(inputs)
+                .args(args)
+                .build();
     }
 }

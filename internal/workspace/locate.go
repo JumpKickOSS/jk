@@ -148,7 +148,7 @@ func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
 	home := homeAbove(abs, opts.Home)
 climb:
 	for dir := abs; dir != ""; dir = above(dir, opts.Ceilings) {
-		if home != "" && !within(dir, home) {
+		if home != "" && !osfile.Holds(home, dir) {
 			break climb
 		}
 		names := probe.names(dir)
@@ -245,7 +245,7 @@ climb:
 			loc.Group = g
 			break
 		}
-		if !within(loc.Root, g) || g == loc.Root {
+		if !osfile.Holds(g, loc.Root) || g == loc.Root {
 			continue
 		}
 		grp, err := LoadGroup(g, opts.Load)
@@ -312,17 +312,11 @@ func (w *Workspace) MemberAt(dir string) string { return w.memberAt(dir) }
 func (w *Workspace) memberAt(dir string) string {
 	best, bestLen := "", -1
 	for _, m := range w.members {
-		if within(dir, m.Dir) && len(m.Dir) > bestLen {
+		if osfile.Holds(m.Dir, dir) && len(m.Dir) > bestLen {
 			best, bestLen = m.ID, len(m.Dir)
 		}
 	}
 	return best
-}
-
-// within reports whether dir is base or below it.
-func within(dir, base string) bool {
-	rel, err := filepath.Rel(base, dir)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 // climbProbe finds the names in a directory that Open's climb asks about (ClimbNames). When every

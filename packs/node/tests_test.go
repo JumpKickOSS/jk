@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -298,7 +299,7 @@ func TestCollectJest(t *testing.T) {
 }
 
 func keys[V any](m map[string]V) []string {
-	out := sortedKeys(m)
+	out := slices.Sorted(maps.Keys(m))
 	return out
 }
 

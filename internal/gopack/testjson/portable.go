@@ -3,7 +3,6 @@ package testjson
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -76,7 +75,7 @@ func (d *Dirs) Portable(line []byte) []byte {
 		return line
 	}
 	abs := filepath.FromSlash(m[1])
-	if filepath.ToSlash(filepath.Clean(abs)) != m[1] || !isFile(abs) {
+	if filepath.ToSlash(filepath.Clean(abs)) != m[1] || !osfile.IsFile(abs) {
 		return line
 	}
 	file := d.portable(abs)
@@ -93,7 +92,7 @@ func (d *Dirs) Portable(line []byte) []byte {
 // portable names abs without this machine's or checkout's directories.
 func (d *Dirs) portable(abs string) string {
 	for _, n := range d.named {
-		if r, err := filepath.Rel(n[1], abs); err == nil && filepath.IsLocal(r) {
+		if r, ok := osfile.Below(n[1], abs); ok {
 			return n[0] + "/" + filepath.ToSlash(r)
 		}
 	}
@@ -128,13 +127,8 @@ func (ev *Event) local(member string) string {
 	}
 	rel, rest := m[1], m[2]
 	abs := filepath.Join(member, filepath.FromSlash(rel))
-	if member == "" || !isFile(abs) {
+	if member == "" || !osfile.IsFile(abs) {
 		return "    " + path.Base(rel) + rest
 	}
 	return "    " + filepath.ToSlash(abs) + rest
-}
-
-func isFile(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.Mode().IsRegular()
 }

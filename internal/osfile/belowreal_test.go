@@ -1,16 +1,14 @@
-package main
+package osfile
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"jumpkick.build/jk/internal/osfile"
 )
 
-// TestRelUnder: a path jkd reported (real) relative to the working directory as the shell spells
+// TestBelowReal: a path jkd reported (real) relative to the working directory as the shell spells
 // it (through a link): compared as written, then by their real paths.
-func TestRelUnder(t *testing.T) {
+func TestBelowReal(t *testing.T) {
 	base := t.TempDir()
 	real := filepath.Join(base, "real")
 	if err := os.MkdirAll(filepath.Join(real, "ws", "app"), 0o755); err != nil {
@@ -20,7 +18,7 @@ func TestRelUnder(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Skipf("no symbolic links here: %v", err)
 	}
-	realWs := osfile.RealPath(filepath.Join(real, "ws"))
+	realWs := RealPath(filepath.Join(real, "ws"))
 	tests := []struct {
 		name, base, p, want string
 		ok                  bool
@@ -37,16 +35,9 @@ func TestRelUnder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := relUnder(tt.base, tt.p)
+			got, ok := BelowReal(tt.base, tt.p)
 			if got != tt.want || ok != tt.ok {
-				t.Errorf("relUnder(%s, %s) = %q, %v; want %q, %v", tt.base, tt.p, got, ok, tt.want, tt.ok)
-			}
-			want := tt.want
-			if !tt.ok {
-				want = tt.p
-			}
-			if got := relWithin(tt.base, tt.p); got != want {
-				t.Errorf("relWithin = %q, want %q", got, want)
+				t.Errorf("BelowReal(%s, %s) = %q, %v; want %q, %v", tt.base, tt.p, got, ok, tt.want, tt.ok)
 			}
 		})
 	}

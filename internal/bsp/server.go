@@ -425,7 +425,7 @@ func inverseSources(a *Answers, params json.RawMessage) (any, error) {
 		if slices.ContainsFunc(a.SourceRoots[t], func(root string) bool {
 			for _, r := range withResolved(root) {
 				for _, f := range files {
-					if rel, err := filepath.Rel(r, f); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					if osfile.Holds(r, f) {
 						return true
 					}
 				}
@@ -596,7 +596,7 @@ func (s *Server) run(ctx context.Context, a *Answers, method string, p targetsPa
 func targetOf(byDir map[string]string, file string, modules map[string]string) string {
 	best, bestLen := "", -1
 	for d, t := range byDir {
-		if rel, err := filepath.Rel(d, file); err == nil && !strings.HasPrefix(rel, "..") && len(d) > bestLen {
+		if osfile.Holds(d, file) && len(d) > bestLen {
 			best, bestLen = t, len(d)
 		}
 	}

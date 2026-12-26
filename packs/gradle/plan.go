@@ -1,6 +1,7 @@
 package gradlepack
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/packs/jvmtool"
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -33,10 +35,7 @@ var gradleTool = jvmtool.Spec{
 // neverInput are what no Gradle build reads as a source, besides each project's build directory:
 // Gradle's own state (.gradle, Kotlin's .kotlin), version control, IDE state, jk's own files and
 // directories.
-var neverInput = []string{
-	"**/.gradle/**", "**/.kotlin/**", ".git/**", ".hg/**", ".svn/**", ".idea/**", ".vscode/**", ".jk/**", "**/node_modules/**",
-	".claude/**", "**/.DS_Store", "jk-results.md", "AGENTS.md", "CLAUDE.md", ".mcp.json",
-}
+var neverInput = append([]string{"**/.gradle/**", "**/.kotlin/**"}, jvmtool.NeverInput...)
 
 // problems are where the compilers Gradle runs locate their errors: javac ("/abs/Foo.java:12:
 // error: cannot find symbol"), kotlinc ("e: file:///abs/Foo.kt:12:5 message") and groovyc
@@ -52,43 +51,7 @@ var testRoots = []string{"src/test/java", "src/test/kotlin", "src/test/groovy", 
 
 // plan answers plan/actions: per build, one invocation of Gradle as one action.
 func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
-	var out protocol.PlanResult
-	tokens := map[string]string{}
-	for _, b := range in.Toolchains {
-		if strings.HasPrefix(b.Toolchain, "toolchain:"+JDKKind+":") {
-			tokens[b.Member] = b.Toolchain
-		}
-	}
-	plat := in.Platform
-	if plat.OS == "" {
-		p.mu.Lock()
-		plat = p.platform
-		p.mu.Unlock()
-	}
-	for _, pi := range in.Members {
-		m := p.member(in.Root, pi.Member)
-		if m == nil {
-			out.Diagnostics = append(out.Diagnostics, errDiag("", "member %s was not read", pi.Member))
-			continue
-		}
-		a, diags, applied := memberAction(m, tokens[pi.Member], plat, in.Verb, in.Request, in.Env)
-		out.Diagnostics = append(out.Diagnostics, diags...)
-		if a != nil {
-			out.Actions = append(out.Actions, *a)
-			if a.Tests != nil {
-				out.AppliedTests = applied
-			}
-		}
-	}
-	return out, nil
-}
-
-func errDiag(file, format string, args ...any) protocol.Diagnostic {
-	d := protocol.Diagnostic{Severity: protocol.SeverityError, Message: fmt.Sprintf(format, args...), Code: "gradle:plan"}
-	if file != "" {
-		d.Location = &protocol.Location{File: file}
-	}
-	return d
+	return jvmtool.Plan(in, p.described(), PackName, &p.members, memberAction), nil
 }
 
 // selection is what a test run asks Gradle for: test tasks, each with its --tests filters.
@@ -110,9 +73,9 @@ type testTask struct {
 // a selection.
 func memberAction(m *member, tok string, plat protocol.Platform, verb string, req *protocol.BuildRequest, env map[string]string) (*protocol.Action, []protocol.Diagnostic, []string) {
 	b := m.build
-	script := filepath.Join(b.Root, firstNonEmpty(b.Settings, firstFile(b.Dir, buildNames)))
+	script := filepath.Join(b.Root, cmp.Or(b.Settings, firstFile(b.Dir, buildNames)))
 	fail := func(file, format string, args ...any) (*protocol.Action, []protocol.Diagnostic, []string) {
-		return nil, []protocol.Diagnostic{errDiag(file, format, args...)}, nil
+		return nil, []protocol.Diagnostic{packsdk.ErrDiag("gradle:plan", file, format, args...)}, nil
 	}
 	if f, plugin := b.android(); f != "" {
 		return fail(filepath.Join(b.Root, filepath.FromSlash(f)), "%s: an Android build (%s applies %s) is refused: jk does not build Android projects; build it with Gradle or Android Studio", m.label, f, plugin)
@@ -199,7 +162,7 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		Toolchain: tok,
 		Inputs:    append([]protocol.Input{{Role: "source", Glob: "**", Exclude: exclude}}, envInputs(env)...),
 		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
-			value("command", strings.Join(args, " ")), value("gradle", tool.Identity()), value("platform", plat.OS+"/"+plat.Arch)}},
+			packsdk.Value("command", strings.Join(args, " ")), packsdk.Value("gradle", tool.Identity()), packsdk.Value("platform", plat.OS+"/"+plat.Arch)}},
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: argv, Problems: problems}},
 		Cost: &protocol.Cost{Locks: []string{PackName + ":build:" + b.Root}},
 	}
@@ -530,13 +493,13 @@ func settingsItems(t jvmtool.Tool, env map[string]string, plat protocol.Platform
 	}
 	var items []protocol.KeyItem
 	if userHome != "" {
-		items = append(items, personal("user-gradle-properties", jvmtool.Digest(filepath.Join(userHome, "gradle.properties"))),
-			personal("user-init", jvmtool.Digest(filepath.Join(userHome, "init.gradle"))),
-			personal("user-init-kts", jvmtool.Digest(filepath.Join(userHome, "init.gradle.kts"))),
-			personal("user-init-d", dirDigest(filepath.Join(userHome, "init.d"))))
+		items = append(items, packsdk.Personal("user-gradle-properties", packsdk.FileDigest(filepath.Join(userHome, "gradle.properties"))),
+			packsdk.Personal("user-init", packsdk.FileDigest(filepath.Join(userHome, "init.gradle"))),
+			packsdk.Personal("user-init-kts", packsdk.FileDigest(filepath.Join(userHome, "init.gradle.kts"))),
+			packsdk.Personal("user-init-d", dirDigest(filepath.Join(userHome, "init.d"))))
 	}
 	if t.Home != "" {
-		items = append(items, value("gradle-init-d", dirDigest(filepath.Join(t.Home, "init.d"))))
+		items = append(items, packsdk.Value("gradle-init-d", dirDigest(filepath.Join(t.Home, "init.d"))))
 	}
 	return items
 }
@@ -550,16 +513,7 @@ func dirDigest(dir string) string {
 	sort.Strings(ms)
 	var parts []string
 	for _, f := range ms {
-		parts = append(parts, filepath.Base(f)+"="+jvmtool.Digest(f))
+		parts = append(parts, filepath.Base(f)+"="+packsdk.FileDigest(f))
 	}
 	return strings.Join(parts, ",")
-}
-
-func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
-
-// personal is value for a file of the person's own: when it is there it may hold a login.
-func personal(name, digest string) protocol.KeyItem {
-	item := value(name, digest)
-	item.Personal = digest != "absent"
-	return item
 }

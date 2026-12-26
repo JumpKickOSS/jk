@@ -576,7 +576,7 @@ func (b *binder) installed(ctx context.Context, h *pack.Host, kind string, hints
 	}
 	for _, name := range disc.OnPath {
 		for _, d := range filepath.SplitList(b.p.getenv("PATH")) {
-			if exe := filepath.Join(d, exeName(name)); isFile(exe) {
+			if exe := filepath.Join(d, exeName(name)); osfile.IsFile(exe) {
 				if r, err := osfile.EvalLinks(exe); err == nil {
 					exe = r
 				}

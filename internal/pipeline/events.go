@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/workspace"
@@ -377,7 +378,7 @@ func (r *run) locate(member string, l *protocol.Location) {
 		}
 		f = filepath.Join(base, f)
 	}
-	if rel, err := filepath.Rel(r.w.Root, f); err == nil && !strings.HasPrefix(rel, "..") {
+	if rel, ok := osfile.BelowReal(r.w.Root, f); ok {
 		l.File = filepath.ToSlash(rel)
 	} else {
 		l.File = filepath.ToSlash(f)

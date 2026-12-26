@@ -133,16 +133,25 @@ func WindowOf(st fstamp.Stamp) time.Duration {
 // written, and without that every output of a build was hashed again by the build after it.
 func Sum(p string, fi fs.FileInfo) (string, error) { return sum(p, fi, true) }
 
+// sumFile reads and hashes a file; a test makes it slow.
+var sumFile = func(p string) (cas.Digest, error) {
+	d, _, err := cas.SumFile(p)
+	return d, err
+}
+
 func sum(p string, fi fs.FileInfo, settle bool) (string, error) {
 	st := fstamp.Of(p, fi)
 	if e, ok := Load(p); ok && e.Stamp == st {
 		return e.Digest, nil
 	}
-	d, _, err := cas.SumFile(p)
+	// Judged when the read begins, not when it ends: a slow read of a file written just before would
+	// carry it out of its window, and a write in the same tick, made while it was read, be missed.
+	taken := time.Now()
+	d, err := sumFile(p)
 	if err != nil {
 		return "", err
 	}
-	if !st.Racy(time.Now(), WindowOf(st)) {
+	if !st.Racy(taken, WindowOf(st)) {
 		remember(p, Entry{Stamp: st, Digest: d.String()})
 	} else {
 		forget(p)

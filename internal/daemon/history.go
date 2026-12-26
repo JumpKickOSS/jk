@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/quarantine"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
@@ -96,9 +97,12 @@ func wireSummary(s journal.Summary) protocol.RunSummary {
 
 func (h JournalHistory) HistoryList(_ context.Context, p protocol.HistoryListParams) (protocol.HistoryListResult, error) {
 	f := journal.Filter{
-		DirPrefix: p.Under, Verb: p.Verb, Status: p.Status, State: journal.RunState(p.State), Trigger: p.Trigger,
+		Verb: p.Verb, Status: p.Status, State: journal.RunState(p.State), Trigger: p.Trigger,
 		Session: p.Session, Origin: p.Origin, Since: p.Since, Until: p.Until, Failed: p.Failed,
 		SkipNoop: p.SkipNoop, Limit: p.Limit, Cursor: p.Cursor,
+	}
+	if p.Under != "" {
+		f.DirPrefix = osfile.RealPath(p.Under) // records name a workspace by its real path
 	}
 	if p.Dir != "" {
 		ws, err := h.root(p.Dir)

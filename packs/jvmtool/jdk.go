@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -85,7 +86,7 @@ func FrameLocation(root string, testRoots []string, class, stack string) *protoc
 		}
 		for _, tr := range testRoots {
 			p := filepath.Join(root, filepath.FromSlash(tr), filepath.FromSlash(strings.ReplaceAll(pkg, ".", "/")), file)
-			if IsFile(p) {
+			if osfile.IsFile(p) {
 				return &protocol.Location{File: p, Line: n}
 			}
 		}

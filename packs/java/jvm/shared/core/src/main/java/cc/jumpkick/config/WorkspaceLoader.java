@@ -228,24 +228,29 @@ public final class WorkspaceLoader {
                 throw new JkBuildParseException(
                         "nested workspace: module `" + module + "` has its own [workspace]; remove it");
             }
-            // The same inheritance the resolved parse applies (WorkspaceResolve), so a graph built from
-            // these members and one rebuilt from its memo carry one shape: a profile declared only at
-            // the root resolves for every member either way.
-            JkBuild member = inheritImage(
-                    inheritTestEnvPolicy(
-                            inheritPublish(
-                                    inheritSuites(inheritProfiles(inheritFromRoot(moduleBuild, root), root), root),
-                                    root),
-                            root),
-                    root,
-                    moduleDir);
-            member = JkBuildParser.reapplyPlatformContributions(moduleDir, member);
+            JkBuild member = inheritAll(moduleBuild, root, moduleDir);
             NodeShape.check(member, moduleDir);
             PluginJavaFloor.check(member, moduleDir);
             return new Member(module, moduleDir, member);
         } catch (JkBuildParseException e) {
             throw e.locatedIn(moduleJkToml);
         }
+    }
+
+    /**
+     * {@code module}, the project at {@code moduleDir}, with everything a member takes from its
+     * workspace root. A member read with its siblings and one read alone are this one shape.
+     */
+    static JkBuild inheritAll(JkBuild module, JkBuild root, Path moduleDir) {
+        JkBuild member = inheritFromRoot(module, root);
+        member = inheritProfiles(member, root);
+        member = inheritSuites(member, root);
+        member = inheritPublish(member, root);
+        member = inheritTestEnvPolicy(member, root);
+        member = inheritImage(member, root, moduleDir);
+        // Conditioned plugin contributions (kotlin-project, …) were folded before the inheritance; they
+        // are evaluated again now that the project is concrete (idempotent).
+        return JkBuildParser.reapplyPlatformContributions(moduleDir, member);
     }
 
     /**
@@ -388,7 +393,7 @@ public final class WorkspaceLoader {
     static DeclaredSuite mergeSuite(JkBuild module, String name, DeclaredSuite fromRoot, DeclaredSuite fromMember) {
         List<String> claims = new ArrayList<>();
         if (!fromMember.classes().isEmpty()) claims.add("classes");
-        if (!fromMember.tags().isEmpty()) claims.add("tags");
+        if (fromMember.claimsTags()) claims.add("tags");
         if (!fromMember.excludeClasses().isEmpty()) claims.add("exclude-classes");
         if (!fromMember.excludeTags().isEmpty()) claims.add("exclude-tags");
         if (fromMember.explicit() && !fromRoot.explicit()) claims.add("explicit");

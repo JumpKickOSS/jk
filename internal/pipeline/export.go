@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/protocol"
 )
@@ -120,13 +121,13 @@ func (p *Pipeline) ProjectExport(ctx context.Context, in protocol.ExportParams) 
 	return p.writeExport(out, files, w.Root, in.Overwrite, in.DryRun)
 }
 
-// writeExport checks every file the packs answered (inside root; there only with overwrite),
+// writeExport checks every file the packs answered (inside root, whatever links are on the way; there
+// only with overwrite),
 // then writes them all, or, dry, lists them.
 func (p *Pipeline) writeExport(out protocol.ExportResult, files []protocol.FileEdit, root string, overwrite, dry bool) (protocol.ExportResult, error) {
 	var refused []string
 	for _, f := range files {
-		rel, err := filepath.Rel(root, filepath.Clean(f.File))
-		if !filepath.IsAbs(f.File) || err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if !filepath.IsAbs(f.File) || !osfile.Within(root, f.File) {
 			return out, fmt.Errorf("the %s pack answered %s, outside the workspace %s", out.Pack, f.File, root)
 		}
 		if _, err := os.Stat(f.File); err == nil && !overwrite && !dry {

@@ -20,7 +20,6 @@
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -32,7 +31,6 @@
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -50,7 +48,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -60,7 +57,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -88,7 +84,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -100,7 +95,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -208,7 +202,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -220,7 +213,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -264,14 +256,12 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [child-start-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -294,7 +284,6 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -306,7 +295,6 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -320,7 +308,6 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -330,7 +317,6 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -344,7 +330,6 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/toolchain" = { classes = 249 }
 "shared/client-io" = { classes = 128 }
 "shared/core" = { classes = 433 }
-"shared/dynamic-surface" = { classes = 8 }
 "shared/host" = { classes = 134 }
 "shared/jk-api" = { classes = 157 }
 "shared/plugin-sdk" = { classes = 67 }
@@ -371,7 +356,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -381,7 +365,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -443,7 +426,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -453,7 +435,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -467,7 +448,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -477,7 +457,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -509,7 +488,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, elements = 4 }
 "shared/client-io" = { classes = 136, elements = 8 }
 "shared/core" = { classes = 456, elements = 18 }
-"shared/dynamic-surface" = { classes = 7, elements = 1 }
 "shared/host" = { classes = 141, elements = 6 }
 "shared/jk-api" = { classes = 168, elements = 6 }
 "shared/plugin-sdk" = { classes = 71, elements = 4 }
@@ -520,7 +498,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -544,7 +521,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -556,7 +532,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -579,7 +554,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -591,7 +565,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -615,7 +588,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -627,7 +599,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -651,7 +622,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 15334 }
 "shared/client-io" = { classes = 136, sites = 5589 }
 "shared/core" = { classes = 456, sites = 20534 }
-"shared/dynamic-surface" = { classes = 7, sites = 306 }
 "shared/host" = { classes = 141, sites = 4296 }
 "shared/jk-api" = { classes = 168, sites = 6779 }
 "shared/plugin-sdk" = { classes = 71, sites = 2153 }
@@ -663,7 +633,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -687,7 +656,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -699,7 +667,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -735,7 +702,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 15334 }
 "shared/client-io" = { classes = 136, sites = 5589 }
 "shared/core" = { classes = 456, sites = 20534 }
-"shared/dynamic-surface" = { classes = 7, sites = 306 }
 "shared/host" = { classes = 141, sites = 4296 }
 "shared/jk-api" = { classes = 168, sites = 6779 }
 "shared/plugin-sdk" = { classes = 71, sites = 2153 }
@@ -747,7 +713,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -788,7 +753,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -800,7 +764,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -818,7 +781,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -828,7 +790,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -852,7 +813,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -864,7 +824,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -941,7 +900,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -951,7 +909,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -993,7 +950,6 @@ population = { files = 1 }
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
 "shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
@@ -1005,7 +961,6 @@ population = { files = 1 }
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"

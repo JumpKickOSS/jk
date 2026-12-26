@@ -101,7 +101,7 @@ func (p *Pipeline) Clean(ctx context.Context, in protocol.CleanParams) (protocol
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
-		if !within(out, t) {
+		if !osfile.Holds(out, t) {
 			continue // a member id cannot name a path outside the tree, but check
 		}
 		// A repository can commit `target` (or a directory inside it) as a link: following it,
@@ -174,11 +174,6 @@ func stateSafe(s string) string {
 		}
 	}
 	return string(b)
-}
-
-func within(root, p string) bool {
-	rel, err := filepath.Rel(root, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 // treeSize is the bytes and regular files under p (p itself when it is a file). Links are not

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -99,7 +100,7 @@ func readWorkspace(t *testing.T, p *Pack, root string, ws []protocol.WorkspaceMe
 	t.Helper()
 	out := map[string]protocol.MemberReadResult{}
 	for _, w := range ws {
-		if !isFile(filepath.Join(w.Dir, "package.json")) {
+		if !osfile.IsFile(filepath.Join(w.Dir, "package.json")) {
 			continue
 		}
 		r, err := p.memberRead(context.Background(), protocol.MemberReadParams{Root: root, Member: w.Member, Dir: w.Dir, Workspace: ws})
@@ -116,7 +117,7 @@ func planWorkspace(t *testing.T, p *Pack, root string, ws []protocol.WorkspaceMe
 	var members []protocol.PlanInput
 	var tcs []protocol.BoundToolchain
 	for _, w := range ws {
-		if isFile(filepath.Join(w.Dir, "package.json")) {
+		if osfile.IsFile(filepath.Join(w.Dir, "package.json")) {
 			members = append(members, protocol.PlanInput{Member: w.Member, Dir: w.Dir})
 			tcs = append(tcs, protocol.BoundToolchain{Member: w.Member, Toolchain: "toolchain:node:24.21.0", Home: "/n"})
 		}
@@ -215,7 +216,7 @@ func (p *Pack) mustPlan(t *testing.T, root, verb string, ids ...string) protocol
 	var members []protocol.PlanInput
 	var tcs []protocol.BoundToolchain
 	for _, id := range ids {
-		m := p.members[memberKey(root, id)]
+		m := p.members.Get(root, id)
 		members = append(members, protocol.PlanInput{Member: id, Dir: m.dir})
 		tcs = append(tcs, protocol.BoundToolchain{Member: id, Toolchain: "toolchain:node:24.21.0", Home: "/n"})
 	}

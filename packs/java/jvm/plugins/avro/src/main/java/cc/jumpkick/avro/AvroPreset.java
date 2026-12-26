@@ -59,18 +59,12 @@ public final class AvroPreset implements Plugin, BuildExtension {
         if (config.bool("decimal-logical-type", false)) args.add("--decimal-logical-type");
         config.stringOpt("encoding").ifPresent(encoding -> args.addAll(List.of("--encoding", encoding)));
         args.add("${inputs}");
-        return new GeneratorEntry(
-                "avro",
-                TOOL,
-                TOOL_COORDINATE,
-                AvroMain.class.getName(),
-                List.of(src + "/**/*.avsc", src + "/**/*.avpr", src + "/**/*.avdl"),
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/avro",
-                classpath,
-                List.of(),
-                null);
+        return GeneratorEntry.named("avro")
+                .tool(TOOL, TOOL_COORDINATE)
+                .main(AvroMain.class.getName())
+                .inputs(List.of(src + "/**/*.avsc", src + "/**/*.avpr", src + "/**/*.avdl"))
+                .args(args)
+                .classpath(classpath)
+                .build();
     }
 }

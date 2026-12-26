@@ -38,8 +38,6 @@ public final class SuiteChoice {
     public static boolean fastTier(Set<String> suites, TestSelection selection, JkBuild project) {
         if (!project.build().routesTiers() || !selection.includeTags().isEmpty()) return false;
         return suites.contains(TestSuites.DEFAULT)
-                && suites.stream()
-                        .map(project.build().runSuites()::get)
-                        .allMatch(s -> s == null || s.tags().isEmpty());
+                && suites.stream().map(project.build().runSuites()::get).noneMatch(s -> s != null && s.claimsTags());
     }
 }

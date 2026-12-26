@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -124,8 +125,8 @@ func (c *client) cmdConfig(_ context.Context, inv *args.Invocation) int {
 	if inv.IsSet("no-config") {
 		files2 = append(files2, t.Dim("--no-config: no file read"))
 	} else {
-		files2 = append(files2, tui.DetailRow(t, "User file", firstNonEmpty(files.User, filepath.Join(c.jkHome(), clientcfg.UserFile)+" (none)")))
-		files2 = append(files2, tui.DetailRow(t, "Project", firstNonEmpty(files.Project, "no jk.toml found")))
+		files2 = append(files2, tui.DetailRow(t, "User file", cmp.Or(files.User, filepath.Join(c.jkHome(), clientcfg.UserFile)+" (none)")))
+		files2 = append(files2, tui.DetailRow(t, "Project", cmp.Or(files.Project, "no jk.toml found")))
 	}
 	for _, err := range files.Errors {
 		files2 = append(files2, t.Bad("error: ")+err.Error()+t.Dim(" (read as empty)"))
@@ -343,7 +344,7 @@ func (c *client) workspaceRoot(dir string) string {
 			root = d
 		}
 	}
-	return firstNonEmpty(root, nearest, dir)
+	return cmp.Or(root, nearest, dir)
 }
 
 // ---- doctor ----

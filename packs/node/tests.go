@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/treekey"
@@ -117,7 +119,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		Toolchain: pc.tokens[m.id],
 		Inputs:    inputs,
 		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
-			value("script", script), value("command", text), value("manager", pm.identity)}},
+			packsdk.Value("script", script), packsdk.Value("command", text), packsdk.Value("manager", pm.identity)}},
 	}
 	var extra []string    // after the script, as the manager passes them on
 	var exec []string     // the runner run directly in the script's stead (related mode)
@@ -187,7 +189,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:related", Message: m.label + ": the whole suite runs: " + why})
 	}
 	if len(selected) > 0 {
-		a.Key.Material = append(a.Key.Material, value("selection", strings.Join(selected, "\n")))
+		a.Key.Material = append(a.Key.Material, packsdk.Value("selection", strings.Join(selected, "\n")))
 	}
 	report := ""
 	switch runner {
@@ -211,7 +213,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		own := pc.env[nodeOptions]
 		env[nodeOptions] = strings.TrimSpace(own + " --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${quotedOutput:report}")
 		if own != "" {
-			a.Key.Material = append(a.Key.Material, value("node-options", own))
+			a.Key.Material = append(a.Key.Material, packsdk.Value("node-options", own))
 		}
 	}
 	argv := append(slices.Clone(pm.argv), m.manager.runArgs(script, extra)...)
@@ -258,7 +260,7 @@ func (m *member) selectedFiles(root string, containers []string) []string {
 			if !filepath.IsAbs(c) {
 				abs = filepath.Join(base, c)
 			}
-			if _, err := os.Stat(abs); err != nil || !within(abs, m.dir) || m.inNested(abs) {
+			if _, err := os.Stat(abs); err != nil || !osfile.Holds(m.dir, abs) || m.inNested(abs) {
 				continue
 			}
 			rel, _ := filepath.Rel(m.dir, abs)
@@ -298,7 +300,7 @@ func nodeTestFiles(dir string, files []string) []string {
 // not this one's.
 func (m *member) inNested(abs string) bool {
 	for _, n := range m.nested {
-		if within(abs, filepath.Join(m.dir, filepath.FromSlash(n))) {
+		if osfile.Holds(filepath.Join(m.dir, filepath.FromSlash(n)), abs) {
 			return true
 		}
 	}
@@ -353,22 +355,22 @@ func (m *member) selector(root, runner, file, cs string) *protocol.TestSelector 
 	abs := filepath.FromSlash(file)
 	if !filepath.IsAbs(abs) {
 		abs = filepath.Join(m.dir, abs)
-	} else if !within(abs, m.dir) {
+	} else if !osfile.Holds(m.dir, abs) {
 		// A runner may name the file by its real path (macOS's /private/var for /var).
-		if real, err := osfile.EvalLinks(m.dir); err == nil && within(abs, real) {
+		if real, err := osfile.EvalLinks(m.dir); err == nil && osfile.Holds(real, abs) {
 			r, _ := filepath.Rel(real, abs)
 			abs = filepath.Join(m.dir, r)
 		}
 	}
-	if fi, err := os.Stat(abs); err != nil || !fi.Mode().IsRegular() || !within(abs, m.dir) || m.inNested(abs) {
+	if fi, err := os.Stat(abs); err != nil || !fi.Mode().IsRegular() || !osfile.Holds(m.dir, abs) || m.inNested(abs) {
 		return &protocol.TestSelector{}
 	}
 	base := m.dir
 	if root != "" {
 		base = root
 	}
-	rel, err := filepath.Rel(base, abs)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	rel, ok := osfile.Below(base, abs)
+	if !ok {
 		return &protocol.TestSelector{}
 	}
 	rel = filepath.ToSlash(rel)
@@ -523,7 +525,7 @@ func (p *Pack) suiteContext(s snapshot, m *member, pc *planCtx, pm pmTool, text 
 		}
 	}
 	add("Node.js", nodes)
-	if im := p.member(pc.root, m.installer); im != nil {
+	if im := p.members.Get(pc.root, m.installer); im != nil {
 		if sum, ok := pc.installedFrom(im, pm); ok {
 			s[contextMark+"what its packages are installed from ("+im.manager.Lock+", the manifests, the manager's settings)"] = sum
 		}
@@ -594,14 +596,7 @@ func writeLastPass(file string, lp *lastPass) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
-	}
-	tmp := file + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, file)
+	return cas.WriteFileAtomic(file, b, 0o644)
 }
 
 // takeSnapshot digests the member's source files, every file sourceInputs takes, and those it reads
@@ -636,7 +631,7 @@ func (pc *planCtx) treeSnapshot(t sourceTree) snapshot {
 // digest is the snapshot as one digest.
 func (s snapshot) digest() string {
 	h := sha256.New()
-	for _, f := range sortedKeys(s) {
+	for _, f := range slices.Sorted(maps.Keys(s)) {
 		fmt.Fprintf(h, "%s\x00%s\n", f, s[f])
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
@@ -686,7 +681,7 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	p.mu.Lock()
 	label, dir := in.Member, ""
 	var sel selectFunc
-	if m := p.members[memberKey(in.Root, in.Member)]; m != nil {
+	if m := p.members.Get(in.Root, in.Member); m != nil {
 		label, dir = m.label, m.dir
 		runner := m.testRunner()
 		sel = func(file, cs string) *protocol.TestSelector { return m.selector(in.Root, runner, file, cs) }
@@ -713,7 +708,7 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	if err != nil {
 		return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
 	}
-	written := slices.ContainsFunc(in.Reports, isFile)
+	written := slices.ContainsFunc(in.Reports, osfile.IsFile)
 	switch {
 	case related && !written:
 		res.Uncacheable = "the run of the related tests wrote no report"
@@ -872,7 +867,7 @@ func collectJest(label, root, dir string, files []string, sel selectFunc) (proto
 		}
 		for _, t := range r.TestResults {
 			rel := filepath.ToSlash(t.Name)
-			if r, err := filepath.Rel(dir, t.Name); dir != "" && err == nil && !strings.HasPrefix(r, "..") {
+			if r, ok := osfile.Below(dir, t.Name); dir != "" && ok {
 				rel = filepath.ToSlash(r)
 			}
 			container := []string{label, rel}

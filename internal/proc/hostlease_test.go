@@ -479,7 +479,7 @@ func TestAGrantIsDecidedOnceWhenTheLineCannotBeWritten(t *testing.T) {
 				if full.Load() {
 					return errors.New("no space left on device")
 				}
-				return replaceFile(path, text)
+				return writeLeases(path, text)
 			}}),
 	})
 	mustAcquire(t, a, Demand{Bytes: GiB, Slot: true, Owner: "first"}).Release()

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -28,10 +30,10 @@ func keyOf(t *testing.T, a *protocol.Action, root, dir string) string {
 		switch {
 		case in.Path != "":
 			f := filepath.Join(base, filepath.FromSlash(in.Path))
-			if !isFile(f) {
+			if !osfile.IsFile(f) {
 				t.Fatalf("%s: input %+v is no file", a.ID, in)
 			}
-			files["path "+in.Base+in.Path] = fileDigest(f)
+			files["path "+in.Base+in.Path] = packsdk.FileDigest(f)
 		case in.Glob != "":
 			all := snapshot{}
 			all.add(sourceTree{dir: base, exclude: in.Exclude}, "")

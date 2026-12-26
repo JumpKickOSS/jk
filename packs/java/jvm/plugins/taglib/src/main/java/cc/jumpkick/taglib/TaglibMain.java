@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.taglib;
 
+import cc.jumpkick.generate.ToolMain;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -23,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  * {@code (Map)} and {@code ()} — the view's {@code st:documentation} text as their Javadoc. The
  * interfaces extend {@code TypedTagLibrary} and carry the library's URI, so the module compiles
  * them against its own {@code stapler-groovy}. Runs in the generator step's forked JVM with
- * nothing of jk's on the classpath.
+ * this plugin's jar alone on the classpath.
  */
 public final class TaglibMain {
 
@@ -108,8 +109,8 @@ public final class TaglibMain {
         List<Path> dirs = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--out" -> out = value(args, ++i);
-                case "--encoding" -> encoding = Charset.forName(value(args, ++i));
+                case "--out" -> out = ToolMain.value(args, ++i);
+                case "--encoding" -> encoding = Charset.forName(ToolMain.value(args, ++i));
                 default -> {
                     if (args[i].startsWith("--")) throw new IllegalArgumentException("unknown option " + args[i]);
                     dirs.add(Path.of(args[i]));
@@ -237,10 +238,5 @@ public final class TaglibMain {
 
     private static String hudsonToJenkins(String segment) {
         return segment.equals("hudson") ? "jenkins" : segment;
-    }
-
-    private static String value(String[] args, int at) {
-        if (at >= args.length) throw new IllegalArgumentException(args[at - 1] + " needs a value");
-        return args[at];
     }
 }

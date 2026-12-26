@@ -23,8 +23,8 @@ import (
 // path the caller then opens.
 func LinkOnTheWay(root, p string, self bool, allow []string) string {
 	root, p = filepath.Clean(root), filepath.Clean(p)
-	rel, err := filepath.Rel(root, p)
-	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	rel, ok := Below(root, p)
+	if !ok {
 		return p
 	}
 	if rel == "." {

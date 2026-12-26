@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.minified;
 
-import cc.jumpkick.surface.DynamicSurface;
-import cc.jumpkick.surface.NativeImageMetadata;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;

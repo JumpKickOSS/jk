@@ -1,9 +1,10 @@
 package pipeline
 
 import (
-	"jumpkick.build/jk/internal/callform"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/callform"
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"

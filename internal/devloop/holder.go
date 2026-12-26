@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/webreq"
 )
 
 // listener is one socket listening on a TCP port on this machine, as the OS lists it. id tells
@@ -144,11 +146,8 @@ func localPort(rawURL string) int {
 		return 0
 	}
 	host := u.Hostname()
-	if !strings.EqualFold(host, "localhost") {
-		ip := net.ParseIP(host)
-		if ip == nil || !(ip.IsLoopback() || ip.IsUnspecified()) {
-			return 0
-		}
+	if ip := net.ParseIP(host); !webreq.Loopback(host) && (ip == nil || !ip.IsUnspecified()) {
+		return 0
 	}
 	port := u.Port()
 	if port == "" {
