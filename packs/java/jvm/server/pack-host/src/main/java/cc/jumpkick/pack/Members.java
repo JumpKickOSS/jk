@@ -277,6 +277,13 @@ final class Members {
         return p == null ? Map.of() : packTable(p, "tables");
     }
 
+    /** Whether member {@code id}'s own manifest writes {@code table}, the core's or its half under {@code [java]}. */
+    boolean writes(String id, String table) {
+        Map<String, Object> p = paramsById.get(id);
+        return p != null
+                && (J.map(p, "tables").get(table) != null || packTable(id).get(table) != null);
+    }
+
     /** The {@code [java]} table among {@code p}'s {@code tables} or {@code rootTables}; empty when there is none. */
     static Map<String, Object> packTable(Map<String, Object> p, String tables) {
         return J.map(J.map(p, tables), JavaTable.NAME);

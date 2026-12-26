@@ -7,7 +7,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Resolved {@code [java.image]} config for {@code jk image}. {@code base} is non-null by the time this
+ * Resolved {@code [image]} and {@code [java.image]} config for {@code jk image}. {@code base} is non-null by the time this
  * reaches the image worker (CLI supplies a default when undeclared).
  */
 public record ImageConfig(

@@ -209,6 +209,12 @@ A plan for a verb that exists for one thing (`install`, `publish`, `native`, `do
 `image`) sets `delivers` on the action that makes it, not on what leads up to it. A job of such a
 verb in which no member asked for has one fails before anything runs, naming the members.
 
+For `image`, answer `images` beside the actions instead of an action that delivers: each says a base
+image, the layers over it (which files, from which action, go where) and how the program starts, and
+jkd builds, pushes, loads or archives it. `PlanInput.image` has the member's `[image]` settings, whose
+`platforms` say what to build for. `protocol/conformance/pack-image.jsonl` is a whole exchange;
+`docs/design/images.md` has the fields.
+
 **Inputs** come from exactly one source. Paths and globs are member-relative by default; with
 `"base": "workspace"` they are relative to the workspace root: the root `pnpm-lock.yaml`,
 `tsconfig.base.json`, `Directory.Build.props`, `Directory.Packages.props`, `global.json`,

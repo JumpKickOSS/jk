@@ -577,16 +577,22 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [java.image]} — only the keys that are set, in the table's documented order; no table when none is. */
+    /** {@code [image]} and {@code [java.image]}: only the keys that are set, in the documented order; no table when none is. */
     private static void renderImage(StringBuilder sb, ImageTable image) {
-        if (image.isEmpty()) return;
-        sb.append(header("image"));
+        StringBuilder core = new StringBuilder();
+        StringBuilder jvm = new StringBuilder();
+        imageKeys(core, jvm, image);
+        if (!core.isEmpty()) sb.append("\n[image]\n").append(core);
+        if (!jvm.isEmpty()) sb.append(header("image")).append(jvm);
+    }
+
+    private static void imageKeys(StringBuilder sb, StringBuilder jvm, ImageTable image) {
         string(sb, "base", image.base());
         string(sb, "name", image.name());
         string(sb, "user", image.user());
         string(sb, "registry", image.registry());
         string(sb, "tag", image.tag());
-        string(sb, "main", image.main());
+        string(jvm, "main", image.main());
         if (!image.ports().isEmpty()) {
             sb.append("ports = [");
             for (int i = 0; i < image.ports().size(); i++) {
@@ -600,21 +606,19 @@ public final class JkBuildRenderer {
         if (!image.env().isEmpty())
             sb.append("env = ").append(inlineTable(image.env())).append('\n');
         if (!image.trainingEnv().isEmpty())
-            sb.append("training-env = ")
+            jvm.append("training-env = ")
                     .append(inlineTable(image.trainingEnv()))
                     .append('\n');
         if (!image.labels().isEmpty())
             sb.append("labels = ").append(inlineTable(image.labels())).append('\n');
-        string(sb, "docker-executable", image.dockerExecutable());
-        string(sb, "docker-file", image.dockerFile());
+        string(sb, "engine", image.dockerExecutable());
+        string(jvm, "docker-file", image.dockerFile());
         if (image.aotCache() != null)
-            sb.append("aot-cache = ").append(image.aotCache()).append('\n');
-        if (image.kind() != null)
-            sb.append("kind = ").append(quote(image.kind())).append('\n');
+            jvm.append("aot-cache = ").append(image.aotCache()).append('\n');
         if (image.referrers() != null)
-            sb.append("referrers = ").append(image.referrers()).append('\n');
+            jvm.append("referrers = ").append(image.referrers()).append('\n');
         if (image.sigstore() != null)
-            sb.append("sigstore = ").append(image.sigstore()).append('\n');
+            jvm.append("sigstore = ").append(image.sigstore()).append('\n');
     }
 
     private static void string(StringBuilder sb, String key, @Nullable String value) {

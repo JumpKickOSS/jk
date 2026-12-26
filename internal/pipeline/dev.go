@@ -57,6 +57,7 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 		Build: func(ctx context.Context, _ []string) devloop.BuildResult {
 			var firstErr string // the build's first error, for the session's note
 			var keys []string   // every step's key: what the program is made of
+			built := map[string]bool{}
 			out, err := p.runVerb(ctx, job, "run", req, func(e protocol.JobEvent) {
 				switch ev := e.(type) {
 				case *protocol.DiagnosticEvent:
@@ -64,6 +65,7 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 						firstErr, _, _ = strings.Cut(ev.Diagnostic.Message, "\n")
 					}
 				case *protocol.StepFinished:
+					built[ev.Member] = true
 					if ev.Key != "" {
 						keys = append(keys, ev.Member+"\x00"+ev.Step+"\x00"+ev.Key)
 					}
@@ -82,7 +84,7 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 			case out.Run == nil:
 				return devloop.BuildResult{Failure: "the build named no program to run"}
 			}
-			saidOthers.Do(func() { otherPacks(w, out.Run.Member, emit) })
+			saidOthers.Do(func() { otherPacks(w, out.Run.Member, built, emit) })
 			return devloop.BuildResult{Program: out.Run, Fingerprint: fingerprint(keys, out.Run)}
 		},
 		Watch: p.ownPoller(w.Root),
@@ -208,15 +210,15 @@ func dotEnvs(root, dir string) []string {
 }
 
 // otherPacks says, once a session, which members of another pack than the application's it builds
-// into the application rather than running on their own: a front end's own dev server (with its
+// (built) into the application rather than running on their own: a front end's own dev server (with its
 // hot reload) is not started by this jk's dev session yet.
-func otherPacks(w *workspace.Workspace, app string, emit func(protocol.JobEvent)) {
+func otherPacks(w *workspace.Workspace, app string, built map[string]bool, emit func(protocol.JobEvent)) {
 	m := w.Member(app)
 	if m == nil {
 		return
 	}
 	for _, o := range w.Members() {
-		if o.Primary != "" && o.Primary != m.Primary && o.ID != app {
+		if built[o.ID] && o.Primary != m.Primary && o.ID != app {
 			emit(&protocol.Note{Text: fmt.Sprintf("jk dev: member %s (the %s pack) is served from the app's build and rebuilt with it on a change; jk dev does not start its own dev server", o.ID, o.Primary)})
 		}
 	}

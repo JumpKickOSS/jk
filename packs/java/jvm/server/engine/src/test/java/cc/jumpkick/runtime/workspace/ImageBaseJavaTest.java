@@ -61,7 +61,7 @@ class ImageBaseJavaTest {
         String why = ImageBaseJava.tooOld("eclipse-temurin:21-jre", 25);
         assertThat(why)
                 .contains("eclipse-temurin:21-jre", "Java 21", "Java 25")
-                .contains("Remove [java.image] base", "jre-25-slim-glibc");
+                .contains("Remove [image] base", "jre-25-slim-glibc");
         assertThat(ImageBaseJava.tooOld("docker.io/bellsoft/liberica-runtime-container:jre-25-slim-glibc", 27))
                 .contains("Java 25", "Java 27");
         assertThat(ImageBaseJava.tooOld("eclipse-temurin:25-jre", 25)).isNull();

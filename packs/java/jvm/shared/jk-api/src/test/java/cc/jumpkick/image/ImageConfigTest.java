@@ -30,7 +30,7 @@ class ImageConfigTest {
                 false);
     }
 
-    /** A workspace module is `app`; the image it ships as is whatever `[java.image] name` says. */
+    /** A workspace module is `app`; the image it ships as is whatever `[image] name` says. */
     @Test
     void the_image_name_overrides_the_artifact_id_and_the_tag_overrides_the_version() {
         assertThat(config(null, null, null).targetReference("app", "0.1.0")).isEqualTo("app:0.1.0");

@@ -738,7 +738,7 @@ type MemberReadParams struct {
 	Description string `json:"description,omitempty"`
 	// Tables are the member's jk.toml subtrees for this pack, keyed by dotted name: the pack's
 	// own table and its subtrees under core tables (java, workspace.java, profiles.ci.java), and
-	// the neutral halves of what packs run (test, publish).
+	// the neutral halves of what packs run (test, publish, format, image).
 	Tables json.RawMessage `json:"tables,omitempty"`
 	// RootTables are the same tables of the workspace root's jk.toml (members other than the
 	// root), for inheritance.
@@ -1150,6 +1150,77 @@ type PlanParams struct {
 type PlanInput struct {
 	Member string `json:"member"`
 	Dir    string `json:"dir"`
+	// Image is the member's [image] settings with the request's over them, for a verb that makes
+	// images: what a pack needs to choose its files (the platforms, a base of the project's own).
+	Image *ImageSettings `json:"image,omitempty"`
+}
+
+// ImageSettings is a member's [image] table, with what it takes from the root's and the request.
+type ImageSettings struct {
+	Base string `json:"base,omitempty"`
+	Name string `json:"name,omitempty"`
+	User string `json:"user,omitempty"`
+	// Platforms are the image's, "os/arch"; at least one.
+	Platforms []string          `json:"platforms,omitempty"`
+	Ports     []int             `json:"ports,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	// Asked says the member is to have an image whatever ships what it makes: its own manifest has
+	// an [image] table, or the request names it.
+	Asked bool `json:"asked,omitempty"`
+}
+
+// ImagePlan is a container image a pack describes and jkd makes (docs/design/images.md). jkd puts
+// the project's [image] settings and the request's over it.
+type ImagePlan struct {
+	Member string `json:"member"`
+	// Program tells a member's images apart, as Program.Name does its programs; empty for its only
+	// one.
+	Program string `json:"program,omitempty"`
+	// Base is the pack's default base image. {name} in it, or in the project's own, stands for
+	// Vars[name] (the major version of the runtime).
+	Base string            `json:"base,omitempty"`
+	Vars map[string]string `json:"vars,omitempty"`
+	// Layers go over the base in this order: what changes least comes first. With none, and no Base,
+	// the member has no image and only offers its Output to others'.
+	Layers []ImageLayer `json:"layers,omitempty"`
+	// Entrypoint starts the program; none keeps the base's.
+	Entrypoint []string          `json:"entrypoint,omitempty"`
+	WorkingDir string            `json:"workingDir,omitempty"`
+	User       string            `json:"user,omitempty"` // none keeps the base's
+	Ports      []int             `json:"ports,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	// Output is what the image of another member takes when its [image.files] names this one.
+	Output *Input `json:"output,omitempty"`
+	// Rides says what the member makes may ship inside another member's program (a front end): jkd
+	// makes no image of it when another member's action takes it in, unless Asked.
+	Rides bool `json:"rides,omitempty"`
+}
+
+// ImageLayer is one layer of an image.
+type ImageLayer struct {
+	Name string `json:"name"`
+	// Platform is the one platform the layer is of ("os/arch"); empty for any.
+	Platform string       `json:"platform,omitempty"`
+	Entries  []ImageEntry `json:"entries"`
+}
+
+// ImageEntry puts one source at To, an absolute path in the image. The source is Input (a path, a
+// glob, an action's output or a package) or Text. A file lands at To, or in it when To ends in "/";
+// a directory's files land below To, and so do a glob's matches, by their paths under the
+// directories the glob names before its first wildcard.
+type ImageEntry struct {
+	Input *Input `json:"input,omitempty"`
+	// Text is the file's content itself, for a file the pack writes.
+	Text string `json:"text,omitempty"`
+	To   string `json:"to"`
+	// Sub takes only this file or directory of a source that is a directory; Exclude leaves out of
+	// it what matches these patterns (a glob's syntax, relative to what is taken).
+	Sub     string   `json:"sub,omitempty"`
+	Exclude []string `json:"exclude,omitempty"`
+	// Served marks files a web server sends: each one's time comes from its content, since a server
+	// makes a file's ETag of its time and size.
+	Served bool `json:"served,omitempty"`
 }
 
 // BoundToolchain is the toolchain a member builds with (or one of its roles uses), installed.
@@ -1171,7 +1242,10 @@ type UpstreamOutput struct {
 
 // PlanResult is the pack's actions.
 type PlanResult struct {
-	Actions     []Action     `json:"actions,omitempty"`
+	Actions []Action `json:"actions,omitempty"`
+	// Images are the container images of the members planned, for jkd to make, for a verb that
+	// makes them.
+	Images      []ImagePlan  `json:"images,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
 	// Reads is what the answer read beyond its request, for the plan cache.
 	Reads *PlanReads `json:"reads,omitempty"`

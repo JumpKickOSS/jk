@@ -30,7 +30,7 @@ class ImagesTest {
         read("service", "[java.dependencies]\ncore.workspace = true\n");
         read("rest", MAIN + "[java.dependencies]\nservice.workspace = true\n");
         read("worker", MAIN);
-        read("broken", "[java.image]\nname = \"broken\"\n");
+        read("broken", "[image]\nname = \"broken\"\n");
     }
 
     @Test
@@ -88,7 +88,9 @@ class ImagesTest {
                 workspace,
                 // The member's own tables, as jkd sends them beside the file.
                 "tables",
-                J.obj("java", body.startsWith("[java.image]") ? J.obj("image", J.obj("name", name)) : J.obj()),
+                body.startsWith("[image]")
+                        ? J.obj("java", J.obj(), "image", J.obj("name", name))
+                        : J.obj("java", J.obj()),
                 "rootTables",
                 J.obj("java", J.obj("group", "demo"))));
         assertThat(J.maps(r, "diagnostics")).as("%s", r.get("diagnostics")).isEmpty();

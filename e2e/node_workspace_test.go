@@ -528,6 +528,57 @@ func TestGoEmbedsTheWebBundle(t *testing.T) {
 	}
 }
 
+// embedsWeb is a workspace of a Go program (cmd/show) that prints the page the member web makes, which
+// it embeds, then does what then says, and a member of web's shape (other) that nothing reads.
+func embedsWeb(t *testing.T, then string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "app")
+	in := func(rel string) string { return filepath.Join(dir, filepath.FromSlash(rel)) }
+	writeFile(t, in("jk.toml"), "[workspace]\nmembers = [\".\", \"web\", \"other\"]\n")
+	writeFile(t, in("go.mod"), "module example.com/app\n\ngo 1.24\n")
+	writeFile(t, in("bundle.go"), "// Package app holds the page.\npackage app\n\nimport \"embed\"\n\n// Files are the page's.\n//\n//go:embed all:web/dist\nvar Files embed.FS\n")
+	writeFile(t, in("cmd/show/main.go"), "package main\n\nimport (\n\t\"fmt\"\n\t\"time\"\n\n\t\"example.com/app\"\n)\n\nvar wait = time.Sleep\n\nfunc main() {\n\tb, _ := app.Files.ReadFile(\"web/dist/index.html\")\n\tfmt.Print(string(b))\n\t"+then+"\n}\n")
+	writeFile(t, in("web/dist/.gitkeep"), "")
+	for _, m := range []string{"web", "other"} {
+		writeFile(t, in(m+"/package.json"), `{ "name": "`+m+`", "version": "1.0.0", "private": true, "scripts": { "build": "node build.mjs", "typecheck": "node -e 0" } }`+"\n")
+		writeFile(t, in(m+"/package-lock.json"), `{ "name": "`+m+`", "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": { "": { "name": "`+m+`", "version": "1.0.0" } } }`+"\n")
+		writeFile(t, in(m+"/build.mjs"), "import fs from \"node:fs\";\nfs.mkdirSync(\"dist\", { recursive: true });\nfs.copyFileSync(\"index.html\", \"dist/index.html\");\n")
+		writeFile(t, in(m+"/index.html"), "<p>0</p>\n")
+	}
+	return dir
+}
+
+// TestSelectionBuildsWhatItEmbeds: a program selected by -m (as a member, or a directory in one) is
+// built of the page the member beside it makes now, not of the one the last whole build left; the
+// page's own checks are not run for it. A member nothing selected reads stays out.
+func TestSelectionBuildsWhatItEmbeds(t *testing.T) {
+	needNode(t)
+	e := newEnv(t)
+	dir := embedsWeb(t, "")
+	in := func(rel string) string { return filepath.Join(dir, filepath.FromSlash(rel)) }
+	if r := e.jk(dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("the whole build: %s", r)
+	}
+	for i, args := range [][]string{{"run", "-m", "cmd/show"}, {"run", "-m", "."}, {"build", "-S", "-m", "cmd/show"}, {"build", "-m", "."}} {
+		page := fmt.Sprintf("<p>%d</p>\n", i+1)
+		writeFile(t, in("web/index.html"), page)
+		if args[0] == "run" {
+			if r := e.jk(dir, args...); r.code != 0 || !strings.HasSuffix(r.stdout, page) {
+				t.Errorf("jk %v does not show the page as it is: %s", args, r)
+			}
+			continue
+		}
+		r := e.jk(dir, append(args, "-O", "jsonl")...)
+		st := stepStatuses(t, r.stdout)
+		if r.code != 0 || st["web node:build"] != "succeeded" || st["web node:check"] != "" || st["other node:build"] != "" {
+			t.Errorf("jk %v: steps %v\n%s", args, st, r)
+		}
+		if b, err := os.ReadFile(in("web/dist/index.html")); err != nil || string(b) != page {
+			t.Errorf("jk %v left the page %q (%v)", args, b, err)
+		}
+	}
+}
+
 // TestGoEmbedsAnUnbuiltBundle: the same shape with the web project in no jk.toml. jk builds the Go
 // module alone, and says so where the bundle it embeds is missing or older than the page's sources,
 // naming the lines that make the web project a member; those lines, written, build it first. A

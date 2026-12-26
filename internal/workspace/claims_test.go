@@ -50,7 +50,7 @@ func TestClaimsFromDescriptors(t *testing.T) {
 	if got := c.hint("dependencies"); !reflect.DeepEqual(got, []string{"java"}) {
 		t.Fatalf("hint %v", got)
 	}
-	want := []string{"format", "guards", "release", "test", "publish", "graph", "run", "dev", "audit", "lint"}
+	want := []string{"format", "guards", "release", "test", "publish", "image", "graph", "run", "dev", "audit", "lint"}
 	if got := c.Lanes(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("lanes %v", got)
 	}

@@ -56,6 +56,7 @@ const (
 	TierActions    = "actions"
 	TierGo         = "go"
 	TierPackages   = "packages"
+	TierImages     = "images"
 	TierPlan       = "plan"
 	TierGit        = "git"
 	TierGraph      = "graph"
@@ -105,6 +106,7 @@ type MaintainReport struct {
 	// What the windows took.
 	GoTrimmed  int // gocacheprog index entries unused past their window
 	Packages   int // laid-down package directories unused past theirs
+	Images     int // base images unused past theirs
 	Outputs    int // output trees under <home>/out whose repository is gone (workspace.OrphanOutputDirs)
 	Kept       int // plan cache and digest files removed (pruneKept)
 	GitSources int // git repositories and trees unused for gitWindow
@@ -221,7 +223,7 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 	p.maint.est.Unlock()
 	_, goFiles := p.estimate(last)
 	managed := map[string]bool{}
-	for _, rel := range []string{"cache/cas", "cache/actions", "cache/go", "cache/packages", "cache/plan", "cache/digests", "cache/git", "graph", "toolchains"} {
+	for _, rel := range []string{"cache/cas", "cache/actions", "cache/go", "cache/packages", "cache/images", "cache/plan", "cache/digests", "cache/git", "graph", "toolchains"} {
 		if managed[rel] = p.inHome(rel); !managed[rel] {
 			rep.Unmanaged = append(rep.Unmanaged, rel)
 		}
@@ -284,7 +286,7 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 	pol.Holders = nil
 	// What the holders listed, for the sweep after a graph's eviction (below): their entries'
 	// blobs stay, and nothing is listed, trimmed or counted twice.
-	var goHeld, pkgHeld []action.HeldEntry
+	var goHeld, pkgHeld, imgHeld []action.HeldEntry
 	if managed["cache/go"] {
 		pol.Holders = append(pol.Holders, action.Holder{Name: TierGo, Entries: func(ctx context.Context) ([]action.HeldEntry, error) {
 			es, n, err := p.goEntries(ctx, pol.DryRun)
@@ -299,6 +301,14 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 			rep.Packages += n
 			freed += b
 			pkgHeld = es
+			return es, err
+		}})
+	}
+	if managed["cache/images"] {
+		pol.Holders = append(pol.Holders, action.Holder{Name: TierImages, Entries: func(ctx context.Context) ([]action.HeldEntry, error) {
+			es, n, err := p.imageEntries(ctx, pol.DryRun)
+			rep.Images += n
+			imgHeld = es
 			return es, err
 		}})
 	}
@@ -340,6 +350,7 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 				sweep.Holders = []action.Holder{
 					{Name: TierGo, Entries: func(context.Context) ([]action.HeldEntry, error) { return goHeld, nil }},
 					{Name: TierPackages, Entries: func(context.Context) ([]action.HeldEntry, error) { return pkgHeld, nil }},
+					{Name: TierImages, Entries: func(context.Context) ([]action.HeldEntry, error) { return imgHeld, nil }},
 				}
 				if r, err := p.cache.Prune(ctx, sweep); err == nil {
 					b := r.FreedBytes + r.SweptBytes
@@ -601,7 +612,7 @@ func (p *Pipeline) outsideBytes(managed map[string]bool) int64 {
 	var n int64
 	for _, part := range cacheParts(p.cfg.Home) {
 		switch part {
-		case "cache/cas", "cache/actions", "cache/go", "cache/packages":
+		case "cache/cas", "cache/actions", "cache/go", "cache/packages", "cache/images":
 			continue // the store's pass measures these
 		}
 		if !managed[part] && !p.inHome(part) {

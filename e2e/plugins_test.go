@@ -386,7 +386,7 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 	}
 	const mainTable = "[java.application]\nmain = \"sb.App\"\n"
 	shipped := withCompose(string(declared)) + "devtools = { group = \"org.springframework.boot\", name = \"spring-boot-devtools\" }\n" +
-		"\n[java.manifest]\nImplementation-Version = \"1.0.0-e2e\"\n\n[java.image]\nbase = \"" + reg.host() + "/e2e/base:25-jre\"\n"
+		"\n[java.manifest]\nImplementation-Version = \"1.0.0-e2e\"\n\n[image]\nbase = \"" + reg.host() + "/e2e/base:25-jre\"\n"
 	for _, c := range []struct{ name, toml string }{
 		{"with a declared main", shipped},
 		{"with the main class found", strings.Replace(shipped, mainTable, "", 1)},

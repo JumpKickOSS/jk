@@ -38,7 +38,7 @@ public record JkBuild(
          * scm. {@code null} when the manifest (and its workspace root) declares none.
          */
         @Nullable PomMetadata publish,
-        /** {@code [java.image]}: the OCI image the module builds; {@link ImageTable#EMPTY} when the table is absent. */
+        /** {@code [image]}: the OCI image the module builds; {@link ImageTable#EMPTY} when the table is absent. */
         ImageTable image) {
 
     public JkBuild {
@@ -456,7 +456,7 @@ public record JkBuild(
             return this;
         }
 
-        /** The {@code [java.image]} table; {@code null} means none. */
+        /** The {@code [image]} table; {@code null} means none. */
         public Builder image(@Nullable ImageTable image) {
             this.image = image == null ? ImageTable.EMPTY : image;
             return this;
@@ -494,7 +494,7 @@ public record JkBuild(
         return toBuilder(project).publish(publish).build();
     }
 
-    /** This build carrying {@code image} as its {@code [java.image]} table — how a member takes the root's shared keys. */
+    /** This build carrying {@code image} as its {@code [image]} table — how a member takes the root's shared keys. */
     public JkBuild withImage(ImageTable image) {
         Objects.requireNonNull(image, "image");
         if (image.equals(this.image)) return this;

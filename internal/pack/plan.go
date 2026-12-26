@@ -85,6 +85,9 @@ type PlanRequest struct {
 	// Want, when set, keeps of the planned actions only these members' and those they consume
 	// (BuildRequest.MembersOnly): the other members are planned for what the wanted ones read.
 	Want []string
+	// Images, for a verb that makes container images, says each member's [image] settings and turns
+	// the images the packs plan into steps of jkd's own.
+	Images ImagePlanner
 }
 
 // Plan is the joined action graph of every member's pack.
@@ -111,6 +114,9 @@ type Plan struct {
 	UnknownSuites, Suites []string
 	// Packages is, per pack, what its deps/resolve answered, in its order.
 	Packages map[string][]protocol.ResolvedPackage
+	// Images are the container images the packs planned, as they planned them.
+	Images []protocol.ImagePlan
+	root   string // the workspace's
 	// session holds the calls the plan answered from the plan cache, for Prime.
 	session *planSession
 }
@@ -132,6 +138,8 @@ type PlannedAction struct {
 	// skip holds the absolute paths of the plan's in-tree outputs and jkd's output root, which no
 	// glob walks.
 	skip map[string]bool
+	// Core runs the action in jkd itself, in place of Run: a step jkd plans (images.go).
+	Core func(ctx context.Context, r *CoreRun) error `json:"-"`
 }
 
 // PackDiagnostic is a diagnostic a pack reported while reading, resolving or planning.
@@ -291,7 +299,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 	plan := &Plan{
 		Actions: map[string]*PlannedAction{}, Members: map[string]PlannedMember{},
-		Locks: map[string]json.RawMessage{}, Changes: map[string][]protocol.LockChange{},
+		Locks: map[string]json.RawMessage{}, Changes: map[string][]protocol.LockChange{}, root: m.cfg.WorkspaceRoot,
 	}
 	byPack := map[string][]string{}
 	hosts := map[string]*Host{}
@@ -549,7 +557,15 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			Env: planEnv(descs[p].PlanEnv, req.Env), Later: c.later}
 		upSeen := map[string]bool{}
 		for _, id := range ids {
-			params.Members = append(params.Members, protocol.PlanInput{Member: id, Dir: plan.Members[id].Dir})
+			mi := protocol.PlanInput{Member: id, Dir: plan.Members[id].Dir}
+			if req.Images != nil {
+				set, err := req.Images.Settings(plan.Members[id])
+				if err != nil {
+					problems = append(problems, err.Error())
+				}
+				mi.Image = set
+			}
+			params.Members = append(params.Members, mi)
 			for _, b := range bound {
 				if b.Member == id {
 					params.Toolchains = append(params.Toolchains, b)
@@ -597,6 +613,11 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			plan.Actions[a.ID] = pa
 			byMember[a.Member] = append(byMember[a.Member], pa)
 		}
+		if req.Images != nil {
+			iv := validator{pack: p, desc: descs[p], members: cand, known: plan.Actions, packages: resolved[p]}
+			plan.Images = append(plan.Images, iv.images(r.Images)...)
+			problems = append(problems, iv.problems...)
+		}
 	}
 	if len(left) > 0 {
 		problems = append(problems, "members depend on each other across packs in a cycle: "+strings.Join(left, ", "))
@@ -616,6 +637,14 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 	if len(problems) == 0 {
 		treeInputs(plan.Actions)
+		if req.Images != nil && !hasErrors(plan.Diagnostics) {
+			acts, refused := req.Images.Actions(ctx, plan)
+			problems = append(problems, refused...)
+			for _, pa := range acts {
+				pa.skip = inTree
+				plan.Actions[pa.ID] = pa
+			}
+		}
 	}
 	if hasErrors(plan.Diagnostics) || len(problems) > 0 {
 		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Planned: plan}
