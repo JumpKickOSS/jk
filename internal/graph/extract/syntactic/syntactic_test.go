@@ -641,7 +641,7 @@ func bigJava(methods int) []byte {
 // The deadline bounds a tree-sitter parse (Java here; Go parses with
 // go/parser, which needs none): a file too slow to parse is stopped within
 // about its limit of CPU, and within its runs' wall time however busy the
-// machine (maxParseRuns).
+// machine (starvedWall).
 func TestDeadline(t *testing.T) {
 	src := bigJava(3000) // ~490 KB, ~70 ms to parse on a 2026 desktop core
 	deadline := 5 * time.Millisecond
@@ -673,7 +673,7 @@ func TestDeadline(t *testing.T) {
 	if cpuOK && cpuOK1 && used > 2*deadline+slack {
 		t.Errorf("extract used %v of CPU, bound %v", used, 2*deadline+slack)
 	}
-	if bound := time.Duration(1<<maxParseRuns-1)*deadline + slack; took > bound {
+	if bound := (1+starvedWall)*deadline + slack; took > bound {
 		t.Errorf("extract took %v, bound %v", took, bound)
 	}
 	t.Logf("%d bytes, deadline %v: %v, %v of CPU, partial=%v, %d declarations", len(src), deadline, took, used, f.Files[0].Partial, len(f.Decls))

@@ -266,36 +266,50 @@ func (x *extractor) Extract(p string, src []byte) (f *graph.Fragment, err error)
 	return f, nil
 }
 
-// maxParseRuns bounds the runs of one parse (parseTree): the last runs under 32 times the
-// limit's wall time, the runs together under 63 times it.
-const maxParseRuns = 6
+// starvedWall is how many times the limit a parse's second run may take in wall time (parseTree).
+const starvedWall = 32
 
-// parseTree parses src under the limit, which counts the parse's own CPU time: tree-sitter stops
-// on wall time only, so a run its wall timeout stopped while the thread was on the CPU less than
-// half that time (the machine was busy, not the file slow) is run again with twice the wall
-// time, until a run finishes, a run had the CPU half its time or more, the runs' CPU reaches
-// limit, or maxParseRuns ran. Where the thread's CPU time is not known the limit is wall time,
-// one run. The goroutine stays on its thread meanwhile, so the thread's CPU is the parse's.
-func parseTree(parser *ts.Parser, src []byte, limit time.Duration) (*ts.Tree, error) {
+// parseTree parses src under the limit, which counts the parse's own CPU time (underLimit). The
+// goroutine stays on its thread meanwhile, so the thread's CPU is the parse's.
+func parseTree(parser *ts.Parser, src []byte, limit time.Duration) (tree *ts.Tree, err error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	var used time.Duration
-	wall := limit
-	for run := 1; ; run++ {
+	underLimit(limit, threadCPU, func(wall time.Duration, spent func() bool) bool {
+		if tree != nil {
+			tree.Release()
+		}
 		parser.SetTimeoutMicros(uint64(max(wall.Microseconds(), 1)))
-		c0, ok := threadCPU()
-		tree, err := parser.Parse(src)
-		c1, ok1 := threadCPU()
-		if tree == nil || !timedOut(tree) || !ok || !ok1 || run == maxParseRuns {
-			return tree, err
+		if spent != nil {
+			parser.SetProgressCallback(func(ts.ParseState) bool { return spent() })
+			defer parser.SetProgressCallback(nil)
 		}
-		cpu := c1 - c0
-		if used += cpu; used >= limit || cpu >= wall/2 {
-			return tree, err
-		}
-		tree.Release()
-		wall *= 2
+		tree, err = parser.Parse(src)
+		return tree != nil && timedOut(tree)
+	})
+	return tree, err
+}
+
+// underLimit runs a parse under a limit on its CPU time, of which cpu is the thread's clock. The
+// parser's own timeout is wall time, so the first run gets the limit as that: a machine with a
+// core to spare needs no more. A run it stopped while the thread was on the CPU less than half the
+// time (the machine was busy, not the file slow) is followed by one more, with starvedWall times
+// the wall time and a check the parser makes as it goes: it stops once that run has used the limit.
+// So a parse uses at most one and a half times its limit in CPU, and what passes between two checks,
+// however the machine's load changes. Where the thread's CPU time is not known the limit is wall
+// time, one run. run reports whether the wall time stopped it; spent is nil in a run without the check.
+func underLimit(limit time.Duration, cpu func() (time.Duration, bool), run func(wall time.Duration, spent func() bool) bool) {
+	c0, ok := cpu()
+	if !run(limit, nil) || !ok {
+		return
 	}
+	c1, ok := cpu()
+	if !ok || c1-c0 >= limit/2 {
+		return
+	}
+	run(starvedWall*limit, func() bool {
+		c, ok := cpu()
+		return !ok || c-c1 >= limit
+	})
 }
 
 // timedOut reports whether the wall timeout stopped the parse or its error-recovery passes.
@@ -311,7 +325,8 @@ func limitStopped(tree *ts.Tree) bool {
 		ts.ParseStopIterationLimit, ts.ParseStopStackDepthLimit, ts.ParseStopNodeLimit:
 		return true
 	}
-	return tree.RetryStopReason() == ts.ParseStopTimeout
+	r := tree.RetryStopReason()
+	return r == ts.ParseStopTimeout || r == ts.ParseStopCancelled
 }
 
 func (x *extractor) parse(b *graph.Builder, p string, src []byte) (partial, stopped bool) {
