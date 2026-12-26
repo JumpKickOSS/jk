@@ -15,7 +15,7 @@ import (
 
 // keyVersion is the producer version of every action key: bump it when an action's command or
 // layout changes in a way its key material does not show.
-const keyVersion = "node-3"
+const keyVersion = "node-4"
 
 // neverInput are directories of a Node project that are never a build's input: installed
 // packages, tools' caches, other builds' outputs, jk's and git's own.
