@@ -222,6 +222,7 @@ func TestAnotherProgramsPortIsNotReady(t *testing.T) {
 	port := freePort(t)
 	what := "serve"
 	s := helperApps(t, func() string { return what }, port, nil)
+	defer s.stopAll() // before the temporary directories go: Windows removes none an app runs in
 	start := func(r tools.AppRequest) (string, bool) {
 		t.Helper()
 		r.Action = "start"
