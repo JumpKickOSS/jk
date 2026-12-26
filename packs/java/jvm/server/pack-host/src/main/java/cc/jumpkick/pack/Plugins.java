@@ -36,7 +36,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -579,7 +578,7 @@ final class Plugins {
      * none.
      */
     static @Nullable String nativeImageStep(ActivePlugin a) {
-        var shape = a.manifest().packaging();
+        var shape = a.packaging();
         String step = shape == null ? null : shape.nativeImageStep();
         return step == null || step.isBlank() ? null : step;
     }
@@ -1215,7 +1214,7 @@ final class Plugins {
                 .project(Plugins.facts(b, b.mainClass()));
         // No declared main: the worker finds the one compiled main, as jk's PlannerPlugin.resolvedMain
         // does, when the packager's shape asks for a scan (Spring Boot's Start-Class).
-        var scanShape = a.manifest().packaging();
+        var scanShape = a.packaging();
         boolean scanMain =
                 (b.mainClass() == null || b.mainClass().isBlank()) && scanShape != null && scanShape.mainScan();
         String key = Hashing.sha256Hex((id + "@" + codeDigest(id) + "\n" + String.join("\n", head.lines()) + "\n"
@@ -1261,7 +1260,7 @@ final class Plugins {
                                 scanMain,
                                 Unshipped.SPEC,
                                 unshipped.spec())));
-        var shape = a.manifest().packaging();
+        var shape = a.packaging();
         boolean program = shape != null && "jar".equals(shape.execMode()) && shape.selfContained();
         // What a packager lays beside the jar (Quarkus's fast-jar: the application tree, and the
         // lib/, app/ and quarkus/ its run jar's Class-Path names), declared so a cache hit restores
@@ -1283,8 +1282,8 @@ final class Plugins {
 
     /**
      * The directories {@code a}'s packager writes beside the jar: Quarkus's fast-jar lays its
-     * application tree ({@code [packaging] app-dir}) and the run jar's siblings there; an uber-jar
-     * ({@code package = "uber-jar"}), nothing.
+     * application tree ({@code [packaging] app-dir}) and the run jar's siblings there; an uber-jar,
+     * the plugin's packaging variant without one, nothing.
      */
     private static @Nullable List<Object> besideJarNames(ActivePlugin a) {
         List<Object> out = new ArrayList<>();
@@ -1293,14 +1292,8 @@ final class Plugins {
     }
 
     static List<String> besideJar(ActivePlugin a) {
-        var shape = a.manifest().packaging();
+        var shape = a.packaging();
         if (shape == null || shape.appDir() == null || shape.appDir().isBlank()) return List.of();
-        Object pkg = a.config().values().get("package");
-        if (pkg instanceof String p
-                && p.toLowerCase(Locale.ROOT).replace("-", "").startsWith("uber")) {
-            return List.of();
-        }
-        if (pkg instanceof String p && p.toLowerCase(Locale.ROOT).startsWith("fat")) return List.of();
         return List.of("lib", "app", "quarkus", shape.appDir());
     }
 }

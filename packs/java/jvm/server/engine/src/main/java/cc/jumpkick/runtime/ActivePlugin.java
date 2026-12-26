@@ -17,4 +17,14 @@ public record ActivePlugin(
         PluginDescriptor manifest,
         PluginConfig config,
         Path moduleDir,
-        @Nullable PluginDeclaration declaration) {}
+        @Nullable PluginDeclaration declaration) {
+
+    /**
+     * How it packages this project, null when it packages nothing: the manifest's {@code
+     * [packaging]}, or the variant this configuration chooses.
+     */
+    public PluginDescriptor.@Nullable Packaging packaging() {
+        PluginDescriptor.Packaging declared = manifest.packaging();
+        return declared == null ? null : declared.resolve(config);
+    }
+}

@@ -90,7 +90,7 @@ final class PluginShapes {
         Plugins.bundled();
         var found = ActivePlugins.packager(b, dir);
         if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return null;
-        var shape = found.get().manifest().packaging();
+        var shape = found.get().packaging();
         if (shape == null
                 || shape.nativeImageSources() == null
                 || shape.nativeImageSources().isBlank()) return null;
@@ -109,7 +109,7 @@ final class PluginShapes {
         Plugins.bundled();
         var found = ActivePlugins.packager(b, dir);
         if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return null;
-        var shape = found.get().manifest().packaging();
+        var shape = found.get().packaging();
         if (shape == null || shape.appJar() == null || shape.appJar().isBlank()) return null;
         if (!Plugins.besideJar(found.get()).contains(shape.appDir())) return null;
         return new AppTree(Plugins.outputName(shape.appDir()), shape.appJar(), QUARKUS_ENTRY);
@@ -120,7 +120,7 @@ final class PluginShapes {
         Plugins.bundled();
         var found = ActivePlugins.packager(b, dir);
         if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return false;
-        var shape = found.get().manifest().packaging();
+        var shape = found.get().packaging();
         return shape != null && shape.mainScan();
     }
 
@@ -141,7 +141,7 @@ final class PluginShapes {
     static boolean nestsClasses(JkBuild b, Path dir) {
         Plugins.bundled();
         return ActivePlugins.packager(b, dir)
-                .map(a -> a.manifest().packaging())
+                .map(a -> a.packaging())
                 .filter(PluginDescriptor.Packaging::layeredImage)
                 .isPresent();
     }
