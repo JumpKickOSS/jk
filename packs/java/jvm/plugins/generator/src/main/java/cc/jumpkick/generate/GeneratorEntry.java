@@ -124,105 +124,127 @@ public record GeneratorEntry(
         }
     }
 
-    /** An entry whose tool runs once over all its inputs. */
-    public GeneratorEntry(
-            String name,
-            @Nullable String toolArtifact,
-            @Nullable String toolCoordinate,
-            @Nullable String main,
-            List<String> inputs,
-            @Nullable String unpack,
-            List<String> args,
-            Contribution contributes,
-            String out,
-            List<Path> classpath,
-            List<String> discard,
-            @Nullable KeyProbe keyProbe,
-            List<String> reads,
-            Map<String, String> env,
-            Map<String, String> secretEnv) {
-        this(
-                name,
-                toolArtifact,
-                toolCoordinate,
-                main,
-                inputs,
-                unpack,
-                args,
-                contributes,
-                out,
-                classpath,
-                discard,
-                keyProbe,
-                reads,
-                env,
-                secretEnv,
-                false);
+    /** An entry called {@code name}, to be given its tool and inputs; it writes sources to {@code generated/<name>}. */
+    public static Builder named(String name) {
+        return new Builder(name);
     }
 
-    /** An entry whose tool reads nothing beyond its {@code inputs}. */
-    public GeneratorEntry(
-            String name,
-            @Nullable String toolArtifact,
-            @Nullable String toolCoordinate,
-            @Nullable String main,
-            List<String> inputs,
-            @Nullable String unpack,
-            List<String> args,
-            Contribution contributes,
-            String out,
-            List<Path> classpath,
-            List<String> discard,
-            @Nullable KeyProbe keyProbe) {
-        this(
-                name,
-                toolArtifact,
-                toolCoordinate,
-                main,
-                inputs,
-                unpack,
-                args,
-                contributes,
-                out,
-                classpath,
-                discard,
-                keyProbe,
-                List.of(),
-                Map.of(),
-                Map.of());
-    }
+    /** An entry said by what it has: whatever is not set is absent or empty. */
+    public static final class Builder {
 
-    /** An entry whose tool reads {@code reads} beyond its {@code inputs} and needs nothing in its environment. */
-    public GeneratorEntry(
-            String name,
-            @Nullable String toolArtifact,
-            @Nullable String toolCoordinate,
-            @Nullable String main,
-            List<String> inputs,
-            @Nullable String unpack,
-            List<String> args,
-            Contribution contributes,
-            String out,
-            List<Path> classpath,
-            List<String> discard,
-            @Nullable KeyProbe keyProbe,
-            List<String> reads) {
-        this(
-                name,
-                toolArtifact,
-                toolCoordinate,
-                main,
-                inputs,
-                unpack,
-                args,
-                contributes,
-                out,
-                classpath,
-                discard,
-                keyProbe,
-                reads,
-                Map.of(),
-                Map.of());
+        private final String name;
+        private @Nullable String toolArtifact;
+        private @Nullable String toolCoordinate;
+        private @Nullable String main;
+        private List<String> inputs = List.of();
+        private @Nullable String unpack;
+        private List<String> args = List.of();
+        private Contribution contributes = Contribution.SOURCES;
+        private String out;
+        private List<Path> classpath = List.of();
+        private List<String> discard = List.of();
+        private @Nullable KeyProbe keyProbe;
+        private List<String> reads = List.of();
+        private Map<String, String> env = Map.of();
+        private Map<String, String> secretEnv = Map.of();
+        private boolean eachInput;
+
+        private Builder(String name) {
+            this.name = name;
+            this.out = "generated/" + name;
+        }
+
+        /** The fetched tool: its step-dependency artifact and its coordinate. */
+        public Builder tool(String artifact, String coordinate) {
+            this.toolArtifact = artifact;
+            this.toolCoordinate = coordinate;
+            return this;
+        }
+
+        public Builder main(@Nullable String main) {
+            this.main = main;
+            return this;
+        }
+
+        public Builder inputs(List<String> inputs) {
+            this.inputs = inputs;
+            return this;
+        }
+
+        public Builder unpack(@Nullable String unpack) {
+            this.unpack = unpack;
+            return this;
+        }
+
+        public Builder args(List<String> args) {
+            this.args = args;
+            return this;
+        }
+
+        public Builder contributes(Contribution contributes) {
+            this.contributes = contributes;
+            return this;
+        }
+
+        public Builder out(String out) {
+            this.out = out;
+            return this;
+        }
+
+        public Builder classpath(List<Path> classpath) {
+            this.classpath = classpath;
+            return this;
+        }
+
+        public Builder discard(List<String> discard) {
+            this.discard = discard;
+            return this;
+        }
+
+        public Builder keyProbe(@Nullable KeyProbe keyProbe) {
+            this.keyProbe = keyProbe;
+            return this;
+        }
+
+        public Builder reads(List<String> reads) {
+            this.reads = reads;
+            return this;
+        }
+
+        public Builder env(Map<String, String> env) {
+            this.env = env;
+            return this;
+        }
+
+        public Builder secretEnv(Map<String, String> secretEnv) {
+            this.secretEnv = secretEnv;
+            return this;
+        }
+
+        public Builder eachInput(boolean eachInput) {
+            this.eachInput = eachInput;
+            return this;
+        }
+
+        public GeneratorEntry build() {
+            return new GeneratorEntry(
+                    name,
+                    toolArtifact,
+                    toolCoordinate,
+                    main,
+                    inputs,
+                    unpack,
+                    args,
+                    contributes,
+                    out,
+                    classpath,
+                    discard,
+                    keyProbe,
+                    reads,
+                    env,
+                    secretEnv,
+                    eachInput);
+        }
     }
 
     /**
@@ -234,22 +256,18 @@ public record GeneratorEntry(
     public static GeneratorEntry fromConfig(String name, Map<String, Object> values) {
         String where = "[java.generate." + name + "]";
         String tool = (String) Objects.requireNonNull(values.get("tool"), where + " tool");
-        return new GeneratorEntry(
-                name,
-                name,
-                tool,
-                (String) values.get("main"),
-                (List<String>) values.getOrDefault("inputs", List.of()),
-                (String) values.get("unpack"),
-                (List<String>) values.getOrDefault("args", List.of()),
-                Contribution.parse((String) values.getOrDefault("contributes", "sources"), where),
-                (String) values.getOrDefault("out", "generated/" + name),
-                List.of(),
-                (List<String>) values.getOrDefault("discard", List.of()),
-                null,
-                List.of(),
-                (Map<String, String>) values.getOrDefault("env", Map.of()),
-                (Map<String, String>) values.getOrDefault("secret-env", Map.of()));
+        return named(name)
+                .tool(name, tool)
+                .main((String) values.get("main"))
+                .inputs((List<String>) values.getOrDefault("inputs", List.of()))
+                .unpack((String) values.get("unpack"))
+                .args((List<String>) values.getOrDefault("args", List.of()))
+                .contributes(Contribution.parse((String) values.getOrDefault("contributes", "sources"), where))
+                .out((String) values.getOrDefault("out", "generated/" + name))
+                .discard((List<String>) values.getOrDefault("discard", List.of()))
+                .env((Map<String, String>) values.getOrDefault("env", Map.of()))
+                .secretEnv((Map<String, String>) values.getOrDefault("secret-env", Map.of()))
+                .build();
     }
 
     /**

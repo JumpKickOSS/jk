@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.protobuf;
 
-import cc.jumpkick.host.Os;
+import cc.jumpkick.host.Executables;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.plugin.PluginConfig;
 import cc.jumpkick.plugin.build.TaskExec;
@@ -10,7 +10,6 @@ import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -180,14 +179,7 @@ final class ProtocStep {
      * (cache files are read-only), under its own name so protoc's plugin lookup sees it.
      */
     private static Path executable(TaskExec exec, String artifact) throws IOException {
-        Path fetched = exec.requireExtra(artifact);
-        boolean windows = Os.isWindows();
-        Path staged = exec.privateDir("tools").resolve(windows ? artifact + ".exe" : artifact);
-        Files.copy(fetched, staged, StandardCopyOption.REPLACE_EXISTING);
-        if (!staged.toFile().setExecutable(true) && !windows) {
-            throw new IOException("cannot mark " + artifact + " executable: " + staged);
-        }
-        return staged;
+        return Executables.stage(exec.requireExtra(artifact), exec.privateDir("tools"), artifact);
     }
 
     /** Every {@code .proto} under {@code protoDir}, sorted, minus those an {@code excluded} glob names. */

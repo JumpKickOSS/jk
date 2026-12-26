@@ -90,18 +90,12 @@ public final class JsonSchemaPreset implements Plugin, BuildExtension {
         List<String> globs = sourceType.startsWith("yaml")
                 ? List.of(src + "/**/*.yaml", src + "/**/*.yml")
                 : List.of(src + "/**/*.json");
-        return new GeneratorEntry(
-                "json-schema",
-                TOOL,
-                TOOL_COORDINATE,
-                JsonSchemaMain.class.getName(),
-                globs,
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/json-schema",
-                classpath,
-                List.of(),
-                null);
+        return GeneratorEntry.named("json-schema")
+                .tool(TOOL, TOOL_COORDINATE)
+                .main(JsonSchemaMain.class.getName())
+                .inputs(globs)
+                .args(args)
+                .classpath(classpath)
+                .build();
     }
 }

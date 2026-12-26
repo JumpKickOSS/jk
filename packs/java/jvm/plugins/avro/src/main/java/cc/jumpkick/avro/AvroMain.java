@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.avro;
 
+import cc.jumpkick.generate.ToolMain;
 import java.io.File;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -66,13 +66,13 @@ public final class AvroMain {
         List<Path> files = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--out" -> out = value(args, ++i);
-                case "--string-type" -> stringType = value(args, ++i);
-                case "--field-visibility" -> fieldVisibility = value(args, ++i);
+                case "--out" -> out = ToolMain.value(args, ++i);
+                case "--string-type" -> stringType = ToolMain.value(args, ++i);
+                case "--field-visibility" -> fieldVisibility = ToolMain.value(args, ++i);
                 case "--no-setters" -> setters = false;
                 case "--optional-getters" -> optionalGetters = true;
                 case "--decimal-logical-type" -> decimal = true;
-                case "--encoding" -> encoding = value(args, ++i);
+                case "--encoding" -> encoding = ToolMain.value(args, ++i);
                 default -> {
                     if (args[i].startsWith("--")) throw new IllegalArgumentException("unknown option " + args[i]);
                     files.add(Path.of(args[i]).toAbsolutePath().normalize());
@@ -116,7 +116,11 @@ public final class AvroMain {
         Method parseProtocol = protocolType.getMethod("parse", File.class);
         for (Path protocol : protocols) {
             compileOne(
-                    loader, protocolType, require(invoke(parseProtocol, null, protocol.toFile())), protocol, options);
+                    loader,
+                    protocolType,
+                    require(ToolMain.invoke(parseProtocol, null, protocol.toFile())),
+                    protocol,
+                    options);
             compiled++;
         }
         if (!idls.isEmpty() && !present(IDL_READER, loader)) {
@@ -124,7 +128,7 @@ public final class AvroMain {
             for (Path idl : idls) {
                 try (AutoCloseable parser =
                         (AutoCloseable) idlType.getConstructor(File.class).newInstance(idl.toFile())) {
-                    Object protocol = require(invoke(idlType.getMethod("CompilationUnit"), parser));
+                    Object protocol = require(ToolMain.invoke(idlType.getMethod("CompilationUnit"), parser));
                     compileOne(loader, protocolType, protocol, idl, options);
                 }
                 compiled++;
@@ -134,14 +138,14 @@ public final class AvroMain {
             Object reader = readerType.getConstructor().newInstance();
             Method parse = readerType.getMethod("parse", Path.class);
             for (Path idl : idls) {
-                Object idlFile = require(invoke(parse, reader, idl));
-                Object protocol = invoke(idlFile.getClass().getMethod("getProtocol"), idlFile);
+                Object idlFile = require(ToolMain.invoke(parse, reader, idl));
+                Object protocol = ToolMain.invoke(idlFile.getClass().getMethod("getProtocol"), idlFile);
                 if (protocol != null) {
                     compileOne(loader, protocolType, protocol, idl, options);
                 } else {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> named = (Map<String, Object>)
-                            require(invoke(idlFile.getClass().getMethod("getNamedSchemas"), idlFile));
+                            require(ToolMain.invoke(idlFile.getClass().getMethod("getNamedSchemas"), idlFile));
                     for (Object schema : named.values()) compileOne(loader, schemaType, schema, idl, options);
                 }
                 compiled++;
@@ -169,7 +173,8 @@ public final class AvroMain {
         Class<?> parserType = Class.forName(PARSER, true, loader);
         Constructor<?> newParser = parserType.getConstructor();
         Method parse = parserType.getMethod("parse", File.class);
-        return parseInOrder(newParser::newInstance, (parser, file) -> invoke(parse, parser, file.toFile()), files);
+        return parseInOrder(
+                newParser::newInstance, (parser, file) -> ToolMain.invoke(parse, parser, file.toFile()), files);
     }
 
     /** One parse of {@code file} into {@code parser}, which keeps the names it defines. */
@@ -222,25 +227,27 @@ public final class AvroMain {
         Class<?> compilerType = Class.forName(COMPILER, true, loader);
         Object compiler = compilerType.getConstructor(argType).newInstance(parsed);
         Class<?> stringType = Class.forName(STRING_TYPE, true, loader);
-        invoke(
+        ToolMain.invoke(
                 compilerType.getMethod("setStringType", stringType),
                 compiler,
                 enumValue(stringType, options.stringType()));
         Class<?> visibility = Class.forName(FIELD_VISIBILITY, true, loader);
-        invoke(
+        ToolMain.invoke(
                 compilerType.getMethod("setFieldVisibility", visibility),
                 compiler,
                 enumValue(visibility, options.fieldVisibility().toUpperCase(Locale.ROOT)));
-        invoke(compilerType.getMethod("setCreateSetters", boolean.class), compiler, options.setters());
-        invoke(compilerType.getMethod("setCreateOptionalGetters", boolean.class), compiler, options.optionalGetters());
-        invoke(
+        ToolMain.invoke(compilerType.getMethod("setCreateSetters", boolean.class), compiler, options.setters());
+        ToolMain.invoke(
+                compilerType.getMethod("setCreateOptionalGetters", boolean.class), compiler, options.optionalGetters());
+        ToolMain.invoke(
                 compilerType.getMethod("setEnableDecimalLogicalType", boolean.class),
                 compiler,
                 options.decimalLogicalType());
         if (options.encoding() != null) {
-            invoke(compilerType.getMethod("setOutputCharacterEncoding", String.class), compiler, options.encoding());
+            ToolMain.invoke(
+                    compilerType.getMethod("setOutputCharacterEncoding", String.class), compiler, options.encoding());
         }
-        invoke(
+        ToolMain.invoke(
                 compilerType.getMethod("compileToDestination", File.class, File.class),
                 compiler,
                 source.toFile(),
@@ -263,20 +270,5 @@ public final class AvroMain {
     private static Object require(@Nullable Object value) {
         if (value == null) throw new IllegalStateException("the Avro compiler returned null where a value is due");
         return value;
-    }
-
-    /** {@code method} on {@code target}, the tool's own exception unwrapped. */
-    private static @Nullable Object invoke(Method method, @Nullable Object target, Object... args) throws Exception {
-        try {
-            return method.invoke(target, args);
-        } catch (InvocationTargetException e) {
-            if (e.getCause() instanceof Exception cause) throw cause;
-            throw e;
-        }
-    }
-
-    private static String value(String[] args, int at) {
-        if (at >= args.length) throw new IllegalArgumentException(args[at - 1] + " needs a value");
-        return args[at];
     }
 }

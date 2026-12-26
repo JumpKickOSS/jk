@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.asyncapi;
 
-import java.io.File;
+import cc.jumpkick.host.Executables;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -26,10 +25,7 @@ final class Protoc {
     /** {@code tools} is scratch for the staged binary and the include root; the caller removes it. */
     static void run(Path protoc, Path protobufJava, Path root, List<String> files, Path out, Path tools)
             throws IOException, InterruptedException {
-        boolean windows = File.separatorChar == '\\';
-        Path staged = tools.resolve(windows ? "protoc.exe" : "protoc");
-        Files.copy(protoc, staged, StandardCopyOption.REPLACE_EXISTING);
-        if (!staged.toFile().setExecutable(true) && !windows) throw new IOException("cannot mark protoc executable");
+        Path staged = Executables.stage(protoc, tools, "protoc");
         Path include = tools.resolve("include");
         unpackWellKnown(protobufJava, include);
         List<String> command = new ArrayList<>(

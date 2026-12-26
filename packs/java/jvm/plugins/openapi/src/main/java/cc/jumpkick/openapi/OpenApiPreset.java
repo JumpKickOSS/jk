@@ -130,22 +130,12 @@ public final class OpenApiPreset implements Plugin, BuildExtension {
             args.add("--additional-properties");
             args.add(String.join(",", pairs));
         }
-        return new GeneratorEntry(
-                "openapi",
-                TOOL,
-                TOOL_COORDINATE,
-                null,
-                List.of(spec),
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/openapi",
-                List.of(),
-                List.of(),
-                null,
-                GeneratorEntry.referencedFrom(spec),
-                Map.of(),
-                Map.of(),
-                eachSpec);
+        return GeneratorEntry.named("openapi")
+                .tool(TOOL, TOOL_COORDINATE)
+                .inputs(List.of(spec))
+                .args(args)
+                .reads(GeneratorEntry.referencedFrom(spec))
+                .eachInput(eachSpec)
+                .build();
     }
 }

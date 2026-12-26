@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.jsonschema;
 
-import java.lang.reflect.InvocationTargetException;
+import cc.jumpkick.generate.ToolMain;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -22,11 +22,7 @@ public final class JsonSchemaMain {
     private JsonSchemaMain() {}
 
     public static void main(String[] args) throws Exception {
-        try {
-            Class.forName(CLI).getMethod("main", String[].class).invoke(null, (Object) cli(args));
-        } catch (InvocationTargetException e) {
-            throw e.getCause() instanceof Exception cause ? cause : e;
-        }
+        ToolMain.invoke(Class.forName(CLI).getMethod("main", String[].class), null, (Object) cli(args));
     }
 
     /** jsonschema2pojo's arguments: the flags, then {@code -s} and the sources comma-joined. */

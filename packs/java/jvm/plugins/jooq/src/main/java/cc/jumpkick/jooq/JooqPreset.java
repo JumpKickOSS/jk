@@ -97,21 +97,14 @@ public final class JooqPreset implements Plugin, BuildExtension {
             probeArgs.addAll(jdbc);
             probe = new KeyProbe(JooqMain.class.getName(), List.of(TOOL), probeArgs, secretEnv);
         }
-        return new GeneratorEntry(
-                "jooq",
-                TOOL,
-                TOOL_COORDINATE,
-                JooqMain.class.getName(),
-                List.of(sql),
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/jooq",
-                classpath,
-                List.of(),
-                probe,
-                List.of(),
-                Map.of(),
-                secretEnv);
+        return GeneratorEntry.named("jooq")
+                .tool(TOOL, TOOL_COORDINATE)
+                .main(JooqMain.class.getName())
+                .inputs(List.of(sql))
+                .args(args)
+                .classpath(classpath)
+                .keyProbe(probe)
+                .secretEnv(secretEnv)
+                .build();
     }
 }
