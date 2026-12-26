@@ -8,7 +8,7 @@ jkd keeps a graph of the workspace: declarations, references between them, files
 | Shell | MCP | Answers |
 |---|---|---|
 | `jk code usages X` (`-t` transitive, `-L` max hops) | `usages(address=X)` | Every use of a symbol or anchor, and whether that list is complete |
-| `jk code find 'Glob*'` (`-t` kind, `-p` visibility, `-E` extends, `-I` implements, `-A` annotated) | `find`\* | Declarations whose name matches a glob |
+| `jk code find 'Glob*'` (`-t` kind, `-p` visibility, `-E` extends, `-I` implements, `-A` annotated) | `find`\* | Declarations whose name matches a glob. `-E` and `-I` take every type below the one named, at any depth, and with a member's name or `-t method` the members of those types; a class is extended, an interface implemented |
 | `jk code read X` (`--view content\|structure\|headline`, `--budget`) | `read`\* | A symbol's source instead of the whole file, ending with the file's `sha` |
 | `jk code query "…"` (`--budget`) | `query`\* | A question answered from the graph in a token budget |
 | `jk code outline <file>` | | A file's declarations and the anchors it names |

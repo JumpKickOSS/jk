@@ -1882,9 +1882,11 @@ type FindResult struct {
 	// Name and Filters are the asking call's name ("" for none) and its filters besides name and
 	// kind (visibility, extends, implements, annotated): a listing past its budget names each
 	// kind's call with them, in Form.
-	Name     string
-	Filters  []callform.Arg
-	Form     callform.Form
+	Name    string
+	Filters []callform.Arg
+	Form    callform.Form
+	// Instead is the line after "0 matches" that names a call which has some ("" for none).
+	Instead  string
 	defs     map[string][2]int // anchor id -> definitions, uses
 	firstDef map[string]string
 	gaps     gaps
@@ -1912,20 +1914,9 @@ func FindAmong(g *graph.Graph, pattern string, cands []graph.Node, kinds ...grap
 // declarations such a filter keeps, found from the targets' incoming edges instead of a scan of
 // every node; the caller applies its filter to them.
 func Referrers(g *graph.Graph, set map[string]bool, rels ...string) []graph.Node {
-	targets := map[string]bool{}
-	for k := range set {
-		if name, ok := strings.CutPrefix(k, "name:"); ok {
-			ns, _ := g.Find(name, 0)
-			for _, n := range ns {
-				targets[n.ID] = true
-			}
-			continue
-		}
-		targets[k] = true
-	}
 	seen := map[string]bool{}
 	var out []graph.Node
-	for id := range targets {
+	for id := range named(g, set) {
 		for _, e := range g.Incoming(id, rels...) {
 			if seen[e.From] {
 				continue
@@ -1933,6 +1924,75 @@ func Referrers(g *graph.Graph, set map[string]bool, rels ...string) []graph.Node
 			seen[e.From] = true
 			if n, ok := g.Node(e.From); ok {
 				out = append(out, n)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b graph.Node) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
+
+// named is set with its "name:" keys resolved to the nodes of that name.
+func named(g *graph.Graph, set map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for k := range set {
+		name, ok := strings.CutPrefix(k, "name:")
+		if !ok {
+			out[k] = true
+			continue
+		}
+		ns, _ := g.Find(name, 0)
+		for _, n := range ns {
+			out[n.ID] = true
+		}
+	}
+	return out
+}
+
+// Subtypes is every type below a type of set (as [Referrers] takes it), at any depth, by how it
+// comes to be one: extending is by supertype clauses alone (a class of a class, an interface of
+// an interface), implementing through some interface it or a type between them implements.
+func Subtypes(g *graph.Graph, set map[string]bool) (extending, implementing map[string]bool) {
+	extending, implementing = map[string]bool{}, map[string]bool{}
+	type step struct {
+		id   string
+		impl bool
+	}
+	var todo []step
+	for id := range named(g, set) {
+		todo = append(todo, step{id, false})
+	}
+	for len(todo) > 0 {
+		at := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, e := range g.Incoming(at.id, graph.RelInherits, graph.RelImplements) {
+			next, in := step{e.From, at.impl || e.Rel == graph.RelImplements}, extending
+			if next.impl {
+				in = implementing
+			}
+			if !in[next.id] {
+				in[next.id] = true
+				todo = append(todo, next)
+			}
+		}
+	}
+	return extending, implementing
+}
+
+// Below is the types of subs and, with members, the methods and fields each declares: the
+// candidates of a question about subtypes ([FindAmong]).
+func Below(g *graph.Graph, subs map[string]bool, members bool) []graph.Node {
+	var out []graph.Node
+	for id := range subs {
+		n, ok := g.Node(id)
+		if !ok {
+			continue
+		}
+		out = append(out, n)
+		if members {
+			for _, m := range g.Members(id) {
+				if !m.Kind.IsTypeLike() { // a nested type is no subtype for being in one
+					out = append(out, m)
+				}
 			}
 		}
 	}
@@ -2189,6 +2249,9 @@ func (r FindResult) Text(budget int) string {
 	}
 	// With no match, "0 matches" is as sure as the coverage: say how far it reaches.
 	lines := []string{head, r.Completeness()}
+	if r.Instead != "" {
+		lines = append(lines, r.Instead)
+	}
 	for _, a := range r.Anchors {
 		du := r.defs[a.ID]
 		row := graph.AnchorKindOf(a.ID) + "  " + a.ID

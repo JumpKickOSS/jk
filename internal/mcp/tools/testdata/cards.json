@@ -719,7 +719,7 @@
     },
     {
       "name": "find",
-      "description": "Declarations by kind, visibility, extends, implements, annotated, name (glob, Owner.member or qualified); each a comma list.",
+      "description": "Declarations by kind, visibility, annotated, name (glob, Owner.member or qualified), extends or implements (every subtype; with a member's name or kind, their members); each a comma list.",
       "inputSchema": {
         "type": "object",
         "properties": {
