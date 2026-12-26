@@ -32,7 +32,7 @@ describe('the addresses', () => {
   });
 
   it.each([
-    ['#status', 'Admin', []],
+    ['#status', 'System administration', []],
     ['#project/ab12', 'Project', ['No build history for this project yet.']],
     ['#project/ab12?dir=%2Fws%2Fmy%20app', 'my app', ['No build history for this project yet.']],
     ['#project/ab12/run/7', 'Project', ['No build history for this project yet.']],
@@ -52,7 +52,7 @@ describe('the addresses', () => {
     const nav = within(screen.getByRole('navigation', { name: 'Main' }));
     expect(nav.getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page');
     fireEvent.click(nav.getByRole('link', { name: 'Admin' }));
-    expect(await screen.findByRole('heading', { name: 'Admin' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'System administration' })).toBeVisible();
     expect(window.location.hash).toBe('#status');
     await waitFor(() => {
       expect(nav.getByRole('link', { name: 'Admin' })).toHaveAttribute('aria-current', 'page');
