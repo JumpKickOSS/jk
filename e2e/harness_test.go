@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +29,7 @@ import (
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/packs/java/javatest"
@@ -239,6 +242,8 @@ func newEnv(t *testing.T) *env {
 	// Registered before anything can start a daemon for it: whatever ends this test, the home's
 	// daemon is stopped (in this cleanup, else at the end of TestMain, else by the reaper).
 	reg.addHome(e.home)
+	t.Cleanup(e.keepLogs) // after the checks below, which may fail the test
+	t.Cleanup(e.noOutsideToolchain)
 	t.Cleanup(e.reportSilentHost)
 	t.Cleanup(e.stopDaemon)
 	// The user's home is never a child's: whatever a tool derives from it (a Maven settings file,
@@ -886,6 +891,135 @@ func (e *env) reportSilentHost() {
 	if said := silentHost(string(b)); said != "" {
 		e.t.Logf("jkd's log, from where a pack host went silent:\n%s", said)
 	}
+}
+
+// logsDir is where a failed test's logs are kept: $JK_E2E_KEEP_LOGS, else on a CI runner a directory
+// its jobs keep as an artifact (.github/actions/failed-logs); "" elsewhere.
+func logsDir() string {
+	if d := os.Getenv("JK_E2E_KEEP_LOGS"); d != "" {
+		return d
+	}
+	if d := os.Getenv("RUNNER_TEMP"); d != "" && os.Getenv("CI") != "" {
+		return filepath.Join(d, "jk-failed-logs")
+	}
+	return ""
+}
+
+// keptLogBytes is how much of a log's end keepLogsOf keeps.
+const keptLogBytes = 4 << 20
+
+// keepLogs keeps, for a test that failed, the logs in its home, which is gone once the test ends:
+// jkd's, which holds what its pack hosts and workers wrote (a stack trace among it), and a JVM's
+// own account of a crash.
+func (e *env) keepLogs() {
+	if !e.t.Failed() || logsDir() == "" {
+		return
+	}
+	to := filepath.Join(logsDir(), strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`/\:*?"<>| `, r) {
+			return '_'
+		}
+		return r
+	}, e.t.Name()))
+	if err := keepLogsOf(e.home, to); err != nil {
+		e.t.Logf("keeping the logs of %s: %v", e.home, err)
+	}
+}
+
+// keepLogsOf copies the end of every log under home to the directory to, by its path in home.
+func keepLogsOf(home, to string) error {
+	return filepath.WalkDir(home, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() || !strings.HasSuffix(p, ".log") {
+			return nil // a file that went meanwhile is no reason to lose the others
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if fi, err := f.Stat(); err == nil && fi.Size() > keptLogBytes {
+			if _, err := f.Seek(-keptLogBytes, io.SeekEnd); err != nil {
+				return err
+			}
+		}
+		b, err := io.ReadAll(io.LimitReader(f, keptLogBytes))
+		if err != nil || len(b) == 0 {
+			return err
+		}
+		rel, err := filepath.Rel(home, p)
+		if err != nil {
+			return err
+		}
+		at := filepath.Join(to, rel)
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(at, b, 0o644)
+	})
+}
+
+// noOutsideToolchain fails a test that downloaded a toolchain from another machine without
+// JK_E2E_NETWORK=1: it passes for as long as that machine answers, and costs a download a run.
+func (e *env) noOutsideToolchain() {
+	if os.Getenv("JK_E2E_NETWORK") == "1" {
+		return
+	}
+	for _, m := range downloadedToolchains(e.home) {
+		e.t.Errorf("the test downloaded a toolchain, %s, and JK_E2E_NETWORK is not 1: give it one that is here (storeJDK), or gate it", m)
+	}
+}
+
+// downloadedToolchains are the addresses on other machines that home's installed toolchains came from.
+func downloadedToolchains(home string) []string {
+	markers, _ := filepath.Glob(filepath.Join(home, "toolchains", "*", "*", ".jk-toolchain.json"))
+	var out []string
+	for _, p := range markers {
+		var m toolchain.Marker
+		b, err := os.ReadFile(p)
+		if err != nil || json.Unmarshal(b, &m) != nil || m.URL == "" {
+			continue
+		}
+		u, err := url.Parse(m.URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			continue
+		}
+		if h := u.Hostname(); h != "localhost" && !net.ParseIP(h).IsLoopback() {
+			out = append(out, m.URL)
+		}
+	}
+	return out
+}
+
+// storeJDK puts the JDK the test runs on (jdkHome) in the home's toolchain store, as an install of
+// it is there: for a test that turns discovery off, which would download one for the pack host.
+func (e *env) storeJDK() {
+	e.t.Helper()
+	home := jdkHome()
+	b, err := os.ReadFile(filepath.Join(home, "release"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^JAVA_VERSION="([^"]+)"`).FindSubmatch(b)
+	if m == nil {
+		e.t.Fatalf("%s/release names no JAVA_VERSION", home)
+	}
+	mark := toolchain.Marker{Kind: "jdk", Identity: "temurin-" + string(m[1]), Vendor: "temurin", Version: string(m[1]),
+		Platform: toolchain.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}, HomeSubdir: "home", InstalledMs: time.Now().UnixMilli()}
+	dir := filepath.Join(e.home, "toolchains", mark.Kind, mark.Identity)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	link := os.Symlink
+	if runtime.GOOS == "windows" {
+		link = osfile.MakeJunction // needs no privilege, as a symbolic link there does
+	}
+	if err := link(home, filepath.Join(dir, mark.HomeSubdir)); err != nil {
+		e.t.Fatal(err)
+	}
+	if b, err = json.Marshal(mark); err != nil {
+		e.t.Fatal(err)
+	}
+	writeFile(e.t, filepath.Join(dir, ".jk-toolchain.json"), string(b))
 }
 
 // silentHostLines bounds silentHost: the threads of a host, with room for what is logged between.

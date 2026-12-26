@@ -205,6 +205,10 @@ jobs:
       - name: End-to-end suite
         shell: bash
         run: scripts/ci/e2e.sh --part ${{ matrix.part }} -v
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: e2e-${{ strategy.job-index }}
 
   # The Java pack, assembled from its Java source (packs/java/jvm) for the Maven tests, the
   # batteries, the network tests and self-host.
@@ -287,6 +291,10 @@ jobs:
       - name: Pack suites and the end-to-end suite with the pack
         shell: bash
         run: scripts/ci/e2e.sh --part ${{ matrix.part }} -v
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: java-e2e-${{ strategy.job-index }}
 
   # The Maven tests (an unmodified Maven project built through its own Maven, packs/maven) on
   # macOS and Windows: they need the Java pack's JDK kind, so they take the pack the java job
@@ -340,6 +348,10 @@ jobs:
         run: |
           TMPDIR="$RUNNER_TEMP" go test ./e2e -run '^(TestWatchSeesAWindow|TestJavaOpensNoWindow)$' -count=1 -v -timeout 10m | tee "$RUNNER_TEMP/window.log"
           grep -q -- '--- PASS: TestJavaOpensNoWindow' "$RUNNER_TEMP/window.log"
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: maven-${{ strategy.job-index }}
 
   # The pack's own Java suite (scripts/ci/gate.sh assemble packtests: every module of
   # packs/java/jvm built and tested by the pinned jk, then the assembled pack built again by itself
@@ -408,6 +420,10 @@ jobs:
       - name: End-to-end suite with the slow tests
         shell: bash
         run: scripts/ci/e2e.sh --slow --part ${{ matrix.part }} -v -skip '^TestKill|^TestOffSwitchOverALongDaemonLife$'
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: slow-${{ strategy.job-index }}
 
   # The long campaigns (TestKill*: three times the rounds under -tags slow, each within a time
   # budget; TestOffSwitchOverALongDaemonLife: four minutes of builds) run here only, one
@@ -433,6 +449,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/jk-kills"
           TMPDIR="$RUNNER_TEMP/jk-kills" JK_E2E_PARALLEL=1 go test -tags slow ./e2e -run '^TestKill|^TestOffSwitchOverALongDaemonLife$' -count=1 -v -timeout 30m
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: campaigns
 
   # The unit packages in full (scripts/ci/units.sh: no -short, no race detector), which no push
   # runs: the whole-tree graph tests, the syntactic tier's recall on this repository, the long
@@ -517,6 +537,10 @@ jobs:
       - name: Memory
         if: always()
         run: scripts/ci/job-memory.sh
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: batteries
 
   network:
     name: network-gated tests (${{ matrix.part }})
@@ -574,6 +598,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/jk-release"
           TMPDIR="$RUNNER_TEMP/jk-release" go test -tags slow ./e2e -run '^TestReleaseShipsJavaPack$' -count=1 -v -timeout 20m
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: network-${{ strategy.job-index }}
 
   # jk's own Java tree built through jkd (TestSelfHostJavaTree in its performance mode), its
   # metrics held to e2e/perf-budgets.toml by scripts/ci/selfhost-perf.sh, as on a quiet
@@ -661,3 +689,7 @@ jobs:
             { echo "### Self-host performance"; cat "$r/verdict" 2>/dev/null; echo; cat "$r/perfgate.txt"
               echo; echo "Commits covered:"; echo '```'; cat "$r/range.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           done
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: selfhost
