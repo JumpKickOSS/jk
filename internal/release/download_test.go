@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -23,13 +24,13 @@ func TestDownload(t *testing.T) {
 	defer func(d time.Duration) { stalledAfter = d }(stalledAfter)
 	stalledAfter = 300 * time.Millisecond
 	body := bytes.Repeat([]byte("x"), 3<<20)
-	stall := false
+	var stall atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		for n := range 6 { // 6 pieces, 100 ms apart: twice stalledAfter in all
 			_, _ = w.Write(body[n*len(body)/6 : (n+1)*len(body)/6])
 			w.(http.Flusher).Flush()
-			if stall && n == 2 {
+			if stall.Load() && n == 2 {
 				<-r.Context().Done()
 				return
 			}
@@ -57,7 +58,7 @@ func TestDownload(t *testing.T) {
 		steps[len(steps)-1].Done != int64(len(body)) {
 		t.Errorf("steps %+v", steps)
 	}
-	stall = true
+	stall.Store(true)
 	if err := get("stalled"); err == nil || !strings.Contains(err.Error(), "stopped at 1.6 MB of 3.1 MB (the site sent nothing for 300ms); the next attempt resumes it") {
 		t.Errorf("a stalled download: %v", err)
 	}
@@ -79,13 +80,13 @@ func TestInstallResumesItsDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cut := false
+	var cut atomic.Bool
 	var ranges []string
 	files := http.FileServer(http.Dir(site))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/"+archive) {
 			ranges = append(ranges, r.Header.Get("Range"))
-			if cut {
+			if cut.Load() {
 				w.Header().Set("Content-Length", strconv.Itoa(len(whole)))
 				_, _ = w.Write(whole[:len(whole)/2])
 				w.(http.Flusher).Flush()
@@ -116,9 +117,9 @@ func TestInstallResumesItsDownload(t *testing.T) {
 			c := Config{Base: srv.URL, Home: own(t, home), Keys: Keys{pub}, Version: "1.0.0"}
 			file := filepath.Join(versions, "."+archive+downloadSuffix)
 			if tc.left == nil {
-				cut = true
+				cut.Store(true)
 				_, err := Install(t.Context(), c)
-				cut = false
+				cut.Store(false)
 				if err == nil || !strings.Contains(err.Error(), "the next attempt resumes it") {
 					t.Fatalf("the cut download: %v", err)
 				}
