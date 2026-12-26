@@ -327,10 +327,12 @@ final class Quality {
     /**
      * The directories of sources the build generated for the main compile {@code compile}, as inputs
      * of the member {@code rel}'s guard: what plugin steps, templates and KSP wrote of Java, which the
-     * compile reads, and the Kotlin KSP wrote, which the Kotlin compile ahead of it does.
+     * compile reads, the Kotlin KSP wrote, which the Kotlin compile ahead of it does, and what
+     * annotation processors wrote in the compile itself.
      */
     static List<Object> generated(Map<String, Object> compile, List<Object> actions, String rel) {
         List<Map<String, Object>> found = new ArrayList<>();
+        found.add(J.obj("action", J.str(compile, "id"), "output", MemberActions.PROCESSED));
         Set<String> ahead = new HashSet<>();
         for (Map<String, Object> in : J.maps(compile, "inputs")) {
             if (Plugins.ROLE_GENERATED_SOURCES.equals(J.str(in, "role"))) found.add(in);

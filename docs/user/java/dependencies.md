@@ -15,7 +15,9 @@ junit-jupiter = "6.1.3"
 A package is `group:artifact` (`org.slf4j:slf4j-api`), or the artifact alone when that is unique;
 `maven:group:artifact` is the same. A version in `[java.dependencies]` is an exact pin; a
 platform's BOM can manage it. Scopes: `main`, `test` (`[java.test-dependencies]`), `runtime`,
-`provided`, `processor`. A workspace's shared versions live in `[workspace.java.dependencies]`.
+`provided`, `processor`, `dev` (`[java.dev-dependencies]`, `[java.test-dev-dependencies]`): beside
+the program `jk run` and `jk dev` start, and in no jar, `lib/` or image. A workspace member may be a
+processor (`[java.processor-dependencies]`, `name.workspace = true`). A workspace's shared versions live in `[workspace.java.dependencies]`.
 
 ## Another project's source
 

@@ -48,8 +48,11 @@ public final class ModuleLayoutPlugins {
             if (!root.generated()) rels.add(root.dir());
         }
         rels.addAll(build.build().testExtraSrc());
-        String fixtures = build.build().fixtures();
-        if (fixtures != null) rels.add(fixtures);
+        FixtureRoots fixtures = FixtureRoots.of(build.build(), ModuleLayout.isCompact(moduleDir));
+        if (fixtures != null && fixtures.declared()) {
+            rels.add(fixtures.sources());
+            rels.add(fixtures.resources());
+        }
         return rels.stream()
                 .map(rel -> moduleDir.resolve(rel).toAbsolutePath().normalize())
                 .distinct()

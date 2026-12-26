@@ -52,6 +52,8 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "classes output", edit: job{files: map[string]string{"src/main/java/com/example/Greeter.java": fixtureMain + "\n"}}},
 		{kind: "test-classes output", edit: job{files: map[string]string{"src/test/java/com/example/GreeterTest.java": fixtureTest + "\n"}}},
 		{kind: "names names", edit: job{files: map[string]string{"src/test/data/new.txt": ""}}},
+		{kind: "key discoverProcessors", edit: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n"}},
+		{kind: "processorpath output", on: job{table: "[java.processor-dependencies]\nLIB.workspace = true\n"}, edit: job{files: map[string]string{"../LIB/src/main/java/lib/Lib.java": "1"}}, lib: true},
 		{kind: "processorpath package", edit: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n"}},
 		{kind: "template files", on: job{table: "[java.resources]\nsource-templates = [{ from = \"tpl\" }]\n", files: map[string]string{"tpl/a.java.in": "1"}}, edit: job{files: map[string]string{"tpl/a.java.in": "2"}}},
 		{kind: "key templates", on: job{table: "[java.resources]\nsource-templates = [{ from = \"tpl\" }]\n", files: map[string]string{"tpl/a.java.in": "1"}}, edit: job{table: "[java.resources]\nsource-templates = [{ from = \"tpl\", to = \"b.java\" }]\n"}},

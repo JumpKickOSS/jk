@@ -371,6 +371,21 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 		t.Fatalf("jk run with Docker Compose support: %s", r)
 	}
 	write(t, table, plain)
+
+	// Devtools as a development dependency is beside the program jk run starts, and not in the jar.
+	write(t, table, strings.Replace(plain, "[java.application]\n", "[java.application]\njvm-args = [\"-Dspring.devtools.restart.enabled=false\"]\n", 1)+
+		"\n[java.dev-dependencies]\ndevtools = { group = \"org.springframework.boot\", name = \"spring-boot-devtools\" }\n")
+	write(t, app, strings.Replace(source, `" param=" + param`, `" devtools=" + (App.class.getResource("/org/springframework/boot/devtools/restart/Restarter.class") != null)`, 1))
+	if r = e.jk(dir, "run", "--", "ada"); r.code != 0 || !strings.Contains(r.stdout, "hello ada devtools=true") {
+		t.Fatalf("jk run with devtools as a development dependency: %s", r)
+	}
+	if r = e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("jk build with devtools as a development dependency: %s", r)
+	}
+	if b, err := os.ReadFile(jar); err != nil || strings.Contains(string(b), "BOOT-INF/lib/spring-boot-devtools") {
+		t.Errorf("the boot jar ships the development dependency (%v)", err)
+	}
+	write(t, table, plain)
 	write(t, app, source)
 
 	// The image starts the main class from a class path, where a boot jar shows none of its

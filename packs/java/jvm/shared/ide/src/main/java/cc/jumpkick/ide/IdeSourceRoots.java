@@ -3,16 +3,20 @@ package cc.jumpkick.ide;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.UserConfigParseException;
+import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.ModuleLayout;
 import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.lock.ManifestPaths;
+import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * IDE/BSP view of {@link ModuleLayout} Mill-like SIMPLE). Thin adapter so
@@ -40,9 +44,19 @@ public final class IdeSourceRoots {
     private IdeSourceRoots() {}
 
     public static List<Root> of(Path moduleDir) {
-        List<Root> out = new ArrayList<>();
+        Set<Root> out = new LinkedHashSet<>();
         for (ModuleLayout.Root r : ModuleLayout.diskRoots(moduleDir)) {
             out.add(new Root(r.relative(), map(r.kind())));
+        }
+        BuildBlock build = build(moduleDir);
+        FixtureRoots fixtures = build == null ? null : FixtureRoots.of(build, ModuleLayout.isCompact(moduleDir));
+        if (fixtures != null && fixtures.declared()) {
+            if (Files.isDirectory(moduleDir.resolve(fixtures.sources()))) {
+                out.add(new Root(fixtures.sources(), Kind.TEST));
+            }
+            if (Files.isDirectory(moduleDir.resolve(fixtures.resources()))) {
+                out.add(new Root(fixtures.resources(), Kind.TEST_RESOURCE));
+            }
         }
         // The guard suite is not a test suite, so discovery never lists it; the IDE still wants it as
         // a test root — a guard test needs a debugger like any test.
@@ -60,17 +74,20 @@ public final class IdeSourceRoots {
      * its {@code [test.suites]} declared suites. A manifest that does not parse adds none.
      */
     public static List<String> suites(Path moduleDir) {
-        Map<String, DeclaredSuite> declared;
+        BuildBlock build = build(moduleDir);
+        Map<String, DeclaredSuite> declared = build == null ? Map.of() : build.runSuites();
+        return TestSuites.available(moduleDir, ModuleLayout.isCompact(moduleDir), declared);
+    }
+
+    /** What the module's manifest says of its build; null when it does not parse. */
+    private static @Nullable BuildBlock build(Path moduleDir) {
         try {
-            declared = JkBuildParser.parse(ManifestPaths.manifestIn(moduleDir))
-                    .build()
-                    .runSuites();
+            return JkBuildParser.parse(ManifestPaths.manifestIn(moduleDir)).build();
         } catch (UserConfigParseException unparsed) {
             throw unparsed; // config.toml's own error, with its position — never this site's fallback
         } catch (IOException | RuntimeException e) {
-            declared = Map.of();
+            return null;
         }
-        return TestSuites.available(moduleDir, ModuleLayout.isCompact(moduleDir), declared);
     }
 
     private static Kind map(ModuleLayout.Kind k) {

@@ -19,10 +19,9 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * The main resources the engine copied into the class output before this compile, each with the
- * resource file it came from: {@code target/incremental/copied-resource-sources.tsv} for {@code
- * target/classes}, written by the engine's resource copy (the name is layer-forced: the worker
- * cannot see the engine's constant, so the two move together).
+ * The resources copied into the class output before this compile, each with the resource file it
+ * came from: {@code incremental/copied-resource-sources.tsv} beside the {@code classes} directory,
+ * written by whoever copied them ({@link #record}).
  *
  * <p>jk copies resources before compiling, as Maven does, so a processor can read one back
  * through the Filer and write that path — Helidon's codegen merges a static {@code
@@ -34,7 +33,7 @@ import java.util.TreeSet;
  * join the processor digest, so an edit of one compiles every source again and the processors read
  * it anew; an edit of a resource no processor reads keeps the compile incremental.
  */
-final class CopiedResources {
+public final class CopiedResources {
 
     static final String SOURCES = "copied-resource-sources.tsv";
 
@@ -47,7 +46,27 @@ final class CopiedResources {
         this.sources = sources;
     }
 
-    /** The copies under {@code classOutput}; none for any tree but a module's {@code target/classes}. */
+    /** Records {@code copies}, each a file under {@code classOutput} (a directory named {@code classes}) by its resource. */
+    public static void record(Path classOutput, Map<Path, Path> copies) throws IOException {
+        Path classes = classOutput.toAbsolutePath().normalize();
+        Path ledger = classes.resolveSibling("incremental").resolve(SOURCES);
+        if (copies.isEmpty()) {
+            Files.deleteIfExists(ledger);
+            return;
+        }
+        StringBuilder out = new StringBuilder();
+        for (Map.Entry<Path, Path> e : new TreeMap<>(copies).entrySet()) {
+            Path copy = e.getKey().toAbsolutePath().normalize();
+            out.append(GeneratedProvenance.escape(classes.relativize(copy).toString()))
+                    .append('\t')
+                    .append(GeneratedProvenance.escape(e.getValue().toString()))
+                    .append('\n');
+        }
+        Files.createDirectories(ledger.getParent());
+        Files.writeString(ledger, out, StandardCharsets.UTF_8);
+    }
+
+    /** The copies under {@code classOutput}; none when nobody recorded any beside it. */
     static CopiedResources of(Path classOutput) {
         Path classes = classOutput.toAbsolutePath().normalize();
         Path target = classes.getParent();
@@ -117,8 +136,8 @@ final class CopiedResources {
         return "+resources:" + Hashing.hex(digest.digest());
     }
 
-    /** Lay {@code source} over {@code copy} as the engine's copy does, or drop the copy when its resource is gone. */
-    static void reset(Path copy, Path source) throws IOException {
+    /** Lay {@code source} over {@code copy} with its time, or drop the copy when its resource is gone. */
+    public static void reset(Path copy, Path source) throws IOException {
         if (!Files.isRegularFile(source)) {
             Files.deleteIfExists(copy);
             return;
