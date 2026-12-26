@@ -579,3 +579,25 @@ func TestLockProblemAndDocumentForm(t *testing.T) {
 		})
 	}
 }
+
+// A root that is no member may hold a file a pack's lock is made from (the rule file the packs of
+// every member are pinned by): an edit to it stales that pack's part and no other.
+func TestLockInputsCoverTheFilesOfARootThatIsNoMember(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"jk.toml":      "name = \"ws\"\n[workspace]\nmembers = [\"core\", \"cli\"]\n",
+		"core/jk.toml": "name = \"core\"\n[java]\nversion = 25\n",
+		"cli/go.mod":   "module cli\n",
+		"go.sum":       "a h1:x\n",
+		"pom.xml":      "<project/>",
+	})
+	before := load(t, root).LockInputs()
+	writeTree(t, root, map[string]string{"go.sum": "a h1:y\n", "pom.xml": "<project></project>"})
+	after := load(t, root).LockInputs()
+	if after["go"] == before["go"] {
+		t.Error("an edit of the root's lock file moved nothing")
+	}
+	if after["java"] != before["java"] {
+		t.Error("an edit of another pack's files, and of one that only imports, staled the java part")
+	}
+}
