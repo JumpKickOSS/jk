@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.guard.rules;
 
-import cc.jumpkick.guard.schema.Kind;
 import cc.jumpkick.model.GuardsConfig;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -27,16 +26,6 @@ public record RuleSet(Map<String, Rule> rules, Map<String, String> sourceDigests
 
     public Optional<Rule> rule(String id) {
         return Optional.ofNullable(rules.get(id));
-    }
-
-    public List<Rule> ofKind(Kind kind) {
-        List<Rule> out = new ArrayList<>();
-        for (Rule r : rules.values()) if (r.kind() == kind) out.add(r);
-        return out;
-    }
-
-    public boolean isEmpty() {
-        return rules.isEmpty();
     }
 
     /** Sorted ids, the order every report and the catalog use. */

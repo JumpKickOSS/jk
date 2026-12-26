@@ -15,9 +15,6 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -66,35 +63,11 @@ public final class LaneRun {
             }
             return out;
         }
-
-        /**
-         * The tools the lane's verdict stands on, or empty when it reached none: a guard skipped for
-         * want of tools it names makes the verdict this machine's while every one of them is
-         * missing, one that names none is judged again next build, and one that does not apply on
-         * this platform is part of this platform's verdict.
-         */
-        public Optional<Set<String>> verdictTools() {
-            Set<String> tools = new TreeSet<>();
-            for (RuleReport r : reports) {
-                if (r.outcome() != Outcome.SKIPPED) continue;
-                List<String> named = r.evaluation().tools();
-                if (named.isEmpty()) return Optional.empty();
-                tools.addAll(named);
-            }
-            return Optional.of(tools);
-        }
-
-        public int freshCount() {
-            int n = 0;
-            for (RuleReport r : reports) n += r.fresh().size();
-            return n;
-        }
     }
 
     /**
      * What the lane's view lacks of what its rules count, sorted as the lane reports it: main
-     * source files with no class for a bytecode lane; empty for a lane that sees the tree itself. A view that cannot be read lacks
-     * everything it would have shown.
+     * source files with no class for a bytecode lane; empty for a lane that sees the tree itself.
      */
     static List<String> unseen(EvalContext ctx) {
         return switch (ctx.lane()) {

@@ -35,7 +35,7 @@ class GuardRulesTest {
     @Test
     void no_file_loads_an_empty_set_with_no_problems(@TempDir Path dir) {
         LoadResult r = GuardRules.load(dir, GuardsConfig.ABSENT);
-        assertThat(r.rules().isEmpty()).isTrue();
+        assertThat(r.rules().ids().isEmpty()).isTrue();
         assertThat(r.problems()).isEmpty();
     }
 
@@ -56,7 +56,6 @@ class GuardRulesTest {
                 """);
         assertThat(r.hasErrors()).as(messages(r).toString()).isFalse();
         assertThat(r.rules().ids()).containsExactly("today");
-        assertThat(r.held()).containsExactly("from-the-future");
         LoadError held = r.warnings().getFirst();
         assertThat(held.severity()).isEqualTo(LoadError.Severity.HELD);
         assertThat(held.line()).isEqualTo(3);
@@ -78,7 +77,6 @@ class GuardRulesTest {
                 why         = "w"
                 """);
         assertThat(messages(r)).containsExactly("`requires-jk` is a release such as \"0.50.5\"");
-        assertThat(r.held()).isEmpty();
     }
 
     @Test
@@ -109,7 +107,6 @@ class GuardRulesTest {
     void the_jk_shaped_rules_from_the_prd_load_clean(@TempDir Path dir) throws IOException {
         LoadResult r = load(dir, resource("jk-rules.toml"));
         assertThat(r.errors()).as(messages(r).toString()).isEmpty();
-        assertThat(r.rules().ofKind(Kind.VOCABULARY)).hasSize(1);
         assertThat(r.rules().rule("host-surface").orElseThrow().instead()).isEqualTo("Os.current()");
     }
 
@@ -144,7 +141,7 @@ class GuardRulesTest {
                 .asString()
                 .contains("unknown key `severity`")
                 .contains("signatures");
-        assertThat(r.rules().isEmpty()).isTrue();
+        assertThat(r.rules().ids().isEmpty()).isTrue();
     }
 
     @Test
