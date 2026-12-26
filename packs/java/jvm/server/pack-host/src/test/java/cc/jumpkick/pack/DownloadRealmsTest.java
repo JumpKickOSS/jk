@@ -8,6 +8,7 @@ import cc.jumpkick.compat.ToolDistribution;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.m2.MavenSettings;
+import cc.jumpkick.testing.DeadEndpoint;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -24,21 +25,28 @@ import org.junit.jupiter.api.io.TempDir;
 class DownloadRealmsTest {
 
     private @Nullable String before;
+    private DeadEndpoint mirrors;
+    private DeadEndpoint other;
 
     @BeforeEach
     void settings(@TempDir Path tmp) throws IOException {
         before = System.getProperty(MavenSettings.SETTINGS_PROPERTY);
-        Path file = Files.writeString(tmp.resolve("settings.xml"), """
+        mirrors = DeadEndpoint.open();
+        other = DeadEndpoint.open();
+        Path file = Files.writeString(
+                tmp.resolve("settings.xml"), """
                 <settings><mirrors>
-                  <mirror><id>tools</id><mirrorOf>gradle</mirrorOf><url>http://127.0.0.1:1/gradle/</url></mirror>
-                  <mirror><id>jdks</id><mirrorOf>jdk</mirrorOf><url>http://127.0.0.1:1/jdk</url></mirror>
+                  <mirror><id>tools</id><mirrorOf>gradle</mirrorOf><url>%s</url></mirror>
+                  <mirror><id>jdks</id><mirrorOf>jdk</mirrorOf><url>%s</url></mirror>
                 </mirrors></settings>
-                """);
+                """.formatted(mirrors.uri("/gradle/"), mirrors.uri("/jdk")));
         System.setProperty(MavenSettings.SETTINGS_PROPERTY, file.toString());
     }
 
     @AfterEach
-    void reset() {
+    void reset() throws IOException {
+        mirrors.close();
+        other.close();
         JkdHttp.through(null);
         if (before == null) System.clearProperty(MavenSettings.SETTINGS_PROPERTY);
         else System.setProperty(MavenSettings.SETTINGS_PROPERTY, before);
@@ -58,11 +66,11 @@ class DownloadRealmsTest {
             }
         };
         JkdHttp.through(jkd);
-        String feed = "http://127.0.0.1:1/jdk/download.example/jdks.json";
-        String beside = "http://127.0.0.1:1/other/a.zip";
-        String elsewhere = "http://127.0.0.1:2/jdk/a.zip";
+        String feed = mirrors.uri("/jdk/download.example/jdks.json").toString();
+        String beside = mirrors.uri("/other/a.zip").toString();
+        String elsewhere = other.uri("/jdk/a.zip").toString();
         for (String url : new String[] {feed, beside, elsewhere}) new Http().get(URI.create(url));
-        String gradle = "http://127.0.0.1:1/gradle/gradle-9.0-bin.zip";
+        String gradle = mirrors.uri("/gradle/gradle-9.0-bin.zip").toString();
         new ToolDownloads(jkd, tmp.resolve("dl"), CentralMirror.isolated(tmp.resolve("mirror"), true))
                 .local(new ToolDistribution(BuildTool.GRADLE, "9.0", URI.create(gradle), "zip"));
 
