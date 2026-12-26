@@ -898,3 +898,40 @@ func TestAChildBesideAParentCeilingIsGrantedAndTheParentNotAskedToExit(t *testin
 	g.Release()
 	parent.Release()
 }
+
+// A child lease that is waiting, refused or cancelled is none of its parent's: a worker that lives
+// for weeks keeps no record of the leases that never came of it (JK-VEZAS).
+func TestAWorkerKeepsOnlyTheChildrenItHolds(t *testing.T) {
+	t.Parallel()
+	l, _ := newLedger(4*GiB, 8)
+	worker := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "host"})
+	defer worker.Release()
+	other := mustAcquire(t, l, Demand{Bytes: 2 * GiB, Owner: "other"})
+	children := func() int { l.mu.Lock(); defer l.mu.Unlock(); return len(worker.w.children) }
+	ctx, cancel := context.WithCancel(context.Background())
+	got := make(chan error, 1)
+	go func() {
+		_, err := l.Acquire(ctx, Demand{Bytes: 2 * GiB, Owner: "children", Parent: worker})
+		got <- err
+	}()
+	awaitQueued(t, l, 1)
+	if n := children(); n != 0 {
+		t.Errorf("%d children while one waits", n)
+	}
+	cancel()
+	if err := <-got; err == nil {
+		t.Fatal("a cancelled child lease was granted")
+	}
+	if n := children(); n != 0 {
+		t.Errorf("%d children after one was cancelled", n)
+	}
+	other.Release()
+	child := mustAcquire(t, l, Demand{Bytes: 2 * GiB, Owner: "children", Parent: worker})
+	if n := children(); n != 1 {
+		t.Errorf("%d children while one is held", n)
+	}
+	child.Release()
+	if n := children(); n != 0 {
+		t.Errorf("%d children after the release", n)
+	}
+}

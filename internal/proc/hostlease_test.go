@@ -2,11 +2,13 @@ package proc
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -62,9 +64,11 @@ func (w *world) set(pid int, alive bool) {
 	w.alive[pid] = alive
 }
 
+func (w *world) owner(pid int) Owner { return Owner{PID: pid, StartMillis: int64(pid) * 1000} }
+
 func (w *world) share(dir string, pid int) *HostLeases {
 	w.set(pid, true)
-	return NewHostLeases(HostLeasesConfig{Dir: dir, Self: Owner{PID: pid, StartMillis: int64(pid) * 1000}, Alive: w.isAlive, Stop: w.stop, Log: w.log, fresh: tick})
+	return NewHostLeases(HostLeasesConfig{Dir: dir, Self: w.owner(pid), Alive: w.isAlive, Stop: w.stop, Log: w.log, fresh: tick})
 }
 
 // daemon is one process's ledger sharing dir, on the real clock: the shared file is real I/O.
@@ -452,5 +456,55 @@ func TestRetryPause(t *testing.T) {
 		if got := RetryPause(tt.failures); got != tt.want {
 			t.Errorf("RetryPause(%d) = %v", tt.failures, got)
 		}
+	}
+}
+
+// A shared file that can be read and not written (a full disk) decides a grant once: a lease that
+// another process's line leaves no room for waits, in line once, and once granted and released
+// nothing of it is left charged (JK-VEZAS).
+func TestAGrantIsDecidedOnceWhenTheLineCannotBeWritten(t *testing.T) {
+	dir, w := t.TempDir(), newWorld()
+	b := w.daemon(t, dir, 1002, 4*GiB, 8)
+	var full atomic.Bool
+	w.set(1001, true)
+	a := NewLeases(LeaseConfig{
+		Capacity: func() int64 { return 4 * GiB },
+		Slots:    func() int { return 8 },
+		Log:      w.log,
+		hostPoll: tick,
+		Host: NewHostLeases(HostLeasesConfig{Dir: dir, Self: w.owner(1001), Alive: w.isAlive, Stop: w.stop, Log: w.log,
+			fresh: time.Hour, // the reading taken before b's lease stands until an exchange
+			replace: func(path, text string) error {
+				if full.Load() {
+					return errors.New("no space left on device")
+				}
+				return replaceFile(path, text)
+			}}),
+	})
+	mustAcquire(t, a, Demand{Bytes: GiB, Slot: true, Owner: "first"}).Release()
+	awaitRecorded(t, a)
+	held := mustAcquire(t, b, Demand{Bytes: 3 * GiB, Owner: "b"})
+	awaitRecorded(t, b)
+
+	full.Store(true)
+	waiting := acquireAsync(a, Demand{Bytes: 2 * GiB, Slot: true, Owner: "second"})
+	awaitQueued(t, a, 1)
+	a.mu.Lock()
+	queued, leased, running := len(a.queue), a.leased, a.running
+	a.mu.Unlock()
+	if queued != 1 || leased != 0 || running != 0 {
+		t.Errorf("a lease with no room: in line %d times, %s charged, %d slots", queued, FormatBytes(leased), running)
+	}
+	if !w.logged("not written") {
+		t.Errorf("no note of the unwritable file: %q", w.logs)
+	}
+	full.Store(false)
+	held.Release()
+	granted(t, waiting).Release()
+	awaitRecorded(t, a, b)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.queue) != 0 || len(a.held) != 0 || a.leased != 0 || a.running != 0 {
+		t.Errorf("after the release: %d in line, %d held, %s charged, %d slots", len(a.queue), len(a.held), FormatBytes(a.leased), a.running)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -209,6 +210,11 @@ type Snapshot struct {
 // then fails naming what it needed and who held the memory. A lease whose ceiling is past
 // Ceiling(budget) is refused at once: nothing could ever grant it. A lease bigger than the budget
 // is clamped to it and runs alone. A running process is never killed to make room.
+//
+// Lock order: the shared file's lock (HostLeases.Exchange), then Leases.mu, then HostLeases.mu or
+// a Pool's mu (Resident.Idle). Nothing asks for the file, or for anything that waits, while it
+// holds Leases.mu: a Resident.Yield runs on a goroutine of its own, and a changed line is
+// published by one.
 type Leases struct {
 	cfg LeaseConfig
 
@@ -279,7 +285,9 @@ type leaseWaiter struct {
 	since   int64
 	farOver bool
 	named   bool
-	// parent and children link a child lease (Demand.Parent) and the worker whose tree holds it.
+	// parent is the worker whose tree holds a child lease (Demand.Parent); children are the child
+	// leases a worker's tree holds, each from its grant (take) to its end (untake, release), so one
+	// that waits, or that no grant came of, is never among them.
 	parent   *leaseWaiter
 	children []*leaseWaiter
 	// holding are the leases its requester holds while it waits (Demand.Holding).
@@ -292,11 +300,23 @@ func (w *leaseWaiter) excess() int64 { return max(0, w.rss-w.d.Bytes-w.childHeld
 func (w *leaseWaiter) childHeld() int64 {
 	var n int64
 	for _, c := range w.children {
-		if c.granted && !c.released {
-			n += c.d.Bytes
-		}
+		n += c.d.Bytes
 	}
 	return n
+}
+
+// linkChild and unlinkChild add w to its parent's children and take it out. Under the lock,
+// through reparent.
+func (w *leaseWaiter) linkChild() {
+	if p := w.parent; p != nil {
+		p.children = append(p.children, w)
+	}
+}
+
+func (w *leaseWaiter) unlinkChild() {
+	if p := w.parent; p != nil {
+		p.children = slices.DeleteFunc(p.children, func(c *leaseWaiter) bool { return c == w })
+	}
 }
 
 // reparent runs change, which moves a child's granted bytes, keeping the ledger's excess right for
@@ -639,10 +659,7 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 		if d.Parent.l != l {
 			return nil, errors.New("lease: a child of another ledger's grant")
 		}
-		l.mu.Lock()
 		w.parent = d.Parent.w
-		w.parent.children = append(w.parent.children, w)
-		l.mu.Unlock()
 		w.d.Parent = nil
 	}
 	var holding []*leaseWaiter
@@ -1129,7 +1146,7 @@ func (l *Leases) take(w *leaseWaiter) {
 	if w.d.Slot {
 		l.running++
 	}
-	l.reparent(w, func() { w.granted = true })
+	l.reparent(w, func() { w.granted = true; w.linkChild() })
 }
 
 func (l *Leases) untake(w *leaseWaiter) {
@@ -1143,7 +1160,7 @@ func (l *Leases) untake(w *leaseWaiter) {
 	if w.d.Slot {
 		l.running = max(0, l.running-1)
 	}
-	l.reparent(w, func() { w.granted = false })
+	l.reparent(w, func() { w.granted = false; w.unlinkChild() })
 }
 
 func (l *Leases) removeHeld(w *leaseWaiter) bool {
@@ -1160,15 +1177,7 @@ func (l *Leases) release(w *leaseWaiter) {
 	if w.released {
 		return
 	}
-	l.reparent(w, func() { w.released = true })
-	if p := w.parent; p != nil {
-		for i, c := range p.children {
-			if c == w {
-				p.children = append(p.children[:i], p.children[i+1:]...)
-				break
-			}
-		}
-	}
+	l.reparent(w, func() { w.released = true; w.unlinkChild() })
 	if l.removeHeld(w) {
 		l.leased = max(0, l.leased-w.d.Bytes)
 		l.excess = max(0, l.excess-w.excess())
