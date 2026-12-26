@@ -25,7 +25,7 @@ class JkBuildParserFrameworkTest {
                 group = "com.example"
 
                 [java.quarkus]
-                version = "3.39.2"
+                version = "4.0.2.1"
 
                 [java.platform-dependencies]
                 junit-bom = { group = "org.junit", version = "6.1.3" }
@@ -37,7 +37,7 @@ class JkBuildParserFrameworkTest {
                 .as("a declared BOM has no implying table")
                 .isNull();
         assertThat(platform.get(1).module()).isEqualTo("io.quarkus.platform:quarkus-bom");
-        assertThat(platform.get(1).version().raw()).isEqualTo("3.39.2");
+        assertThat(platform.get(1).version().raw()).isEqualTo("4.0.2.1");
         assertThat(platform.get(1).impliedBy()).isEqualTo("quarkus");
     }
 

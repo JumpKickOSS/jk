@@ -171,11 +171,12 @@ manages installs; `jk jdk …` is the same with the kind filled in.
 ## Quarkus
 
 A member with a `[java.quarkus]` table is a Quarkus application (`jk import` of a
-Quarkus POM writes it):
+Quarkus POM writes it). Quarkus 4 and later are supported: an older `version` is refused as the
+manifest is read, and `jk import` of a POM on one writes no table and says so.
 
 ```toml
 [java.quarkus]
-version = "3.40.2.1"   # the platform BOM: io.quarkus extensions below are versionless
+version = "4.0.2.1"    # the platform BOM: io.quarkus extensions below are versionless
 # package = "uber-jar" # one runner jar instead of the fast-jar tree (untested)
 ```
 
@@ -186,7 +187,8 @@ to decide; jk asks Quarkus's resolver for it when it locks and pins every file i
 offline build has it. `jk test` runs `@QuarkusTest` classes in one test JVM from the application
 model the `quarkus-test-model` step writes. `jk image` ships the `quarkus-app/` tree. Quarkus's
 build analytics are off in every step and test JVM. Not done: `jk native` (Quarkus computes its
-own native-image arguments; refused), dev mode.
+own native-image arguments; refused), and Quarkus's own dev mode (`jk dev` builds the application
+and restarts it on a change).
 
 ## Hibernate
 

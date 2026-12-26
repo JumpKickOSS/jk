@@ -83,7 +83,7 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		{name: "lint run-on build", table: "[java.lint]\ncheckstyle = \"config/checkstyle.xml\"\nrun-on = \"build\"", built: true, plans: ":java:plugin:lint-checkstyle", network: true},
 		// Quarkus is carried (branch quarkus): its augmentation after the compile and the fast-jar
 		// packager; its bootstrap tools and the extensions' closure are fetched, not seeded.
-		{name: "quarkus", table: "[java.quarkus]\nversion = \"3.26.0\"", built: true, plans: ":java:plugin:quarkus-augment", network: true},
+		{name: "quarkus", table: "[java.quarkus]\nversion = \"4.0.2.1\"", built: true, plans: ":java:plugin:quarkus-augment", network: true},
 		// The native and OCI images are their own verbs' (jk native, jk image): a build is not
 		// degraded for lacking them, and says nothing of them.
 		{name: "native image", table: "[java.native]\nenabled = \"always\"\n\n[java.application]\nmain = \"com.example.Greeter\"", built: true},

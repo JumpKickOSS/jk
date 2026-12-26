@@ -397,7 +397,7 @@ class ResolutionsTest {
     void a_members_solve_follows_its_active_plugins_conditional_dependencies(@TempDir Path dir) throws Exception {
         Members members = new Members(() -> "s");
         List<Object> workspace = List.of(ws("app"), ws("lib"));
-        read(members, dir, workspace, "app", "[java.quarkus]\nversion = \"3.40.1\"\n");
+        read(members, dir, workspace, "app", "[java.quarkus]\nversion = \"4.0.2\"\n");
         read(members, dir, workspace, "lib", "");
 
         Members.Member app = members.get("app");

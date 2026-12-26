@@ -24,7 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 class QuarkusPlatformPropertiesTest {
 
     private static final String COORDINATE =
-            "io.quarkus.platform:quarkus-bom-quarkus-platform-properties:3.38.3!properties";
+            "io.quarkus.platform:quarkus-bom-quarkus-platform-properties:4.0.2!properties";
 
     /**
      * The offline augment succeeds from the supplied file alone. The injection is asserted by
@@ -33,11 +33,11 @@ class QuarkusPlatformPropertiesTest {
      */
     @Test
     void a_present_artifact_is_injected_from_the_supplied_path_offline(@TempDir Path dir) throws Exception {
-        Path props = dir.resolve("quarkus-bom-quarkus-platform-properties-3.38.3.properties");
+        Path props = dir.resolve("quarkus-bom-quarkus-platform-properties-4.0.2.properties");
         Files.writeString(props, "platform.quarkus.native.builder-image=mandrel\n", StandardCharsets.UTF_8);
         PlatformImportsImpl platforms = new PlatformImportsImpl();
 
-        QuarkusAugmentMain.injectPlatformProperties(platforms, "3.38.3", props, true);
+        QuarkusAugmentMain.injectPlatformProperties(platforms, "4.0.2", props, true);
 
         assertThat(platforms.getPlatformProperties()).containsEntry("platform.quarkus.native.builder-image", "mandrel");
         assertThat(platforms.getImportedPlatformBoms()).anySatisfy(bom -> {
@@ -50,7 +50,7 @@ class QuarkusPlatformPropertiesTest {
     @Test
     void a_missing_artifact_offline_refuses_with_the_owner_wording(@TempDir Path dir) {
         assertThatThrownBy(() -> QuarkusAugmentMain.injectPlatformProperties(
-                        new PlatformImportsImpl(), "3.38.3", dir.resolve("absent.properties"), true))
+                        new PlatformImportsImpl(), "4.0.2", dir.resolve("absent.properties"), true))
                 .isInstanceOf(IOException.class)
                 .hasMessage(Errors.offlineRefusal(COORDINATE));
     }
@@ -59,7 +59,7 @@ class QuarkusPlatformPropertiesTest {
     @Test
     void a_missing_artifact_online_fails_naming_the_coordinate(@TempDir Path dir) {
         assertThatThrownBy(() -> QuarkusAugmentMain.injectPlatformProperties(
-                        new PlatformImportsImpl(), "3.38.3", dir.resolve("absent.properties"), false))
+                        new PlatformImportsImpl(), "4.0.2", dir.resolve("absent.properties"), false))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining(COORDINATE)
                 .hasMessageContaining("jk lock");

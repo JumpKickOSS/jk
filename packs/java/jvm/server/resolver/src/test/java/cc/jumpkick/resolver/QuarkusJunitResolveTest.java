@@ -30,21 +30,21 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 @Tag("network")
-class QuarkusJunit5ResolveTest {
+class QuarkusJunitResolveTest {
 
     @RegisterExtension
     final QuiescedSources sources = new QuiescedSources();
 
     @Test
     @Timeout(value = QuarkusLockPerfTest.NETWORK_TIMEOUT_SECONDS, unit = TimeUnit.SECONDS)
-    void quarkus_junit5_alone_solves_fast(@TempDir Path tmp) throws Exception {
+    void quarkus_junit_alone_solves_fast(@TempDir Path tmp) throws Exception {
         Cas cas = new Cas(QuarkusLockPerfTest.developerStore());
         RepoGroup repos =
                 RepoGroup.of(new MavenRepo("central", URI.create("https://repo1.maven.org/maven2/"), new Http(), cas));
         EffectivePomBuilder pomBuilder = new EffectivePomBuilder(repos);
         Map<String, String> bom = new LinkedHashMap<>();
         for (var m : pomBuilder
-                .build(Coordinate.of("io.quarkus.platform", "quarkus-bom", "3.38.0"))
+                .build(Coordinate.of("io.quarkus.platform", "quarkus-bom", "4.0.2"))
                 .managedDependencies()) {
             if (m.version() != null && !m.version().isBlank()) bom.putIfAbsent(m.module(), m.version());
         }
@@ -69,13 +69,13 @@ class QuarkusJunit5ResolveTest {
                 return inner.dependencies(pkg, version);
             }
         };
-        String pkg = PackageId.ofGa("io.quarkus:quarkus-junit5").key();
+        String pkg = PackageId.ofGa("io.quarkus:quarkus-junit").key();
         long t0 = System.nanoTime();
         Map<String, String> sol = new PubGrubSolver(src, 50_000, 15_000L)
-                .solve("<root>", "0", List.of(Term.positive(pkg, VersionSet.exact("3.38.0"))));
+                .solve("<root>", "0", List.of(Term.positive(pkg, VersionSet.exact("4.0.2"))));
         long ms = (System.nanoTime() - t0) / 1_000_000L;
         System.out.println(
-                "junit5 n=" + sol.size() + " ms=" + ms + " versions=" + versions.get() + " deps=" + deps.get());
+                "junit n=" + sol.size() + " ms=" + ms + " versions=" + versions.get() + " deps=" + deps.get());
         assertThat(sol).isNotEmpty();
         // LIVENESS, and a restatement of the solver's own budget: it was constructed with
         // timeoutMs=15_000, so exceeding that throws rather than returning late. Kept as a belt to

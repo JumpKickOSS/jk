@@ -15,7 +15,7 @@ class ClosureRootsTest {
     private static LockedClosure.Artifact locked(String ga) {
         String[] parts = ga.split(":");
         return new LockedClosure.Artifact(
-                parts[0], parts[1], "3.40.1", Path.of("/store/repos/central/" + parts[1] + ".jar"), false);
+                parts[0], parts[1], "4.0.2", Path.of("/store/repos/central/" + parts[1] + ".jar"), false);
     }
 
     @Test

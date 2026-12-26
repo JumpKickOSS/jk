@@ -17,7 +17,7 @@ quarkus-arc = { group = "io.quarkus", name = "quarkus-arc" }
 
 # Stay on [java.test-dependencies] only — MAIN/DEV must not pull maven-embedder.
 [java.test-dependencies]
-quarkus-junit5 = { group = "io.quarkus", name = "quarkus-junit5" }
+quarkus-junit = { group = "io.quarkus", name = "quarkus-junit" }
 rest-assured = { group = "io.rest-assured", name = "rest-assured" }
 
 # `jk image`: the default base, a JRE of this project's `java`. Quarkus's fast-jar starts quickly

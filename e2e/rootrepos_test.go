@@ -727,7 +727,7 @@ func TestJavaQuarkusRootClaim(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ws")
 	root := filepath.Join(dir, "jk.toml")
 	writeAll(t, root, "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"app\"]\n")
-	writeAll(t, filepath.Join(dir, "app/jk.toml"), "name = \"app\"\n\n[java.quarkus]\nversion = \"3.40.1.1\"\n\n[java.dependencies]\nquarkus-rest = { group = \"io.quarkus\", name = \"quarkus-rest\" }\n")
+	writeAll(t, filepath.Join(dir, "app/jk.toml"), "name = \"app\"\n\n[java.quarkus]\nversion = \""+quarkusVersion+"\"\n\n[java.dependencies]\nquarkus-rest = { group = \"io.quarkus\", name = \"quarkus-rest\" }\n")
 	writeAll(t, filepath.Join(dir, "app/src/main/java/demo/Hello.java"), "package demo;\n\nimport jakarta.ws.rs.GET;\nimport jakarta.ws.rs.Path;\n\n@Path(\"/hello\")\npublic class Hello {\n    @GET\n    public String hello() {\n        return \"hello\";\n    }\n}\n")
 	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
 		t.Fatalf("jk lock from Central: %s", r)

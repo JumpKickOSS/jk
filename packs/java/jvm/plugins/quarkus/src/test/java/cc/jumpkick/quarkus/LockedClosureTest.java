@@ -28,8 +28,8 @@ class LockedClosureTest {
     @Test
     void parse_keeps_the_whole_closure_not_the_jars_that_look_like_extensions(@TempDir Path dir) throws Exception {
         List<String> lines = new ArrayList<>();
-        lines.add("io.quarkus:quarkus-core:3.38.0\t" + dir.resolve("quarkus-core-3.38.0.jar"));
-        lines.add("io.quarkus:quarkus-arc:3.38.0\t" + dir.resolve("quarkus-arc-3.38.0.jar"));
+        lines.add("io.quarkus:quarkus-core:4.0.2\t" + dir.resolve("quarkus-core-4.0.2.jar"));
+        lines.add("io.quarkus:quarkus-arc:4.0.2\t" + dir.resolve("quarkus-arc-4.0.2.jar"));
         // 40 plain transitives: no quarkus-extension.properties, no io.quarkus group. The augment
         // used to keep at most 30 extension-looking jars and let Maven re-resolve the rest.
         for (int i = 0; i < 40; i++) {
@@ -83,12 +83,12 @@ class LockedClosureTest {
     void a_locked_artifact_the_framework_excluded_is_reported_not_reinstated(@TempDir Path dir) {
         LockedClosure closure = LockedClosure.of(List.of(
                 locked("org.acme", "app-lib", "1.0", dir.resolve("a.jar")),
-                locked("io.quarkus", "quarkus-ide-launcher", "3.38.3", dir.resolve("ide.jar"))));
+                locked("io.quarkus", "quarkus-ide-launcher", "4.0.2", dir.resolve("ide.jar"))));
 
         LockedClosure.Plan plan = closure.plan(List.of(resolved("org.acme", "app-lib", "1.0")));
 
         assertThat(plan.pins()).hasSize(1);
-        assertThat(plan.unresolved()).containsExactly("io.quarkus:quarkus-ide-launcher:3.38.3");
+        assertThat(plan.unresolved()).containsExactly("io.quarkus:quarkus-ide-launcher:4.0.2");
     }
 
     @Test

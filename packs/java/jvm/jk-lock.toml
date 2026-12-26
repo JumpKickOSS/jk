@@ -2,7 +2,7 @@
 form = 2
 
 [inputs]
-java = "sha256:b83dc6bef2eaf3ae1089065cd3f7ff8e0b1bd27a969bc7af7cd6e48c508372d4"
+java = "sha256:7cac614a1f66672d0ca7ad2368ad5047c728aab4ff300a5088af706fddbe8c65"
 
 [pack.java]
 platforms = [
@@ -173,6 +173,18 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "server/engine" = ["main"]
 "server/pack-host" = ["main"]
 "server/toolchain" = ["main"]
+
+[[pack.java.artifact]]
+name = "com.fasterxml.woodstox:woodstox-core:jar:"
+version = "7.3.0"
+checksum = "sha256:246cb4845991ab52196ef90ee8a361164512b5cc7ec0547c9fab8f3db75f2679"
+deps = ["org.codehaus.woodstox:stax2-api:jar:@4.3.2"]
+licenses = ["Apache-2.0"]
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/quarkus" = ["provided"]
 
 [[pack.java.artifact]]
 name = "com.github.ben-manes.caffeine:caffeine:jar:"
@@ -931,10 +943,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.guava:failureaccess:jar:"
-version = "1.0.1"
-checksum = "sha256:a171ee4c734dd2da837e4b16be9df4661afab72a41adaf31eb84dfdaf936ca26"
+version = "1.0.3"
+checksum = "sha256:cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -999,7 +1011,7 @@ version = "33.8.0-jre"
 checksum = "sha256:97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161"
 deps = [
   "com.google.errorprone:error_prone_annotations:jar:@2.41.0",
-  "com.google.guava:failureaccess:jar:@1.0.1",
+  "com.google.guava:failureaccess:jar:@1.0.3",
   "org.jspecify:jspecify:jar:@1.0.1",
 ]
 excluded-by = [
@@ -1225,7 +1237,7 @@ name = "com.google.j2objc:j2objc-annotations:jar:"
 version = "2.8"
 checksum = "sha256:f02a95fa1a5e95edb3ed859fd0fb7df709d121a35290eff8b74dce2ab7f4d6ed"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -1673,7 +1685,7 @@ name = "commons-codec:commons-codec:jar:"
 version = "1.23.0"
 checksum = "sha256:47504a3ce71d73a1b0af07675546b8d8c5af87f82ef12b6381f9eb3c17dd5a5b"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2113,10 +2125,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-app-model:jar:"
-version = "3.40.2.1"
-checksum = "sha256:c457139b0fd2cd49318cd85521ef11bcb2e761af22e7036d4698b7a2298733f2"
+version = "4.0.2.1"
+checksum = "sha256:63624f82404c9ea1e6c54a8907c52a66dcf5de7c034225f182e5da27cfd4201d"
 deps = [
-  "io.quarkus:quarkus-fs-util:jar:@1.4.2",
+  "io.quarkus:quarkus-fs-util:jar:@1.4.4",
   "io.smallrye.classfile:jdk-classfile-backport:jar:@26",
   "org.jboss.logging:commons-logging-jboss-logging:jar:@2.0.0.Final",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
@@ -2129,14 +2141,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-core:jar:"
-version = "3.40.2.1"
-checksum = "sha256:94a21faf0da765c9f698bdb443972171e7d98367c74507212f25984913d2484c"
+version = "4.0.2.1"
+checksum = "sha256:98b318ba9126e985b82f069fe629e916927501ec0ab339754f1364b48bdd462b"
 deps = [
-  "io.quarkus:quarkus-bootstrap-app-model:jar:@3.40.2.1",
-  "io.quarkus:quarkus-bootstrap-json:jar:@3.40.2.1",
-  "io.quarkus:quarkus-classloader-commons:jar:@3.40.2.1",
-  "io.quarkus:quarkus-value-registry:jar:@3.40.2.1",
-  "io.smallrye.common:smallrye-common-io:jar:@2.19.0",
+  "io.quarkus:quarkus-bootstrap-app-model:jar:@4.0.2.1",
+  "io.quarkus:quarkus-bootstrap-json:jar:@4.0.2.1",
+  "io.quarkus:quarkus-classloader-commons:jar:@4.0.2.1",
+  "io.quarkus:quarkus-value-registry:jar:@4.0.2.1",
+  "io.smallrye.common:smallrye-common-io:jar:@2.20.0",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -2146,10 +2158,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-json:jar:"
-version = "3.40.2.1"
-checksum = "sha256:89c6429456d6bdefa387ef1edd842d83cb57af2f16cdd093854a1c3f8af2e319"
+version = "4.0.2.1"
+checksum = "sha256:30bb86f0e2a7571ff715cc3a91b1051d8396496e67df1efb1ca0aa6c8a2b850d"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2157,14 +2169,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-maven-resolver:jar:"
-version = "3.40.2.1"
-checksum = "sha256:0cf763bbb7dfe416dff01fcb62bef8b4410e3e632ebef930ff01a36e857932a6"
+version = "4.0.2.1"
+checksum = "sha256:ac5a394afeccdcb64e496ff37995efd0208fa0e3edb5cc26adb9c6f13973f0c5"
 deps = [
-  "io.quarkus:quarkus-bootstrap-app-model:jar:@3.40.2.1",
-  "io.quarkus:quarkus-bootstrap-maven4-resolver:jar:@3.40.2.1",
-  "io.quarkus:quarkus-classloader-commons:jar:@3.40.2.1",
-  "io.quarkus:quarkus-fs-util:jar:@1.4.2",
-  "io.smallrye.beanbag:smallrye-beanbag-maven:jar:@1.6.1",
+  "io.quarkus:quarkus-bootstrap-app-model:jar:@4.0.2.1",
+  "io.quarkus:quarkus-bootstrap-maven4-resolver:jar:@4.0.2.1",
+  "io.quarkus:quarkus-classloader-commons:jar:@4.0.2.1",
+  "io.quarkus:quarkus-fs-util:jar:@1.4.4",
+  "io.smallrye.beanbag:smallrye-beanbag-maven:jar:@1.7.0",
   "org.apache.maven.resolver:maven-resolver-connector-basic:jar:@1.9.27",
   "org.apache.maven.resolver:maven-resolver-transport-file:jar:@1.9.27",
   "org.apache.maven.resolver:maven-resolver-transport-http:jar:@1.9.27",
@@ -2175,7 +2187,7 @@ deps = [
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
   "org.jboss.logmanager:jboss-logmanager:jar:@3.2.2.Final",
   "org.jboss.slf4j:slf4j-jboss-logmanager:jar:@1.1.0.Final",
-  "org.slf4j:slf4j-api:jar:@2.0.18",
+  "org.slf4j:slf4j-api:jar:@2.0.20",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -2185,17 +2197,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-bootstrap-maven4-resolver:jar:"
-version = "3.40.2.1"
-checksum = "sha256:631fb5ae50a8ff6f60025bd98cfee9280d721fffbd8ad64cb6fbebe50c7e7547"
+version = "4.0.2.1"
+checksum = "sha256:66455ef38eb07965f19103b2d115d15b8079647c114f4358687e50fd91fb0141"
 deps = [
   "javax.inject:javax.inject:jar:@1",
   "org.apache.maven:maven-resolver-provider:jar:@3.9.16",
   "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.0.1",
 ]
 excluded-by = [
-  "javax.inject:javax.inject <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.apache.maven:maven-resolver-provider <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.eclipse.sisu:org.eclipse.sisu.inject <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "javax.inject:javax.inject <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven:maven-resolver-provider <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.eclipse.sisu:org.eclipse.sisu.inject <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -2205,10 +2217,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-classloader-commons:jar:"
-version = "3.40.2.1"
-checksum = "sha256:a006556d039bf7ac6fb8d78d085f51e57ea42a49ee6d745ee8a6336b70c1886f"
+version = "4.0.2.1"
+checksum = "sha256:a44479e5ec02f0d399d47778efd7f9319360c1693dd9e665a447f2163272d16a"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2216,10 +2228,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-fs-util:jar:"
-version = "1.4.2"
-checksum = "sha256:a6034133b21de4e3aee4bc9e250f8416abfbdc0c86e6e0737f766415c3866169"
+version = "1.4.4"
+checksum = "sha256:da0cdf44d604b09db115b58a51ea422b213f1e1b39822ef40d04ddec19a562c7"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2227,10 +2239,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.quarkus:quarkus-value-registry:jar:"
-version = "3.40.2.1"
-checksum = "sha256:59e51786470895330130ce86572c16ba43157c44363d15dc11ec113703a558dd"
+version = "4.0.2.1"
+checksum = "sha256:1730d10affdda966c66820235439c227f1de8fd212dd8c83d11f27e0b2ae5d6b"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2249,14 +2261,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.beanbag:smallrye-beanbag-maven:jar:"
-version = "1.6.1"
-checksum = "sha256:69eee1ea15ce2a9923ae0377847d1b0dc0fd44396bed50929b532b95ee623b1a"
+version = "1.7.0"
+checksum = "sha256:a7d1d02e7dc3a6615ce2a9caeed42d0aa7244f24b7cec23df8f3000cbc469413"
 deps = [
   "commons-codec:commons-codec:jar:@1.23.0",
-  "io.smallrye.beanbag:smallrye-beanbag-sisu:jar:@1.6.1",
-  "io.smallrye.common:smallrye-common-constraint:jar:@2.19.0",
+  "io.smallrye.beanbag:smallrye-beanbag-sisu:jar:@1.7.0",
+  "io.smallrye.common:smallrye-common-constraint:jar:@2.20.0",
   "javax.inject:javax.inject:jar:@1",
-  "org.apache.commons:commons-lang3:jar:@3.20.0",
+  "org.apache.commons:commons-lang3:jar:@3.22.0",
   "org.apache.httpcomponents:httpclient:jar:@4.5.14",
   "org.apache.httpcomponents:httpcore:jar:@4.4.16",
   "org.apache.maven.resolver:maven-resolver-api:jar:@1.9.27",
@@ -2277,24 +2289,34 @@ deps = [
   "org.codehaus.plexus:plexus-interpolation:jar:@1.26",
   "org.codehaus.plexus:plexus-sec-dispatcher:jar:@2.0",
   "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
-  "org.codehaus.plexus:plexus-xml:jar:@4.0.2",
+  "org.codehaus.plexus:plexus-xml:jar:@4.1.0",
   "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.0.1",
   "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:@1.0.1",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 excluded-by = [
-  "commons-io:commons-io <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.apache.httpcomponents:httpclient <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.apache.httpcomponents:httpcore <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.apache.maven.resolver:maven-resolver-transport-wagon <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.apache.maven.wagon:wagon-file <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.apache.maven.wagon:wagon-http <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.apache.maven.wagon:wagon-http-shared <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.apache.maven.wagon:wagon-provider-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.jsoup:jsoup <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "commons-io:commons-io <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.httpcomponents:httpclient <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.httpcomponents:httpcore <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven.resolver:maven-resolver-transport-wagon <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven.wagon:wagon-file <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven.wagon:wagon-http <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven.wagon:wagon-http-shared <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven.wagon:wagon-provider-api <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven:maven-artifact <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven:maven-builder-support <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven:maven-model <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven:maven-model-builder <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven:maven-repository-metadata <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven:maven-resolver-provider <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven:maven-settings <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.apache.maven:maven-settings-builder <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.eclipse.sisu:org.eclipse.sisu.inject <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.eclipse.sisu:org.eclipse.sisu.plexus <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.jsoup:jsoup <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2302,11 +2324,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.beanbag:smallrye-beanbag-sisu:jar:"
-version = "1.6.1"
-checksum = "sha256:b3382f432bad1618a2f47e480df6bc514607b43165786d2b8539248da1202a5f"
+version = "1.7.0"
+checksum = "sha256:3d9fcdf2334514e87f2c090aab45cdaee253f057f0a8ff1687d8e28c33b9bc2f"
 deps = [
-  "io.smallrye.beanbag:smallrye-beanbag:jar:@1.6.1",
-  "io.smallrye.common:smallrye-common-constraint:jar:@2.19.0",
+  "io.smallrye.beanbag:smallrye-beanbag:jar:@1.7.0",
+  "io.smallrye.common:smallrye-common-constraint:jar:@2.20.0",
   "javax.inject:javax.inject:jar:@1",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
@@ -2318,10 +2340,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.beanbag:smallrye-beanbag:jar:"
-version = "1.6.1"
-checksum = "sha256:a34a767eb7bc54edcd206bf936e0b0db99f2e27260a064ca18faf4b1914e058e"
+version = "1.7.0"
+checksum = "sha256:37a28eea603efb92599881bdcc3a2fd207ad477d4f493a8dca59afaa45f18e7a"
 deps = [
-  "io.smallrye.common:smallrye-common-constraint:jar:@2.19.0",
+  "io.smallrye.common:smallrye-common-constraint:jar:@2.20.0",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 licenses = ["Apache-2.0"]
@@ -2335,7 +2357,7 @@ name = "io.smallrye.classfile:jdk-classfile-backport:jar:"
 version = "26"
 checksum = "sha256:2eb2741b04c632ca361fb7dc947e993785639e76233129e84b2c85d618ae12ca"
 licenses = ["GPL-2.0-with-classpath-exception"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2343,10 +2365,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-annotation:jar:"
-version = "2.19.0"
-checksum = "sha256:a29ef5d8ed9e306ed683a4d680bb1c03f89c41196aa0a41c95eb0dda8e81e346"
+version = "2.20.0"
+checksum = "sha256:2a7d36f84c48b45a12843a06394519ae2679e1857fa21b55f76697865d2cad5a"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2354,11 +2376,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-constraint:jar:"
-version = "2.19.0"
-checksum = "sha256:4454a2f32caeadb47cf6f0565c667f64c21facbee959cf15bcfc8ec8755c471a"
+version = "2.20.0"
+checksum = "sha256:4469ff38d29e5c93b0af1f0e17d794c0ea91382aabaf796fc0e251f3a0bab3a3"
 deps = ["org.jboss.logging:jboss-logging:jar:@3.6.3.Final"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2366,10 +2388,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-cpu:jar:"
-version = "2.19.0"
-checksum = "sha256:845825ee711b0e0511c2cd12430680b767c6ee69e60d6b32bb90befd52420927"
+version = "2.20.0"
+checksum = "sha256:ab03b41ab8de6af3273fa3ae4e516957cdfef1a0c741c015a6e6b183cc92a619"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2377,14 +2399,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-expression:jar:"
-version = "2.19.0"
-checksum = "sha256:27863f0441acd0b003536f63ddfd40f9f8c02f16d97d1fd1e9f616d683541aaa"
+version = "2.20.0"
+checksum = "sha256:04d62cdc531bdaa2d0eb2d8901e85c7dd69f2c68c5cb8e641407436334ae423a"
 deps = [
-  "io.smallrye.common:smallrye-common-function:jar:@2.19.0",
+  "io.smallrye.common:smallrye-common-function:jar:@2.20.0",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2392,14 +2414,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-function:jar:"
-version = "2.19.0"
-checksum = "sha256:c78f2661e82821d3ac7153b88bec4aaec375e041aae261832e5e5f4ac17f4800"
+version = "2.20.0"
+checksum = "sha256:55d4eaf7d9c914787e40db5ed7d19ff34fe52fe45e217b428c32103aaa142442"
 deps = [
-  "io.smallrye.common:smallrye-common-constraint:jar:@2.19.0",
+  "io.smallrye.common:smallrye-common-constraint:jar:@2.20.0",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2407,17 +2429,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-io:jar:"
-version = "2.19.0"
-checksum = "sha256:33d549ed88eb279926706a894459f8fc4ad8a23b1eb01b01b4c72d3e723da877"
+version = "2.20.0"
+checksum = "sha256:80ef94c27f089e3e018f3a62c41511e135436d751a7720db2c2493073393e5fb"
 deps = [
-  "io.smallrye.common:smallrye-common-annotation:jar:@2.19.0",
-  "io.smallrye.common:smallrye-common-constraint:jar:@2.19.0",
-  "io.smallrye.common:smallrye-common-os:jar:@2.19.0",
-  "io.smallrye.common:smallrye-common-search:jar:@2.19.0",
+  "io.smallrye.common:smallrye-common-annotation:jar:@2.20.0",
+  "io.smallrye.common:smallrye-common-constraint:jar:@2.20.0",
+  "io.smallrye.common:smallrye-common-os:jar:@2.20.0",
+  "io.smallrye.common:smallrye-common-search:jar:@2.20.0",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2425,14 +2447,14 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-net:jar:"
-version = "2.19.0"
-checksum = "sha256:f3d1be529e43214df263f29703dec41bc9b8d1bd0a4af8678166814ae2da5a96"
+version = "2.20.0"
+checksum = "sha256:2ce3596fc90f12e1903643aab66b61e024560bf395f3a9ee176512ee270b3f45"
 deps = [
-  "io.smallrye.common:smallrye-common-constraint:jar:@2.19.0",
+  "io.smallrye.common:smallrye-common-constraint:jar:@2.20.0",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2440,10 +2462,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-os:jar:"
-version = "2.19.0"
-checksum = "sha256:ac12ba8e86119ebd0a3b14d1053a3b6a4722f63978e9c718fb1ffcbbd4e3a3b5"
+version = "2.20.0"
+checksum = "sha256:3254c6de549c8914ce6d7003ac9b772a07f6a31e181b543ce363b1bd60dd0abe"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2451,11 +2473,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-ref:jar:"
-version = "2.19.0"
-checksum = "sha256:56b3173ab124b82559fe6f16bfcbefbe7f904c0e53d2507bb2e3606b43d6d1de"
-deps = ["io.smallrye.common:smallrye-common-constraint:jar:@2.19.0"]
+version = "2.20.0"
+checksum = "sha256:d70ff0a77b2249b488e6b580d7216771a40302b367a6dd7f10cfba9d4398be32"
+deps = ["io.smallrye.common:smallrye-common-constraint:jar:@2.20.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2463,11 +2485,11 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.smallrye.common:smallrye-common-search:jar:"
-version = "2.19.0"
-checksum = "sha256:973738a728d8efac3c0ab75d3a54236ce5f9c435b4b4a2f9bc0f16a0c46001ff"
-deps = ["io.smallrye.common:smallrye-common-function:jar:@2.19.0"]
+version = "2.20.0"
+checksum = "sha256:86911c77c3804aca5514a839a94efa086a0d53bf828f180337373e0e853c14c6"
+deps = ["io.smallrye.common:smallrye-common-function:jar:@2.20.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2594,7 +2616,7 @@ name = "javax.annotation:javax.annotation-api:jar:"
 version = "1.3.2"
 checksum = "sha256:e04ba5195bcd555dc95650f7cc614d151e4bcd52d29a10b8aa2197f3ab89ab9b"
 licenses = ["CDDL + GPLv2 with classpath exception"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -2605,7 +2627,7 @@ name = "javax.inject:javax.inject:jar:"
 version = "1"
 checksum = "sha256:91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3044,17 +3066,6 @@ name = "org.apache.commons:commons-lang3:jar:"
 version = "3.20.0"
 checksum = "sha256:69e5c9fa35da7a51a5fd2099dfe56a2d8d32cf233e2f6d770e796146440263f4"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/quarkus" = ["provided"]
-
-[[pack.java.artifact]]
-name = "org.apache.commons:commons-lang3:jar:"
-version = "3.20.0"
-checksum = "sha256:69e5c9fa35da7a51a5fd2099dfe56a2d8d32cf233e2f6d770e796146440263f4"
-licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3069,6 +3080,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/lint" = ["test"]
+
+[[pack.java.artifact]]
+name = "org.apache.commons:commons-lang3:jar:"
+version = "3.22.0"
+checksum = "sha256:2ea88052c8662bf51874f4159467ba24b040b22dfd54d2596e11936896c76192"
+licenses = ["Apache-2.0"]
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/quarkus" = ["provided"]
 
 [[pack.java.artifact]]
 name = "org.apache.commons:commons-lang3:jar:"
@@ -3208,7 +3230,7 @@ excluded-by = [
   "commons-logging:commons-logging <- org.apache.maven.resolver:maven-resolver-transport-http@1.9.27",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3231,7 +3253,7 @@ name = "org.apache.httpcomponents:httpcore:jar:"
 version = "4.4.16"
 checksum = "sha256:6c9b3dd142a09dc468e23ad39aad6f75a0f2b85125104469f026e52a474e464f"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3275,7 +3297,7 @@ name = "org.apache.maven.resolver:maven-resolver-api:jar:"
 version = "1.9.27"
 checksum = "sha256:a895d222283666a7320ddc76615e2e93a41fabd93ce9a6bf9ddee39272bb87b4"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3289,10 +3311,10 @@ deps = [
   "org.apache.maven.resolver:maven-resolver-api:jar:@1.9.27",
   "org.apache.maven.resolver:maven-resolver-spi:jar:@1.9.27",
   "org.apache.maven.resolver:maven-resolver-util:jar:@1.9.27",
-  "org.slf4j:slf4j-api:jar:@2.0.18",
+  "org.slf4j:slf4j-api:jar:@2.0.20",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3307,10 +3329,10 @@ deps = [
   "org.apache.maven.resolver:maven-resolver-named-locks:jar:@1.9.27",
   "org.apache.maven.resolver:maven-resolver-spi:jar:@1.9.27",
   "org.apache.maven.resolver:maven-resolver-util:jar:@1.9.27",
-  "org.slf4j:slf4j-api:jar:@2.0.18",
+  "org.slf4j:slf4j-api:jar:@2.0.20",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3320,9 +3342,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.apache.maven.resolver:maven-resolver-named-locks:jar:"
 version = "1.9.27"
 checksum = "sha256:b39ecd4da98fdac5068e6f5d16910a71f4e4d48e95e17d107f6603e18f2b3fdf"
-deps = ["org.slf4j:slf4j-api:jar:@2.0.18"]
+deps = ["org.slf4j:slf4j-api:jar:@2.0.20"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1 (maven-resolver family)"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1 (maven-resolver family)"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3334,7 +3356,7 @@ version = "1.9.27"
 checksum = "sha256:1cab02f45bc58d5f4d8e084eaf032f13ea1a5fc9021d8bd74f8360ebb6593e5a"
 deps = ["org.apache.maven.resolver:maven-resolver-api:jar:@1.9.27"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3347,11 +3369,11 @@ checksum = "sha256:3988261bd31e2e79eda802b3971992fce44756b0029557a05c7b871d3c3dd
 deps = [
   "org.apache.maven.resolver:maven-resolver-api:jar:@1.9.27",
   "org.apache.maven.resolver:maven-resolver-spi:jar:@1.9.27",
-  "org.slf4j:slf4j-api:jar:@2.0.18",
+  "org.slf4j:slf4j-api:jar:@2.0.20",
 ]
-excluded-by = ["org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1"]
+excluded-by = ["org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3370,10 +3392,10 @@ deps = [
   "org.apache.maven.resolver:maven-resolver-spi:jar:@1.9.27",
   "org.apache.maven.resolver:maven-resolver-util:jar:@1.9.27",
   "org.slf4j:jcl-over-slf4j:jar:@1.7.36",
-  "org.slf4j:slf4j-api:jar:@2.0.18",
+  "org.slf4j:slf4j-api:jar:@2.0.20",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3385,7 +3407,7 @@ version = "1.9.27"
 checksum = "sha256:74a12548f0d6aad13c728666288c1e81201c24bd05bb4e4ec8c1558517b379a7"
 deps = ["org.apache.maven.resolver:maven-resolver-api:jar:@1.9.27"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3395,13 +3417,23 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.apache.maven.shared:maven-shared-utils:jar:"
 version = "3.4.2"
 checksum = "sha256:b613357e1bad4dfc1dead801691c9460f9585fe7c6b466bc25186212d7d18487"
-deps = ["org.slf4j:slf4j-api:jar:@2.0.18"]
+deps = ["org.slf4j:slf4j-api:jar:@2.0.20"]
 excluded-by = [
   "commons-io:commons-io <- org.apache.maven:maven-core@3.9.16, org.apache.maven:maven-embedder@3.9.16",
-  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/quarkus" = ["provided"]
+
+[[pack.java.artifact]]
+name = "org.apache.maven:maven-api-annotations:jar:"
+version = "4.0.0-rc-3"
+checksum = "sha256:5d3490f72ad3a7e82be88b27629f37c59fd2531bae511c3b13866420d5d862bd"
+licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3420,20 +3452,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "server/toolchain" = ["main"]
 
 [[pack.java.artifact]]
-name = "org.apache.maven:maven-api-meta:jar:"
-version = "4.0.0-alpha-7"
-checksum = "sha256:c4f6f3868f5b280cc7e268f0f95e1bb1d2a824afe92a8029e861be7ec48b1272"
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/quarkus" = ["provided"]
-
-[[pack.java.artifact]]
 name = "org.apache.maven:maven-api-xml:jar:"
-version = "4.0.0-alpha-7"
-checksum = "sha256:3388f4d0465f5a7e9a6264baf506da1b052c51f7cc10b7ce73f09723e6cf1d92"
-deps = ["org.apache.maven:maven-api-meta:jar:@4.0.0-alpha-7"]
+version = "4.0.0-rc-3"
+checksum = "sha256:f3e3b3642373c69d4c7441d40eba0765e1d744e992b62194452f5ea5451dfdba"
+deps = ["org.apache.maven:maven-api-annotations:jar:@4.0.0-rc-3"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -3472,7 +3494,7 @@ version = "3.9.16"
 checksum = "sha256:54cc1c1ef932e3d4a903352111b42b4d3c3ed8e7a1d0de73b625309d9c3ad3e8"
 deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3495,7 +3517,7 @@ name = "org.apache.maven:maven-builder-support:jar:"
 version = "3.9.16"
 checksum = "sha256:02972384eae3495801565fd27abb84cfd75a8e6d2cbb1ae0c556752ebc2b1cde"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3506,7 +3528,7 @@ name = "org.apache.maven:maven-core:jar:"
 version = "3.9.16"
 checksum = "sha256:5d45c72e3dbfab8b68d15ad4f12777b7d9b5fe4d4adc99c3bd51fb9641fab009"
 deps = [
-  "com.google.guava:failureaccess:jar:@1.0.1",
+  "com.google.guava:failureaccess:jar:@1.0.3",
   "com.google.guava:guava:jar:@33.8.0-jre",
   "com.google.inject:guice:jar:classes@5.1.0",
   "javax.inject:javax.inject:jar:@1",
@@ -3531,14 +3553,14 @@ deps = [
   "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.0.1",
   "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:@1.0.1",
   "org.ow2.asm:asm:jar:@9.10.1",
-  "org.slf4j:slf4j-api:jar:@2.0.18",
+  "org.slf4j:slf4j-api:jar:@2.0.20",
 ]
 excluded-by = [
-  "org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3549,7 +3571,7 @@ name = "org.apache.maven:maven-embedder:jar:"
 version = "3.9.16"
 checksum = "sha256:a99aaac6ecb1b98d0f3b3ba18c16a122fc503412222055639a3eb4cbe458313b"
 deps = [
-  "com.google.guava:failureaccess:jar:@1.0.1",
+  "com.google.guava:failureaccess:jar:@1.0.3",
   "com.google.guava:guava:jar:@33.8.0-jre",
   "com.google.inject:guice:jar:classes@5.1.0",
   "commons-cli:commons-cli:jar:@1.11.0",
@@ -3571,14 +3593,14 @@ deps = [
   "org.codehaus.plexus:plexus-sec-dispatcher:jar:@2.0",
   "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
   "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:@1.0.1",
-  "org.slf4j:slf4j-api:jar:@2.0.18",
+  "org.slf4j:slf4j-api:jar:@2.0.20",
 ]
 excluded-by = [
-  "org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
-  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1",
+  "org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
+  "org.slf4j:slf4j-api <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3620,7 +3642,7 @@ deps = [
   "org.ow2.asm:asm:jar:@9.10.1",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3645,7 +3667,7 @@ version = "3.9.16"
 checksum = "sha256:f59d86a507c241bf17bbf050050d1b8b9c0d34d5010a7e2386c3cab7c83b93de"
 deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3662,9 +3684,9 @@ deps = [
   "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
   "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:@1.0.1",
 ]
-excluded-by = ["org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1"]
+excluded-by = ["org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3676,7 +3698,7 @@ version = "3.9.16"
 checksum = "sha256:bc3dd413b89a16b695f35a5d0496b58ea2787c30b7b6062c130d24d6d764720f"
 deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3698,7 +3720,7 @@ deps = [
   "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3716,8 +3738,9 @@ deps = [
   "org.codehaus.plexus:plexus-sec-dispatcher:jar:@2.0",
   "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
 ]
+excluded-by = ["org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -3728,22 +3751,23 @@ name = "org.apache.maven:maven-settings:jar:"
 version = "3.9.16"
 checksum = "sha256:322ae5b23f4b7b6ce7896bd33a793143dbbbbcc16c4475e2d7eebbd8f755da92"
 deps = ["org.codehaus.plexus:plexus-utils:jar:@4.3.0"]
+excluded-by = ["org.codehaus.plexus:plexus-utils <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/quarkus" = ["provided"]
 
 [[pack.java.artifact]]
-name = "org.apache.maven:maven-xml-impl:jar:"
-version = "4.0.0-alpha-7"
-checksum = "sha256:c89323b70dd491a3ef21432dba4cad2b74e26caaafd77178b0f15313fe0bd5f0"
+name = "org.apache.maven:maven-xml:jar:"
+version = "4.0.0-rc-3"
+checksum = "sha256:063c424cb47f75164125d5eea25167b931dd694e34268d50247374e74211dd19"
 deps = [
-  "org.apache.maven:maven-api-xml:jar:@4.0.0-alpha-7",
-  "org.eclipse.sisu:org.eclipse.sisu.plexus:jar:@1.0.1",
+  "com.fasterxml.woodstox:woodstox-core:jar:@7.3.0",
+  "org.apache.maven:maven-api-xml:jar:@4.0.0-rc-3",
+  "org.codehaus.woodstox:stax2-api:jar:@4.3.2",
 ]
-excluded-by = ["org.eclipse.sisu:org.eclipse.sisu.plexus <- org.codehaus.plexus:plexus-xml@4.0.2"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4111,7 +4135,7 @@ version = "2.0"
 checksum = "sha256:9a7f1b5c5a9effd61eadfd8731452a2f76a8e79111fac391ef75ea801bea203a"
 deps = ["javax.inject:javax.inject:jar:@1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4122,7 +4146,7 @@ name = "org.codehaus.plexus:plexus-classworlds:jar:"
 version = "2.6.0"
 checksum = "sha256:52f77c5ec49f787c9c417ebed5d6efd9922f44a202f217376e4f94c0d74f3549"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4143,7 +4167,7 @@ name = "org.codehaus.plexus:plexus-interpolation:jar:"
 version = "1.26"
 checksum = "sha256:b3b5412ce17889103ea564bcdfcf9fb3dfa540344ffeac6b538a73c9d7182662"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4171,7 +4195,7 @@ deps = [
   "org.codehaus.plexus:plexus-utils:jar:@4.3.0",
 ]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4193,9 +4217,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.codehaus.plexus:plexus-xml:jar:"
-version = "4.0.2"
-checksum = "sha256:e55f26425ad1ce948e4fca7b0fde5ecc9b0ba90d326c6ecc25a8e0e56ccfb6fd"
-deps = ["org.apache.maven:maven-xml-impl:jar:@4.0.0-alpha-7"]
+version = "4.1.0"
+checksum = "sha256:86e6a7f07484e8b1f7af66d97d3ba3cb3d692a5461b4b1d0a2b7670cf5748e89"
+deps = ["org.apache.maven:maven-xml:jar:@4.0.0-rc-3"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4229,6 +4253,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "server/engine" = ["main"]
 "server/pack-host" = ["main"]
 "server/toolchain" = ["main"]
+
+[[pack.java.artifact]]
+name = "org.codehaus.woodstox:stax2-api:jar:"
+version = "4.3.2"
+checksum = "sha256:7fd6d60212696fb5d6dc422c2a1c8fb82c088d66dd7e4f30738d5d7606eabcd1"
+licenses = ["The BSD 2-Clause License"]
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/quarkus" = ["provided"]
 
 [[pack.java.artifact]]
 name = "org.commonmark:commonmark-ext-gfm-tables:jar:"
@@ -4376,7 +4411,7 @@ version = "1.0.1"
 checksum = "sha256:dec3f14deb30fd2e8a9b44708da83830cddf29f35d4e3b28d21e94f9b050f8f8"
 deps = ["org.ow2.asm:asm:jar:@9.10.1"]
 licenses = ["EPL-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4406,7 +4441,7 @@ deps = [
   "org.eclipse.sisu:org.eclipse.sisu.inject:jar:@1.0.1",
 ]
 licenses = ["EPL-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4587,7 +4622,7 @@ version = "2.0.0.Final"
 checksum = "sha256:ce4088809c7512228cb34b54686223dec45532b97366a36830f82926b58a4c6c"
 deps = ["org.jboss.logging:jboss-logging:jar:@3.6.3.Final"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4598,7 +4633,7 @@ name = "org.jboss.logging:jboss-logging:jar:"
 version = "3.6.3.Final"
 checksum = "sha256:7c12ee575508f81e22b1db9334b969d0ec54ef0fd1dcba24eeab1a44235fc366"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4619,19 +4654,19 @@ name = "org.jboss.logmanager:jboss-logmanager:jar:"
 version = "3.2.2.Final"
 checksum = "sha256:91d3d76c1e41d403cd717026cd6e8c4495068cb3a4a06461d9d984920fbb856c"
 deps = [
-  "io.smallrye.common:smallrye-common-constraint:jar:@2.19.0",
-  "io.smallrye.common:smallrye-common-cpu:jar:@2.19.0",
-  "io.smallrye.common:smallrye-common-expression:jar:@2.19.0",
-  "io.smallrye.common:smallrye-common-net:jar:@2.19.0",
-  "io.smallrye.common:smallrye-common-os:jar:@2.19.0",
-  "io.smallrye.common:smallrye-common-ref:jar:@2.19.0",
+  "io.smallrye.common:smallrye-common-constraint:jar:@2.20.0",
+  "io.smallrye.common:smallrye-common-cpu:jar:@2.20.0",
+  "io.smallrye.common:smallrye-common-expression:jar:@2.20.0",
+  "io.smallrye.common:smallrye-common-net:jar:@2.20.0",
+  "io.smallrye.common:smallrye-common-os:jar:@2.20.0",
+  "io.smallrye.common:smallrye-common-ref:jar:@2.20.0",
   "jakarta.json:jakarta.json-api:jar:@2.1.3",
   "org.eclipse.parsson:parsson:jar:@1.1.7",
   "org.jboss.logging:jboss-logging:jar:@3.6.3.Final",
 ]
-excluded-by = ["org.jboss.modules:jboss-modules <- io.quarkus:quarkus-bootstrap-maven-resolver@3.40.2.1"]
+excluded-by = ["org.jboss.modules:jboss-modules <- io.quarkus:quarkus-bootstrap-maven-resolver@4.0.2.1"]
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -4642,7 +4677,7 @@ name = "org.jboss.slf4j:slf4j-jboss-logmanager:jar:"
 version = "1.1.0.Final"
 checksum = "sha256:1470840f56dee84303b0a81202c4b47f4b54815e9731e44cddb81c38df5e6d4d"
 licenses = ["Apache-2.0"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -6131,7 +6166,7 @@ source = "central+https://repo.maven.apache.org/maven2/"
 name = "org.slf4j:jcl-over-slf4j:jar:"
 version = "1.7.36"
 checksum = "sha256:ab57ca8fd223772c17365d121f59e94ecbf0ae59d08c03a3cb5b81071c019195"
-deps = ["org.slf4j:slf4j-api:jar:@2.0.18"]
+deps = ["org.slf4j:slf4j-api:jar:@2.0.20"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -6155,17 +6190,6 @@ name = "org.slf4j:slf4j-api:jar:"
 version = "2.0.18"
 checksum = "sha256:44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55"
 licenses = ["MIT"]
-pinned-by = "io.quarkus:quarkus-bootstrap-bom:3.40.2.1"
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/quarkus" = ["provided"]
-
-[[pack.java.artifact]]
-name = "org.slf4j:slf4j-api:jar:"
-version = "2.0.18"
-checksum = "sha256:44508fd1576500688c790b190acdd16fec4f8c79a3e0b900afd70503cf055f55"
-licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
@@ -6181,6 +6205,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "shared/guard-api" = ["provided", "test"]
+
+[[pack.java.artifact]]
+name = "org.slf4j:slf4j-api:jar:"
+version = "2.0.20"
+checksum = "sha256:7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439"
+licenses = ["MIT"]
+pinned-by = "io.quarkus:quarkus-bootstrap-bom:4.0.2.1"
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/quarkus" = ["provided"]
 
 [[pack.java.artifact]]
 name = "org.slf4j:slf4j-api:jar:"
@@ -6426,7 +6461,7 @@ digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e0
 digest = "sha256:207aa679fd7082f9b4d47280dda34c99e36e1348b991a37c9d1b5ff85d376ae4"
 
 [pack.java.members."plugins/quarkus"]
-digest = "sha256:177ab7283024b6f4292cf41d01320fd2a47fe4f89748fd5d19cf751759ad2899"
+digest = "sha256:8db105e114b2552c485156ab27547a77fbd65bb61a057039b412bee0430d1e4b"
 
 [pack.java.members."plugins/spring-boot"]
 digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"

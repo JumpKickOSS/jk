@@ -173,7 +173,7 @@ class FrozenCoverageTest {
                 group = "g"
 
                 [java.quarkus]
-                version = "3.40.1"
+                version = "4.0.2"
                 """);
         List<PluginContributions.LockClosureDep> closures = PluginContributions.lockClosures(quarkus, dir);
         assertThat(what(FrozenCoverage.missingClosure(LockRows.lock(APP, LIB), closures)))

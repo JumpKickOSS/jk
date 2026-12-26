@@ -54,7 +54,7 @@ import org.junit.jupiter.api.io.TempDir;
 class LockClosuresTest {
 
     private static final Path MANIFEST = RepoRoot.file(LockClosuresTest.class, "plugins/quarkus/jk-plugin.toml");
-    private static final String QUARKUS = "3.40.1";
+    private static final String QUARKUS = "4.0.2";
     private static final Coordinate DEPLOYMENT = Coordinate.parse("io.quarkus:quarkus-arc-deployment:" + QUARKUS);
     private static final Coordinate DEPLOYMENT_POM =
             Coordinate.parse("io.quarkus:quarkus-arc-deployment:" + QUARKUS + "!pom");

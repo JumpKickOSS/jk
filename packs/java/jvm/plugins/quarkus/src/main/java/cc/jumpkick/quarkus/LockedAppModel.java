@@ -111,6 +111,8 @@ final class LockedAppModel {
         for (ExtensionCapabilities capabilities : resolved.getExtensionCapabilities()) {
             rebuilt.addExtensionCapabilities(capabilities);
         }
+        // The Quarkus each extension asks for, which the augmentation checks against the platform's.
+        resolved.getRequiredQuarkusVersions().forEach(rebuilt::addRequiredQuarkusVersion);
         rebuilt.addReloadableWorkspaceModules(resolved.getReloadableWorkspaceDependencies());
         resolved.getRemovedResources().forEach(rebuilt::addRemovedResources);
         byCoords.values().forEach(rebuilt::addDependency);
@@ -174,6 +176,7 @@ final class LockedAppModel {
         for (ExtensionCapabilities capabilities : model.getExtensionCapabilities()) {
             rebuilt.addExtensionCapabilities(capabilities);
         }
+        model.getRequiredQuarkusVersions().forEach(rebuilt::addRequiredQuarkusVersion);
         rebuilt.addReloadableWorkspaceModules(model.getReloadableWorkspaceDependencies());
         model.getRemovedResources().forEach(rebuilt::addRemovedResources);
         deps.forEach(rebuilt::addDependency);

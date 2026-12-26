@@ -54,6 +54,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExtension, TestExtension, LockExtension {
 
+    /** The oldest Quarkus this plugin drives: {@code min-version} of the table's version. */
+    static final int OLDEST_QUARKUS = 4;
+
     static final String AUGMENT_STEP = "quarkus-augment";
 
     static final String NATIVE_SOURCES = "native-sources";
@@ -412,13 +415,24 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
     }
 
     /**
-     * [java.quarkus] version is a major-line floor ("3"); the forks hand it to Maven as a real version
+     * [java.quarkus] version may be a selector ("^4"); the forks hand it to Maven as a real version
      * when they resolve the platform BOM and its properties artifact. Take the version the lock
      * actually chose, which is what quarkus-core resolved to.
      */
-    private static String quarkusVersion(TaskExec exec) {
-        return resolvedQuarkusVersion(exec.runtimeEntries())
-                .orElseGet(() -> exec.config().string("version"));
+    private static String quarkusVersion(TaskExec exec) throws IOException {
+        return supported(resolvedQuarkusVersion(exec.runtimeEntries())
+                .orElseGet(() -> exec.config().string("version")));
+    }
+
+    /**
+     * {@code version}, when it is of the line this plugin drives. The table refuses an older one it
+     * names; a selector such as {@code latest}, or another BOM, can still have locked one.
+     */
+    static String supported(String version) throws IOException {
+        String major = version.split("[.-]", 2)[0];
+        if (!major.matches("\\d+") || Integer.parseInt(major) >= OLDEST_QUARKUS) return version;
+        throw new IOException("jk-lock.toml holds Quarkus " + version + ", and JumpKick supports Quarkus "
+                + OLDEST_QUARKUS + " and later: set [java.quarkus] version to one, then run jk update");
     }
 
     /**

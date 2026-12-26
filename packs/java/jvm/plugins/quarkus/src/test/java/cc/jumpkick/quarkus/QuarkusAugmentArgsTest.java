@@ -30,7 +30,7 @@ class QuarkusAugmentArgsTest {
     private static final Path MODULE = ShortTempDirs.path().resolve("m");
     private static final Path TEST_MODEL = MODULE.resolve("target/plugin/quarkus-test-model/test-model");
     private static final Path PROPS =
-            ShortTempDirs.path().resolve("store/cas/quarkus-bom-quarkus-platform-properties-3.38.3.properties");
+            ShortTempDirs.path().resolve("store/cas/quarkus-bom-quarkus-platform-properties-4.0.2.properties");
     private static final Path ROUTES = ShortTempDirs.path().resolve("jk-quarkus-repositories-1.jsonl");
     private static final Path CLOSURE =
             ShortTempDirs.path().resolve("store/tools/plugin-tools/lock-quarkus-deployment__abc");
@@ -111,7 +111,7 @@ class QuarkusAugmentArgsTest {
                         MODULE.resolve("target/quarkus-app"),
                         "widget",
                         MODULE.resolve("target/runtime-jars.tsv"),
-                        "3.38.3",
+                        "4.0.2",
                         ROUTES))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(QuarkusPlugin.PLATFORM_PROPS_EXTRA);
@@ -161,7 +161,7 @@ class QuarkusAugmentArgsTest {
                 MODULE.resolve("target/classes/main"),
                 TEST_MODEL,
                 MODULE.resolve("target/test-runtime-jars.tsv"),
-                "3.38.3",
+                "4.0.2",
                 ROUTES);
     }
 
@@ -172,7 +172,7 @@ class QuarkusAugmentArgsTest {
                 MODULE.resolve("target/quarkus-app"),
                 "widget",
                 MODULE.resolve("target/runtime-jars.tsv"),
-                "3.38.3",
+                "4.0.2",
                 ROUTES);
     }
 
