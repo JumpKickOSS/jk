@@ -45,7 +45,8 @@ jk dev -m cmd/jk -- daemon run --home target/dev --http-addr 127.0.0.1:8945 --id
 ```
 
 It runs a jkd of this tree with a home of its own and, beside it, Vite, which shows an edit on the
-page at once. Open the address it prints, which holds the token. Give that jkd something to show with
+page at once. Open the address it prints, which signs one page in, once, as `jk web`'s does; a page
+opened again prints another. Give that jkd something to show with
 `JK_HOME=$PWD/target/dev target/go/bin/<platform>/jk build -C <a project>`.
 
 ## The checks
