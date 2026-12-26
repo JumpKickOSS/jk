@@ -1,8 +1,10 @@
 package gradlepack
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -321,6 +323,7 @@ func selectTests(m *member, t *protocol.TestSelection) (*selection, *protocol.Di
 		return out
 	}
 	whole := map[string]bool{} // projects selected whole
+	var tests testIndex        // read for the first class a filter names
 	for _, c := range t.Containers {
 		c = strings.TrimSuffix(filepath.ToSlash(c), "/")
 		if pr, ok := projectNamed(b, c); ok {
@@ -334,7 +337,17 @@ func selectTests(m *member, t *protocol.TestSelection) (*selection, *protocol.Di
 			}
 			continue
 		}
-		projects := projectsHolding(b, c)
+		var projects []string
+		if !strings.Contains(c, "*") { // a pattern is every project's
+			if tests == nil {
+				var err error
+				if tests, err = indexTests(b); err != nil {
+					return nil, &protocol.Diagnostic{Severity: protocol.SeverityError, Code: "gradle:select",
+						Message: fmt.Sprintf("%s: which projects test %s is not known: %v; make it readable, or select a project directory (jk test -S <project directory>)", m.label, c, err)}
+				}
+			}
+			projects = tests.holding(c)
+		}
 		if len(projects) == 0 {
 			projects = []string{""}
 		}
@@ -427,52 +440,70 @@ func sourceClass(b *Build, file string) (Project, string, bool) {
 	return Project{}, "", false
 }
 
-// projectsHolding are the paths of the projects whose test sources hold a file of the class a
-// filter names (its simple name; a qualified one's package too), sorted; none when the filter is
-// a pattern (it holds *) or no project holds it.
-func projectsHolding(b *Build, filter string) []string {
-	if strings.Contains(filter, "*") {
+// testIndex are the classes of a build's test sources by their simple name (a file's name without
+// its extension), read once for a selection however many classes it names.
+type testIndex map[string][]testClass
+
+// testClass is where a test source file is: its project's path and its package's directory below
+// the test root.
+type testClass struct{ project, pkg string }
+
+// indexTests reads the build's test sources. A project without one of the test roots has no
+// tests there; any other directory it cannot read is an error, since which classes it holds is
+// then not known.
+func indexTests(b *Build) (testIndex, error) {
+	ix := testIndex{}
+	var walk func(project, dir, pkg string) error
+	walk = func(project, dir, pkg string) error {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			if pkg == "" && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if pkg != "" && slices.ContainsFunc(ents, func(e fs.DirEntry) bool {
+			return !e.IsDir() && (e.Name() == "build.gradle" || e.Name() == "build.gradle.kts")
+		}) {
+			return nil // a nested project's own tests are its own
+		}
+		for _, e := range ents {
+			if e.IsDir() {
+				if err := walk(project, filepath.Join(dir, e.Name()), path.Join(pkg, e.Name())); err != nil {
+					return err
+				}
+				continue
+			}
+			simple := strings.TrimSuffix(e.Name(), path.Ext(e.Name()))
+			ix[simple] = append(ix[simple], testClass{project, pkg})
+		}
 		return nil
 	}
-	class := filter
-	simple, pkg := class, ""
-	if i := strings.LastIndex(class, "."); i >= 0 {
-		simple, pkg = class[i+1:], strings.ReplaceAll(class[:i], ".", "/")
+	for _, pr := range b.Projects {
+		for _, root := range testRoots {
+			if err := walk(pr.Path, filepath.Join(b.Dir, filepath.FromSlash(pr.Dir), filepath.FromSlash(root)), ""); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return ix, nil
+}
+
+// holding are the paths of the projects whose test sources hold a file of the class a filter
+// names (its simple name; a qualified one's package too), sorted; none when no project does.
+func (ix testIndex) holding(filter string) []string {
+	simple, pkg := filter, ""
+	if i := strings.LastIndex(filter, "."); i >= 0 {
+		simple, pkg = filter[i+1:], strings.ReplaceAll(filter[:i], ".", "/")
 	}
 	var out []string
-	for _, pr := range b.Projects {
-		dir := filepath.Join(b.Dir, filepath.FromSlash(pr.Dir))
-		found := false
-		for _, root := range testRoots {
-			r := filepath.Join(dir, filepath.FromSlash(root))
-			_ = filepath.WalkDir(r, func(p string, d fs.DirEntry, err error) error {
-				if err != nil || found {
-					return filepath.SkipDir
-				}
-				if d.IsDir() {
-					// A nested project's own tests are its own.
-					if p != r && (jvmtool.IsFile(filepath.Join(p, "build.gradle")) || jvmtool.IsFile(filepath.Join(p, "build.gradle.kts"))) {
-						return filepath.SkipDir
-					}
-					return nil
-				}
-				name := d.Name()
-				if strings.TrimSuffix(name, filepath.Ext(name)) != simple {
-					return nil
-				}
-				rel, _ := filepath.Rel(r, filepath.Dir(p))
-				if pkg == "" || filepath.ToSlash(rel) == pkg {
-					found = true
-				}
-				return nil
-			})
-		}
-		if found {
-			out = append(out, pr.Path)
+	for _, c := range ix[simple] {
+		if pkg == "" || c.pkg == pkg {
+			out = append(out, c.project)
 		}
 	}
-	sort.Strings(out)
-	return out
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // settingsFile is a file outside the build whose content changes it: the person's

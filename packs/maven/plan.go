@@ -2,6 +2,7 @@ package mavenpack
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -254,11 +255,20 @@ func selectTests(m *member, t *protocol.TestSelection) (*selection, *protocol.Di
 	}
 	s := &selection{}
 	var classes []string
+	expanded := map[string]bool{} // the modules whose test classes are among them
 	for _, c := range t.Containers {
 		c = strings.TrimSuffix(filepath.ToSlash(c), "/")
 		if mod, ok := moduleNamed(m.reactor, c); ok {
+			if expanded[mod.Dir] {
+				continue
+			}
+			expanded[mod.Dir] = true
 			s.modules = appendNew(s.modules, mod.Dir)
-			found := testClasses(m.reactor, mod)
+			found, err := testClasses(m.reactor, mod)
+			if err != nil {
+				return nil, &protocol.Diagnostic{Severity: protocol.SeverityError, Code: "maven:select",
+					Message: fmt.Sprintf("%s: which test classes module %s holds is not known: %v; make it readable, or select classes (jk test -S <class>)", m.label, mod.Dir, err)}
+			}
 			if len(found) == 0 {
 				s.empty = fmt.Sprintf("module %s holds no test class Surefire runs", mod.Dir)
 			}
@@ -346,12 +356,19 @@ func sourceClass(r *Reactor, file string) (Module, string, bool) {
 }
 
 // testClasses are the classes of a module's test sources that Surefire's default includes run
-// (Test*, *Test, *Tests, *TestCase), qualified, sorted.
-func testClasses(r *Reactor, mod Module) []string {
+// (Test*, *Test, *Tests, *TestCase), qualified, sorted. A module without test sources has none;
+// a directory of them that cannot be read is an error, since it may hold more.
+func testClasses(r *Reactor, mod Module) ([]string, error) {
 	root := filepath.Join(r.Root, filepath.FromSlash(mod.Dir), "src", "test", "java")
 	var out []string
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".java") {
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if p == root && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".java") {
 			return nil
 		}
 		base := strings.TrimSuffix(d.Name(), ".java")
@@ -363,7 +380,7 @@ func testClasses(r *Reactor, mod Module) []string {
 		return nil
 	})
 	sort.Strings(out)
-	return out
+	return out, err
 }
 
 // settingsFile is a file outside the reactor whose content changes a build: the user's and the

@@ -230,7 +230,10 @@ func merge(ms ...map[string]string) map[string]string {
 }
 
 func TestSelectTests(t *testing.T) {
-	root := buildTree(t, nil)
+	root := buildTree(t, map[string]string{
+		"core/src/test/java/com/acme/SharedTest.java": "", "app/src/test/kotlin/com/acme/SharedTest.kt": "",
+		"core/src/test/java/fixture/build.gradle": "", "core/src/test/java/fixture/MainTest.java": "",
+	})
 	b, err := readBuild(root)
 	if err != nil {
 		t.Fatal(err)
@@ -265,6 +268,8 @@ func TestSelectTests(t *testing.T) {
 			[]testTask{{":app", []string{"com.acme.app.MainTest"}}}, []string{"containers"}, false},
 		{"two classes of two projects", protocol.TestSelection{Containers: []string{"GreeterTest", "MainTest"}},
 			[]testTask{{":core", []string{"GreeterTest"}}, {":app", []string{"MainTest"}}}, []string{"containers"}, false},
+		{"a class two projects have, of a nested build's none", protocol.TestSelection{Containers: []string{"SharedTest", "GreeterTest", "com.acme.SharedTest"}},
+			[]testTask{{":app", []string{"SharedTest", "com.acme.SharedTest"}}, {":core", []string{"SharedTest", "GreeterTest", "com.acme.SharedTest"}}}, []string{"containers"}, false},
 		{"a tag is not Gradle's", protocol.TestSelection{IncludeTags: []string{"slow"}}, nil, nil, true},
 		{"the guard is not Gradle's", protocol.TestSelection{Guard: true}, nil, nil, true},
 	}
@@ -634,5 +639,28 @@ func TestContract(t *testing.T) {
 		if r == nil || r.Plan == nil || len(r.Plan.Actions) != 1 {
 			t.Fatalf("%s: the plan holds no one action: %+v", verb, r)
 		}
+	}
+}
+
+// A directory of test sources that cannot be read is said, and nothing is selected by what the
+// rest holds: the class may be there too. A project without test sources is no such error.
+func TestSelectTestsUnreadable(t *testing.T) {
+	root := buildTree(t, nil)
+	b, err := readBuild(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "core/src/test/java/com/acme/core")
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("this user, or this system, reads a directory of mode 0")
+	}
+	m := &member{id: ".", dir: root, label: "acme", build: b}
+	s, d := selectTests(m, &protocol.TestSelection{Containers: []string{"MainTest"}})
+	if d == nil || d.Severity != protocol.SeverityError || !strings.Contains(d.Message, dir) {
+		t.Errorf("selected %+v, said %+v", s, d)
 	}
 }
