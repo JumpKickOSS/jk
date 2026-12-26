@@ -302,7 +302,7 @@ func TestDownloadServerIgnoresRange(t *testing.T) {
 	// A stale partial whose meta names another URL is discarded, not resumed.
 	os.WriteFile(part, []byte("garbage"), 0o600)
 	s.writeJSON(part+".meta", partMeta{URL: url + "?old"})
-	if _, err := s.download(context.Background(), url, part, 0, nil); err != nil {
+	if _, err := s.Download(context.Background(), url, part, 0); err != nil {
 		t.Fatal(err)
 	}
 	if readAll(t, part) != string(data) {

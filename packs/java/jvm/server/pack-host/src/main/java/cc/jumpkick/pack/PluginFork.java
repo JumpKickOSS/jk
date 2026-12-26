@@ -679,6 +679,14 @@ final class PluginFork {
             }
             outs.add(J.obj("name", name));
         }
+        // And the files it writes there (the minified jar's rules and its map of names).
+        for (String name : J.strs(spec, "besideFiles")) {
+            Path file = x.output(name);
+            if (!Files.isRegularFile(file)) {
+                return failed(x, "plugin " + id + " packager wrote no " + file.getFileName());
+            }
+            outs.add(J.obj("name", name));
+        }
         return new PackWorkerMain.Outcome("succeeded", 0, outs, 0);
     }
 

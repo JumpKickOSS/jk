@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /**
- * The per-file wall bound: what it says while a file is merely slow, and what it decides once the
- * file is past saving. Time is a fake clock and {@code tick} is driven by hand, so the thresholds
- * are asserted rather than waited on.
+ * The per-file bound: what it says while a file is merely slow, and what it decides once the
+ * file is past saving. Time is a fake clock, what the threads used a number, and {@code tick} is
+ * driven by hand, so the thresholds are asserted rather than waited on.
  */
 class FormatWatchdogTest {
 
@@ -23,6 +23,9 @@ class FormatWatchdogTest {
     private final FakeClock clock = new FakeClock();
     private final List<String> notices = new ArrayList<>();
     private final AtomicInteger replacements = new AtomicInteger();
+
+    /** What the threads used of a processor. */
+    private long usedMs;
 
     @Test
     void a_file_inside_the_warn_threshold_says_nothing() {
@@ -99,7 +102,7 @@ class FormatWatchdogTest {
             advanceMs(2_100);
             dog.tick();
 
-            assertThat(dog.verdict(3)).isEqualTo("timed out after 2.1s (limit 2000 ms)");
+            assertThat(dog.verdict(3)).isEqualTo("timed out after 2.1s (2.1s of it on a processor; limit 2000 ms)");
             // The run was told to replace the slot it lost.
             assertThat(replacements).hasValue(1);
         }
@@ -115,7 +118,7 @@ class FormatWatchdogTest {
             dog.tick();
 
             assertThat(replacements).hasValue(1);
-            assertThat(dog.verdict(0)).isEqualTo("timed out after 2.1s (limit 2000 ms)");
+            assertThat(dog.verdict(0)).isEqualTo("timed out after 2.1s (2.1s of it on a processor; limit 2000 ms)");
         }
     }
 
@@ -169,34 +172,70 @@ class FormatWatchdogTest {
         assertThat(FormatWatchdog.human(416_000)).isEqualTo("416.0s");
     }
 
-    /** A limit the host's load stretched names the stretch in the verdict, so a slow host is told apart from a slow file. */
+    /**
+     * A busy host runs a file's thread now and then: the clock passes the limit many times over while
+     * the file has hardly begun. It is named and left to finish; the limit counts what it used.
+     */
     @Test
-    void a_stretched_limit_says_why_in_the_verdict() {
-        FormatWatchdog dog = new FormatWatchdog(
-                500,
-                FormatTimeout.forHost(48, 24),
-                clock,
-                (file, elapsedMs) -> notices.add(file + " @ " + elapsedMs + " ms"),
-                replacements::incrementAndGet);
+    void a_file_a_busy_host_starves_is_not_given_up_on() {
+        FormatWatchdog dog = watchdog(500, 2_000);
         try (var window = dog.watch(0, FILE, () -> {})) {
-            advanceMs(6_000);
-            dog.tick();
+            for (int i = 0; i < 9; i++) {
+                clock.advance(Duration.ofSeconds(2));
+                usedMs += 200;
+                dog.tick();
+            }
+            assertThat(dog.verdict(0)).isNull();
+            assertThat(notices).isNotEmpty();
 
-            assertThat(dog.verdict(0))
-                    .isEqualTo("timed out after 6.0s (limit 6000 ms, 3000 ms default ×2 for load 48.0 on 24 CPUs)");
+            advanceMs(300);
+            dog.tick();
+            assertThat(dog.verdict(0)).isEqualTo("timed out after 18.3s (2.1s of it on a processor; limit 2000 ms)");
         }
     }
 
-    private FormatWatchdog watchdog(long warnMs, long timeoutMs) {
+    /** A thread that waits for something uses no processor, so the clock ends it. */
+    @Test
+    void a_file_that_waits_for_ever_is_given_up_on_by_the_clock() {
+        FormatWatchdog dog = watchdog(500, 2_000);
+        try (var window = dog.watch(0, FILE, () -> {})) {
+            clock.advance(Duration.ofSeconds(20));
+            dog.tick();
+
+            assertThat(dog.verdict(0))
+                    .isEqualTo("timed out after 20.0s (0 ms of it on a processor; limit 2000 ms, or 20000 ms by the"
+                            + " clock)");
+            assertThat(replacements).hasValue(1);
+        }
+    }
+
+    /** Where a thread's processor time cannot be read, the clock alone decides. */
+    @Test
+    void without_a_measure_the_clock_decides() {
+        FormatWatchdog dog = new FormatWatchdog(0, 2_000, clock, id -> -1, (f, ms) -> {}, () -> {});
+        try (var window = dog.watch(0, FILE, () -> {})) {
+            clock.advance(Duration.ofSeconds(19));
+            dog.tick();
+            assertThat(dog.verdict(0)).isNull();
+            clock.advance(Duration.ofSeconds(1));
+            dog.tick();
+            assertThat(dog.verdict(0)).isEqualTo("timed out after 20.0s (limit 2000 ms, or 20000 ms by the clock)");
+        }
+    }
+
+    private FormatWatchdog watchdog(long warnMs, long limitMs) {
         return new FormatWatchdog(
                 warnMs,
-                FormatTimeout.explicit(timeoutMs),
+                limitMs,
                 clock,
+                id -> usedMs * 1_000_000L,
                 (file, elapsedMs) -> notices.add(file + " @ " + elapsedMs + " ms"),
                 replacements::incrementAndGet);
     }
 
+    /** Time that passes with the file's thread on a processor throughout. */
     private void advanceMs(long ms) {
         clock.advance(Duration.ofMillis(ms));
+        usedMs += ms;
     }
 }

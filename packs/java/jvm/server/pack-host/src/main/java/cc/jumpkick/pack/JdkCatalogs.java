@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compat.DownloadOrigin;
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.GraalLauncher;
+import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.jdk.JdkCatalog;
 import cc.jumpkick.jdk.JdkCatalogClient;
 import cc.jumpkick.jdk.JdkLts;
+import cc.jumpkick.jdk.JdkMirror;
 import cc.jumpkick.jdk.JdkVendor;
+import cc.jumpkick.m2.MavenSettings;
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -22,7 +28,9 @@ import org.jspecify.annotations.Nullable;
  * JdkCatalogClient}, its on-disk cache and mirror settings included), translated into jkd's catalog
  * entries. Vendor ids are the kind's ({@link JdkToolchain}); a feed row's
  * {@code package_to_java_home_prefix} is where the home sits in the unpacked archive, so nothing is
- * stripped. {@code JK_PACK_JDK_FEED} points at another feed (tests, mirrors).
+ * stripped. {@code JK_PACK_JDK_FEED} points at another feed (tests, mirrors). With a JDK mirror
+ * configured ({@link JdkMirror}) each archive is the mirror's, as the feed is, under the mirror's id
+ * as its login's realm; its digest stays the feed's.
  */
 final class JdkCatalogs {
 
@@ -41,11 +49,26 @@ final class JdkCatalogs {
         URI uri = URI.create(feed == null || feed.isBlank() ? JdkCatalogClient.DEFAULT_FEED_URL : feed);
         JdkCatalogClient client = new JdkCatalogClient(
                 new Http(), uri, JdkCatalogClient.defaultCachePath(), JdkCatalogClient.DEFAULT_TTL);
-        return J.obj("entries", entries(client.fetch(), J.map(p, "platform")), "ttlMs", TTL_MS);
+        List<Object> entries = entries(client.fetch(), J.map(p, "platform"), JdkMirror.current());
+        return J.obj("entries", entries, "ttlMs", TTL_MS, "reads", mirrorFiles());
     }
 
-    /** The feed's rows for the platform (Go spellings: linux/darwin/windows, amd64/arm64) as catalog entries. */
-    static List<Object> entries(JdkCatalog catalog, Map<String, Object> platform) {
+    /** The files a mirror may be named in: jkd asks again once one changes, or its copy names the mirror that was. */
+    private static List<Object> mirrorFiles() {
+        List<Object> out = new ArrayList<>();
+        out.add(JkDirs.userConfigFile().toAbsolutePath().toString());
+        for (Path settings : MavenSettings.settingsFiles(BuildEnv.ambient())) {
+            out.add(settings.toAbsolutePath().toString());
+        }
+        return out;
+    }
+
+    /**
+     * The feed's rows for the platform (Go spellings: linux/darwin/windows, amd64/arm64) as catalog
+     * entries, each archive where {@code mirror} serves it.
+     */
+    static List<Object> entries(JdkCatalog catalog, Map<String, Object> platform, JdkMirror mirror) {
+        DownloadOrigin origin = mirror.origin();
         String os = J.str(platform, "os", "");
         String arch = J.str(platform, "arch", "");
         List<Object> out = new ArrayList<>();
@@ -73,7 +96,9 @@ final class JdkCatalogs {
                     "named",
                     vendor.equals(JdkToolchain.ORACLE_GRAALVM) ? true : null,
                     "url",
-                    e.url().toString(),
+                    mirror.map(e.url()).toString(),
+                    "realm",
+                    origin == null ? null : origin.credentialId(),
                     "sha256",
                     e.sha256() == null ? null : e.sha256().toLowerCase(Locale.ROOT),
                     "sizeBytes",

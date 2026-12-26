@@ -129,17 +129,19 @@ func (p *Pipeline) request(ctx context.Context, in protocol.ToolchainsParams) (t
 		return toolchain.Request{}, err
 	}
 	req := toolchain.Request{Kind: in.Kind, Requirement: in.Request, Exact: in.Exact, Offline: in.Offline, Hints: jobHints(ctx)}
-	if idx, err := p.kindIndex(ctx, in.Dir, in.Kind); err != nil {
+	host, err := p.catalogHost(in.Dir, in.Kind)
+	if err != nil {
 		return req, err
-	} else {
-		req.Index = idx
+	}
+	if host != nil {
+		req.Index = pack.CatalogIndex(host, in.Kind, p.tools.Platform())
 	}
 	return req, nil
 }
 
-// kindIndex is the pack's toolchain/catalog for kind, when the kind's catalog says fromPack: asked
-// of the pack host of dir's workspace, else of jkd's own.
-func (p *Pipeline) kindIndex(ctx context.Context, dir, kind string) (toolchain.PackIndex, error) {
+// catalogHost names the host of the pack that serves kind's catalog (toolchain/catalog), when the
+// kind's catalog says fromPack: dir's workspace's, else jkd's own. nil when none does.
+func (p *Pipeline) catalogHost(dir, kind string) (func() (*pack.Host, error), error) {
 	d, ok := p.tools.Descriptor(kind)
 	if !ok || !d.Catalog.FromPack {
 		return nil, nil
@@ -167,7 +169,7 @@ func (p *Pipeline) kindIndex(ctx context.Context, dir, kind string) (toolchain.P
 			return nil, err
 		}
 	}
-	return pack.CatalogIndex(func() (*pack.Host, error) { return e.mgr.Host(owner) }, kind, p.tools.Platform()), nil
+	return func() (*pack.Host, error) { return e.mgr.Host(owner) }, nil
 }
 
 // machineRoot is the root of jkd's own workspace, which hosts the packs a call outside any project
@@ -234,7 +236,11 @@ func (p *Pipeline) toolchainInstall(ctx context.Context, in protocol.ToolchainsP
 			r.toolchain(pr)
 		}
 	}
-	inst, _, err := p.tools.Ensure(ctx, req, toolchain.InstallOptions{Progress: progress, Mirror: p.mirror(ctx, in.Kind)})
+	opts := toolchain.InstallOptions{Progress: progress, Mirror: p.mirror(ctx, in.Kind)}
+	if host, err := p.catalogHost(in.Dir, in.Kind); err == nil && host != nil {
+		opts.Login = p.downloadLogin(host)
+	}
+	inst, _, err := p.tools.Ensure(ctx, req, opts)
 	mu.Lock()
 	r := rep
 	mu.Unlock()

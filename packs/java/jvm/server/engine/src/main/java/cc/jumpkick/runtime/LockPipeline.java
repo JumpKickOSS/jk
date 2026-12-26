@@ -91,6 +91,24 @@ public final class LockPipeline {
     }
 
     /**
+     * The compiler versions {@code build} pins exactly, each at the version jk drives for it, with
+     * no repository asked: null for a language it leaves floating or does not name.
+     */
+    public static LanguageRuntimeInject.ToolVersions exactTools(JkBuild build) {
+        String kotlin = exact(build.project().kotlin());
+        String groovy = exact(build.project().groovy());
+        String scala = exact(build.project().scala());
+        return new LanguageRuntimeInject.ToolVersions(
+                kotlin == null ? null : KotlinResolver.floored(kotlin),
+                scala != null && ScalaResolver.belowFloor(scala) ? ScalaResolver.DEFAULT_VERSION : scala,
+                groovy == null ? null : GroovyResolver.floored(groovy));
+    }
+
+    private static @Nullable String exact(@Nullable VersionSelector declared) {
+        return declared instanceof VersionSelector.Exact exact ? exact.version() : null;
+    }
+
+    /**
      * {@code lock} with the {@code [java.native] metadata-repository} pin for the manifests under {@code
      * lockDir}: {@code pins}' when it holds one, else resolved over {@code repos} when a module
      * there builds a native image; {@code lock} as it is otherwise. jkd's Java pack calls this

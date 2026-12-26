@@ -22,6 +22,7 @@ import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.PhaseTrace;
+import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.m2.MavenSettings;
@@ -579,11 +580,25 @@ final class Resolutions {
         JkBuild root = members.root(m);
         if (!WorkspaceMerge.hasWorkspaceDeps(m.build()) && !Members.folds(root))
             return new WorkspaceMerge.Applied(m.build(), Set.of());
+        // A sibling's classes are read with its language's runtime. A language the member compiles
+        // itself has that runtime from its own solve, at its own compiler's version.
+        LanguageRuntimes own = LanguageRuntimes.of(m.build(), m.dir());
+        Set<String> reached = new HashSet<>();
+        for (Members.Member s : members.closure(m.id(), true)) reached.add(s.id());
         List<JkBuild> siblings = new ArrayList<>();
         for (Members.Member s : members.all().values()) {
-            if (!s.id().equals(m.id())) siblings.add(s.build());
+            if (s.id().equals(m.id())) continue;
+            siblings.add(reached.contains(s.id()) ? withRuntimes(s, own) : s.build());
         }
         return WorkspaceMerge.applyToModuleCarrying(root, m.build(), siblings);
+    }
+
+    /** {@code s}'s manifest with the runtimes its classes are read with, less those of {@code own}. */
+    private static JkBuild withRuntimes(Members.Member s, LanguageRuntimes own) {
+        LanguageRuntimes theirs = Langs.handedOut(s);
+        LanguageRuntimes missing = new LanguageRuntimes(
+                theirs.groovy() && !own.groovy(), theirs.kotlin() && !own.kotlin(), theirs.scala() && !own.scala());
+        return LanguageRuntimeInject.withRuntimes(s.build(), missing, LockPipeline.exactTools(s.build()));
     }
 
     /** The member's resolution: from its lock alone (frozen), else solved now. */

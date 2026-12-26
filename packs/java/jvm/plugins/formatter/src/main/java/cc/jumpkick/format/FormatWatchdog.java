@@ -3,6 +3,8 @@ package cc.jumpkick.format;
 
 import cc.jumpkick.host.time.Clock;
 import java.io.File;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -10,7 +12,7 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The wall bound on one file's formatting.
+ * The bound on one file's formatting.
  *
  * <p>A line-break search is not linear in a file's size: a deeply nested expression can hold one
  * thread inside a 7&nbsp;KB source for minutes. Unbounded, such a run has no failure and no output —
@@ -18,9 +20,15 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Two thresholds, both measured from the moment a {@linkplain #watch window} opens. Past
  * {@code warnMs} the file is {@linkplain Slow named} while it is still in flight; past
- * {@code timeoutMs} it is abandoned — a {@linkplain #verdict verdict} recorded against its spec
+ * {@code limitMs} it is abandoned — a {@linkplain #verdict verdict} recorded against its spec
  * index and {@code onAbandon} run so the caller can replace the slot the run just lost. Either
  * threshold at {@code 0} or below is off.
+ *
+ * <p>The limit is on the processor time the file's own thread used, not on the clock: a host fifteen
+ * daemons share gives a thread a fraction of a processor, and a file nothing is wrong with then takes
+ * seconds by the clock. No reading of the host says so in time (a load average lags by a minute). A
+ * break search burns a processor, so it meets the limit wherever it runs. A thread that waits
+ * instead uses none, and is abandoned once the clock reads {@value #WALL_FACTOR} times the limit.
  *
  * <p>Nothing here stops the thread: a line-break search never checks for an interrupt, so what
  * these thresholds bound is the <em>run</em>, not the thread. The abandoned thread may keep a core
@@ -56,18 +64,36 @@ final class FormatWatchdog implements AutoCloseable {
      * pathological file one extra second exactly once, because the verdict is remembered
      * ({@code FormatStampCache}), and it leaves a file that is merely on a bad host alone.
      *
-     * <p>The default is the quiet host's; {@link FormatTimeout#forHost} stretches it by the load per
-     * online processor, and {@code jk.format.file-timeout-ms} sets it outright either way.
+     * <p>{@code jk.format.file-timeout-ms} sets it outright.
      */
     static final long DEFAULT_TIMEOUT_MS = 3_000;
+
+    /** How many times the limit the clock may read before a thread that hardly ran is given up on. */
+    static final int WALL_FACTOR = 10;
+
+    /** What a file's thread has used of a processor so far. */
+    @FunctionalInterface
+    interface ThreadCpu {
+
+        /** The thread's processor time in nanoseconds, or a negative number where it cannot be read. */
+        long nanos(long threadId);
+
+        /** The JVM's own measure. */
+        static ThreadCpu system() {
+            ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+            return threads.isThreadCpuTimeSupported() && threads.isThreadCpuTimeEnabled()
+                    ? threads::getThreadCpuTime
+                    : id -> -1;
+        }
+    }
 
     private static final long MIN_TICK_MS = 25;
     private static final long MAX_TICK_MS = 250;
 
     private final long warnNanos;
-    private final long timeoutNanos;
-    private final FormatTimeout timeout;
+    private final long limitNanos;
     private final Clock clock;
+    private final ThreadCpu cpu;
     private final Slow slow;
     private final Runnable onAbandon;
 
@@ -78,11 +104,11 @@ final class FormatWatchdog implements AutoCloseable {
 
     private volatile @Nullable Thread ticker;
 
-    FormatWatchdog(long warnMs, FormatTimeout timeout, Clock clock, Slow slow, Runnable onAbandon) {
+    FormatWatchdog(long warnMs, long limitMs, Clock clock, ThreadCpu cpu, Slow slow, Runnable onAbandon) {
         this.warnNanos = warnMs * 1_000_000L;
-        this.timeoutNanos = timeout.ms() * 1_000_000L;
-        this.timeout = timeout;
+        this.limitNanos = limitMs * 1_000_000L;
         this.clock = clock;
+        this.cpu = cpu;
         this.slow = slow;
         this.onAbandon = onAbandon;
     }
@@ -93,7 +119,7 @@ final class FormatWatchdog implements AutoCloseable {
      * window is given up on instead: what the file held that others wait for.
      */
     Watch watch(int index, File file, Runnable abandoned) {
-        Watch w = new Watch(index, file, abandoned, clock.nanos());
+        Watch w = new Watch(index, file, abandoned, Thread.currentThread().threadId());
         inFlight.put(index, w);
         return w;
     }
@@ -106,7 +132,7 @@ final class FormatWatchdog implements AutoCloseable {
 
     /** Start the ticker. A no-op when both thresholds are off. */
     void start() {
-        if (warnNanos <= 0 && timeoutNanos <= 0) return;
+        if (warnNanos <= 0 && limitNanos <= 0) return;
         long period = tickMs();
         Thread t = new Thread(
                 () -> {
@@ -136,7 +162,7 @@ final class FormatWatchdog implements AutoCloseable {
         long now = clock.nanos();
         for (Watch w : inFlight.values()) {
             long elapsed = now - w.startNanos;
-            if (timeoutNanos > 0 && elapsed >= timeoutNanos) {
+            if (pastLimit(w, elapsed)) {
                 abandon(w, elapsed);
             } else if (warnNanos > 0 && elapsed >= w.nextNoticeNanos) {
                 // Doubling off the elapsed time, not off the previous threshold: a file that is
@@ -147,19 +173,39 @@ final class FormatWatchdog implements AutoCloseable {
         }
     }
 
+    /** The clock first: a thread has not used more of a processor than the time that passed. */
+    private boolean pastLimit(Watch w, long elapsed) {
+        if (limitNanos <= 0 || elapsed < limitNanos) return false;
+        return elapsed >= limitNanos * WALL_FACTOR || used(w) >= limitNanos;
+    }
+
+    /** What the file's thread used since its window opened, or a negative number where it cannot be read. */
+    private long used(Watch w) {
+        long now = cpu.nanos(w.threadId);
+        return now < 0 || w.startCpu < 0 ? -1 : now - w.startCpu;
+    }
+
     private void abandon(Watch w, long elapsed) {
+        long used = used(w);
         // Loses to the window's own close, so a file that finished inside the same tick keeps its
         // real verdict.
         if (!inFlight.remove(w.index, w)) return;
-        verdicts.put(w.index, "timed out after " + human(millis(elapsed)) + " " + timeout.describe());
+        verdicts.put(w.index, "timed out after " + human(millis(elapsed)) + " " + limit(used));
         w.abandoned.run();
         onAbandon.run();
     }
 
+    /** {@code (3.0s of it on a processor; limit 3000 ms)}: which bound the file met. */
+    private String limit(long used) {
+        String onProcessor = used < 0 ? "" : human(millis(used)) + " of it on a processor; ";
+        long limitMs = millis(limitNanos);
+        return "(" + onProcessor + "limit " + limitMs + " ms"
+                + (used >= limitNanos ? "" : ", or " + limitMs * WALL_FACTOR + " ms by the clock") + ")";
+    }
+
     private long tickMs() {
-        long smallest = warnNanos > 0 && timeoutNanos > 0
-                ? Math.min(warnNanos, timeoutNanos)
-                : Math.max(warnNanos, timeoutNanos);
+        long smallest =
+                warnNanos > 0 && limitNanos > 0 ? Math.min(warnNanos, limitNanos) : Math.max(warnNanos, limitNanos);
         return Math.clamp(millis(smallest) / 4, MIN_TICK_MS, MAX_TICK_MS);
     }
 
@@ -178,14 +224,23 @@ final class FormatWatchdog implements AutoCloseable {
         private final int index;
         private final File file;
         private final Runnable abandoned;
+        private final long threadId;
         private volatile long startNanos;
-        private volatile long nextNoticeNanos = warnNanos;
+        private volatile long startCpu;
+        private volatile long nextNoticeNanos;
 
-        private Watch(int index, File file, Runnable abandoned, long startNanos) {
+        private Watch(int index, File file, Runnable abandoned, long threadId) {
             this.index = index;
             this.file = file;
             this.abandoned = abandoned;
-            this.startNanos = startNanos;
+            this.threadId = threadId;
+            begin();
+        }
+
+        private void begin() {
+            startNanos = clock.nanos();
+            startCpu = cpu.nanos(threadId);
+            nextNoticeNanos = warnNanos;
         }
 
         /**
@@ -198,8 +253,7 @@ final class FormatWatchdog implements AutoCloseable {
                 return work.get();
             } finally {
                 if (open) {
-                    startNanos = clock.nanos();
-                    nextNoticeNanos = warnNanos;
+                    begin();
                     inFlight.put(index, this);
                 }
             }

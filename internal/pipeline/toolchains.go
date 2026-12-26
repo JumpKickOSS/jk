@@ -518,7 +518,8 @@ func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Des
 		b.on("installing " + sel.Pin.Token())
 	}
 	p.log.Info("toolchain download for a job", "toolchain", sel.Pin.Token(), "request", r.Kind+" "+r.Request)
-	inst, err := p.installToolchain(pack.WithJobEnv(ctx, b.jobEnv), r.Kind, *sel.Download, toolchain.InstallOptions{})
+	inst, err := p.installToolchain(pack.WithJobEnv(ctx, b.jobEnv), r.Kind, *sel.Download,
+		toolchain.InstallOptions{Login: p.downloadLogin(func() (*pack.Host, error) { return h, nil })})
 	if err != nil {
 		return protocol.BoundToolchain{}, err
 	}

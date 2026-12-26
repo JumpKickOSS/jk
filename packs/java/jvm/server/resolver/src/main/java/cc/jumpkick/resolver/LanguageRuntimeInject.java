@@ -5,14 +5,17 @@ import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -57,6 +60,83 @@ public final class LanguageRuntimeInject {
             "org.jetbrains.kotlin:kotlin-reflect",
             "org.jetbrains.kotlin:kotlin-test");
 
+    /** The major a runtime floats in when nothing names its version. */
+    private static final String GROOVY_MAJOR = "5";
+
+    private static final String KOTLIN_MAJOR = "2";
+    private static final String SCALA_MAJOR = "3";
+
+    /** The selectors of runtimes nothing names a version for. */
+    private static final Set<VersionSelector> UNNAMED = Set.of(
+            VersionSelector.parse("^" + GROOVY_MAJOR),
+            VersionSelector.parse("^" + KOTLIN_MAJOR),
+            VersionSelector.parse("^" + SCALA_MAJOR));
+
+    /**
+     * {@code sibling} as the members that depend on it fold it: with the runtimes of {@code langs},
+     * the languages of the classes it hands out, among its main dependencies. javac reads a class's
+     * supertypes and annotations, so a Java consumer of a Groovy member cannot compile without
+     * {@code groovy.lang.GroovyObject}. A runtime the sibling declares itself stays as declared;
+     * one it does not is the version {@code tools} gives, else its manifest's, else its major.
+     */
+    public static JkBuild withRuntimes(JkBuild sibling, LanguageRuntimes langs, ToolVersions tools) {
+        Project p = sibling.project();
+        List<Dependency> added = new ArrayList<>();
+        if (langs.groovy()) {
+            added.add(handedOut(LanguageRuntimes.GROOVY, tools.groovy(), p.groovy(), GROOVY_MAJOR));
+        }
+        if (langs.kotlin()) {
+            added.add(handedOut(LanguageRuntimes.KOTLIN, tools.kotlin(), p.kotlin(), KOTLIN_MAJOR));
+        }
+        // Scala's stub brings the library itself.
+        if (langs.scala()) added.add(handedOut(LanguageRuntimes.SCALA, tools.scala(), p.scala(), SCALA_MAJOR));
+        for (Scope scope : LockRoots.MAIN_SCOPES) {
+            for (Dependency d : sibling.dependencies().of(scope)) {
+                added.removeIf(a -> a.packageKey().equals(d.packageKey()));
+            }
+        }
+        if (added.isEmpty()) return sibling;
+        Map<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        byScope.putAll(sibling.dependencies().byScope());
+        List<Dependency> main = new ArrayList<>(sibling.dependencies().of(Scope.MAIN));
+        main.addAll(added);
+        byScope.put(Scope.MAIN, main);
+        return sibling.withDependencyScopes(byScope);
+    }
+
+    private static Dependency handedOut(
+            String module, @Nullable String tool, @Nullable VersionSelector declared, String major) {
+        VersionSelector selector = ToolVersions.exactOr(tool, declared);
+        return new Dependency(module, selector != null ? selector : VersionSelector.parse("^" + major));
+    }
+
+    /**
+     * Settles a runtime a member holds only through a sibling ({@code carried}) against a platform
+     * that manages it outside the range the sibling gives, which no solve could satisfy: a sibling
+     * that names no version follows the platform, as a member's own runtime does; one that names a
+     * range compiled with it, and the platform's entry goes, as it goes for an exact pin.
+     *
+     * @return the module keys moved to the platform's version, which join {@link Injected#runtimes}
+     */
+    static Set<String> followPlatform(
+            LinkedHashMap<String, Dependency> declared, Map<String, String> bomConstraints, Predicate<String> carried) {
+        Set<String> moved = new LinkedHashSet<>();
+        for (Map.Entry<String, Dependency> e : declared.entrySet()) {
+            Dependency d = e.getValue();
+            String managed = bomConstraints.get(d.module());
+            if (managed == null || !followsCompiler(d.module()) || !carried.test(d.module())) continue;
+            if (d.isPlatformManaged() || d.version() instanceof VersionSelector.Exact) continue;
+            if (VersionSelectors.toVersionSet(d.version()).contains(managed)) continue;
+            if (UNNAMED.contains(d.version())) {
+                e.setValue(d.withVersion(VersionSelector.parse("=" + managed)));
+                moved.add(d.module());
+            } else {
+                bomConstraints.remove(d.module());
+            }
+        }
+        return moved;
+    }
+
     /**
      * Inject Groovy/Kotlin/Scala runtimes when the project has sources of that language.
      *
@@ -77,22 +157,22 @@ public final class LanguageRuntimeInject {
         LanguageRuntimes langs = LanguageRuntimes.of(project, projectDir);
         if (langs.groovy()) {
             VersionSelector groovy = ToolVersions.exactOr(tools.groovy(), p.groovy());
-            addRuntime(bomConstraints, mainDeduped, added, LanguageRuntimes.GROOVY, groovy, "5");
+            addRuntime(bomConstraints, mainDeduped, added, LanguageRuntimes.GROOVY, groovy, GROOVY_MAJOR);
         }
         if (langs.kotlin()) {
             if (tools.kotlin() != null) alignKotlinFamily(bomConstraints, mainDeduped, tools.kotlin(), notes);
             VersionSelector kotlin = ToolVersions.exactOr(tools.kotlin(), p.kotlin());
-            addRuntime(bomConstraints, mainDeduped, added, LanguageRuntimes.KOTLIN, kotlin, "2");
+            addRuntime(bomConstraints, mainDeduped, added, LanguageRuntimes.KOTLIN, kotlin, KOTLIN_MAJOR);
         }
         if (langs.scala()) {
             VersionSelector scala = ToolVersions.exactOr(tools.scala(), p.scala());
-            addRuntime(bomConstraints, mainDeduped, added, LanguageRuntimes.SCALA, scala, "3");
+            addRuntime(bomConstraints, mainDeduped, added, LanguageRuntimes.SCALA, scala, SCALA_MAJOR);
             // On 3.8+ the stub's own `scala-library` edge is the real stdlib, declared as a Maven soft
             // version that a higher floor elsewhere in the graph would lift past the compiler (3.8.4 stub, 3.9.0
             // library).
             // Root it exactly too, so the lock carries one Scala version.
             if (tools.scala() != null && ScalaVersions.stdlibIsScalaLibrary(tools.scala())) {
-                addRuntime(bomConstraints, mainDeduped, added, LanguageRuntimes.SCALA_LIBRARY, scala, "3");
+                addRuntime(bomConstraints, mainDeduped, added, LanguageRuntimes.SCALA_LIBRARY, scala, SCALA_MAJOR);
             }
         }
         return new Injected(added, notes);

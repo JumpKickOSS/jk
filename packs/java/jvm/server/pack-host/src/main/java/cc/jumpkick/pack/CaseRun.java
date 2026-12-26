@@ -8,7 +8,6 @@ import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.UserHome;
 import cc.jumpkick.host.time.Clock;
@@ -32,7 +31,6 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -87,7 +85,7 @@ final class CaseRun {
     /** Set once a test JVM's output was given up before its end ({@link OutputDrain}). */
     private volatile boolean cut;
 
-    private final ArrayDeque<String> tail = new ArrayDeque<>();
+    private final LastLines tail = new LastLines();
     /** The open nodes a reported case sits directly under. */
     private final CaseIds.Parents parentsOfCases = new CaseIds.Parents();
 
@@ -295,10 +293,7 @@ final class CaseRun {
         }
         if (exit == 0 && failed == 0) return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0, uncacheable);
         if (failed == 0) {
-            String why;
-            synchronized (tail) {
-                why = errors.isEmpty() ? "the test JVM exited " + exit + lastLines() : errors.get(0);
-            }
+            String why = errors.isEmpty() ? "the test JVM exited " + exit + tail.said() : errors.get(0);
             x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", why)));
         } else if (unrun) {
             synchronized (errors) {
@@ -828,7 +823,8 @@ final class CaseRun {
                     "error",
                     "java:test-heap",
                     who
-                            + " ran out of heap, with no class of its own to run again; raise -Xmx in [java.test] jvm-args");
+                            + " ran out of heap, with no class of its own to run again; raise -Xmx in [java.test]"
+                            + " jvm-args");
         }
         if (!left.isEmpty() && !(heap && climbs)) neverRun(left.size());
     }
@@ -838,10 +834,7 @@ final class CaseRun {
     /** {@code n} classes no JVM ran: said, and no rerun of the failing ones answers it. */
     private void neverRun(int n) {
         unrun = true;
-        String said;
-        synchronized (tail) {
-            said = lastLines();
-        }
+        String said = tail.said();
         synchronized (errors) {
             errors.add(n + (n == 1 ? " test class was" : " test classes were") + NEVER_RUN + said);
         }
@@ -879,7 +872,7 @@ final class CaseRun {
                     "outcome",
                     "failed",
                     "message",
-                    "the test JVM running " + held + " exited " + e + " before it finished"));
+                    "the test JVM running " + held + " exited " + e + " before it finished" + p.end.cause()));
         }
         return e == 0 ? 1 : e;
     }
@@ -1003,11 +996,6 @@ final class CaseRun {
         return out;
     }
 
-    private String lastLines() {
-        List<String> said = PickedUpOptions.drop(List.copyOf(tail));
-        return said.isEmpty() ? "" : ": " + String.join(" | ", said);
-    }
-
     private void pump(
             InputStream in,
             String stream,
@@ -1024,10 +1012,7 @@ final class CaseRun {
                     event(line.substring(PREFIX.length()), pull, watch, pid);
                 } else {
                     end.line(line);
-                    synchronized (tail) {
-                        tail.addLast(line);
-                        if (tail.size() > 8) tail.removeFirst();
-                    }
+                    tail.add(line);
                     if (!quiet.get()) x.event("output", J.obj("stream", stream, "line", line));
                 }
             }

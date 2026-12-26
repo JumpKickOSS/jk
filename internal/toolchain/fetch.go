@@ -122,7 +122,7 @@ type partMeta struct {
 // holds. size, when known, bounds the body. It returns the file's size; the caller verifies the
 // digest. jkd's package fetcher uses it for package files.
 func (s *Service) Download(ctx context.Context, url, part string, size int64) (int64, error) {
-	return s.download(ctx, url, part, size, nil)
+	return s.downloadWith(ctx, url, part, size, nil, nil, nil)
 }
 
 // DownloadWith is Download with headers added to every request (an Authorization the caller
@@ -146,13 +146,9 @@ func (s *Service) DownloadObserved(ctx context.Context, url, part string, size i
 	return s.downloadWith(ctx, url, part, size, nil, header, obs)
 }
 
-// download fetches url into part, resuming what part already holds. It returns the file's size.
+// downloadWith fetches url into part, resuming what part already holds. It returns the file's size.
 // A server that ignores the range, or whose validator changed, sends the whole body and part is
 // rewritten from the start.
-func (s *Service) download(ctx context.Context, url, part string, size int64, progress func(done, total int64)) (int64, error) {
-	return s.downloadWith(ctx, url, part, size, progress, nil, nil)
-}
-
 func (s *Service) downloadWith(ctx context.Context, url, part string, size int64, progress func(done, total int64), header http.Header, obs Attempts) (int64, error) {
 	metaPath := part + ".meta"
 	named := webreq.Redact(url) // what a message calls it

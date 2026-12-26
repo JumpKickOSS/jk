@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,6 +35,45 @@ type logins struct {
 // loginsOf is the login lookup of the workspace whose packs mgr runs.
 func (p *Pipeline) loginsOf(mgr *pack.Manager) logins {
 	return logins{store: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: newCredsAsker(mgr), log: p.log}
+}
+
+// downloadLogin is the login lookup of a toolchain's download (toolchain.InstallOptions.Login) whose
+// catalog the pack host serves: jkd's store, then that pack's creds/lookup.
+func (p *Pipeline) downloadLogin(host func() (*pack.Host, error)) func(ctx context.Context, realm, rawURL string) (string, error) {
+	return func(ctx context.Context, realm, rawURL string) (string, error) {
+		h, err := host()
+		if err != nil {
+			return "", err
+		}
+		return p.loginFrom(ctx, h, realm, rawURL)
+	}
+}
+
+// catalogPack is what loginFrom asks of a *pack.Host.
+type catalogPack interface {
+	Name() string
+	Describe(ctx context.Context) (protocol.Descriptor, error)
+	Call(ctx context.Context, method string, params, result any) error
+}
+
+// loginFrom is the Authorization header for a request to rawURL under realm: jkd's store's login,
+// else h's; "" when neither holds one.
+func (p *Pipeline) loginFrom(ctx context.Context, h catalogPack, realm, rawURL string) (string, error) {
+	asker := &credsAsker{ttl: time.Minute, now: time.Now, known: map[string]askedLogin{},
+		lookup: func(ctx context.Context, _ string, q protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
+			var r protocol.CredsLookupResult
+			desc, err := h.Describe(ctx)
+			if err == nil && slices.Contains(desc.Methods, "creds/lookup") {
+				err = h.Call(ctx, "creds/lookup", q, &r)
+			}
+			return r, err
+		}}
+	l := logins{store: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: asker, log: p.log}
+	cred, ok, err := l.find(pack.WithPack(ctx, h.Name()), realm, rawURL)
+	if !ok {
+		return "", err
+	}
+	return cred.Authorization(), nil
 }
 
 // find is the login for a request to rawURL under realm: ok false when there is none, with err
