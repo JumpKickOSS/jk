@@ -21,7 +21,7 @@ func TestRestoreNew(t *testing.T) {
 	for rel := range files {
 		paths = append(paths, filepath.Join(base, filepath.FromSlash(rel)))
 	}
-	r, err := f.cache.StoreFiles(ctx, f.spec("restore-new"), base, paths)
+	r, err := f.cache.StoreFiles(ctx, f.spec("restore-new"), base, filesAt(paths...))
 	if err != nil {
 		t.Fatal(err)
 	}

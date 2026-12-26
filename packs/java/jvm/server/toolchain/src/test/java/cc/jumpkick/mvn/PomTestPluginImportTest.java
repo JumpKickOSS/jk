@@ -62,7 +62,7 @@ class PomTestPluginImportTest {
                 .anyMatch(m -> m.startsWith("maven-failsafe-plugin <argLine> -Xmx2g:")
                         && m.contains("merge it into [java.test] jvm-args"));
         assertThat(messages).anyMatch(m -> m.startsWith("jacoco-maven-plugin:") && m.contains("jk test -T"));
-        assertThat(messages).noneMatch(m -> m.contains("skips tests"));
+        assertThat(messages).noneMatch(m -> m.contains("suite skipped"));
         assertThat(messages)
                 .as("surefire, failsafe and jacoco each have their own rows, never the generic one")
                 .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
@@ -146,7 +146,7 @@ class PomTestPluginImportTest {
         assertThat(messages)
                 .anyMatch(
                         m -> m.startsWith("maven-surefire-plugin <groups> fast & !flaky: tag expression not imported"));
-        assertThat(messages).anyMatch(m -> m.contains("skips tests") && m.contains("jk build -S"));
+        assertThat(messages).anyMatch(m -> m.contains("skipTests") && m.contains("suite skipped"));
         assertThat(JkBuildRenderer.render(result.jkBuild())).doesNotContain("[test]");
     }
 
@@ -264,11 +264,11 @@ class PomTestPluginImportTest {
                 .containsExactly(
                         Map.entry("java.util.logging.config.file", "target/classes/logging.properties"),
                         Map.entry("data.dir", "."),
-                        Map.entry("shared.conf", outside.toString()),
                         Map.entry("mode", "test"));
         assertThat(TestImporters.messages(result))
-                .anyMatch(m -> m.startsWith("`maven-surefire-plugin` system property shared.conf=" + outside
-                        + " is an absolute path outside the module"))
+                .anyMatch(m -> m.startsWith("maven-surefire-plugin system property shared.conf names a path on this"
+                        + " machine and is not imported"))
+                .noneMatch(m -> m.contains(outside.toString()))
                 .noneMatch(m -> m.contains("java.util.logging.config.file"))
                 .noneMatch(m -> m.contains("data.dir"));
     }

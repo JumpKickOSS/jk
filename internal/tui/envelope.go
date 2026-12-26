@@ -138,7 +138,7 @@ func (c *Console) Diagnostic(d protocol.Diagnostic, verbose bool) {
 	machine := c.machine
 	c.mu.Unlock()
 	if machine != nil {
-		_ = machine.EmitObject("diagnostic", d)
+		_ = machine.Emit("diagnostic", output.F("diagnostic", d)) // as a job's diagnostic event names it
 		return
 	}
 	if !humanSees(d.Severity, verbose) {

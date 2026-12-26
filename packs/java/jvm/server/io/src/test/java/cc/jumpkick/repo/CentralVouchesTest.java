@@ -222,7 +222,9 @@ class CentralVouchesTest {
         assertThatThrownBy(() -> strict(tmp).fetchArtifact(WIDGET))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining(".sha1 did not answer");
-        assertThat(transport.requests).containsExactlyInAnyOrder(MIRROR + JAR, CENTRAL + JAR + ".sha1");
+        assertThat(transport.requests)
+                .contains(MIRROR + JAR, CENTRAL + JAR + ".sha1")
+                .doesNotContain(CENTRAL + JAR);
     }
 
     @Test

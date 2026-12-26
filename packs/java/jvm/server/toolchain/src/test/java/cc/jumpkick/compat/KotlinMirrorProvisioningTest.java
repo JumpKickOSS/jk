@@ -57,7 +57,7 @@ class KotlinMirrorProvisioningTest {
                 KotlinResolver.distributionFor(version),
                 new ToolRegistry(tmp.resolve("tools")),
                 new Http(),
-                new ToolProvisioning.Policy(true, false, false),
+                new ToolProvisioning.Policy(true, false),
                 recorder);
 
         assertThat(result.source()).isEqualTo(ToolProvisioning.Result.Source.DOWNLOADED);

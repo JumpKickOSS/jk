@@ -4,14 +4,13 @@ package cc.jumpkick.resolver;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.EffectivePom;
 import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.Pom;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,30 +41,44 @@ public final class NaiveResolver implements Resolver {
     @Override
     public Resolution resolve(List<Dependency> roots) throws IOException, InterruptedException {
         Map<String, Pick> picked = new HashMap<>();
-        Deque<WorkItem> work = new ArrayDeque<>();
+        List<WorkItem> work = new ArrayList<>();
         for (Dependency root : roots) {
             work.add(new WorkItem(root.module(), extractVersion(root.version())));
         }
 
         while (!work.isEmpty()) {
-            WorkItem item = work.poll();
-            Pick existing = picked.get(item.module);
-            if (existing != null && Versions.compare(existing.version, item.version) >= 0) {
-                continue; // already at >= this version; nothing to do
+            // One depth of the walk: the POMs a one-at-a-time walk would read of it, read at once
+            // and taken in the order asked.
+            List<WorkItem> depth = new ArrayList<>();
+            Map<String, String> highest = new HashMap<>();
+            for (WorkItem item : work) {
+                String at = highest.get(item.module);
+                Pick existing = picked.get(item.module);
+                if (at == null && existing != null) at = existing.version;
+                if (at != null && Versions.compare(at, item.version) >= 0) continue; // nothing to do
+                highest.put(item.module, item.version);
+                depth.add(item);
             }
-            EffectivePom pom = pomBuilder.build(toCoord(item));
-            List<String> transitiveCoords = new ArrayList<>();
-            Map<String, String> declared = new LinkedHashMap<>();
-            for (Pom.Dep dep : pom.dependencies()) {
-                if (dep.optional()) continue;
-                if (!shouldFollow(dep.scope())) continue;
-                if (dep.version() == null || dep.version().isBlank()) continue;
-                String ref = dep.module() + "@" + dep.version();
-                transitiveCoords.add(ref);
-                declared.put(ref, dep.version());
-                work.add(new WorkItem(dep.module(), dep.version()));
+            work.clear();
+            List<ArtifactFanOut.Fetch<EffectivePom>> reads = new ArrayList<>(depth.size());
+            for (WorkItem item : depth) reads.add(() -> pomBuilder.build(toCoord(item)));
+            List<EffectivePom> poms = ArtifactFanOut.concurrently(reads);
+            for (int i = 0; i < depth.size(); i++) {
+                WorkItem item = depth.get(i);
+                EffectivePom pom = poms.get(i);
+                List<String> transitiveCoords = new ArrayList<>();
+                Map<String, String> declared = new LinkedHashMap<>();
+                for (Pom.Dep dep : pom.dependencies()) {
+                    if (dep.optional()) continue;
+                    if (!shouldFollow(dep.scope())) continue;
+                    if (dep.version() == null || dep.version().isBlank()) continue;
+                    String ref = dep.module() + "@" + dep.version();
+                    transitiveCoords.add(ref);
+                    declared.put(ref, dep.version());
+                    work.add(new WorkItem(dep.module(), dep.version()));
+                }
+                picked.put(item.module, new Pick(item.version, transitiveCoords, declared));
             }
-            picked.put(item.module, new Pick(item.version, transitiveCoords, declared));
         }
 
         Map<String, Resolution.ResolvedModule> out = new TreeMap<>();

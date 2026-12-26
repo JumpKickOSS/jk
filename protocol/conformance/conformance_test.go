@@ -44,7 +44,7 @@ type pending struct {
 
 // The scenarios the plan requires; each must exist.
 var required = []string{
-	"handshake", "ping", "status", "cancel", "suspend", "build-stream", "pack-describe-plan", "worker-execute",
+	"handshake", "ping", "status", "cancel", "suspend", "build-stream", "pack-describe-plan", "pack-image", "worker-execute",
 }
 
 func TestTranscripts(t *testing.T) {

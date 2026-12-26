@@ -73,7 +73,7 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 			args.Value("<REGISTRY>", "Push to this registry over the manifest's", "-U", "--registry"),
 			args.Value("<TAG>", "Tag the image so over the manifest's", "-W", "--tag"),
 			args.Value("<PATH>", "Write the image as an archive instead of pushing it (here, else beside the member's outputs)", "-Z", "--tarball").WithFallback(""),
-			args.Value("<EXE>", "Load into this local container engine (when neither --registry nor --tarball)", "-X", "--docker-executable"),
+			args.Value("<EXE>", "Load into this local container engine (when neither --registry nor --tarball)", "-X", "--engine"),
 			args.Flag("Sign the pushed image", "--sigstore"))
 	}
 	if verb == "format" {
@@ -112,7 +112,7 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 		if verb == "run" && code == tui.ExitOK && c.program != nil {
 			// The build's console and the daemon connection are closed: the program gets the
 			// terminal to itself.
-			return c.runProgram(c.program, inv.Positionals())
+			return c.runProgram(inv, c.program, inv.Positionals())
 		}
 		return code
 	}
@@ -194,7 +194,7 @@ func (c *client) buildRequest(inv *args.Invocation) *protocol.BuildRequest {
 				r.Image.Tarball = absPath(c, inv, strings.TrimSpace(v))
 			}
 		}
-		if v, ok := inv.Value("docker-executable"); ok {
+		if v, ok := inv.Value("engine"); ok {
 			r.Image.Engine = strings.TrimSpace(v)
 		}
 	}
@@ -484,12 +484,16 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 		params.Env["JK_TOOLCHAIN_DOWNLOAD"], params.Env["JK_TOOLCHAIN_DOWNLOAD_FROM"] = s.Value.Raw, s.Value.Where
 	}
 	if t := params.Build.Tests; t != nil && t.Debug != "" {
-		addr, opts, _ := strings.Cut(t.Debug, ",")
+		addr, how, _ := strings.Cut(t.Debug, ",")
 		line := "Debugger listening on " + addr
-		if !strings.Contains(opts, "suspend=n") {
+		if !strings.Contains(how, "suspend=n") {
 			line += " - the test JVM waits for a debugger to attach"
 		}
-		fmt.Fprintln(c.stderr, line)
+		if d.Machine {
+			_ = opts.Printer.Emit("hint", output.F("text", line))
+		} else {
+			fmt.Fprintln(c.stderr, line) // now, though an agent's lines are held: the JVM waits
+		}
 	}
 	if verb == "run" {
 		if pos := inv.Positionals(); len(pos) > 0 {
@@ -532,8 +536,7 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	if verb == "run" && code == tui.ExitOK {
 		c.program = outcome.Run
 		if c.program == nil {
-			_, _ = io.WriteString(c.stderr, "jk: the daemon built nothing to run\n")
-			return tui.ExitFailure
+			return c.failAlone(inv, "Run", "the daemon built nothing to run", tui.ExitFailure)
 		}
 	}
 	return code

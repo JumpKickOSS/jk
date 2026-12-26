@@ -170,7 +170,7 @@ Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 (`TestGoRefactor`); delete for Go is not tested end to end; Go's rules
 declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not available for Go.
 
-**Changing a function's parameters**: `jk code signature <address> <param>…`, MCP `signature`\*
+**Changing a function's parameters**: `jk code signature <address> <param>…`, MCP `signature`
 (`address`, `params`, `check`). The params are the new list in order; each is one of:
 
 - an old parameter's name, or its position from 1 (a destructured one has no name): kept as
@@ -204,24 +204,25 @@ not. A body that reads the new name, outside any declaration of its own that is 
 is refused, naming what the use reads where jk knows (`… reads why at src/lib.ts:5, which names
 the constant src/use.b at src/use.ts:4`), else saying jk cannot tell, with the remedy: take that
 use out and put it back after the call. TypeScript and JavaScript
-(`e2e/signature_test.go` `TestNodeTSSignature`) and Go (`TestGoSignature`); not Java yet.
+(`e2e/signature_test.go` `TestNodeTSSignature`), Go (`TestGoSignature`) and Java
+(`e2e/javasignature_test.go` `TestJavaSignature`); not Kotlin, Groovy or Scala.
 Constructors are refused, and documentation comments (`@param`) are not edited.
 
 ## What is missing
 
 - **Extract interface** is a `jk code` verb and an MCP tool card, but jkd's engine does not serve
   it (`internal/refactor/engine.go`, `Available`): it answers that it is not available. No
-  instance move, type move or package rename.
+  instance method moves through a field or parameter (`jk code move --via` is refused).
 - **Kotlin, Groovy and Scala** have no syntactic extractor in `internal/graph/extract/syntactic`
   (Go, Java, TS, TSX, JS only): Kotlin's and Groovy's facts come from the classes their compile
   wrote, and an edited file is unread until the next build; Scala has none. A Groovy field another
   member's compile does not write is still graded `inferred` unless it is `final`: the other
   compiles' facts are not checked for writes of it.
-- **Anchors**: routes come only from OpenAPI documents, tables and columns only from SQL files
-  (`packs/sql`), ports only from manifests, compose files and container build files; code-side
-  uses of a route, a port or an image are not extracted, nor JSON and bean properties
-  (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown
-  in its usages.
+- **Anchors**: routes come from OpenAPI documents and from the calls in code that register or
+  request them, but one registered or requested through a helper function can be missed; tables and
+  columns come only from SQL files (`packs/sql`), ports only from manifests, compose files and
+  container build files. JSON and bean properties are not extracted (`docs/plan.md`, Phase 4). A
+  field's or type's anchors are not shown in its usages.
 - Affected tests for Java from exact facts and test-read records are not done; `build/affected`
   answers from the graph's impact.
 - Coverage is not by module: one Go file with type errors anywhere makes every Go answer not

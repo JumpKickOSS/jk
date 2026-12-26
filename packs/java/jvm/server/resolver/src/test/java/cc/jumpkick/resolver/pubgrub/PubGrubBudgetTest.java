@@ -14,6 +14,31 @@ import org.junit.jupiter.api.Timeout;
 
 class PubGrubBudgetTest {
 
+    /** A solve that is cancelled ends in its loops too, where no read would notice the interrupt. */
+    @Test
+    void a_cancelled_solve_ends_without_a_read() {
+        PackageSource src = InMemoryPackageSource.builder().version("a", "1.0").build();
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> new PubGrubSolver(src, 1000, 0)
+                            .solve("root", "1.0", List.of(Term.positive("a", VersionSet.exact("1.0")))))
+                    .isInstanceOf(InterruptedException.class);
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    /** A derived incompatibility's parents are a graph as large as the solve: a message names it and stops. */
+    @Test
+    void an_incompatibility_does_not_print_its_derivation() {
+        Incompatibility inco = new Incompatibility(
+                List.of(Term.positive("a", VersionSet.exact("1.0"))), new Incompatibility.Cause.BudgetExceeded("x"));
+        for (int i = 0; i < 100_000; i++) {
+            inco = new Incompatibility(inco.terms(), new Incompatibility.Cause.Derived(inco, inco));
+        }
+        assertThat(inco.toString()).endsWith("(because derived)").hasSizeLessThan(200);
+    }
+
     @Test
     void exceeds_max_decisions() {
         // Deep chain forces many decisions.

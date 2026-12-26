@@ -23,16 +23,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ToolRegistry {
 
-    /**
-     * The {@code jk mvn} / {@code jk gradle} option that installs an archive no checksum vouches
-     * for and records its digest ({@link #acceptedDigest}); here, on the client-safe leaf, because
-     * the CLI parses it and the engine's installer honours it.
-     */
-    public static final String ACCEPT_FLAG = "--accept-unverified-tool";
-
-    /** The environment spelling of {@link #ACCEPT_FLAG}, for a CI step that cannot edit the command. */
-    public static final String ACCEPT_ENV = "JK_ACCEPT_UNVERIFIED_TOOL";
-
     /** Prefix of the tree an install unpacks into beside its version dir; never an installed version. */
     public static final String STAGE_PREFIX = "jk-tool-stage-";
 
@@ -76,15 +66,6 @@ public final class ToolRegistry {
     }
 
     /**
-     * Where the digest of an archive accepted without a publisher's checksum is recorded: {@code
-     * <toolsRoot>/<slug>/<version>.accepted.sha256}, beside the install directory it vouches for,
-     * so it survives a purge of that directory and the next download is verified against it.
-     */
-    public Path acceptedDigest(BuildTool tool, String version) {
-        return toolsRoot.resolve(tool.slug()).resolve(requireVersion(version) + ".accepted.sha256");
-    }
-
-    /**
      * The family directory of distributions whose URL a repository chose: {@code <slug>-wrapper},
      * beside {@code <slug>}, never among the tool's own versions.
      */
@@ -101,12 +82,6 @@ public final class ToolRegistry {
         String key = dist.installKey();
         if (key == null) return installDir(dist.tool(), dist.version());
         return toolsRoot.resolve(wrapperFamily(dist.tool())).resolve(requireVersion(key));
-    }
-
-    /** {@link #acceptedDigest(BuildTool, String)} beside {@link #installDir(ToolDistribution)}. */
-    public Path acceptedDigest(ToolDistribution dist) {
-        Path dir = installDir(dist);
-        return dir.resolveSibling(dir.getFileName() + ".accepted.sha256");
     }
 
     /**

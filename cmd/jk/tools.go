@@ -43,6 +43,12 @@ func (c *client) toolCommands() []*args.Command {
 			Options: []args.Opt{
 				args.Flag("Include all process environment keys (not only .env and JK_*)", "-A", "--all"),
 				args.Flag("Print the .env values this shell lacks as commands it can evaluate", "-e", "--export"),
+				args.Value("<SHELL>", "The shell --export writes for: "+strings.Join(exportShells, ", ")+" (default: sh; on Windows pwsh, or sh where SHELL is set)", "-s", "--shell").Validate(func(v string) string {
+					if slices.Contains(exportShells, v) {
+						return ""
+					}
+					return "--shell must be " + strings.Join(exportShells, ", ") + ": " + v
+				}),
 			},
 			Run: c.cmdEnv,
 		},
@@ -149,7 +155,7 @@ func (c *client) cmdEnv(_ context.Context, inv *args.Invocation) int {
 	if err != nil {
 		return c.fail(con, "Env", err.Error())
 	}
-	root := workspaceRoot(dir)
+	root := c.workspaceRoot(dir)
 	wsFile, modFile := filepath.Join(root, ".env"), filepath.Join(dir, ".env")
 	ws, mod := secrets.ReadDotEnv(wsFile), secrets.ReadDotEnv(modFile)
 	if root == dir {
@@ -163,7 +169,11 @@ func (c *client) cmdEnv(_ context.Context, inv *args.Invocation) int {
 	}
 	if inv.IsSet("export") {
 		con.Script()
-		fmt.Fprint(c.stdout, exportLines(mergeEnv(ws, mod), process, c.windows))
+		shell := value(inv, "shell")
+		if shell == "" {
+			shell = defaultExportShell(c.windows, process["SHELL"])
+		}
+		fmt.Fprint(c.stdout, exportLines(mergeEnv(ws, mod), process, shell))
 		return tui.ExitOK
 	}
 	names := map[string]bool{}
@@ -193,22 +203,27 @@ func (c *client) cmdEnv(_ context.Context, inv *args.Invocation) int {
 	verbose := c.boolSetting(inv, "verbose")
 	var rows []envRow
 	for _, name := range sorted {
-		r := envRow{Name: name}
+		_, inMod := mod[name]
+		_, inWs := ws[name]
+		// A name says what it holds whichever layer sets it: jk's own logins, a credential's name,
+		// and whatever a .env file keeps out of the tree.
+		r := envRow{Name: name, Secret: inMod || inWs || secrets.Own(name) || secrets.LooksSecret(name)}
 		if v, ok := process[name]; ok {
 			r.Value, r.Source = v, "shell"
+			if r.Secret {
+				r.Value = secrets.Mask
+			}
 			if fv, ok := mod[name]; ok {
 				r.Shadowed, r.Source = fv, "shell (shadows "+label(modFile, dir, "member")+")"
 			} else if fv, ok := ws[name]; ok {
 				r.Shadowed, r.Source = fv, "shell (shadows "+label(wsFile, root, "workspace")+")"
 			}
-		} else if _, ok := mod[name]; ok {
-			r.Value, r.Source, r.Secret = secrets.Mask, label(modFile, dir, "member"), true
-		} else if _, ok := ws[name]; ok {
-			r.Value, r.Source, r.Secret = secrets.Mask, label(wsFile, root, "workspace"), true
+		} else if inMod {
+			r.Value, r.Source = secrets.Mask, label(modFile, dir, "member")
 		} else {
-			r.Source = "(unset)"
+			r.Value, r.Source = secrets.Mask, label(wsFile, root, "workspace")
 		}
-		if r.Shadowed != "" && len(r.Shadowed) >= secrets.MinLength {
+		if r.Shadowed != "" {
 			r.Shadowed = secrets.Mask
 		}
 		if !verbose {
@@ -265,9 +280,22 @@ func mergeEnv(ws, mod map[string]string) map[string]string {
 	return out
 }
 
-// exportLines is one shell command per .env value the shell lacks: export NAME='value', or
-// set "NAME=value" for cmd.exe (which cannot hold a multi-line value, so it skips one).
-func exportLines(values, process map[string]string, windows bool) string {
+// exportShells are the shells jk env --export writes for: hook-env's, sh, and Windows' cmd.
+var exportShells = append([]string{"sh", "cmd"}, shells...)
+
+// defaultExportShell is the shell --export writes for when none is named: the POSIX form, which
+// bash and zsh read, and on Windows PowerShell's, unless SHELL is set, as Git's bash sets it.
+func defaultExportShell(windows bool, shell string) string {
+	if windows && shell == "" {
+		return "pwsh"
+	}
+	return "sh"
+}
+
+// exportLines is one command of shell's per .env value the shell lacks; cmd's is
+// set "NAME=value", which cannot hold a multi-line value, so it skips one.
+func exportLines(values, process map[string]string, shell string) string {
+	syntax, known := syntaxFor(shell)
 	names := make([]string, 0, len(values))
 	for k := range values {
 		names = append(names, k)
@@ -279,7 +307,7 @@ func exportLines(values, process map[string]string, windows bool) string {
 		if _, ok := process[k]; ok {
 			continue
 		}
-		if windows {
+		if !known {
 			// cmd has no quoting a value can survive: a `"` ends `set "…"` and what follows runs
 			// (`&`, `|`), and `%` expands. A .env file comes with the repository, so such a value
 			// is left out, saying so, never written where cmd would read it.
@@ -290,29 +318,29 @@ func exportLines(values, process map[string]string, windows bool) string {
 			b.WriteString(`set "` + k + "=" + v + "\"\n")
 			continue
 		}
-		b.WriteString("export " + k + "='" + strings.ReplaceAll(v, "'", `'\''`) + "'\n")
+		b.WriteString(syntax.set(k, v) + "\n")
 	}
 	return b.String()
 }
 
 // workspaceRoot is the workspace dir belongs to: the outermost directory at or above it whose
-// jk.toml has a [workspace] table, else the nearest directory with a jk.toml, else dir.
-func workspaceRoot(dir string) string {
+// jk.toml has a [workspace] table, else the nearest directory with a jk.toml, else dir. The climb is
+// clientcfg.Projects': below any ceiling, past another user's files.
+func (c *client) workspaceRoot(dir string) string {
+	ceil, _ := c.env(clientcfg.CeilingEnv)
 	nearest, root := "", ""
-	for d := dir; ; {
-		if b, err := os.ReadFile(filepath.Join(d, clientcfg.Manifest)); err == nil {
-			if nearest == "" {
-				nearest = d
-			}
-			if strings.Contains(string(b), "[workspace]") {
-				root = d
-			}
+	for p := range clientcfg.Projects(dir, ceil) {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
 		}
-		parent := filepath.Dir(d)
-		if parent == d {
-			break
+		d := filepath.Dir(p)
+		if nearest == "" {
+			nearest = d
 		}
-		d = parent
+		if strings.Contains(string(b), "[workspace]") {
+			root = d
+		}
 	}
 	return firstNonEmpty(root, nearest, dir)
 }
@@ -665,7 +693,7 @@ func (c *client) cmdMcp(ctx context.Context, inv *args.Invocation) int {
 		return tui.ExitSoftware
 	}
 	project := ""
-	if r := workspaceRoot(dir); r != dir || fileExists(filepath.Join(dir, clientcfg.Manifest)) {
+	if r := c.workspaceRoot(dir); r != dir || fileExists(filepath.Join(dir, clientcfg.Manifest)) {
 		project = r
 	} else {
 		// No jk.toml: a project a pack recognises by its own files (a go.mod) is found by the

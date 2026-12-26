@@ -299,32 +299,16 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 		return tui.ExitFailure
 	}
 	con.Close()
-	wants := func(pkg string) bool {
-		if len(named) == 0 {
-			return true
-		}
-		for _, n := range named {
-			if pkg == n || strings.HasSuffix(pkg, ":"+n) || strings.HasSuffix(pkg, ":"+strings.TrimPrefix(n, "maven:")) {
-				return true
-			}
-		}
-		return false
-	}
-	var moved, relock []string
+	var moved, relock, said []string
 	for _, m := range r.Members {
 		p := protocol.DepsEditParams{Update: true, Member: m.Member, DryRun: inv.IsSet("dry-run"), Offline: c.boolSetting(inv, "offline")}
 		for _, u := range m.Updates {
-			to := u.Compatible
-			if inv.IsSet("major") {
-				to = u.Latest
-			}
-			// Only an exact pin moves in the manifest; a range or latest floats on the relock.
-			if !u.Direct || to == "" || u.Selector != u.Current || !wants(u.Package) {
+			to := u.Move(named, inv.IsSet("major"))
+			if to == "" {
 				continue
 			}
 			sc, _, _ := strings.Cut(u.Scope, ",")
 			p.Add = append(p.Add, protocol.DepChange{Package: u.Package, Version: to, Scope: sc})
-			moved = append(moved, u.Package)
 		}
 		if len(p.Add) == 0 {
 			continue
@@ -335,7 +319,10 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 			econ.Close()
 			return ecode
 		}
-		econ.Out(er.Declared...)
+		// A version the workspace shares is one line, whichever members use it.
+		econ.Out(slices.DeleteFunc(slices.Clone(er.Declared), func(line string) bool { return slices.Contains(said, line) })...)
+		said = union(said, er.Declared)
+		moved = union(moved, er.Changed)
 		relock = union(relock, er.Relock)
 		failed := c.depsProblems(econ, inv, er.Diagnostics)
 		econ.Close()

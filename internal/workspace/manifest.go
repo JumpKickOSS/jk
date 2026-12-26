@@ -224,7 +224,7 @@ func (m *Manifest) Claimed() []string {
 
 // PackTables is what member/read carries for pack, keyed by dotted name: the pack's own table and
 // subtrees (java, workspace.java, profiles.ci.java), and the shared lanes every pack of a member
-// reads (test, publish, format: the neutral halves of what the packs run). Nil when there is none
+// reads (test, publish, format, image: the neutral halves of what the packs run). Nil when there is none
 // of either.
 func (m *Manifest) PackTables(pack string) map[string]any {
 	var out map[string]any

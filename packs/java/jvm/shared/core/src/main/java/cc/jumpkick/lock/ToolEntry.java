@@ -23,8 +23,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A tool fetched as a runtime closure is a closure row: its root's coordinate, the other roots
  * resolved {@link #with} it, the BOM it is {@link #managedBy}, and every jar of the resolved
- * {@link #closure} as a coordinate ({@code group:artifact:version[:classifier][!type]}), sorted.
- * It carries no digest: each jar is an artifact row of its own.
+ * {@link #closure} ({@link ClosureJar}), sorted. It carries no digest: each jar is an artifact row
+ * of its own.
  *
  * <p>A closure a plugin resolves itself ({@code [[contribute.lock-closure]]}) is a resolved row: the
  * {@link #resolvedBy} plugin and closure name ({@code quarkus/deployment}), the {@link #inputs}
@@ -197,11 +197,11 @@ public record ToolEntry(
 
     /** A runtime closure rooted at {@code root}, with {@code with} and {@code managedBy} as resolved. */
     public static ToolEntry closureOf(
-            Coordinate root, List<Coordinate> with, @Nullable String managedBy, List<Coordinate> jars) {
+            Coordinate root, List<Coordinate> with, @Nullable String managedBy, List<ClosureJar> jars) {
         List<String> withSpecs = new ArrayList<>();
         for (Coordinate w : with) withSpecs.add(w.toString());
         List<String> jarSpecs = new ArrayList<>();
-        for (Coordinate jar : jars) jarSpecs.add(jar.toString());
+        for (ClosureJar jar : jars) jarSpecs.add(jar.toString());
         return new ToolEntry(
                 root.module(),
                 root.version(),
@@ -279,6 +279,11 @@ public record ToolEntry(
             out.put(Coordinate.parse(file.substring(0, at)), file.substring(at + " sha256:".length()));
         }
         return out;
+    }
+
+    /** A closure row's jars, sorted; empty for any other row. */
+    public List<ClosureJar> closureJars() {
+        return isClosure() ? closure.stream().map(ClosureJar::parse).toList() : List.of();
     }
 
     /** The row of {@code rows} that {@link #isClosureOf} a tool's specs, or null when none is. */

@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
@@ -77,6 +78,9 @@ class GradleModelQueryTest {
         List<String> seen = Files.readAllLines(args);
         assertThat(seen).contains("--init-script", "--no-daemon", "--console=plain", ":jkImportModel");
         assertThat(seen).contains("-Pjk.import.plugins=java,org.springframework.boot");
+        // Isolated Projects, which a build may turn on, refuses to go on without the configuration cache.
+        assertThat(seen)
+                .contains("-Dorg.gradle.configuration-cache=false", "-Dorg.gradle.unsafe.isolated-projects=false");
         // No Kotlin daemon left behind by a build whose logic compiles while it configures.
         assertThat(seen)
                 .contains(
@@ -117,6 +121,31 @@ class GradleModelQueryTest {
                 .hasMessageContaining("Gradle exited 1")
                 .hasMessageContaining("Plugin [id: 'com.acme.house'] was not found")
                 .hasMessageNotContaining("--stacktrace");
+    }
+
+    /** The launcher is a script (gradle.bat on Windows): the JVM it started ends with it. */
+    @Test
+    void what_a_stopped_launcher_started_ends_with_it(@TempDir Path tmp) throws Exception {
+        Path child = tmp.resolve("child.pid");
+        Path launcher = script(tmp, """
+                #!/bin/sh
+                sleep 60 &
+                echo $! > "%s"
+                echo "started"
+                wait
+                """.formatted(child));
+        GradleModelQuery query = new GradleModelQuery(
+                (root, notes) -> new GradleModelQuery.Launch(List.of(launcher.toString()), null, "Gradle"),
+                tmp.resolve("tmp"),
+                Clock.SYSTEM,
+                1_500L);
+
+        assertThatThrownBy(() -> query.read(tmp, List.of("java"), ImportProgress.NONE))
+                .hasMessageStartingWith(PomImporter.BUDGET_EXCEEDED);
+        long pid = Long.parseLong(Files.readString(child).strip());
+        var orphan = ProcessHandle.of(pid);
+        if (orphan.isPresent()) orphan.get().onExit().get(10, TimeUnit.SECONDS);
+        assertThat(ProcessHandle.of(pid).filter(ProcessHandle::isAlive)).isEmpty();
     }
 
     @Test

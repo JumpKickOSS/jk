@@ -346,3 +346,27 @@ func TestExplicitActivation(t *testing.T) {
 		}
 	}
 }
+
+// A self-update leaves the pack payloads of the versions it keeps: a project held to an older one
+// still builds, offline too (release.Retain takes a payload with its version).
+func TestUpdateKeepsOtherVersionsPayloads(t *testing.T) {
+	home := t.TempDir()
+	digest := strings.Repeat("a", 64)
+	writeFile(t, filepath.Join(home, "packs", "demo", release.PayloadFile),
+		`{"pack":"demo","version":"1.0.3","archive":"`+release.PackArchiveName("demo", "1.0.3")+`","sha256":"`+digest+`","size":1}`)
+	for _, v := range []string{"1.0.1", "1.0.2", "1.0.3"} {
+		writeFile(t, filepath.Join(home, "pack-payloads", "demo", v, ".payload"), digest+"\n")
+	}
+	var out, errb bytes.Buffer
+	d := output.Decision{}
+	con := tui.NewConsole(&out, &errb, tui.ThemeFor(d.Out, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
+	(&client{}).updatePackPayloads(t.Context(), ownT(t, home), "http://127.0.0.1:1", con)
+	for _, v := range []string{"1.0.1", "1.0.2", "1.0.3"} {
+		if !fileExists(filepath.Join(home, "pack-payloads", "demo", v, ".payload")) {
+			t.Errorf("%s's payload was removed", v)
+		}
+	}
+	if said := out.String() + errb.String(); said != "" {
+		t.Errorf("said %q", said)
+	}
+}

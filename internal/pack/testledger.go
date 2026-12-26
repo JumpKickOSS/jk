@@ -418,7 +418,8 @@ func joinNames(names []string) string { return strings.Join(names, ", ") }
 const (
 	CodePassedOnRerun     = "core:test-passed-on-rerun"
 	CodeQuarantinedFailed = "core:test-quarantined-failed"
-	// CodeTestsNotRerun is the warning a test action that left settled containers out carries.
+	// CodeTestsNotRerun is the info diagnostic of a test action that left settled containers out:
+	// their results are replayed, so there is nothing to act on.
 	CodeTestsNotRerun = "core:tests-not-rerun"
 )
 
@@ -486,7 +487,7 @@ func (s *seenOuters) Event(e protocol.JobEvent) {
 func (x *Executor) settleTests(pa *PlannedAction, w *testWatch, prev ledger, key string, runErr error, leftOut []string, fresh bool) {
 	if len(leftOut) > 0 {
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-			Severity: protocol.SeverityWarning, Code: CodeTestsNotRerun,
+			Severity: protocol.SeverityInfo, Code: CodeTestsNotRerun,
 			Message: fmt.Sprintf("%d test %s passed earlier under the same inputs and %s not run again (their results are replayed; jk test --rerun runs every test)",
 				len(leftOut), map[bool]string{true: "container", false: "containers"}[len(leftOut) == 1], map[bool]string{true: "was", false: "were"}[len(leftOut) == 1])}})
 	}

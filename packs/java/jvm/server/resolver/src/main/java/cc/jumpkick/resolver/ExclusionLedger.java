@@ -135,27 +135,26 @@ final class ExclusionLedger {
     }
 
     /**
-     * Whether a decided package expanded under a set its converged set now disagrees with: an edge
-     * it pruned that the converged set keeps, or one it kept that the converged set prunes. The
-     * first happens when a clean path registers after the package was decided, the second when the
-     * path that registered the clean view was backtracked away from; neither surfaces as a solver
-     * conflict, so the solve must run again with the converged sets. False before a round has decided.
+     * The decided packages that expanded under a set their converged set now disagrees with: an edge
+     * pruned that the converged set keeps, or one kept that the converged set prunes. The first
+     * happens when a clean path registers after the package was decided, the second when the path
+     * that registered the clean view was backtracked away from; neither surfaces as a solver
+     * conflict, so the solve must run again with the converged sets. Empty before a round has decided.
      */
-    boolean anyExpansionStale() {
+    Set<String> staleExpansions() {
         Map<String, String> round = decided;
-        if (round == null) return false;
+        if (round == null) return Set.of();
+        Set<String> stale = new TreeSet<>();
         for (Map.Entry<String, String> e : round.entrySet()) {
             Expansion expansion = expansions.get(e.getKey() + "@" + e.getValue());
             if (expansion == null) continue;
             Set<String> converged = exclusionsFor(e.getKey());
-            for (String dep : expansion.filtered()) {
-                if (!isExcluded(dep, converged)) return true;
-            }
-            for (String dep : expansion.kept()) {
-                if (isExcluded(dep, converged)) return true;
+            if (expansion.filtered().stream().anyMatch(dep -> !isExcluded(dep, converged))
+                    || expansion.kept().stream().anyMatch(dep -> isExcluded(dep, converged))) {
+                stale.add(e.getKey());
             }
         }
-        return false;
+        return stale;
     }
 
     /**

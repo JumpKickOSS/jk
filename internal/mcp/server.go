@@ -503,7 +503,7 @@ func (s *Server) callTool(ctx context.Context, ex *exchange, m *message) (any, e
 // result flagged isError, and the text is cut to the backstop.
 func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, error) {
 	if why := s.refuseArgs(tool.Spec(), c); why != "" {
-		return ErrorText(withNewline(why)), nil
+		return ErrorText(WithNewline(why)), nil
 	}
 	if d, _ := c.Args["dir"].(string); strings.TrimSpace(d) != "" {
 		abs, err := c.ResolveDir(d)
@@ -530,9 +530,9 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		case errors.As(err, &e) && e.Code != CodeInvalidParams:
 			return Result{}, e
 		case e != nil:
-			res = ErrorText(withNewline(e.Message))
+			res = ErrorText(WithNewline(e.Message))
 		default:
-			res = ErrorText(withNewline(err.Error()))
+			res = ErrorText(WithNewline(err.Error()))
 		}
 	}
 	if len(res.Text) > s.opt.MaxTextBytes {
@@ -576,8 +576,9 @@ func (s *Server) refuseArgs(spec Spec, c *Call) string {
 	return argRefusal(spec, c.Args, pinned, c.BoundDir() != "")
 }
 
-func withNewline(s string) string {
-	if strings.HasSuffix(s, "\n") {
+// WithNewline is s ending in a line's end; an empty s stays empty.
+func WithNewline(s string) string {
+	if s == "" || strings.HasSuffix(s, "\n") {
 		return s
 	}
 	return s + "\n"

@@ -43,7 +43,7 @@ public final class JdkInventory {
     private static final String DEFAULT_KEY = "default";
     private static final String GRAAL_DEFAULT_KEY = "graal-default";
 
-    private static final KeyedLocks<String> JVM_LOCKS = new KeyedLocks<>();
+    static final KeyedLocks<String> JVM_LOCKS = new KeyedLocks<>();
 
     private final Path jdksRoot;
     private final Path file;
@@ -275,8 +275,14 @@ public final class JdkInventory {
      * prompt; one stat plus at most one parse serves defaultId/graalId/defaultHome/graalHome
      * together.
      */
-    private synchronized Snapshot snapshot() {
+    private Snapshot snapshot() {
+        // Before the monitor: a missing inventory is written under the file's lock, whose holder
+        // takes the monitor to drop the memo (writeLocked).
         ensureInventory();
+        return memoized();
+    }
+
+    private synchronized Snapshot memoized() {
         try {
             // One readAttributes, not isRegularFile-then-readAttributes: it answers presence, size and
             // mtime together, and this runs on every shell prompt via `jk hook-env`.

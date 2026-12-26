@@ -9,7 +9,7 @@
 // with its Java predecessor and the Java routes left out.
 //
 // Security, as the Java engine had it and in places stricter: loopback by default ([Listen]
-// refuses anything else unless asked); a bearer token on every /api route but /api/identity and on
+// refuses anything else unless asked); a bearer token on every /api route but /api/identity and /api/signin and on
 // every mounted handler, loopback included, compared in constant time and minted owner-only
 // ([LoadOrMintToken]); a Host check against DNS rebinding; a same-origin rule on every request
 // that carries an Origin or Sec-Fetch-Site (no CORS, ever); a body cap and body deadline; per-write

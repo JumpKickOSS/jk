@@ -28,13 +28,11 @@ class KotlinNullnessConsumerTest {
         Files.writeString(source, """
                 package consumer
 
-                import cc.jumpkick.plugin.build.ImageResult
                 import cc.jumpkick.plugin.ProjectFacts
                 import cc.jumpkick.plugin.protocol.PluginSpec
                 import java.nio.file.Path
 
                 fun workdir(spec: PluginSpec): Path? = spec.workdir()
-                fun imageReference(result: ImageResult): String? = result.reference()
                 fun mainClass(facts: ProjectFacts): String? = facts.mainClass()
                 """);
 

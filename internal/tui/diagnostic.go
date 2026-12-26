@@ -23,6 +23,8 @@ func DiagTitle(step, code string) string {
 	}
 	if key == "" || key == "composite" || key == "workspace" {
 		if code != "" && code != "workspace" {
+			// A person reads what it is, not whose code it is: core:unclaimed is Unclaimed.
+			code = code[strings.LastIndexByte(code, ':')+1:]
 			return titleCase(strings.NewReplacer("-", " ", "_", " ").Replace(code))
 		}
 		return "Build"

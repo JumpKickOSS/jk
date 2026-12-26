@@ -1311,7 +1311,7 @@ func (r UsagesResult) Text(budget int) string {
 		head += fmt.Sprintf("; %s: %d in main sources, %d in tests", count(len(holders), "holder"), len(holders)-tests, tests)
 	}
 	lines := []string{head + ".",
-		completeness(r.Tally, r.Coverage, r.gaps, "use it")}
+		r.Completeness()}
 	if l := r.declaredLine(); l != "" {
 		lines = append(lines, l)
 	}
@@ -2085,6 +2085,11 @@ func globMatch(glob, name string) bool {
 	return gi == len(glob)
 }
 
+// Completeness is the answer's completeness line, as UsagesResult's.
+func (r FindResult) Completeness() string {
+	return completeness(r.Tally, r.Coverage, r.gaps, "declare it")
+}
+
 // Text renders the matches under a budget of tokens.
 func (r FindResult) Text(budget int) string {
 	n := len(r.Anchors) + len(r.Decls)
@@ -2093,7 +2098,7 @@ func (r FindResult) Text(budget int) string {
 		head = fmt.Sprintf("%d matches", n)
 	}
 	// With no match, "0 matches" is as sure as the coverage: say how far it reaches.
-	lines := []string{head, completeness(r.Tally, r.Coverage, r.gaps, "declare it")}
+	lines := []string{head, r.Completeness()}
 	for _, a := range r.Anchors {
 		du := r.defs[a.ID]
 		row := graph.AnchorKindOf(a.ID) + "  " + a.ID
@@ -2242,6 +2247,18 @@ func FileOutline(g *graph.Graph, p string) OutlineResult {
 	return r
 }
 
+// Completeness is the answer's completeness line, as UsagesResult's: why the graph
+// holds no facts for a file it did not read, "" for one with no declarations.
+func (r OutlineResult) Completeness() string {
+	if r.NotRead != "" {
+		return notReadText(r.Path, r.NotRead, "declarations")
+	}
+	if len(r.Rows) == 0 {
+		return ""
+	}
+	return completeness(r.Tally, r.Coverage, r.gaps, "hold one")
+}
+
 // Text renders the outline under a budget of tokens: numbered declaration
 // headers, nested by indentation, the top-level ones with their range.
 func (r OutlineResult) Text(budget int) string {
@@ -2255,7 +2272,7 @@ func (r OutlineResult) Text(budget int) string {
 		return r.Path + " has no declarations."
 	}
 	lines := []string{fmt.Sprintf("%s  (%s)", r.Path, count(len(r.Rows), "declaration")),
-		completeness(r.Tally, r.Coverage, r.gaps, "hold one")}
+		r.Completeness()}
 	width := len(strconv.Itoa(r.Rows[len(r.Rows)-1].Node.Span.Line()))
 	for _, row := range r.Rows {
 		n := row.Node
@@ -2581,6 +2598,19 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 	return r
 }
 
+// Completeness is the answer's completeness line, as UsagesResult's: "" when nothing was found to
+// follow.
+func (r ImpactResult) Completeness() string {
+	if len(r.Seeds) == 0 {
+		return ""
+	}
+	what := "depend on it"
+	if r.Calls {
+		what = "call it"
+	}
+	return completeness(r.Tally, r.Coverage, r.gaps, what)
+}
+
 // Text renders the dependents by hop under a budget of tokens.
 func (r ImpactResult) Text(budget int) string {
 	if len(r.Seeds) == 0 {
@@ -2623,11 +2653,7 @@ func (r ImpactResult) Text(budget int) string {
 	} else {
 		head += fmt.Sprintf(", as far as the facts reach: the chain ends after %s.", count(deepest, "hop"))
 	}
-	what := "depend on it"
-	if r.Calls {
-		what = "call it"
-	}
-	lines := []string{head, completeness(r.Tally, r.Coverage, r.gaps, what)}
+	lines := []string{head, r.Completeness()}
 	if len(r.Dependents) == 0 {
 		return strings.Join(append(lines, "Nothing depends on it."), "\n")
 	}

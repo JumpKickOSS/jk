@@ -11,6 +11,7 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -66,6 +67,11 @@ record RequestGate(Admission admit, Consumer<IOException> failed) {
             public Optional<Body> fetchBody(URI uri, RepoCredential credential)
                     throws IOException, InterruptedException {
                 return send(() -> transport.fetchBody(uri, credential));
+            }
+
+            @Override
+            public void forgetMiss(URI uri, Instant asOf) {
+                transport.forgetMiss(uri, asOf);
             }
 
             @Override

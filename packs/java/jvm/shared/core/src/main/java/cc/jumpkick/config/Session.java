@@ -5,6 +5,7 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.WorkingDirectory;
 import cc.jumpkick.model.TestFailureMode;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * @param skipNode {@code --skip-node} / {@code JK_SKIP_NODE}: no node step runs
  * @param verifyCache {@code --verify-cache}: steps run for real and are held against the cache
  * @param io per-run byte accounting (network + local cache); shared by every copy of this session
- * @param revalidate version listings bypass their freshness window
+ * @param revalidate version listings kept from before this instant are asked for again
  * @param keyAudit {@code JK_KEY_AUDIT}: the build re-keys its steps once it succeeds
  */
 public record Session(
@@ -150,10 +151,11 @@ public record Session(
          */
         @With boolean javadoc,
         /**
-         * {@code jk update}, {@code jk outdated}: version listings skip their freshness window and
-         * revalidate with the repository (a conditional GET when validators exist).
+         * {@code jk update}, {@code jk outdated}: when the verb began. A version listing kept from
+         * before it is asked for again, however fresh; one asked since answers the rest of the verb.
+         * Null for every other verb, which trusts a listing for its window.
          */
-        @With boolean revalidate,
+        @With @Nullable Instant revalidate,
         /**
          * {@code JK_KEY_AUDIT}: once the build has succeeded, every step's key is taken again from
          * the tree it left and a key that moved is reported ({@code key-moved}), or fails the build.
@@ -336,7 +338,7 @@ public record Session(
                 false,
                 ReleaseVerb.NONE,
                 false,
-                false,
+                null,
                 KeyAuditMode.OFF);
     }
 

@@ -109,7 +109,7 @@ func TestFlagDiscipline(t *testing.T) {
 					// The budget is for jk's words. A path is data and as long as the machine makes it
 					// (a runner's temp directory), so a deep absolute path counts as a short one; a
 					// failure's line carries the system's own words (an OS error's text), never cut.
-					if strings.HasPrefix(l, "jk: ! ") {
+					if strings.HasPrefix(l, "jk: x ") {
 						continue
 					}
 					if c := term.Columns(deepPath.ReplaceAllString(l, "/p")); c > tui.PlainBudget {

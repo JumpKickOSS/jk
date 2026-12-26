@@ -55,7 +55,8 @@ jobs:
           set -euo pipefail
           # The keys the installers build in, unless the variable names others; until install.sh
           # names one, no release has been signed and there is nothing to verify.
-          export JK_RELEASE_KEYS="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
+          JK_RELEASE_KEYS=$(scripts/release/keys.sh)
+          export JK_RELEASE_KEYS
           if [ -z "$JK_RELEASE_KEYS" ]; then
             echo "::notice::install.sh builds in no release key yet: nothing to verify"
             exit 0

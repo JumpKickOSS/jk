@@ -2,6 +2,7 @@
 package cc.jumpkick.repo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.JkConfig;
@@ -12,11 +13,13 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.testing.LoopbackHttp;
 import cc.jumpkick.testing.MavenStub;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -276,5 +279,55 @@ class RepoGroupVersionsCacheTest {
                 </project>
                 """.formatted(group, artifact, version, name);
         Files.writeString(dir.resolve(artifact + "-" + version + ".pom"), body);
+    }
+
+    /**
+     * How many catalogs a query reads depends on the versions wanted; what one query wanted never
+     * changes what the next one is told.
+     */
+    @Test
+    void a_query_is_answered_alike_whatever_was_asked_before_it(@TempDir Path tmp) throws Exception {
+        RemoteStub first = new RemoteStub("first-order.example.test");
+        RemoteStub second = new RemoteStub("second-order.example.test");
+        new MavenStub(first.served).metadata("com.example", "lib", "1.0", "1.1");
+        new MavenStub(second.served).metadata("com.example", "lib", "1.5");
+        RepoGroup group = new RepoGroup(List.of(first.repo(tmp, "first"), second.repo(tmp, "second")));
+        Coordinate coord = Coordinate.of("com.example", "lib", "0");
+
+        List<String> floating = group.availableVersions(coord);
+        assertThat(floating).containsExactlyInAnyOrder("1.0", "1.1");
+        assertThat(group.availableVersions(coord, Set.of("1.5"), false)).contains("1.0", "1.1", "1.5");
+        assertThat(group.availableVersions(coord)).isEqualTo(floating);
+        String catalog = MavenStub.metadataPath("com.example", "lib");
+        assertThat(first.requestsFor(catalog)).as("each list is read once").isEqualTo(1);
+        assertThat(second.requestsFor(catalog)).isEqualTo(1);
+    }
+
+    /** One URL held to two policies is two questions: a file one group took unverified is refused to the other. */
+    @Test
+    void a_file_accepted_unverified_is_not_the_answer_of_a_group_that_does_not(@TempDir Path tmp) throws Exception {
+        RemoteStub remote = new RemoteStub("policy.example.test");
+        String pom = MavenStub.path("com.example", "lib", "1.0", ".pom");
+        remote.served.put(pom, MavenStub.emptyPom("com.example", "lib", "1.0").getBytes(StandardCharsets.UTF_8));
+        Coordinate lib = Coordinate.of("com.example", "lib", "1.0");
+        RepoGroup accepting = RepoGroup.of(policy(remote, tmp.resolve("a"), true));
+        RepoGroup strict = RepoGroup.of(policy(remote, tmp.resolve("b"), false));
+
+        assertThat(accepting.processIdentity()).isNotEqualTo(strict.processIdentity());
+        assertThat(accepting.tryFetchPom(lib)).isPresent();
+        assertThatThrownBy(() -> strict.tryFetchPom(lib)).isInstanceOf(MavenRepo.MissingChecksumException.class);
+    }
+
+    private static MavenRepo policy(RemoteStub remote, Path tmp, boolean allowUnverified) {
+        return MavenRepo.overTransport(
+                "remote",
+                remote.base,
+                remote,
+                new Cas(tmp.resolve("cas")),
+                RepoCredential.ANONYMOUS,
+                null,
+                false,
+                allowUnverified,
+                false);
     }
 }

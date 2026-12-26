@@ -322,7 +322,7 @@ func HasGuide(root string) bool {
 // a build does); unpaired markers are left alone, and so is a section of another form: an older
 // one is regenerated with every file jk agents wrote beside it (by the next job: beside the lock it
 // writes at this form, or alone in a root with no lock), never restamped alone, and a newer one is
-// not this jk's to write.
+// not this jk's to write. A section in a file outside the project is left too (refreshGuard).
 func RefreshGuide(root, section string) (Change, error) {
 	data, err := os.ReadFile(filepath.Join(root, GuideFile))
 	if err != nil {
@@ -383,8 +383,8 @@ func RemoveGuide(root string) (Change, error) {
 // repository that links CLAUDE.md to AGENTS.md, a dotfiles checkout's linked settings).
 func writeFile(path, text string) error { return writer{}.write(path, text) }
 
-// writer writes this package's files. guard, when set, is asked with the file's path right before
-// each write lands (the rename, cas.WriteFileAtomicIf): an error leaves the file as it was. A job's
+// writer writes this package's files. guard, when set, is asked with the file's path before each
+// write is staged, and again right before it lands (the rename, cas.WriteFileAtomicIf): an error leaves the file as it was. A job's
 // regeneration guards every write with the marker read again (regenGuard), so two jks meeting one
 // project never leave an older form over a newer one.
 type writer struct {
@@ -405,6 +405,13 @@ func (w writer) write(file, text string) error {
 	if w.plan != nil {
 		w.plan.entries = append(w.plan.entries, planned{file: file, text: text})
 		return nil
+	}
+	// Asked before the bytes are staged too: the staging file is made beside path, which may be
+	// outside the project by now.
+	if w.guard != nil {
+		if err := w.guard(file); err != nil {
+			return err
+		}
 	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(path); err == nil {
@@ -437,7 +444,7 @@ func (w writer) write(file, text string) error {
 		return nil
 	}
 	// Staged under the store's staging names, which no watch of the tree ever reports
-	// (fswatch.Skipped): the write is one rename, and its temp is no change.
+	// (fswatch.Poller): the write is one rename, and its temp is no change.
 	if err := cas.WriteFileAtomicIf(path, []byte(text), mode, ok); err != nil {
 		if undo != nil {
 			undo()

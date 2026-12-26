@@ -273,10 +273,10 @@ func TestJavaRootRepositoryServesTools(t *testing.T) {
 			return "[java.dependencies]\nantlr4-runtime = \"org.antlr:antlr4-runtime:4.13.2\"\n\n[java.antlr]\nvisitor = true\n"
 		}, map[string]string{"src/main/antlr4/lib/Calc.g4": "grammar Calc;\na : 'a' ;\n"}, []string{"build", "-S"}, nil, false},
 		{"coverage", []string{"org.jacoco"}, func(c *claims) {
-			c.module("org.jacoco", "org.jacoco.agent", "0.8.14")
-			c.file("org.jacoco", "org.jacoco.agent", "0.8.14", "org.jacoco.agent-0.8.14-runtime.jar")
-			c.module("org.jacoco", "org.jacoco.cli", "0.8.14")
-			c.file("org.jacoco", "org.jacoco.cli", "0.8.14", "org.jacoco.cli-0.8.14-nodeps.jar")
+			c.module("org.jacoco", "org.jacoco.agent", "0.8.16")
+			c.file("org.jacoco", "org.jacoco.agent", "0.8.16", "org.jacoco.agent-0.8.16-runtime.jar")
+			c.module("org.jacoco", "org.jacoco.cli", "0.8.16")
+			c.file("org.jacoco", "org.jacoco.cli", "0.8.16", "org.jacoco.cli-0.8.16-nodeps.jar")
 		}, func(*claims) string { return "[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n" }, map[string]string{
 			"src/main/java/lib/Main.java":     libMain,
 			"src/test/java/lib/MainTest.java": "package lib;\n\nclass MainTest {\n    @org.junit.jupiter.api.Test\n    void runs() {}\n}\n",
@@ -562,6 +562,32 @@ func TestJavaUsersClaimHoldsOverAProjects(t *testing.T) {
 			}
 			c.unasked("jk lock", r, g)
 		})
+	}
+}
+
+// TestJavaLockedRowOfABlockedRepository: a package a committed lock pins is not fetched from its
+// repository on a machine whose user blocked that one, and is where it is not blocked.
+func TestJavaLockedRowOfABlockedRepository(t *testing.T) {
+	const g = "com.claimed"
+	c := newClaims(t)
+	c.module(g, "dep", "1.0")
+	dir := c.workspace("\n[java.repositories.private]\nurl = \""+c.private.srv.URL+"/\"\n", "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+	e := c.home()
+	c.userClaims(e, g, "")
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	for _, blocked := range []bool{true, false} {
+		c.private.forget()
+		e, more := c.home(), ""
+		if blocked {
+			more = "blocked = true\n"
+		}
+		c.userClaims(e, g, more)
+		r := e.jk(dir, "build", "-S")
+		if got := c.private.of(g); (r.code != 0) != blocked || (len(got) == 0) != blocked {
+			t.Errorf("blocked %v: the repository was asked for %v\n%s", blocked, got, r)
+		}
 	}
 }
 

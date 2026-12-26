@@ -21,12 +21,12 @@ func TestLoginGranter(t *testing.T) {
 	const secret = "fake-secret-9f3c"
 	type asked struct{ realm, url, pack, env string }
 	var calls []asked
-	m := &Manager{cfg: Config{Login: func(ctx context.Context, realm, url string) (protocol.RegistryLogin, bool) {
+	m := &Manager{cfg: Config{Login: func(ctx context.Context, realm, url string) (protocol.RegistryLogin, bool, error) {
 		calls = append(calls, asked{realm, url, PackOf(ctx), JobEnvOf(ctx)["JK_REPO_CORP_PASSWORD"]})
 		if realm == "none" {
-			return protocol.RegistryLogin{}, false
+			return protocol.RegistryLogin{}, false, nil
 		}
-		return protocol.RegistryLogin{Scheme: "basic", Username: "ci", Secret: secret}, true
+		return protocol.RegistryLogin{Scheme: "basic", Username: "ci", Secret: secret}, true, nil
 	}}}
 	x := &Executor{m: m, opts: RunOptions{Env: []string{"JK_REPO_CORP_PASSWORD=" + secret}}}
 	pa := &PlannedAction{Pack: "acme", Action: protocol.Action{ID: "app:acme:step", Logins: []protocol.LoginRef{
@@ -134,12 +134,12 @@ func TestLoginsReachTheWorkerThatAskedAndNothingElse(t *testing.T) {
 	const secret = "fake-login-secret-71b2c9"
 	var asked int
 	w := newWS(t, nil, func(_ *ws, cfg *Config) {
-		cfg.Login = func(_ context.Context, realm, _ string) (protocol.RegistryLogin, bool) {
+		cfg.Login = func(_ context.Context, realm, _ string) (protocol.RegistryLogin, bool, error) {
 			asked++
 			if realm != "corp" {
-				return protocol.RegistryLogin{}, false
+				return protocol.RegistryLogin{}, false, nil
 			}
-			return protocol.RegistryLogin{Scheme: "basic", Username: "ci", Secret: secret}, true
+			return protocol.RegistryLogin{Scheme: "basic", Username: "ci", Secret: secret}, true, nil
 		}
 	})
 	opt := toypack.Options{Pack: "toy", Log: w.log, InProcess: true}

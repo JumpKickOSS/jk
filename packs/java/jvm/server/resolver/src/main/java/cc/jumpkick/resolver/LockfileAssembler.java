@@ -16,6 +16,7 @@ import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.MavenLayout;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.Pom;
+import cc.jumpkick.repo.PomParseException;
 import cc.jumpkick.repo.RepoArtifactResolver;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.SpdxLicenses;
@@ -447,25 +448,23 @@ final class LockfileAssembler {
             // Jar miss for a bare-GA dep whose POM packaging is aar: probe packaging
             // only on miss — the warm path stays probe-free — and rewrite to .aar
             // instead of silently writing a checksum-less row.
-            try {
-                if ("aar".equals(pomBuilder.build(coord).packaging())) {
-                    coord = new Coordinate(coord.group(), coord.artifact(), coord.version(), null, "aar");
-                    packageName = PackageId.of(coord.group(), coord.artifact(), "aar", "")
-                            .key();
-                    artifactFile = coord.artifact() + "-" + coord.version() + ".aar";
-                    hit = group.tryFetchArtifact(coord, abort).orElse(null);
-                }
-            } catch (Exception e) {
-                // no POM / unparseable — keep the jar coordinate
-                Log.debug("toArtifact: no POM / unparseable", e);
+            if (packagedAsAar(coord, pomBuilder)) {
+                coord = new Coordinate(coord.group(), coord.artifact(), coord.version(), null, "aar");
+                packageName =
+                        PackageId.of(coord.group(), coord.artifact(), "aar", "").key();
+                artifactFile = coord.artifact() + "-" + coord.version() + ".aar";
+                hit = group.tryFetchArtifact(coord, abort).orElse(null);
             }
         }
         if (hit != null) {
             source = sourceOf(group, hit.repo());
             checksum = "sha256:" + hit.fetched().sha256();
+            String build = buildFile(hit.repo(), mod, coord, checksum);
+            if (build != null) artifactFile = build;
         } else if (kept != null) {
             source = kept.source();
             checksum = kept.checksum();
+            if (kept.path() != null) artifactFile = kept.path();
         } else if (!kmpAlias && !pomOnly) {
             // a resolved package whose artifact 404s must not land as a checksum-less
             // lock row that ClasspathResolver silently drops. KMP aliases and packaging=pom
@@ -510,6 +509,17 @@ final class LockfileAssembler {
                 .withLicenses(licensesOf(coord, pomBuilder));
     }
 
+    /** Whether {@code coord}'s POM says {@code aar}; false when there is none or it does not read as one. */
+    private static boolean packagedAsAar(Coordinate coord, EffectivePomBuilder pomBuilder)
+            throws IOException, InterruptedException {
+        try {
+            return "aar".equals(pomBuilder.build(coord).packaging());
+        } catch (MavenRepo.ArtifactNotFoundException | PomParseException e) {
+            Log.debug("no POM names the packaging of " + coord, e);
+            return false;
+        }
+    }
+
     /**
      * The row of a package only {@code platforms} take. This host's build takes it: its artifact is
      * downloaded, as every row's is. Another platform's: the digest the replaced lock holds ({@link
@@ -527,6 +537,7 @@ final class LockfileAssembler {
             throws IOException, InterruptedException {
         String source;
         @Nullable String checksum;
+        @Nullable String file = null;
         Platform host = Platform.host();
         boolean ours = host != null && platforms.contains(host.word());
         Lockfile.Artifact kept = ours ? null : heldRow(mod, coord, group);
@@ -536,9 +547,11 @@ final class LockfileAssembler {
         if (kept != null) {
             source = kept.source();
             checksum = kept.checksum();
+            file = kept.path();
         } else if (published.isPresent()) {
             source = sourceOf(group, published.get().repo());
             checksum = "sha256:" + published.get().sha256();
+            file = buildFile(published.get().repo(), mod, coord, checksum);
         } else {
             RepoGroup.RepoFetched hit = null;
             IOException unasked = null;
@@ -554,6 +567,7 @@ final class LockfileAssembler {
             }
             source = sourceOf(group, hit.repo());
             checksum = "sha256:" + hit.fetched().sha256();
+            file = buildFile(hit.repo(), mod, coord, checksum);
         }
         if (tags.isEmpty()) tags = EnumSet.of(Scope.MAIN);
         return new Lockfile.Artifact(
@@ -561,7 +575,7 @@ final class LockfileAssembler {
                         mod.version(),
                         source,
                         checksum,
-                        null,
+                        file,
                         new ArrayList<>(tags),
                         mod.deps(),
                         constraints.pinnedBy(coord.group() + ":" + coord.artifact(), mod.version()),
@@ -570,11 +584,26 @@ final class LockfileAssembler {
                 .withPlatforms(platforms);
     }
 
+    /**
+     * The file a snapshot's row pins when its repository keeps each build under a name of its own
+     * ({@link MavenRepo#buildFile}): the next deploy leaves that file and its bytes as they are, so
+     * another machine still fetches what this lock pins. Offline, the held row's of the same bytes.
+     */
+    private @Nullable String buildFile(MavenRepo repo, Resolution.ResolvedModule mod, Coordinate coord, String checksum)
+            throws InterruptedException {
+        if (!Versions.isNonUniqueSnapshot(mod.version())) return null;
+        if (!SessionContext.current().config().offlineOr(false))
+            return repo.buildFile(coord).orElse(null);
+        Lockfile.Artifact row = held.get(mod.module() + "@" + mod.version());
+        return row != null && checksum.equals(row.checksum()) ? row.path() : null;
+    }
+
     /** The licences {@code coord}'s effective POM declares, as SPDX ids where they map; null when it cannot be read. */
-    private static @Nullable List<String> licensesOf(Coordinate coord, EffectivePomBuilder pomBuilder) {
+    private static @Nullable List<String> licensesOf(Coordinate coord, EffectivePomBuilder pomBuilder)
+            throws InterruptedException {
         try {
             return SpdxLicenses.of(pomBuilder.build(coord).licenses());
-        } catch (Exception e) {
+        } catch (IOException | RuntimeException e) {
             Log.debug("licensesOf: no POM / unparseable, licences not recorded", e);
             return null;
         }
@@ -585,24 +614,26 @@ final class LockfileAssembler {
      * {@code pom}, or a relocation stub, whose POM points at the target and stands beside no jar
      * of its own.
      */
-    private static boolean isPomOnlyPackage(Coordinate coord, EffectivePomBuilder pomBuilder) {
+    private static boolean isPomOnlyPackage(Coordinate coord, EffectivePomBuilder pomBuilder)
+            throws IOException, InterruptedException {
         if (coord.type() != null && "pom".equalsIgnoreCase(coord.type())) {
             return true;
         }
         try {
             Pom.Relocation moved = pomBuilder.build(coord).relocation();
             return moved != null && moved.redirects(coord);
-        } catch (Exception e) {
+        } catch (MavenRepo.ArtifactNotFoundException | PomParseException e) {
             Log.debug("isPomOnlyPackage: no POM / unparseable, the jar is asked for", e);
             return false;
         }
     }
 
     /** True when the POM of {@code coord} declares {@code packaging=pom}: a BOM, an aggregator, or an assembly beside its jar. */
-    private static boolean pomPackaged(Coordinate coord, EffectivePomBuilder pomBuilder) {
+    private static boolean pomPackaged(Coordinate coord, EffectivePomBuilder pomBuilder)
+            throws IOException, InterruptedException {
         try {
             return "pom".equalsIgnoreCase(pomBuilder.build(coord).packaging());
-        } catch (Exception e) {
+        } catch (MavenRepo.ArtifactNotFoundException | PomParseException e) {
             Log.debug("pomPackaged: no POM / unparseable", e);
             return false;
         }

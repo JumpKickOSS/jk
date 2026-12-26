@@ -19,13 +19,43 @@ of work.
   tests), `actionlint`, `bwrap` (bubblewrap: the merge gate runs the Go suites in a runner-shaped
   sandbox with it; without it they run in your session with the sandbox's environment only).
 
+## Build and run
+
+jk builds jk: the repository's root is a jk workspace of the Go module and the dashboard (`web/`),
+which that module embeds. Any released jk builds it, with the Node that `web/jk.toml` names, fetched
+when it is missing. The commands beside them need Go alone, and leave the dashboard out.
+
+| To | With jk | With Go alone |
+|---|---|---|
+| build it all, tests left out | `jk build -S` (the programs are in `target/go/bin/<platform>/`) | `go build ./...`, `go build -o bin/jk ./cmd/jk` |
+| test one Go package | `jk test -m internal/cas` | `go test ./internal/cas` |
+| test the dashboard: type check, ESLint, Vitest | `jk test -m web` | |
+| run one of its test files | `jk test -S web/src/core/routes.spec.ts` | |
+| run the jk of this tree | `jk run -m cmd/jk -- status` | `go run ./cmd/jk status` |
+| rename in Go or TypeScript | `jk code rename <address> <to>` | |
+
+`jk run` and `jk build -m` of the Go module take the dashboard as the last whole build left it: after
+an edit under `web/`, `jk build -S` first. A jk of this tree uses your own `~/.jk` unless `JK_HOME`
+names another home.
+
+To work on the dashboard, `jk build -S` once, then:
+
+```
+jk dev -m cmd/jk -- daemon run --home target/dev --http-addr 127.0.0.1:8945 --idle-timeout 0
+```
+
+It runs a jkd of this tree with a home of its own and, beside it, Vite, which shows an edit on the
+page at once. Open the address it prints, which holds the token. Give that jkd something to show with
+`JK_HOME=$PWD/target/dev target/go/bin/<platform>/jk build -C <a project>`.
+
 ## The checks
 
 ```
 scripts/ci/checks.sh     # gofmt, vet (also GOOS=windows and darwin), go test -race -short of every
-                         # package but e2e, the third-party notices, the installers' syntax, the
-                         # dashboard's node suites
+                         # package but e2e, the third-party notices, the installers' syntax
 scripts/ci/units.sh      # every package but e2e without -short and without the race detector
+scripts/ci/web.sh --test # the dashboard, by the released jk that CI and the release use
+scripts/ci/browser.sh    # the dashboard in a real browser over a real jkd; after web.sh
 scripts/ci/gate.sh       # the merge gate: the Java pack, its guard and suites, checks.sh, the e2e
                          # suite, the Windows unit lane, the self-host build's correctness legs;
                          # only those the change reaches (scripts/ci/affected.sh), --all for all
@@ -82,9 +112,10 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
   `go run ./internal/release/cmd/jk-dist notices` (CI fails while they are stale). A jar the Java
   pack adds needs a licence `jk-pack-notices` can read, or an entry in `packs/java/licenses.toml`
   checked against its POM.
-- **Vendored dashboard assets** live in `web/static/vendor/<name>-<version>/` with their licence
-  file and a row in `web/static/vendor/README.md`. The dashboard loads nothing from another origin,
-  and its tests check that.
+- **The dashboard** (`web/`) is a member of the root jk workspace: `jk build` builds it and then the
+  executable that embeds it. `go build ./...` works without Node; jkd then says its dashboard was
+  not built. It loads nothing from another origin. `web/AGENTS.md` has its rules, among them how an
+  npm package is added (the notices are regenerated there too).
 - **The Java pack's source** (`packs/java/jvm`) is a jk workspace, built by the released jk that
   `packs/java/build-jk.sha256` pins, never by a jk built from this tree. Its own rules
   hold there: Error Prone and NullAway per module, `jk-guards.toml` and its baselines, the lock

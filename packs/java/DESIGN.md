@@ -504,8 +504,7 @@ refused (shared `[workspace.java.dependencies]` entries are not supported yet).
 
 ## Deferred
 
-The OCI image (`[java.image]`: jk's image-builder runs on Jib and pulls its base image), `jk native`
-and `jk image` as verbs, the native image's reachability metadata and heap retries, Sigstore signing, SBOM and provenance files, `jk install --destination jk`; the
+`jk native` as a verb, the native image's reachability metadata and heap retries, Sigstore signing, SBOM and provenance files, `jk install --destination jk`; the
 `[java.intellij]` battery and jk's other batteries; `[java.test-processor-dependencies]` and
 `inherit = false`; `[workspace.java.dependencies]`; first-party worker jars handed to a module's tests;
 git, path and file dependencies; jk's other test suites by name; sibling test-jar and fixtures edges; credentials for a realm (jkd

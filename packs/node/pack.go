@@ -26,6 +26,7 @@ const (
 	KindTest    = "node:test"
 	KindStage   = "node:stage"
 	KindCheck   = "node:check"
+	KindImage   = "node:image"
 )
 
 // StepKinds are the kinds the pack's plans use.
@@ -35,6 +36,7 @@ var StepKinds = []protocol.StepKindDecl{
 	{Kind: KindCheck, Label: "type-check", Stage: "check"},
 	{Kind: KindTest, Label: "test", Stage: "test"},
 	{Kind: KindStage, Label: "stage", Stage: "package"},
+	{Kind: KindImage, Label: "image", Stage: "package"},
 }
 
 // BakedEnv are the variables a front end's build bakes into what it writes (the frameworks'
@@ -103,7 +105,7 @@ type Pack struct {
 // roundNames are a workspace's members by package name, as one round of member/read found them.
 type roundNames struct {
 	round string
-	ids   map[string]string
+	ids   map[string]protocol.WorkspaceMember
 }
 
 func memberKey(root, id string) string { return root + "\x00" + id }
@@ -334,6 +336,9 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 		res.Version = pj.Version
 	}
 	res.Toolchains = []protocol.ToolchainRequest{{Kind: Kind, Request: req}}
+	if m.builds(want{build: true}) {
+		res.Builds = []protocol.BuiltDir{{Dir: m.out.Dir, By: fmt.Sprintf("the %q script of package.json", m.buildScript())}}
+	}
 	for _, w := range warn {
 		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: w, Code: "node:unsupported", ManifestKey: PackName})
 	}

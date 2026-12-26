@@ -289,6 +289,13 @@
         },
         "report": {
           "type": "string"
+        },
+        "network": {
+          "type": "array",
+          "description": "The registry traffic jkd sent for the import, by host.",
+          "items": {
+            "$ref": "common.schema.json#/$defs/HostTraffic"
+          }
         }
       },
       "required": [

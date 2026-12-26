@@ -95,7 +95,7 @@ func TestNodeTSSignature(t *testing.T) {
 		dir := built(t, "rest")
 		r := e.jk(dir, "code", "signature", "Util.build", "n", "alias: string[] <- [alias]", "opts?: { j?: string }")
 		if r.code != 0 || !strings.Contains(r.stdout, "Changed the parameters of Util.build to (n: number, alias: string[], opts?: { j?: string }): 1 declaration and 2 calls in 2 files.") ||
-			!strings.Contains(r.stdout, "Checked by JumpKick: the project type-checks: the TypeScript host checked again the 2 files the change can reach, of 3; the compiler finds Util.build used at every site it was") {
+			!strings.Contains(e.proven(r.stdout), "Checked by JumpKick: the project type-checks: the TypeScript host checked again the 2 files the change can reach, of 3; the compiler finds Util.build used at every site it was") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/lib.ts", []string{"    n: number,\n    alias: string[],\n    opts?: { j?: string }\n  ): string {"}, []string{"...alias"})

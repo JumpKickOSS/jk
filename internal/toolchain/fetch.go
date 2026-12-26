@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"jumpkick.build/jk/internal/webreq"
 )
 
 // RetryPolicy says how often and how patiently a request is retried. Network errors, HTTP 408,
@@ -124,7 +126,7 @@ func (s *Service) Download(ctx context.Context, url, part string, size int64) (i
 }
 
 // DownloadWith is Download with headers added to every request (an Authorization the caller
-// looked up for url's origin). The client drops them on a redirect to another host, and they are
+// looked up for url's origin). The client drops an Authorization on a redirect to another origin, and they are
 // never logged or kept beside the partial.
 func (s *Service) DownloadWith(ctx context.Context, url, part string, size int64, header http.Header) (int64, error) {
 	return s.downloadWith(ctx, url, part, size, nil, header, nil)
@@ -153,6 +155,7 @@ func (s *Service) download(ctx context.Context, url, part string, size int64, pr
 
 func (s *Service) downloadWith(ctx context.Context, url, part string, size int64, progress func(done, total int64), header http.Header, obs Attempts) (int64, error) {
 	metaPath := part + ".meta"
+	named := webreq.Redact(url) // what a message calls it
 	var meta partMeta
 	if b, err := os.ReadFile(metaPath); err == nil {
 		_ = json.Unmarshal(b, &meta)
@@ -177,7 +180,7 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 			stallMu.Lock()
 			defer stallMu.Unlock()
 			if stalled && ctx.Err() == nil {
-				return fmt.Errorf("%s: nothing received for %s", url, s.stall)
+				return fmt.Errorf("%s: nothing received for %s", named, s.stall)
 			}
 			return err
 		}
@@ -224,6 +227,7 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 		}
 		resp, err := s.http.Do(req)
 		if err != nil {
+			err = fmt.Errorf("%s: %w", named, webreq.Cause(err))
 			if isUnreachable(err) {
 				// No route, no name, refused: the network or the host is not there. One more
 				// try, then say so, rather than back off for half a minute; a connection that
@@ -251,7 +255,7 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 				// Not the bytes asked for: drop the partial and ask again from zero.
 				_ = f.Truncate(0)
 				have = 0
-				return true, 0, fmt.Errorf("%s: unexpected Content-Range %q", url, resp.Header.Get("Content-Range"))
+				return true, 0, fmt.Errorf("%s: unexpected Content-Range %q", named, resp.Header.Get("Content-Range"))
 			}
 		case http.StatusRequestedRangeNotSatisfiable:
 			if have > 0 && (size == 0 || have == size) {
@@ -259,9 +263,9 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 			}
 			_ = f.Truncate(0)
 			have = 0
-			return true, 0, fmt.Errorf("%s: HTTP 416", url)
+			return true, 0, fmt.Errorf("%s: HTTP 416", named)
 		default:
-			return retryable(resp.StatusCode), retryAfter(resp, s.now()), fmt.Errorf("%s: HTTP %d", url, resp.StatusCode)
+			return retryable(resp.StatusCode), retryAfter(resp, s.now()), fmt.Errorf("%s: HTTP %d", named, resp.StatusCode)
 		}
 		meta.ETag = resp.Header.Get("ETag")
 		meta.LastModified = resp.Header.Get("Last-Modified")
@@ -283,7 +287,7 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 				}
 				have += int64(n)
 				if size > 0 && have > size {
-					return false, 0, fmt.Errorf("%s: more than the %d bytes the catalog lists", url, size)
+					return false, 0, fmt.Errorf("%s: more than the %d bytes the catalog lists", named, size)
 				}
 				if progress != nil {
 					progress(have, total)
@@ -293,11 +297,11 @@ func (s *Service) downloadWith(ctx context.Context, url, part string, size int64
 				break
 			}
 			if rerr != nil {
-				return true, 0, stallErr(rerr) // keep what arrived; the next try resumes
+				return true, 0, stallErr(fmt.Errorf("%s: %w", named, rerr)) // keep what arrived; the next try resumes
 			}
 		}
 		if size > 0 && have != size {
-			return true, 0, fmt.Errorf("%s: %d of %d bytes: %w", url, have, size, io.ErrUnexpectedEOF)
+			return true, 0, fmt.Errorf("%s: %d of %d bytes: %w", named, have, size, io.ErrUnexpectedEOF)
 		}
 		return false, 0, f.Sync()
 	})

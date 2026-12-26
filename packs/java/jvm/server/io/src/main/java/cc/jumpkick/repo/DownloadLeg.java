@@ -6,6 +6,7 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.StaleScratch;
+import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.HostRateLimiter;
 import cc.jumpkick.http.SafeUri;
@@ -159,14 +160,25 @@ final class DownloadLeg {
             return mirror != null && !mirror.vouches() && mirror.carries(published.from());
         }
 
+        /** The mirror's copy whose sidecars are asked before those beside {@code artifact}, or null. */
+        private @Nullable URI first() {
+            return mirror != null && mirror.vouches() && mirror.matches(artifact)
+                    ? mirror.routeForDownload(artifact)
+                    : null;
+        }
+
+        /** The files whose sidecars {@link #start} asks for. */
+        List<URI> asked() {
+            URI first = first();
+            return first == null ? List.of(artifact) : List.of(artifact, first);
+        }
+
         /**
          * The sidecar reads: beside {@code artifact}, and for a Central file whose mirror vouches
          * ({@link CentralMirror#vouches()}) at the mirror's copy first.
          */
         ChecksumSidecars start(RepoTransport transport, RepoCredential credential) {
-            URI first = mirror != null && mirror.vouches() && mirror.matches(artifact)
-                    ? mirror.routeForDownload(artifact)
-                    : null;
+            URI first = first();
             return sha1First
                     ? ChecksumSidecars.startSha1First(transport, credential, artifact, first)
                     : ChecksumSidecars.start(transport, credential, artifact);
@@ -457,6 +469,7 @@ final class DownloadLeg {
             Vouch vouch)
             throws IOException, InterruptedException {
         Optional<ChecksumSidecars.Published> published = sidecars.strongest();
+        if (published.isEmpty() && !allowUnverified) published = askedNow(vouch);
         if (published.isPresent()) {
             Optional<String> differing = differing(published.get(), stored.path(), stored.sha256());
             if (differing.isPresent()) {
@@ -470,6 +483,15 @@ final class DownloadLeg {
         }
         unpublished(coord, relativePath, leg);
         return null;
+    }
+
+    /**
+     * The checksum published now, for a file about to be refused for having none: a miss remembered
+     * from before the checksum arrived would refuse it for as long as it is remembered.
+     */
+    private Optional<ChecksumSidecars.Published> askedNow(Vouch vouch) throws IOException, InterruptedException {
+        for (URI file : vouch.asked()) transport.forgetMiss(file, Clock.SYSTEM.instant());
+        return vouch.start(transport, credentialFor(vouch.artifact())).strongest();
     }
 
     /**
@@ -515,8 +537,11 @@ final class DownloadLeg {
             // A file nobody here has verified, found in the Maven local repository, has only the
             // repository's word to stand on: none published, nothing vouches, even under allow-unverified.
             if (requirePublished) return Optional.empty();
-            unpublished(coord, relativePath, leg);
-            return Optional.of(new Confirmed(null));
+            if (!allowUnverified) published = askedNow(vouch);
+            if (published.isEmpty()) {
+                unpublished(coord, relativePath, leg);
+                return Optional.of(new Confirmed(null));
+            }
         }
         Optional<String> differing = differing(published.get(), path, sha256);
         if (differing.isPresent()) {

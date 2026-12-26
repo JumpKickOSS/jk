@@ -180,6 +180,7 @@ func TestJavaCompositeBuildTwoIncludes(t *testing.T) {
 		{"yplat first", "yplat = \"../yplat\"\nplatform = \"../platform\"\n"},
 	} {
 		t.Run(order.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := t.TempDir()
 			lay(dir, false)
 			a := app(dir, order.includes)
@@ -197,6 +198,7 @@ func TestJavaCompositeBuildTwoIncludes(t *testing.T) {
 		})
 	}
 	t.Run("the includes need each other", func(t *testing.T) {
+		e := e.sub(t)
 		dir := t.TempDir()
 		lay(dir, true)
 		a := app(dir, "platform = \"../platform\"\nyplat = \"../yplat\"\n")

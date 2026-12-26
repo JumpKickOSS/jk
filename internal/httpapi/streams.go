@@ -2,9 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -102,8 +99,7 @@ func (s *Server) jobStream(w http.ResponseWriter, r *http.Request) {
 // dashboardStream is GET /api/events: every job's events and the dashboard's own frames, from
 // [Server.Publish]. `id:` is the daemon-wide frame id. A reconnect naming an id the replay ring
 // still holds gets every frame after it; any other connect gets the [Snapshotter]'s frames first.
-// The first frame is `presence` `{stream, every}`, repeated every PresenceEvery; the page answers
-// with POST /api/events/{stream}. A reader that falls behind loses sheddable frames (progress,
+// A reader that falls behind loses sheddable frames (progress,
 // output, vitals) first, and is cut off rather than lose a structural one; it then reconnects and
 // is replayed from the ring.
 func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
@@ -115,28 +111,9 @@ func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
 	afterID, hasAfter := sse.LastEventID(r)
 	sub, replayed := s.hub.Subscribe(afterID, hasAfter)
 	defer s.hub.Unsubscribe(sub)
-	stream := newStreamID()
-	s.mu.Lock()
-	s.tabs[stream] = sub
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.tabs, stream)
-		s.mu.Unlock()
-		if s.opt.Presence != nil {
-			s.opt.Presence.StreamClosed(stream)
-		}
-	}()
 
 	out, err := sse.Start(w, s.opt.WriteTimeout)
 	if err != nil {
-		return
-	}
-	if s.opt.Presence != nil {
-		s.opt.Presence.StreamOpened(stream)
-	}
-	presence, _ := json.Marshal(map[string]any{"stream": stream, "every": s.opt.PresenceEvery.Milliseconds()})
-	if out.Event("", "presence", presence) != nil {
 		return
 	}
 	if !replayed && s.opt.Snapshotter != nil {
@@ -153,8 +130,6 @@ func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
 
 	heartbeat := time.NewTicker(s.opt.Heartbeat)
 	defer heartbeat.Stop()
-	ping := time.NewTicker(s.opt.PresenceEvery)
-	defer ping.Stop()
 	var batch []sse.Frame
 	for {
 		select {
@@ -162,10 +137,6 @@ func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-s.closing:
 			return
-		case <-ping.C:
-			if out.Event("", "presence", presence) != nil {
-				return
-			}
 		case <-heartbeat.C:
 			if out.Comment("heartbeat") != nil {
 				return
@@ -192,35 +163,4 @@ func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
 			heartbeat.Reset(s.opt.Heartbeat)
 		}
 	}
-}
-
-// presence is POST /api/events/{stream}: the tab on that stream says how it stands. 404 once the
-// stream has ended (the page's next connect names a new one).
-func (s *Server) presence(w http.ResponseWriter, r *http.Request) {
-	stream, ok := segment(w, r, "stream")
-	if !ok {
-		return
-	}
-	body, ok := s.readObject(w, r)
-	if !ok {
-		return
-	}
-	s.mu.Lock()
-	_, open := s.tabs[stream]
-	s.mu.Unlock()
-	if !open {
-		writeError(w, http.StatusNotFound, "no such stream: "+stream, CodeUnknownJob, nil)
-		return
-	}
-	if s.opt.Presence != nil {
-		raw, _ := json.Marshal(body)
-		s.opt.Presence.StreamReport(stream, raw)
-	}
-	writeRaw(w, http.StatusOK, []byte("{}"))
-}
-
-func newStreamID() string {
-	var b [12]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
 }

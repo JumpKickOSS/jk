@@ -167,8 +167,10 @@ type GraphFindResult struct {
 	Anchors  []GraphSymbol `json:"anchors,omitempty"`
 	Coverage GraphCoverage `json:"coverage"`
 	Complete bool          `json:"complete"`
-	Text     string        `json:"text"`
-	Note     string        `json:"note,omitempty"`
+	// Completeness is as GraphUsagesResult's.
+	Completeness string `json:"completeness,omitempty"`
+	Text         string `json:"text"`
+	Note         string `json:"note,omitempty"`
 	GraphAnswerTier
 }
 
@@ -203,8 +205,10 @@ type GraphOutlineResult struct {
 	Anchors  []GraphSymbol     `json:"anchors,omitempty"`
 	Coverage GraphCoverage     `json:"coverage"`
 	Complete bool              `json:"complete"`
-	Text     string            `json:"text"`
-	Note     string            `json:"note,omitempty"`
+	// Completeness is as GraphUsagesResult's.
+	Completeness string `json:"completeness,omitempty"`
+	Text         string `json:"text"`
+	Note         string `json:"note,omitempty"`
 	GraphAnswerTier
 }
 
@@ -242,8 +246,10 @@ type GraphImpactResult struct {
 	Tally      GraphTally       `json:"tally"`
 	Coverage   GraphCoverage    `json:"coverage"`
 	Complete   bool             `json:"complete"`
-	Text       string           `json:"text"`
-	Note       string           `json:"note,omitempty"`
+	// Completeness is as GraphUsagesResult's.
+	Completeness string `json:"completeness,omitempty"`
+	Text         string `json:"text"`
+	Note         string `json:"note,omitempty"`
 	GraphAnswerTier
 }
 

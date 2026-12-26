@@ -44,7 +44,7 @@ import (
 //	<home>/pack-payloads/<pack>/<v>/.payload    the digest it was unpacked from, written last
 //
 // A binary only loads the payload its own stub names, so a self-update's next host start fetches
-// the new version's payload; the old one stays for rollback until PrunePackPayloads.
+// the new version's payload; the old one stays with its version, until Retain removes that.
 
 // PayloadFile is the stub's description of its payload.
 const PayloadFile = "payload.json"
@@ -408,100 +408,14 @@ func (f *PackFetch) url() (string, error) {
 	return strings.TrimRight(site, "/") + "/" + p.Version + "/" + p.Archive, nil
 }
 
-// fetchPayload downloads f's payload from url into file under root, resuming what an earlier attempt
-// left. That may be another site's bytes: when the whole does not have the payload's digest, it is
-// deleted and url is asked for all of it, so a site is blamed only for what it served.
+// fetchPayload downloads f's payload from url into file under root.
 func fetchPayload(ctx context.Context, f PackFetch, url string, root *os.Root, file string) error {
-	resumed, err := downloadPayload(ctx, f, url, root, file)
-	if err != nil || !resumed {
-		return err
-	}
-	in, err := root.Open(file)
-	if err != nil {
-		return err
-	}
-	h := sha256.New()
-	_, err = io.Copy(h, in)
-	in.Close()
-	if err != nil || hex.EncodeToString(h.Sum(nil)) == f.Payload.SHA256 {
-		return err
-	}
-	if err := root.Remove(file); err != nil {
-		return err
-	}
-	_, err = downloadPayload(ctx, f, url, root, file)
-	return err
-}
-
-// downloadPayload is one download of f's payload from url into file under root. It goes on from a
-// partial file when the server answers a range request with 206, and never writes more than the
-// payload's size. resumed: file holds bytes an earlier attempt left.
-func downloadPayload(ctx context.Context, f PackFetch, url string, root *os.Root, file string) (resumed bool, err error) {
 	p := f.Payload
-	client := f.Client
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Minute, CheckRedirect: noDowngrade}
+	err := download{client: f.Client, url: url, root: root, file: file, sha256: p.SHA256, size: p.Size, progress: f.Progress}.fetch(ctx)
+	if err == nil || errors.Is(err, errTooLong) {
+		return err
 	}
-	var have int64
-	if fi, err := root.Stat(file); err == nil {
-		have = fi.Size()
-		if have > p.Size {
-			_ = root.Remove(file)
-			have = 0
-		}
-	}
-	if have == p.Size {
-		return true, nil // complete from an interrupted run; the digest decides
-	}
-	refuse := func(err error) (bool, error) {
-		return false, fmt.Errorf("the %s pack %s is not on this machine and could not be fetched from %s: %v; %s", p.Pack, p.Version, url, err, PackRemedy(p.Pack, p.Version))
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return refuse(err)
-	}
-	if have > 0 {
-		req.Header.Set("Range", "bytes="+strconv.FormatInt(have, 10)+"-")
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return refuse(err)
-	}
-	defer resp.Body.Close()
-	flags := os.O_CREATE | os.O_WRONLY
-	switch {
-	case resp.StatusCode == http.StatusPartialContent && have > 0:
-		flags |= os.O_APPEND
-		f.Progress(Step{Phase: "download", Done: have, Total: p.Size, From: url, Resumed: true})
-	case resp.StatusCode == http.StatusOK:
-		flags |= os.O_TRUNC
-		have = 0
-		f.Progress(Step{Phase: "download", Total: p.Size, From: url})
-	default:
-		return refuse(errors.New(resp.Status))
-	}
-	out, err := root.OpenFile(file, flags, 0o644)
-	if err != nil {
-		return false, err
-	}
-	pr := &progressWriter{done: have, total: p.Size, report: func(done, total int64) {
-		f.Progress(Step{Phase: "download", Done: done, Total: total})
-	}}
-	n, err := io.Copy(io.MultiWriter(out, pr), io.LimitReader(resp.Body, p.Size-have+1))
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return refuse(fmt.Errorf("the download stopped at %s of %s (%v); the next attempt resumes it", mib(have+n), mib(p.Size), err))
-	}
-	if have+n > p.Size {
-		_ = root.Remove(file)
-		return false, fmt.Errorf("%s: the server sent more than the %d bytes the release's pack is: refused, nothing unpacked", url, p.Size)
-	}
-	if have+n < p.Size {
-		return refuse(fmt.Errorf("the download stopped at %d of %d bytes; the next attempt resumes it", have+n, p.Size))
-	}
-	return have > 0, nil
+	return fmt.Errorf("the %s pack %s is not on this machine and could not be fetched from %s: %w; %s", p.Pack, p.Version, url, err, PackRemedy(p.Pack, p.Version))
 }
 
 func mib(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }
@@ -526,32 +440,16 @@ func (w *progressWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// PrunePackPayloads removes the payloads of the home o owns of every version keep refuses (the
-// self-update keeps the current version's and the one rollback returns to), through its root.
-func PrunePackPayloads(o Owned, keep func(version string) bool) []string {
-	h, err := ownFS(o)
-	if err != nil {
-		return nil
-	}
-	defer h.close()
-	return h.prunePayloads(keep)
-}
-
-// prunePayloads is PrunePackPayloads in h.
-func (h *homeFS) prunePayloads(keep func(version string) bool) []string {
-	var gone []string
+// removePayloads removes version's pack payloads, with their installed version (Retain).
+func (h *homeFS) removePayloads(version string) {
 	for _, pk := range h.readDir(payloadsDir) {
 		if !pk.IsDir() {
 			continue
 		}
 		for _, v := range h.readDir(path.Join(payloadsDir, pk.Name())) {
-			if !v.IsDir() || strings.Contains(v.Name(), ".part-") || keep(v.Name()) {
-				continue
-			}
-			if h.removeAll(path.Join(payloadsDir, pk.Name(), v.Name())) == nil {
-				gone = append(gone, pk.Name()+" "+v.Name())
+			if v.IsDir() && v.Name() == version {
+				_ = h.removeAll(path.Join(payloadsDir, pk.Name(), version))
 			}
 		}
 	}
-	return gone
 }

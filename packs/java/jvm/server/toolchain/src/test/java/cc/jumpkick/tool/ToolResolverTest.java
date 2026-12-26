@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.jdk.HostPlatform;
+import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.ToolCoordSpec;
 import cc.jumpkick.repo.EffectivePomBuilder;
@@ -19,6 +20,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
@@ -201,6 +207,73 @@ class ToolResolverTest {
             throw new RuntimeException(e);
         }
         return new ToolResolver(RepoGroup.of(new MavenRepo("central", http.base(), new Http(), cas)));
+    }
+
+    /**
+     * A tool whose files are in the Maven local repository alone sends one checksum read a file, a
+     * depth's side by side and the jars' too; a copy the repository disowns is downloaded instead.
+     */
+    @Test
+    void a_tool_held_in_the_maven_repository_is_confirmed_at_once(@TempDir Path tmp) throws Exception {
+        LoopbackHttp many = new LoopbackHttp().concurrent();
+        Map<String, CountDownLatch> both =
+                Map.of(".pom.sha1", new CountDownLatch(2), ".jar.sha1", new CountDownLatch(2));
+        Set<String> together = ConcurrentHashMap.newKeySet();
+        many.beforeServe(path -> both.forEach((kind, latch) -> {
+            if (!path.contains("/leaf-") || !path.endsWith(kind)) return;
+            latch.countDown();
+            try {
+                if (latch.await(5, TimeUnit.SECONDS)) together.add(path);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        many.start();
+        try {
+            String leaf =
+                    "<dependency><groupId>com.example</groupId><artifactId>%s</artifactId><version>1.0.0</version></dependency>";
+            servePom(
+                    "com.example",
+                    "tool",
+                    "1.0.0",
+                    "<dependencies>" + leaf.formatted("leaf-a") + leaf.formatted("leaf-b") + "</dependencies>");
+            serveJar("com.example", "tool", "1.0.0", "com.example.Main");
+            servePomAndJar("com.example", "leaf-a", "1.0.0", null);
+            servePomAndJar("com.example", "leaf-b", "1.0.0", null);
+            Path m2 = tmp.resolve("m2");
+            for (Map.Entry<String, byte[]> e : http.served().entrySet()) {
+                many.served().put(e.getKey(), e.getValue());
+                Path held = m2.resolve(e.getKey().substring(1));
+                Files.createDirectories(held.getParent());
+                Files.write(held, e.getKey().endsWith("leaf-b-1.0.0.jar") ? new byte[] {1} : e.getValue());
+            }
+            Path settings = tmp.resolve("settings.xml");
+            Files.writeString(settings, """
+                    <settings>
+                      <profiles><profile><id>p</id><repositories>
+                        <repository><id>stub</id><url>%s</url></repository>
+                      </repositories></profile></profiles>
+                      <activeProfiles><activeProfile>p</activeProfile></activeProfiles>
+                    </settings>
+                    """.formatted(many.base()));
+            System.setProperty(MavenSettings.SETTINGS_PROPERTY, settings.toString());
+            System.setProperty("jk.m2.local", m2.toString());
+
+            ToolEnv env = new ToolResolver(
+                            RepoGroup.of(new MavenRepo("stub", many.base(), new Http(), new Cas(tmp.resolve("cas")))))
+                    .resolve(Coordinate.of("com.example", "tool", "1.0.0"), "tool", null);
+
+            assertThat(env.classpath()).hasSize(3);
+            assertThat(together)
+                    .as("two at once, for the POMs and for the jars")
+                    .hasSize(4);
+            assertThat(many.requested().stream().filter(p -> p.endsWith(".pom") || p.endsWith(".jar")))
+                    .containsExactly("/com/example/leaf-b/1.0.0/leaf-b-1.0.0.jar");
+        } finally {
+            many.stop();
+            System.clearProperty(MavenSettings.SETTINGS_PROPERTY);
+            System.clearProperty("jk.m2.local");
+        }
     }
 
     private void servePomAndJar(String group, String artifact, String version, @Nullable String mainClass)

@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 final class RemoteStub implements RepoTransport {
     final Map<String, byte[]> served = new ConcurrentHashMap<>();
     private final Map<String, Integer> requests = new ConcurrentHashMap<>();
-    private final URI base;
+    final URI base;
 
     RemoteStub(String host) {
         this.base = URI.create("https://" + host + "/");

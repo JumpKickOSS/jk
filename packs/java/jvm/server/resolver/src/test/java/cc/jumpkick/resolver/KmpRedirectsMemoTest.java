@@ -3,6 +3,7 @@ package cc.jumpkick.resolver;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.credential.RepoCredential;
@@ -20,6 +21,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -191,9 +193,10 @@ class KmpRedirectsMemoTest {
                 RepoGroup.of(new MavenRepo("test", base, Http.failFast(), cas, RepoCredential.ANONYMOUS, false));
         failingPath = "/com/example/flaky/widget/1.0.0/widget-1.0.0.module";
 
-        assertThat(new KmpRedirects(repos, "standard-jvm", 25).selectionFor("com.example.flaky:widget", "1.0.0"))
-                .as("a 503 reads as the plain-Maven view this time")
-                .isEmpty();
+        assertThatThrownBy(() ->
+                        new KmpRedirects(repos, "standard-jvm", 25).selectionFor("com.example.flaky:widget", "1.0.0"))
+                .as("the plain-Maven view would lock another module")
+                .hasMessageContaining("503");
 
         failingPath = null;
         assertThat(new KmpRedirects(repos, "standard-jvm", 25).selectionFor("com.example.flaky:widget", "1.0.0"))
@@ -202,24 +205,22 @@ class KmpRedirectsMemoTest {
     }
 
     @Test
-    void a_forced_revalidation_drops_the_memo(@TempDir Path tmp) throws Exception {
+    void an_update_keeps_a_published_releases_memo(@TempDir Path tmp) throws Exception {
         registerKmpRoot("com.example.forced", "widget", "1.0.0");
         RepoGroup repos = repoGroup(tmp);
 
         new KmpRedirects(repos, "standard-jvm", 25).selectionFor("com.example.forced:widget", "1.0.0");
+        MavenMetadataCache.withRevalidation(Instant.now(), () -> null);
         GradleMarkerAnswers.drop();
-        assertThat(KmpRedirects.dropProcessMemo()).as("the lookup was memoized").isPositive();
-
-        new KmpRedirects(repos, "standard-jvm", 25).selectionFor("com.example.forced:widget", "1.0.0");
-        MavenMetadataCache.withForceRevalidate(() -> null);
-        GradleMarkerAnswers.drop();
-        assertThat(KmpRedirects.dropProcessMemo()).isZero();
+        assertThat(KmpRedirects.dropProcessMemo())
+                .as("a release's module metadata does not move")
+                .isPositive();
     }
 
     // --- fixtures ----------------------------------------------------------
 
     @Test
-    void the_memo_answers_each_java_level_with_its_own_variant(@TempDir Path tmp) {
+    void the_memo_answers_each_java_level_with_its_own_variant(@TempDir Path tmp) throws Exception {
         String dir = "/com/example/perjvm/widget/1.0.0/";
         publish(dir + "widget-1.0.0.pom", """
                 <?xml version="1.0"?>

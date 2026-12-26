@@ -4,6 +4,7 @@ package cc.jumpkick.model;
 import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.model.RepositorySpec.Permission;
+import cc.jumpkick.model.RepositorySpec.Refusal;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -549,7 +550,8 @@ public final class WorkspaceMerge {
      * refuses nothing, but one: the strongest project manifest that declares the repository decides, so
      * a member's grant for a repository its root declares counts only when the root grants it too. The
      * member could name the URL a second time, and that repository would be asked for nothing the
-     * root's one claims, nor make the root's one a repository the lock can do without. {@link
+     * root's one claims, nor make the root's one a repository the lock can do without. Silence is
+     * no answer to the user's own grant, also when the project's tables were joined before. {@link
      * RepositorySpec#withheld} names who refused what was asked for.
      */
     private static RepositorySpec united(RepositorySpec at, List<Table> tables) {
@@ -572,8 +574,14 @@ public final class WorkspaceMerge {
         }
         List<Table> here =
                 tables.stream().filter(t -> t.spec().sameRepository(at)).toList();
-        Map<Permission, String> withheld = new TreeMap<>();
-        for (Table t : tables) t.spec().withheld().forEach(withheld::putIfAbsent);
+        Map<Permission, Refusal> withheld = new TreeMap<>();
+        for (Table t : tables) {
+            t.spec().withheld().forEach((permission, by) -> {
+                boolean usersGrant = by.silent()
+                        && here.stream().anyMatch(u -> u.users() && u.spec().grants(permission));
+                if (!usersGrant) withheld.putIfAbsent(permission, by);
+            });
+        }
         return new RepositorySpec(
                 at.name(),
                 at.url(),
@@ -602,7 +610,7 @@ public final class WorkspaceMerge {
      * Whether {@code tables} grant {@code permission}, as {@link #united} says; one asked for and not
      * granted is added to {@code withheld} with the manifest that decides.
      */
-    private static boolean granted(Permission permission, List<Table> tables, Map<Permission, String> withheld) {
+    private static boolean granted(Permission permission, List<Table> tables, Map<Permission, Refusal> withheld) {
         if (withheld.containsKey(permission)) return false;
         List<Table> granting =
                 tables.stream().filter(t -> t.spec().grants(permission)).toList();
@@ -616,7 +624,7 @@ public final class WorkspaceMerge {
         tables.stream()
                 .filter(t -> t.strength() == strongest)
                 .findFirst()
-                .ifPresent(t -> withheld.put(permission, t.where()));
+                .ifPresent(t -> withheld.put(permission, new Refusal(t.where(), true)));
         return false;
     }
 

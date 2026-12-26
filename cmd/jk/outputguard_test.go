@@ -41,7 +41,7 @@ var rawWrites = map[string]struct {
 	"shellenv.go:cmdActivate":       {3, "the activation script for eval, its usage line and the line to add to a startup file"},
 	"shellenv.go:cmdDeactivate":     {1, "the instructions jk deactivate prints for a shell's user"},
 	"shellenv.go:cmdHookEnv":        {2, "the hook's script for eval; its usage error"},
-	"tool.go:cmdToolDir":            {2, "the tool's directory; that no such tool is installed"},
+	"tool.go:cmdToolDir":            {1, "the tool's directory"},
 	"toolchain.go:cmdToolchainHome": {1, "a toolchain's home"},
 	"toolchain.go:toolchainRun":     {1, "a toolchain's home (jk toolchain install --print-home)"},
 	"tools.go:cmdCompletion":        {1, "a completion script, in the console's script mode"},
@@ -51,16 +51,13 @@ var rawWrites = map[string]struct {
 	// Protocol streams: stdout belongs to a protocol, stderr is its log.
 	"bsp.go:Answers":  {2, "the BSP server's log on stderr (stdout is the protocol)"},
 	"bsp.go:cmdBsp":   {3, "the BSP server's log on stderr (stdout is the protocol)"},
-	"tools.go:cmdMcp": {2, "the MCP relay's failure on stderr (stdout is JSON-RPC)"},
+	"tools.go:cmdMcp": {2, "the MCP relay's failure on stderr (stdout is JSON-RPC, so no error record can go there)"},
 	// Streams the console does not own: a program jk starts, a question, a live region's moment.
-	"run.go:runProgramEnv":  {2, "the program jk run starts could not start, said beside its own output"},
-	"tool.go:cmdToolRun":    {2, "jk tool run's usage and failure, beside the tool's own output"},
-	"shellenv.go:cmdShell":  {1, "the shell jk shell starts could not start"},
-	"ops.go:ask":            {1, "a question at a terminal, before its answer is read"},
-	"client.go:handleStop":  {1, "a Ctrl-Z that could not stop the build, said under the live region"},
-	"job.go:runJobAt":       {2, "the debugger's address before the job starts; a run job with no program after the renderer closed"},
-	"group.go:runGroup":     {1, "a member's stream, replayed in member order: a verb no member has"},
-	"release.go:publishTag": {2, "jk release's failure to publish, after its console closed"},
+	"tool.go:cmdToolRun":   {1, "jk tool run's usage: its flags are the tool's, so the argument layer prints none"},
+	"tool.go:cmdToolExec":  {1, "a launcher's usage, as jk tool run's"},
+	"ops.go:ask":           {1, "a question at a terminal, before its answer is read"},
+	"client.go:handleStop": {1, "a Ctrl-Z that could not stop the build, said under the live region"},
+	"job.go:runJobAt":      {1, "the debugger's address before the job starts, past the lines an agent's run holds (a hint record under -O jsonl)"},
 }
 
 // TestNoRawHumanOutput fails when a write to the client's streams appears outside the console and

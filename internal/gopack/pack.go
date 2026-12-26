@@ -111,6 +111,8 @@ type Config struct {
 	Vet *bool `json:"vet,omitempty"`
 	// Trimpath builds with -trimpath (reproducible binaries across machines).
 	Trimpath bool `json:"trimpath,omitempty"`
+	// Image is [go.image].
+	Image ImageConfig `json:"image,omitzero"`
 }
 
 // RequestSection is the pack's section of BuildRequest.packs.
@@ -283,7 +285,7 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		Depth:    protocol.DepthIntercept,
 		Manifest: protocol.ManifestUse{
 			Toolchain: Kind,
-			Keys:      []string{"version", "targets", "cgo", "tags", "vet", "trimpath"},
+			Keys:      []string{"version", "targets", "cgo", "tags", "vet", "trimpath", "image"},
 		},
 		NativeFiles: []protocol.NativeFile{
 			{Pattern: "go.mod", Role: "truth"},
@@ -395,7 +397,7 @@ func (p *Pack) describe(ctx context.Context, in protocol.DescribeParams) (protoc
 // writes winning.
 func readConfig(rootTables, tables json.RawMessage) (Config, error) {
 	var cfg Config
-	for _, src := range []struct {
+	for i, src := range []struct {
 		what string
 		raw  json.RawMessage
 	}{{"the workspace root's tables", rootTables}, {"tables", tables}} {
@@ -411,6 +413,9 @@ func readConfig(rootTables, tables json.RawMessage) (Config, error) {
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&cfg); err != nil {
 				return cfg, rpc.Errorf(rpc.CodeInvalidParams, "[go] table: %v", err)
+			}
+			if i == 0 {
+				cfg.Image = ImageConfig{} // the root's programs are its own
 			}
 		}
 	}

@@ -21,7 +21,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Queue;
 import java.util.Random;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +92,12 @@ class CentralPortalTest {
         });
         server.createContext("/api/v1/publisher/status", exchange -> {
             requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
+            Integer failure = statusFailures.poll();
+            if (failure != null) {
+                exchange.sendResponseHeaders(failure, -1);
+                exchange.close();
+                return;
+            }
             int n = Math.min(polls.getAndIncrement(), walk.size() - 1);
             String state = walk.get(n);
             String body = "{\"deploymentId\":\"dep-1234\",\"deploymentName\":\"widget-1.0.0\",\"deploymentState\":\""
@@ -103,6 +111,9 @@ class CentralPortalTest {
         server.start();
         base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
     }
+
+    /** What the next status reads answer instead of the deployment's state. */
+    private final Queue<Integer> statusFailures = new ConcurrentLinkedQueue<>();
 
     @TempDir
     Path dir;
@@ -321,5 +332,100 @@ class CentralPortalTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("HTTP 400")
                 .hasMessageContaining("dep-1234");
+    }
+
+    /** The Portal's calls as jkd sends them: each once, whatever it is answered. */
+    private CentralPortal sentOnce() {
+        HttpClient client = HttpClient.newHttpClient();
+        return new CentralPortal(base, (uri, body, contentType) -> {
+            var b = HttpRequest.newBuilder(uri)
+                    .POST(body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofFile(body));
+            var r = client.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            return new CentralPortal.Answer(r.statusCode(), r.body());
+        });
+    }
+
+    private CentralDeployment deployment(TestClock clock) {
+        return new CentralDeployment(
+                sentOnce(), clock, millis -> clock.advance(Duration.ofMillis(millis)), line -> said.add(line));
+    }
+
+    private final List<String> said = new ArrayList<>();
+
+    private long uploads() {
+        return requests.stream().filter(r -> r.contains("/upload")).count();
+    }
+
+    @Test
+    void a_failed_status_read_is_asked_again() throws Exception {
+        walk = List.of("PENDING", "VALIDATED");
+        statusFailures.addAll(List.of(502, 503));
+        TestClock clock = new TestClock();
+        CentralPortal.Status status = sentOnce()
+                .awaitTerminal(
+                        "dep-1234",
+                        CentralPortal.Until.VALIDATED,
+                        Duration.ofMinutes(1),
+                        clock,
+                        millis -> clock.advance(Duration.ofMillis(millis)));
+        assertThat(status.state()).isEqualTo("VALIDATED");
+    }
+
+    @Test
+    void a_status_read_the_portal_refuses_ends_the_wait() {
+        for (int refusal : List.of(401, 403, 404)) {
+            statusFailures.add(refusal);
+            assertThatThrownBy(() -> sentOnce()
+                            .awaitTerminal(
+                                    "dep-1234",
+                                    CentralPortal.Until.VALIDATED,
+                                    Duration.ofMinutes(1),
+                                    new TestClock(),
+                                    millis -> {}))
+                    .hasMessageContaining("HTTP " + refusal);
+        }
+    }
+
+    @Test
+    void a_run_cut_short_is_taken_up_by_the_next_of_the_same_content() throws Exception {
+        walk = List.of("VALIDATED");
+        deploymentStatus = 502;
+        Path bundle = bundle("signed at noon");
+        assertThatThrownBy(() -> deployment(new TestClock()).settle("u", bundle, "widget", "content", false))
+                .hasMessageContaining("HTTP 502");
+
+        // Signed again, so other bytes: the same release all the same.
+        bundle("signed at one");
+        deploymentStatus = 204;
+        walk = List.of("VALIDATED", "VALIDATED", "PUBLISHED");
+        polls.set(0);
+        CentralDeployment.Ruling ruling = deployment(new TestClock()).settle("u", bundle, "widget", "content", false);
+        assertThat(ruling.status().state()).isEqualTo("PUBLISHED");
+        assertThat(uploads()).isEqualTo(1);
+        assertThat(said).last().asString().contains("resuming deployment dep-1234");
+
+        // The Portal has ruled: the next publish is a new deployment.
+        polls.set(0);
+        deployment(new TestClock()).settle("u", bundle, "widget", "content", false);
+        assertThat(uploads()).isEqualTo(2);
+    }
+
+    @Test
+    void other_content_or_a_dropped_deployment_is_uploaded() throws Exception {
+        walk = List.of("VALIDATED");
+        deploymentStatus = 502;
+        Path bundle = bundle("zip");
+        assertThatThrownBy(() -> deployment(new TestClock()).settle("u", bundle, "widget", "one", false));
+        assertThatThrownBy(() -> deployment(new TestClock()).settle("u", bundle, "widget", "two", false));
+        assertThat(uploads()).isEqualTo(2);
+        statusFailures.add(404);
+        assertThatThrownBy(() -> deployment(new TestClock()).settle("u", bundle, "widget", "two", false));
+        assertThat(uploads()).isEqualTo(3);
+
+        // A status that cannot be read is no reason for a second deployment.
+        statusFailures.add(503);
+        assertThatThrownBy(() -> deployment(new TestClock()).settle("u", bundle, "widget", "two", false))
+                .hasMessageContaining("HTTP 503");
+        assertThat(uploads()).isEqualTo(3);
     }
 }

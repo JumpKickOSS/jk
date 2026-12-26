@@ -163,8 +163,8 @@ shell tool calls (`Bash`; Copilot CLI's `bash` and `powershell`). Its posture:
 ## The skill
 
 `jk skill` prints the core page agents read; `jk skill <topic>` one topic; `jk skill -l` lists
-them. The neutral topics are code, dependencies, tests, workspaces, lockfile and engine. The Java
-harness adds layout, jdk, guards and packaging, and appends to dependencies. MCP `skill(topic=…)`
+them. The neutral topics are code, dependencies, tests, workspaces, lockfile and daemon. The Java
+harness adds layout, import, jdk, guards and packaging, and appends to dependencies. MCP `skill(topic=…)`
 serves the same pages, with lines naming tools the daemon does not serve removed.
 
 ## Agents on the command line
@@ -199,7 +199,5 @@ uses this (`e2e/BENCH.md`).
 - Hooks on Claude Code, Codex and Copilot CLI only; the others get MCP registration and rules.
 - The newer hosts' paths and formats come from other tools' adapters and the vendors' docs; none
   was checked against the host itself. Windsurf's machine-wide file may live elsewhere in practice.
-- Skill topics for imports and plugins are not ported (their features are not in jkd).
-- The Java harness's `layout` skill page still says Kotlin, Groovy and Scala are not compiled,
-  which is out of date: they compile since branch `langs` (`docs/plan.md`).
+- No skill topic for build plugins.
 - Nothing here has run on Windows or macOS (`go vet` only).

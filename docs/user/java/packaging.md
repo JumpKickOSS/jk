@@ -48,11 +48,11 @@ each other's outputs: an action's key covers where its outputs go. `TestJavaSnap
 | Verb | What | Test |
 |---|---|---|
 | `jk install` (`-S` skips tests) | Build, test, and install (as `<version>-SNAPSHOT` unless the tree is a release) into the Maven local repository (`JK_M2_LOCAL`, `settings.xml`, else `~/.m2/repository`) under jk's slot policy: a release with other bytes, or one another tool wrote, is refused; a jk-written snapshot is replaced. MCP `build(kind=install)` | `TestJavaShip` |
-| `jk publish` (`-R <name\|url\|central>`, `-s` allow snapshot, `-U` dry run, `-S`) | Build, test and publish to a Maven repository, or Central (a bundle, then the Central Portal upload; `[java.publish] hold = true` stops at validated). Signed with GPG over `[publish] key-file`, the passphrase from `JK_GPG_PASSPHRASE`. An SBOM pair and signed SLSA provenance ride beside the jar. MCP `publish()`\* is a dry run unless `upload=true` | `TestJavaShip`, `TestJavaCentralPortal` |
+| `jk publish` (`-R <name\|url\|central>`, `-s` allow snapshot, `-U` dry run, `-S`) | Build, test and publish to a Maven repository, or Central (a bundle, then the Central Portal upload; `[java.publish] hold = true` stops at validated; a run cut short leaves its deployment on record, and the next publish of the same files takes it up). Signed with GPG over `[publish] key-file`, the passphrase from `JK_GPG_PASSPHRASE`. An SBOM pair and signed SLSA provenance ride beside the jar. MCP `publish()`\* is a dry run unless `upload=true` | `TestJavaShip`, `TestJavaCentralPortal` |
 | `jk docs` (alias `jk javadoc`) | The API documentation archive of every library, no tests | `TestJavaDocsVerb` |
 | `jk assemble` (`--fat`, `--minified`) | One bundled archive of every runtime dependency; `--minified` also shrinks it (R8) | `TestJavaAssemble`, `TestJavaMinified` |
 | `jk native` | The native executable of every program asked for, with GraalVM `native-image` (**The GraalVM**, below). Takes GraalVM's reachability metadata for the runtime packages and what the member's framework needs (Micronaut's: its options and the application's own resources), then `[java.native] args`. For a Spring Boot application it runs Spring's ahead-of-time step first (below). Refused for Grails, Quarkus and JavaFX applications. A program needs no `[java.native]` table; its libraries ship inside it. A library alone, or nothing runnable, fails naming what to set; `[java.native] enabled = false` leaves a program out. Minutes and gigabytes | `TestJavaNativeWorkspace`, `TestJavaNativeSpringBoot`, `TestJavaNativeFindsGraalVM`, `TestJavaNativeImage` (opt-in) |
-| `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` docker executable) | A container image with Jib: pushed, loaded into a local engine, or written as an archive. In a workspace, one per member that is a program; the libraries ship inside them. With no program it fails, naming the members. A Spring Boot member's image holds its runtime jars and a jar of its classes, whose manifest has `[java.manifest]`'s attributes, not the boot jar | `TestJavaImage`, `TestJavaImageWorkspace`, `TestJavaPluginSpringBoot` (loopback registry) |
+| `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` engine) | A container image ([images](../images.md)): pushed, loaded into a local engine, or written as an archive. No Docker is needed. In a workspace, one per member that is a program; the libraries ship inside them. With no program it fails, naming the members. The program runs as `java -jar` in `/app`, its libraries in layers of their own. A Spring Boot member's image holds its runtime jars and a jar of its classes, whose manifest has `[java.manifest]`'s attributes, not the boot jar. `[java.image] aot-cache = true` trains a startup cache with the base's JVM | `TestJavaImage`, `TestJavaImageWorkspace`, `TestJavaImageAotCache`, `TestJavaPluginSpringBoot` (loopback registry) |
 | `jk release` (`--major\|--minor\|--patch`, `--publish ci\|local\|none`, `--no-push`, `--dry-run`, `--undo`) | Build, test and install the declared version, tag it, move `jk.toml` to the next version in its own commit after relocking, push, and publish when this machine publishes. A step that fails, or Ctrl-C before the commit, takes back what jk wrote and leaves what you did. A `jk-lock.toml` that does not parse stops it before anything is installed or published, with git or without. Where git itself fails meanwhile, it says so and `--undo` finishes. `--undo` takes back a release `jk release` cut in this checkout and neither pushed nor began to upload, or one a kill cut off | `TestJavaRelease`, `TestJavaReleaseCutOff` (throwaway git repositories, a loopback repository, a fake Portal) |
 
 \* off the default MCP list.
@@ -131,13 +131,10 @@ digest (`TestJavaVerify`).
 
 ## What is missing
 
-- **Sigstore**: no keyless signing. `jk image --sigstore` is a flag, but Sigstore is listed as not
-  done (`docs/plan.md`) and the harness leaves out jk-sigstore's client; not verified what the flag
-  does.
+- **Sigstore**: no keyless signing. `jk image --sigstore` is refused.
 - `jk install --destination jk` and launcher shims are not done.
 - Native image: no heap retries; running with the reachability metadata flags is not done.
-- Images: no Dockerfile images, no AOT training, no digest pin of the base image, no registry logins
-  held by jkd.
+- Images: no Dockerfile images.
 - `jk release` does not infer a local publish and does not check a remote claim. It and the Portal
   upload were tested only against fakes.
 - `jk verify` may refresh your cache records with the rebuild's.

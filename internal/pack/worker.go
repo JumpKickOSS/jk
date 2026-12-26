@@ -226,10 +226,10 @@ func (w *worker) asks() *offlineCalls {
 }
 
 // execute sends one worker/execute with a fresh exec token ("e" and the call's number on this
-// connection) and routes its worker/event notifications to onEvent. by is the workspace's manager
-// it runs for: what the worker asks jkd to fetch or send under the token is answered by it.
-// grow, when not nil, answers the execution's worker/lease requests.
-func (w *worker) execute(ctx context.Context, by *Manager, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
+// connection) and routes its worker/event notifications to onEvent.
+// grow, when not nil, answers the execution's worker/lease requests; job is the
+// workspace and environment that what it asks of a registry is answered for.
+func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower, logins loginGranter, job callJob) (protocol.ExecuteResult, error) {
 	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
 	w.retire.Store(false)
 	if onEvent != nil {
@@ -246,7 +246,7 @@ func (w *worker) execute(ctx context.Context, by *Manager, p protocol.ExecutePar
 	}
 	off := w.asks()
 	defer off.begin(p.Exec, p.Offline)()
-	defer off.own(p.Exec, by)()
+	defer off.serving(p.Exec, job)()
 	if w.host != nil {
 		// The host serves the pool: it may not idle out while it runs an execution, and one that
 		// restarted since is not this worker.

@@ -195,7 +195,7 @@ func TestJavaCIWritesNoLockByItself(t *testing.T) {
 	held := read(t, lock)
 	warned := func(name, state string, r result) {
 		t.Helper()
-		want := "warning: Core:lock: jk-lock.toml is " + state + ", and jk writes no lock by itself on a CI (CI is set)"
+		want := "warning: Lock: jk-lock.toml is " + state + ", and jk writes no lock by itself on a CI (CI is set)"
 		if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, "jk-lock.toml") != 1 || !strings.Contains(out, want) || !strings.Contains(out, "run jk lock and commit the file") {
 			t.Errorf("%s: want one warning %q: %s", name, want, r)
 		}
@@ -255,7 +255,7 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 	repo := newLoopbackRepo(t)
 	reg := newOCIRegistry(t)
 	reg.seedBase(t, "e2e/base", "25-jre")
-	dir := bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n\n[java.image]\nbase = \""+reg.host()+"/e2e/base:25-jre\"\n")
+	dir := bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n\n[image]\nbase = \""+reg.host()+"/e2e/base:25-jre\"\n")
 	manifest, lock := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
 	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
 	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {

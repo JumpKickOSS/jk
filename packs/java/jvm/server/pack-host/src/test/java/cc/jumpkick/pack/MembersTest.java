@@ -383,8 +383,8 @@ class MembersTest {
     void aMemberTakesTheRootsImageRegistry(@TempDir Path dir) throws Exception {
         Members.Member m = readLib(
                 dir,
-                "[java.image]\nregistry = \"ghcr.io/example\"\nname = \"root-image\"\n",
-                "[java.image]\nname = \"lib-image\"\n");
+                "[image]\nregistry = \"ghcr.io/example\"\nname = \"root-image\"\n",
+                "[image]\nname = \"lib-image\"\n");
         assertThat(m.build().image().registry()).isEqualTo("ghcr.io/example");
         assertThat(m.build().image().name()).isEqualTo("lib-image");
     }

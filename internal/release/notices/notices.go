@@ -1,6 +1,6 @@
 // Package notices writes the third-party notices a release ships: one entry per component that
 // lands in a release archive (each Go module linked into a shipped binary, the Go toolchain's
-// standard library and runtime, each vendored web asset, and whatever a pack lists of its own),
+// standard library and runtime, each npm package of the dashboard, and whatever a pack lists of its own),
 // with its SPDX licence and the licence and notice texts it carries, verbatim.
 //
 // A component whose licence cannot be named is an error, never a guess (Unknown).

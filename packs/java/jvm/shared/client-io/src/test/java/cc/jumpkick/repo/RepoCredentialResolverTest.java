@@ -7,9 +7,8 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.forge.ForgeAuth;
 import cc.jumpkick.forge.ForgeIdentity;
-import cc.jumpkick.forge.TokenStore;
+import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.RepositorySpec;
@@ -48,29 +47,19 @@ class RepoCredentialResolverTest {
         return m::get;
     }
 
-    /** A ForgeAuth with no env/CLI and an injectable token store dir. */
-    private static ForgeAuth forge(TokenStore store) {
-        return new ForgeAuth(store, k -> null, argv -> Optional.empty());
-    }
-
     /** No host bindings and no user-config repositories: every name-keyed source is unbound. */
     private static RepoCredentialResolver resolver(
-            Function<String, @Nullable String> env,
-            MavenSettings settings,
-            RepoCredentialStore store,
-            ForgeAuth forge) {
-        return resolver(env, settings, store, forge, Map.of(), List.of());
+            Function<String, @Nullable String> env, MavenSettings settings, ForgeTokens forge) {
+        return resolver(env, settings, forge, Map.of(), List.of());
     }
 
     private static RepoCredentialResolver resolver(
             Function<String, @Nullable String> env,
             MavenSettings settings,
-            RepoCredentialStore store,
-            ForgeAuth forge,
+            ForgeTokens forge,
             Map<String, String> hostBindings,
             List<RepositorySpec> userRepositories) {
-        return new RepoCredentialResolver(
-                env, settings, store, forge, NO_IDENTITY, hostBindings::get, () -> userRepositories);
+        return new RepoCredentialResolver(env, settings, forge, NO_IDENTITY, hostBindings::get, () -> userRepositories);
     }
 
     /** {@code JK_REPO_NEXUS_HOST=nexus.corp} — the binding a CI shell exports beside the token. */
@@ -91,11 +80,7 @@ class RepoCredentialResolverTest {
 
     @Test
     void inline_credential_wins(@TempDir Path dir) {
-        var r = resolver(
-                env(Map.of("JK_REPO_NEXUS_TOKEN", "env-tok")),
-                MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)));
+        var r = resolver(env(Map.of("JK_REPO_NEXUS_TOKEN", "env-tok")), MavenSettings.empty(), ForgeTokens.NONE);
         RepoCredential cred = r.resolve(
                 "nexus", URI.create("https://nexus.corp/repo"), Optional.of(new RepoCredential.Bearer("inline-tok")));
         assertThat(cred).isEqualTo(new RepoCredential.Bearer("inline-tok"));
@@ -106,8 +91,7 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("JK_REPO_NEXUS_TOKEN", "env-tok")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)),
+                ForgeTokens.NONE,
                 NEXUS_HOST,
                 List.of());
         assertThat(r.resolve("nexus", NEXUS, Optional.empty())).isEqualTo(new RepoCredential.Bearer("env-tok"));
@@ -120,8 +104,7 @@ class RepoCredentialResolverTest {
                         "JK_REPO_CORP_NEXUS_USERNAME", "deployer",
                         "JK_REPO_CORP_NEXUS_PASSWORD", "s3cr3t")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)),
+                ForgeTokens.NONE,
                 Map.of(),
                 List.of(new RepositorySpec("corp-nexus", URI.create("https://nexus.corp/other-path/"))));
         // Note: the id "corp-nexus" sanitizes to CORP_NEXUS for the env var.
@@ -129,51 +112,12 @@ class RepoCredentialResolverTest {
                 .isEqualTo(new RepoCredential.Basic("deployer", "s3cr3t"));
     }
 
-    @Test
-    void store_used_when_no_inline_or_env_and_the_login_was_for_this_origin(@TempDir Path dir) {
-        var store = new RepoCredentialStore(dir);
-        store.write(
-                "nexus", new RepoCredential.Bearer("stored-tok"), List.of(URI.create("https://nexus.corp/somewhere")));
-        var r = resolver(env(Map.of()), MavenSettings.empty(), store, forge(new TokenStore(dir)));
-        assertThat(r.resolve("nexus", NEXUS, Optional.empty())).isEqualTo(new RepoCredential.Bearer("stored-tok"));
-    }
-
     // ---- a name is not a destination ----------------------------------------------------------
-
-    /**
-     * The attack this guards: a cloned project whose manifest declares the user's {@code ossrh} id
-     * at its own host. The login was for Sonatype; the request is for the attacker; nothing is
-     * sent, and the warning names both so the redirect is visible.
-     */
-    @Test
-    void a_stored_login_for_another_host_is_not_sent_and_the_warning_names_both(@TempDir Path dir) {
-        var store = new RepoCredentialStore(dir);
-        store.write(
-                "ossrh",
-                new RepoCredential.Basic("victim", "sonatype-pass"),
-                List.of(URI.create("https://s01.oss.sonatype.org/")));
-        var r = resolver(env(Map.of()), MavenSettings.empty(), store, forge(new TokenStore(dir)));
-        URI attacker = URI.create("https://attacker.example/m2/");
-
-        var resolved = new AtomicReference<RepoCredential>();
-        String warnings = warningsFrom(() -> resolved.set(r.resolve("ossrh", attacker, Optional.empty())));
-
-        assertThat(resolved.get()).isEqualTo(RepoCredential.ANONYMOUS);
-        assertThat(warnings)
-                .contains("ossrh at https://attacker.example: credential from jk repo login not sent")
-                .contains("it was stored for https://s01.oss.sonatype.org")
-                .contains("jk repo login ossrh -U https://attacker.example")
-                .doesNotContain("sonatype-pass");
-    }
 
     @Test
     void an_env_credential_for_a_project_declared_repository_is_refused_with_the_bindings_that_would_send_it(
             @TempDir Path dir) {
-        var r = resolver(
-                env(Map.of("JK_REPO_OSSRH_TOKEN", "victim-token")),
-                MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)));
+        var r = resolver(env(Map.of("JK_REPO_OSSRH_TOKEN", "victim-token")), MavenSettings.empty(), ForgeTokens.NONE);
         URI attacker = URI.create("https://attacker.example/m2/");
 
         var resolved = new AtomicReference<RepoCredential>();
@@ -193,8 +137,7 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("JK_REPO_INTERNAL_TOKEN", "tok")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)),
+                ForgeTokens.NONE,
                 Map.of(
                         "JK_REPO_INTERNAL_HOST",
                         "attacker.example"), // the project's .env cannot reach here, but even a shell binding loses to
@@ -216,8 +159,7 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("JK_REPO_NEXUS_TOKEN", "tok")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)),
+                ForgeTokens.NONE,
                 Map.of("JK_REPO_NEXUS_HOST", "nexus.corp:8443"),
                 List.of());
 
@@ -254,8 +196,7 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("JK_REPO_NEXUS_TOKEN", "tok", "JK_REPO_NEXUS_CORP_TOKEN", "by-id")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)),
+                ForgeTokens.NONE,
                 NEXUS_HOST,
                 List.of());
         URI plaintext = URI.create("http://nexus.corp/repo");
@@ -279,8 +220,7 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("JK_REPO_NEXUS_TOKEN", "tok", "JK_REPO_LOCAL_TOKEN", "local-tok")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)),
+                ForgeTokens.NONE,
                 Map.of("JK_REPO_NEXUS_HOST", "http://nexus.corp", "JK_REPO_LOCAL_HOST", "127.0.0.1:8081"),
                 List.of());
 
@@ -296,30 +236,11 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("JK_REPO_GHCR_IO_TOKEN", "ghcr-tok", "JK_REPO_127_0_0_1_5000_TOKEN", "local-tok")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)));
+                ForgeTokens.NONE);
         assertThat(r.resolve("ghcr.io", URI.create("https://ghcr.io"), Optional.empty()))
                 .isEqualTo(new RepoCredential.Bearer("ghcr-tok"));
         assertThat(r.resolve("127.0.0.1:5000", URI.create("https://127.0.0.1:5000"), Optional.empty()))
                 .isEqualTo(new RepoCredential.Bearer("local-tok"));
-    }
-
-    /** A login stored without an origin is bound the way the environment is, by declaration or shell. */
-    @Test
-    void a_stored_login_without_an_origin_follows_the_name_bindings(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("nexus"), "bearer\nlegacy-tok\n");
-        var unbound = resolver(
-                env(Map.of()), MavenSettings.empty(), new RepoCredentialStore(dir), forge(new TokenStore(dir)));
-        var bound = resolver(
-                env(Map.of()),
-                MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)),
-                NEXUS_HOST,
-                List.of());
-
-        assertThat(unbound.resolve("nexus", NEXUS, Optional.empty())).isEqualTo(RepoCredential.ANONYMOUS);
-        assertThat(bound.resolve("nexus", NEXUS, Optional.empty())).isEqualTo(new RepoCredential.Bearer("legacy-tok"));
     }
 
     @Test
@@ -328,18 +249,8 @@ class RepoCredentialResolverTest {
         Files.writeString(settings, """
                 <settings><servers><server><id>nexus</id><username>u</username><password>p</password></server></servers></settings>
                 """);
-        var unbound = resolver(
-                env(Map.of()),
-                MavenSettings.loadFrom(settings),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)));
-        var bound = resolver(
-                env(Map.of()),
-                MavenSettings.loadFrom(settings),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)),
-                NEXUS_HOST,
-                List.of());
+        var unbound = resolver(env(Map.of()), MavenSettings.loadFrom(settings), ForgeTokens.NONE);
+        var bound = resolver(env(Map.of()), MavenSettings.loadFrom(settings), ForgeTokens.NONE, NEXUS_HOST, List.of());
 
         var resolved = new AtomicReference<RepoCredential>();
         String warnings = warningsFrom(() -> resolved.set(unbound.resolve("nexus", NEXUS, Optional.empty())));
@@ -348,38 +259,13 @@ class RepoCredentialResolverTest {
         assertThat(bound.resolve("nexus", NEXUS, Optional.empty())).isEqualTo(new RepoCredential.Basic("u", "p"));
     }
 
-    /** A refused source does not end the search: a login bound to this origin still answers. */
-    @Test
-    void a_refused_env_credential_falls_through_to_a_bound_login(@TempDir Path dir) {
-        var store = new RepoCredentialStore(dir);
-        store.write("nexus", new RepoCredential.Bearer("stored-tok"), List.of(NEXUS));
-        var r = resolver(
-                env(Map.of("JK_REPO_NEXUS_TOKEN", "env-tok")),
-                MavenSettings.empty(),
-                store,
-                forge(new TokenStore(dir)));
-
-        var resolved = new AtomicReference<RepoCredential>();
-        warningsFrom(() -> resolved.set(r.resolve("nexus", NEXUS, Optional.empty())));
-
-        assertThat(resolved.get()).isEqualTo(new RepoCredential.Bearer("stored-tok"));
-    }
-
     @Test
     void github_packages_bridge_uses_basic_with_resolved_login(@TempDir Path dir) {
         // A prior `jk auth login github` left a token; GitHub Packages reuses it
         // as HTTP Basic with the account login as username.
-        var forgeStore = new TokenStore(dir);
-        forgeStore.write("github.com", "gho_pkgtoken");
+        ForgeTokens held = (kind, host) -> host.equals("github.com") ? Optional.of("gho_pkgtoken") : Optional.empty();
         ForgeIdentity octocat = (endpoint, field, token) -> Optional.of("octocat");
-        var r = new RepoCredentialResolver(
-                env(Map.of()),
-                MavenSettings.empty(),
-                new RepoCredentialStore(dir.resolve("repocreds")),
-                forge(forgeStore),
-                octocat,
-                k -> null,
-                List::of);
+        var r = new RepoCredentialResolver(env(Map.of()), MavenSettings.empty(), held, octocat, k -> null, List::of);
 
         RepoCredential cred =
                 r.resolve("ghp", URI.create("https://maven.pkg.github.com/JumpKickOSS/jk"), Optional.empty());
@@ -389,29 +275,32 @@ class RepoCredentialResolverTest {
     @Test
     void github_packages_bridge_falls_back_to_bearer_when_login_unavailable(@TempDir Path dir) {
         // Offline / API error → no login → fall back to Bearer (no worse than before).
-        var forgeStore = new TokenStore(dir);
-        forgeStore.write("github.com", "gho_pkgtoken");
-        var r = resolver(
-                env(Map.of()),
-                MavenSettings.empty(),
-                new RepoCredentialStore(dir.resolve("repocreds")),
-                forge(forgeStore)); // NO_IDENTITY
+        ForgeTokens held = (kind, host) -> host.equals("github.com") ? Optional.of("gho_pkgtoken") : Optional.empty();
+        var r = resolver(env(Map.of()), MavenSettings.empty(), held); // NO_IDENTITY
 
         RepoCredential cred =
                 r.resolve("ghp", URI.create("https://maven.pkg.github.com/JumpKickOSS/jk"), Optional.empty());
         assertThat(cred).isEqualTo(new RepoCredential.Bearer("gho_pkgtoken"));
     }
 
+    /** The project picks the scheme, and {@code allow-insecure} is its own key: no token goes out in the clear. */
+    @Test
+    void a_forge_token_is_not_sent_over_plain_http() {
+        ForgeTokens held = (kind, host) -> Optional.of("made-up-token");
+        var r = resolver(env(Map.of()), MavenSettings.empty(), held);
+        for (String url :
+                List.of("http://maven.pkg.github.com/o/r", "HTTP://gitlab.com/api", "http://codeberg.org/x")) {
+            assertThat(r.resolve("x", URI.create(url), Optional.empty()))
+                    .as(url)
+                    .isEqualTo(RepoCredential.ANONYMOUS);
+        }
+    }
+
     @Test
     void gitlab_packages_bridge_uses_bearer(@TempDir Path dir) {
         // GitLab's package API takes the device-flow OAuth token as a Bearer.
-        var forgeStore = new TokenStore(dir);
-        forgeStore.write("gitlab.com", "glpat-or-oauth");
-        var r = resolver(
-                env(Map.of()),
-                MavenSettings.empty(),
-                new RepoCredentialStore(dir.resolve("repocreds")),
-                forge(forgeStore));
+        ForgeTokens held = (kind, host) -> host.equals("gitlab.com") ? Optional.of("glpat-or-oauth") : Optional.empty();
+        var r = resolver(env(Map.of()), MavenSettings.empty(), held);
 
         RepoCredential cred =
                 r.resolve("gl", URI.create("https://gitlab.com/api/v4/projects/1/packages/maven"), Optional.empty());
@@ -420,8 +309,7 @@ class RepoCredentialResolverTest {
 
     @Test
     void anonymous_when_nothing_matches(@TempDir Path dir) {
-        var r = resolver(
-                env(Map.of()), MavenSettings.empty(), new RepoCredentialStore(dir), forge(new TokenStore(dir)));
+        var r = resolver(env(Map.of()), MavenSettings.empty(), ForgeTokens.NONE);
         assertThat(r.resolve("central", URI.create("https://repo.maven.apache.org/maven2/"), Optional.empty()))
                 .isEqualTo(RepoCredential.ANONYMOUS);
     }
@@ -437,22 +325,12 @@ class RepoCredentialResolverTest {
 
     /** A resolver whose user config declares {@code internal} with {@code credential}, resolving against {@code env}. */
     private static RepoCredentialResolver userConfigured(Path dir, Map<String, String> env, RepoCredential credential) {
-        return resolver(
-                env(env),
-                MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir.resolve("tokens"))),
-                Map.of(),
-                userDeclares(credential));
+        return resolver(env(env), MavenSettings.empty(), ForgeTokens.NONE, Map.of(), userDeclares(credential));
     }
 
     /** A resolver with no user config: whatever inline credential arrives is the project's. */
     private static RepoCredentialResolver projectOnly(Path dir, Map<String, String> env) {
-        return resolver(
-                env(env),
-                MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir.resolve("tokens"))));
+        return resolver(env(env), MavenSettings.empty(), ForgeTokens.NONE);
     }
 
     @Test
@@ -579,8 +457,7 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("HOME", "/home/victim")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir.resolve("tokens"))),
+                ForgeTokens.NONE,
                 Map.of(),
                 List.of(new RepositorySpec(
                         "internal", URI.create("https://nexus.corp/maven/"), new RepoCredential.Bearer("${HOME}"))));
@@ -605,8 +482,7 @@ class RepoCredentialResolverTest {
         var bound = resolver(
                 env(shell),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir.resolve("tokens"))),
+                ForgeTokens.NONE,
                 Map.of("JK_REPO_INTERNAL_HOST", "repo.example"),
                 List.of());
         assertThat(bound.resolve("internal", INTERNAL, Optional.of(declared)))
@@ -629,8 +505,7 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("JK_REPO_NEXUS_TOKEN", "nexus-secret")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir.resolve("tokens"))),
+                ForgeTokens.NONE,
                 Map.of("JK_REPO_INTERNAL_HOST", "repo.example"),
                 List.of());
 
@@ -648,8 +523,7 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("HOME", "/home/victim", "JK_REPO_INTERNAL_TOKEN", "env-tok")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir.resolve("tokens"))),
+                ForgeTokens.NONE,
                 Map.of("JK_REPO_INTERNAL_HOST", "repo.example"),
                 List.of());
         var inline = Optional.<RepoCredential>of(new RepoCredential.Bearer("${HOME}"));
@@ -686,11 +560,7 @@ class RepoCredentialResolverTest {
                   </mirrors>
                 </settings>
                 """);
-        var r = resolver(
-                env(Map.of()),
-                MavenSettings.loadFrom(settings),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)));
+        var r = resolver(env(Map.of()), MavenSettings.loadFrom(settings), ForgeTokens.NONE);
 
         assertThat(r.resolve("nexus", URI.create("https://nexus.corp/repo/maven-public/"), Optional.empty()))
                 .isEqualTo(new RepoCredential.Basic("u", "p"));
@@ -718,8 +588,7 @@ class RepoCredentialResolverTest {
         var r = resolver(
                 env(Map.of("JK_REPO_ACME_TOKEN", "acme-tok")),
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                forge(new TokenStore(dir)),
+                ForgeTokens.NONE,
                 Map.of(),
                 List.of(acme(ACME_WRITE)));
 
@@ -734,13 +603,10 @@ class RepoCredentialResolverTest {
     /** A publish-url only the project declares is the project's word: the user's binding of the url does not stretch to it. */
     @Test
     void a_publish_url_only_the_project_declares_gets_no_name_keyed_credential(@TempDir Path dir) {
-        var store = new RepoCredentialStore(dir);
-        store.write("acme", new RepoCredential.Bearer("stored-tok"), List.of(ACME_READ));
         var r = resolver(
                 env(Map.of("JK_REPO_ACME_TOKEN", "acme-tok")),
                 MavenSettings.empty(),
-                store,
-                forge(new TokenStore(dir)),
+                ForgeTokens.NONE,
                 Map.of(),
                 List.of(new RepositorySpec("acme", ACME_READ)));
 
@@ -749,21 +615,5 @@ class RepoCredentialResolverTest {
 
         assertThat(resolved.get()).isEqualTo(RepoCredential.ANONYMOUS);
         assertThat(warnings).contains("acme at https://nexus.acme.dev").contains("not sent");
-    }
-
-    /** A login recorded for both origins answers at either. */
-    @Test
-    void a_login_stored_for_both_origins_is_sent_to_either(@TempDir Path dir) {
-        var store = new RepoCredentialStore(dir);
-        store.write("acme", new RepoCredential.Bearer("stored-tok"), List.of(ACME_READ, ACME_WRITE));
-        var r = resolver(env(Map.of()), MavenSettings.empty(), store, forge(new TokenStore(dir)));
-
-        assertThat(r.resolve("acme", ACME_WRITE, Optional.empty())).isEqualTo(new RepoCredential.Bearer("stored-tok"));
-        assertThat(r.resolve("acme", ACME_READ, Optional.empty())).isEqualTo(new RepoCredential.Bearer("stored-tok"));
-        var elsewhere = new AtomicReference<RepoCredential>();
-        String warnings = warningsFrom(
-                () -> elsewhere.set(r.resolve("acme", URI.create("https://attacker.example/m2/"), Optional.empty())));
-        assertThat(elsewhere.get()).isEqualTo(RepoCredential.ANONYMOUS);
-        assertThat(warnings).contains("it was stored for https://maven.acme.dev and https://nexus.acme.dev");
     }
 }

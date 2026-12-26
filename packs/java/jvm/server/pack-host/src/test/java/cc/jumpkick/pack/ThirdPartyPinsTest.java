@@ -8,6 +8,8 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.Platform;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -15,6 +17,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.plugin.manifest.PluginDescriptorStore;
+import cc.jumpkick.repo.HostClassifiers;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import java.io.ByteArrayOutputStream;
@@ -144,12 +147,12 @@ class ThirdPartyPinsTest {
         assertThat(row).isNotNull();
         assertThat(row.checksum()).isEqualTo("sha256:" + p.pluginSha());
         assertThat(row.source()).as("the repository it came from").contains("file:");
-        Map<Coordinate, String> files = row.closureFiles();
+        Map<ClosureJar, String> files = row.closureFiles();
         assertThat(files.keySet())
-                .extracting(Coordinate::toGav)
+                .extracting(ClosureJar::toString)
                 .containsExactlyInAnyOrder(
                         p.util().toGav(), "cc.jumpkick:jk-plugin-sdk:" + p.sdk(), "cc.jumpkick:jk-host:" + p.sdk());
-        assertThat(files).containsEntry(Coordinate.parse(p.util().toGav()), p.utilSha());
+        assertThat(files).containsEntry(ClosureJar.parse(p.util().toGav()), p.utilSha());
         assertThat(notes).isEmpty();
         assertThat(ThirdPartyPlugins.covers(row, d, project)).isNull();
 
@@ -170,6 +173,58 @@ class ThirdPartyPinsTest {
         Files.writeString(blob, "tampered");
         assertThat(ThirdPartyPlugins.closure(d, manifest, read, repos)).contains(blob);
         assertThat(Hashing.sha256Hex(blob)).isEqualTo(p.utilSha());
+    }
+
+    /** A jar published per platform is locked for each that has one, and a host without one is told so. */
+    @Test
+    void aPlatformsJarIsLockedForItsPlatform(@TempDir Path tmp) throws Exception {
+        Platform host = Objects.requireNonNull(Platform.host());
+        Platform other =
+                Platform.ALL.stream().filter(o -> !o.equals(host)).findFirst().orElseThrow();
+        String own = Objects.requireNonNull(HostClassifiers.properties(host).get("os.detected.classifier"));
+        String theirs = Objects.requireNonNull(HostClassifiers.properties(other).get("os.detected.classifier"));
+        Published p = publish(tmp.resolve("repo"));
+        String v = p.version();
+        Path nat = put(p.repo(), "com.example", "hello-native", v, jar(Map.of("n.txt", "plain")), "");
+        for (String classifier : List.of(own, theirs)) {
+            Files.write(
+                    nat.resolveSibling("hello-native-" + v + "-" + classifier + ".jar"),
+                    jar(Map.of("n.txt", classifier)));
+        }
+        put(
+                p.repo(),
+                "com.example",
+                "hello-util",
+                v,
+                jar(Map.of("util.txt", "util")),
+                dep("com.example", "hello-native", v)
+                        .replace("</version>", "</version><classifier>${os.detected.classifier}</classifier>"));
+        Path project = tmp.resolve("proj");
+        JkBuild b = consumer(project, p, p.pluginSha());
+        PluginDeclaration d = b.plugins().getFirst();
+        RepoGroup repos = RepoGroupBuilder.buildFor(b, p.repo().toUri(), JkStores.storeCas());
+
+        Lockfile lock = ThirdPartyPlugins.pin(empty(), null, x -> false, project, b, repos, n -> {});
+
+        Lockfile.PluginEntry row = Objects.requireNonNull(ThirdPartyPlugins.row(lock, d));
+        String ownJar = "com.example:hello-native:" + v + ":" + own + " for " + host.word();
+        assertThat(row.closureFiles().keySet())
+                .extracting(ClosureJar::toString)
+                .filteredOn(j -> j.contains("native"))
+                .containsExactlyInAnyOrder(
+                        ownJar, "com.example:hello-native:" + v + ":" + theirs + " for " + other.word());
+        assertThat(ThirdPartyPlugins.closure(d, null, lock, repos)).hasSize(4);
+
+        Lockfile elsewhere = lock.withPlugins(List.of(new Lockfile.PluginEntry(
+                row.coordinate(),
+                row.version(),
+                row.checksum(),
+                row.source(),
+                row.closure().stream().filter(l -> !l.startsWith(ownJar)).toList())));
+        assertThatThrownBy(() -> ThirdPartyPlugins.closure(d, null, elsewhere, repos))
+                .hasMessageContaining("plugin hello runs on com.example:hello-native")
+                .hasMessageContaining("none for " + host.word())
+                .hasMessageContaining("jk lock");
     }
 
     /** A repository serving other bytes under a pinned version: refused, naming the pin and the remedy. */
@@ -198,7 +253,7 @@ class ThirdPartyPinsTest {
                 ok.version(),
                 "sha256:" + p.pluginSha(),
                 null,
-                List.of(Lockfile.PluginEntry.closureLine(util, pinned)))));
+                List.of(Lockfile.PluginEntry.closureLine(ClosureJar.everywhere(util), pinned)))));
         assertThatThrownBy(() -> ThirdPartyPlugins.closure(ok, null, lock, repos))
                 .hasMessageContaining("plugin hello")
                 .hasMessageContaining("jk-lock.toml pins " + util.toGav())
@@ -244,7 +299,7 @@ class ThirdPartyPinsTest {
         JkBuild b = consumer(project, p, p.pluginSha());
         PluginDeclaration d = b.plugins().getFirst();
         RepoGroup repos = RepoGroupBuilder.buildFor(b, p.repo().toUri(), JkStores.storeCas());
-        String kept = Lockfile.PluginEntry.closureLine(p.util(), "ef".repeat(32));
+        String kept = Lockfile.PluginEntry.closureLine(ClosureJar.everywhere(p.util()), "ef".repeat(32));
         Lockfile previous = empty().withPlugins(List.of(new Lockfile.PluginEntry(
                 d.coordinate(), d.version(), "sha256:" + p.pluginSha(), "acme", List.of(kept))));
 
@@ -254,7 +309,7 @@ class ThirdPartyPinsTest {
         Lockfile updated = ThirdPartyPlugins.pin(empty(), previous, x -> true, project, b, repos, n -> {});
         assertThat(ThirdPartyPlugins.row(updated, d).closure())
                 .doesNotContain(kept)
-                .contains(Lockfile.PluginEntry.closureLine(p.util(), p.utilSha()));
+                .contains(Lockfile.PluginEntry.closureLine(ClosureJar.everywhere(p.util()), p.utilSha()));
     }
 
     /** What a lock lacks to cover a declaration, as FrozenCoverage words it. */
@@ -262,7 +317,8 @@ class ThirdPartyPinsTest {
     void aLockCoversADeclarationOnlyAtItsBytesWithItsClosure(@TempDir Path tmp) throws Exception {
         String sha = "ab".repeat(32);
         PluginDeclaration d = new PluginDeclaration("hello", "com.example", "hello-plugin", "1.0", null, sha, Map.of());
-        String line = Lockfile.PluginEntry.closureLine(Coordinate.of("com.example", "util", "1.0"), "cd".repeat(32));
+        String line = Lockfile.PluginEntry.closureLine(
+                ClosureJar.everywhere(Coordinate.of("com.example", "util", "1.0")), "cd".repeat(32));
         record Case(
                 String name,
                 Lockfile.@Nullable PluginEntry row,

@@ -8,12 +8,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -160,7 +162,7 @@ func TestRegistryFetchRefusesRedirectToPlainHTTP(t *testing.T) {
 	if r, err := f.fetch(ctx, dir, protocol.FetchParams{URL: secure.URL + "/a.jar.sha1"}); err == nil {
 		b, _ := os.ReadFile(r.Path)
 		t.Fatalf("https redirected to plain http was followed: %q", b)
-	} else if !errors.Is(err, errPlainRedirect) {
+	} else if !errors.Is(err, webreq.ErrPlainRedirect) {
 		t.Fatalf("refused, but not as a redirect to plain http: %v", err)
 	}
 	r, err := f.fetch(ctx, dir, protocol.FetchParams{URL: secure.URL + "/hop"})
@@ -219,5 +221,45 @@ func TestRegistryFetchSilence(t *testing.T) {
 				t.Errorf("%s asked %d times, want once: silence is not asked again", tc.path, hits[tc.path])
 			}
 		})
+	}
+}
+
+// A pack that holds a document asks after it by its ETag, and downloads it only when it changed.
+func TestRegistryFetchNotModified(t *testing.T) {
+	etag, sent := `"v1"`, []string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.Header.Get("If-None-Match"))
+		if r.URL.Path == "/odd" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", etag)
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = io.WriteString(w, "body")
+	}))
+	defer srv.Close()
+	f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil, nil)
+	dir, ctx := t.TempDir(), context.Background()
+	get := func(path, held string) (protocol.FetchResult, error) {
+		return f.fetch(ctx, dir, protocol.FetchParams{URL: srv.URL + path, IfNoneMatch: held})
+	}
+	if r, err := get("/a", ""); err != nil || r.Path == "" || r.ETag != `"v1"` || r.NotModified {
+		t.Fatalf("the first: %+v, %v", r, err)
+	}
+	if r, err := get("/a", `"v1"`); err != nil || !r.NotModified || r.Path != "" || r.ETag != `"v1"` {
+		t.Errorf("an unchanged one: %+v, %v", r, err)
+	}
+	etag = `"v2"`
+	if r, err := get("/a", `"v1"`); err != nil || r.NotModified || r.Path == "" || r.ETag != `"v2"` {
+		t.Errorf("a changed one: %+v, %v", r, err)
+	}
+	if r, err := get("/odd", ""); err == nil {
+		t.Errorf("a 304 nobody asked for: %+v", r)
+	}
+	if !slices.Equal(sent, []string{"", `"v1"`, `"v1"`, ""}) {
+		t.Errorf("sent %q", sent)
 	}
 }

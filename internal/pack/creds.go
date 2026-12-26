@@ -140,6 +140,6 @@ func (m *Manager) LookupCreds(ctx context.Context, pack string, p protocol.Creds
 		return protocol.CredsLookupResult{}, nil
 	}
 	var r protocol.CredsLookupResult
-	err = h.Call(ctx, "creds/lookup", p, &r)
+	err = h.tokenCall(ctx, "creds/lookup", false, func(tok string) any { p.Token = tok; return p }, &r, nil)
 	return r, err
 }

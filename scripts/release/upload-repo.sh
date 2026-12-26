@@ -28,7 +28,7 @@ site="${JK_RELEASES_URL:-https://jumpkick.build/releases}"
 site="${site%/}"
 repo="${JK_REPO_URL:-https://jumpkick.build/repo}"
 repo="${repo%/}"
-keys="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
+keys=$(scripts/release/keys.sh)
 export JK_RELEASE_KEYS="$keys"
 die() { echo "upload-repo.sh: $*" >&2; exit 1; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }

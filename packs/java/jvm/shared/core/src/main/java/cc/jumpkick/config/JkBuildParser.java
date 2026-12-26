@@ -95,7 +95,7 @@ public final class JkBuildParser {
      * Memo of {@link #document(Path)}, keyed by absolute path and stamped by {@link ManifestStamp} —
      * the same staleness rule as {@link #PARSE_CACHE}, for the same reason. Holds the TOML document
      * rather than the {@link JkBuild}, so the single-table entry points below ({@code [java.deny]},
-     * {@code [java.train]}, {@code [java.image]}, {@code [test]} tags, {@code [java.jvm]}) share one disk read and
+     * {@code [java.train]}, {@code [image]}, {@code [test]} tags, {@code [java.jvm]}) share one disk read and
      * one {@link Interpolation#guard} with the full parse instead of each doing their own.
      */
     private static final StampedMemo<Path, ManifestStamp, TomlParseResult> DOC_CACHE =
@@ -328,7 +328,7 @@ public final class JkBuildParser {
      * What the workspace root's manifest {@code file} gives every member, whatever the root is
      * itself: the project settings it writes (the rest pending), the version catalog, the BOMs and
      * managed pins, repositories, profiles, {@code [test]}, {@code [java.resolve]}, {@code [env]},
-     * {@code [format]}, {@code [publish]} and {@code [java.image]}. Nothing else of it is read.
+     * {@code [format]}, {@code [publish]} and {@code [image]}. Nothing else of it is read.
      */
     public static JkBuild parseShared(Path file) throws IOException {
         Path key = file.toAbsolutePath().normalize();
@@ -362,7 +362,7 @@ public final class JkBuildParser {
                 .build(env.isEmpty() ? build : build.withEnv(env))
                 .format(ManifestTables.parseFormat(root))
                 .publish(ManifestTables.parsePublish(root).orElse(null))
-                .image(ManifestImage.parse(java))
+                .image(ManifestImage.parse(root))
                 .build();
     }
 
@@ -620,7 +620,7 @@ public final class JkBuildParser {
                 format,
                 variants,
                 publish,
-                ManifestImage.parse(java));
+                ManifestImage.parse(result));
         for (EnvRead read : EnvRead.of(parsed)) {
             if (read instanceof EnvRead.PluginValue value) {
                 ManifestEnv.refuseWithheld(value.name(), "a plugin table's " + EnvRead.PLUGIN_PREFIX + value.name());

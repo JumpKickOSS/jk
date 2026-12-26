@@ -15,8 +15,8 @@ import (
 )
 
 // `jk auth` logs jk in to a git forge (GitHub, GitLab, Gitea/Forgejo, Bitbucket): a token for
-// its API and its HTTPS git remotes, stored by host in <home>/creds/forge (internal/creds, the Java
-// engine's TokenStore layout, owner-only). The token is read from stdin (--with-token), never
+// its API and its HTTPS git remotes, stored by host in <home>/creds/forge (internal/creds,
+// owner-only). The token is read from stdin (--with-token), never
 // from an argument; the OAuth device flow the Java jk offered is not built here and says so. As
 // with jk repo login, the client writes the store itself: no secret crosses the daemon's socket.
 // Status and token find a token as the Java jk did: JK_<KIND>_TOKEN, the forge's own variables,

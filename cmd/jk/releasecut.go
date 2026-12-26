@@ -306,10 +306,17 @@ func (r *releaseRecord) unfinished(dry bool) string {
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 
 // recordsDir is where a checkout keeps its releases' records: its git directory, a linked
-// worktree's own.
-func recordsDir(git gitRunner) (string, bool) {
-	d, ok := git.output("rev-parse", "--absolute-git-dir")
-	return filepath.Join(filepath.FromSlash(d), "jk-releases"), ok && d != ""
+// worktree's own. A git that failed is the error, in its own words.
+func recordsDir(git gitRunner) (string, error) {
+	out, said, err := git.exec("rev-parse", "--absolute-git-dir")
+	switch d := strings.TrimSpace(out); {
+	case err != nil:
+		return "", fmt.Errorf("git could not say where it keeps this checkout's records: %w", gitError(out, said, err))
+	case d == "":
+		return "", errors.New("git names no directory of its own here")
+	default:
+		return filepath.Join(filepath.FromSlash(d), "jk-releases"), nil
+	}
 }
 
 // recordFile is where the record of the release of head as tag is kept in dir.
@@ -323,9 +330,9 @@ func recordStem(head string) string { return head[:min(12, len(head))] + "-" }
 // undo, at a time. busy says who holds it. A dry run holds it too, and makes no file for it.
 func lockReleases(git gitRunner, dry bool) (unlock func(), busy string) {
 	unlock = func() {}
-	dir, ok := recordsDir(git)
-	if !ok {
-		return unlock, "" // no work tree: what follows says so
+	dir, err := recordsDir(git)
+	if err != nil {
+		return unlock, err.Error()
 	}
 	path, pid := filepath.Join(dir, "lock"), filepath.Join(dir, "pid")
 	if dry {
@@ -353,11 +360,11 @@ func lockReleases(git gitRunner, dry bool) (unlock func(), busy string) {
 }
 
 // staleRecord is why no record can be made of the release of head as tag, "" when one can: another
-// is there, of a release that is not at HEAD any more.
+// is there, of a release that is not at HEAD any more, or git did not say where to look.
 func staleRecord(git gitRunner, head, tag string) string {
-	dir, ok := recordsDir(git)
-	if !ok {
-		return ""
+	dir, err := recordsDir(git)
+	if err != nil {
+		return err.Error()
 	}
 	file := recordFile(dir, head, tag)
 	if _, err := os.Lstat(file); err != nil {
@@ -366,15 +373,13 @@ func staleRecord(git gitRunner, head, tag string) string {
 	return "this commit was released as " + tag + " before, and the record of it is still there: delete " + file + " to release it again"
 }
 
-var errNoGitDir = errors.New("git names no directory of its own here")
-
 // save writes the record, synced: what it says is there before what it says it of. first makes it,
 // and refuses where one is there.
 func (r *releaseRecord) save(first bool) error {
 	if first {
-		dir, ok := recordsDir(r.git)
-		if !ok {
-			return errNoGitDir
+		dir, err := recordsDir(r.git)
+		if err != nil {
+			return err
 		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
@@ -412,9 +417,9 @@ func findRelease(git gitRunner, home, top, dir, head string) (*releaseRecord, er
 	if head == "" {
 		return nil, nil
 	}
-	recs, ok := recordsDir(git)
-	if !ok {
-		return nil, errNoGitDir
+	recs, err := recordsDir(git)
+	if err != nil {
+		return nil, err
 	}
 	before, err := git.parent(head)
 	if err != nil {

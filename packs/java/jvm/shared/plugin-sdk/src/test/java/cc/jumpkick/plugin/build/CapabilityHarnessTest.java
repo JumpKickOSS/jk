@@ -73,18 +73,18 @@ class CapabilityHarnessTest {
 
     @Test
     void terminal_goal_capability_is_rejected_by_the_build_harness(@TempDir Path dir) throws Exception {
-        Plugin imagePlugin = new ImageFixture();
+        Plugin runPlugin = new RunFixture();
         assertThatThrownBy(() -> BuildPluginHarness.run(
-                        imagePlugin, List.of(describeSpec(dir).toString()), capture().writer))
+                        runPlugin, List.of(describeSpec(dir).toString()), capture().writer))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("own worker entry");
     }
 
     /** A plugin claiming a terminal capability, which the build harness must not drive. */
-    static final class ImageFixture implements Plugin, ImageExtension {
+    static final class RunFixture implements Plugin, RunExtension {
         @Override
         public PluginManifest manifest() {
-            return new PluginManifest("jk-image-fixture", "##IX:");
+            return new PluginManifest("jk-run-fixture", "##RX:");
         }
 
         @Override
@@ -93,8 +93,8 @@ class CapabilityHarnessTest {
         }
 
         @Override
-        public ImageResult image(ImageContext ctx) {
-            return ImageResult.pushed("unused"); // unreachable: the build harness rejects terminal caps
+        public int run(RunContext ctx) {
+            return 0; // unreachable: the build harness rejects terminal caps
         }
     }
 

@@ -188,10 +188,11 @@ func regenGuard(root string, start Marker) func(string) error {
 	}
 }
 
-// refreshGuard is the post-build refresh's guard: only a well-formed section of this jk's form.
+// refreshGuard is the post-build refresh's guard: only a well-formed section of this jk's form, in
+// a file inside the project.
 func refreshGuard(root string) func(string) error {
 	return func(string) error {
-		if m := ReadMarker(root); !m.Wired || m.Fault != "" || m.Form != release.Form {
+		if m := ReadMarker(root); outside(root, GuideFile) || !m.Wired || m.Fault != "" || m.Form != release.Form {
 			return &leftError{}
 		}
 		return nil

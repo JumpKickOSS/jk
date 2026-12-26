@@ -64,6 +64,8 @@ class MavenPublisherTest {
 
     /** Non-zero makes every GET answer with this status instead of the stored body. */
     private volatile int getFailureStatus;
+    /** What a GET that fails ends with; every one by default. */
+    private volatile String getFailurePath = "";
 
     /**
      * A real Maven repository over HTTP: PUT stores, GET reads back what was stored and 404s what
@@ -95,7 +97,7 @@ class MavenPublisherTest {
                 }
             } else if ("GET".equals(exchange.getRequestMethod())) {
                 byte[] body = received.get(path);
-                if (getFailureStatus != 0) {
+                if (getFailureStatus != 0 && path.endsWith(getFailurePath)) {
                     exchange.sendResponseHeaders(getFailureStatus, -1); // a failure, not a 404
                 } else if (body == null) {
                     exchange.sendResponseHeaders(404, -1);
@@ -467,6 +469,47 @@ class MavenPublisherTest {
         assertThat(putLog).contains("/repo/com/example/widget/1.0.0/widget-1.0.0.jar");
     }
 
+    /** Whether a release is there is not known: other bytes are not sent over it. */
+    @Test
+    void a_repository_whose_reads_fail_is_not_uploaded_to() {
+        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        getFailureStatus = 502;
+
+        assertThatThrownBy(() -> publisher.publish(
+                        new Project("com.example", "widget", "1.0.0", 21),
+                        List.of(artifact(".jar", "jar".getBytes(StandardCharsets.UTF_8)))))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("could not tell whether")
+                .hasMessageContaining("widget-1.0.0.jar");
+        assertThat(putLog).isEmpty();
+    }
+
+    /** A publish that carries fewer files leaves the earlier build's others where consumers find them. */
+    @Test
+    void a_snapshot_publish_keeps_the_classifiers_it_does_not_carry() throws Exception {
+        Project project = new Project("com.example", "widget", "1.0.1-SNAPSHOT", 21);
+        Instant first = Instant.parse("2026-10-25T20:15:00Z");
+        new MavenPublisher(base, null, null)
+                .withClock(Clock.fixed(first, ZoneOffset.UTC))
+                .publish(
+                        project,
+                        List.of(
+                                artifact(".jar", "jar".getBytes(StandardCharsets.UTF_8)),
+                                artifact("-sources.jar", "src".getBytes(StandardCharsets.UTF_8))));
+        new MavenPublisher(base, null, null)
+                .withClock(Clock.fixed(first.plusSeconds(90), ZoneOffset.UTC))
+                .publish(project, List.of(artifact(".jar", "jar 2".getBytes(StandardCharsets.UTF_8))));
+
+        String metadata = new String(
+                requireNonNull(received.get("/repo/com/example/widget/1.0.1-SNAPSHOT/maven-metadata.xml")),
+                StandardCharsets.UTF_8);
+        assertThat(metadata)
+                .contains("<buildNumber>2</buildNumber>")
+                .contains("<classifier>sources</classifier>")
+                .contains("<value>1.0.1-20261025.201500-1</value>")
+                .contains("<value>1.0.1-20261025.201630-2</value>");
+    }
+
     @Test
     void a_409_says_the_repository_does_not_allow_replacing_a_file() {
         MavenPublisher publisher = new MavenPublisher(base, null, null);
@@ -699,6 +742,7 @@ class MavenPublisherTest {
         String before = metadataOnServer();
 
         getFailureStatus = 503;
+        getFailurePath = "/maven-metadata.xml";
         MavenPublisher noRetries = MavenPublisher.withObjectStore(
                 base, RepoCredential.ANONYMOUS, ObjectStoreConfig.EMPTY, Http.failFast());
         assertThatThrownBy(() -> publishVersion("0.3.0", noRetries))

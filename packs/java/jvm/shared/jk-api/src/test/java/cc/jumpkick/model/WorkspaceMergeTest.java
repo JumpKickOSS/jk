@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.model.RepositorySpec.Permission;
+import cc.jumpkick.model.RepositorySpec.Refusal;
 import java.net.URI;
 import java.util.AbstractCollection;
 import java.util.Collection;
@@ -246,9 +247,9 @@ class WorkspaceMergeTest {
     }
 
     private static RepositorySpec permits(String url, @Nullable Boolean unverified, @Nullable Boolean optional) {
-        Map<Permission, String> withheld = new HashMap<>();
-        if (Boolean.FALSE.equals(unverified)) withheld.put(Permission.ALLOW_UNVERIFIED, "");
-        if (Boolean.FALSE.equals(optional)) withheld.put(Permission.OPTIONAL, "");
+        Map<Permission, Refusal> withheld = new HashMap<>();
+        if (Boolean.FALSE.equals(unverified)) withheld.put(Permission.ALLOW_UNVERIFIED, Refusal.explicit(""));
+        if (Boolean.FALSE.equals(optional)) withheld.put(Permission.OPTIONAL, Refusal.explicit(""));
         return new RepositorySpec(
                 "corp",
                 URI.create(url),
@@ -297,11 +298,38 @@ class WorkspaceMergeTest {
             String withheldIn = c.withheldIn();
             assertThat(joined.allowUnverified()).as(c.toString()).isEqualTo(withheldIn == null);
             assertThat(joined.optional()).as(c.toString()).isEqualTo(withheldIn == null);
-            Map<Permission, String> withheld = withheldIn == null
-                    ? Map.of()
-                    : Map.of(Permission.ALLOW_UNVERIFIED, withheldIn, Permission.OPTIONAL, withheldIn);
-            assertThat(joined.withheld()).as(c.toString()).isEqualTo(withheld);
+            assertThat(joined.withheld().values())
+                    .as(c.toString())
+                    .extracting(Refusal::where)
+                    .containsExactlyElementsOf(withheldIn == null ? List.of() : List.of(withheldIn, withheldIn));
         }
+    }
+
+    /** The project's tables are joined first and the user's to the result: only an explicit false refuses the user. */
+    @Test
+    void the_users_grant_holds_whatever_a_member_grants() {
+        RepositorySpec yes = permits(true, true);
+        for (RepositorySpec root : List.of(permits(null, null), permits(false, false))) {
+            RepositorySpec project = WorkspaceMerge.joinRepositories(List.of(at("root", 0, root), at("member", 2, yes)))
+                    .getFirst();
+            assertThat(project.allowUnverified()).isFalse();
+            RepositorySpec joined = WorkspaceMerge.joinRepositories(
+                            List.of(at("project", 0, project), at("config.toml", USER, yes)))
+                    .getFirst();
+            boolean explicit = !root.withheld().isEmpty();
+            assertThat(joined.allowUnverified()).isEqualTo(!explicit);
+            assertThat(joined.optional()).isEqualTo(!explicit);
+            assertThat(joined.withheld().isEmpty()).isEqualTo(!explicit);
+        }
+    }
+
+    @Test
+    void a_login_in_the_url_does_not_make_another_repository() {
+        RepositorySpec joined = WorkspaceMerge.joinRepositories(List.of(
+                        at("jk.toml", 0, corp("https://me@corp.example/m2")),
+                        at("config.toml", USER, corp("https://corp.example/m2/"))))
+                .getFirst();
+        assertThat(joined.url().getHost()).isEqualTo("corp.example");
     }
 
     @Test

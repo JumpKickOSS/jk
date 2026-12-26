@@ -110,7 +110,7 @@ public final class CompileToolchain {
         try {
             boolean refresh = SessionContext.current().config().forceOr(false);
             ToolProvisioning.Result result = ToolProvisioning.provision(
-                    dist, registry, new Http(), new ToolProvisioning.Policy(false, refresh, false), progress);
+                    dist, registry, new Http(), new ToolProvisioning.Policy(false, refresh), progress);
             switch (result.source()) {
                 case LINKED -> notice.accept("Linked Kotlin " + dist.version() + " from " + result.detail());
                 case DOWNLOADED -> notice.accept("Installed Kotlin " + dist.version() + " from " + result.detail());

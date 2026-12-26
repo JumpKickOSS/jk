@@ -52,7 +52,7 @@ type Config struct {
 	CLICalls bool
 
 	// Discover finds the daemon's endpoint, starting the daemon if need be. It is called before
-	// the first request and again after a request could not connect.
+	// the first request and again after a request could not connect or was refused for its token.
 	Discover func(ctx context.Context) (Endpoint, error)
 
 	// Client sends the requests; nil uses one with a connect timeout and no overall timeout
@@ -86,8 +86,8 @@ const toolsChanged = `{"jsonrpc":"2.0","method":"notifications/tools/list_change
 
 const initializedNote = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
 
-// Run relays until In reaches EOF (it then waits for every request in flight and returns nil),
-// ctx is done, or Out fails, then ends its session with the daemon. When ctx ends first, a goroutine blocked reading In stays blocked
+// Run relays until In reaches EOF (it then waits for every request in flight, since a client that
+// pipes its calls in and closes still reads their answers, and returns nil), ctx is done, or Out fails, then ends its session with the daemon. When ctx ends first, a goroutine blocked reading In stays blocked
 // until In yields; the process is expected to exit.
 func Run(ctx context.Context, c Config) error {
 	if c.In == nil || c.Out == nil || c.Discover == nil {
@@ -398,11 +398,19 @@ func (e discoveryError) Unwrap() error { return e.err }
 func (e setupError) Error() string     { return e.err.Error() }
 func (e setupError) Unwrap() error     { return e.err }
 
+// refusedError is a daemon that did not take the endpoint's token (401): the token was replaced
+// since it was read, and nothing of the request ran.
+type refusedError struct{ body string }
+
+func (e refusedError) Error() string { return "jkd answered HTTP 401: " + e.body }
+
 // forward sends one message and returns the reply line, "" for a notification. A request that never
-// reached the daemon rediscovers it and goes once more; any failure becomes a JSON-RPC error.
+// reached the daemon, or that it refused for its token, rediscovers the daemon and goes once more;
+// any failure becomes a JSON-RPC error.
 func (b *bridge) forward(ctx context.Context, msg string, fresh bool) string {
 	reply, err := b.send(ctx, msg, fresh)
-	if err != nil && neverDelivered(err) {
+	var refused refusedError
+	if err != nil && (neverDelivered(err) || errors.As(err, &refused)) {
 		b.forgetEndpoint()
 		reply, err = b.send(ctx, msg, fresh)
 	}
@@ -417,11 +425,14 @@ func (b *bridge) forward(ctx context.Context, msg string, fresh bool) string {
 // describe is the client's error text for a failed send.
 func describe(ctx context.Context, err error) string {
 	var setup setupError
+	var refused refusedError
 	switch {
 	case ctx.Err() != nil:
 		return "interrupted"
 	case errors.As(err, &setup):
 		return "jk mcp: " + setup.Error()
+	case errors.As(err, &refused):
+		return refused.Error()
 	}
 	var u *url.Error
 	if errors.As(err, &u) {
@@ -531,6 +542,9 @@ func (b *bridge) post(ctx context.Context, msg, session string) (answer, error) 
 		return answer{resp.StatusCode, body}, err
 	}
 	body, err := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusUnauthorized {
+		return answer{}, refusedError{strings.TrimSpace(string(body))}
+	}
 	return answer{resp.StatusCode, string(body)}, err
 }
 

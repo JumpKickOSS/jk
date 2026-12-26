@@ -136,4 +136,6 @@ type ImportResult struct {
 	Issues []string `json:"issues,omitempty"`
 	Notes  []string `json:"notes,omitempty"`
 	Report string   `json:"report,omitempty"`
+	// Network is the registry traffic jkd sent for the import, by host, as a job's outcome has it.
+	Network []HostTraffic `json:"network,omitempty"`
 }

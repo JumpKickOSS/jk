@@ -160,7 +160,7 @@ public record Request(
         });
     }
 
-    /** Names only the id and the slot names: a shell and a keychain hold the caller's secrets. */
+    /** Names only the id and the slot names: a shell holds the caller's secrets. */
     @Override
     public String toString() {
         return "Request[" + id + (job != id ? ", job " + job : "") + ", slots=" + slots.keySet() + "]";

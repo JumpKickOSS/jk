@@ -137,7 +137,7 @@ final class EffectiveModel {
      * Maven follow {@code <parent><relativePath>} and profile {@code <file>} activations; {@code
      * reactor} answers parent lookups from sibling POMs before any repository is asked; {@code
      * activeProfiles} are the ids activated by name, as Maven's {@code -P} activates them, beside
-     * the ones the POM activates itself; {@code userProperties} are the build's {@code -D} options
+     * the ones the POM activates itself, and with a {@code !} before it one it switches off; {@code userProperties} are the build's {@code -D} options
      * ({@link MavenConfig}), which fill a placeholder ahead of the POM's own properties; {@code jdk}
      * is the Java feature release the build is read as running on ({@link ImportJdk}): what a
      * {@code <jdk>} activation and {@code ${java.version}} see, whatever JDK this process runs on.
@@ -157,7 +157,14 @@ final class EffectiveModel {
         DefaultModelBuildingRequest request = new DefaultModelBuildingRequest();
         request.setValidationLevel(ModelBuildingRequest.VALIDATION_LEVEL_MINIMAL);
         request.setProcessPlugins(false);
-        request.setActiveProfileIds(new ArrayList<>(activeProfiles));
+        List<String> on = new ArrayList<>();
+        List<String> off = new ArrayList<>();
+        for (String id : activeProfiles) {
+            if (id.startsWith("!")) off.add(id.substring(1));
+            else on.add(id);
+        }
+        request.setActiveProfileIds(on);
+        request.setInactiveProfileIds(off);
         // Two phases on purpose: the phase-one model is inherited and interpolated but its BOM
         // imports are still listed, which is how they reach `[platform]` with resolved versions.
         request.setTwoPhaseBuilding(true);

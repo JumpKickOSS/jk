@@ -3,6 +3,7 @@ package pack
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -75,7 +76,13 @@ func newWS(t *testing.T, packs []string, opts ...wsOpt) *ws {
 	cfg := Config{
 		JkdVersion: "9.9.9", WorkspaceRoot: filepath.Join(root, "ws"), MemoryBudget: 2 << 30,
 		Cache: cache, ReapEvery: 20 * time.Millisecond,
-		Logf: func(f string, a ...any) { t.Logf("pack: "+f, a...) },
+		Logf: func(f string, a ...any) {
+			line := fmt.Sprintf(f, a...)
+			t.Log("pack: " + line)
+			if strings.Contains(line, "its connection did not close within") {
+				t.Error("a stop hung on its peer's connection until stopCloseWait ended the wait: " + line)
+			}
+		},
 		// A roomy host, not this one: how many slots a worker is offered must not depend on what
 		// else the machine running the tests holds (a busy 16 GiB Mac offered one).
 		HostMemory: func() proc.HostMemory { return proc.HostMemory{Total: 64 << 30, Available: 48 << 30} },

@@ -35,7 +35,7 @@ func TestJavaCompileRunsAgainWithMoreHeap(t *testing.T) {
 		}
 		d, _ := ev["diagnostic"].(map[string]any)
 		if d["code"] == "core:memory-retry" {
-			if d["severity"] != "warning" {
+			if d["severity"] != "info" {
 				t.Errorf("a memory retry is a %v", d["severity"])
 			}
 			retries = append(retries, d["message"].(string))

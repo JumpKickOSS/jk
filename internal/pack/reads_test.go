@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
@@ -187,7 +188,7 @@ func TestReadSetsValueEachFileOncePerLookup(t *testing.T) {
 // old modification time put back, inside its file system's window and after it was remembered; a
 // variable the set read changing value or going unset; a name added to a listed directory.
 func TestReadSetLookupSeesEveryChange(t *testing.T) {
-	defer setRacyWindow(-1)()
+	defer filesum.SetRacyWindow(-1)()
 	root := t.TempDir()
 	w := fstamp.Probe(root)
 	file := filepath.Join(root, "data", "golden.txt")

@@ -157,7 +157,7 @@ class JkBuildWorkspaceTest {
                 [workspace]
                 members = ["svc/api", "svc/worker"]
 
-                [java.image]
+                [image]
                 base     = "eclipse-temurin:25-jre"
                 registry = "ghcr.io/acme"
                 name     = "platform"
@@ -167,7 +167,7 @@ class JkBuildWorkspaceTest {
         Files.writeString(tempDir.resolve("svc/api/jk.toml"), """
                 name = "api"
 
-                [java.image]
+                [image]
                 ports = [8080]
                 registry = "registry.acme.test"
                 """);

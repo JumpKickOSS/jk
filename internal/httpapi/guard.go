@@ -250,10 +250,10 @@ func bearer(h string) string {
 	return strings.TrimSpace(h[len(scheme):])
 }
 
-// tokenValid compares in constant time.
+// tokenValid reports whether presented is the daemon's token.
 func (s *Server) tokenValid(presented string) bool {
-	if presented == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(presented), s.token) == 1
+	return presented != "" && equalSecret(presented, string(s.token))
 }
+
+// equalSecret compares in constant time.
+func equalSecret(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }

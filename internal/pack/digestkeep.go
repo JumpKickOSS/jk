@@ -9,14 +9,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
 )
 
-// The digest memo's files (keep.go): one per workspace and output root, holding the remembered
+// The digest memo's (internal/filesum) files (keep.go): one per workspace and output root, holding the remembered
 // digests of the paths under them, and one shared by every other path. A workspace's file is read
 // when its manager first plans (the shared one with it), and every file read is written again
-// once the memo has stood still for keepDelay, and at a manager's shutdown, after the files waiting to be settled are (settleNow). An entry is kept only
-// as the memo holds it: hashed outside its racy window (sumFileIn), under the window its device
+// once the memo has stood still for keepDelay, and at a manager's shutdown, after the files waiting to be settled are (filesum.SettleNow). An entry is kept only
+// as the memo holds it: hashed outside its racy window (filesum.Sum), under the window its device
 // had then, and trusted again only while its stamp holds.
 
 // digestShard is one digest file.
@@ -56,7 +57,7 @@ type DigestMemoStats struct {
 
 // DigestMemo reports the digest memo's counters.
 func DigestMemo() DigestMemoStats {
-	return DigestMemoStats{Remembered: remembered.Load(), Loaded: digestKeep.loaded.Load(), Written: digestKeep.written.Load()}
+	return DigestMemoStats{Remembered: filesum.Held(), Loaded: digestKeep.loaded.Load(), Written: digestKeep.written.Load()}
 }
 
 // shardFor is the shard of file path (one value per file in the process).
@@ -81,7 +82,7 @@ func (m *Manager) releaseDigests() error {
 	if len(m.digestShards) == 0 {
 		return nil
 	}
-	settleNow()
+	filesum.SettleNow()
 	err := flushDigests()
 	digestKeep.mu.Lock()
 	defer digestKeep.mu.Unlock()
@@ -137,11 +138,7 @@ func (s *digestShard) load() {
 					return nil
 				}
 				for _, e := range chunk {
-					if remembered.Load() >= maxRemembered.Load() {
-						break
-					}
-					if _, had := digests.LoadOrStore(e.Path, stampedDigest{stamp: e.Stamp, digest: e.Digest}); !had {
-						remembered.Add(1)
+					if filesum.Add(e.Path, filesum.Entry{Stamp: e.Stamp, Digest: e.Digest}) {
 						n++
 					}
 				}
@@ -155,6 +152,8 @@ func (s *digestShard) load() {
 		}
 	})
 }
+
+func init() { filesum.OnChange(digestsChanged) }
 
 // digestsChanged notes a change of the memo to write, once it stands still.
 func digestsChanged() {
@@ -235,13 +234,12 @@ func flushDigests() error {
 			chunk := make([]keptDigest, 0, keepChunk)
 			var err error
 			n := 0
-			digests.Range(func(k, v any) bool {
-				p, sd := k.(string), v.(stampedDigest)
+			filesum.Range(func(p string, e filesum.Entry) bool {
 				if shardOf(p) != s || (s == shared && n >= sharedDigestMax) {
 					return true
 				}
 				n++
-				if chunk = append(chunk, keptDigest{Path: p, Stamp: sd.stamp, Digest: sd.digest}); len(chunk) == keepChunk {
+				if chunk = append(chunk, keptDigest{Path: p, Stamp: e.Stamp, Digest: e.Digest}); len(chunk) == keepChunk {
 					err = enc.Encode(chunk)
 					chunk = chunk[:0]
 				}

@@ -239,7 +239,7 @@ func within(dir, base string) bool {
 
 // placeInWorkspace sets where m's packages are installed and the workspace members it builds
 // on: the install root's member (its own install, or another member's, which it depends on),
-// the members its package.json's dependencies name by package name, and, for an install root,
+// the members its package.json's dependencies are linked to (linksTo), and, for an install root,
 // the packages installed through it. A lock file in a directory no member holds is an error with
 // the remedy.
 func (p *Pack) placeInWorkspace(m *member, in protocol.MemberReadParams) (dependsOn []string, diag *protocol.Diagnostic) {
@@ -272,10 +272,10 @@ func (p *Pack) placeInWorkspace(m *member, in protocol.MemberReadParams) (depend
 	sort.Strings(m.installs)
 	names := p.packageNames(in)
 	for _, dep := range m.pj.dependencyNames() {
-		if id := names[dep]; id != "" && id != in.Member && !slices.Contains(m.uses, id) {
-			m.uses = append(m.uses, id)
-			if !slices.Contains(dependsOn, id) {
-				dependsOn = append(dependsOn, id)
+		if w, ok := names[dep]; ok && w.Member != in.Member && !slices.Contains(m.uses, w.Member) && m.pj.linksTo(dep, w.Dir, in) {
+			m.uses = append(m.uses, w.Member)
+			if !slices.Contains(dependsOn, w.Member) {
+				dependsOn = append(dependsOn, w.Member)
 			}
 		}
 	}
@@ -285,7 +285,7 @@ func (p *Pack) placeInWorkspace(m *member, in protocol.MemberReadParams) (depend
 // packageNames are the workspace's members by their package's name, the last of two that share
 // one. They are worked out once for the reads of one round (MemberReadParams.Round): each member's
 // read asks for them, and they take every member's package.json.
-func (p *Pack) packageNames(in protocol.MemberReadParams) map[string]string {
+func (p *Pack) packageNames(in protocol.MemberReadParams) map[string]protocol.WorkspaceMember {
 	if in.Round != "" {
 		p.mu.Lock()
 		n := p.names[in.Root]
@@ -294,10 +294,10 @@ func (p *Pack) packageNames(in protocol.MemberReadParams) map[string]string {
 			return n.ids
 		}
 	}
-	ids := make(map[string]string, len(in.Workspace))
+	ids := make(map[string]protocol.WorkspaceMember, len(in.Workspace))
 	for _, w := range in.Workspace {
 		if pj, err := readPackageJSON(w.Dir); err == nil && pj.Name != "" {
-			ids[pj.Name] = w.Member
+			ids[pj.Name] = w
 		}
 	}
 	if in.Round != "" {
@@ -306,6 +306,28 @@ func (p *Pack) packageNames(in protocol.MemberReadParams) map[string]string {
 		p.mu.Unlock()
 	}
 	return ids
+}
+
+// linksTo reports whether an install links the package's dependency dep, a member's package name, to
+// that member at dir: where both are installed by one root, or a range says so. Any other range is the
+// registry's package of the same name.
+func (p *PackageJSON) linksTo(dep, dir string, in protocol.MemberReadParams) bool {
+	if root := installRootDir(in.Dir, in.Root); root != "" && root == installRootDir(dir, in.Root) {
+		return true
+	}
+	for _, m := range []map[string]string{p.Dependencies, p.DevDependencies, p.PeerDependencies, p.OptionalDependencies} {
+		kind, at, _ := strings.Cut(m[dep], ":")
+		switch kind {
+		case "workspace":
+			return true
+		case "file", "link", "portal":
+			if at = filepath.FromSlash(at); !filepath.IsAbs(at) {
+				at = filepath.Join(in.Dir, at)
+			}
+			return filepath.Clean(at) == filepath.Clean(dir)
+		}
+	}
+	return false
 }
 
 // dependencyNames are the package's dependencies of every kind, sorted.

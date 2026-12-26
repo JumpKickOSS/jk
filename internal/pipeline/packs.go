@@ -18,10 +18,10 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
-	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/toolchain"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -237,16 +237,15 @@ func (p *Pipeline) hintedHost(base string) (string, bool) {
 
 // packageFetcher lays resolved package files down for actions: from the CAS when it holds the
 // file, else fetched (a file: URL read, an https URL downloaded with the toolchain service's
-// retries and, when the file names a realm or its origin has a login, a credential from jkd's
-// store) into the CAS and materialised under <home>/cache/packages/<sha256>/<name>, a path that
+// retries and, when there is one for its realm or origin, the login a registry request of its pack
+// gets: logins.find) into the CAS and materialised under <home>/cache/packages/<sha256>/<name>, a path that
 // keeps the file's name. A digest of another algorithm (sha512, sha1, an npm integrity string) is
 // verified on the download; the file's sha256 is then remembered under
 // <home>/cache/packages/.digests, so the next build finds it in the CAS without a fetch.
 type packageFetcher struct {
 	p       *Pipeline
 	offline bool
-	creds   creds.Store
-	asker   *credsAsker // the pack's lookup after the store misses (nil: the store alone)
+	logins  logins
 }
 
 func (f *packageFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile) (string, error) {
@@ -361,7 +360,8 @@ func (f *packageFetcher) fetch(ctx context.Context, pkg protocol.ResolvedPackage
 		if f.offline {
 			return cas.Digest{}, fmt.Errorf("%s: %s is not in jk's store and the build is offline", pkg.Package, file.Name)
 		}
-		// A mirror first (the digest vouches for its bytes; no login goes there), then the URL.
+		// A mirror first (the digest vouches for its bytes; the registry's login does not go
+		// there, only one held for the mirror's own host), then the URL.
 		var mirrorErr error
 		for _, m := range file.Mirrors {
 			mu, err := url.Parse(m)
@@ -393,13 +393,7 @@ func (f *packageFetcher) fetch(ctx context.Context, pkg protocol.ResolvedPackage
 func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile, want cas.FileDigest) (cas.Digest, error) {
 	{
 		var header http.Header
-		cred, ok, cerr := f.creds.Lookup(file.Realm, file.URL)
-		if cerr != nil {
-			f.p.log.Warn("package credential not used", "realm", file.Realm, "err", cerr)
-		}
-		if !ok && file.Realm != "" {
-			cred, ok = f.asker.ask(ctx, file.Realm, file.URL)
-		}
+		cred, ok, cerr := f.logins.find(ctx, file.Realm, file.URL)
 		if ok {
 			header = http.Header{"Authorization": {cred.Authorization()}}
 		}
@@ -410,12 +404,19 @@ func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPack
 		part := filepath.Join(partDir, want.Key())
 		defer os.Remove(part)
 		defer os.Remove(part + ".meta")
-		if _, err := f.p.downloadCounted(ctx, file.URL, part, file.SizeBytes, header); err != nil {
+		_, err := f.p.downloadCounted(ctx, file.URL, part, file.SizeBytes, header)
+		if ok && errors.As(err, new(*deniedError)) {
+			if fresh, renewed := f.logins.asker.again(ctx, file.Realm, file.URL, cred); renewed {
+				header = http.Header{"Authorization": {fresh.Authorization()}}
+				_, err = f.p.downloadCounted(ctx, file.URL, part, file.SizeBytes, header)
+			}
+		}
+		if err != nil {
 			switch {
 			case !ok && cerr != nil:
 				return cas.Digest{}, fmt.Errorf("%s: %w (the login stored for it was not used: %v)", pkg.Package, err, cerr)
 			case file.Realm != "" && !ok:
-				return cas.Digest{}, fmt.Errorf("%s: %w (realm %s: no login in %s for it; write one there, see internal/creds)", pkg.Package, err, file.Realm, f.creds.Dir)
+				return cas.Digest{}, fmt.Errorf("%s: %w (realm %s: no login in %s for it; write one there, see internal/creds)", pkg.Package, err, file.Realm, f.logins.store.Dir)
 			case ok:
 				return cas.Digest{}, fmt.Errorf("%s: %w (sent the %s login jkd holds for it)", pkg.Package, err, cred.Scheme())
 			}
@@ -475,8 +476,18 @@ func (p *Pipeline) downloadCounted(ctx context.Context, rawURL, part string, siz
 		return 0, err
 	}
 	defer release()
-	return p.tools.DownloadObserved(ctx, rawURL, part, size, header, ledgerAttempts{p: p, host: u.Host, url: rawURL})
+	seen := ledgerAttempts{p: p, host: u.Host, url: rawURL, denied: new(bool)}
+	n, err := p.tools.DownloadObserved(ctx, rawURL, part, size, header, seen)
+	if err != nil && *seen.denied {
+		err = &deniedError{err}
+	}
+	return n, err
 }
+
+// deniedError is a download its host refused for its login, or for want of one (401, 403).
+type deniedError struct{ error }
+
+func (e *deniedError) Unwrap() error { return e.error }
 
 // coolingError is a request not sent, or stopped, because its host rate-limited this machine.
 type coolingError struct {
@@ -490,9 +501,10 @@ func (e *coolingError) Error() string {
 
 // ledgerAttempts reports a package download's requests to the daemon's host ledger.
 type ledgerAttempts struct {
-	p    *Pipeline
-	host string
-	url  string
+	p      *Pipeline
+	host   string
+	url    string
+	denied *bool // set by an answer of 401 or 403, cleared by any other
 }
 
 func (a ledgerAttempts) Sent() error {
@@ -505,6 +517,7 @@ func (a ledgerAttempts) Sent() error {
 }
 
 func (a ledgerAttempts) Answered(status int, header string) error {
+	*a.denied = denied(status)
 	if status != http.StatusTooManyRequests {
 		return nil
 	}
@@ -521,6 +534,6 @@ func (a ledgerAttempts) Answered(status int, header string) error {
 		d = defaultCooldown
 	}
 	until := a.p.net.rateLimited(a.host, d)
-	a.p.log.Warn("registry rate-limited this machine", "host", a.host, "until", until.Format(time.TimeOnly), "url", redact(a.url))
+	a.p.log.Warn("registry rate-limited this machine", "host", a.host, "until", until.Format(time.TimeOnly), "url", webreq.Redact(a.url))
 	return &coolingError{host: a.host, until: until}
 }

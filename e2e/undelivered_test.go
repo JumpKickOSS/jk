@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,8 +13,15 @@ import (
 // member, in the three outputs, and runs nothing. `jk image` said "Build successful" there.
 func TestAVerbThatMakesNothingFails(t *testing.T) {
 	e := newEnv(t)
-	dir := fixture(t, "tiny")
+	dir, library := fixture(t, "tiny"), filepath.Join(t.TempDir(), "library")
+	writeAll(t, filepath.Join(library, "go.mod"), "module example.com/library\n\ngo 1.27\n")
+	writeAll(t, filepath.Join(library, "library.go"), "package library\n")
+	writeAll(t, filepath.Join(library, "jk.toml"), "name = \"library\"\n")
 	for _, verb := range []string{"install", "publish", "native", "docs", "assemble", "image"} {
+		dir := dir
+		if verb == "image" { // tiny has a program, so an image
+			dir = library
+		}
 		for _, mode := range [][]string{{"--no-ansi"}, {"-q", "--no-ansi"}, {"-O", "jsonl"}} {
 			r := e.jk(dir, append(append([]string{}, mode...), verb)...)
 			out := r.stdout + r.stderr

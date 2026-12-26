@@ -86,7 +86,7 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		{name: "native image", table: "[java.native]\nenabled = \"always\"\n\n[java.application]\nmain = \"com.example.Greeter\"", built: true},
 		{name: "javadoc", key: "javadoc = true", built: true, plans: ":java:javadoc"},
 		{name: "war", table: "[java.war]\nwebapp = \"src/main/webapp\"", built: true, plans: ":java:war"},
-		{name: "oci image", table: "[java.image]\nbase = \"eclipse-temurin:25-jre\"", built: true},
+		{name: "oci image", table: "[image]\nbase = \"eclipse-temurin:25-jre\"", built: true},
 		// What only the tests miss is said when they run (a build runs them), never by a verb
 		// that runs none.
 		{name: "node", key: "node = 24", built: true, says: "built without node"},

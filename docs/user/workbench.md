@@ -226,8 +226,6 @@ stderr.
 - Only Go and the JVM have harnesses. TypeScript/JavaScript and SQL are the next phase; Python
   after that (`docs/roadmap.md`).
 - The IntelliJ and VS Code clients are not served by jkd (`docs/plan.md`, Phase 1).
-- Dashboard screens still answered "not served" (501): Console and Sessions, Activity, the
-  notices bell, the files pane and viewer, the new-project wizard (`internal/httpapi/ROUTES.md`).
 - `jk explain` covers past runs only; the forecast (what would run) is not done.
 - `jkx` / `jk tool run` is not available. `-p/--profile` is sent but no
   harness applies a profile yet. `-M` is accepted and ignored.

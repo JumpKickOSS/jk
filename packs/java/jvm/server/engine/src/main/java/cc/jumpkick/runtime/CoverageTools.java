@@ -3,7 +3,6 @@ package cc.jumpkick.runtime;
 
 import cc.jumpkick.engine.plugin.JobWorkers;
 import cc.jumpkick.host.DomXml;
-import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.JavaHomes;
@@ -21,9 +20,9 @@ import org.w3c.dom.Element;
 /**
  * JaCoCo for a coverage run: the agent a suite JVM starts with and the command-line tool that turns
  * its execution data into the XML the {@code coverage.*} guard measures and the results file read,
- * and the HTML report beside it. Both come from the
- * project's repositories at the newest stable JaCoCo — coverage is an inventory, not a build input,
- * so the version is not a lock's business — and live in the CAS like any other fetched artifact.
+ * and the HTML report beside it. Both come from the project's repositories at the one release this
+ * pack pins, by the digests below: coverage is a flag of a test run, so no lock names them, and the
+ * agent runs in every test JVM. A repository that serves other bytes is refused.
  */
 public final class CoverageTools {
 
@@ -33,24 +32,34 @@ public final class CoverageTools {
     /** The agent and the CLI of one JaCoCo release. */
     public record Jacoco(String version, Path agentJar, Path cliJar) {}
 
-    private static final String GROUP = "org.jacoco";
-    private static final String AGENT = "org.jacoco.agent";
-    private static final String CLI = "org.jacoco.cli";
+    /** The pinned release; its digests move with it. */
+    static final String VERSION = "0.8.16";
+
+    /** One of the release's jars and the SHA-256 it must have. */
+    record Pinned(Coordinate coordinate, String sha256) {}
+
+    static final Pinned AGENT = new Pinned(
+            new Coordinate("org.jacoco", "org.jacoco.agent", VERSION, "runtime", "jar"),
+            "37ae2f374ad77e85c59c6e5b46565226c3ac3cb460ac19de0bcb844ac2f43e33");
+    static final Pinned CLI = new Pinned(
+            new Coordinate("org.jacoco", "org.jacoco.cli", VERSION, "nodeps", "jar"),
+            "1f2a806225623fbd9f53d1ee0e42a6975323de0adebe01c12fc464ed147d756a");
 
     private CoverageTools() {}
 
     /** The coverage tools' jars through {@code repos}, whose requests go through jkd. */
     public static Jacoco resolve(RepoGroup repos) throws IOException, InterruptedException {
-        Coordinate agent =
-                PluginBuild.resolveCoordinate(repos, GROUP + ":" + AGENT + ":latest:runtime", note -> Log.warn(note));
-        Coordinate cli = new Coordinate(GROUP, CLI, agent.version(), "nodeps", "jar");
-        return new Jacoco(agent.version(), fetch(repos, agent), fetch(repos, cli));
+        return resolve(repos, AGENT, CLI);
     }
 
-    private static Path fetch(RepoGroup repos, Coordinate coord) throws IOException, InterruptedException {
-        return repos.tryFetchArtifact(coord)
-                .orElseThrow(
-                        () -> new IOException("coverage needs JaCoCo: cannot fetch " + coord + " from any repository"))
+    static Jacoco resolve(RepoGroup repos, Pinned agent, Pinned cli) throws IOException, InterruptedException {
+        return new Jacoco(agent.coordinate().version(), fetch(repos, agent), fetch(repos, cli));
+    }
+
+    private static Path fetch(RepoGroup repos, Pinned jar) throws IOException, InterruptedException {
+        return repos.tryFetchArtifact(jar.coordinate(), jar.sha256())
+                .orElseThrow(() -> new IOException(
+                        "coverage needs JaCoCo: cannot fetch " + jar.coordinate() + " from any repository"))
                 .fetched()
                 .cachePath();
     }

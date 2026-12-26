@@ -154,7 +154,7 @@ public enum BuildStage {
         if (taskName == null || taskName.isBlank()) return OTHER;
         String t = taskName;
         if (t.startsWith("plugin-")) {
-            if (t.contains("image") || t.contains("oci") || t.contains("jib")) return IMAGE;
+            if (t.contains("image") || t.contains("oci")) return IMAGE;
             if (t.contains("native")) return NATIVE;
             if (t.contains("test")) return TEST;
             if (t.contains("package") || t.contains("boot") || t.contains("shadow") || t.contains("assembly"))

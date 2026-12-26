@@ -290,7 +290,7 @@ func (s *Set) ReadResource(ctx context.Context, c *mcp.Call, uri string) (mcp.Re
 			if err != nil {
 				return asJSON(map[string]any{"error": err.Error()})
 			}
-			return mcp.ResourceContents{URI: uri, MimeType: "text/plain", Text: withNewline(text)}, nil
+			return mcp.ResourceContents{URI: uri, MimeType: "text/plain", Text: mcp.WithNewline(text)}, nil
 		case "jk://runs/latest/details":
 			return asJSON(s.detailsFields(ctx, run, ok, DetailsQuery{}))
 		}
@@ -320,11 +320,4 @@ func (t *tool) Call(ctx context.Context, c *mcp.Call) (mcp.Result, error) { retu
 // unavailable is the answer of a tool whose backend this daemon lacks.
 func unavailable(what string) string {
 	return what + " is not available in this jk daemon"
-}
-
-func withNewline(s string) string {
-	if s == "" || strings.HasSuffix(s, "\n") {
-		return s
-	}
-	return s + "\n"
 }

@@ -3,6 +3,7 @@ package nodepack
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -267,5 +268,52 @@ func TestStripJSONC(t *testing.T) {
 	if b, _ := json.Marshal(v); string(b) != want {
 		got := string(b)
 		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+
+// member/read names what the member's build writes, and the script that does, when it has one.
+func TestMemberReadBuilds(t *testing.T) {
+	for _, c := range []struct {
+		name, pkg, tables string
+		want              []protocol.BuiltDir
+	}{
+		{"a build script", `{"scripts":{"build":"node b.mjs"}}`, "", []protocol.BuiltDir{{Dir: "dist", By: `the "build" script of package.json`}}},
+		{"[node] build and out", `{"scripts":{"bundle":"node b.mjs"}}`, `{"node":{"build":"bundle","out":"public/js"}}`, []protocol.BuiltDir{{Dir: "public/js", By: `the "bundle" script of package.json`}}},
+		{"none", `{"scripts":{"lint":"eslint ."}}`, "", nil},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(c.pkg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r, err := New(Options{}).memberRead(context.Background(), protocol.MemberReadParams{Root: dir, Member: ".", Dir: dir, Tables: json.RawMessage(c.tables)})
+		if err != nil || !slices.Equal(r.Builds, c.want) {
+			t.Errorf("%s: %+v, %v; want %+v", c.name, r.Builds, err, c.want)
+		}
+	}
+}
+
+// A dependency of the name of a member is that member only where the install links it: under one
+// install root, or by a range that says so. The registry has packages of any name.
+func TestMembersOfTheirOwnInstalls(t *testing.T) {
+	for _, c := range []struct {
+		name, versions string
+		linked         bool
+	}{
+		{"the registry's", "^8.0.0", false},
+		{"a directory", "file:../vite", true},
+		{"a linked directory", "link:../vite/", true},
+		{"another directory", "file:../other", false},
+		{"its workspace's", "workspace:*", true},
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{
+			"vite/package.json": `{"name":"vite"}`, "vite/package-lock.json": "{}",
+			"web/package.json": `{"name":"web","devDependencies":{"vite":"` + c.versions + `"}}`, "web/package-lock.json": "{}",
+		})
+		ws := []protocol.WorkspaceMember{{Member: "vite", Dir: filepath.Join(dir, "vite")}, {Member: "web", Dir: filepath.Join(dir, "web")}}
+		got := readWorkspace(t, New(Options{}), dir, ws)["web"].DependsOn
+		if want := map[bool][]string{true: {"vite"}}[c.linked]; !slices.Equal(got, want) {
+			t.Errorf("%s: web depends on %v, want %v", c.name, got, want)
+		}
 	}
 }

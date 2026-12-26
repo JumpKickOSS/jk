@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -136,7 +137,7 @@ func (p *Pipeline) ProjectInfo(ctx context.Context, in protocol.ProjectInfoParam
 		return protocol.ProjectInfo{}, err
 	}
 	w, mgr := e.current()
-	info := protocol.ProjectInfo{Dir: in.Dir, WorkspaceRoot: w.Root, Members: w.MemberInfos()}
+	info := protocol.ProjectInfo{Dir: in.Dir, WorkspaceRoot: w.Root, Members: w.MemberInfos(), ProjectFiles: workspace.ClimbNames(p.claims)}
 	if w.Manifest != nil {
 		info.Name, info.Version = w.Manifest.Name, w.Manifest.Version
 	}

@@ -95,8 +95,10 @@ type planCtx struct {
 	outside map[string]outsideReads // what each member planned reads outside its directory
 	// installSums are the installs' digests worked out so far, "" for one that has none (installedFrom).
 	installSums map[string]string
-	trees       map[string]snapshot // the outside source trees read so far (treeSnapshot)
-	tsconfigs   map[string]tsReach  // what each directory's tsconfig files lead to
+	trees       map[string]snapshot                // the outside source trees read so far (treeSnapshot)
+	tsconfigs   map[string]tsReach                 // what each directory's tsconfig files lead to
+	images      map[string]*protocol.ImageSettings // jk image's, by member; nil for another verb
+	planned     []protocol.ImagePlan
 }
 
 // unmatched are the selection's containers that name no test file or directory of a member the
@@ -121,7 +123,8 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 	var out protocol.PlanResult
 	pc := planCtx{root: in.Root, verb: in.Verb, env: in.Env, req: in.Request, want: wantFor(in.Verb, in.Request),
 		tokens: map[string]string{}, homes: map[string]string{}, installs: map[string]bool{}, failed: map[string]bool{}, matched: map[string]bool{},
-		configs: map[string][]string{}, outside: map[string]outsideReads{}, installSums: map[string]string{}, trees: map[string]snapshot{}, tsconfigs: map[string]tsReach{}}
+		configs: map[string][]string{}, outside: map[string]outsideReads{}, installSums: map[string]string{}, trees: map[string]snapshot{}, tsconfigs: map[string]tsReach{},
+		images: map[string]*protocol.ImageSettings{}}
 	for _, b := range in.Toolchains {
 		if strings.HasPrefix(b.Toolchain, "toolchain:"+Kind+":") && b.Role == "" {
 			pc.tokens[b.Member], pc.homes[b.Member] = b.Toolchain, b.Home
@@ -133,6 +136,9 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 	}
 	var ms []*member
 	for _, pi := range in.Members {
+		if in.Verb == "image" && pi.Image != nil {
+			pc.images[pi.Member] = pi.Image
+		}
 		p.mu.Lock()
 		m := p.members[memberKey(in.Root, pi.Member)]
 		p.mu.Unlock()
@@ -166,6 +172,7 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 			}
 		}
 	}
+	out.Images = pc.planned
 	out.UnmatchedTests = pc.unmatched()
 	if len(ms) > 0 {
 		out.UnknownSuites = pc.want.suites
@@ -270,6 +277,16 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 				value("script", script), value("command", m.pj.Scripts[script]), value("out", o.Dir), value("manager", pm.identity)}},
 			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(script, nil)...), Env: env, Problems: tscProblems}},
 			Cost: dirLock(m),
+		}
+		if set := pc.images[m.id]; set != nil {
+			laid, img, err := imageOf(m, pc, pm, build, *set)
+			if err != nil {
+				return fail("%s: %v", m.label, err)
+			}
+			acts = append(acts, laid...)
+			if img != nil {
+				pc.planned = append(pc.planned, *img)
+			}
 		}
 		var stage *protocol.Action
 		if pc.verb == "run" {

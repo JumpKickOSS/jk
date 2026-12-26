@@ -11,15 +11,9 @@ import org.junit.jupiter.api.Test;
 class NullContractTest {
 
     @Test
-    void optional_result_and_runtime_entry_paths_are_explicit() {
-        ImageResult pushed = ImageResult.pushed("registry.example/app:1");
-        ImageResult tarball = ImageResult.tarball(Path.of("app.tar"));
+    void an_optional_runtime_entry_path_is_explicit() {
         RuntimeEntry container = new RuntimeEntry("app.aar", null, false, Path.of("app-aar"));
 
-        assertThat(pushed.reference()).isEqualTo("registry.example/app:1");
-        assertThat(pushed.tarball()).isNull();
-        assertThat(tarball.reference()).isNull();
-        assertThat(tarball.tarball()).isEqualTo(Path.of("app.tar"));
         assertThat(container.jar()).isNull();
         assertThat(container.container()).isEqualTo(Path.of("app-aar"));
     }

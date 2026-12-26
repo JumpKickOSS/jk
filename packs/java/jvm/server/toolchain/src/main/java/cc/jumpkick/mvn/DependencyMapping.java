@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.mvn;
 
+import cc.jumpkick.compat.CatalogShortNames;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
@@ -42,11 +43,11 @@ final class DependencyMapping {
     /**
      * One Maven dependency as the manifest carries it, every rule applied: {@code system} scope
      * and a type jk cannot spell are refused with a row, a {@code pom} type lands in {@code
-     * [java.platform-dependencies]}, exclusions become the entry's {@code exclude} list, a test-jar
+     * [java.platform-dependencies]} unless its POM brings libraries of its own ({@link PomAggregators}), exclusions become the entry's {@code exclude} list, a test-jar
      * moves to {@code [java.test-dependencies]}, and a test framework below its engine's floor is
      * raised. Empty when the dependency is refused.
      */
-    static Optional<Mapped> map(Pom.Dep dep, ImportReport.Builder report) {
+    static Optional<Mapped> map(Pom.Dep dep, PomAggregators aggregators, ImportReport.Builder report) {
         if ("system".equalsIgnoreCase(dep.scope())) {
             report.error(dep.module() + ": system scope refused; use a git dependency or a local repository");
             return Optional.empty();
@@ -60,7 +61,7 @@ final class DependencyMapping {
         warnUnresolvedVersion(dep, report);
         warnMetaversion(dep, report);
         Scope scope = scope(dep.scope());
-        if (isPom(dep)) {
+        if (isPom(dep) && !aggregators.bringsLibraries(dep)) {
             report.warning(dep.module() + ": <type>pom</type> moved to [java.platform-dependencies];"
                     + " declare the libraries the code uses");
             scope = Scope.PLATFORM;
@@ -113,7 +114,7 @@ final class DependencyMapping {
 
     /**
      * The jk dependency for a Maven one. Bare versions are exact pins, matching Maven. The handle
-     * defaults to the artifactId (the manifest's own {@code artifact}-defaults-to-key rule); a
+     * is the library catalog's short name, else the artifactId, as a Gradle import writes it; a
      * test-jar gets a distinct {@code -tests} handle and {@code kind = "tests"}, and a classified
      * artifact a {@code -<classifier>} handle and {@code classifier = "…"}, so a POM depending on
      * the jar, the test-jar and a native classifier of one GA keeps every entry.
@@ -124,17 +125,22 @@ final class DependencyMapping {
         if (MavenMetaversion.of(version) != null) version = "latest";
         VersionSelector selector = VersionSelector.parse(version);
         if (isTestJar(dep)) {
-            return Dependency.of(dep.artifactId() + "-tests", dep.module(), selector)
+            return Dependency.of(handle(dep) + "-tests", dep.module(), selector)
                     .withKind(DependencyKind.TESTS)
                     .withOptional(dep.optional());
         }
         String classifier = classifier(dep);
         if (classifier == null) {
-            return Dependency.of(dep.artifactId(), dep.module(), selector).withOptional(dep.optional());
+            return Dependency.of(handle(dep), dep.module(), selector).withOptional(dep.optional());
         }
-        return Dependency.of(dep.artifactId() + "-" + classifier, dep.module(), selector)
+        return Dependency.of(handle(dep) + "-" + classifier, dep.module(), selector)
                 .withClassifier(classifier)
                 .withOptional(dep.optional());
+    }
+
+    /** The key {@code dep}'s row is written under, before a kind or a classifier is added to it. */
+    static String handle(Pom.Dep dep) {
+        return CatalogShortNames.layered().of(dep.module()).orElse(dep.artifactId());
     }
 
     /**

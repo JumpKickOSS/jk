@@ -348,7 +348,8 @@ public final class RepoGroupBuilder {
                             spec.allowInsecure())
                     .withPolicy(spec.releases(), spec.snapshots())
                     .withOptional(spec.optional());
-            String unverifiedIn = spec.withheld().get(RepositorySpec.Permission.ALLOW_UNVERIFIED);
+            RepositorySpec.Refusal refused = spec.withheld().get(RepositorySpec.Permission.ALLOW_UNVERIFIED);
+            String unverifiedIn = refused == null ? null : refused.where();
             if (anonymousOver != null) {
                 repos.add(RepoMirrors.applyWithoutCredentials(repo, mirrors, settings, anonymousOver::over)
                         .unverifiedWithheldIn(unverifiedIn));

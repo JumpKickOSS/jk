@@ -153,6 +153,9 @@ func (m *machineRenderer) Finish(outcome *protocol.JobOutcome, err error) int {
 		synth := protocol.JobOutcome{Job: m.job, Status: protocol.JobFailed, ExitCode: ExitSoftware}
 		if outcome != nil {
 			synth = *outcome
+			if m.job == 0 {
+				m.job = outcome.Job // no event of it came
+			}
 		} else if err != nil {
 			synth.Error = errorObject(err)
 			synth.ExitCode = errorExit(err)

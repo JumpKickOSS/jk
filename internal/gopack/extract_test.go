@@ -261,11 +261,17 @@ func TestEnvIdentityIsTheResolvedGoEnv(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Where the go command looks for its env file: a user's configuration directory, which on macOS
+	// only HOME moves.
 	tagged := filepath.Join(base, "tagged")
-	if err := os.MkdirAll(filepath.Join(tagged, "go"), 0o755); err != nil {
+	taggedBy, goenv := map[string]string{"XDG_CONFIG_HOME": tagged, "APPDATA": tagged}, filepath.Join(tagged, "go", "env")
+	if runtime.GOOS == "darwin" {
+		taggedBy, goenv = map[string]string{"HOME": tagged}, filepath.Join(tagged, "Library", "Application Support", "go", "env")
+	}
+	if err := os.MkdirAll(filepath.Dir(goenv), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tagged, "go", "env"), []byte("GOFLAGS=-tags=other\n"), 0o644); err != nil {
+	if err := os.WriteFile(goenv, []byte("GOFLAGS=-tags=other\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Dir(goBin) + string(os.PathListSeparator) + os.Getenv("PATH")
@@ -311,7 +317,7 @@ func TestEnvIdentityIsTheResolvedGoEnv(t *testing.T) {
 			"XDG_CONFIG_HOME": filepath.Join(base, "other", ".config"), "APPDATA": filepath.Join(base, "other", "AppData")}, true},
 		{"a proxy", map[string]string{"HTTPS_PROXY": "http://proxy.invalid:3128", "GOPROXY": "off"}, true},
 		{"GOFLAGS", map[string]string{"GOFLAGS": "-tags=other"}, false},
-		{"a go env file setting GOFLAGS", map[string]string{"XDG_CONFIG_HOME": tagged, "APPDATA": tagged}, false},
+		{"a go env file setting GOFLAGS", taggedBy, false},
 		{"another module cache", map[string]string{"GOPATH": filepath.Join(base, "gopath2")}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -454,14 +454,16 @@ func init() {
 		(*WorkspaceMember)(nil), "WorkspaceMember", (*Include)(nil), "Include",
 		(*WorkspaceMembersParams)(nil), "WorkspaceMembersParams", (*WorkspaceMembersResult)(nil), "WorkspaceMembersResult",
 		(*ToolResolveParams)(nil), "ToolResolveParams", (*ToolResolveResult)(nil), "ToolResolveResult",
-		(*ToolchainRequest)(nil), "ToolchainRequest", (*SourceFilter)(nil), "SourceFilter",
+		(*ToolchainRequest)(nil), "ToolchainRequest", (*SourceFilter)(nil), "SourceFilter", (*BuiltDir)(nil), "BuiltDir",
 		(*ResolveParams)(nil), "ResolveParams", (*ResolveResult)(nil), "ResolveResult",
 		(*FetchParams)(nil), "FetchParams", (*FetchResult)(nil), "FetchResult",
 		(*CredsLookupParams)(nil), "CredsLookupParams", (*CredsLookupResult)(nil), "CredsLookupResult",
+		(*CredsLoginParams)(nil), "CredsLoginParams", (*CredsForgeParams)(nil), "CredsForgeParams", (*FetchErrorData)(nil), "FetchErrorData",
 		(*PutParams)(nil), "PutParams", (*PutResult)(nil), "PutResult",
 		(*TrustPluginsParams)(nil), "TrustPluginsParams", (*TrustPluginsResult)(nil), "TrustPluginsResult",
 		(*ResolvedPackage)(nil), "ResolvedPackage", (*PackageFile)(nil), "PackageFile", (*LockChange)(nil), "LockChange")
-	register(sPlan, (*PlanParams)(nil), "PlanParams", (*PlanInput)(nil), "PlanMember", (*BoundToolchain)(nil), "BoundToolchain", (*ToolchainNeed)(nil), "ToolchainNeed",
+	register(sPlan, (*PlanParams)(nil), "PlanParams", (*PlanInput)(nil), "PlanMember", (*ImageSettings)(nil), "ImageSettings", (*ImagePlan)(nil), "ImagePlan",
+		(*ImageLayer)(nil), "ImageLayer", (*ImageEntry)(nil), "ImageEntry", (*ImageBaseUse)(nil), "ImageBaseUse", (*ImageDocument)(nil), "ImageDocument", (*BoundToolchain)(nil), "BoundToolchain", (*ToolchainNeed)(nil), "ToolchainNeed",
 		(*UpstreamOutput)(nil), "UpstreamOutput", (*PlanResult)(nil), "PlanResult", (*Action)(nil), "Action", (*Program)(nil), "Program",
 		(*Input)(nil), "Input", (*OutputDecl)(nil), "OutputDecl", (*InterfaceDecl)(nil), "InterfaceDecl",
 		(*KeyMaterial)(nil), "KeyMaterial", (*KeyItem)(nil), "KeyItem", (*Run)(nil), "Run", (*Exec)(nil), "Exec", (*ProblemPattern)(nil), "ProblemPattern",
@@ -572,6 +574,7 @@ func TestEveryTypeIsCovered(t *testing.T) {
 	}
 	walk(reflect.ValueOf(exLaunch))
 	walk(reflect.ValueOf(exTestTimes))
+	walk(reflect.ValueOf(FetchErrorData{Status: 403, Login: "sent the basic login jkd holds for it"})) // an error's data, which no result holds
 	byName := map[string]reflect.Type{}
 	for rt := range typeSchemas {
 		byName[rt.Name()] = rt

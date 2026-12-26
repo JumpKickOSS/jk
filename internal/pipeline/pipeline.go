@@ -175,6 +175,8 @@ type Pipeline struct {
 type wsEntry struct {
 	root string
 	run  *wsRun // one job at a time per workspace: they share the output tree
+	// editing holds the one deps/edit under way: it reads, asks the pack and writes the manifests.
+	editing chan struct{}
 
 	mu     sync.Mutex
 	w      *workspace.Workspace
@@ -264,6 +266,7 @@ func New(cfg Config) (*Pipeline, error) {
 	// A container has limits of its own, and so a file of its own (transport.Paths).
 	files := transport.Paths(cfg.Home)
 	_ = os.MkdirAll(files.Dir, 0o700) // jkd's transport made it already
+	p.net.keepIn(filepath.Join(files.Dir, "cooldowns.json"))
 	host := proc.NewHostLeases(proc.HostLeasesConfig{Dir: files.Dir,
 		Alive: func(o proc.Owner) bool { return o.AliveIn(files.Alive) },
 		Log:   func(s string) { log.Info(s) }})
@@ -650,6 +653,9 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 		if loc.Home != "" {
 			msg += fmt.Sprintf("; the search ended at your home, %s: a %s there makes it a project", loc.Home, workspace.ManifestName)
 		}
+		for _, f := range loc.Foreign {
+			msg += "; " + f.String()
+		}
 		return nil, loc, &noWorkspaceError{&workspace.Error{Msg: msg}}
 	}
 	p.mu.Lock()
@@ -809,12 +815,12 @@ func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]In
 		PlanCacheDir: filepath.Join(p.cfg.Home, "cache", "plan"), DigestDir: filepath.Join(p.cfg.Home, "cache", "digests"),
 		Pressure: p.pressure, Pools: p.sharedPools(), Hosts: p.hosts, Memory: p.memoryBook(root),
 		Machine: p.machine, ShedIdle: p.shedIdle,
-		Fetch: registry.fetch, Put: registry.put, Login: registry.login,
+		Fetch: registry.fetch, Put: registry.put, Login: registry.login, ForgeToken: registry.forgeToken,
 		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(p.getenv), NoPlanCache: p.getenv(PlanCacheEnv) == "0",
 		Logf:    func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
 		PackDir: p.packDir,
 	})
-	registry.asker = newCredsAsker(mgr)
+	registry.logins = p.loginsOf(mgr)
 	inproc := map[string]InProcessHost{}
 	for _, ip := range p.cfg.InProcess {
 		dir := ip.Dir

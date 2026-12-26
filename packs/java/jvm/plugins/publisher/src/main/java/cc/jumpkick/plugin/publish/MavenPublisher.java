@@ -3,6 +3,7 @@ package cc.jumpkick.plugin.publish;
 
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.pom.PomXml;
@@ -35,8 +36,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -201,8 +200,6 @@ public final class MavenPublisher {
 
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd.HHmmss");
 
-    private static final Pattern BUILD_NUMBER = Pattern.compile("<buildNumber>\\s*(\\d+)\\s*</buildNumber>");
-
     private Clock clock = Clock.systemUTC();
 
     /** The clock that stamps a snapshot's files; a test pins it. */
@@ -229,7 +226,8 @@ public final class MavenPublisher {
             int minimumBuild = 1;
             for (int attempt = 0; attempt <= METADATA_RETRIES; attempt++) {
                 Optional<Revision> previous = store.readRevision(repoBase.resolve(metadataPath), credential);
-                SnapshotMetadata snapshot = SnapshotMetadata.read(previous, repoBase.resolve(metadataPath));
+                SnapshotMetadata snapshot =
+                        SnapshotMetadata.read(previous.map(Revision::body), repoBase.resolve(metadataPath));
                 int build = Math.max(minimumBuild, snapshot.build() + 1);
                 try {
                     byte[] body =
@@ -247,20 +245,18 @@ public final class MavenPublisher {
             throw concurrentMetadata(metadataPath);
         }
 
-        int build = 1;
+        URI metadataUri = repoBase.resolve(metadataPath);
+        SnapshotMetadata snapshot;
         try {
-            Optional<byte[]> previous = transport.fetch(repoBase.resolve(metadataPath), credential);
-            if (previous.isPresent()) {
-                Matcher m = BUILD_NUMBER.matcher(new String(previous.get(), StandardCharsets.UTF_8));
-                if (m.find()) build = Integer.parseInt(m.group(1)) + 1;
-            }
+            snapshot = SnapshotMetadata.read(transport.fetch(metadataUri, credential), metadataUri);
         } catch (IOException unreadable) {
             throw new IOException(
-                    "could not read " + repoBase.resolve(metadataPath) + " to number the " + project.version()
-                            + " build: " + unreadable.getMessage(),
+                    "could not read " + metadataUri + " to number the " + project.version() + " build: "
+                            + unreadable.getMessage(),
                     unreadable);
         }
-        byte[] body = uploadSnapshot(project, prefix, artifacts, signing, build, new LinkedHashMap<>(), results, bytes);
+        byte[] body = uploadSnapshot(
+                project, prefix, artifacts, signing, snapshot.build() + 1, snapshot.entries(), results, bytes);
         putWithChecksums(metadataPath, body, "application/xml", results, bytes);
         publishMetadata(project, groupPath, results, bytes);
         return new Result(results, bytes[0], Set.of());
@@ -328,13 +324,24 @@ public final class MavenPublisher {
                 if (raw.isEmpty()) return false;
                 remote = Checksums.sha1Hex(raw.get());
             }
-        } catch (IOException unreadable) {
-            return false;
+        } catch (HttpStatusException refused) {
+            // A deploy-only login may not read: the repository rules on the upload itself.
+            if (refused.refusesAccess()) return false;
+            throw unread(relPath, refused);
+        } catch (IOException e) {
+            throw unread(relPath, e);
         }
         if (remote.equals(local)) return true;
         throw new IOException(repoBase.resolve(relPath)
                 + " is already published with other bytes; raise the version in jk.toml"
                 + "\n  repository sha1 " + remote + ", this build " + local);
+    }
+
+    private IOException unread(String relPath, IOException cause) {
+        return new IOException(
+                "could not tell whether " + repoBase.resolve(relPath) + " is already published: " + cause.getMessage()
+                        + "\n  left it unchanged; run the publish again",
+                cause);
     }
 
     private void publishMetadata(Project project, String groupPath, Map<String, Integer> results, long[] bytes)
@@ -510,12 +517,19 @@ public final class MavenPublisher {
         };
     }
 
-    /** The file at {@code relPath}, or empty when it is absent or the repository will not say. */
-    private Optional<byte[]> readable(String relPath) throws InterruptedException {
+    /**
+     * The file at {@code relPath}, or empty when it is absent or the login may not read it.
+     *
+     * @throws IOException when the read failed: whether the file is there is not known
+     */
+    private Optional<byte[]> readable(String relPath) throws IOException, InterruptedException {
         try {
             return transport.fetch(repoBase.resolve(relPath), credential);
-        } catch (IOException unreadable) {
-            return Optional.empty();
+        } catch (HttpStatusException refused) {
+            if (refused.refusesAccess()) return Optional.empty();
+            throw unread(relPath, refused);
+        } catch (IOException e) {
+            throw unread(relPath, e);
         }
     }
 

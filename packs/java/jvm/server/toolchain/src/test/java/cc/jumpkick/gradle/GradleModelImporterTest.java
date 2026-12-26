@@ -416,6 +416,37 @@ class GradleModelImporterTest {
     }
 
     /**
+     * Gradle evaluates {@code systemProperty("bff.rootDir", rootDir)} to this machine's checkout: it is
+     * written from the module, where jk starts the test JVM. A path outside the checkout is a row.
+     */
+    @Test
+    void test_task_paths_in_the_checkout_are_relative_and_others_are_reported() {
+        String model = THREE_MODULES.replace(
+                "\"repositories\":[{\"url\":\"https://repo.maven.apache.org",
+                "\"test\":{\"systemProperties\":{\"root\":\"/work/shop\",\"data\":\"/work/shop/data/x.json\","
+                        + "\"url\":\"https://h/work/shop\",\"api\":\"/api/v1\",\"near\":\"/work/other/x\"},"
+                        + "\"jvmArgs\":[\"-Dconf=/work/shop/conf\",\"-Dother=/work/other/y\"],"
+                        + "\"machineJvmArgs\":[\"-javaagent:/work/shop/tools/agent.jar=x\"]},"
+                        + "\"repositories\":[{\"url\":\"https://repo.maven.apache.org");
+
+        GradleBuildImport.Result result =
+                GradleModelImporter.importModel(model, Path.of("/work/shop"), RefreshVersions.NONE);
+        JkBuild api = module(result, "api");
+
+        assertThat(api.build().testJvm().systemProperties())
+                .containsOnly(
+                        Map.entry("root", ".."),
+                        Map.entry("data", "../data/x.json"),
+                        Map.entry("url", "https://h/work/shop"),
+                        Map.entry("api", "/api/v1"));
+        assertThat(api.build().testJvm().jvmArgs())
+                .containsExactly("-Dconf=../conf", "-javaagent:../tools/agent.jar=x");
+        assertThat(messages(result.report()))
+                .anyMatch(m -> m.contains("system property near names a path on this machine"))
+                .anyMatch(m -> m.contains("-Dother=/work/other/y") && m.contains("not imported"));
+    }
+
+    /**
      * mockito-core: the test task's include patterns are [java.test] include-classes, a test
      * classpath holding the project's own jar in place of its classes is on-jar, and the jar task's
      * excludes are [java.jar] exclude, so the tests see what Gradle's tests see.

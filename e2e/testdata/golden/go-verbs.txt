@@ -161,5 +161,5 @@ exit 1
 -- stdout
 
 calc/broken.go:3:28: error: cannot use "x" (untyped string constant) as int value in return statement
-jk: ! Build > Failed to build example.com/tiny - took <T>
+jk: x Build > Failed to build example.com/tiny - took <T>
 

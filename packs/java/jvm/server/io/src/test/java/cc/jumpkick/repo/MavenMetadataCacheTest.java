@@ -162,9 +162,9 @@ class MavenMetadataCacheTest {
     }
 
     @Test
-    void with_force_revalidate_skips_ttl_and_hits_the_network(@TempDir Path dir) throws Exception {
-        // jk update / -F use this so float-to-latest sees newly published versions that a warm
-        // TTL would otherwise hide. Normal jk lock must NOT wrap in withForceRevalidate.
+    void a_revalidation_asks_once_for_a_list_kept_from_before_it_began(@TempDir Path dir) throws Exception {
+        // jk update uses this so float-to-latest sees newly published versions that a warm TTL
+        // would otherwise hide. An ordinary jk lock does not revalidate.
         MavenMetadataCache cache = cache(dir, Duration.ofHours(1));
 
         assertThat(cache.fetch(uri, RepoCredential.ANONYMOUS)).isEqualTo(BODY);
@@ -174,35 +174,38 @@ class MavenMetadataCacheTest {
         assertThat(cache.fetch(uri, RepoCredential.ANONYMOUS)).isEqualTo(BODY);
         assertThat(hits.get()).isEqualTo(1);
 
-        MavenMetadataCache.withForceRevalidate(() -> {
+        MavenMetadataCache.withRevalidation(Instant.now().plusSeconds(1), () -> {
             assertThat(cache.fetch(uri, RepoCredential.ANONYMOUS)).isEqualTo(BODY);
             return null;
         });
         // Conditional GET (304) — still a network hop, not a pure TTL hit.
         assertThat(hits.get()).isEqualTo(2);
         assertThat(lastIfNoneMatch).isEqualTo(ETAG);
+
+        // A list heard since the verb began is its answer: the next member does not ask again.
+        MavenMetadataCache.withRevalidation(Instant.now().minusSeconds(60), () -> {
+            assertThat(cache.fetch(uri, RepoCredential.ANONYMOUS)).isEqualTo(BODY);
+            return null;
+        });
+        assertThat(hits.get()).isEqualTo(2);
     }
 
     @Test
-    void force_revalidate_reaches_the_pools_and_threads_its_body_starts() throws Exception {
-        List<Boolean> seen = MavenMetadataCache.withForceRevalidate(() -> {
+    void a_revalidation_reaches_the_pools_and_threads_its_body_starts() throws Exception {
+        List<Boolean> seen = MavenMetadataCache.withRevalidation(Instant.now(), () -> {
             List<Boolean> out = new ArrayList<>();
-            out.add(JkThreads.platform()
-                    .submit(MavenMetadataCache::forceRevalidate)
-                    .get());
-            out.add(JkThreads.cpu().submit(MavenMetadataCache::forceRevalidate).get());
+            out.add(JkThreads.platform().submit(MavenMetadataCache::revalidates).get());
+            out.add(JkThreads.cpu().submit(MavenMetadataCache::revalidates).get());
             AtomicBoolean onThread = new AtomicBoolean();
-            SessionContext.startPlatform("revalidate-probe", () -> onThread.set(MavenMetadataCache.forceRevalidate()))
+            SessionContext.startPlatform("revalidate-probe", () -> onThread.set(MavenMetadataCache.revalidates()))
                     .join();
             out.add(onThread.get());
             return out;
         });
 
         assertThat(seen).containsExactly(true, true, true);
-        assertThat(MavenMetadataCache.forceRevalidate()).isFalse();
-        assertThat(JkThreads.platform()
-                        .submit(MavenMetadataCache::forceRevalidate)
-                        .get())
+        assertThat(MavenMetadataCache.revalidates()).isFalse();
+        assertThat(JkThreads.platform().submit(MavenMetadataCache::revalidates).get())
                 .isFalse();
     }
 

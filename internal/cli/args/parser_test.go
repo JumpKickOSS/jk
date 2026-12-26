@@ -244,6 +244,11 @@ func TestParseErrors(t *testing.T) {
 			}
 		})
 	}
+	for spelling, want := range map[string]string{"-m=core": "core", "-mcore": "core", "-m==x": "=x", "-m=": ""} {
+		if in := mustParse(t, jvm, spelling); value(in, "m") != want {
+			t.Errorf("%s: %q, want %q", spelling, value(in, "m"), want)
+		}
+	}
 	in := mustParse(t, jvm, "--jvm-arg=-Xmx2g", "-m-core")
 	if !reflect.DeepEqual(in.Values("jvm-arg"), []string{"-Xmx2g"}) || value(in, "m") != "-core" {
 		t.Fatalf("spellings that carry a dash value: %+v", in)

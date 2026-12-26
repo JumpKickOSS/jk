@@ -5,6 +5,8 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.Platform;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
@@ -51,6 +53,7 @@ public final class ToolPins {
             Instant begun,
             LockPipeline.Progress progress) {
         Cas cas = JkStores.storeCas();
+        List<Platform> platforms = lock.lockPlatforms();
         // coordinate -> must exist (it is this host's); first module that asks owns the repositories
         Map<Coordinate, Boolean> wanted = new LinkedHashMap<>();
         Map<Coordinate, RepoGroup> reposFor = new LinkedHashMap<>();
@@ -86,17 +89,16 @@ public final class ToolPins {
         // Every tool's closure at once, each its own solve from its POMs, taken in the order asked.
         List<Supplier<ToolEntry>> closureWork = new ArrayList<>(closureAsks.size());
         for (ClosureAsk ask : closureAsks) {
-            closureWork.add(() -> closureRow(ask.tool(), previous, anew, ask.repos(), progress));
+            closureWork.add(() -> closureRow(ask.tool(), previous, anew, platforms, ask.repos(), progress));
         }
         Set<ToolEntry> closures = new LinkedHashSet<>();
-        Map<Coordinate, RepoGroup> closureJars = new LinkedHashMap<>();
+        Map<ClosureJar, RepoGroup> closureJars = new LinkedHashMap<>();
         List<Supplier<ToolEntry>> closureRows = each(closureWork);
         for (int i = 0; i < closureAsks.size(); i++) {
             ToolEntry row = closureRows.get(i).get();
             closures.add(row);
-            for (String jar : row.closure())
-                closureJars.putIfAbsent(
-                        Coordinate.parse(jar), closureAsks.get(i).repos());
+            for (ClosureJar jar : row.closureJars())
+                closureJars.putIfAbsent(jar, closureAsks.get(i).repos());
         }
         if (wanted.isEmpty() && urls.isEmpty() && closures.isEmpty()) return lock.withTools(List.of());
         progress.label("lock tools");
@@ -160,20 +162,23 @@ public final class ToolPins {
         // Each closure jar no row pins yet, its bytes fetched at once; taken in order, a jar a row
         // added meanwhile pins is skipped and its fetch's failure, if any, never thrown.
         List<ToolEntry> pinnedBefore = List.copyOf(rows);
-        List<Map.Entry<Coordinate, RepoGroup>> jars = new ArrayList<>();
-        for (Map.Entry<Coordinate, RepoGroup> jar : closureJars.entrySet()) {
-            if (pinnedBefore.stream().noneMatch(row -> row.pins(jar.getKey()))) jars.add(jar);
+        Platform host = Platform.host();
+        List<Map.Entry<ClosureJar, RepoGroup>> jars = new ArrayList<>();
+        for (Map.Entry<ClosureJar, RepoGroup> jar : closureJars.entrySet()) {
+            if (pinnedBefore.stream().noneMatch(row -> row.pins(jar.getKey().jar()))) jars.add(jar);
         }
         List<Supplier<@Nullable String>> jarWork = new ArrayList<>(jars.size());
-        for (Map.Entry<Coordinate, RepoGroup> jar : jars) {
-            jarWork.add(() -> toolDigest(jar.getKey(), true, previous, jar.getValue(), begun, progress));
+        for (Map.Entry<ClosureJar, RepoGroup> jar : jars) {
+            boolean required = jar.getKey().on(host);
+            jarWork.add(() -> toolDigest(jar.getKey().jar(), required, previous, jar.getValue(), begun, progress));
         }
         List<Supplier<@Nullable String>> jarDigests = each(jarWork);
         for (int i = 0; i < jars.size(); i++) {
-            Coordinate coord = jars.get(i).getKey();
+            Coordinate coord = jars.get(i).getKey().jar();
             if (rows.stream().anyMatch(row -> row.pins(coord))) continue;
-            rows.add(ToolEntry.single(
-                    coord, Objects.requireNonNull(jarDigests.get(i).get())));
+            String hex = jarDigests.get(i).get();
+            if (hex != null) rows.add(ToolEntry.single(coord, hex));
+            else progress.leftOut(named(coord)); // not published for that platform
         }
         return lock.withTools(rows);
     }
@@ -225,17 +230,19 @@ public final class ToolPins {
             PluginContributions.StepDep tool,
             @Nullable Lockfile previous,
             boolean anew,
+            List<Platform> platforms,
             RepoGroup repos,
             LockPipeline.Progress progress) {
         String spec = Objects.requireNonNull(tool.coordinateSpec());
         ToolEntry kept = previous == null
                 ? null
                 : ToolEntry.closureIn(previous.tools(), spec, tool.with(), tool.managedBySpec());
-        if (kept != null && !anew) return kept;
+        if (previous != null && kept != null && !anew && previous.closureServes(kept.closureJars(), platforms))
+            return kept;
         progress.label("lock " + spec);
         try {
             ToolClosures.Resolved closure = ToolClosures.resolve(
-                    kept == null ? tool : tool.at(kept), repos, line -> progress.warn(UNSERVED, line));
+                    kept == null ? tool : tool.at(kept), platforms, repos, line -> progress.warn(UNSERVED, line));
             return ToolEntry.closureOf(closure.root(), closure.with(), closure.managedBy(), closure.jars());
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();

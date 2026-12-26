@@ -3,10 +3,12 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.forge.ForgeKind;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
+import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.MavenMetadataCache;
@@ -20,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -36,20 +39,38 @@ import org.jspecify.annotations.Nullable;
  */
 final class JkdFetch implements RepoTransport {
 
-    /** Sends one fetch/get; the host's {@link Rpc#call}. */
+    /** What jkd does for this process at a registry: fetch/get, and the logins a client of its own needs. */
     interface Caller {
         Map<String, Object> fetch(String url, @Nullable String realm) throws IOException, InterruptedException;
 
-        /** A GET, or a POST of the file at {@code bodyPath} (a query API's), as jkd sends it. */
+        /**
+         * A GET, or a POST of the file at {@code bodyPath} (a query API's), as jkd sends it. {@code
+         * ifNoneMatch} is the ETag of the copy a GET's caller holds, which jkd may answer {@code
+         * notModified} for; a caller that cannot send it answers the document.
+         */
         default Map<String, Object> fetch(
                 String url,
                 @Nullable String realm,
                 String method,
                 @Nullable String bodyPath,
-                @Nullable String contentType)
+                @Nullable String contentType,
+                @Nullable String ifNoneMatch)
                 throws IOException, InterruptedException {
             if (method.equals("GET") && bodyPath == null) return fetch(url, realm);
             throw new IOException("this fetch/get sends GET only, not " + method + " " + url);
+        }
+
+        /**
+         * The login jkd sends a request to {@code url} under {@code realm} (creds/login): jkd alone reads
+         * its login store. One that is stored and may not be used is a {@link Rpc.Failure} naming its file.
+         */
+        default RepoCredential login(@Nullable String realm, URI url) {
+            return RepoCredential.ANONYMOUS;
+        }
+
+        /** The token jkd holds for a git forge (creds/forge), under the same rule. */
+        default Optional<String> forgeToken(ForgeKind kind, String host) {
+            return Optional.empty();
         }
     }
 
@@ -58,9 +79,9 @@ final class JkdFetch implements RepoTransport {
     private final RepoTransport own;
     /** jk's version-list cache ({@code <store>/metadata}, as {@link MavenMetadataCache}), or null. */
     private final @Nullable Path metadata;
-    /** Told of each version list answered from a copy older than a day because its repository was not heard from. */
+    /** Told of each version list answered from the copy kept at {@code kept} because its repository was not heard from. */
     interface StaleList {
-        void answered(String realm, IOException refused);
+        void answered(String realm, IOException refused, Instant kept);
     }
 
     private final @Nullable StaleList stale;
@@ -72,7 +93,9 @@ final class JkdFetch implements RepoTransport {
      * Over {@code metadata}, jk's version-list cache: a repository's {@code maven-metadata.xml}
      * is answered from it for a day ({@link MavenMetadataCache#DEFAULT_TTL}) without a request,
      * and from a stale copy when the repository refuses or cannot be reached (Maven Central's
-     * HTTP 429), as jk's engine answers it; a loopback repository's never is.
+     * HTTP 429), as jk's engine answers it; a loopback repository's never is. {@code jk update} and
+     * {@code jk outdated} ask for each list kept from before they began ({@link
+     * MavenMetadataCache#distrusts}).
      */
     JkdFetch(Caller jkd, String realm, RepoTransport own, @Nullable Path metadata) {
         this(jkd, realm, own, metadata, CentralMirror.standard());
@@ -103,9 +126,13 @@ final class JkdFetch implements RepoTransport {
         this.stale = stale;
     }
 
-    /** The cached body file of {@code uri}, when it is a version list this cache may hold. */
+    /**
+     * The cached body file of {@code uri}, when it is a version list this cache may hold. A
+     * snapshot's own metadata, which names its current build, is not one: every deploy moves it.
+     */
     private @Nullable Path listing(URI uri) {
         if (metadata == null || uri.getPath() == null || !uri.getPath().endsWith("/maven-metadata.xml")) return null;
+        if (uri.getPath().endsWith("-SNAPSHOT/maven-metadata.xml")) return null;
         if (RepositorySpec.loopback(uri.getHost())) return null;
         return metadata.resolve(Hashing.sha256Hex(uri.toString()));
     }
@@ -146,8 +173,7 @@ final class JkdFetch implements RepoTransport {
     /** A miss kept within {@code ttl}. */
     private static boolean knownMiss(Path miss, Duration ttl) {
         try {
-            Duration age = Duration.between(Files.getLastModifiedTime(miss).toInstant(), Clock.SYSTEM.instant());
-            return age.compareTo(ttl) < 0;
+            return within(ttl, Files.getLastModifiedTime(miss).toInstant());
         } catch (IOException absent) {
             return false;
         }
@@ -180,20 +206,18 @@ final class JkdFetch implements RepoTransport {
     }
 
     /**
-     * A checksum's own miss goes with its file's alone: beside a file that is there it is no news. One
-     * answered since {@code asOf} stays, whatever its file's says: another member just asked.
+     * Each miss is judged by its own age, the file's and those of the checksums beside it: a file may
+     * arrive after its checksum was missed, and the checksum with it. One answered since {@code asOf}
+     * stays: another member just asked.
      */
     @Override
     public void forgetMiss(URI uri, Instant asOf) {
-        Path miss = missFile(uri);
-        if (miss == null) return;
+        Path file = missFile(uri);
+        if (file == null) return;
+        List<Path> kept = new ArrayList<>(List.of(file));
+        for (String suffix : SIDECARS) kept.add(Objects.requireNonNull(missFile(URI.create(uri + suffix))));
         synchronized (MISSES) {
-            if (!answeredBefore(miss, asOf)) return;
-            for (String suffix : SIDECARS) {
-                Path beside = missFile(URI.create(uri + suffix));
-                if (beside != null && answeredBefore(beside, asOf)) writeMiss(beside, false);
-            }
-            writeMiss(miss, false);
+            for (Path miss : kept) if (answeredBefore(miss, asOf)) writeMiss(miss, false);
         }
     }
 
@@ -208,8 +232,18 @@ final class JkdFetch implements RepoTransport {
 
     private static boolean fresh(Path body) throws IOException {
         if (!Files.isRegularFile(body) || Files.size(body) == 0) return false;
-        Duration age = Duration.between(Files.getLastModifiedTime(body).toInstant(), Clock.SYSTEM.instant());
-        return age.compareTo(MavenMetadataCache.DEFAULT_TTL) < 0;
+        Instant kept = Files.getLastModifiedTime(body).toInstant();
+        return within(MavenMetadataCache.DEFAULT_TTL, kept) && !MavenMetadataCache.distrusts(kept);
+    }
+
+    /** A list's miss kept within its hour, which the session trusts. */
+    private static boolean knownListMiss(Path miss) throws IOException {
+        return knownMiss(miss, LISTING_MISS_TTL)
+                && !MavenMetadataCache.distrusts(Files.getLastModifiedTime(miss).toInstant());
+    }
+
+    private static boolean within(Duration ttl, Instant kept) {
+        return Duration.between(kept, Clock.SYSTEM.instant()).compareTo(ttl) < 0;
     }
 
     /**
@@ -231,14 +265,14 @@ final class JkdFetch implements RepoTransport {
         Path body = Objects.requireNonNull(listing(asked), "listing");
         if (fresh(body)) return Optional.of(Files.readAllBytes(body));
         Path miss = body.resolveSibling(body.getFileName() + ".miss");
-        boolean force = SessionContext.current().config().forceOr(false);
-        if (!force && !Files.isRegularFile(body) && knownMiss(miss, LISTING_MISS_TTL)) return Optional.empty();
+        if (!Files.isRegularFile(body) && knownListMiss(miss)) return Optional.empty();
         Path p;
         try {
             p = get(asked);
         } catch (IOException refused) {
             if (!Files.isRegularFile(body) || Files.size(body) == 0) throw refused;
-            if (stale != null) stale.answered(realm, refused);
+            if (stale != null)
+                stale.answered(realm, refused, Files.getLastModifiedTime(body).toInstant());
             return Optional.of(Files.readAllBytes(body));
         }
         // Central's refusal of this very request sent it to the mirror (route): the mirror's answer.
@@ -261,13 +295,13 @@ final class JkdFetch implements RepoTransport {
         }
     }
 
-    /** {@code rpc}'s fetch/get as a {@link Caller}: jkd's error as an {@link IOException}. */
+    /** {@code rpc}'s peer as a {@link Caller}: jkd's error as a transport raises it ({@link #refusal}). */
     static Caller over(Rpc rpc) {
         return new Caller() {
             @Override
             public Map<String, Object> fetch(String url, @Nullable String realm)
                     throws IOException, InterruptedException {
-                return fetch(url, realm, "GET", null, null);
+                return fetch(url, realm, "GET", null, null, null);
             }
 
             @Override
@@ -276,7 +310,8 @@ final class JkdFetch implements RepoTransport {
                     @Nullable String realm,
                     String method,
                     @Nullable String bodyPath,
-                    @Nullable String contentType)
+                    @Nullable String contentType,
+                    @Nullable String ifNoneMatch)
                     throws IOException, InterruptedException {
                 try {
                     return rpc.call(
@@ -288,11 +323,45 @@ final class JkdFetch implements RepoTransport {
                                     "root", Rpc.requestRoot(),
                                     "method", method.equals("GET") ? null : method,
                                     "bodyPath", bodyPath,
-                                    "contentType", contentType));
+                                    "contentType", contentType,
+                                    "ifNoneMatch", ifNoneMatch));
                 } catch (Rpc.Failure f) {
-                    throw new IOException(f.getMessage());
+                    throw refusal(f);
                 }
             }
+
+            @Override
+            public RepoCredential login(@Nullable String realm, URI url) {
+                return credential(asked("creds/login", J.obj("realm", realm, "url", url.toString())));
+            }
+
+            @Override
+            public Optional<String> forgeToken(ForgeKind kind, String host) {
+                String token = credential(asked("creds/forge", J.obj("forge", kind.id(), "host", host)))
+                        .secret();
+                return token == null || token.isEmpty() ? Optional.empty() : Optional.of(token);
+            }
+
+            private Map<String, Object> asked(String method, Map<String, Object> params) {
+                params.put("token", Rpc.requestToken());
+                params.put("root", Rpc.requestRoot());
+                try {
+                    return rpc.call(method, params);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(method + ": interrupted", e);
+                }
+            }
+        };
+    }
+
+    /** A login as jkd answers one: {@code scheme}, {@code username} and {@code secret}, or none. */
+    static RepoCredential credential(Map<String, Object> answer) {
+        String secret = J.str(answer, "secret", "");
+        return switch (J.str(answer, "scheme", "")) {
+            case "basic" -> new RepoCredential.Basic(J.str(answer, "username", ""), secret);
+            case "bearer" -> new RepoCredential.Bearer(secret);
+            default -> RepoCredential.ANONYMOUS;
         };
     }
 
@@ -345,10 +414,22 @@ final class JkdFetch implements RepoTransport {
         }
     }
 
-    /** Whether jkd's failure is the registry's HTTP 429 (jkd's message: {@code <url>: HTTP 429}). */
+    /**
+     * jkd's refusal of a request as jk's own transport raises it: a registry's answer keeps its
+     * status (the error's data), so a caller can tell "may not read" from "could not be read".
+     */
+    static IOException refusal(Rpc.Failure f) {
+        String said = String.valueOf(f.getMessage());
+        if (!(f.data instanceof Map<?, ?> data) || !(data.get("status") instanceof Number status)) {
+            return new IOException(said);
+        }
+        return new HttpStatusException(
+                status.intValue(), said, data.get("login") instanceof String login ? login : null);
+    }
+
+    /** Whether jkd's failure is the registry's HTTP 429. */
     static boolean rateLimited(IOException e) {
-        String m = e.getMessage();
-        return m != null && m.contains("HTTP 429");
+        return e instanceof HttpStatusException answer && answer.status() == 429;
     }
 
     private @Nullable Path send(URI uri) throws IOException, InterruptedException {

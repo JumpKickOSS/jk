@@ -20,9 +20,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
-	"time"
 
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/osfile"
 )
@@ -114,44 +113,16 @@ func statLine(fi fs.FileInfo) string {
 	return fmt.Sprintf("%d %x", fi.Size(), uint32(fi.Mode()))
 }
 
-// sums remembers file digests while their stamps hold, so a digest re-reads only what moved.
-// Bounded at twice Limit (about 200 bytes an entry), past which it starts again.
-var sums struct {
-	sync.Mutex
-	m map[string]stampedSum
-}
-
-type stampedSum struct {
-	stamp fstamp.Stamp
-	sum   string
-}
-
 // FileSum is the SHA-256 (hex) of a file's content, "unreadable" when it cannot be read; it is
-// remembered while the file's stamp holds.
+// remembered while the file's stamp holds (internal/filesum, the memo an action's inputs share).
 func FileSum(f string) string {
-	st, _, err := fstamp.Stat(f)
+	_, fi, err := fstamp.Stat(f)
 	if err != nil {
 		return "unreadable"
 	}
-	sums.Lock()
-	e, ok := sums.m[f]
-	sums.Unlock()
-	if ok && e.stamp == st {
-		return e.sum
-	}
-	b, err := os.ReadFile(f)
+	sum, err := filesum.Sum(f, fi)
 	if err != nil {
 		return "unreadable"
-	}
-	h := sha256.Sum256(b)
-	sum := hex.EncodeToString(h[:])
-	if !st.RacyNow(time.Now()) {
-		sums.Lock()
-		if sums.m == nil || len(sums.m) > 2*Limit {
-			sums.m = map[string]stampedSum{}
-		}
-		sums.m[f] = stampedSum{stamp: st, sum: sum}
-		sums.Unlock()
 	}
 	return sum
 }

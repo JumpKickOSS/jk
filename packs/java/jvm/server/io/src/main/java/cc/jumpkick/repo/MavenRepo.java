@@ -123,6 +123,9 @@ public final class MavenRepo {
      */
     private final boolean allowUnverified;
 
+    /** The snapshot metadata this object read, by path: {@link #source}. */
+    private final ConcurrentHashMap<String, Optional<byte[]>> snapshots = new ConcurrentHashMap<>();
+
     private final boolean allowInsecure;
 
     /** Release versions are asked of this repository; see {@link #serves}. */
@@ -562,6 +565,11 @@ public final class MavenRepo {
         return servesSnapshots ? "snapshots only" : "releases only";
     }
 
+    /** What this repository's URL is held to here, for the key of a memo several projects share. */
+    String policyKey() {
+        return (servesReleases ? "+r" : "") + (servesSnapshots ? "+s" : "") + (allowUnverified ? "+u" : "");
+    }
+
     private static boolean isHttp(URI uri) {
         String scheme = uri.getScheme();
         return scheme != null && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"));
@@ -687,7 +695,7 @@ public final class MavenRepo {
     public Optional<String> publishedSha256(Coordinate coord) throws IOException, InterruptedException {
         if (local() || offlineRemote()) return Optional.empty();
         reachability.refuseIfUnreachable();
-        URI uri = fetchBase.resolve(sourcePath(MavenLayout.artifactPath(coord)) + ".sha256");
+        URI uri = fetchBase.resolve(source(MavenLayout.artifactPath(coord)).path() + ".sha256");
         Optional<RepoTransport.Answer> answer = CHECKSUMS.run(
                 Arrays.asList(repoStore.root(), uri, credential),
                 () -> DownloadLeg.rateLimited(uri, () -> transport.fetchAnswer(uri, credential)));
@@ -697,6 +705,7 @@ public final class MavenRepo {
     /** See {@link RepoGroup#forgetMiss}. */
     void forgetMiss(Coordinate coord, Instant asOf) {
         if (local()) return;
+        // A snapshot's files are never remembered missing.
         URI uri = fetchBase.resolve(MavenLayout.artifactPath(coord));
         transport.forgetMiss(uri, asOf);
         URI routed = centralMirror.routeForDownload(uri);
@@ -731,7 +740,7 @@ public final class MavenRepo {
                     localMirror.offline(coord, relativePath, null).cachePath());
         }
         reachability.refuseIfUnreachable();
-        URI uri = fetchBase.resolve(sourcePath(relativePath));
+        URI uri = fetchBase.resolve(relativePath);
         boolean force = SessionContext.current().config().forceOr(false);
         // Read inside the flight: every caller that joined it gets the bytes, and the temp they
         // landed in has no reader once it ends. Metadata publishes no checksum worth reading.
@@ -850,43 +859,86 @@ public final class MavenRepo {
                 }
             }
             reachability.refuseIfUnreachable();
-            URI uri = fetchBase.resolve(sourcePath(relativePath));
+            SnapshotFiles.Source source = source(relativePath);
+            URI uri = fetchBase.resolve(source.path());
             storeMissed.run();
             // The same file into the same store under the same pin and credential: one download,
             // whoever asks. Two repositories at one URL with different credentials never share one.
-            List<Object> flight = Arrays.asList(repoStore.root(), uri, leg, expectedSha256, force, credential);
+            // Nor do two that differ in what they accept unverified.
+            List<Object> flight =
+                    Arrays.asList(repoStore.root(), uri, leg, expectedSha256, force, credential, allowUnverified);
             boolean lookAgain = missed;
-            return FLIGHTS.run(flight, () -> {
-                if (lookAgain) {
-                    Optional<Fetched> placed = localMirror.placedSinceMiss(relativePath, expectedSha256);
-                    if (placed.isPresent()) return placed.get();
-                }
-                // Immutable release files prefer the mirror; metadata stays on Central (see CentralMirror).
-                URI primary = centralMirror.routeForDownload(uri);
-                // The sidecars of a Central file are asked of the mirror first and of Central only for
-                // what the mirror lacks (Central alone under JK_CENTRAL_MIRROR=bytes). A pinned file
-                // reads none: the pin is the authority.
-                DownloadLeg.Vouch vouch = expectedSha256 == null ? vouchFor(uri) : null;
-                return fetchRemote(
-                        coord,
-                        relativePath,
-                        primary,
-                        uri,
-                        vouch,
-                        leg,
-                        abort,
-                        expectedSha256,
-                        force,
-                        stored -> placeDownload(coord, relativePath, uri, stored));
-            });
+            try {
+                return FLIGHTS.run(flight, () -> {
+                    if (lookAgain) {
+                        Optional<Fetched> placed = localMirror.placedSinceMiss(relativePath, expectedSha256);
+                        if (placed.isPresent()) return placed.get();
+                    }
+                    // Immutable release files prefer the mirror; metadata stays on Central (see CentralMirror).
+                    URI primary = centralMirror.routeForDownload(uri);
+                    // The sidecars of a Central file are asked of the mirror first and of Central only for
+                    // what the mirror lacks (Central alone under JK_CENTRAL_MIRROR=bytes). A pinned file
+                    // reads none: the pin is the authority.
+                    DownloadLeg.Vouch vouch = expectedSha256 == null ? vouchFor(uri) : null;
+                    return fetchRemote(
+                            coord,
+                            relativePath,
+                            primary,
+                            uri,
+                            vouch,
+                            leg,
+                            abort,
+                            expectedSha256,
+                            force,
+                            stored -> placeDownload(coord, relativePath, uri, stored));
+                });
+            } catch (ArtifactNotFoundException missing) {
+                if (source.unread() == null) throw missing;
+                // Not absent: the metadata that says what the snapshot's file is called was not read.
+                throw new IOException(
+                        coord + " from " + name + ": its snapshot metadata could not be read ("
+                                + source.unread().getMessage() + "), and no file has its plain name",
+                        source.unread());
+            }
         }
     }
 
-    /** Where a {@code file:} repository keeps {@code relativePath} ({@link SnapshotFiles#source}); a remote, as asked. */
-    private String sourcePath(String relativePath) throws InterruptedException {
-        return local()
-                ? SnapshotFiles.source(relativePath, p -> transport.fetch(fetchBase.resolve(p), credential))
-                : relativePath;
+    /**
+     * Where this repository keeps {@code relativePath} ({@link SnapshotFiles#source}). A remote's
+     * snapshot metadata is read once for this object's life, a solve's, so that a snapshot's POM and
+     * its jars are of one build; a directory's is read each time.
+     */
+    private SnapshotFiles.Source source(String relativePath) throws InterruptedException {
+        SnapshotFiles.Repository metadata = local() ? this::document : this::snapshotMetadata;
+        return SnapshotFiles.source(relativePath, metadata);
+    }
+
+    private Optional<byte[]> document(String relativePath) throws IOException, InterruptedException {
+        URI uri = fetchBase.resolve(relativePath);
+        return transport.fetch(uri, credential);
+    }
+
+    private Optional<byte[]> snapshotMetadata(String relativePath) throws IOException, InterruptedException {
+        Optional<byte[]> read = snapshots.get(relativePath);
+        if (read == null) {
+            URI uri = fetchBase.resolve(relativePath);
+            read = DownloadLeg.rateLimited(uri, () -> document(relativePath));
+            Optional<byte[]> first = snapshots.putIfAbsent(relativePath, read);
+            if (first != null) read = first;
+        }
+        return read;
+    }
+
+    /**
+     * The name this repository keeps {@code coord}'s file under when it is not the coordinate's own: a
+     * snapshot's current build ({@code a-1.0-20261025.201500-3.jar}), whose bytes no later deploy
+     * replaces. Empty for a release, offline, and where the snapshot is kept under its plain name.
+     */
+    public Optional<String> buildFile(Coordinate coord) throws InterruptedException {
+        if (!Versions.isNonUniqueSnapshot(coord.version()) || local() || offlineRemote()) return Optional.empty();
+        String asked = MavenLayout.artifactPath(coord);
+        String kept = source(asked).path();
+        return kept.equals(asked) ? Optional.empty() : Optional.of(kept.substring(kept.lastIndexOf('/') + 1));
     }
 
     /**
@@ -1218,7 +1270,7 @@ public final class MavenRepo {
      * digest is remembered under its stat identity, so an unchanged file costs one stat.
      */
     private Optional<Fetched> sourceHolds(String relativePath, Fetched stored) throws InterruptedException {
-        if (MovingSnapshots.sourceDigest(fetchBase.resolve(sourcePath(relativePath)))
+        if (MovingSnapshots.sourceDigest(fetchBase.resolve(source(relativePath).path()))
                 .filter(stored.sha256()::equalsIgnoreCase)
                 .isPresent()) {
             verified.put(relativePath, stored.sha256());
@@ -1297,7 +1349,7 @@ public final class MavenRepo {
             throws IOException, InterruptedException {
         Optional<DownloadLeg.Confirmed> confirmed = download.confirmStored(
                 coord,
-                vouchFor(fetchBase.resolve(relativePath)),
+                vouchFor(fetchBase.resolve(source(relativePath).path())),
                 relativePath,
                 local.cachePath(),
                 local.sha256(),

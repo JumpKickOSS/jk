@@ -78,7 +78,8 @@ final class ShipEvidence {
                 deps);
     }
 
-    private static void write(
+    /** Plans the writing of {@code text} to {@code sbom/<file>}, and its output as an input of {@code role}. */
+    static void write(
             List<Object> out, List<Object> ship, Shipping.Context c, String id, String role, String file, String text) {
         out.add(J.obj(
                 "id", id,

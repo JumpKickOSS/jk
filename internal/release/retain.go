@@ -204,7 +204,7 @@ func Retain(own Owned, o RetainOptions, dryRun bool) ([]InstalledVersion, error)
 				errs = append(errs, err.Error())
 				continue
 			}
-			h.prunePayloads(func(pv string) bool { return pv != v.Version })
+			h.removePayloads(v.Version)
 		}
 		gone = append(gone, v)
 	}

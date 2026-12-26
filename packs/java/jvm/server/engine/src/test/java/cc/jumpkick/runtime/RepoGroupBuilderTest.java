@@ -11,7 +11,7 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.forge.ForgeAuth;
+import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.Coordinate;
@@ -19,7 +19,6 @@ import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoCredentialResolver;
-import cc.jumpkick.repo.RepoCredentialStore;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.testing.LoopbackHttp;
 import cc.jumpkick.testing.MavenStub;
@@ -458,8 +457,7 @@ class RepoGroupBuilderTest {
         return new RepoCredentialResolver(
                 env::get,
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                new ForgeAuth(),
+                ForgeTokens.NONE,
                 (endpoint, field, token) -> Optional.empty(),
                 hostBindings::get,
                 () -> userRepositories);

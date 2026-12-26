@@ -103,7 +103,7 @@ func TestAWorkersFetchIsAnsweredByTheWorkspaceItRunsFor(t *testing.T) {
 		out := make(chan answer, 1)
 		go func() {
 			defer lease.Done(true)
-			r, err := lease.Worker().execute(ctx, w.m, protocol.ExecuteParams{Action: "x", Spec: json.RawMessage(spec), Offline: w.m.cfg.Offline}, nil, nil, nil)
+			r, err := lease.Worker().execute(ctx, protocol.ExecuteParams{Action: "x", Spec: json.RawMessage(spec), Offline: w.m.cfg.Offline}, nil, nil, nil, callJob{by: w.m})
 			if err != nil {
 				out <- answer{err: err}
 				return

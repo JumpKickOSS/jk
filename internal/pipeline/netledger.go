@@ -2,12 +2,15 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -22,8 +25,12 @@ import (
 // It also bounds how many requests go to one host at once (hostSlots), and fewer to a host once
 // it has answered 429 (hostSlotsLimited): a registry's quota is per address, and a burst after a
 // cooldown lapses would only draw the next refusal.
+//
+// A cooldown outlives the daemon: it is kept in file, so a jkd that restarts asks a host that refused
+// it no sooner than the one before would have.
 type hostLedger struct {
-	now func() time.Time
+	now  func() time.Time
+	file string // the cooldowns in force, by host (unix ms); "" keeps none
 
 	mu    sync.Mutex
 	hosts map[string]*hostCount
@@ -52,6 +59,50 @@ const (
 
 func newHostLedger() *hostLedger {
 	return &hostLedger{now: time.Now, hosts: map[string]*hostCount{}}
+}
+
+// keepIn keeps the cooldowns in file from now on, and takes over those another daemon left there.
+func (l *hostLedger) keepIn(file string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.file = file
+	l.takeKept()
+}
+
+// takeKept adds the kept cooldowns still in force, none longer than one may be; under l.mu. A file
+// that does not read holds none.
+func (l *hostLedger) takeKept() {
+	kept := map[string]int64{}
+	if b, err := os.ReadFile(l.file); err != nil || json.Unmarshal(b, &kept) != nil {
+		return
+	}
+	now := l.now()
+	for host, ms := range kept {
+		until := time.UnixMilli(ms)
+		if last := now.Add(maxCooldown); until.After(last) {
+			until = last
+		}
+		if c := l.get(host); until.After(now) && until.After(c.until) {
+			c.until = until
+		}
+	}
+}
+
+// keep writes the cooldowns in force, with those another daemon of this home kept; under l.mu.
+func (l *hostLedger) keep() {
+	if l.file == "" {
+		return
+	}
+	l.takeKept()
+	kept := map[string]int64{}
+	for host, c := range l.hosts {
+		if c.until.After(l.now()) {
+			kept[host] = c.until.UnixMilli()
+		}
+	}
+	if b, err := json.Marshal(kept); err == nil {
+		_ = cas.WriteFileAtomic(l.file, b, 0o600)
+	}
 }
 
 func ledgerKey(host string) string { return strings.ToLower(host) }
@@ -157,6 +208,7 @@ func (l *hostLedger) rateLimited(host string, cool time.Duration) time.Time {
 	until := l.now().Add(min(cool, maxCooldown))
 	if until.After(c.until) {
 		c.until = until
+		l.keep()
 	}
 	return c.until
 }
@@ -166,6 +218,9 @@ type ledgerMark map[string]hostCount
 
 // mark is the totals now.
 func (l *hostLedger) mark() ledgerMark {
+	if l == nil {
+		return nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	m := make(ledgerMark, len(l.hosts))
@@ -179,6 +234,9 @@ func (l *hostLedger) mark() ledgerMark {
 // host; a host with nothing new is left out. A cooldown still in force is reported whether or not
 // it began after m.
 func (l *hostLedger) since(m ledgerMark) []protocol.HostTraffic {
+	if l == nil {
+		return nil
+	}
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()

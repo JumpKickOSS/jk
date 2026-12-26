@@ -5,8 +5,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestForgeResolveOrder(t *testing.T) {
@@ -143,5 +146,47 @@ func TestForgeCLIFromTheCallersEnv(t *testing.T) {
 	}
 	if b, err := os.ReadFile(procRan); err == nil {
 		t.Errorf("the gh on the process's PATH ran: %q", b)
+	}
+}
+
+// A forge CLI that hangs is killed at its limit, and one that leaves a child holding its output
+// still answers: neither keeps the caller, or anything of its own, waiting.
+func TestForgeCLIThatHangs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stubs are shell scripts")
+	}
+	defer func(w, d time.Duration) { forgeCLIWait, forgeCLIDrain = w, d }(forgeCLIWait, forgeCLIDrain)
+	forgeCLIWait, forgeCLIDrain = 300*time.Millisecond, 50*time.Millisecond
+	dir := t.TempDir()
+	pid := filepath.Join(dir, "pid")
+	for _, c := range []struct{ name, script, want string }{
+		{"it hangs", "echo $$ > '" + pid + "'\nexec sleep 30", ""},
+		{"its child holds the output", "sleep 5 &\necho $! > '" + pid + "'\necho made-up", "made-up"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\n"+c.script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		before, start := runtime.NumGoroutine(), time.Now()
+		got := ForgeStore{Env: []string{"PATH=" + dir + ":/usr/bin:/bin"}}.runTokenCLI([]string{"gh", "auth", "token"})
+		if took := time.Since(start); got != c.want || took > 4*time.Second {
+			t.Errorf("%s: %q after %s", c.name, got, took)
+		}
+		for until := time.Now().Add(2 * time.Second); runtime.NumGoroutine() > before; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(until) {
+				t.Errorf("%s: %d goroutines, %d before", c.name, runtime.NumGoroutine(), before)
+				break
+			}
+		}
+		b, _ := os.ReadFile(pid)
+		n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, _ := os.FindProcess(n)
+		if c.want != "" {
+			_ = p.Kill()
+		} else if p.Signal(syscall.Signal(0)) == nil {
+			t.Errorf("%s: it still runs", c.name)
+		}
 	}
 }

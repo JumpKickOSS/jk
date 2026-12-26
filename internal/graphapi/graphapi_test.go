@@ -111,6 +111,15 @@ func TestReader(t *testing.T) {
 		t.Errorf("impact %+v %v", im, err)
 	}
 
+	// Each answer carries its completeness line, the one its text shows, for a client that prints
+	// the figures and not the text (-O jsonl).
+	for what, a := range map[string][2]string{"usages": {u.Completeness, u.Text}, "find": {f.Completeness, f.Text},
+		"outline": {o.Completeness, o.Text}, "impact": {im.Completeness, im.Text}} {
+		if !strings.HasPrefix(a[0], "Not complete: ") || !strings.Contains(a[1], a[0]) {
+			t.Errorf("%s: completeness %q of\n%s", what, a[0], a[1])
+		}
+	}
+
 	_, err = r.GraphFind(ctx, protocol.GraphFindParams{Dir: "/elsewhere", Pattern: "x"})
 	var re *rpc.Error
 	if !errors.As(err, &re) || re.Code != rpc.CodeRequestFailed {

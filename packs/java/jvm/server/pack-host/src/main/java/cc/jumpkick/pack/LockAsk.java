@@ -12,14 +12,15 @@ import java.util.function.Consumer;
  * @param mode {@code frozen}, {@code lock} or {@code update} ({@link Resolutions})
  * @param update the packages an update names, none for every one
  * @param builds whether a plan follows: a lock a build on this machine cannot use is then refused
+ * @param force whether no version list from before {@code begun} is believed ({@code -F})
  * @param begun when the resolve began, for what was found missing before it ({@code
  *     LockOrchestrator#withAskedSince})
  */
-record LockAsk(String mode, boolean offline, List<String> update, boolean builds, Instant begun) {
+record LockAsk(String mode, boolean offline, List<String> update, boolean builds, boolean force, Instant begun) {
 
     /** Of a question about the project, which plans nothing. */
     static LockAsk question(String mode, boolean offline, List<String> update) {
-        return new LockAsk(mode, offline, update, false, Clock.SYSTEM.instant());
+        return new LockAsk(mode, offline, update, false, false, Clock.SYSTEM.instant());
     }
 
     boolean frozen() {
@@ -32,11 +33,11 @@ record LockAsk(String mode, boolean offline, List<String> update, boolean builds
 
     /** This, of a member whose mode is {@code own}: one an update leaves as it is asks as a lock does. */
     LockAsk in(String own) {
-        return own.equals(mode) ? this : new LockAsk(own, offline, update, builds, begun);
+        return own.equals(mode) ? this : new LockAsk(own, offline, update, builds, force, begun);
     }
 
     LockAsk whileOffline() {
-        return new LockAsk(mode, true, update, builds, begun);
+        return new LockAsk(mode, true, update, builds, force, begun);
     }
 
     /**

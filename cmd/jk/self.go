@@ -379,7 +379,7 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	// A person's update overrides the background one: what it staged went with the activation, and
 	// a version installed on purpose is no longer refused.
 	_ = release.Unrefuse(own, v)
-	c.updatePackPayloads(ctx, own, cfg.Base, con, d.Machine, c.boolSetting(inv, "verbose"))
+	c.updatePackPayloads(ctx, own, cfg.Base, con)
 	// The daemon is the old version's: a client refuses a daemon of another version, so it goes
 	// now (its jobs finish) and the next command starts the new one.
 	if r := c.stop(ctx, false, con, false); !r.ok {
@@ -439,10 +439,9 @@ func (c *client) cmdSelfRollback(ctx context.Context, inv *args.Invocation) int 
 
 // updatePackPayloads follows a self-update with the packs the home uses: a binary loads only its
 // own version's payload, so each pack whose payload this home fetched for another version has the
-// new version's fetched now (a failure is a warning that the first build fetches it), and the
-// payloads of versions that are neither current nor the rollback target are removed (said under
-// verbose).
-func (c *client) updatePackPayloads(ctx context.Context, own release.Owned, base string, con *tui.Console, machine, verbose bool) {
+// new version's fetched now (a failure is a warning that the first build fetches it). An
+// earlier version's payload stays as long as that version does (release.Retain).
+func (c *client) updatePackPayloads(ctx context.Context, own release.Owned, base string, con *tui.Console) {
 	home := own.Dir()
 	ents, _ := os.ReadDir(filepath.Join(home, "packs"))
 	for _, e := range ents {
@@ -463,12 +462,6 @@ func (c *client) updatePackPayloads(ctx context.Context, own release.Owned, base
 		end(dir, err)
 		if err != nil {
 			con.Warn("Update", fmt.Sprintf("the %s pack %s was not fetched (%v); the first build fetches it", p.Pack, p.Version, err))
-		}
-	}
-	st := release.State(home)
-	for _, gone := range release.PrunePackPayloads(own, func(v string) bool { return v == st.Current || v == st.Previous }) {
-		if verbose && !machine {
-			con.Out(con.OutTheme().Dim("removed the pack payload " + gone))
 		}
 	}
 }

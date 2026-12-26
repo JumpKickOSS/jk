@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -422,6 +423,9 @@ func (c *client) cmdJobs(ctx context.Context, inv *args.Invocation) int {
 	con := c.console(d)
 	defer con.Close()
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: false})
+	if err != nil && !errors.Is(err, ErrNotRunning) {
+		return c.fail(con, "Jobs", notAnswering(err))
+	}
 	if err != nil {
 		if d.Machine {
 			return tui.ExitOK
@@ -502,6 +506,9 @@ func (c *client) cmdCancel(ctx context.Context, inv *args.Invocation) int {
 		p.Dir = dir
 	}
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: false})
+	if err != nil && !errors.Is(err, ErrNotRunning) {
+		return c.fail(con, "Cancel", notAnswering(err))
+	}
 	if err != nil {
 		if d.Machine {
 			_ = output.NewPrinter(c.stdout).EmitObject("cancel", protocol.CancelResult{Note: "the daemon is not running"})

@@ -1,4 +1,5 @@
-# The tests the merge gate's sandboxed stages (suites, longtmp) skip, one per line:
+# The tests the merge gate's sandboxed stages (suites, longtmp) and its browser
+# stage skip, one per line:
 # <tier> <stage> <package> <test>. scripts/ci/gate.sh compares the skips of every stage it ran with
 # this list: a skip not here fails the gate (a test that stopped proving anything where a runner
 # would run it); a line here that no longer skips is said, so the list follows. Rewrite the lines

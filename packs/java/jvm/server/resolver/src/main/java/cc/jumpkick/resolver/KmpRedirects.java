@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.repo.GradleModuleMetadata;
-import cc.jumpkick.repo.MavenMetadataCache;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import java.io.IOException;
@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 
@@ -27,7 +28,9 @@ import org.jspecify.annotations.Nullable;
  * What a module's Gradle {@code .module} metadata says for this build's {@code
  * org.gradle.jvm.environment} and {@code java} level: a KMP root's redirect — the root becomes a POM-only alias and the
  * platform target is the classpath artifact — and the version constraints its variants publish.
- * Missing/unparseable metadata → no redirect, no constraints (plain Maven).
+ * A module that publishes no metadata, or metadata that does not parse, is read as plain Maven: no
+ * redirect, no constraints. Metadata its POM announces and that could not be fetched is a failure: the
+ * lock written without it would be another one.
  */
 public final class KmpRedirects {
 
@@ -64,8 +67,8 @@ public final class KmpRedirects {
      * redirect for a given {@code jvmEnvironment} and {@code java} level does not change mid-process.
      * Warm re-locks (and the three scope solves) would otherwise re-parse hundreds of {@code .module}
      * files. Keyed by the repositories asked <em>and</em> {@code env + level + module@version} — which {@code
-     * .module} is fetched depends on the repo set. No TTL: release GAV content is immutable; force
-     * / {@link #clearProcessCache} drop the memo.
+     * .module} is fetched depends on the repo set. No TTL: release GAV content is immutable. Only
+     * what a repository published is kept, never that it had none.
      *
      * <p>Values are futures, not results: the winner parks a future and runs the
      * network lookup <em>outside</em> the map, so unrelated keys sharing a CHM bin never
@@ -77,11 +80,7 @@ public final class KmpRedirects {
 
     private static final int PROCESS_CACHE_MAX = 8_192;
 
-    static {
-        MavenMetadataCache.onForceRevalidate(KmpRedirects::clearProcessCache);
-    }
-
-    /** Drop the process-wide selection memo; a forced revalidation does too. */
+    /** Drop the process-wide selection memo; for tests. */
     public static void clearProcessCache() {
         PROCESS_CACHE.clear();
     }
@@ -122,7 +121,7 @@ public final class KmpRedirects {
     }
 
     /** The redirect selection for {@code module}:{@code version}, or empty when none applies. */
-    public Optional<Selection> selectionFor(String module, String version) {
+    public Optional<Selection> selectionFor(String module, String version) throws IOException, InterruptedException {
         return facts(module, version).redirect();
     }
 
@@ -131,12 +130,14 @@ public final class KmpRedirects {
      * none without metadata. A constraint bounds a module something else brings into the graph;
      * it never adds one.
      */
-    public List<GradleModuleMetadata.Constraint> constraintsFor(String module, String version) {
+    public List<GradleModuleMetadata.Constraint> constraintsFor(String module, String version)
+            throws IOException, InterruptedException {
         return facts(module, version).constraints();
     }
 
     /** The test-fixtures jars this module's runtime variant depends on; see {@link GradleModuleMetadata#testFixtureDependencies}. */
-    public List<GradleModuleMetadata.FixtureDependency> fixturesFor(String module, String version) {
+    public List<GradleModuleMetadata.FixtureDependency> fixturesFor(String module, String version)
+            throws IOException, InterruptedException {
         return facts(module, version).fixtures();
     }
 
@@ -149,13 +150,13 @@ public final class KmpRedirects {
         return levels.get();
     }
 
-    private ModuleFacts facts(String module, String version) {
+    private ModuleFacts facts(String module, String version) throws IOException, InterruptedException {
         ModuleFacts facts = lookupFacts(module, version);
         if (!facts.levels().all()) levels.accumulateAndGet(facts.levels(), GradleModuleMetadata.Levels::and);
         return facts;
     }
 
-    private ModuleFacts lookupFacts(String module, String version) {
+    private ModuleFacts lookupFacts(String module, String version) throws IOException, InterruptedException {
         if (repos == null) return ModuleFacts.NONE;
         // Authoritative gate is the POM Gradle-metadata marker (see lookup) — not a group
         // allowlist. Missing a KMP redirect is a classpath bug; process memo makes plain-Maven
@@ -203,78 +204,81 @@ public final class KmpRedirects {
      * Future-based single-flight around {@link #lookup}: joiners wait on the winner's future
      * while the network lookup runs outside any map lock. No cycle risk here (unlike the
      * EffectivePomBuilder single-flight): lookup never re-enters {@code selectionFor}.
-     * {@code lookup} is fail-soft, so the future always completes normally; an answer that is not
-     * definite is dropped from the memo before it completes, so the next ask looks again; the finally guard
-     * only fires on an {@link Error}, unparking joiners without memoizing a guess. A joiner whose
-     * winner's answer is not definite looks itself: the winner's failure may be its alone (a
-     * speculative read interrupted as its solve ended), and the plain-Maven guess is not this
-     * caller's answer.
+     * A lookup that fails, is interrupted or is not definite is dropped from the memo before its
+     * future completes, so the next ask looks again; a joiner of such a one looks itself, since the
+     * winner's failure may be its alone (a speculative read interrupted as its solve ended).
      */
-    private ModuleFacts processMemoized(String processKey, String module, String version) {
+    private ModuleFacts processMemoized(String processKey, String module, String version)
+            throws IOException, InterruptedException {
         CompletableFuture<Answer> flight = PROCESS_CACHE.get(processKey);
-        boolean own = false;
         if (flight == null && PROCESS_CACHE.size() < PROCESS_CACHE_MAX) {
             CompletableFuture<Answer> mine = new CompletableFuture<>();
-            CompletableFuture<Answer> raced = PROCESS_CACHE.putIfAbsent(processKey, mine);
-            if (raced != null) {
-                flight = raced;
-            } else {
+            flight = PROCESS_CACHE.putIfAbsent(processKey, mine);
+            if (flight == null) {
+                Answer answer = Answer.UNKNOWN;
                 try {
-                    Answer answer = lookup(module, version);
-                    // Only a definite answer is kept; a failed or interrupted lookup is asked again.
+                    answer = lookup(module, version);
+                    return answer.facts();
+                } finally {
                     if (!answer.definite()) PROCESS_CACHE.remove(processKey, mine);
                     mine.complete(answer);
-                } finally {
-                    if (!mine.isDone()) {
-                        mine.complete(Answer.UNKNOWN);
-                        PROCESS_CACHE.remove(processKey, mine);
-                    }
                 }
-                flight = mine;
-                own = true;
             }
         }
-        if (flight == null) return lookup(module, version).facts();
-        Answer answer = flight.join();
-        return answer.definite() || own
-                ? answer.facts()
-                : lookup(module, version).facts();
+        if (flight != null) {
+            Answer answer;
+            try {
+                answer = flight.get();
+            } catch (ExecutionException e) {
+                throw new IllegalStateException(e); // a flight completes with an answer alone
+            }
+            if (answer.definite()) return answer.facts();
+        }
+        return lookup(module, version).facts();
     }
 
     /**
-     * A lookup's facts, and whether they are the repository's answer (no marker, no module file, a
-     * parsed module) rather than a failure read as the plain-Maven view.
+     * A lookup's facts, and whether they are what the module's repository published (no marker, a
+     * parsed module) rather than the plain-Maven view of one whose metadata is absent, does not parse
+     * or, offline, is not on this machine.
      */
     private record Answer(ModuleFacts facts, boolean definite) {
         static final Answer NONE = new Answer(ModuleFacts.NONE, true);
         static final Answer UNKNOWN = new Answer(ModuleFacts.NONE, false);
     }
 
-    private Answer lookup(String module, String version) {
+    private Answer lookup(String module, String version) throws IOException, InterruptedException {
+        Coordinate coord;
         try {
-            PackageId id = PackageId.parse(module);
-            Coordinate coord = id.withVersion(version);
-            // The POM is already disk-cached by the dependency walk; the marker comment is the
-            // cheap gate that keeps non-KMP modules to zero extra fetches. The answer is recorded
-            // per POM digest, so each POM head is scanned once, not once per engine.
-            var pomHit = Objects.requireNonNull(repos, "NONE never reaches the POM scan")
-                    .tryFetchPom(coord);
-            if (pomHit.isEmpty()) return Answer.UNKNOWN;
-            if (!GradleMarkerAnswers.marked(pomHit.get())) return Answer.NONE;
+            coord = PackageId.parse(module).withVersion(version);
+        } catch (RuntimeException notMaven) {
+            return Answer.UNKNOWN;
+        }
+        // The POM is already disk-cached by the dependency walk; the marker comment is the
+        // cheap gate that keeps non-KMP modules to zero extra fetches. The answer is recorded
+        // per POM digest, so each POM head is scanned once, not once per engine.
+        var pomHit =
+                Objects.requireNonNull(repos, "NONE never reaches the POM scan").tryFetchPom(coord);
+        if (pomHit.isEmpty()) return Answer.UNKNOWN;
+        if (!GradleMarkerAnswers.marked(pomHit.get())) return Answer.NONE;
 
-            // Gradle publishes the .module beside the POM, so the repository that served the POM is
-            // the one asked for it — a walk over every repository would 404 on each that publishes
-            // no module metadata at all, under that host's permits.
-            Coordinate moduleCoord = new Coordinate(coord.group(), coord.artifact(), coord.version(), null, "module");
-            MavenRepo.Fetched moduleFile;
-            try {
-                moduleFile = pomHit.get().repo().fetchModuleMetadata(moduleCoord);
-            } catch (MavenRepo.NotAskedException offline) {
-                return Answer.UNKNOWN;
-            } catch (MavenRepo.ArtifactNotFoundException absent) {
-                return Answer.NONE;
-            }
-
+        // Gradle publishes the .module beside the POM, so the repository that served the POM is
+        // the one asked for it — a walk over every repository would 404 on each that publishes
+        // no module metadata at all, under that host's permits.
+        Coordinate moduleCoord = new Coordinate(coord.group(), coord.artifact(), coord.version(), null, "module");
+        MavenRepo.Fetched moduleFile;
+        try {
+            moduleFile = pomHit.get().repo().fetchModuleMetadata(moduleCoord);
+        } catch (MavenRepo.NotAskedException offline) {
+            RunNotices.warnOnce(
+                    "gradle-metadata-offline:" + coord.toGav(),
+                    () -> "jk: warning: " + coord.toGav() + ": this machine does not hold its Gradle metadata and this"
+                            + " run is offline, so it is resolved from its POM alone; an online `jk lock` reads it");
+            return Answer.UNKNOWN;
+        } catch (MavenRepo.ArtifactNotFoundException absent) {
+            return Answer.UNKNOWN;
+        }
+        try {
             GradleModuleMetadata gmm = GradleModuleMetadata.parse(moduleFile.cachePath());
             Optional<Selection> redirect = gmm.runtimeRedirect(jvmEnvironment, javaLevel)
                     .map(target -> new Selection(target, gmm.redirectTargetModules()));
@@ -285,9 +289,12 @@ public final class KmpRedirects {
                             gmm.testFixtureDependencies(jvmEnvironment, javaLevel),
                             gmm.levelsLike(javaLevel)),
                     true);
-        } catch (IOException | InterruptedException | RuntimeException e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            return Answer.UNKNOWN; // fail-soft: plain-Maven view this time, asked again next time
+        } catch (IOException | RuntimeException unparsed) {
+            RunNotices.warnOnce(
+                    "gradle-metadata-unparsed:" + coord.toGav(),
+                    () -> "jk: warning: " + coord.toGav() + ": the Gradle metadata it publishes does not parse ("
+                            + unparsed.getMessage() + "), so it is resolved from its POM alone");
+            return Answer.UNKNOWN;
         }
     }
 

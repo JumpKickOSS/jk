@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +14,6 @@ import (
 
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
-	"jumpkick.build/jk/protocol/validate"
 )
 
 // A module with only go.mod (no jk.toml): build green, a second build served from the cache, an
@@ -540,59 +538,12 @@ func fileHolds(path, want string) bool {
 	return err == nil && string(b) == want
 }
 
-// slowestShape reports whether a slowest-tests line holds a non-empty list of containers, each
-// with a member, a container and a duration.
-func slowestShape(ev map[string]any) bool {
-	cs, ok := ev["containers"].([]any)
-	if !ok || len(cs) == 0 {
-		return false
-	}
-	for _, c := range cs {
-		m, ok := c.(map[string]any)
-		if !ok {
-			return false
-		}
-		if _, ok := m["member"].(string); !ok {
-			return false
-		}
-		if _, ok := m["container"].(string); !ok {
-			return false
-		}
-		if _, ok := m["durationMs"].(float64); !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// jsonlValidates checks that every line of a -O jsonl test run is a job event the protocol's
-// schemas accept (with the client's schema and ts fields taken off), but the client's own
-// slowest-tests ranking, which is checked by shape, and that each kind of event a test run makes
-// is there.
+// jsonlValidates checks a -O jsonl test run's lines against their published schemas (events does,
+// for every run this suite reads) and that each kind of event a test run makes is there.
 func jsonlValidates(t *testing.T, stdout string) {
 	t.Helper()
-	v, err := validate.New()
-	if err != nil {
-		t.Fatal(err)
-	}
 	types := map[string]int{}
 	for _, ev := range events(t, stdout) {
-		delete(ev, "schema")
-		delete(ev, "ts")
-		b, _ := json.Marshal(ev)
-		if ev["type"] == "slowest-tests" {
-			// The client's own ranking, written before job-finished when a test ran slowly (one
-			// of the fixture's took 1.2 s on a Windows desktop): not a daemon event, so no
-			// JobEvent. Its shape is checked instead.
-			if !slowestShape(ev) {
-				t.Errorf("slowest-tests line %s: want containers of member, container and durationMs", b)
-			}
-			types["slowest-tests"]++
-			continue
-		}
-		if err := v.ValidateJSON("client-events.schema.json#/$defs/JobEvent", b); err != nil {
-			t.Errorf("%s\n%v", b, err)
-		}
 		types[ev["type"].(string)]++
 	}
 	for _, typ := range []string{"job-started", "plan", "member-started", "step-started", "step-finished", "test-case", "test-container", "progress", "member-finished", "job-finished"} {

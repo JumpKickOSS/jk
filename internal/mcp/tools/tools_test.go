@@ -487,10 +487,11 @@ func TestShortClientsParkUnderTheirTimeout(t *testing.T) {
 	r.jobs.hold = true
 	r.b.Timing.Second = time.Millisecond
 	cl, _ := r.client(t, "http", map[string]any{"clientInfo": map[string]any{"name": "Cursor"}})
-	start := time.Now()
 	res := cl.Tool("build", map[string]any{"dir": r.dir})
-	if !strings.HasPrefix(res.Text, "TIMEOUT") || time.Since(start) > 2*time.Second {
-		t.Fatalf("%+v after %v", res, time.Since(start))
+	r.jobs.mu.Lock()
+	defer r.jobs.mu.Unlock()
+	if most := shortClientWaitS * r.b.Timing.Second; !strings.HasPrefix(res.Text, "TIMEOUT") || r.jobs.parked > most {
+		t.Fatalf("%+v, parked for %v at most, want %v or less", res, r.jobs.parked, most)
 	}
 }
 

@@ -87,27 +87,27 @@ From `internal/mcp/tools/testdata/sizes.txt` (a test fixture; \* is on the defau
 
 | Tool | Card bytes | | Tool | Card bytes |
 |---|---|---|---|---|
-| skill\* | 299 | | update | 629 |
+| skill\* | 288 | | update | 617 |
 | call\* | 225 | | graph | 317 |
-| status | 185 | | deps | 531 |
+| status | 185 | | deps | 519 |
 | cancel | 306 | | workspace | 292 |
 | bind | 175 | | config | 290 |
-| project | 301 | | toolchain | 526 |
+| project | 313 | | toolchain | 526 |
 | history | 676 | | usages\* | 768 |
-| flaky | 450 | | rename\* | 678 |
+| flaky | 450 | | rename\* | 666 |
 | slowest | 502 | | query | 445 |
 | diagnostics | 273 | | read | 505 |
 | details | 716 | | find | 545 |
-| build\* | 626 | | delete | 488 |
+| build\* | 585 | | delete | 488 |
 | run | 945 | | move | 640 |
-| publish | 557 | | pull_up | 501 |
+| publish | 545 | | pull_up | 501 |
 | why | 255 | | extract_interface | 712 |
-| outdated | 339 | | signature\* | 722 (698 as listed, pinned) |
+| outdated | 339 | | signature\* | 916 |
 | | | | code | 1,012 |
 
-The default `tools/list` is 3,239 bytes pinned to a project that lists `signature`, 2,612 bytes
-without it (2,540 pinned); every tool together 15,462 bytes. As the
-fixture wires jkd (31 tools), all of them are 14,034 bytes.
+The default `tools/list` is 3,369 bytes pinned to a project that lists `signature`, 2,548 bytes
+without it (2,476 pinned); every tool together 15,568 bytes. As the
+fixture wires jkd (31 tools), all of them are 14,140 bytes.
 
 ## Safe edits: `base_sha` and `new_sha`
 
@@ -137,7 +137,7 @@ Prompts are one-line playbooks: `learn-jumpkick`, `fix-failing-build`, `setup-ci
 ## What is missing
 
 - `extract_interface` has a card but jkd's refactoring engine does not serve it, so it is not
-  listed. No instance move.
+  listed. No instance method moves through a field or parameter.
 - `affected_tests` answers from the graph's impact; for Java it knows no resource a test reads.
 - `[mcp] tools = "all"` is named in the code's comments, but jkd's front builds the server with
   default options (`internal/front/front.go`); not verified that any configuration sets it.

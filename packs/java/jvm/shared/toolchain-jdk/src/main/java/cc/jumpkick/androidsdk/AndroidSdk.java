@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.androidsdk;
 
+import cc.jumpkick.compat.ToolRegistry;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
@@ -99,6 +100,9 @@ public final class AndroidSdk {
     public Path componentDir(String componentPath) {
         Path dir = root;
         for (String part : componentPath.split(";")) {
+            if (ToolRegistry.invalidVersion(part) != null) {
+                throw new IllegalArgumentException("not an Android SDK component: " + componentPath);
+            }
             dir = dir.resolve(part);
         }
         return dir;

@@ -7,9 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.forge.ForgeAuth;
 import cc.jumpkick.forge.ForgeIdentity;
-import cc.jumpkick.forge.TokenStore;
+import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.testing.FakePrograms;
@@ -59,8 +58,7 @@ class RepoCredentialHelperTest {
         return new RepoCredentialResolver(
                 Map.<String, String>of()::get,
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir.resolve("store")),
-                new ForgeAuth(new TokenStore(dir.resolve("tokens")), k -> null, argv -> Optional.empty()),
+                ForgeTokens.NONE,
                 (ForgeIdentity) (endpoint, field, token) -> Optional.empty(),
                 Map.<String, String>of()::get,
                 () -> user);

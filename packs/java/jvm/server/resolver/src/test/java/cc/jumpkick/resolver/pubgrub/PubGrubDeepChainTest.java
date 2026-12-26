@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 
 /**
  * A long chain whose last link conflicts with a package pinned near the root. Every version of the
@@ -51,11 +50,15 @@ class PubGrubDeepChainTest {
         };
     }
 
+    /**
+     * The solver's own step limit is the measure, never the time a loaded host gives the solve: the
+     * chain takes some nine tenths of it, so a solve that does more work fails.
+     */
     @Test
-    @Timeout(10)
     void a_conflict_at_the_end_of_a_deep_chain_lifts_the_shared_pin() throws Exception {
         int links = 60;
-        PubGrubSolver solver = new PubGrubSolver(deepChain(links, 100));
+        PubGrubSolver solver =
+                new PubGrubSolver(deepChain(links, 100), PubGrubSolver.DEFAULT_MAX_DECISIONS, /* stallWindowMs */ 0);
         Map<String, String> solution =
                 solver.solve("root", "1.0", List.of(Term.positive("p0", VersionSet.atLeast("1.0", true))));
 

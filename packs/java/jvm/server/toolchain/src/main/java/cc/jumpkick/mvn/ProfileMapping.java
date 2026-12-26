@@ -76,14 +76,17 @@ final class ProfileMapping {
     private final List<CompilerProfile> profiles = new ArrayList<>();
     private final List<Repository> repositories = new ArrayList<>();
 
-    private ProfileMapping(EffectiveModel em, ImportReport.Builder report, BomTables boms) {
+    private final PomAggregators aggregators;
+
+    private ProfileMapping(EffectiveModel em, ImportReport.Builder report, BomTables boms, PomAggregators aggregators) {
         this.em = em;
         this.report = report;
         this.boms = boms;
+        this.aggregators = aggregators;
     }
 
-    static Mapped map(EffectiveModel em, ImportReport.Builder report, BomTables boms) {
-        ProfileMapping mapping = new ProfileMapping(em, report, boms);
+    static Mapped map(EffectiveModel em, ImportReport.Builder report, BomTables boms, PomAggregators aggregators) {
+        ProfileMapping mapping = new ProfileMapping(em, report, boms, aggregators);
         for (Profile profile : em.raw().getProfiles()) {
             if (em.isActive(profile)) {
                 mapping.reportActive(profile);
@@ -168,7 +171,7 @@ final class ProfileMapping {
         String id = label(profile);
         List<String> handles = new ArrayList<>();
         for (Pom.Dep dep : deps) {
-            Optional<DependencyMapping.Mapped> mapped = DependencyMapping.map(dep, report);
+            Optional<DependencyMapping.Mapped> mapped = DependencyMapping.map(dep, aggregators, report);
             if (mapped.isEmpty()) continue;
             Dependency d = mapped.get().dependency().withOptional(true);
             optionalDeps

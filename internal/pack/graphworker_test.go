@@ -14,18 +14,26 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// extractDiag is the toy worker's answer line ("pid=… budget=…"), and the warnings before it.
-func extractDiag(t *testing.T, r protocol.ExtractResult) (info string, warnings []string) {
+// extractDiag is the toy worker's answer line ("pid=… budget=…"), and what jkd said
+// before it, a memory retry as info and a replay as a warning.
+func extractDiag(t *testing.T, r protocol.ExtractResult) (info string, said []string) {
 	t.Helper()
 	for _, d := range r.Diagnostics {
-		switch d.Severity {
-		case protocol.SeverityInfo:
+		want := protocol.SeverityWarning
+		switch d.Code {
+		case CodeMemoryRetry:
+			want = protocol.SeverityInfo
+		case CodeWorkerReplay:
+		default:
 			info = d.Message
-		case protocol.SeverityWarning:
-			warnings = append(warnings, d.Code+": "+d.Message)
+			continue
 		}
+		if d.Severity != want {
+			t.Errorf("%s is a %s, want %s", d.Code, d.Severity, want)
+		}
+		said = append(said, d.Code+": "+d.Message)
 	}
-	return info, warnings
+	return info, said
 }
 
 func field(line, key string) string {

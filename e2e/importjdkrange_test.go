@@ -81,6 +81,7 @@ func TestJavaImportFoldedJdkRange(t *testing.T) {
 	e := javaEnv(t)
 	e.timeout = 20 * time.Minute
 	e.vars = append(e.vars, "JK_TOOLCHAIN_DISCOVER=off")
+	e.storeJDK()
 	dir := foldedRangeProject(t)
 	r := e.jk(dir, "import")
 	if r.code != 0 {

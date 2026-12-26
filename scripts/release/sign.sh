@@ -28,7 +28,7 @@ elif [ -z "${JK_RELEASE_SIGNING_KEY:-}" ]; then
   echo "sign.sh: JK_RELEASE_SIGNING_KEY is empty and JK_RELEASE_SIGNING_KEY_FILE unset: no release is published unsigned" >&2
   exit 1
 fi
-trusted="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
+trusted=$(scripts/release/keys.sh)
 signed="$(go run ./internal/release/cmd/jk-dist sign -site "$site" -version "$version" "${latest[@]}" "${key[@]}")"
 echo "sign.sh: $signed"
 pub="${signed##* }"

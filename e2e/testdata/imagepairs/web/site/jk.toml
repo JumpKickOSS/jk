@@ -1,0 +1,5 @@
+name = "site"
+
+# It ships in both shops; this table gives it an image of its own too.
+[image.files]
+"nginx/api.conf" = "/etc/nginx/site.d/api.conf"

@@ -16,18 +16,19 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
 // registryFetch answers a pack host's fetch/get: one document a resolution reads from a package
 // registry. The credential is jkd's (creds.Store.Lookup: the realm's login bound to the URL's
-// origin, else the host's), sent only to that origin (net/http drops Authorization on a redirect
-// to another host); proxies are the environment's (http.ProxyFromEnvironment); a 404 or 410 is
+// origin, else the host's, else the pack's own lookup), sent only to that origin (webreq.Redirect); proxies are the environment's (http.ProxyFromEnvironment); a 404 or 410 is
 // NotFound so the pack can ask its next repository. The body is written to a new file in dir,
 // which the pack owns from then on. No credential reaches an error, a log line or the pack.
 type registryFetch struct {
-	creds  creds.Store
+	logins logins
 	client *http.Client
 	log    *slog.Logger
 	// tries is how many times a request is sent when the network or the server (5xx) fails, or a
@@ -36,8 +37,6 @@ type registryFetch struct {
 	wait  func(attempt int) time.Duration
 	now   func() time.Time
 	sleep func(ctx context.Context, d time.Duration) error
-	// asker is the pack's credential lookup, after the store misses (nil: the store alone).
-	asker *credsAsker
 	// net is jkd's ledger of registry hosts (hostLedger): when each host that rate-limited this
 	// jkd may be asked again — one 429 costs one request, and every later request to that host
 	// fails at once until then, so a quota is not held open by retries (as jk's HostCooldown) —
@@ -72,8 +71,8 @@ const (
 // own when nil: a test's).
 func newRegistryFetch(store creds.Store, log *slog.Logger, net *hostLedger) *registryFetch {
 	f := &registryFetch{
-		creds:  store,
-		client: &http.Client{Transport: http.DefaultTransport, CheckRedirect: noPlainRedirect},
+		logins: logins{store: store, log: log},
+		client: &http.Client{Transport: http.DefaultTransport, CheckRedirect: webreq.Redirect},
 		log:    log,
 		tries:  3,
 		wait:   func(n int) time.Duration { return time.Duration(250<<n) * time.Millisecond },
@@ -95,23 +94,6 @@ func newRegistryFetch(store creds.Store, log *slog.Logger, net *hostLedger) *reg
 		f.net.now = func() time.Time { return f.now() }
 	}
 	return f
-}
-
-// errPlainRedirect is an https request redirected to plain http: refused, and not asked again.
-var errPlainRedirect = errors.New("redirect from https to plain http refused")
-
-// noPlainRedirect is fetch/get's redirect rule: Go's limit of ten, and never from https to plain
-// http (as the toolchain's default client): a file, checksum or version list the pack asked for
-// over https, from Central, its mirror or any registry, is not fetched over plain http behind its
-// back. Go itself drops the Authorization header on a redirect to another host.
-func noPlainRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 {
-		return errors.New("stopped after 10 redirects")
-	}
-	if len(via) > 0 && strings.EqualFold(via[0].URL.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
-		return fmt.Errorf("%w: %s redirected to %s", errPlainRedirect, via[0].URL.Redacted(), req.URL.Redacted())
-	}
-	return nil
 }
 
 // retryAfter reads a Retry-After header (seconds or an HTTP date) against now; 0 when absent.
@@ -139,12 +121,14 @@ type fetchError struct {
 	// refused is why a login stored for the request was not used (its path and reason, never
 	// its content), so a 401 names the file to fix rather than saying there is none.
 	refused error
-	until   time.Time // a rate-limited host is not asked again before
-	err     error
+	// elsewhere is the origins the realm's stored login is for, when none of them is this URL's.
+	elsewhere string
+	until     time.Time // a rate-limited host is not asked again before
+	err       error
 }
 
 func (e *fetchError) Error() string {
-	where := redact(e.url)
+	where := webreq.Redact(e.url)
 	var what string
 	switch {
 	case e.err != nil:
@@ -155,67 +139,82 @@ func (e *fetchError) Error() string {
 	if !e.until.IsZero() {
 		what += fmt.Sprintf(" (the host is rate-limiting this machine; jkd asks it again after %s)", e.until.Format(time.TimeOnly))
 	}
-	if e.status == http.StatusUnauthorized || e.status == http.StatusForbidden {
-		switch {
-		case e.sent != "":
-			what += fmt.Sprintf(" (sent the %s login jkd holds for it)", e.sent)
-		case e.refused != nil:
-			what += fmt.Sprintf(" (the login stored for it was not used: %v)", e.refused)
-		case e.realm != "":
-			what += fmt.Sprintf(" (realm %s: no login in %s for it; write one there, see internal/creds)", e.realm, e.dir)
-		}
+	if said := e.LoginSaid(); said != "" {
+		what += " (" + said + ")"
 	}
 	return what
 }
 
-func (e *fetchError) Unwrap() error { return e.err }
-
-// redact drops a URL's user information and query (either may carry a secret).
-func redact(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "<unparsable URL>"
+// LoginSaid is, of a registry's 401 or 403, which login was sent or why none was: never the login.
+func (e *fetchError) LoginSaid() string {
+	switch {
+	case !denied(e.status):
+		return ""
+	case e.sent != "":
+		return fmt.Sprintf("sent the %s login jkd holds for it", e.sent)
+	case e.refused != nil:
+		return fmt.Sprintf("the login stored for it was not used: %v", e.refused)
+	case e.elsewhere != "":
+		return fmt.Sprintf("the login stored for %s is for %s and was not sent; if the repository moved, log in again", e.realm, e.elsewhere)
+	case e.realm != "":
+		return fmt.Sprintf("realm %s: no login in %s for it; write one there, see internal/creds", e.realm, e.dir)
 	}
-	u.User = nil
-	u.RawQuery = ""
-	return u.String()
+	return ""
 }
 
+func (e *fetchError) Unwrap() error { return e.err }
+
+// HTTPStatus is the registry's answer, 0 when it gave none.
+func (e *fetchError) HTTPStatus() int { return e.status }
+
 // login is the login jkd holds for a request to rawURL under realm, by the path a fetch takes
-// (the store, then the planning pack's creds/lookup), for worker/logins: the one place jkd hands a
-// login on, to a step whose action declared the registry (pack.Executor.loginGranter). Nothing of
-// it is logged; a store file that cannot be used is said by its path and reason alone.
-func (f *registryFetch) login(ctx context.Context, realm, rawURL string) (protocol.RegistryLogin, bool) {
-	cred, ok, cerr := f.creds.Lookup(realm, rawURL)
-	if cerr != nil && f.log != nil {
-		f.log.Warn("registry credential not used", "realm", realm, "err", cerr)
-	}
+// (the store, then the planning pack's creds/lookup): the one place jkd hands a login on, to a step
+// whose action declared the registry (pack.Executor.loginGranter) or a pack host's own client
+// (creds/login). Nothing of it is logged; a store file that cannot be used is the error, by its path
+// and reason alone.
+func (f *registryFetch) login(ctx context.Context, realm, rawURL string) (protocol.RegistryLogin, bool, error) {
+	cred, ok, err := f.logins.find(ctx, realm, rawURL)
 	if !ok {
-		cred, ok = f.asker.ask(ctx, realm, rawURL)
-	}
-	if !ok {
-		return protocol.RegistryLogin{}, false
+		return protocol.RegistryLogin{}, false, err
 	}
 	l, ok := cred.Login()
 	if !ok {
-		return protocol.RegistryLogin{}, false
+		return protocol.RegistryLogin{}, false, nil
 	}
 	if l.Username != "" {
-		return protocol.RegistryLogin{Scheme: "basic", Username: l.Username, Secret: l.Secret}, true
+		return protocol.RegistryLogin{Scheme: "basic", Username: l.Username, Secret: l.Secret}, true, nil
 	}
-	return protocol.RegistryLogin{Scheme: "bearer", Secret: l.Secret}, true
+	return protocol.RegistryLogin{Scheme: "bearer", Secret: l.Secret}, true, nil
+}
+
+// forgeToken is the token jkd holds for the git forge named forge at host, found as jk auth finds
+// it, in the environment of the job on ctx (creds/forge).
+func (f *registryFetch) forgeToken(ctx context.Context, forge, host string) (string, bool, error) {
+	kind, err := creds.ForgeByID(forge)
+	if err != nil {
+		return "", false, err
+	}
+	if host, err = creds.ForgeHost(kind, host); err != nil {
+		return "", false, err
+	}
+	var env []string
+	for k, v := range pack.JobEnvOf(ctx) {
+		env = append(env, k+"="+v)
+	}
+	t, ok, err := creds.ForgeStore{Dir: creds.ForgeDir(f.logins.store.Dir), Env: env}.Resolve(kind, host)
+	return t.Token(), ok, err
 }
 
 func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchParams) (res protocol.FetchResult, err error) {
 	if phases.On() {
 		t0 := time.Now()
 		defer func() {
-			phases.Mark("fetch.get", t0, "url", redact(p.URL), "bytes", res.SizeBytes, "notFound", res.NotFound, "err", err != nil, "ctxErr", ctx.Err() != nil)
+			phases.Mark("fetch.get", t0, "url", webreq.Redact(p.URL), "bytes", res.SizeBytes, "notFound", res.NotFound, "err", err != nil, "ctxErr", ctx.Err() != nil)
 		}()
 	}
 	u, err := url.Parse(p.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return protocol.FetchResult{}, fmt.Errorf("fetch/get: %s is not an http(s) URL", redact(p.URL))
+		return protocol.FetchResult{}, fmt.Errorf("fetch/get: %s is not an http(s) URL", webreq.Redact(p.URL))
 	}
 	method := http.MethodGet
 	switch p.Method {
@@ -223,21 +222,17 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 	case http.MethodPost:
 		method = http.MethodPost
 		if fi, err := os.Stat(p.BodyPath); err != nil || !fi.Mode().IsRegular() {
-			return protocol.FetchResult{}, fmt.Errorf("fetch/get POST %s: body %q is not a file", redact(p.URL), p.BodyPath)
+			return protocol.FetchResult{}, fmt.Errorf("fetch/get POST %s: body %q is not a file", webreq.Redact(p.URL), p.BodyPath)
 		}
 	default:
 		return protocol.FetchResult{}, fmt.Errorf("fetch/get: method %q is not GET or POST", p.Method)
 	}
-	cred, ok, cerr := f.creds.Lookup(p.Realm, p.URL)
-	if cerr != nil && f.log != nil {
-		f.log.Warn("registry credential not used", "realm", p.Realm, "err", cerr)
-	}
-	if !ok {
-		cred, ok = f.asker.ask(ctx, p.Realm, p.URL)
-	}
-	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.creds.Dir, refused: cerr}
+	cred, ok, cerr := f.logins.find(ctx, p.Realm, p.URL)
+	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.logins.store.Dir, refused: cerr}
 	if ok {
 		fe.sent = cred.Scheme()
+	} else {
+		fe.elsewhere = f.logins.store.Elsewhere(p.Realm, p.URL)
 	}
 	for attempt := 0; ; attempt++ {
 		if until := f.net.coolUntil(u.Host); !until.IsZero() {
@@ -260,6 +255,9 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 		}
 		if p.ContentType != "" && method == http.MethodPost {
 			req.Header.Set("Content-Type", p.ContentType)
+		}
+		if p.IfNoneMatch != "" && method == http.MethodGet {
+			req.Header.Set("If-None-Match", p.IfNoneMatch)
 		}
 		if ok {
 			req.Header.Set("Authorization", cred.Authorization())
@@ -294,13 +292,19 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 					}
 					fe.until = f.net.rateLimited(u.Host, d)
 					if f.log != nil {
-						f.log.Warn("registry rate-limited this machine", "host", u.Host, "until", fe.until.Format(time.TimeOnly), "url", redact(p.URL))
+						f.log.Warn("registry rate-limited this machine", "host", u.Host, "until", fe.until.Format(time.TimeOnly), "url", webreq.Redact(p.URL))
 					}
 					return protocol.FetchResult{}, fe
 				}
 			}
 		} else {
 			fe.status, fe.err = 0, err
+		}
+		if ok && denied(fe.status) {
+			if fresh, renewed := f.logins.asker.again(ctx, p.Realm, p.URL, cred); renewed {
+				cred = fresh
+				continue
+			}
 		}
 		if !retry || attempt+1 >= f.tries || ctx.Err() != nil {
 			return protocol.FetchResult{}, fe
@@ -312,6 +316,11 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 			f.net.wait(u.Host, wait)
 		}
 	}
+}
+
+// denied says a registry wants a login, or refuses the one it was sent.
+func denied(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden
 }
 
 type statusError struct {
@@ -369,7 +378,7 @@ func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResul
 		if err := silent(err); errors.As(err, new(*silenceError)) {
 			return protocol.FetchResult{}, false, err
 		}
-		return protocol.FetchResult{}, !errors.Is(err, errPlainRedirect), err
+		return protocol.FetchResult{}, !errors.Is(err, webreq.ErrPlainRedirect), webreq.Cause(err)
 	}
 	defer resp.Body.Close()
 	// The headers came: from here the bound is on each next byte of the body.
@@ -378,6 +387,8 @@ func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResul
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return protocol.FetchResult{NotFound: true}, false, nil
+	case resp.StatusCode == http.StatusNotModified && req.Header.Get("If-None-Match") != "":
+		return protocol.FetchResult{NotModified: true, ETag: resp.Header.Get("ETag")}, false, nil
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return protocol.FetchResult{}, true, &statusError{status: resp.StatusCode, retryAfter: retryAfter(resp.Header.Get("Retry-After"), f.now())}
 	case resp.StatusCode >= 500:
@@ -409,10 +420,10 @@ func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResul
 		var d cas.Digest
 		h.Sum(d[:0])
 		if _, err := f.keep.PutFileTrusted(out.Name(), d); err != nil && f.log != nil {
-			f.log.Debug("fetched body not kept", "url", redact(req.URL.String()), "err", err)
+			f.log.Debug("fetched body not kept", "url", webreq.Redact(req.URL.String()), "err", err)
 		}
 	}
-	return protocol.FetchResult{Path: out.Name(), SizeBytes: n}, false, nil
+	return protocol.FetchResult{Path: out.Name(), SizeBytes: n, ETag: resp.Header.Get("ETag")}, false, nil
 }
 
 // RegistryFetch is the fetch/get jkd serves its pack hosts (pack.Config.Fetch), over the
@@ -426,11 +437,12 @@ func RegistryFetch(credsDir string, log *slog.Logger) func(context.Context, stri
 // host's), with the environment's proxies. A network failure, 429 or 5xx is tried again (the body
 // is read from the file each time); any other HTTP answer is the result, for the publisher to
 // judge (a 409 is its business), except 401 and 403, which are errors naming the login jkd sent
-// or the file it would read one from.
+// or the file it would read one from, and a redirect net/http would follow with a GET (a sign-in
+// page's 302): nothing was stored, and the error names where it led.
 func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error) {
 	u, err := url.Parse(p.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return protocol.PutResult{}, fmt.Errorf("fetch/put: %s is not an http(s) URL", redact(p.URL))
+		return protocol.PutResult{}, fmt.Errorf("fetch/put: %s is not an http(s) URL", webreq.Redact(p.URL))
 	}
 	method := http.MethodPut
 	switch p.Method {
@@ -438,19 +450,18 @@ func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol
 	case http.MethodPost:
 		method = http.MethodPost
 	default:
-		return protocol.PutResult{}, fmt.Errorf("fetch/put %s: method %q (PUT or POST)", redact(p.URL), p.Method)
+		return protocol.PutResult{}, fmt.Errorf("fetch/put %s: method %q (PUT or POST)", webreq.Redact(p.URL), p.Method)
 	}
 	fi, err := os.Stat(p.Path)
 	if err != nil || !fi.Mode().IsRegular() {
-		return protocol.PutResult{}, fmt.Errorf("fetch/put %s: %s is not a file", redact(p.URL), p.Path)
+		return protocol.PutResult{}, fmt.Errorf("fetch/put %s: %s is not a file", webreq.Redact(p.URL), p.Path)
 	}
-	cred, ok, cerr := f.creds.Lookup(p.Realm, p.URL)
-	if cerr != nil && f.log != nil {
-		f.log.Warn("registry credential not used", "realm", p.Realm, "err", cerr)
-	}
-	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.creds.Dir, refused: cerr}
+	cred, ok, cerr := f.logins.find(ctx, p.Realm, p.URL)
+	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.logins.store.Dir, refused: cerr}
 	if ok {
 		fe.sent = cred.Scheme()
+	} else {
+		fe.elsewhere = f.logins.store.Elsewhere(p.Realm, p.URL)
 	}
 	for attempt := 0; ; attempt++ {
 		status, answer, err := f.putOnce(ctx, method, p, fi.Size(), func(r *http.Request) {
@@ -461,9 +472,18 @@ func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol
 				r.Header.Set("Authorization", cred.Authorization())
 			}
 		})
+		var moved *movedError
+		if errors.As(err, &moved) || errors.Is(err, webreq.ErrPlainRedirect) {
+			fe.status, fe.err = 0, err
+			return protocol.PutResult{}, fe
+		}
 		retry := err != nil || status == http.StatusTooManyRequests || status >= 500
 		if !retry || (method == http.MethodPost && err == nil) {
-			if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			if denied(status) {
+				if fresh, renewed := f.logins.asker.again(ctx, p.Realm, p.URL, cred); ok && renewed {
+					cred = fresh
+					continue
+				}
 				fe.status, fe.err = status, nil
 				return protocol.PutResult{}, fe
 			}
@@ -484,6 +504,20 @@ func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol
 	}
 }
 
+// movedError is an upload answered with a redirect that is not followed.
+type movedError struct {
+	status int
+	to     string // redacted
+}
+
+func (e *movedError) Error() string {
+	where := e.to
+	if where == "" {
+		where = "an address it did not name"
+	}
+	return fmt.Sprintf("the server answered HTTP %d, a redirect to %s, and stored nothing: a sign-in page or a moved repository; check the login, or use the repository's own URL", e.status, where)
+}
+
 // maxAnswer is how much of a POST's answer comes back to the sender.
 const maxAnswer = 64 << 10
 
@@ -501,15 +535,23 @@ func (f *registryFetch) putOnce(ctx context.Context, method string, p protocol.P
 		return 0, "", err
 	}
 	req.ContentLength = size
+	req.GetBody = func() (io.ReadCloser, error) { return os.Open(p.Path) } // a 307 or 308 sends it again
 	if p.ContentType != "" {
 		req.Header.Set("Content-Type", p.ContentType)
 	}
 	auth(req)
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return 0, "", err
+		return 0, "", webreq.Cause(err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode/100 == 3 {
+		to := ""
+		if u, err := resp.Location(); err == nil {
+			to = webreq.Redact(u.String())
+		}
+		return resp.StatusCode, "", &movedError{status: resp.StatusCode, to: to}
+	}
 	if method == http.MethodPost {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 		answer = string(b)

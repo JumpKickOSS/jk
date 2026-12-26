@@ -283,7 +283,7 @@ func (c *client) cmdCodeTool(ctx context.Context, inv *args.Invocation, title, t
 // toolProject is the workspace root a tool call for dir is pinned to: the nearest workspace by
 // its jk.toml, else the one the daemon finds (a project a pack recognises by its own files).
 func (c *client) toolProject(ctx context.Context, dir string) string {
-	project := workspaceRoot(dir)
+	project := c.workspaceRoot(dir)
 	if project == dir && !fileExists(filepath.Join(dir, "jk.toml")) {
 		if r := c.daemonWorkspaceRoot(ctx, dir); r != "" {
 			project = r
@@ -356,7 +356,7 @@ func (c *client) cmdCodeFind(ctx context.Context, inv *args.Invocation) int {
 		for _, s := range r.Anchors {
 			_ = p.EmitObject("graph-anchor", s)
 		}
-		_ = p.EmitObject("graph-find", withTier(map[string]any{"pattern": r.Pattern, "decls": len(r.Decls), "anchors": len(r.Anchors), "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
+		_ = p.EmitObject("graph-find", withTier(map[string]any{"pattern": r.Pattern, "decls": len(r.Decls), "anchors": len(r.Anchors), "coverage": r.Coverage, "complete": r.Complete, "completeness": r.Completeness}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
 	c.printAnswer(con, inv, r.Text, r.Note, r.GraphAnswerTier)
@@ -384,7 +384,7 @@ func (c *client) cmdCodeOutline(ctx context.Context, inv *args.Invocation) int {
 		for _, a := range r.Anchors {
 			_ = p.EmitObject("graph-anchor", a)
 		}
-		_ = p.EmitObject("graph-outline", withTier(map[string]any{"file": r.File, "found": r.Found, "rows": len(r.Rows), "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
+		_ = p.EmitObject("graph-outline", withTier(map[string]any{"file": r.File, "found": r.Found, "rows": len(r.Rows), "coverage": r.Coverage, "complete": r.Complete, "completeness": r.Completeness}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
 	if !r.Found {
@@ -408,7 +408,7 @@ func (c *client) cmdCodeImpact(ctx context.Context, inv *args.Invocation) int {
 		for _, dep := range r.Dependents {
 			_ = p.EmitObject("graph-dependent", dep)
 		}
-		_ = p.EmitObject("graph-impact", withTier(map[string]any{"seeds": r.Seeds, "dependents": len(r.Dependents), "cut": r.Cut, "tally": r.Tally, "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
+		_ = p.EmitObject("graph-impact", withTier(map[string]any{"seeds": r.Seeds, "dependents": len(r.Dependents), "cut": r.Cut, "tally": r.Tally, "coverage": r.Coverage, "complete": r.Complete, "completeness": r.Completeness}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
 	c.printAnswer(con, inv, r.Text, r.Note, r.GraphAnswerTier)

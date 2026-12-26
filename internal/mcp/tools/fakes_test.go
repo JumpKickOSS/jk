@@ -44,6 +44,7 @@ type fakeJobs struct {
 	status  string // the status a job settles with (default succeeded)
 	refuse  string
 	journal *fakeJournal
+	parked  time.Duration // how long the last Wait's context let it wait at most
 }
 
 // Publishes is Publishes: the fake runs publish jobs.
@@ -107,6 +108,9 @@ func (f *fakeJobs) setProgress(id int64, p JobProgress) {
 func (f *fakeJobs) Wait(ctx context.Context, id int64) error {
 	f.mu.Lock()
 	j := f.jobs[id]
+	if d, ok := ctx.Deadline(); ok {
+		f.parked = time.Until(d)
+	}
 	f.mu.Unlock()
 	if j == nil {
 		return ErrUnknownJob

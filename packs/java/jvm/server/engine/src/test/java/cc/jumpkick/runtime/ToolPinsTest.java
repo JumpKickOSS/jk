@@ -10,6 +10,8 @@ import cc.jumpkick.config.JkConfig;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.Platform;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
@@ -19,6 +21,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.Interpolation;
 import cc.jumpkick.plugin.manifest.PluginDescriptors;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
+import cc.jumpkick.repo.HostClassifiers;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.testing.LoopbackHttp;
 import cc.jumpkick.testing.MavenStub;
@@ -163,6 +166,64 @@ class ToolPinsTest {
                 .noneSatisfy(path -> assertThat(path).endsWith("maven-metadata.xml"));
     }
 
+    /**
+     * One lock for every machine: each platform's jar of the closure is a line of its own, and a build
+     * takes its host's, or is refused naming the module where none is published.
+     */
+    @Test
+    void a_closure_holds_every_platforms_jar_and_a_build_takes_its_own(@TempDir Path tmp) throws Exception {
+        Platform host = Objects.requireNonNull(Platform.host());
+        Platform other =
+                Platform.ALL.stream().filter(p -> !p.equals(host)).findFirst().orElseThrow();
+        String own = Objects.requireNonNull(HostClassifiers.properties(host).get("os.detected.classifier"));
+        String theirs = Objects.requireNonNull(HostClassifiers.properties(other).get("os.detected.classifier"));
+        JkBuild build = generator(tmp);
+        upstream.pom(
+                        GEN,
+                        "gen-core",
+                        "2.0",
+                        dependingOn(GEN, "gen-core", "2.0", "gen-native", "3.0")
+                                .replace(
+                                        "</version></dependency>",
+                                        "</version><classifier>${os.detected.classifier}</classifier></dependency>"))
+                .metadata(GEN, "gen-native", "3.0")
+                .pom(GEN, "gen-native", "3.0", MavenStub.emptyPom(GEN, "gen-native", "3.0"));
+        for (String classifier : List.of(own, theirs)) {
+            upstream.bytes(MavenStub.path(GEN, "gen-native", "3.0", "-" + classifier + ".jar"), bytes(classifier));
+        }
+
+        Lockfile lock = pin(tmp, build, Lockfile.EMPTY, null);
+
+        ToolEntry closure =
+                Objects.requireNonNull(ToolEntry.closureIn(lock.tools(), GEN + ":gen-cli:1.0", List.of(), null));
+        String ownLine = GEN + ":gen-native:3.0:" + own + " for " + host.word();
+        assertThat(closure.closure()).contains(ownLine, GEN + ":gen-native:3.0:" + theirs + " for " + other.word());
+        assertThat(leftOut).as("the platforms it is not published for").hasSize(Platform.ALL.size() - 2);
+        assertThat(LockSection.canonical(lock).tools()).containsExactlyInAnyOrderElementsOf(lock.tools());
+
+        assertThat(Objects.requireNonNull(stepTools(tmp, build, lock).get("generator")))
+                .isDirectoryContaining("glob:**gen-native-3.0-" + own + ".jar")
+                .isDirectoryNotContaining("glob:**gen-native-3.0-" + theirs + ".jar");
+
+        List<ToolEntry> elsewhere = new ArrayList<>();
+        for (ToolEntry row : lock.tools()) {
+            elsewhere.add(
+                    !row.isClosure()
+                            ? row
+                            : ToolEntry.closureOf(
+                                    row.root(),
+                                    List.of(),
+                                    null,
+                                    row.closureJars().stream()
+                                            .filter(j -> !j.toString().equals(ownLine))
+                                            .toList()));
+        }
+        assertThatThrownBy(() -> stepTools(tmp, build, lock.withTools(elsewhere)))
+                .hasMessageContaining(GEN + ":gen-native 3.0")
+                .hasMessageContaining("none for " + host.word())
+                .hasMessageContaining("jk lock");
+    }
+
     @Test
     void a_relock_keeps_the_pinned_closure_without_asking_a_repository(@TempDir Path tmp) throws Exception {
         JkBuild build = generator(tmp);
@@ -201,7 +262,7 @@ class ToolPinsTest {
                                     row.managedBy(),
                                     row.closure().stream()
                                             .filter(jar -> !jar.contains("fam-model"))
-                                            .map(Coordinate::parse)
+                                            .map(ClosureJar::parse)
                                             .toList())
                             : row);
         }

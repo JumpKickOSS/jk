@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/protocol"
 )
@@ -89,7 +90,7 @@ func TestSumFileRemembersByStamp(t *testing.T) {
 	old := time.Now().Add(-time.Hour)
 	// A write is racy until its change time (which Chtimes cannot set back) is older than the
 	// window: a short window lets the test step past it.
-	defer setRacyWindow(50 * time.Millisecond)()
+	defer filesum.SetRacyWindow(50 * time.Millisecond)()
 	write := func(body string, at time.Time) {
 		t.Helper()
 		if err := os.WriteFile(f, []byte(body), 0o644); err != nil {
@@ -99,7 +100,7 @@ func TestSumFileRemembersByStamp(t *testing.T) {
 			t.Fatal(err)
 		}
 		if at.Before(time.Now().Add(-time.Minute)) {
-			time.Sleep(2 * racyWin())
+			time.Sleep(2 * filesum.RacyWindow())
 		}
 	}
 	sum := func() string {
@@ -112,7 +113,7 @@ func TestSumFileRemembersByStamp(t *testing.T) {
 	}
 	write("one", old)
 	d1 := sum()
-	if _, ok := digests.Load(f); !ok {
+	if _, ok := filesum.Load(f); !ok {
 		t.Fatal("an old file's digest is not remembered")
 	}
 	write("two", old.Add(time.Second)) // same size, new mtime
@@ -125,15 +126,15 @@ func TestSumFileRemembersByStamp(t *testing.T) {
 	// and the digest was rightly kept (JK-77EQ7). The window is a second here, and an attempt
 	// counts only when the check came within it of the write: then the stamp was racy at every
 	// moment the memo could have kept it, and a remembered digest is a fault.
-	defer setRacyWindow(time.Second)()
+	defer filesum.SetRacyWindow(time.Second)()
 	for attempt := 1; ; attempt++ {
 		at := time.Now()
 		write("three", at)
 		d3 := sum()
-		_, ok := digests.Load(f)
-		if time.Since(at) > racyWin() {
+		_, ok := filesum.Load(f)
+		if time.Since(at) > filesum.RacyWindow() {
 			if attempt == 5 {
-				t.Fatalf("five writes and hashes each took longer than the %v window", racyWin())
+				t.Fatalf("five writes and hashes each took longer than the %v window", filesum.RacyWindow())
 			}
 			continue
 		}

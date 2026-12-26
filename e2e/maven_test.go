@@ -135,7 +135,7 @@ func TestMavenReactor(t *testing.T) {
 			}
 			var lines []string
 			for _, l := range strings.Split(r.stdout+r.stderr, "\n") {
-				if strings.TrimSpace(l) != "" && !strings.HasPrefix(l, "Picked up JAVA_TOOL_OPTIONS: ") {
+				if strings.TrimSpace(l) != "" {
 					lines = append(lines, l)
 				}
 			}

@@ -32,19 +32,15 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Download/extract a {@link ToolDistribution} under {@code $JK_STORE_DIR/tools/<slug>/<version>/}
  * (zip/tar.gz; fail cleans partial install).
  *
  * <p>Every archive is verified before it is unpacked, against the first of these that exists: the
- * distribution's own pin; the digest a run accepted for it earlier ({@link
- * ToolRegistry#acceptedDigest}); the {@link PublishedChecksum} sidecars its publisher puts beside
+ * distribution's own pin; the {@link PublishedChecksum} sidecars its publisher puts beside
  * it, strongest first. The sidecars are fetched before the archive, so a distribution that cannot
- * be verified is refused before the archive is downloaded at all. An archive with none of the
- * three is installed only when the run accepts it by name ({@link ToolRegistry#ACCEPT_FLAG}); its SHA-256 is
- * then recorded so the next download of that version is verified, silently, against it. What
+ * be verified is refused before the archive is downloaded at all. What
  * arrives here is executed — the Kotlin compiler on every {@code .kt} build — so TLS alone is not
  * enough.
  *
@@ -65,20 +61,11 @@ public final class ToolInstaller {
     }
 
     public InstalledTool install(ToolDistribution dist) throws IOException, InterruptedException {
-        return install(dist, false).tool();
+        return install(dist, ToolProgress.NONE).tool();
     }
 
-    /**
-     * Install {@code dist}; {@code acceptUnverified} lets an archive with no pin, no accepted
-     * digest and no published checksum through, recording its SHA-256 for the next time.
-     */
-    public Installed install(ToolDistribution dist, boolean acceptUnverified) throws IOException, InterruptedException {
-        return install(dist, acceptUnverified, ToolProgress.NONE);
-    }
-
-    /** As {@link #install(ToolDistribution, boolean)}, reporting the download and the unpack to {@code progress}. */
-    public Installed install(ToolDistribution dist, boolean acceptUnverified, ToolProgress progress)
-            throws IOException, InterruptedException {
+    /** As {@link #install(ToolDistribution)}, reporting the download and the unpack to {@code progress}. */
+    public Installed install(ToolDistribution dist, ToolProgress progress) throws IOException, InterruptedException {
         Path target = registry.installDir(dist);
         if (Files.isDirectory(target)) {
             requirePinMatchesInstall(registry, dist);
@@ -86,7 +73,7 @@ public final class ToolInstaller {
         }
         Files.createDirectories(target.getParent());
 
-        ExpectedDigest expected = expectedDigest(dist, acceptUnverified);
+        ExpectedDigest expected = expectedDigest(dist);
         // The archive streams into the tools tree beside the stage, never java.io.tmpdir: one
         // prefix, so the sweep below reclaims an archive a killed install left as it does a tree.
         StaleScratch.sweep(target.getParent(), ToolRegistry.STAGE_PREFIX);
@@ -95,13 +82,7 @@ public final class ToolInstaller {
             String name = dist.tool().displayName() + " " + dist.version();
             fetch(dist, archive, name, progress);
             String actual = Hashing.fileHex(expected.algorithm(), archive);
-            if (expected.hex() == null) {
-                // Accepted by name: the archive's own digest becomes the record later downloads
-                // are held to. Written before the unpack, so a crash mid-extract still leaves the
-                // acceptance the retry needs.
-                Path record = registry.acceptedDigest(dist);
-                Files.writeString(record, actual + "  " + archiveName(dist) + "\n", StandardCharsets.UTF_8);
-            } else if (!actual.equalsIgnoreCase(expected.hex())) {
+            if (!actual.equalsIgnoreCase(expected.hex())) {
                 throw new IOException(expected.label()
                         + " mismatch for "
                         + dist.downloadUri()
@@ -259,22 +240,18 @@ public final class ToolInstaller {
         }
     }
 
-    /**
-     * What the archive must hash to, and where that expectation came from; {@code hex} is null
-     * only for an archive accepted by name, whose digest is recorded rather than checked.
-     */
-    private record ExpectedDigest(
-            String label, String algorithm, @Nullable String hex, String source) {}
+    /** What the archive must hash to, and where that expectation came from. */
+    private record ExpectedDigest(String label, String algorithm, String hex, String source) {}
 
     /**
-     * The distribution's pin, else the digest accepted for it earlier, else the digest the first
-     * published sidecar advertises. Refuses — before any archive bytes move — when none of those
-     * exists, naming each sidecar tried and why it did not count (absent, or a body that is not a
-     * digest of the expected width: a repository answering a missing file with an HTML page under
-     * 200), unless {@code acceptUnverified} lets the archive through.
+     * The distribution's pin, else the digest the first published sidecar advertises. Refuses —
+     * before any archive bytes move — when neither exists, naming each sidecar tried and why it did
+     * not count (absent, or a body that is not a digest of the expected width: a repository
+     * answering a missing file with an HTML page under 200). A sidecar whose server answers neither
+     * with it nor that it is absent fails the install: a weaker one is not asked in its place, and
+     * nothing is said of what is published.
      */
-    private ExpectedDigest expectedDigest(ToolDistribution dist, boolean acceptUnverified)
-            throws IOException, InterruptedException {
+    private ExpectedDigest expectedDigest(ToolDistribution dist) throws IOException, InterruptedException {
         String pinned512 = dist.sha512();
         if (pinned512 != null && !pinned512.isBlank()) {
             return new ExpectedDigest(
@@ -283,13 +260,6 @@ public final class ToolInstaller {
         String pinned = dist.sha256();
         if (pinned != null && !pinned.isBlank()) {
             return new ExpectedDigest("sha256", "SHA-256", pinned.trim(), "verified against its pinned sha256");
-        }
-        Path accepted = registry.acceptedDigest(dist);
-        if (Files.isRegularFile(accepted)) {
-            String hex = Hashing.checksumFromSidecar(Files.readString(accepted, StandardCharsets.UTF_8), 64)
-                    .orElseThrow(() -> new IOException(accepted + " is not a sha256 digest; delete it to accept "
-                            + dist.tool().slug() + " " + dist.version() + " again"));
-            return new ExpectedDigest("sha256", "SHA-256", hex, "verified against the digest accepted earlier");
         }
         List<String> tried = new ArrayList<>();
         for (PublishedChecksum sidecar : dist.tool().publishedChecksums()) {
@@ -304,9 +274,14 @@ public final class ToolInstaller {
                 body = Files.readString(sidecarFile, StandardCharsets.UTF_8);
             } else {
                 HttpResponse<byte[]> response = http.documents().get(sidecarUri);
-                if (response.statusCode() != 200) {
-                    tried.add(sidecarUri + " returned " + response.statusCode());
+                int status = response.statusCode();
+                if (status == 404 || status == 410) {
+                    tried.add(sidecarUri + " returned " + status);
                     continue;
+                }
+                if (status != 200) {
+                    throw new IOException(dist.tool().slug() + " distribution " + dist.downloadUri()
+                            + " was not verified: its checksum " + sidecarUri + " returned " + status);
                 }
                 body = new String(response.body(), StandardCharsets.UTF_8);
             }
@@ -320,10 +295,6 @@ public final class ToolInstaller {
                     sidecar.algorithm(),
                     hex.get(),
                     "verified against the published " + sidecar.suffix());
-        }
-        if (acceptUnverified) {
-            return new ExpectedDigest(
-                    "sha256", "SHA-256", null, "accepted with " + ToolRegistry.ACCEPT_FLAG + ", sha256 recorded");
         }
         throw new IOException(unverifiable(dist, tried));
     }
@@ -339,11 +310,7 @@ public final class ToolInstaller {
                 + suffixes
                 + " checksum ("
                 + String.join("; ", tried)
-                + "); set distributionSha256Sum in the wrapper, or trust it once with "
-                + ToolRegistry.ACCEPT_FLAG
-                + " or "
-                + ToolRegistry.ACCEPT_ENV
-                + "=1";
+                + "); set distributionSha256Sum in the wrapper";
     }
 
     /**

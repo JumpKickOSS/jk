@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.kotlin.KotlinResolver;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
@@ -260,8 +261,8 @@ final class CompilerPins {
     /** {@code closure}'s row and the row pinning each of its jars in {@code lock}; null when one is missing. */
     private static @Nullable List<ToolEntry> rowsOf(ToolEntry closure, Lockfile lock) {
         List<ToolEntry> out = new ArrayList<>(List.of(closure));
-        for (String jar : closure.closure()) {
-            Coordinate c = Coordinate.parse(jar);
+        for (ClosureJar jar : closure.closureJars()) {
+            Coordinate c = jar.jar();
             ToolEntry pin = null;
             for (ToolEntry row : lock.tools()) if (row.pins(c)) pin = row;
             if (pin == null) return null;
@@ -308,7 +309,11 @@ final class CompilerPins {
             throw new IOException("the " + c.name() + " compiler " + c.root().toGav() + " resolved to no jars");
         jars.sort(Comparator.comparing(Coordinate::toString));
         List<ToolEntry> out = new ArrayList<>();
-        out.add(ToolEntry.closureOf(c.root(), c.roots().subList(1, c.roots().size()), null, jars));
+        out.add(ToolEntry.closureOf(
+                c.root(),
+                c.roots().subList(1, c.roots().size()),
+                null,
+                jars.stream().map(ClosureJar::everywhere).toList()));
         out.addAll(pins);
         return out;
     }
@@ -332,8 +337,8 @@ final class CompilerPins {
                 continue;
             }
             Set<String> pinned = new HashSet<>();
-            for (String jar : row.closure()) {
-                Coordinate jc = Coordinate.parse(jar);
+            for (ClosureJar jar : row.closureJars()) {
+                Coordinate jc = jar.jar();
                 for (ToolEntry pin : lock.tools()) {
                     if (pin.pins(jc)) pinned.add(pin.sha256Hex(jc.classifier()));
                 }

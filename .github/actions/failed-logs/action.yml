@@ -1,0 +1,20 @@
+# The logs of the tests that failed: jkd's, which holds what the pack hosts and workers wrote (a
+# stack trace among it), and a JVM's account of a crash. The end-to-end suite copies them out of a
+# failed test's home before the home goes (e2e/harness_test.go's keepLogs). Called with
+# `if: failure()`; a job that failed for another reason has none, and uploads nothing.
+name: Failed tests' logs
+description: Keep the logs in the homes of the end-to-end tests that failed
+inputs:
+  name:
+    description: The job's own name for the artifact (no slash)
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: failed-logs-${{ inputs.name }}
+        path: ${{ runner.temp }}/jk-failed-logs
+        if-no-files-found: ignore
+        overwrite: true # a second attempt's
+        retention-days: 7

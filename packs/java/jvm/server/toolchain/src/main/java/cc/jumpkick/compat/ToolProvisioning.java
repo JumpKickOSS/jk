@@ -41,11 +41,10 @@ public final class ToolProvisioning {
     }
 
     /**
-     * What a provisioning run may do: skip the look for a host install, ignore a cached one, and
-     * install an archive no checksum vouches for ({@link ToolRegistry#ACCEPT_FLAG}).
+     * What a provisioning run may do: skip the look for a host install, and ignore a cached one.
      */
-    public record Policy(boolean noDiscover, boolean noCache, boolean acceptUnverified) {
-        public static final Policy DEFAULT = new Policy(false, false, false);
+    public record Policy(boolean noDiscover, boolean noCache) {
+        public static final Policy DEFAULT = new Policy(false, false);
     }
 
     /**
@@ -130,7 +129,7 @@ public final class ToolProvisioning {
         ToolDistribution source = fetcher.local(distribution);
         ToolInstaller.Installed installed = new ToolInstaller(
                         DistMirrors.authorized(http, distribution.tool()), registry)
-                .install(source, policy.acceptUnverified(), progress);
+                .install(source, progress);
         return new Result(
                 installed.tool(),
                 Result.Source.DOWNLOADED,

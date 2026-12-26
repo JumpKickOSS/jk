@@ -87,7 +87,7 @@ class DeclaredPinsMirrorTest {
                 .as("the mirrored repository is never asked at its own URL")
                 .isEmpty();
         assertThat(mirror.requested()).contains(MavenStub.metadataPath("net.java.dev.swing-layout", "swing-layout"));
-        RepoGroup lockRepos = DeclaredPins.lockRepos(importer.resolver.repos(), result.root(), importer.resolver.cas());
+        RepoGroup lockRepos = importer.resolver.with(result.root().repositories());
         assertThat(lockRepos.repos().getFirst().mirror())
                 .map(MavenRepo.Mirror::id)
                 .contains("corp-mirror");
@@ -99,7 +99,7 @@ class DeclaredPinsMirrorTest {
         Cas cas = new Cas(tmp.resolve("cas"));
         RepoGroup user = new RepoGroup(
                 List.of(new MavenRepo("corp", mirror.base(), new Http(), cas)), List.of(List.of("com.acme")));
-        RepoModelResolver resolver = new RepoModelResolver(user, cas);
+        RepoModelResolver resolver = new RepoModelResolver(TestImporters.over(user, cas));
         Repository theirs = new Repository();
         theirs.setId("theirs");
         theirs.setUrl(origin.baseUrl().toString());

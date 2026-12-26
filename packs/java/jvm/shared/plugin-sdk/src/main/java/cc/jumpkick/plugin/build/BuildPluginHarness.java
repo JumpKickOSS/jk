@@ -129,8 +129,8 @@ public final class BuildPluginHarness {
             } catch (Exception ex) {
                 throw new IllegalStateException(ex);
             }
-            if (plugin instanceof RunExtension || plugin instanceof ImageExtension) {
-                throw new IllegalStateException("terminal-target capability (run/image) on plugin `" + id
+            if (plugin instanceof RunExtension) {
+                throw new IllegalStateException("terminal-target capability (run) on plugin `" + id
                         + "` runs via its own worker entry, not the build harness");
             }
         };

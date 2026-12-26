@@ -70,6 +70,24 @@ class InstallPlansPolicyTest {
         return M2InstallMemo.file(tmp.resolve("store"), m2, money(version));
     }
 
+    /** An install that ends between the jar and the POM leaves jk's own slot, whatever is installed next. */
+    @Test
+    void a_snapshot_install_cut_short_is_still_jk_s_to_replace() throws Exception {
+        install(SNAPSHOT, "v1");
+        Path pom = slotJar(SNAPSHOT).resolveSibling("money-1.0.0-SNAPSHOT.pom");
+        byte[] before = Files.readAllBytes(pom);
+        Files.delete(pom);
+        Files.createDirectories(pom.resolve("in-the-way")); // the POM cannot be written
+        assertThatThrownBy(() -> install(SNAPSHOT, "v2")).isInstanceOf(IOException.class);
+        assertThat(slotJar(SNAPSHOT)).hasContent("v2");
+        Files.delete(pom.resolve("in-the-way"));
+        Files.delete(pom);
+        Files.write(pom, before);
+
+        assertThat(install(SNAPSHOT, "v3").change()).isEqualTo(Change.REPLACED);
+        assertThat(slotJar(SNAPSHOT)).hasContent("v3");
+    }
+
     @Test
     void an_empty_slot_is_written_with_maven_sidecars_and_remembered() throws Exception {
         ModuleOutcome.Installed out = install(RELEASE, "v1");

@@ -215,7 +215,7 @@ func TestReplayWorkerExecute(t *testing.T) {
 	var e2Events []protocol.WorkerEvent
 	r2, r3 := make(chan result, 1), make(chan result, 1)
 	go func() {
-		r, err := w.execute(ctx, nil, protocol.ExecuteParams{
+		r, err := w.execute(ctx, protocol.ExecuteParams{
 			Action: "lib:java:compile", Kind: "java:compile", Member: "lib", Spec: json.RawMessage(`{"release":25}`),
 			Inputs: []protocol.MaterialInput{
 				{Role: "source", Path: "/contract/ws/lib/src/main/java/lib/Util.java", Digest: "sha256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"},
@@ -231,17 +231,17 @@ func TestReplayWorkerExecute(t *testing.T) {
 			if e.Type == protocol.WevDiagnostic {
 				cancel3() // the job was cancelled
 			}
-		}, nil, nil)
+		}, nil, nil, callJob{})
 		r2 <- result{r, err}
 	}()
 	<-read // e2
 	go func() {
-		r, err := w.execute(ctx3, nil, protocol.ExecuteParams{
+		r, err := w.execute(ctx3, protocol.ExecuteParams{
 			Action: "app:java:compile", Kind: "java:compile", Member: "app", Spec: json.RawMessage(`{"release":25}`),
 			Inputs:  []protocol.MaterialInput{{Role: "source", Path: "/contract/ws/app/src/main/java/app/Main.java"}},
 			Outputs: []protocol.MaterialOutput{{Name: "classes", Path: "/contract/ws/target/app/classes", Kind: "dir"}},
 			Offline: true,
-		}, nil, nil, nil)
+		}, nil, nil, nil, callJob{})
 		r3 <- result{r, err}
 	}()
 	if got := <-r3; !errors.Is(got.err, context.Canceled) {

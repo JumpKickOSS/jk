@@ -2,114 +2,44 @@
 package cc.jumpkick.forge;
 
 import java.net.URI;
-import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
-import org.jspecify.annotations.Nullable;
 
-/**
- * Git forge software kind for auth (host is separate). Declares device-flow support, native token
- * CLI, ecosystem env vars, and {@code JK_<KIND>_TOKEN}. OAuth client IDs are not stored here.
- */
+/** Git forge software kind (the host is separate): which forge a package registry's host belongs to. */
 public enum ForgeKind {
-    GITHUB("github", "GitHub", "github.com", true, List.of("gh", "auth", "token"), new String[] {
-        "GH_TOKEN", "GITHUB_TOKEN"
-    }),
+    GITHUB,
+    GITLAB,
+    /** Gitea and its forks (Forgejo, Codeberg). */
+    GITEA,
+    BITBUCKET;
 
-    GITLAB("gitlab", "GitLab", "gitlab.com", true, List.of("glab", "auth", "token"), new String[] {"GITLAB_TOKEN"}),
-
-    // Covers Gitea and its forks (Forgejo, Codeberg). No single canonical
-    // host, so --host is effectively required; no widely-installed native
-    // token CLI to piggyback on.
-    GITEA("gitea", "Gitea/Forgejo", null, true, null, new String[] {"GITEA_TOKEN", "FORGEJO_TOKEN"}),
-
-    // Bitbucket Cloud has no device-authorization grant; auth is via app
-    // passwords / OAuth consumers. We fall back to token paste.
-    BITBUCKET("bitbucket", "Bitbucket", "bitbucket.org", false, null, new String[] {"BITBUCKET_TOKEN"});
-
-    private final String id;
-    private final String displayName;
-    private final @Nullable String defaultHost; // null → --host required
-    private final boolean supportsDeviceFlow;
-    private final @Nullable List<String> nativeCliToken; // null → none
-    private final String[] nativeEnvVars;
-
-    ForgeKind(
-            String id,
-            String displayName,
-            @Nullable String defaultHost,
-            boolean supportsDeviceFlow,
-            @Nullable List<String> nativeCliToken,
-            String[] nativeEnvVars) {
-        this.id = id;
-        this.displayName = displayName;
-        this.defaultHost = defaultHost;
-        this.supportsDeviceFlow = supportsDeviceFlow;
-        this.nativeCliToken = nativeCliToken;
-        this.nativeEnvVars = nativeEnvVars;
+    /** The forge's name as {@code jk auth} spells it: {@code github}. */
+    public String id() {
+        return name().toLowerCase(Locale.ROOT);
     }
-
-    public String displayName() {
-        return displayName;
-    }
-
-    /** Default host, or empty when the user must pass {@code --host}. */
-    public Optional<String> defaultHost() {
-        return Optional.ofNullable(defaultHost);
-    }
-
-    /** Native token CLI argv ({@code gh auth token}), or empty if none. */
-    public Optional<List<String>> nativeCliToken() {
-        return Optional.ofNullable(nativeCliToken);
-    }
-
-    /** Ecosystem-native env vars to honour, in precedence order. */
-    public List<String> nativeEnvVars() {
-        return List.of(nativeEnvVars);
-    }
-
-    /** jk's own override variable: {@code JK_GITHUB_TOKEN}, etc. */
-    public String jkEnvVar() {
-        return "JK_" + name() + "_TOKEN";
-    }
-
-    // -- endpoints (RFC 8628 device authorization grant) -----------------
 
     /** REST API base for a concrete host. */
     public URI apiBase(String host) {
-        String h = normalizeHost(host);
         return switch (this) {
             // github.com → api.github.com; GHE → https://HOST/api/v3
             case GITHUB ->
-                h.equals("github.com") ? URI.create("https://api.github.com") : URI.create("https://" + h + "/api/v3");
-            case GITLAB -> URI.create("https://" + h + "/api/v4");
-            case GITEA -> URI.create("https://" + h + "/api/v1");
+                host.equals("github.com")
+                        ? URI.create("https://api.github.com")
+                        : URI.create("https://" + host + "/api/v3");
+            case GITLAB -> URI.create("https://" + host + "/api/v4");
+            case GITEA -> URI.create("https://" + host + "/api/v1");
             case BITBUCKET -> URI.create("https://api.bitbucket.org/2.0");
         };
     }
 
-    // -- lookup ----------------------------------------------------------
-
-    /** Best-effort guess of the provider from a host name. */
+    /** The forge a public instance's host runs. */
     public static Optional<ForgeKind> inferFromHost(String host) {
-        if (host == null) return Optional.empty();
-        String h = normalizeHost(host);
-        if (h.equals("github.com")) return Optional.of(GITHUB);
-        if (h.equals("gitlab.com")) return Optional.of(GITLAB);
-        if (h.equals("codeberg.org")) return Optional.of(GITEA);
-        if (h.equals("bitbucket.org")) return Optional.of(BITBUCKET);
-        return Optional.empty();
-    }
-
-    /** Strip any scheme/path/trailing slash so callers can pass a URL or a bare host. */
-    static String normalizeHost(String host) {
-        if (host == null || host.isBlank()) {
-            throw new AuthException("A host is required for this provider.");
-        }
-        String h = host.strip();
-        int scheme = h.indexOf("://");
-        if (scheme >= 0) h = h.substring(scheme + 3);
-        int slash = h.indexOf('/');
-        if (slash >= 0) h = h.substring(0, slash);
-        return h;
+        return switch (host) {
+            case "github.com" -> Optional.of(GITHUB);
+            case "gitlab.com" -> Optional.of(GITLAB);
+            case "codeberg.org" -> Optional.of(GITEA);
+            case "bitbucket.org" -> Optional.of(BITBUCKET);
+            default -> Optional.empty();
+        };
     }
 }

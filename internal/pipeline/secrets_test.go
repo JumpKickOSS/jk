@@ -321,6 +321,8 @@ func TestSecretsOfAProjectAReadIncludes(t *testing.T) {
 type includingHost struct {
 	d    protocol.Descriptor
 	read func(protocol.MemberReadParams) protocol.MemberReadResult
+	more func(*rpc.Mux) // the methods it answers besides
+	conn *rpc.Conn      // jkd, once it serves
 }
 
 func (h *includingHost) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
@@ -330,9 +332,12 @@ func (h *includingHost) Serve(ctx context.Context, rwc io.ReadWriteCloser) error
 	mux.Register("member/read", rpc.Typed(func(_ context.Context, p protocol.MemberReadParams) (protocol.MemberReadResult, error) {
 		return h.read(p), nil
 	}))
-	conn := rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
+	if h.more != nil {
+		h.more(mux)
+	}
+	h.conn = rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
 	select {
-	case <-conn.Done():
+	case <-h.conn.Done():
 	case <-ctx.Done():
 	}
 	return nil

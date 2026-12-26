@@ -63,7 +63,8 @@ class SpringBootParentImportTest {
                 cas,
                 RepoCredential.ANONYMOUS,
                 false);
-        PomImporter.Result result = new PomImporter(RepoGroup.of(central), cas).importFrom(pom);
+        PomImporter.Result result =
+                new PomImporter(TestImporters.over(RepoGroup.of(central), cas), new Http()).importFrom(pom);
         JkBuild build = result.jkBuild();
 
         assertThat(JkBuildRenderer.render(build)).doesNotContain("${").doesNotContain("unresolved");

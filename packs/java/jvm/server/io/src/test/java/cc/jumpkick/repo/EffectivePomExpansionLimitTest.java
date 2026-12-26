@@ -12,8 +12,10 @@ import cc.jumpkick.testing.LoopbackHttp;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,6 +56,48 @@ class EffectivePomExpansionLimitTest {
     @AfterEach
     void every_permit_is_back() {
         assertThat(EffectivePomBuilder.EXPANSIONS.availablePermits()).isEqualTo(free);
+    }
+
+    /** The caller's cancel is its imports' too: none is still reading or writing once the call has ended. */
+    @Test
+    void a_cancelled_build_ends_its_expansions_before_it_returns(@TempDir Path dir) throws Exception {
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger interrupted = new AtomicInteger();
+        CountDownLatch started = new CountDownLatch(3);
+        Executor slow = task -> JkThreads.platform().execute(() -> {
+            running.incrementAndGet();
+            started.countDown();
+            try {
+                Thread.sleep(300); // past the caller's interrupt, before the walk begins
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            task.run();
+            if (Thread.interrupted()) interrupted.incrementAndGet();
+            running.decrementAndGet();
+        });
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+        AtomicInteger left = new AtomicInteger(-1);
+        Thread caller = Thread.ofPlatform().start(() -> {
+            try {
+                builder(dir, slow).build(CHILD);
+            } catch (Exception e) {
+                thrown.set(e);
+            }
+            left.set(EffectivePomBuilder.EXPANSIONS.availablePermits());
+        });
+        started.await();
+        caller.interrupt();
+        caller.join();
+
+        assertThat(thrown.get()).isInstanceOf(InterruptedException.class);
+        assertThat(left).as("every expansion had ended").hasValue(free);
+        assertThat(http.requested())
+                .as("no import was read for a cancelled build")
+                .doesNotContain(path("bom-a"), path("bom-b"), path("bom-c"));
+        assertThat(interrupted)
+                .as("a pool's thread is given back uninterrupted")
+                .hasValue(0);
     }
 
     @Test

@@ -98,7 +98,7 @@ class PomDeclaredPinsImportTest {
         // A lock of this machine fetched swing-layout 1.0.2 from the fixture repository before: its
         // POM sits in the repository's store, which is proof enough that the version exists.
         Path mirrored = Files.writeString(tmp.resolve("swing-layout-1.0.2.pom"), "<project/>");
-        RepoArtifactStore.forRepository(importer.resolver.cas().root(), "fixture", repo.toUri())
+        RepoArtifactStore.forRepository(tmp.resolve("cache"), "fixture", repo.toUri())
                 .materialize(
                         MavenLayout.pomPath(Coordinate.ofModule("net.java.dev.swing-layout:swing-layout", "1.0.2")),
                         mirrored,
@@ -147,7 +147,7 @@ class PomDeclaredPinsImportTest {
         try (DeadEndpoint dead = DeadEndpoint.open()) {
             Cas cas = new Cas(tmp.resolve("cache"));
             MavenRepo deadRepo = new MavenRepo("dead", dead.uri(), Http.failFast(), cas);
-            PomImporter importer = new PomImporter(RepoGroup.of(deadRepo), cas, uri -> {
+            PomImporter importer = new PomImporter(TestImporters.over(RepoGroup.of(deadRepo), cas), uri -> {
                 throw new IOException("no remote files in this test: " + uri);
             });
             Path pom = writePom(tmp);
@@ -188,7 +188,7 @@ class PomDeclaredPinsImportTest {
         PomImporter.WorkspaceImportResult result = importer.importWorkspace(pom);
         ImportReport checked = DeclaredPins.check(result.root(), result.modules(), result.report(), importer);
 
-        RepoGroup lockRepos = DeclaredPins.lockRepos(importer.resolver.repos(), result.root(), importer.resolver.cas());
+        RepoGroup lockRepos = importer.resolver.with(result.root().repositories());
         assertThat(lockRepos.repos()).extracting(MavenRepo::name).containsExactly("corp", "fixture");
         assertThat(checked.issues()).noneMatch(i -> i.message().contains("swing-layout"));
     }
@@ -281,7 +281,7 @@ class PomDeclaredPinsImportTest {
                 result.root(),
                 result.modules(),
                 result.report(),
-                DeclaredPins.lockRepos(importer.resolver.repos(), result.root(), importer.resolver.cas()),
+                importer.resolver.with(result.root().repositories()),
                 Clock.SYSTEM,
                 Duration.ZERO);
 
@@ -341,7 +341,7 @@ class PomDeclaredPinsImportTest {
                 result.root(),
                 result.modules(),
                 result.report(),
-                DeclaredPins.lockRepos(importer.resolver.repos(), result.root(), importer.resolver.cas()),
+                importer.resolver.with(result.root().repositories()),
                 stepping,
                 Duration.ofNanos(10));
 

@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,7 +69,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	sp := spec(t, "one")
-	if _, err := a.StoreFiles(action.Uploading(context.Background(), true), sp, out, []string{small, large}); err != nil {
+	if _, err := a.StoreFiles(action.Uploading(context.Background(), true), sp, out, filesAt(small, large)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -180,5 +183,171 @@ func TestKeySeedRefused(t *testing.T) {
 			t.Errorf("%d: %v, want refused %v", status, err, refused)
 		}
 		srv.Close()
+	}
+}
+
+func filesAt(paths ...string) []action.File {
+	var out []action.File
+	for _, p := range paths {
+		out = append(out, action.File{Path: p})
+	}
+	return out
+}
+
+// tier is a service whose record lookups and store answer as the test says, with one large blob.
+type tier struct {
+	api, store *httptest.Server
+	lookups    atomic.Int32
+	large      []byte
+}
+
+func newTier(t *testing.T, lookup, store http.HandlerFunc) *tier {
+	t.Helper()
+	x := &tier{large: bytes.Repeat([]byte("y"), 64<<10)}
+	x.store = httptest.NewServer(store)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v0/capabilities", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"protocol_versions":[0],"scope":{"write":true},"limits":{"direct_transfer_min_bytes":1}}`)
+	})
+	mux.HandleFunc("/v0/records/lookup", func(w http.ResponseWriter, r *http.Request) {
+		x.lookups.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		lookup(w, r)
+	})
+	urls := func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"requests":[{"hash":%q,"url":%q}]}`, cas.Sum(x.large), x.store.URL+"/blob?sig=made-up")
+	}
+	mux.HandleFunc("/v0/blobs/download-urls", urls)
+	mux.HandleFunc("/v0/blobs/upload-urls", urls)
+	mux.HandleFunc("/v0/blobs/commit", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) })
+	x.api = httptest.NewServer(mux)
+	t.Cleanup(func() {
+		x.api.CloseClientConnections()
+		x.api.Close()
+		x.store.CloseClientConnections()
+		x.store.Close()
+	})
+	return x
+}
+
+func (x *tier) backend(t *testing.T, stall, lookup time.Duration) *httpcache.Backend {
+	t.Helper()
+	b, err := httpcache.New(httpcache.Config{URL: x.api.URL, Write: true, Stall: stall, Lookup: lookup, Backoff: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func none(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"found":[]}`) }
+
+// An upload states its size (an object store refuses one that does not); a transfer that keeps
+// moving is let finish past the stall bound; one that stops ends at it, takes the tier down on a
+// read, and names no signature.
+func TestTransfersAreBoundByMovement(t *testing.T) {
+	const stall = 300 * time.Millisecond
+	drip := func(w http.ResponseWriter, x *tier, stopAt int) {
+		w.Header().Set("Content-Length", fmt.Sprint(len(x.large)))
+		for at := 0; at < len(x.large) && at < stopAt; at += len(x.large) / 8 {
+			_, _ = w.Write(x.large[at : at+len(x.large)/8])
+			w.(http.Flusher).Flush()
+			time.Sleep(stall / 4)
+		}
+	}
+	var x *tier
+	var length atomic.Int64
+	hold := make(chan struct{})
+	defer close(hold)
+	var stopAt atomic.Int64
+	stopAt.Store(1 << 30)
+	x = newTier(t, none, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			length.Store(r.ContentLength)
+			_, _ = io.Copy(io.Discard, r.Body)
+			return
+		}
+		at := int(stopAt.Load())
+		drip(w, x, at)
+		if at < len(x.large) {
+			<-hold
+		}
+	})
+	b := x.backend(t, stall, time.Minute)
+	d := cas.Sum(x.large)
+	file := filepath.Join(t.TempDir(), "large")
+	if err := os.WriteFile(file, x.large, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PutBlobs(context.Background(), map[cas.Digest]string{d: file}); err != nil || length.Load() != int64(len(x.large)) {
+		t.Errorf("upload: %v, Content-Length %d, want %d", err, length.Load(), len(x.large))
+	}
+	read := func() (n int, err error) {
+		err = b.Fetch(context.Background(), map[cas.Digest]int64{d: int64(len(x.large))}, func(_ cas.Digest, r io.Reader) error {
+			got, err := io.ReadAll(r)
+			n = len(got)
+			return err
+		})
+		return n, err
+	}
+	t0 := time.Now()
+	if n, err := read(); err != nil || n != len(x.large) || time.Since(t0) < stall {
+		t.Errorf("a slow transfer that moves: %d bytes, %v, in %s", n, err, time.Since(t0))
+	}
+	stopAt.Store(int64(len(x.large) / 2))
+	if _, err := read(); err == nil || !strings.Contains(err.Error(), "nothing moved") || strings.Contains(err.Error(), "made-up") {
+		t.Errorf("a transfer that stopped: %v", err)
+	}
+	if _, err := read(); err == nil || !strings.Contains(err.Error(), "down after a failure") {
+		t.Errorf("the tier after a stalled read: %v, want it down", err)
+	}
+}
+
+// A lookup has a total bound, and a service that answers each one slowly is left alone after a few;
+// a job that is cancelled says nothing about the service.
+func TestLookupsAreBound(t *testing.T) {
+	key := action.Lookup{Keys: []action.Key{spec(t, "k").Key}}
+	hold := make(chan struct{})
+	defer close(hold)
+	hangs := newTier(t, func(http.ResponseWriter, *http.Request) { <-hold }, nil)
+
+	b := hangs.backend(t, time.Minute, 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	for range 2 {
+		if _, err := b.Records(ctx, key); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("a cancelled job's lookup: %v", err)
+		}
+	}
+	b = hangs.backend(t, time.Minute, 100*time.Millisecond)
+	if _, err := b.Records(context.Background(), key); err == nil || !strings.Contains(err.Error(), "no answer") {
+		t.Errorf("a lookup never answered: %v", err)
+	}
+	asked := hangs.lookups.Load()
+	if _, err := b.Records(context.Background(), key); err == nil || hangs.lookups.Load() != asked {
+		t.Errorf("the tier after it: %v, asked again: %v", err, hangs.lookups.Load() != asked)
+	}
+
+	slow := newTier(t, func(w http.ResponseWriter, r *http.Request) { time.Sleep(60 * time.Millisecond); none(w, r) }, nil)
+	b = slow.backend(t, time.Minute, 250*time.Millisecond)
+	for range 9 {
+		_, _ = b.Records(context.Background(), key)
+	}
+	if n := slow.lookups.Load(); n != 5 {
+		t.Errorf("a slow service was asked %d times, want 5", n)
+	}
+}
+
+// An address the service hands out is used over https alone, and named without its signature.
+func TestSignedAddressesAreHTTPS(t *testing.T) {
+	x := newTier(t, none, nil)
+	for _, to := range []string{"http://store.example", "ftp://store.example"} {
+		real := x.store.URL
+		x.store.URL = to
+		err := x.backend(t, time.Second, time.Second).Fetch(context.Background(), map[cas.Digest]int64{cas.Sum(x.large): 9},
+			func(cas.Digest, io.Reader) error { t.Error("read"); return nil })
+		x.store.URL = real
+		if err == nil || !strings.Contains(err.Error(), "https only") || !strings.Contains(err.Error(), to) || strings.Contains(err.Error(), "made-up") {
+			t.Errorf("%s: %v", to, err)
+		}
 	}
 }

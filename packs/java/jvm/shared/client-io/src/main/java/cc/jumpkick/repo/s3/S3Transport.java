@@ -79,71 +79,59 @@ public final class S3Transport implements ObjectStoreTransport {
     }
 
     /**
-     * Transport for an {@code s3://} URL, merging explicit per-repo {@link ObjectStoreConfig} (from
-     * {@code jk.toml}) over the AWS environment / default chain. Region: config → chain (env/profile)
-     * → {@code us-east-1}. Endpoint: config → {@code AWS_ENDPOINT_URL} → {@code
-     * s3.<region>.amazonaws.com}. Credentials: explicit config keys → chain → none (unsigned/public).
+     * Transport for an {@code s3://} URL. Region: config → {@code chain} (env/profile) → {@code
+     * us-east-1}. Endpoint: config → {@code AWS_ENDPOINT_URL} of {@code shell} → {@code
+     * s3.<region>.amazonaws.com}. Credentials: the config's keys, else {@code chain}'s, else none
+     * (unsigned/public).
+     *
+     * <p>{@code cfg} may be a project's, and whoever runs the endpoint is sent the key's id and the
+     * session token in clear, so a config that names an endpoint is signed with its own keys alone:
+     * this machine's go only to AWS or to the endpoint its shell names.
      */
     public static S3Transport forS3(
-            Http http,
-            URI s3Url,
-            ObjectStoreConfig cfg,
-            AwsCredentialChain chain,
-            Function<String, @Nullable String> env) {
+            Http http, ObjectStoreConfig cfg, AwsCredentialChain chain, Function<String, @Nullable String> shell) {
+        String declared = firstNonBlank(cfg.endpoint());
+        Optional<AwsCredentials> own = declared == null ? chain.resolve(cfg.region()) : Optional.empty();
         String region = Objects.requireNonNullElse(
-                firstNonBlank(
-                        cfg.region(),
-                        chain.resolve(cfg.region()).map(AwsCredentials::region).orElse(null)),
-                "us-east-1");
-        Optional<AwsCredentials> creds = resolveCreds(cfg, chain, region);
-        String endpointOverride = firstNonBlank(cfg.endpoint(), env.apply("AWS_ENDPOINT_URL"));
-        URI endpoint = endpointOverride != null
-                ? URI.create(endpointOverride.strip())
-                : URI.create("https://s3." + region + ".amazonaws.com");
-        return new S3Transport(http, endpoint, region, creds, Clock.SYSTEM::instant);
+                firstNonBlank(cfg.region(), own.map(AwsCredentials::region).orElse(null)), "us-east-1");
+        String endpoint = firstNonBlank(declared, shell.apply("AWS_ENDPOINT_URL"));
+        return new S3Transport(
+                http,
+                URI.create(endpoint != null ? endpoint : awsEndpoint(region)),
+                region,
+                explicit(cfg, region)
+                        .or(() -> own.map(c ->
+                                new AwsCredentials(c.accessKeyId(), c.secretAccessKey(), c.sessionToken(), region))),
+                Clock.SYSTEM::instant);
+    }
+
+    /** AWS's host for {@code region}, which a project may name: one with a dot or a slash would name another's host. */
+    private static String awsEndpoint(String region) {
+        if (!region.chars().allMatch(c -> c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-')) {
+            throw new IllegalArgumentException("`" + region + "` is not an AWS region");
+        }
+        return "https://s3." + region + ".amazonaws.com";
     }
 
     /**
      * {@code gs://} via GCS's S3-compatible XML API ({@code storage.googleapis.com}, region {@code
-     * auto}).
+     * auto}), signed with the config's HMAC keys, else unsigned: this machine's AWS keys are no
+     * business of Google's.
      */
-    public static S3Transport forGcs(
-            Http http, URI gsUrl, AwsCredentialChain chain, Function<String, @Nullable String> env) {
-        return forGcs(http, gsUrl, ObjectStoreConfig.EMPTY, chain, env);
+    public static S3Transport forGcs(Http http, ObjectStoreConfig cfg) {
+        URI endpoint =
+                URI.create(Objects.requireNonNullElse(firstNonBlank(cfg.endpoint()), "https://storage.googleapis.com"));
+        return new S3Transport(http, endpoint, "auto", explicit(cfg, "auto"), Clock.SYSTEM::instant, true);
     }
 
-    /** {@link #forGcs(Http, URI, AwsCredentialChain, Function)} with explicit per-repo config. */
-    public static S3Transport forGcs(
-            Http http,
-            URI gsUrl,
-            ObjectStoreConfig cfg,
-            AwsCredentialChain chain,
-            Function<String, @Nullable String> env) {
-        Optional<AwsCredentials> creds = resolveCreds(cfg, chain, "auto");
-        String endpointOverride = firstNonBlank(cfg.endpoint(), env.apply("AWS_ENDPOINT_URL"));
-        URI endpoint = endpointOverride != null
-                ? URI.create(endpointOverride.strip())
-                : URI.create("https://storage.googleapis.com");
-        return new S3Transport(http, endpoint, "auto", creds, Clock.SYSTEM::instant, true);
-    }
-
-    /**
-     * Explicit config credentials win; otherwise the AWS default chain; both stamped with {@code
-     * region}.
-     */
-    private static Optional<AwsCredentials> resolveCreds(
-            ObjectStoreConfig cfg, AwsCredentialChain chain, String region) {
-        if (cfg.hasExplicitCredentials()) {
-            String sessionToken = cfg.sessionToken();
-            String token = (sessionToken != null && !sessionToken.isBlank()) ? sessionToken : null;
-            return Optional.of(new AwsCredentials(
-                    Objects.requireNonNull(cfg.accessKey(), "accessKey"),
-                    Objects.requireNonNull(cfg.secretKey(), "secretKey"),
-                    token,
-                    region));
-        }
-        return chain.resolve(region)
-                .map(c -> new AwsCredentials(c.accessKeyId(), c.secretAccessKey(), c.sessionToken(), region));
+    /** The keys the config itself names, stamped with {@code region}. */
+    private static Optional<AwsCredentials> explicit(ObjectStoreConfig cfg, String region) {
+        if (!cfg.hasExplicitCredentials()) return Optional.empty();
+        return Optional.of(new AwsCredentials(
+                Objects.requireNonNull(cfg.accessKey(), "accessKey"),
+                Objects.requireNonNull(cfg.secretKey(), "secretKey"),
+                firstNonBlank(cfg.sessionToken()),
+                region));
     }
 
     private static @Nullable String firstNonBlank(@Nullable String... values) {

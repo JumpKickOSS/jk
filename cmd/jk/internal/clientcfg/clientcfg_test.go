@@ -164,3 +164,38 @@ func TestFindProjectCeilingThroughALink(t *testing.T) {
 		t.Errorf("found %s above the ceiling", got)
 	}
 }
+
+// A jk.toml above the start that belongs to another user is no project of what is below it.
+func TestFindProjectLeavesForeignManifests(t *testing.T) {
+	top := t.TempDir()
+	deep := filepath.Join(top, "a", "b")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	theirs, own := filepath.Join(top, "a", Manifest), filepath.Join(top, Manifest)
+	for _, p := range []string{theirs, own} {
+		if err := os.WriteFile(p, []byte("[config]\nquiet = true\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	was := foreignOwner
+	defer func() { foreignOwner = was }()
+	foreignOwner = func(p, _ string) string {
+		if p == theirs {
+			return "mallory"
+		}
+		return ""
+	}
+	if got := FindProject(deep, ""); got != own {
+		t.Errorf("found %q, want the user's own %q", got, own)
+	}
+	if got := FindProject(deep, top); got != "" {
+		t.Errorf("found %q below the ceiling, want none", got)
+	}
+	if got := FindProject(filepath.Dir(theirs), ""); got != theirs {
+		t.Errorf("started in the directory itself: %q, want %q", got, theirs)
+	}
+	if got := FindProjectAbove(filepath.Dir(theirs), ""); got != own {
+		t.Errorf("above: %q, want %q", got, own)
+	}
+}

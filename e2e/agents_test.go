@@ -166,6 +166,10 @@ func TestAgentsWiring(t *testing.T) {
 		t.Errorf("skill layout: %v %s", isErr, text)
 	}
 
+	if r := e.jk(dir, "skill", "import"); r.code != 0 || !strings.Contains(r.stdout, "# Finishing an import") {
+		t.Errorf("jk skill import: %s", r)
+	}
+
 	if r := e.jk(dir, "agents", "--remove"); r.code != 0 || !strings.Contains(r.stdout, "Removed jk") {
 		t.Errorf("jk agents --remove: %s", r)
 	}

@@ -21,7 +21,8 @@ type fakeBackend struct {
 	jobs    []Job
 	diags   map[string][]protocol.Diagnostic // verb → what the job reports
 	code    int
-	block   chan struct{} // when set, Run waits on it or the context
+	codes   map[string]int // by the job's first suite, in place of code
+	block   chan struct{}  // when set, Run waits on it or the context
 	answers Answers
 }
 
@@ -37,6 +38,9 @@ func (f *fakeBackend) Run(ctx context.Context, job Job, on func(protocol.Diagnos
 	f.jobs = append(f.jobs, job)
 	ds := f.diags[job.Verb]
 	code, block := f.code, f.block
+	if len(job.Suites) > 0 && f.codes != nil {
+		code = f.codes[job.Suites[0]]
+	}
 	f.mu.Unlock()
 	for _, d := range ds {
 		on(protocol.DiagnosticEvent{Diagnostic: d})
@@ -236,7 +240,7 @@ func TestCompilePublishesAndClearsDiagnostics(t *testing.T) {
 	}
 	// A suite's target tests its module's suite and does not compile.
 	m, _ = s.call("buildTarget/test", targets("file:///w#svc::slow"))
-	if last := f.jobs[len(f.jobs)-1]; m["error"] != nil || last.Verb != "test" || last.Suite != "slow" {
+	if last := f.jobs[len(f.jobs)-1]; m["error"] != nil || last.Verb != "test" || strings.Join(last.Suites, ",") != "slow" {
 		t.Errorf("suite test: %v %+v", m, last)
 	}
 	if m, _ := s.call("buildTarget/compile", targets("file:///w#svc::slow")); m["error"] == nil {
@@ -244,6 +248,88 @@ func TestCompilePublishesAndClearsDiagnostics(t *testing.T) {
 	}
 	if m, _ := s.call("buildTarget/compile", targets("file:///w#nope")); m["error"] == nil {
 		t.Errorf("compiling an unknown target: %v", m)
+	}
+}
+
+// A test request runs every target it names: suites of one module in one job, modules that ask for
+// other suites in jobs of their own, a module asked for whole with its default tests; one failure
+// among them is the request's.
+func TestTestRunsEveryTarget(t *testing.T) {
+	a := answers()
+	lib, svc := filepath.FromSlash(root+"/lib"), filepath.FromSlash(root+"/svc")
+	for _, u := range []string{"file:///w#lib::unit", "file:///w#lib::slow"} {
+		a.Modules[u] = lib
+	}
+	a.Modules["file:///w#svc::unit"] = svc
+	for _, c := range []struct {
+		name    string
+		targets []string
+		codes   map[string]int
+		want    string
+		status  float64
+	}{
+		{"two suites of a module", []string{"lib::unit", "lib::slow"}, nil, "lib[slow,unit]", 1},
+		{"a module and another's suite", []string{"lib", "svc::slow"}, nil, "lib[] svc[slow]", 1},
+		{"a module and its own suite", []string{"svc", "svc::slow"}, nil, "svc[] svc[slow]", 1},
+		{"one suite in two modules", []string{"lib::slow", "svc::slow"}, nil, "lib+svc[slow]", 1},
+		{"the first of two fails", []string{"lib::slow", "svc::unit"}, map[string]int{"slow": 4}, "lib[slow] svc[unit]", 2},
+		{"modules alone", []string{"lib", "svc"}, nil, "lib+svc[]", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := &fakeBackend{answers: a, codes: c.codes}
+			s := start(t, f)
+			s.call("build/initialize", map[string]any{})
+			var uris []string
+			for _, u := range c.targets {
+				uris = append(uris, "file:///w#"+u)
+			}
+			m, _ := s.call("buildTarget/test", targets(uris...))
+			if got := m["result"].(map[string]any)["statusCode"]; got != c.status {
+				t.Errorf("status %v, want %v", got, c.status)
+			}
+			var got []string
+			for _, j := range f.jobs {
+				var dirs []string
+				for _, d := range j.Dirs {
+					dirs = append(dirs, filepath.Base(d))
+				}
+				got = append(got, strings.Join(dirs, "+")+"["+strings.Join(j.Suites, ",")+"]")
+			}
+			if strings.Join(got, " ") != c.want {
+				t.Errorf("jobs %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// The end of the client's input cancels what it had running: the server does not outlive it.
+func TestTheClientsEndCancelsItsBuild(t *testing.T) {
+	for _, how := range []string{"end of input", "build/exit"} {
+		t.Run(how, func(t *testing.T) {
+			f := &fakeBackend{answers: answers(), block: make(chan struct{})}
+			s := start(t, f)
+			s.call("build/initialize", map[string]any{})
+			s.request("buildTarget/compile", targets("file:///w#lib"))
+			if how == "end of input" {
+				_ = s.in.Close()
+			} else {
+				s.send(map[string]any{"jsonrpc": "2.0", "method": "build/exit"})
+			}
+			select {
+			case <-s.done:
+			case <-time.After(10 * time.Second):
+				close(f.block)
+				t.Fatal("the server waits for the build of a client that is gone")
+			}
+		})
+	}
+}
+
+func TestSeverities(t *testing.T) {
+	for sev, want := range map[protocol.Severity]int{protocol.SeverityError: 1, protocol.SeverityWarning: 2, protocol.SeverityNotice: 3, protocol.SeverityInfo: 3} {
+		if got := lspDiagnostic(protocol.Diagnostic{Severity: sev, Location: &protocol.Location{}})["severity"]; got != want {
+			t.Errorf("%s is %v, want %d", sev, got, want)
+		}
 	}
 }
 

@@ -40,8 +40,8 @@ public final class RepoTransports {
         String scheme = url.getScheme() == null ? "" : url.getScheme().toLowerCase(Locale.ROOT);
         return switch (scheme) {
             case "http", "https" -> new HttpTransport(http);
-            case "s3" -> S3Transport.forS3(http, url, cfg, new AwsCredentialChain(), BuildEnv::get);
-            case "gs" -> S3Transport.forGcs(http, url, cfg, new AwsCredentialChain(), BuildEnv::get);
+            case "s3" -> S3Transport.forS3(http, cfg, new AwsCredentialChain(), BuildEnv.ambient());
+            case "gs" -> S3Transport.forGcs(http, cfg);
             case "file" -> new FileTransport();
             default ->
                 throw new IllegalArgumentException("no repository transport for scheme '"

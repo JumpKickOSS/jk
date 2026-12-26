@@ -26,7 +26,7 @@ tree=${JK_PACK_HOST_TREE:-$here/jvm}
 target=$tree/target/server/pack-host
 # What the build resolved, by member: PluginBundles takes each plugin's runtime jars from it.
 model=$tree/target/pack-model.json
-plugins=${JK_PACK_PLUGINS:-protobuf antlr avro openapi jooq jaxb json-schema asyncapi generator localizer taglib spring-boot micronaut quarkus hibernate javafx grails intellij lint minified image-builder kotlin-compiler groovy-compiler}
+plugins=${JK_PACK_PLUGINS:-protobuf antlr avro openapi jooq jaxb json-schema asyncapi generator localizer taglib spring-boot micronaut quarkus hibernate javafx grails intellij lint minified kotlin-compiler groovy-compiler}
 [ "$plugins" = none ] && plugins=
 java=${JAVA_HOME:+$JAVA_HOME/bin/}java
 # run: a command in the build home's environment, when there is one.

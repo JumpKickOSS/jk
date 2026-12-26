@@ -735,6 +735,52 @@ func TestUnreachable(t *testing.T) {
 			},
 		},
 		{
+			name: "a token replaced meanwhile is read again and the request sent once more",
+			discover: func(d *daemon, _ string, asked *atomic.Int32) func(context.Context) (Endpoint, error) {
+				served := d.handle
+				d.handle = func(w http.ResponseWriter, r *http.Request, body string) {
+					if r.Header.Get("Authorization") != "Bearer t0k" {
+						http.Error(w, "unauthorized", http.StatusUnauthorized)
+						return
+					}
+					served(w, r, body)
+				}
+				return func(context.Context) (Endpoint, error) {
+					ep := d.endpoint()
+					if asked.Add(1) == 1 {
+						ep.Token = "old"
+					}
+					return ep, nil
+				}
+			},
+			lines: []string{ping},
+			asked: 2,
+			check: func(t *testing.T, out []string, d *daemon, _ string) {
+				if len(out) != 1 || !strings.Contains(out[0], `"result"`) {
+					t.Errorf("out = %q", out)
+				}
+				if r := d.requests(); len(r) != 2 || r[0].auth != "Bearer old" || r[1].auth != "Bearer t0k" {
+					t.Errorf("requests %+v", r)
+				}
+			},
+		},
+		{
+			name: "a daemon that refuses the token it wrote is said, once asked again",
+			discover: func(d *daemon, _ string, asked *atomic.Int32) func(context.Context) (Endpoint, error) {
+				d.handle = func(w http.ResponseWriter, _ *http.Request, _ string) {
+					http.Error(w, "unauthorized", http.StatusUnauthorized)
+				}
+				return func(context.Context) (Endpoint, error) { asked.Add(1); return d.endpoint(), nil }
+			},
+			lines: []string{ping},
+			asked: 2,
+			check: func(t *testing.T, out []string, d *daemon, _ string) {
+				if len(out) != 1 || !strings.Contains(out[0], `"message":"jkd answered HTTP 401: unauthorized"`) || len(d.requests()) != 2 {
+					t.Errorf("out = %q after %d requests", out, len(d.requests()))
+				}
+			},
+		},
+		{
 			name: "a daemon that stays down answers requests with an error and drops notifications",
 			discover: func(_ *daemon, dead string, asked *atomic.Int32) func(context.Context) (Endpoint, error) {
 				return func(context.Context) (Endpoint, error) {
