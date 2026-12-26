@@ -18,8 +18,9 @@ var renameSteps = []struct{ address, to string }{
 	{"Hashing.fileHex(MessageDigest, Path)", "digestFileHex"},
 }
 
-// shipSteps are the release verbs the rename bench times after the cold build.
-var shipSteps = [][]string{{"install", "-S"}, {"publish", "--dry-run", "-S"}}
+// shipSteps are the release verbs the rename bench times after the cold build: not jk publish, which
+// jk's own tree, whose jk.toml declares no version, is refused.
+var shipSteps = [][]string{{"install", "-S"}}
 
 // gitShortstat is `git diff --shortstat` of tree, then the change committed, so the next rename's
 // count starts from it.
