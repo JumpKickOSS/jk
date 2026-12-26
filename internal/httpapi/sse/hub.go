@@ -7,7 +7,7 @@ import (
 // Frame is one published event.
 type Frame struct {
 	// ID is the hub's sequence number, increasing for the hub's life; 0 for a frame delivered to
-	// one subscriber outside the sequence (a presence ping, a connect snapshot).
+	// one subscriber outside the sequence (a connect snapshot).
 	ID   int64
 	Type string
 	Data []byte

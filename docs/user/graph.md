@@ -217,11 +217,11 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   wrote, and an edited file is unread until the next build; Scala has none. A Groovy field another
   member's compile does not write is still graded `inferred` unless it is `final`: the other
   compiles' facts are not checked for writes of it.
-- **Anchors**: routes come only from OpenAPI documents, tables and columns only from SQL files
-  (`packs/sql`), ports only from manifests, compose files and container build files; code-side
-  uses of a route, a port or an image are not extracted, nor JSON and bean properties
-  (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown
-  in its usages.
+- **Anchors**: routes come from OpenAPI documents and from the calls in code that register or
+  request them, but one registered or requested through a helper function can be missed; tables and
+  columns come only from SQL files (`packs/sql`), ports only from manifests, compose files and
+  container build files. JSON and bean properties are not extracted (`docs/plan.md`, Phase 4). A
+  field's or type's anchors are not shown in its usages.
 - Affected tests for Java from exact facts and test-read records are not done; `build/affected`
   answers from the graph's impact.
 - Coverage is not by module: one Go file with type errors anywhere makes every Go answer not

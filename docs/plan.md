@@ -1141,11 +1141,8 @@ reads pages until its limit of records match. 2a (delegating whole builds to the
 skipped. Not done: the explain forecast (why a past run's steps ran is done, branch `verbs`), credentials beyond jkd's host files, image
 build (the guards lane: branch `quality`, below); the self-host gate is met for this Go repository and for jk's Java tree (`jk build -S`, 64 of 65
 members; see the Java pack below); idle RSS and cold
-start against the Java engine are measured only inside `TestBenchJava`. The dashboard calls only
-the routes jkd serves; whole screens still behind its local "not served" (501) answer are the
-Console and Sessions tab, Activity, the notices bell, the files pane and file viewer, and the
-new-project wizard (`internal/httpapi/ROUTES.md`); its failure view renders any pack's located
-diagnostic, but still parses AssertJ messages and `at …` frames, and shortens Java-style names. A job that is turned into a failure after its build (jk run with no program) is
+start against the Java engine are measured only inside `TestBenchJava`. The dashboard (`web/`, a Solid
+page that jk builds) calls only the routes jkd serves (`internal/httpapi/ROUTES.md`). A job that is turned into a failure after its build (jk run with no program) is
 journaled as succeeded first.
 
 **The Java pack** (`packs/java`; host and workers in the Java tree `packs/java/jvm`, module
