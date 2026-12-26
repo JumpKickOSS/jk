@@ -466,3 +466,27 @@ func TestPostscriptAfterTheCut(t *testing.T) {
 		}
 	})
 }
+
+// A failed action's text says so and why, whatever its summary was written to say.
+func TestStructuredSaysTheError(t *testing.T) {
+	for _, tc := range []struct {
+		name, summary string
+		err           any
+		text          string
+		isError       bool
+	}{
+		{"done", "workspace applied", nil, "workspace applied", false},
+		{"empty error", "workspace applied", "", "workspace applied", false},
+		{"failed", "workspace applied", "web is not a member", "workspace applied: web is not a member", true},
+		{"said already", "toolchain install: no such spec", "no such spec", "toolchain install: no such spec", true},
+		{"open summary", "details ", "no matching run", "details: no matching run", true},
+	} {
+		o := mcp.Obj("dir", "d")
+		if tc.err != nil {
+			o = o.With("error", tc.err)
+		}
+		if r := mcp.Structured(o, tc.summary); r.Text != tc.text || r.IsError != tc.isError {
+			t.Errorf("%s: %q isError=%v, want %q %v", tc.name, r.Text, r.IsError, tc.text, tc.isError)
+		}
+	}
+}

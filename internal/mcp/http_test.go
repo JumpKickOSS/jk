@@ -179,6 +179,29 @@ func TestHTTPCancelIsTheSessionsOwn(t *testing.T) {
 	}
 }
 
+// Clients without a session count their request ids alike, so a cancel by id ends no call of
+// theirs; one by the progress token a client chose does.
+func TestHTTPCancelWithoutASessionGoesByToken(t *testing.T) {
+	hn := newHarness()
+	s := newServer(t, hn, mcp.Options{})
+	a, ha := mcptest.NewHTTP(t, s)
+	b, hb := mcptest.NewHTTP(t, s)
+	ha.SetSession("")
+	hb.SetSession("")
+	p := a.GoTool("slow", map[string]any{"hook": true}, "a-token")
+	<-hn.started
+	b.Notify("notifications/cancelled", map[string]any{"requestId": p.ID})
+	select {
+	case <-p.Done():
+		t.Fatal("another client's cancel by request id ended the call")
+	case <-time.After(50 * time.Millisecond):
+	}
+	a.Notify("notifications/cancelled", map[string]any{"requestId": p.ID, "_meta": map[string]any{"progressToken": "a-token"}})
+	if r := mcptest.ToolResultOf(p.Wait(t)); r.Text != "cancelled by hook" {
+		t.Fatalf("own cancel by token: %+v", r)
+	}
+}
+
 func TestHTTPFullTableRefusesWithRetryAfter(t *testing.T) {
 	s := newServer(t, newHarness(), mcp.Options{MaxSessions: 1})
 	_, h := mcptest.NewHTTP(t, s)

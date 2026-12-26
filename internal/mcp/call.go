@@ -412,6 +412,10 @@ func (f *inflight) cancelRequested() {
 // id and by progress token. A token is the session's own: a cancel finds it
 // only in the scope the call went out on.
 type scope struct {
+	// shared is that the calls are of many clients, each counting its request
+	// ids from 1 (HTTP without a session): an id names no one call, so a cancel
+	// by id is not honoured, only one by progress token.
+	shared  bool
 	mu      sync.Mutex
 	byID    map[string]*inflight
 	byToken map[string]*inflight
@@ -419,6 +423,13 @@ type scope struct {
 
 func newScope() *scope {
 	return &scope{byID: map[string]*inflight{}, byToken: map[string]*inflight{}}
+}
+
+// sharedScope is the scope of the calls that name no session.
+func sharedScope() *scope {
+	s := newScope()
+	s.shared = true
+	return s
 }
 
 func (s *scope) add(id json.RawMessage, token any, cancel context.CancelFunc) (*inflight, func()) {
@@ -448,7 +459,7 @@ func (s *scope) add(id json.RawMessage, token any, cancel context.CancelFunc) (*
 func (s *scope) cancel(params map[string]any) bool {
 	var f *inflight
 	s.mu.Lock()
-	if rid, ok := params["requestId"]; ok && rid != nil {
+	if rid, ok := params["requestId"]; ok && rid != nil && !s.shared {
 		raw, _ := Marshal(rid)
 		f = s.byID[idKey(raw)]
 	}

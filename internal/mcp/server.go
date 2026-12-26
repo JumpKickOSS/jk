@@ -99,7 +99,7 @@ func NewServer(opt Options) (*Server, error) {
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
-	s := &Server{opt: opt, tools: map[string]Tool{}, anon: newScope(), streams: map[*eventStream]struct{}{}}
+	s := &Server{opt: opt, tools: map[string]Tool{}, anon: sharedScope(), streams: map[*eventStream]struct{}{}}
 	for _, t := range opt.Catalog.Tools() {
 		name := t.Spec().Name
 		if _, dup := s.tools[name]; dup {
