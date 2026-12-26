@@ -37,10 +37,14 @@ type fileRec struct {
 	// Mod is the file's stat stamp folded to one number (size, modification and change times,
 	// identity; fstamp) when recorded; 0 re-hashes on the next refresh (the file was recorded
 	// within racyWindow of being written).
-	Mod    int64     `json:"mod"`
-	Digest string    `json:"digest"`
-	Syn    []fragRef `json:"syn,omitempty"`
-	Exact  []fragRef `json:"exact,omitempty"`
+	Mod    int64  `json:"mod"`
+	Digest string `json:"digest"`
+	// Since is when the file's content came to its path, Unix nanoseconds: a compile that ended
+	// before did not see it there, whatever its modification time says (mv, cp -p, tar and rsync
+	// keep that). See arrived.
+	Since int64     `json:"since"`
+	Syn   []fragRef `json:"syn,omitempty"`
+	Exact []fragRef `json:"exact,omitempty"`
 	// Partial: a syntactic parse stopped early (a deadline under load, say): its fragment is not
 	// in the key index, and a later refresh parses the file again (partialRetry).
 	Partial bool `json:"partial,omitempty"`
@@ -57,6 +61,22 @@ type fileRec struct {
 	// seen is the file's folded stamp when a refresh of this daemon last read it, Mod's value
 	// before the racy rule zeroes it; 0 when none did (Mod then says).
 	seen int64
+}
+
+// clockTick is how far a file system's time stamp may lag the clock a walk's time is read from (the
+// kernel stamps files with its last tick).
+const clockTick = 20 * time.Millisecond
+
+// arrived is when the content a refresh finds new at a path came to it, given changed, the later of
+// the file's modification and change times (Unix nanoseconds), and the times of this refresh and
+// the one before (zero when this daemon made none). A change time older than the last walk, which
+// did not find the content there, is a file that came with its directory: it came by now.
+// index: no walk of the workspace came before this one, so the change time is all there is.
+func arrived(changed int64, now, last time.Time, index bool) int64 {
+	if index || !last.IsZero() && changed > last.Add(-clockTick).UnixNano() {
+		return changed
+	}
+	return now.UnixNano()
 }
 
 // partialRetry is how long a refresh waits before parsing a partially read file again.
@@ -831,6 +851,9 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 		if rec == nil {
 			rec = &fileRec{Path: r.path}
 			st.files[r.path] = rec
+		}
+		if r.changed && (rec.Since == 0 || rec.Digest != "" && rec.Digest != r.digest) { // no digest: its blobs were lost, not its content
+			rec.Since = arrived(r.e.write, now, st.refreshedAt, first)
 		}
 		rec.Size, rec.Mod, rec.seen = r.e.size, r.e.mod, r.e.mod
 		if now.Sub(time.Unix(0, r.e.write)) < racyWindow {
@@ -2002,7 +2025,7 @@ func (st *wsState) view() View {
 	}) {
 		st.graph = st.graph.WithUnread(st.unread) // what the walk skipped changed, no file did
 	}
-	v := View{Graph: st.graph, Root: st.root, Members: st.ws.Members, Refactor: st.ws.Refactor, MemoryWait: st.memWait, st: st}
+	v := View{Graph: st.graph, Root: st.root, Members: st.ws.Members, Refactor: st.ws.Refactor, MemoryWait: st.memWait, st: st, gen: st.gen}
 	if v.Graph == nil {
 		v.Graph = graph.NewLinker(st.root).Graph().WithUnread(st.unread)
 	}
@@ -2040,6 +2063,16 @@ func (st *wsState) view() View {
 	}
 	built, stale, never := st.reportState()
 	v.Uncompiled = never
+	for _, ps := range never {
+		for _, p := range ps {
+			if rec := st.files[p]; rec != nil {
+				if v.since == nil {
+					v.since = map[string]time.Time{}
+				}
+				v.since[p] = time.Unix(0, rec.Since)
+			}
+		}
+	}
 	for d, ps := range stale {
 		if len(never[d]) == len(ps) {
 			continue // every one never compiled

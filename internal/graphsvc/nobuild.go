@@ -189,7 +189,8 @@ const leftOutMargin = 2 * time.Second
 
 // leftOut reports whether code file p is one a passing compile read the tree of and left out: no
 // build report ever covered it, and a report of its member covers files in its directory or below
-// it, or files under the same source root its pack named, written after p last changed. That
+// it, or files under the same source root its pack named, written after p last changed and came to
+// its path (fileRec.Since: a move keeps the old modification time). That
 // compile saw the file and did not compile it (an exclude in the build, as guava's POM keeps
 // module-info.java out of its default compile, or a manifest's exclude glob that leaves a whole
 // package out; a descriptor another compile takes): no build gives it facts. A file under a tree
@@ -215,7 +216,7 @@ func (st *wsState) leftOut(p string) bool {
 			written, ok = idx[d+"\x01"+r]
 		}
 	}
-	if !ok || st.fromAnyReport(p) {
+	if !ok || time.Unix(0, rec.Since).After(written) || st.fromAnyReport(p) {
 		return false
 	}
 	fi, err := os.Stat(filepath.Join(st.root, filepath.FromSlash(p)))

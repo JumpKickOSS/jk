@@ -283,6 +283,8 @@ type View struct {
 	// workspace's heavy refresh or pass held it (heavy.go); 0 when it did not wait.
 	MemoryWait time.Duration
 
+	gen       uint64                 // which of its workspace's graphs it is (Digest)
+	since     map[string]time.Time   // when each uncompiled file came to its path (fileRec.Since)
 	reports   map[string][]time.Time // when each report member's plans declare was made, zero when none was read (FreshFor)
 	exactTier bool                   // some member has a pack that offers the exact tier
 	st        *wsState               // the workspace it is of (Search)
@@ -291,6 +293,28 @@ type View struct {
 	// from the one they were read in, and the pass in the asker's has not landed (syncEnv).
 	envSet bool
 	notes  []string // the note's lines after the tier line
+}
+
+// Digest is the content digest (graph.Digest) of workspace file p the view's facts were read from;
+// ok is false for a file it has no record of, or once a later refresh found other facts.
+func (v View) Digest(p string) (d string, ok bool) {
+	if v.st == nil {
+		return "", false
+	}
+	v.st.mu.Lock()
+	defer v.st.mu.Unlock()
+	rec := v.st.files[p]
+	if rec == nil || rec.Digest == "" || v.st.gen != v.gen {
+		return "", false
+	}
+	return rec.Digest, true
+}
+
+// Root is the absolute root of the workspace holding dir, as every View of it names it; nothing is
+// walked.
+func (s *Service) Root(ctx context.Context, dir string) (string, error) {
+	w, _, err := s.resolve(ctx, dir)
+	return w.Root, err
 }
 
 // For is the view as one answer says it: Tier from the coverage of the files the answer rests
@@ -374,7 +398,8 @@ func (v View) reportsWritten(d string) bool {
 }
 
 // noBuildCompiles reports whether member d's never-compiled files ps are ones no build compiles:
-// every report the member's plan declares exists, and each file is older than the newest, so a
+// every report the member's plan declares exists, and each file is older than the newest and was at
+// its path before it, so a
 // build of the member ran after it was written and still gave it no facts (fixtures, templates, sources of another tool).
 func (v View) noBuildCompiles(d string, ps []string, noBuild func(string) bool) bool {
 	var newest time.Time
@@ -394,7 +419,7 @@ func (v View) noBuildCompiles(d string, ps []string, noBuild func(string) bool) 
 			return false // a test source may be one a build with the tests compiles
 		}
 		fi, err := os.Stat(filepath.Join(v.Root, filepath.FromSlash(p)))
-		if err != nil || !fi.ModTime().Before(newest) {
+		if err != nil || !fi.ModTime().Before(newest) || v.since[p].After(newest) {
 			return false
 		}
 	}
