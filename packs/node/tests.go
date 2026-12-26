@@ -207,7 +207,12 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		extra = append([]string{"--json", "--outputFile=${output:report}"}, extra...)
 	case runnerNode:
 		report = ReportJUnit
-		env["NODE_OPTIONS"] = "--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${output:report}"
+		// Node splits its options at spaces, but not in quotes.
+		own := pc.env[nodeOptions]
+		env[nodeOptions] = strings.TrimSpace(own + " --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${quotedOutput:report}")
+		if own != "" {
+			a.Key.Material = append(a.Key.Material, value("node-options", own))
+		}
 	}
 	argv := append(slices.Clone(pm.argv), m.manager.runArgs(script, extra)...)
 	if exec != nil {

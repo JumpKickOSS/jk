@@ -344,9 +344,9 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 					if !names[m[2]] && !hasRole(a.Inputs, m[2]) {
 						v.bad(a.ID, "exec uses ${input:%s}, which names no input", m[2])
 					}
-				case "output":
+				case "output", "quotedOutput":
 					if _, ok := outs[m[2]]; !ok {
-						v.bad(a.ID, "exec uses ${output:%s}, which names no output", m[2])
+						v.bad(a.ID, "exec uses ${%s:%s}, which names no output", m[1], m[2])
 					}
 				default:
 					v.bad(a.ID, "exec: unknown substitution %s", m[0])

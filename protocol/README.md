@@ -321,7 +321,7 @@ activation (PATH entries, variables) to the action's processes: an exec's enviro
 `worker/execute`'s `activate` for the processes a worker starts. A host or worker process gets
 its own toolchain's activation at launch. Execution is either `worker` (a pool of the pack plus an opaque `spec`) or `exec` (any argv,
 with `${toolchain}`, `${pack}`, `${memoryBytes}`, `${memoryMiB}`, `${output:<name>}`,
-`${input:<name>}`, the platform's `${exe}`, `${os}`, `${arch}` and `${pathListSep}` and, in an
+`${quotedOutput:<name>}`, `${input:<name>}`, the platform's `${exe}`, `${os}`, `${arch}` and `${pathListSep}` and, in an
 action that runs tests, `${testTimes}` substituted: see `Exec` in `pack-plan`).
 `${testTimes}` is the path of a file jkd writes for the run and removes after it (`TestTimes`):
 what each of the member's outermost test containers took in its remembered runs. The pack's

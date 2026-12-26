@@ -49,9 +49,13 @@ var toolEnv = []string{"PATH", "HOME", "USERPROFILE", "PNPM_HOME", "BUN_INSTALL"
 // the ones that change what it writes).
 var installEnv = []string{"npm_config_*", "NPM_CONFIG_*", "YARN_*"}
 
-// PlanEnv is what plan/actions receives of the job's environment: BakedEnv, toolEnv and
-// installEnv.
-var PlanEnv = append(append(append([]string{}, BakedEnv...), toolEnv...), installEnv...)
+// nodeOptions are Node's own options for every Node process of the job: what the pack adds for
+// node --test goes after the ones the job's environment sets.
+const nodeOptions = "NODE_OPTIONS"
+
+// PlanEnv is what plan/actions receives of the job's environment: BakedEnv, toolEnv, installEnv
+// and nodeOptions.
+var PlanEnv = slices.Concat(BakedEnv, toolEnv, installEnv, []string{nodeOptions})
 
 // baked reports whether the variable is one of BakedEnv.
 func baked(name string) bool {

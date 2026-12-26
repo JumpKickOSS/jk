@@ -817,7 +817,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 			Key:     protocol.KeyMaterial{Version: "toy-1"},
 			Run: protocol.Run{Exec: &protocol.Exec{
 				Argv: []string{exe, "${input:classes}", "${output:pkg}"},
-				Env:  map[string]string{"JK_TOY_ROLE": "exec", "JK_TOY_PACK": pack, "JK_TOY_PKG_MIB": "${memoryMiB}"},
+				Env:  map[string]string{"JK_TOY_ROLE": "exec", "JK_TOY_PACK": pack, "JK_TOY_PKG_MIB": "${memoryMiB}", "JK_TOY_QUOTED": "${quotedOutput:pkg}"},
 			}},
 		})
 	}
@@ -1402,6 +1402,11 @@ func execCopy(args []string) error {
 	}
 	if in == "" || out == "" {
 		return fmt.Errorf("exec: want <classes> <pkg>, got %q", args)
+	}
+	if q := os.Getenv("JK_TOY_QUOTED"); q != "" { // ${quotedOutput}: the path as a quoted word
+		if p, err := strconv.Unquote(q); err != nil || p != out {
+			return fmt.Errorf("the output is %s, quoted %s", out, q)
+		}
 	}
 	b, err := os.ReadFile(filepath.Join(in, "all.txt"))
 	if err != nil {

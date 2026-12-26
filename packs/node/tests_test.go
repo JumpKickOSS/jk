@@ -761,3 +761,23 @@ func TestRelatedTestsNotForAChangeOfWhatTheyRunOn(t *testing.T) {
 		}
 	}
 }
+
+// node --test's reporters go after the job's own NODE_OPTIONS, which key the run.
+func TestNodeTestKeepsTheJobsNodeOptions(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"node --test"}}`, "package-lock.json": "{}"})
+	const ours = "--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${quotedOutput:report}"
+	for own, want := range map[string]string{"": ours, "--max-old-space-size=512": "--max-old-space-size=512 " + ours} {
+		ta := action(readAndPlan(t, dir, "", "test", nil, map[string]string{"NODE_OPTIONS": own}), "web:node:test")
+		if got := ta.Run.Exec.Env["NODE_OPTIONS"]; got != want {
+			t.Errorf("NODE_OPTIONS %q, want %q", got, want)
+		}
+		keyed := slices.ContainsFunc(ta.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "node-options" && *k.Value == own })
+		if keyed != (own != "") {
+			t.Errorf("own options %q keyed: %v", own, keyed)
+		}
+	}
+	if !slices.Contains(PlanEnv, "NODE_OPTIONS") {
+		t.Error("the plan does not receive NODE_OPTIONS")
+	}
+}
