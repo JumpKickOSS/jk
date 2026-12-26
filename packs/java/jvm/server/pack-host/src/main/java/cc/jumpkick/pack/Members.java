@@ -22,6 +22,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -356,7 +358,6 @@ final class Members {
                         p.nodeSpec()));
     }
 
-    /** Every member read so far, by id. */
     /**
      * The coordinates included members stand in for in member {@code id}'s graph, by {@code
      * group:artifact}: every include of the build's, whichever member names it, since an include
@@ -456,8 +457,9 @@ final class Members {
         return out;
     }
 
+    /** Every member read, by id and in its order: what a plan makes of them is the same in every host. */
     Map<String, Member> all() {
-        return Map.copyOf(byId);
+        return Collections.unmodifiableMap(new TreeMap<>(byId));
     }
 
     /** The member, read again from its last member/read when this host has not read it (it restarted). */

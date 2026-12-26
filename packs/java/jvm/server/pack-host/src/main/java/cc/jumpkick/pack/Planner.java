@@ -212,6 +212,7 @@ final class Planner {
     private Map<String, Object> planAll(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
         Map<String, Object> plan = planVerb(p, ev);
         if (plan.get("actions") instanceof List<?> actions) {
+            InputOrder.key((List<Object>) actions);
             ExtensionHelpers.plan(members, (List<Object>) actions);
         }
         return plan;
