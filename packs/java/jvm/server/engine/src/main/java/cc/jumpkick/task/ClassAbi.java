@@ -59,21 +59,6 @@ public final class ClassAbi {
         }
     }
 
-    public enum Kind {
-        ABI,
-        BODY
-    }
-
-    /**
-     * Compare a dirty FQC's current bytes to the pre-compile fingerprint. Matching hashes still
-     * yield {@link Kind#BODY} so a git-dirty source name-matches.
-     */
-    public static Kind classify(@Nullable Fingerprint previous, Fingerprint current) {
-        if (previous == null) return Kind.ABI;
-        if (!previous.apiHex().equals(current.apiHex())) return Kind.ABI;
-        return Kind.BODY;
-    }
-
     private static final class ApiCollector extends ClassVisitor {
         private final List<String> header = new ArrayList<>();
         private final List<String> ifaces = new ArrayList<>();

@@ -20,7 +20,7 @@ class ClassAbiTest {
     void constant_value_change_is_abi() {
         byte[] v1 = classWithIntConst(1);
         byte[] v2 = classWithIntConst(2);
-        assertThat(ClassAbi.classify(ClassAbi.of(v1), ClassAbi.of(v2))).isEqualTo(ClassAbi.Kind.ABI);
+        assertThat(ClassAbi.of(v2)).isNotEqualTo(ClassAbi.of(v1));
     }
 
     @Test
@@ -30,12 +30,6 @@ class ClassAbiTest {
         ClassAbi.Fingerprint a = ClassAbi.of(v1);
         ClassAbi.Fingerprint b = ClassAbi.of(v2);
         assertThat(a.apiHex()).isEqualTo(b.apiHex());
-        assertThat(ClassAbi.classify(a, b)).isEqualTo(ClassAbi.Kind.BODY);
-    }
-
-    @Test
-    void missing_previous_is_abi() {
-        assertThat(ClassAbi.classify(null, ClassAbi.of(classWithReturn(1)))).isEqualTo(ClassAbi.Kind.ABI);
     }
 
     @Test
@@ -46,29 +40,23 @@ class ClassAbiTest {
 
     @Test
     void public_method_add_is_abi() {
-        assertThat(ClassAbi.classify(ClassAbi.of(classWithMethods("n")), ClassAbi.of(classWithMethods("n", "m"))))
-                .isEqualTo(ClassAbi.Kind.ABI);
+        assertThat(ClassAbi.of(classWithMethods("n", "m"))).isNotEqualTo(ClassAbi.of(classWithMethods("n")));
     }
 
     @Test
     void signature_only_change_is_abi() {
-        assertThat(ClassAbi.classify(
-                        ClassAbi.of(classWithSignature(null)),
-                        ClassAbi.of(classWithSignature("Ljava/lang/Comparable<TE;>;"))))
-                .isEqualTo(ClassAbi.Kind.ABI);
+        assertThat(ClassAbi.of(classWithSignature("Ljava/lang/Comparable<TE;>;")))
+                .isNotEqualTo(ClassAbi.of(classWithSignature(null)));
     }
 
     @Test
     void throws_only_change_is_abi() {
-        assertThat(ClassAbi.classify(
-                        ClassAbi.of(classWithThrows()), ClassAbi.of(classWithThrows("java/io/IOException"))))
-                .isEqualTo(ClassAbi.Kind.ABI);
+        assertThat(ClassAbi.of(classWithThrows("java/io/IOException"))).isNotEqualTo(ClassAbi.of(classWithThrows()));
     }
 
     @Test
     void record_component_change_is_abi() {
-        assertThat(ClassAbi.classify(ClassAbi.of(recordClass("x", "I")), ClassAbi.of(recordClass("y", "I"))))
-                .isEqualTo(ClassAbi.Kind.ABI);
+        assertThat(ClassAbi.of(recordClass("y", "I"))).isNotEqualTo(ClassAbi.of(recordClass("x", "I")));
     }
 
     /**
@@ -79,16 +67,13 @@ class ClassAbiTest {
      */
     @Test
     void swapping_two_record_components_of_one_type_is_abi() {
-        assertThat(ClassAbi.classify(
-                        ClassAbi.of(recordClass(new String[] {"x", "I"}, new String[] {"y", "I"})),
-                        ClassAbi.of(recordClass(new String[] {"y", "I"}, new String[] {"x", "I"}))))
-                .isEqualTo(ClassAbi.Kind.ABI);
+        assertThat(ClassAbi.of(recordClass(new String[] {"y", "I"}, new String[] {"x", "I"})))
+                .isNotEqualTo(ClassAbi.of(recordClass(new String[] {"x", "I"}, new String[] {"y", "I"})));
     }
 
     @Test
     void permits_change_is_abi() {
-        assertThat(ClassAbi.classify(ClassAbi.of(sealedClass("A")), ClassAbi.of(sealedClass("B"))))
-                .isEqualTo(ClassAbi.Kind.ABI);
+        assertThat(ClassAbi.of(sealedClass("B"))).isNotEqualTo(ClassAbi.of(sealedClass("A")));
     }
 
     @Test
@@ -105,14 +90,12 @@ class ClassAbiTest {
 
     @Test
     void annotation_value_change_is_abi() {
-        assertThat(ClassAbi.classify(ClassAbi.of(classWithAnn(1)), ClassAbi.of(classWithAnn(2))))
-                .isEqualTo(ClassAbi.Kind.ABI);
+        assertThat(ClassAbi.of(classWithAnn(2))).isNotEqualTo(ClassAbi.of(classWithAnn(1)));
     }
 
     @Test
     void module_info_export_change_is_abi() {
-        assertThat(ClassAbi.classify(ClassAbi.of(moduleInfo("a")), ClassAbi.of(moduleInfo("b"))))
-                .isEqualTo(ClassAbi.Kind.ABI);
+        assertThat(ClassAbi.of(moduleInfo("b"))).isNotEqualTo(ClassAbi.of(moduleInfo("a")));
     }
 
     private static byte[] classWithIntConst(int v) {

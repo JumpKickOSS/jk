@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime.base;
 
-import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.host.Log;
-import cc.jumpkick.lock.ManifestPaths;
-import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.plugin.manifest.PluginContributions;
 import java.nio.file.FileSystems;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.util.ArrayList;
@@ -31,10 +25,6 @@ public final class FormatExclusions {
     /** Excludes nothing until {@link #globs} or {@link #generated} adds to it. */
     public FormatExclusions() {}
 
-    private FormatExclusions(Path root, List<String> excludeGlobs) {
-        globs(root, excludeGlobs);
-    }
-
     /** Adds the {@code [format] exclude} globs of the manifest in {@code dir}. */
     public FormatExclusions globs(Path dir, List<String> excludeGlobs) {
         Path base = dir.toAbsolutePath().normalize();
@@ -47,51 +37,6 @@ public final class FormatExclusions {
     public FormatExclusions generated(Path dir) {
         roots.add(dir.toAbsolutePath().normalize());
         return this;
-    }
-
-    /** {@code format}'s globs over {@code root}, and no generated roots yet. */
-    public static FormatExclusions of(Path root, JkBuild.FormatConfig format) {
-        return new FormatExclusions(root, format.exclude());
-    }
-
-    /** The exclusions of the tree at {@code root}: its own {@code [format]} table, when it has a manifest. */
-    static FormatExclusions forRoot(Path root) {
-        Path manifest = ManifestPaths.manifestIn(root);
-        if (!Files.isRegularFile(manifest)) return new FormatExclusions(root, List.of());
-        try {
-            return of(root, JkBuildParser.parse(manifest).format());
-        } catch (Exception e) {
-            Log.debug("format exclusions: unreadable " + manifest + ": " + e.getMessage());
-            return new FormatExclusions(root, List.of());
-        }
-    }
-
-    /** Adds the generated roots of the module at {@code moduleDir}, read from {@code build}. */
-    public FormatExclusions module(Path moduleDir, JkBuild build) {
-        Path dir = moduleDir.toAbsolutePath().normalize();
-        for (String rel : build.build().generatedSrc())
-            roots.add(dir.resolve(rel).normalize());
-        try {
-            for (PluginContributions.SourceRoot r : PluginContributions.sourceRoots(build, moduleDir)) {
-                if (r.generated()) roots.add(dir.resolve(r.dir()).normalize());
-            }
-        } catch (RuntimeException e) {
-            // A plugin that cannot be read contributes no roots to this module's build either.
-            Log.debug("format exclusions: plugin roots of " + moduleDir + ": " + e.getMessage());
-        }
-        return this;
-    }
-
-    /** Adds the generated roots of the module whose manifest sits in {@code moduleDir}, if it parses. */
-    FormatExclusions moduleIn(Path moduleDir) {
-        Path manifest = ManifestPaths.manifestIn(moduleDir);
-        if (!Files.isRegularFile(manifest)) return this;
-        try {
-            return module(moduleDir, JkBuildParser.parse(manifest));
-        } catch (Exception e) {
-            Log.debug("format exclusions: unreadable " + manifest + ": " + e.getMessage());
-            return this;
-        }
     }
 
     /** Whether {@code file} is a source jk leaves as it is. */

@@ -61,21 +61,18 @@ class ActionKeyTest {
         Path lib = ws.resolve("target/lib/classes/main");
         Path app = ws.resolve("target/app/classes/main");
 
-        String ql = ActionKey.qualifiedTaskId("compile-main", lib);
-        assertThat(ql).startsWith("compile-main@");
-        assertThat(ql).isNotEqualTo(ActionKey.qualifiedTaskId("compile-main", app));
-        assertThat(ql).isEqualTo(ActionKey.qualifiedTaskId("compile-main", lib));
-        assertThat(ql).isNotEqualTo(ActionKey.qualifiedTaskId("compile-test", lib));
+        String ql = ActionKey.taskTag(lib);
+        assertThat(ql).isNotEqualTo(ActionKey.taskTag(app));
+        assertThat(ql).isEqualTo(ActionKey.taskTag(lib));
         // The module dir itself (a guard lane's tag) resolves to the same workspace root.
-        assertThat(ActionKey.qualifiedTaskId("guard", ws.resolve("lib")))
-                .isNotEqualTo(ActionKey.qualifiedTaskId("guard", ws.resolve("app")));
+        assertThat(ActionKey.taskTag(ws.resolve("lib"))).isNotEqualTo(ActionKey.taskTag(ws.resolve("app")));
 
         Path other = module(tempDir.resolve("other"));
         Files.writeString(
                 other.resolve("jk-lock.toml"), "version = 1\nproject-id = \"fedcba9876543210fedcba9876543210\"\n");
-        assertThat(ActionKey.qualifiedTaskId("compile-main", other.resolve("target/classes/main")))
+        assertThat(ActionKey.taskTag(other.resolve("target/classes/main")))
                 .as("another project's identical relative output is another pointer")
-                .isNotEqualTo(ActionKey.qualifiedTaskId("compile-main", tempDir.resolve("ws/target/classes/main")));
+                .isNotEqualTo(ActionKey.taskTag(tempDir.resolve("ws/target/classes/main")));
 
         Path bare = tempDir.resolve("nowhere/target/classes/main");
         assertThat(ActionKey.taskTag(bare)).isEqualTo(ActionKey.checkoutTag(bare));
