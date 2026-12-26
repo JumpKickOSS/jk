@@ -120,9 +120,10 @@ saying why, when the POMs show any of these:
 
 - a dependency, extension, plugin or parent on a SNAPSHOT or version range that the reactor does not
   build itself: the local repository's copy can change under the same key;
-- a plugin that reads what no key holds (buildnumber, git-commit-id, jgitver).
+- a plugin that reads what no key holds (buildnumber, git-commit-id, jgitver);
+- a parent POM that a `relativePath` takes from outside the build's root: no input names it.
 
-Not seen: what a parent or BOM from outside the reactor declares, and a plugin that reads a file
+Not seen: what a parent or BOM from a repository declares, and a plugin that reads a file
 outside the tree. Maven reads those and jk does not; that limit belongs to this depth, and
 `jk test --rerun` and `jk build --force` run Maven regardless.
 
@@ -302,5 +303,11 @@ against `jk test --offline`, five alternated triples with the branch's base, loa
 **Not built:** a `gradle` toolchain kind (a machine with neither wrapper nor Gradle fails naming
 where jk looked and `gradle wrapper`); climbing from a project directory to the build's root
 (JK-X2YXF); Gradle Java toolchain provisioning offline (a build whose toolchain JDK is missing asks
-the network as Gradle does); `ORG_GRADLE_PROJECT_*` variables in the key (JK-27QZP); composite
-builds (`includeBuild`) beyond reading their files as tree inputs; `jk run`; the exact graph tier.
+the network as Gradle does); composite builds (`includeBuild`) beyond reading
+the files of the ones in the tree as tree inputs; `jk run`; the exact graph tier.
+
+**Outside the build's root** nothing is keyed, so a pass of a build that reads there is not kept
+(`gradle:uncacheable` names the script and the path): an included build, a script applied `from`, a
+`projectDir`, `includeFlat`, or any `../` path in a script that leads out, a URL applied from, and one of
+the first three whose path the script computes. A variable the scripts read themselves
+(`System.getenv`) is not seen.

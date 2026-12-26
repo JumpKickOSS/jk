@@ -2,10 +2,12 @@
 package cc.jumpkick.asyncapi;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.generate.GeneratorEntry;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.plugin.PluginConfig;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -14,6 +16,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** AsyncAPI documents as the JSON Schemas of their payloads, and the classes jsonschema2pojo makes of them. */
 class AsyncApiMainTest {
@@ -170,7 +174,8 @@ class AsyncApiMainTest {
                             message OrderShipped { int64 id = 1; }
                 """);
 
-        List<Path> written = AsyncApiMain.extract(doc, tmp.resolve("json"), null, tmp.resolve("proto"));
+        List<Path> written =
+                AsyncApiMain.extract(new Documents(doc, false), tmp.resolve("json"), null, tmp.resolve("proto"));
 
         assertThat(written).containsExactly(tmp.resolve("proto/ordershipped.proto"));
         assertThat(Files.readString(written.getFirst())).contains("message OrderShipped");
@@ -185,11 +190,124 @@ class AsyncApiMainTest {
         assertThat(entry.stepName()).isEqualTo("generate-asyncapi");
         assertThat(entry.inputs()).containsExactly("src/main/asyncapi/asyncapi.yaml");
         assertThat(entry.args())
-                .containsExactly("-t", "${out}", "-a", "JACKSON", "-p", "com.acme", "-303", "-D", "--", "${inputs}");
+                .containsExactly(
+                        "-t",
+                        "${out}",
+                        "-a",
+                        "JACKSON",
+                        "-p",
+                        "com.acme",
+                        "-303",
+                        "-D",
+                        "--module",
+                        "${module.dir}",
+                        "--",
+                        "${inputs}");
+        assertThat(entry.reads())
+                .as("the directory the document's references may name files in is keyed")
+                .containsExactly("src/main/asyncapi");
         assertThat(entry.classpath()).hasSize(2);
         assertThat(AsyncApiPreset.entry(new PluginConfig("asyncapi", Map.of("avro", "1.12.2")), List.of())
                         .args())
                 .contains(AsyncApiMain.AVRO);
+    }
+
+    /**
+     * A document split over files: a message, its payload and that payload's own schemas each in
+     * another one, every reference read from the file it is in.
+     */
+    @Test
+    void references_into_other_files_are_followed(@TempDir Path tmp) throws Exception {
+        Path dir = split(tmp);
+        Path out = tmp.resolve("gen");
+
+        AsyncApiMain.main(new String[] {
+            "-t",
+            out.toString(),
+            "-p",
+            "com.acme",
+            "-D",
+            "--",
+            dir.resolve("asyncapi.yaml").toString()
+        });
+
+        Path classes = out.resolve("com/acme");
+        assertThat(Files.readString(classes.resolve("Order.java")))
+                .contains("private Money total;")
+                .contains("private Address shipTo;");
+        assertThat(Files.readString(classes.resolve("Money.java"))).contains("private Integer cents;");
+        assertThat(Files.readString(classes.resolve("Address.java"))).contains("private String street;");
+        assertThat(Files.readString(classes.resolve("Money2.java")))
+                .as("the document's own Money keeps its name")
+                .contains("private String iso;");
+    }
+
+    private static Path split(Path tmp) throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("api"));
+        Files.writeString(dir.resolve("asyncapi.yaml"), """
+                asyncapi: 3.0.0
+                info: { title: Orders, version: 1.0.0 }
+                channels:
+                  orders:
+                    messages:
+                      orderCreated: { $ref: './messages/orders.yaml#/created' }
+                components:
+                  schemas:
+                    Money: { type: object, properties: { cents: { type: integer } } }
+                """);
+        Files.createDirectories(dir.resolve("messages"));
+        Files.writeString(dir.resolve("messages/orders.yaml"), """
+                created:
+                  payload: { $ref: '../order.json' }
+                """);
+        Files.writeString(dir.resolve("order.json"), """
+                {"type": "object", "properties": {
+                  "total": {"$ref": "asyncapi.yaml#/components/schemas/Money"},
+                  "price": {"$ref": "common.yaml#/Money"},
+                  "shipTo": {"$ref": "#/definitions/address"}},
+                 "definitions": {"address": {"type": "object", "properties": {"street": {"type": "string"}}}}}
+                """);
+        Files.writeString(
+                dir.resolve("common.yaml"), "Money: { type: object, properties: { iso: { type: string } } }\n");
+        return dir;
+    }
+
+    /** What the step is not keyed on is refused by name, never read. */
+    @ParameterizedTest
+    @CsvSource({
+        "https://example.com/order.json, names a URL",
+        "../elsewhere/order.json, leaves the document's directory",
+        "./gone.json, there is no",
+        "common.yaml#/Nothing, names nothing in",
+    })
+    void a_reference_that_cannot_be_keyed_is_refused(String ref, String why, @TempDir Path tmp) throws Exception {
+        Path dir = split(tmp);
+        Files.createDirectories(tmp.resolve("elsewhere"));
+        Files.writeString(tmp.resolve("elsewhere/order.json"), "{}");
+        Files.writeString(
+                dir.resolve("messages/orders.yaml"),
+                "created: { payload: { $ref: '" + "%s' } }\n".formatted(ref.startsWith("https") ? ref : "../" + ref));
+
+        assertThatThrownBy(() -> AsyncApiMain.extract(dir.resolve("asyncapi.yaml"), tmp.resolve("out")))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining(why)
+                .hasMessageContaining(ref);
+    }
+
+    /** The module's root is no input of the step: a document there refers to no other file. */
+    @Test
+    void a_document_at_the_module_s_root_names_no_other_file(@TempDir Path tmp) throws Exception {
+        Path dir = split(tmp);
+        assertThatThrownBy(() -> AsyncApiMain.main(new String[] {
+                    "-t",
+                    tmp.resolve("gen").toString(),
+                    "--module",
+                    dir.toString(),
+                    "--",
+                    dir.resolve("asyncapi.yaml").toString()
+                }))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("the document lies at the module's root");
     }
 
     @Test

@@ -323,6 +323,31 @@ class SuiteReadsTest {
                 .contains(tool.toString());
     }
 
+    /** The script an interpreter runs is read by the child, which records nothing: it is a file the run read. */
+    @Test
+    void a_script_a_program_was_given_is_read(@TempDir Path tmp) throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("my scripts"));
+        Path script = Files.writeString(dir.resolve("tool.sh"), "exit 0\n");
+        Path other = Files.writeString(dir.resolve("other.sh"), "exit 0\n");
+        String[][] starts = {
+            {"/bin/sh " + script, null},
+            {"sh -e " + script + " " + other, null},
+            {"sh tool.sh other.sh", dir.toString()},
+            {"python3 ../my scripts/tool.sh", dir.toString()},
+        };
+        for (String[] start : starts) {
+            DiscoveryRules.Recording seen = new DiscoveryRules.Recording(tmp, tmp, f -> true);
+            seen.event("jdk.ProcessStart", 1, start);
+            assertThat(seen.files()).as(start[0]).containsExactly(script);
+        }
+
+        DiscoveryRules.Recording made = new DiscoveryRules.Recording(tmp, tmp, f -> true);
+        made.event("jdk.FileWrite", 1, new String[] {script.toString()});
+        made.event("jdk.ProcessStart", 2, starts[0]);
+        made.event("jdk.ProcessStart", 3, new String[] {"sh -c exit 0", dir.toString()});
+        assertThat(made.files()).as("a script the run wrote is its own").isEmpty();
+    }
+
     @Test
     void a_discovered_set_covers_a_run_that_read_nothing_new() {
         Path a = Path.of("/w/a.txt");

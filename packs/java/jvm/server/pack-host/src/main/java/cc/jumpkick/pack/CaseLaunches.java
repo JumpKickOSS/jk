@@ -333,6 +333,8 @@ final class CaseLaunches {
                 MiniJson.write(new ArrayList<Object>(jvms.moduleJvm())),
                 "jvmModules",
                 JvmModules.token(a.b, a.m.dir()),
+                "stepTools",
+                a.testJvmTools.token(),
                 "fork",
                 jvms.fork().token(),
                 // A JVM per N classes changes what a class shares with the others: its own key.
@@ -376,6 +378,8 @@ final class CaseLaunches {
                 JvmModules.spec(JvmModules.of(a.b, a.m.dir())),
                 PluginProvided.SPEC,
                 a.provided.testRuntime().spec(),
+                StepJvmArgs.SPEC,
+                a.testJvmTools.spec(),
                 "trailingJvmArgs",
                 new ArrayList<Object>(jvms.fork().trailing()),
                 "jvms",

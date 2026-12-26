@@ -57,7 +57,10 @@ public interface TaskContribution {
 
     /**
      * Append to the module's test runtime classpath: a declared output dir, or a declared output
-     * file whose non-blank lines are absolute classpath entries (jars the step located, not wrote).
+     * file whose non-blank lines are classpath entries (jars the step located, not wrote). A line
+     * names a jar inside one of the step's tools as <code>${extra:&lt;artifact&gt;}/…</code>, which
+     * each run resolves to where that tool lies on its machine; an absolute path is only right in
+     * a step that declares {@link In#location}.
      */
     TaskContribution contributesTestClasspath(String relPath);
 
@@ -66,7 +69,8 @@ public interface TaskContribution {
      * appends, one argument each, to every test JVM it forks for the module — after jk's tuning
      * and before the module's own {@code [java.test] jvm-args}, so a flag the module sets wins. How a
      * TEST-window step hands a framework's bootstrap a file it wrote ({@code
-     * -Dframework.model.path=…}) or the limits that framework's tests need.
+     * -Dframework.model.path=…}) or the limits that framework's tests need. Its lines name paths as
+     * {@link #contributesTestClasspath}'s do.
      */
     TaskContribution contributesTestJvmArgs(String relFile);
 

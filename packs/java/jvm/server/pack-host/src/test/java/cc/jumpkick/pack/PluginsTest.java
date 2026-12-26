@@ -12,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -241,7 +243,7 @@ class PluginsTest {
     private static final TaskDecl TEST_MODEL = new TaskDecl(
             "quarkus-test-model",
             List.of(),
-            List.of("classes", "test-runtime-entries", "config", "repositories"),
+            List.of("classes", "test-runtime-entries", "config", "repositories", "location"),
             List.of("test-model"),
             List.of(),
             List.of(),
@@ -322,5 +324,24 @@ class PluginsTest {
         TaskDecl cycle = step(List.of("classes"), List.of("gen"), List.of("gen"), List.of(), List.of(), null);
         assertThat(Plugins.check(cycle)).isFalse();
         assertThat(unsupported(cycle)).contains("reads classes");
+    }
+
+    /**
+     * Quarkus's test model names the checkout's classes and the stores' jars by absolute path: two
+     * checkouts of one module, or one with its tool elsewhere, are two keys.
+     */
+    @Test
+    void aStepThatReadsItsLocationIsKeyedOnIt(@TempDir Path one, @TempDir Path two) {
+        String here = places(TEST_MODEL, one, "/store/a");
+        assertThat(places(TEST_MODEL, one, "/store/a")).isEqualTo(here).contains(one.toString());
+        assertThat(places(TEST_MODEL, two, "/store/a")).isNotEqualTo(here);
+        assertThat(places(TEST_MODEL, one, "/store/b")).isNotEqualTo(here);
+        assertThat(places(AUGMENT, one, "/store/a")).isEmpty();
+    }
+
+    private static String places(TaskDecl step, Path root, String tool) {
+        List<String> keyed = new ArrayList<>();
+        StepPlaces.into(step, root, root.resolve("app"), Map.of("quarkus-bootstrap", tool), keyed);
+        return String.join("\n", keyed);
     }
 }

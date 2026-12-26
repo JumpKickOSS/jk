@@ -9,22 +9,61 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The JVM arguments a member's plugin steps hand every test JVM ({@code contributesTestJvmArgs}:
  * Quarkus's test model writes {@code -Dquarkus-internal-test.serialized-app-model.path=…}): the
  * lines of each file an input of role {@link Plugins#ROLE_TEST_JVM_ARGS} names, below the step
  * output that input resolved to, in the order the plan gave them. They come after the module's
- * own {@code [java.test] jvm-args}, as jk's engine adds them. A file the plan names and the step did
+ * own {@code [java.test] jvm-args}, as jk's engine adds them. A line names one of the step's tools
+ * as <code>${extra:&lt;artifact&gt;}</code>: where it lies is this machine's, and the file may have
+ * been written on another. A file the plan names and the step did
  * not write fails the run: a test JVM without its model would bootstrap a different application.
  */
 final class StepJvmArgs {
 
     private StepJvmArgs() {}
+
+    /** The spec key of the tools' paths. */
+    static final String SPEC = "stepTools";
+
+    private static final Pattern EXTRA = Pattern.compile("\\$\\{extra:([A-Za-z0-9._-]+)}");
+
+    /**
+     * The tools of the steps that feed the test JVMs: their paths for the run, and their contents
+     * for its key, since a line that names one says neither.
+     */
+    static final class Tools {
+        private final Map<String, Object> paths = new LinkedHashMap<>();
+        private final Set<String> contents = new TreeSet<>();
+
+        /** Adds a step's tools: {@code extras} by name, and their lines among what the step is {@code keyed} by. */
+        void add(Map<String, Object> extras, List<String> keyed) {
+            paths.putAll(extras);
+            for (String line : keyed) if (line.startsWith(Plugins.TOOL)) contents.add(line);
+        }
+
+        /** The spec's value, null without tools. */
+        @Nullable
+        Map<String, Object> spec() {
+            return paths.isEmpty() ? null : new LinkedHashMap<>(paths);
+        }
+
+        /** The key's value, null without tools. */
+        @Nullable
+        String token() {
+            return contents.isEmpty() ? null : String.join("\n", contents);
+        }
+    }
 
     /**
      * The spec's {@code jvmArgs} (the plan's), then what the member's plugin steps hand every test
@@ -32,7 +71,8 @@ final class StepJvmArgs {
      * JvmModules#testArgs}).
      */
     static List<String> after(Map<String, Object> spec, PackWorkerMain.Exec x, Collection<String> cp) {
-        List<String> out = after(J.strs(spec, "jvmArgs"), x);
+        List<String> out = new ArrayList<>(J.strs(spec, "jvmArgs"));
+        out.addAll(lines(x, spec, Plugins.ROLE_TEST_JVM_ARGS, "arguments"));
         out.addAll(JvmModules.testArgs(spec, cp));
         return out;
     }
@@ -48,18 +88,19 @@ final class StepJvmArgs {
         Set<String> out = new LinkedHashSet<>();
         for (Path p : x.inputs("classpath")) out.add(p.toString());
         for (Path p : PluginProvided.paths(spec)) out.add(p.toString());
-        out.addAll(lines(x, Plugins.ROLE_TEST_CLASSPATH, "classpath"));
+        out.addAll(lines(x, spec, Plugins.ROLE_TEST_CLASSPATH, "classpath"));
         return new ArrayList<>(out);
     }
 
     /** The non-blank lines of each file the inputs of {@code role} name below their step outputs, in order. */
-    private static List<String> lines(PackWorkerMain.Exec x, String role, String what) {
+    private static List<String> lines(PackWorkerMain.Exec x, Map<String, Object> spec, String role, String what) {
+        Map<String, Object> tools = J.map(spec, SPEC);
         List<String> out = new ArrayList<>();
         for (Map.Entry<String, Path> e : x.named(role).entrySet()) {
             Path file = e.getValue().resolve(e.getKey());
             try {
                 for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                    if (!line.isBlank()) out.add(line.strip());
+                    if (!line.isBlank()) out.add(here(line.strip(), tools));
                 }
             } catch (IOException ex) {
                 throw new UncheckedIOException("a plugin step's test JVM " + what + " is missing at " + file, ex);
@@ -68,11 +109,15 @@ final class StepJvmArgs {
         return out;
     }
 
-    /** {@code jvmArgs} (the plan's), then what the member's plugin steps hand every test JVM. */
-    static List<String> after(List<String> jvmArgs, PackWorkerMain.Exec x) {
-        List<String> out = new ArrayList<>(jvmArgs);
-        out.addAll(lines(x, Plugins.ROLE_TEST_JVM_ARGS, "arguments"));
-        return out;
+    /** {@code line} with each tool it names where {@code tools} says it lies. */
+    private static String here(String line, Map<String, Object> tools) {
+        return EXTRA.matcher(line).replaceAll(m -> {
+            Object path = tools.get(m.group(1));
+            if (path == null)
+                throw new IllegalStateException(
+                        "a plugin step's test JVM line names " + m.group(1) + ", no tool of the step: " + line);
+            return Matcher.quoteReplacement(String.valueOf(path));
+        });
     }
 
     /**

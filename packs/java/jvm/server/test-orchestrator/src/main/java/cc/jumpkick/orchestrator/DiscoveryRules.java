@@ -132,7 +132,7 @@ public final class DiscoveryRules {
             "jdk.FileWrite",
             List.of("path"),
             "jdk.ProcessStart",
-            List.of("command"),
+            List.of("command", "directory"),
             "jdk.SocketRead",
             List.of("host", "address"),
             "jdk.SocketWrite",
@@ -142,9 +142,9 @@ public final class DiscoveryRules {
 
     /**
      * What one run's recordings say, event by event ({@link #EVENTS}): the files the run read or
-     * wrote that {@code candidate} accepts, the programs it started and the hosts past this one it
-     * reached. Relative paths resolve against {@code cwd}; a file it both read and wrote is judged by
-     * {@link FirstTouches#inputs} against {@code workspace}.
+     * wrote that {@code candidate} accepts, the script each program it started was given, the programs
+     * and the hosts past this one it reached. Relative paths resolve against {@code cwd}; a file it
+     * both read and wrote is judged by {@link FirstTouches#inputs} against {@code workspace}.
      */
     public static final class Recording {
         private final Path cwd;
@@ -175,7 +175,13 @@ public final class DiscoveryRules {
                     // The program, not its arguments: a pid or a temp path in them would
                     // make every run's command new.
                     String command = values[0];
-                    if (command != null && !command.isBlank()) commands.add(executable(command));
+                    if (command == null || command.isBlank()) return;
+                    String program = executable(command);
+                    commands.add(program);
+                    Path ranIn = resolve(cwd, values[1]);
+                    Path script = script(command, program, ranIn != null ? ranIn : cwd);
+                    if (script != null && (touched.holds(script) || candidate.test(script)))
+                        touched.read(script, atNanos);
                 }
                 case "jdk.SocketRead", "jdk.SocketWrite" -> {
                     if (!local(values[1])) hosts.add(hostName(values[0], values[1]));
@@ -555,6 +561,44 @@ public final class DiscoveryRules {
             if (namesProgram(words)) return hostSpelling(words);
         }
         return hostSpelling(namesProgram(c) ? c : c.substring(0, space));
+    }
+
+    /**
+     * The first argument of a recorded command line that names a file, from the directory it ran in:
+     * the script of {@code sh -e tool.sh} or {@code python tool.py}, the jar of {@code java -jar},
+     * which the program reads in a process no recording sees. Null when none does. Only the first:
+     * what follows it is the script's own, an output it writes as often as an input. Words are
+     * joined as {@link #executable} finds them, a few at a time ({@link #SCRIPT_WORDS}): a long
+     * command line costs no more than a short one.
+     */
+    static @Nullable Path script(String command, String program, Path ranIn) {
+        String c = command.strip();
+        // Windows names a program without its .exe, and hostSpelling keeps the length.
+        String rest =
+                c.length() > program.length() ? c.substring(program.length()).strip() : "";
+        int from = 0;
+        for (int args = 0; args < SCRIPT_ARGS && from < rest.length(); args++, from = next(rest, from)) {
+            if (rest.charAt(from) == '-' || rest.charAt(from) == ' ') continue;
+            int to = from;
+            for (int words = 0; words < SCRIPT_WORDS && to < rest.length(); words++) {
+                to = rest.indexOf(' ', to + 1);
+                if (to < 0) to = rest.length();
+                Path f = resolve(ranIn, rest.substring(from, to));
+                if (f != null && Files.isRegularFile(f)) return f;
+            }
+        }
+        return null;
+    }
+
+    /** How many arguments {@link #script} looks at, and how many words it joins to one path. */
+    private static final int SCRIPT_ARGS = 16;
+
+    private static final int SCRIPT_WORDS = 4;
+
+    /** Where the word after the one at {@code from} begins; the end when there is none. */
+    private static int next(String words, int from) {
+        int space = words.indexOf(' ', from);
+        return space < 0 ? words.length() : space + 1;
     }
 
     private static boolean namesProgram(String words) {

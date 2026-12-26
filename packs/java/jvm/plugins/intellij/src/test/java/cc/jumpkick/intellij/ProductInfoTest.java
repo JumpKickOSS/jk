@@ -21,7 +21,7 @@ class ProductInfoTest {
                 .plugin("com.intellij.java", "java", "<idea-plugin/>")
                 .write();
         ProductInfo info = ProductInfo.read(ide, ProductInfo.hostOs(), ProductInfo.hostArch());
-        String home = ide.toAbsolutePath().normalize().toString();
+        String home = "${extra:intellij-ide}";
 
         assertThat(info.buildNumber()).isEqualTo("262.10968.63");
         assertThat(info.jvmArgs())

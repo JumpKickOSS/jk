@@ -99,6 +99,6 @@ class QuarkusPlatformPropertiesTest {
         assertThat(manifest)
                 .contains("artifact   = \"" + QuarkusPlugin.PLATFORM_PROPS_EXTRA + "\"")
                 .contains("coordinate = \"io.quarkus.platform:quarkus-bom-quarkus-platform-properties"
-                        + ":^${config.version}!properties\"");
+                        + ":${config.version}!properties\"");
     }
 }
