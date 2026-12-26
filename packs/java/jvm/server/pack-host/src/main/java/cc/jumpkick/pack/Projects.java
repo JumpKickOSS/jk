@@ -74,6 +74,7 @@ final class Projects {
     Map<String, Object> templates(Map<String, Object> p) {
         String lang = J.str(p, "lang");
         String dir = J.str(p, "dir");
+        NewProjectOps.cloneCatalogues();
         List<Path> roots = dir == null
                 ? Giter8TemplateIndex.defaultSearchRoots(List.of())
                 : Giter8TemplateIndex.searchRoots(Path.of(dir));

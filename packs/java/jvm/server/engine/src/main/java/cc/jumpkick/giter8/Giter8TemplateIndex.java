@@ -7,6 +7,7 @@ import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.scaffold.NewProjectStep;
+import cc.jumpkick.templates.OfficialTemplatesFreshen;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -192,6 +193,9 @@ public final class Giter8TemplateIndex {
         List<Path> roots = new ArrayList<>();
         String env = BuildEnv.get("JK_TEMPLATES");
         if (env != null && !env.isBlank()) roots.add(Path.of(env));
+        // The catalogues configured now before whatever else the store holds: a clone of one at an
+        // earlier revision stays there and must not answer for it.
+        roots.addAll(OfficialTemplatesFreshen.clones());
         roots.add(JkDirs.templates());
         if (extras != null) {
             for (Path p : extras) {

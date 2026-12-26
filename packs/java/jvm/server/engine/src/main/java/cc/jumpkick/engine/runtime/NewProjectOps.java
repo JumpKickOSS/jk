@@ -379,6 +379,7 @@ public final class NewProjectOps {
     private static Located locate(String ref, @Nullable String lang, Path cwd) throws IOException {
         Optional<Path> local = localTemplate(ref, cwd);
         if (local.isPresent()) return new Located(local.get(), Optional.empty(), null, true);
+        if (!ref.contains("://")) cloneCatalogues();
         Optional<TemplateSpec> spec = resolveIndexed(ref, lang, cwd);
         if (spec.isEmpty() && fetchFrameworkPlugin(ref)) spec = resolveIndexed(ref, lang, cwd);
         if (spec.isPresent() && inJar(spec.get())) {
@@ -393,6 +394,17 @@ public final class NewProjectOps {
         // honored identically on cold and warm caches.
         if (spec.isEmpty()) spec = resolveIndexed(ref, lang, cwd);
         return new Located(root, spec, null, false);
+    }
+
+    /**
+     * Clone the catalogues {@code [templates]} names that this machine has no clone of: they are
+     * read before the templates the packs ship, so a name both have must not find the shipped one
+     * only because nothing asked for the catalogue yet.
+     */
+    public static void cloneCatalogues() {
+        if (OfficialTemplatesFreshen.cloneMissingQuiet(s -> Log.warn(s), ProxyEnvironment.ambient()::gitHttpProxy)) {
+            Giter8TemplateIndex.invalidate();
+        }
     }
 
     /**
