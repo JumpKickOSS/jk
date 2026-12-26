@@ -112,7 +112,7 @@ func TestJavaWorkspaceProcessor(t *testing.T) {
 		"proc/src/main/java/proc/EchoProcessor.java": echoProcessor,
 		"proc/src/main/resources/META-INF/services/javax.annotation.processing.Processor": "proc.EchoProcessor\n",
 		"app/jk.toml": "[java.application]\nmain = \"app.Main\"\nlib-dir = \"lib\"\n\n[java.dependencies]\necho.workspace = true\n\n" +
-			"[java.processor-dependencies]\nproc.workspace = true\n\n" + junitDeps,
+			"[java.processor-dependencies]\nproc.workspace = true\nlombok = \"1.18.48\"\n\n" + junitDeps,
 		"app/src/main/resources/META-INF/words.txt": "one\n",
 		"app/src/main/java/app/Main.java":           "package app;\n\n@proc.Echo\npublic class Main {\n    public static void main(String[] a) {}\n\n    public static String words() {\n        return MainWords.WORDS;\n    }\n}\n",
 		"app/src/fixtures/java/app/Fix.java":        "package app;\n\n@proc.Echo\npublic class Fix {\n    public static String words() {\n        return FixWords.WORDS;\n    }\n}\n",
