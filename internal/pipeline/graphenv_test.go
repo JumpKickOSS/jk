@@ -98,8 +98,11 @@ func TestGraphFactsKeepAcrossEnvironmentsThatResolveAlike(t *testing.T) {
 	// A go env -w file in the agent's HOME that sets a build tag: its settings differ, so the
 	// facts are set aside until its pass lands, and the answer says why.
 	goenv := filepath.Join(agent["XDG_CONFIG_HOME"], "go", "env")
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		goenv = filepath.Join(agent["APPDATA"], "go", "env")
+	case "darwin":
+		goenv = filepath.Join(agent["HOME"], "Library", "Application Support", "go", "env")
 	}
 	writeFiles(t, filepath.Dir(goenv), map[string]string{"env": "GOFLAGS=-tags=other\n"})
 	// A new environment (the identity is asked of the pack once per distinct one).

@@ -47,6 +47,14 @@ jobs:
       - name: Checks
         shell: bash
         run: scripts/ci/checks.sh
+      # The checks run with -short, which leaves these out: where the go command keeps its settings
+      # differs by OS.
+      - name: Go's own settings on this OS
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          go test ./internal/gopack ./internal/pipeline -run '^(TestEnvIdentityIsTheResolvedGoEnv|TestGraphFactsKeepAcrossEnvironmentsThatResolveAlike)$' -count=1 -v | tee "$RUNNER_TEMP/goenv.log"
+          [ "$(grep -c '^--- PASS: ' "$RUNNER_TEMP/goenv.log")" = 2 ]
 
   e2e:
     name: e2e (${{ matrix.part }})
