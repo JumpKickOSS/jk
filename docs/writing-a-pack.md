@@ -52,7 +52,7 @@ host's kind, each pinned by sha256, which jkd downloads, verifies and installs i
 store itself when nothing satisfies `toolchainRequest` (the same identity and tree a
 `jk toolchain install` makes). They are also the kind's inline catalog entries, so
 `jk toolchain install <kind> <request>` needs no host. A relative `url` is joined to `baseUrl`, or
-to the value of the variable `baseUrlEnv` names when it is set (a mirror, a test's server):
+to the value of the variable `baseUrlEnv` names when the job's environment sets it (a mirror, a test's server):
 
 ```json
 {"source": "Acme Builds", "baseUrl": "https://example.org/dl/", "baseUrlEnv": "NODE_PACK_RUNTIME_URL",

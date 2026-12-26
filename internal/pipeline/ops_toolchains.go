@@ -234,7 +234,7 @@ func (p *Pipeline) toolchainInstall(ctx context.Context, in protocol.ToolchainsP
 			r.toolchain(pr)
 		}
 	}
-	inst, _, err := p.tools.Ensure(ctx, req, toolchain.InstallOptions{Progress: progress})
+	inst, _, err := p.tools.Ensure(ctx, req, toolchain.InstallOptions{Progress: progress, Mirror: p.mirror(ctx, in.Kind)})
 	mu.Lock()
 	r := rep
 	mu.Unlock()

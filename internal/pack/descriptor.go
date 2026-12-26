@@ -104,8 +104,8 @@ type Descriptor struct {
 //	}
 //
 // Entries are the protocol's catalog entries; every one carries its sha256. A relative url is
-// resolved against baseUrl, or against the value of the variable baseUrlEnv names when it is set
-// (a mirror, a test's server). Unknown fields are refused.
+// resolved against baseUrl, and downloaded from under the value of the variable baseUrlEnv names
+// when the job's environment sets it (a mirror, a test's server). Unknown fields are refused.
 type HostDownloads struct {
 	// Source names who publishes the builds, for the line that says what is downloaded.
 	Source     string                           `json:"source,omitempty"`
@@ -114,23 +114,37 @@ type HostDownloads struct {
 	Entries    []protocol.ToolchainCatalogEntry `json:"entries"`
 }
 
-// Resolved is the entries with their URLs absolute: a relative one joined to the base URL (the
-// variable's value when getenv has one, else baseUrl).
-func (h HostDownloads) Resolved(getenv func(string) string) []protocol.ToolchainCatalogEntry {
-	base := h.BaseURL
-	if h.BaseURLEnv != "" && getenv != nil {
-		if v := strings.TrimSpace(getenv(h.BaseURLEnv)); v != "" {
-			base = v
-		}
-	}
+// Resolved is the entries with their URLs absolute: a relative one joined to baseUrl.
+func (h HostDownloads) Resolved() []protocol.ToolchainCatalogEntry {
 	out := make([]protocol.ToolchainCatalogEntry, 0, len(h.Entries))
 	for _, e := range h.Entries {
-		if !strings.Contains(e.URL, "://") {
-			e.URL = strings.TrimSuffix(base, "/") + "/" + strings.TrimPrefix(e.URL, "/")
-		}
+		e.URL = joined(h.BaseURL, e.URL)
 		out = append(out, e)
 	}
 	return out
+}
+
+// Mirrored is where url, one of Resolved's, is downloaded from: under the value lookup has for
+// baseUrlEnv when the entry's url is relative and the variable is set. Any other url is itself.
+func (h HostDownloads) Mirrored(url string, lookup func(string) (string, bool)) string {
+	v, _ := lookup(h.BaseURLEnv)
+	if v = strings.TrimSpace(v); v == "" || h.BaseURLEnv == "" {
+		return url
+	}
+	for _, e := range h.Entries {
+		if joined(h.BaseURL, e.URL) == url {
+			return joined(v, e.URL)
+		}
+	}
+	return url
+}
+
+// joined is url, joined to base when it is relative.
+func joined(base, url string) string {
+	if strings.Contains(url, "://") {
+		return url
+	}
+	return strings.TrimSuffix(base, "/") + "/" + strings.TrimPrefix(url, "/")
 }
 
 // ReadHostDownloads reads and checks a HostDownloads file.
@@ -151,7 +165,7 @@ func ReadHostDownloads(path string) (*HostDownloads, error) {
 			return nil, fmt.Errorf("entry %d: version, platform, url and archive are required", i)
 		case len(e.SHA256) != 64 || strings.Trim(e.SHA256, "0123456789abcdef") != "":
 			return nil, fmt.Errorf("entry %d: sha256 %q is not 64 lower-case hex digits", i, e.SHA256)
-		case !strings.Contains(e.URL, "://") && h.BaseURL == "" && h.BaseURLEnv == "":
+		case !strings.Contains(e.URL, "://") && h.BaseURL == "":
 			return nil, fmt.Errorf("entry %d: url %q is relative and there is no baseUrl", i, e.URL)
 		}
 	}
