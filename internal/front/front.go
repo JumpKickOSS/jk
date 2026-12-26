@@ -304,9 +304,10 @@ type Front struct {
 	mcp  *mcp.Server
 	jobs *jobTracker
 
-	graphs *graphs
-	push   *anchorPush
-	agents *agentsService
+	graphs  *graphs
+	anchors *anchors.Service
+	push    *anchorPush
+	agents  *agentsService
 	// formTold holds the form notices of jobs MCP calls started until a tool's answer carries them.
 	formTold formNotices
 	apps     *apps // the run tool's apps, stopped with the front
@@ -322,6 +323,17 @@ type Front struct {
 }
 
 var _ daemon.Front = (*Front)(nil)
+
+// forgetGraph drops what is kept beside the graph of root, which was deleted (the graph service's
+// OnForget; only the cache passes registered at the end of the graph's part of Start delete one).
+func (f *Front) forgetGraph(root string) {
+	f.anchors.Forget(root)
+	f.push.forget(root)
+	if f.graphs.tests != nil {
+		f.graphs.tests.forget(root)
+		f.graphs.fresh.forget(root)
+	}
+}
 
 // Start starts the front: it mints or reads the token, binds the listener and serves. A failure to
 // bind is not fatal: the front reports it in daemon/status and serves nothing.
@@ -347,12 +359,27 @@ func Start(cfg Config) (*Front, error) {
 		}
 		budget, maxLoaded, ttl := cfg.Settings.Graph.ServiceConfig(cfg.MemoryLimit)
 		log.Info("graph memory", "budgetMiB", budget>>20, "maxLoaded", maxLoaded, "ttl", ttl)
-		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, StateKey: key, Store: cfg.GraphStore, StoreSwept: cfg.GraphStore != nil, Logger: log, OnRefresh: as.OnRefresh,
+		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, StateKey: key, Store: cfg.GraphStore, StoreSwept: cfg.GraphStore != nil, Logger: log, OnRefresh: as.OnRefresh, OnForget: f.forgetGraph,
 			ParseCommand: cfg.GraphParse, Extractors: cfg.GraphExtractors, MemoryBudget: budget, MaxLoaded: maxLoaded, IdleUnload: ttl},
 			cfg.GraphSource)
+		f.anchors = as
 		f.graphs = &graphs{svc: svc, stale: func(ctx context.Context, root, file string) string {
 			return as.ForFile(root, file, callform.Of(ctx))
 		}}
+		f.push = newAnchorPush(as, svc)
+		if cfg.Pipeline != nil {
+			if j := cfg.Pipeline.Journal(); j != nil {
+				// A run's results file is whole when it settles: the anchors section is the
+				// journal's to write (resultsTail), never appended after.
+				j.SetResultsTail(f.push.resultsTail)
+			}
+		}
+		if sk, ok := cfg.Pipeline.(interface{ StageKinds(string) []string }); ok && cfg.Pipeline != nil {
+			m := &mcpBackends{f: f}
+			f.graphs.tests = newTestCompiles(m, m, func() []string { return sk.StageKinds("test") }, log)
+			f.graphs.fresh = newFreshener(m, m, func() []string { return sk.StageKinds("test") }, log)
+			f.graphs.tests.envOf, f.graphs.fresh.envOf = f.graphs.svc.Env, f.graphs.svc.Env
+		}
 		if rp, ok := cfg.Pipeline.(interface{ AddCacheUser(pipeline.CacheUser) }); ok {
 			// The cache's retention pass deletes the graphs no longer graph-active (unused for 14
 			// days, or their root gone) and then what only they named; over the cache limit, the
@@ -370,20 +397,6 @@ func Start(cfg Config) (*Front, error) {
 					return freed
 				},
 				Evict: svc.EvictLRU})
-		}
-		f.push = newAnchorPush(as, svc)
-		if cfg.Pipeline != nil {
-			if j := cfg.Pipeline.Journal(); j != nil {
-				// A run's results file is whole when it settles: the anchors section is the
-				// journal's to write (resultsTail), never appended after.
-				j.SetResultsTail(f.push.resultsTail)
-			}
-		}
-		if sk, ok := cfg.Pipeline.(interface{ StageKinds(string) []string }); ok && cfg.Pipeline != nil {
-			m := &mcpBackends{f: f}
-			f.graphs.tests = newTestCompiles(m, m, func() []string { return sk.StageKinds("test") }, log)
-			f.graphs.fresh = newFreshener(m, m, func() []string { return sk.StageKinds("test") }, log)
-			f.graphs.tests.envOf, f.graphs.fresh.envOf = f.graphs.svc.Env, f.graphs.svc.Env
 		}
 		cfg.Daemon.SetGraph(f.graphs.reader())
 	}

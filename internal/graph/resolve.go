@@ -44,7 +44,7 @@ func (l *Linker) resolve() {
 		var edges []cedge
 		deps := make([]uint64, 0, len(ff.mentions))
 		var supers [][2]uint32
-		near := nearSet{quals: quals}
+		near := nearSet{path: p, quals: quals}
 		for i := range ff.mentions {
 			m := &ff.mentions[i]
 			if m.kind == mMember {
@@ -92,7 +92,7 @@ func (l *Linker) resolve() {
 		old := l.rd.resOf(fs.members)
 		var edges []cedge
 		var deps []uint64
-		near := nearSet{quals: quals}
+		near := nearSet{path: p, quals: quals}
 		for i := range ff.mentions {
 			m := &ff.mentions[i]
 			if m.kind != mMember {
@@ -158,7 +158,7 @@ func (l *Linker) resolveMention(fs *fileFacts, m *cmention, near *nearSet) ([]ce
 	switch m.kind.kind() {
 	case MentionName:
 		deps = []uint64{dep(depName, m.key)}
-		targets = l.filter(l.byName.ids(m.key, nil), m, from)
+		targets = l.filter(l.named(fs, m, near), m, from)
 		grade = Inferred
 		if len(targets) > 1 {
 			var plausible bool
@@ -169,6 +169,9 @@ func (l *Linker) resolveMention(fs *fileFacts, m *cmention, near *nearSet) ([]ce
 				}
 				grade = Ambiguous
 			}
+		}
+		if grade == Inferred && slices.ContainsFunc(targets, func(s uint32) bool { return l.foreign(fs, s, near) }) {
+			grade = Ambiguous
 		}
 	case MentionQualified:
 		deps = []uint64{dep(depQual, m.key)}
@@ -225,9 +228,94 @@ const MaxUniqueAmbiguous = 4
 // declarations it holds (a package clause) and of what it imports. Computed once per file and
 // resolve pass.
 type nearSet struct {
+	path  uint32 // the file
 	done  bool
 	list  []string
 	quals map[uint32]string // shared by a resolve pass: candidates' qualified names
+	// home is the symbol of the file's first declaration (zero when it has none), which stands
+	// for the namespace and package the file is in.
+	homed bool
+	home  Symbol
+}
+
+// homeOf fills near.home for fs.
+func (l *Linker) homeOf(fs *fileFacts, near *nearSet) Symbol {
+	if !near.homed {
+		near.homed = true
+		for i := range fs.decls {
+			if d := &fs.decls[i]; !d.local {
+				if s, err := ParseSymbol(l.strs.str(d.sym)); err == nil {
+					near.home = s
+				}
+				break
+			}
+		}
+	}
+	return near.home
+}
+
+// named is the declarations of m's name that fs may write, or all of them for a Hidden mention.
+func (l *Linker) named(fs *fileFacts, m *cmention, near *nearSet) []uint32 {
+	name := uint32(m.key)
+	out := l.byName.ids(nameKey(name, reachAny), nil)
+	for _, s := range l.byName.ids(nameKey(name, reachNamespace), nil) {
+		if m.hidden || sameNamespace(l.homeOf(fs, near), l.strs.str(s)) {
+			out = append(out, s)
+		}
+	}
+	for _, s := range l.byName.ids(nameKey(name, reachFile), nil) {
+		if m.hidden || slices.Contains(l.declaring(s), near.path) {
+			out = append(out, s)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out) // declared with two visibilities in two files
+}
+
+// sameNamespace reports whether symbol s is in home's namespace: the same scheme and the same
+// leading namespace descriptors.
+func sameNamespace(home Symbol, s string) bool {
+	sym, err := ParseSymbol(s)
+	return err == nil && !home.IsZero() && sym.Scheme == home.Scheme && slices.Equal(namespaces(sym), namespaces(home))
+}
+
+func namespaces(s Symbol) []string {
+	var out []string
+	for _, d := range s.Descriptors {
+		if d.Kind != Namespace {
+			break
+		}
+		out = append(out, d.Name)
+	}
+	return out
+}
+
+// foreign reports whether declaration s is in another package (module) than fs, one fs imports
+// nothing of: nothing shows the file's module can reach it, so a match by name is a guess
+// among modules. Symbols that name no package say nothing.
+func (l *Linker) foreign(fs *fileFacts, s uint32, near *nearSet) bool {
+	home := l.homeOf(fs, near)
+	sym, err := ParseSymbol(l.strs.str(s))
+	if err != nil || sym.Package == "" || home.Package == "" || sym.Package == home.Package && sym.Manager == home.Manager {
+		return false
+	}
+	t := l.strs
+	for i := range fs.mentions {
+		m := &fs.mentions[i]
+		if t.str(m.rel) == RelImport {
+			if x := t.str(m.text); x == sym.Package || strings.HasPrefix(x, sym.Package+"/") || strings.HasPrefix(x, sym.Package+".") {
+				return false
+			}
+		}
+	}
+	for i := range fs.refs {
+		if r := &fs.refs[i]; t.str(r.rel) == RelImport {
+			if to, err := ParseSymbol(t.str(r.to)); err == nil && to.Package == sym.Package {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // qualOf is symbol s's qualified name, memoized in near.quals.

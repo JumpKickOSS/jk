@@ -100,6 +100,15 @@ func newTestCompiles(jobs tools.Jobs, journal tools.Journal, testKinds func() []
 	return &testCompiles{jobs: jobs, journal: journal, testKinds: testKinds, log: log, poll: 250 * time.Millisecond, idleFor: time.Second, runs: map[string]*testRun{}}
 }
 
+// forget drops what is remembered of root, whose graph is gone; a run still going ends by itself.
+func (t *testCompiles) forget(root string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r := t.runs[root]; r != nil && !r.ended.IsZero() {
+		delete(t.runs, root)
+	}
+}
+
 // noBuild reports whether file p of root is one a passing background compile of the tests left
 // without facts: no build compiles it.
 func (t *testCompiles) noBuild(root, p string) bool {
@@ -407,12 +416,14 @@ func (t *testCompiles) run(root string, r *testRun) {
 			end("dropped: nothing to compile")
 			return
 		}
+		// The question's members alone, of what they need only what they read: their prerequisites'
+		// tests come with the rest.
 		members, goal := slices.Clone(r.members), "compile the tests for exact graph facts"
 		if len(first) > 0 {
 			members, goal = first, "compile the tests a graph question touches, for exact facts"
 		}
 		t.mu.Unlock()
-		spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal, Own: true}
+		spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, MembersOnly: len(first) > 0, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal, Own: true}
 		if t.envOf != nil {
 			spec.Env = t.envOf(root)
 		}

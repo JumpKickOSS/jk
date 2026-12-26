@@ -485,3 +485,44 @@ func TestMovedFileLine(t *testing.T) {
 		})
 	}
 }
+
+// The mentions a file's move and a type's list are applied with also in a file of CRLF lines, and
+// one after another where a line holds several: applying the first leaves the second to apply. One
+// on a line someone changed since is not.
+func TestAlsoOneMentionAfterAnother(t *testing.T) {
+	const old = "src/util/DateUtils.ts"
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{old: "export const d = 1;\n", "README.md": "one\r\nsee " + old + " and " + old + " here\r\nalso " + old + "\r\n"})
+	g := &moveGraphs{root: root}
+	jobs := &scriptedJobs{}
+	e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+	ask := func(also string) tools.RefactorResult {
+		t.Helper()
+		res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: "file:" + old, To: "src/d/DateUtils.ts", Also: also})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := ask("")
+	if len(res.Listed) != 3 || res.Listed[0].Text != "see "+old+" and "+old+" here" {
+		t.Fatalf("listed %+v", res.Listed)
+	}
+	for _, id := range []string{"c1", "c2"} {
+		if res := ask(id); res.IsError {
+			t.Fatalf("%s: %s", id, res.Text)
+		}
+	}
+	if got, want := readTree(t, root, "README.md"), "one\r\nsee src/d/DateUtils.ts and src/d/DateUtils.ts here\r\nalso "+old+"\r\n"; got != want {
+		t.Errorf("README.md %q, want %q", got, want)
+	}
+	writeFiles(t, root, map[string]string{"README.md": "one\r\ntwo\r\nmine " + old + "\r\n"})
+	if res := ask("c3"); !res.IsError || !strings.Contains(res.Text, "changed since") {
+		t.Errorf("c3 on a changed line: %s", res.Text)
+	}
+	b := []byte("a p.Sq\r\n")
+	cs := nameMentionsIn("x.md", b, []protocol.Spelling{{Old: "p.Sq", New: "q.Sq"}})
+	if len(cs) != 1 || cs[0].Line != "a p.Sq\r" {
+		t.Errorf("a type's mention: %+v, want its line as the file has it", cs)
+	}
+}

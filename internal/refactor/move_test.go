@@ -239,7 +239,7 @@ func TestMoveOfAFileNamesTheRename(t *testing.T) {
 		{callform.CLI, "src/a.ts", "rename: jk code rename file:src/a.ts src/b/a.ts"},
 		{callform.Code, `src\a.ts`, `rename: code(verb="rename", address="file:src\\a.ts", to="src/b/a.ts")`},
 	} {
-		_, err := (&Engine{}).move(callform.With(context.Background(), tc.form), tools.RefactorRequest{Address: tc.address, To: "src/b/a.ts"})
+		_, err := (&call{Engine: &Engine{}}).move(callform.With(context.Background(), tc.form), tools.RefactorRequest{Address: tc.address, To: "src/b/a.ts"})
 		var ref *refusal
 		if !errors.As(err, &ref) || !strings.HasPrefix(ref.msg, "Nothing was moved: move moves a member to another type; a file moves, its imports fixed, by ") || !strings.HasSuffix(ref.msg, tc.want) {
 			t.Errorf("%s: %v, want a refusal ending %q", tc.address, err, tc.want)
@@ -271,6 +271,46 @@ func TestRequalified(t *testing.T) {
 			}
 			if len(rec.parts) != tc.kept {
 				t.Errorf("the record keeps %d lines, want %d", len(rec.parts), tc.kept)
+			}
+		})
+	}
+}
+
+// The moved text is indented as its new type's members are, but for what is inside a string over
+// several lines: those lines, blank ones too, stay as they are, or the string's value would
+// change. Where jk cannot read the language's strings, text that may hold one is refused.
+func TestMoveLeavesStringsAsTheyAre(t *testing.T) {
+	const dest = "class Dest {\n    int other;\n}\n"
+	for _, tc := range []struct {
+		name, file, block, want, refused string
+	}{
+		{"a text block", "Util.java", "  static String q() {\n    return \"\"\"\nselect 1\n   \n  from t\n    \"\"\";\n  }\n",
+			"    static String q() {\n      return \"\"\"\nselect 1\n   \n  from t\n    \"\"\";\n    }\n", ""},
+		{"a template with code in it", "util.ts", "  static q() {\n    return `\nselect ${f(\n    1)}\n  from t`;\n  }\n",
+			"    static q() {\n      return `\nselect ${f(\n      1)}\n  from t`;\n    }\n", ""},
+		{"one-line strings", "Util.java", "  static String q() {\n\n    return \"a\" +\n      \"b\";\n  }\n",
+			"    static String q() {\n\n      return \"a\" +\n        \"b\";\n    }\n", ""},
+		{"strings jk does not read", "Util.x", "  static q() {\n    return \"\"\"\nselect\n\"\"\";\n  }\n", "", "may hold a string over several lines"},
+		{"a language jk does not read, no such string", "Util.x", "  static q() {\n    return 1;\n  }\n", "    static q() {\n      return 1;\n    }\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{tc.file: "class Util {\n" + tc.block + "}\n", "Dest.x": dest})
+			p := &movePlan{src: graph.Node{File: tc.file, Span: graph.SpanOn(1, 7, 11)}, dest: graph.Node{File: "Dest.x", Name: "Dest", Span: graph.SpanOn(1, 7, 11),
+				Extent: graph.Span{Start: graph.Pos{Line: 1, Col: 1}, End: graph.Pos{Line: 3, Col: 2}}},
+				contents: map[string][]byte{}, block: [2]int{2, 1 + strings.Count(tc.block, "\n")}}
+			err := p.render(newFiles(root), moveRules["lang"].Moves, nil)
+			if tc.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refused) {
+					t.Fatalf("answered %v, want %q", err, tc.refused)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := string(p.contents["Dest.x"]), "class Dest {\n    int other;\n\n"+tc.want+"}\n"; got != want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 		})
 	}

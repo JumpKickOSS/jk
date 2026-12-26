@@ -42,7 +42,7 @@ type typeMover interface {
 }
 
 // moveType moves the type n to r.To through its pack.
-func (e *Engine) moveType(ctx context.Context, r tools.RefactorRequest, v graphsvc.View, n graph.Node, start time.Time) (string, error) {
+func (e *call) moveType(ctx context.Context, r tools.RefactorRequest, v graphsvc.View, n graph.Node, start time.Time) (string, error) {
 	tm, ok := e.cfg.Graphs.(typeMover)
 	if !ok {
 		return "", refuse("Nothing was moved: this daemon cannot ask its packs what a type move edits; move %s by hand.", r.Address)
@@ -114,7 +114,7 @@ func (e *Engine) moveType(ctx context.Context, r tools.RefactorRequest, v graphs
 		}})
 	if err != nil {
 		var ref *refusal
-		if errors.As(err, &ref) && failed != nil && !failed.Cancelled() {
+		if errors.As(err, &ref) && ref.undone.whole() && failed != nil && !failed.Cancelled() {
 			if run, berr := e.build(ctx, r, ms); berr == nil && !run.Success() {
 				return "", refuse("Nothing was moved: %s does not build without the move either, so every file was restored; fix this first:\n%s", strings.Join(orRootAll(ms), ", "), e.failText(ctx, run))
 			}
@@ -209,7 +209,7 @@ func nameMentionsIn(p string, b []byte, sp []protocol.Spelling) []Candidate {
 				line = line[:k]
 			}
 			out = append(out, Candidate{Path: p, Span: graph.Span{Start: sp, End: tp}, Grade: graph.Inferred, Symbol: "name:" + s.Old,
-				Line: strings.TrimSuffix(line, "\r"), Old: s.Old, New: s.New, Text: true})
+				Line: line, Old: s.Old, New: s.New, Text: true})
 		}
 	}
 	slices.SortFunc(out, func(a, b Candidate) int {

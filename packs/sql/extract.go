@@ -61,7 +61,7 @@ type Extractor struct {
 }
 
 // Version changes with the parser module and with what this package emits.
-var extractorVersion = "4+" + pgwasm.ModuleSum()[:12]
+var extractorVersion = "5+" + pgwasm.ModuleSum()[:12]
 
 func (x *Extractor) Name() string     { return "sql" }
 func (x *Extractor) Version() string  { return extractorVersion }

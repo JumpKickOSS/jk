@@ -243,6 +243,40 @@ func TestJavaGraphCompilesTestsInBackground(t *testing.T) {
 	t.Logf("a no-op build -S beside the background compile took %v", time.Since(start).Round(time.Millisecond))
 }
 
+// A member whose tests do not compile costs the others nothing: the background compile goes on past
+// it, their tests get exact facts, and the answer says whose compile failed.
+func TestJavaGraphBackgroundCompileGoesPastAFailure(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javagraph")
+	broken := filepath.Join(dir, "api", "src", "test", "java", "shapes", "api", "BrokenTest.java")
+	if err := os.MkdirAll(filepath.Dir(broken), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, broken, "package shapes.api;\n\npublic class BrokenTest {\n    static double total = missing();\n}\n")
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("build -S: %s", r)
+	}
+	var out string
+	verified := func() bool {
+		r := e.jk(dir, "code", "usages", "Gallery.total")
+		out = r.stdout
+		for _, l := range strings.Split(out, "\n") {
+			if strings.Contains(l, "GalleryTest.java:5") {
+				return !strings.Contains(l, "(inferred)") && !strings.Contains(l, "(ambiguous)")
+			}
+		}
+		return false
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	for !(verified() && strings.Contains(out, "failed")) {
+		if time.Now().After(deadline) {
+			t.Fatalf("GalleryTest's use is not exact, or the failure is not said, beside a member that does not compile:\n%s", out)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Logf("%s", out)
+}
+
 // graphReport is the graph report (output "graph") of action id's last build, as the home's cache
 // keeps it: in the record pack.ReportKey names for the key the action's task points at.
 func (e *env) graphReport(id string) ([]byte, error) {

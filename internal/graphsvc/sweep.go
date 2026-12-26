@@ -35,32 +35,20 @@ type SweepReport struct {
 // marks each under StateDir/graph/owned); other blobs are never touched. A parse helper's spool
 // no running helper owns is removed once older than the grace (a process that died left it).
 //
-// Every workspace's lock is held while the live set is read and the dead entries deleted, so a
-// refresh cannot start using an entry the sweep is deleting.
+// No question waits for it: the tables are read and the entries walked with no lock held, each
+// workspace's own for as long as its records take to list, and each dead entry is deleted under
+// Service.useMu once its age is read again. A workspace that took up an entry after the live set was
+// read (from the cache, or storing the same facts) left it young, so that second look spares it.
 func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
 	var rep SweepReport
-	grace := s.cfg.SweepGrace
-	if grace == 0 {
-		grace = defaultSweepGrace
-	}
-	cutoff := time.Now().Add(-grace)
+	cutoff := time.Now().Add(-s.sweepGrace())
 
 	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
 		return rep, ErrClosed
 	}
-	states := make([]*wsState, 0, len(s.ws))
-	for _, st := range s.ws {
-		states = append(states, st)
-	}
-	s.mu.Unlock()
-	slices.SortFunc(states, func(a, b *wsState) int { return strings.Compare(a.root, b.root) })
-	for _, st := range states {
-		st.mu.Lock()
-		defer st.mu.Unlock()
-	}
-
 	liveKeys, liveBlobs := map[string]bool{}, map[string]bool{}
 	add := func(files []*fileRec) {
 		for _, rec := range files {
@@ -79,21 +67,18 @@ func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
 			}
 		}
 	}
-	for _, st := range states {
-		if !st.loaded {
-			continue
+	// The workspaces in memory first, then every table on disk: one unloaded in between is on disk
+	// with what it held.
+	for _, st := range s.states() {
+		st.mu.Lock()
+		if st.loaded {
+			add(slices.Collect(maps.Values(st.files)))
+			for _, b := range st.units {
+				liveBlobs[b] = true
+			}
 		}
-		files := make([]*fileRec, 0, len(st.files))
-		for _, rec := range st.files {
-			files = append(files, rec)
-		}
-		add(files)
-		for _, b := range st.units {
-			liveBlobs[b] = true
-		}
+		st.mu.Unlock()
 	}
-	// Tables on disk: other workspaces, and the persisted state of those in memory (a table
-	// being written names nothing the memory does not).
 	base := filepath.Join(s.cfg.StateDir, "graph")
 	tables, _ := filepath.Glob(filepath.Join(base, "*", "table.json"))
 	for _, p := range tables {
@@ -113,6 +98,18 @@ func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
 	}
 
 	old := func(info fs.FileInfo) bool { return info.ModTime().Before(cutoff) }
+	// drop deletes the entry at p, of blob ("" for a key), with remove: if it is still old once
+	// nothing is being stored or read from the cache, and no parse helper is still storing it.
+	drop := func(p, blob string, remove func()) {
+		s.useMu.Lock()
+		defer s.useMu.Unlock()
+		s.pendMu.Lock()
+		_, storing := s.pending[blob]
+		s.pendMu.Unlock()
+		if info, err := os.Stat(p); err == nil && old(info) && !storing {
+			remove()
+		}
+	}
 	// Spools a parse helper of a process that died left behind.
 	if entries, err := os.ReadDir(base); err == nil {
 		s.pendMu.Lock()
@@ -142,8 +139,12 @@ func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
 		if liveKeys[key] {
 			return nil
 		}
-		if info, err := d.Info(); err == nil && old(info) && os.Remove(p) == nil {
-			rep.Keys++
+		if info, err := d.Info(); err == nil && old(info) {
+			drop(p, "", func() {
+				if os.Remove(p) == nil {
+					rep.Keys++
+				}
+			})
 		}
 		return nil
 	})
@@ -162,9 +163,13 @@ func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
 			if !cas.IsDigest(h) || liveBlobs[h] {
 				return nil
 			}
-			if info, err := d.Info(); err == nil && old(info) && os.Remove(p) == nil {
-				rep.Blobs++
-				rep.Bytes += info.Size()
+			if info, err := d.Info(); err == nil && old(info) {
+				drop(p, h, func() {
+					if os.Remove(p) == nil {
+						rep.Blobs++
+						rep.Bytes += info.Size()
+					}
+				})
 			}
 			return nil
 		})
@@ -189,22 +194,22 @@ func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
 			if err != nil {
 				return nil
 			}
-			var size int64
-			if bi, err := b.s.Stat(dg); err == nil {
-				size = bi.Size
-			}
-			if s.cfg.StoreSwept {
-				// Unmarked, the blob is the store's retention's to delete, which knows every user.
-				if os.Remove(p) == nil {
-					rep.Unmarked++
-					rep.UnmarkedBytes += size
+			drop(p, h, func() {
+				var size int64
+				if bi, err := b.s.Stat(dg); err == nil {
+					size = bi.Size
 				}
-				return nil
-			}
-			if b.s.Delete(dg) == nil && os.Remove(p) == nil {
-				rep.Blobs++
-				rep.Bytes += size
-			}
+				if s.cfg.StoreSwept {
+					// Unmarked, the blob is the store's retention's to delete, which knows every user.
+					if os.Remove(p) == nil {
+						rep.Unmarked++
+						rep.UnmarkedBytes += size
+					}
+				} else if b.s.Delete(dg) == nil && os.Remove(p) == nil {
+					rep.Blobs++
+					rep.Bytes += size
+				}
+			})
 			return nil
 		})
 	}

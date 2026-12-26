@@ -313,7 +313,7 @@ func (s *scan) member(a, b int, d dialect, q string, call bool) {
 	sp := s.span(a, b)
 	add := func(text string, rel string, kinds ...graph.DeclKind) {
 		s.n++
-		m := graph.Mention{Kind: graph.MentionName, Text: text, Rel: rel, Span: sp, Context: ctx, DeclKinds: kinds}
+		m := graph.Mention{Kind: graph.MentionName, Text: text, Rel: rel, Span: sp, Context: ctx, DeclKinds: kinds, Hidden: true}
 		if d == action && s.goChain(a) {
 			m.Scheme = ids.SchemeGo
 		}

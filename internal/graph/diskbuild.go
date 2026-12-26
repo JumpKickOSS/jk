@@ -188,6 +188,7 @@ func (l *Linker) compactOnDisk() (*Graph, error) {
 	l.baseEpoch = l.epoch
 	l.ovc = nil
 	clear(l.changedAt)
+	clear(l.orphans)
 	built := l.stamp(l.base.withKey(l.key))
 	built.file = out // this graph only: the owner may move the file
 	return built, nil

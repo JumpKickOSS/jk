@@ -104,6 +104,13 @@ question about; a question there indexes it, and later CI builds keep it fresh.
 
 ## Refactoring
 
+A refactoring writes all its files or none (`internal/refactor/writer.go`). A file that changed
+since the graph read it, a read-only one or a symbolic link refuses it, by name, with nothing
+written. A file you save while the check build runs is never written over: when the build fails, the
+others are restored, and the answer names yours and the directory that keeps the text of each before
+the edits. If jk is killed on the way, the next refactoring in the workspace first puts the files
+back and says so.
+
 Edits proven by a rebuild, or undone: `jk code rename`, `delete`, `move` (a static member),
 `pull-up`. MCP `rename`, `delete`\*, `move`\*, `pull_up`\*. A file moves by `rename` of
 `file:<path>` to its new path, a directory, or (Go, Java) a package's name (`example.com/shop/stock`,
@@ -187,7 +194,9 @@ A declaration is the file's language's. One written in another language's form (
 says how it was read (`Read "ctx: context.Context" as "ctx context.Context"`); one that reads two
 ways (`Count n` in TypeScript) is refused with both, and the call to make.
 
-An old parameter no item names is removed, with its argument at every call. The function's
+An old parameter no item names is removed, with its argument at every call; an argument that may do
+something when evaluated (a call, an increment) and is now evaluated no more, or more than once, is
+named in the answer. The function's
 overrides and implementations (an interface method and the methods that implement or satisfy it)
 change with it, and every call of any of them. A use that is no call it can rewrite is not edited
 and is listed as not done: the function passed or assigned as a value, a call through `call`,
@@ -218,6 +227,13 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   wrote, and an edited file is unread until the next build; Scala has none. A Groovy field another
   member's compile does not write is still graded `inferred` unless it is `final`: the other
   compiles' facts are not checked for writes of it.
+- **Kotlin** compiles some uses away, and the answer says so. A call of an `inline` function is
+  copied into its caller, a `const val`'s value into its reader, and a `@JvmName` function has another
+  name in its classes: no answer about one says complete, a call that left a marker is listed by
+  name, and `jk code delete` refuses one. An operator (`a[i]`, `a + b`) and a delegated property's
+  `getValue` are listed on their line as `inferred`. Calls with default arguments, of extension
+  functions, with value-class parameters and of accessors are exact. A Java constant that Kotlin
+  reads is copied too, and that is not said.
 - **Anchors**: routes come from OpenAPI documents and from the calls in code that register or
   request them, but one registered or requested through a helper function can be missed; tables and
   columns come only from SQL files (`packs/sql`), ports only from manifests, compose files and

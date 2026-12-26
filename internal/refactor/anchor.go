@@ -264,7 +264,7 @@ func (p *anchorPlan) lines(edited []string) []string {
 // write with an undo record, prove from the graph after the edits, and run the edited members'
 // tests when asked or while uses matched by name only remain. A failed proof undoes every file. No
 // build runs before or after: the facts are the extractors', not a compiler's.
-func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id string) (string, error) {
+func (e *call) renameAnchor(ctx context.Context, r tools.RefactorRequest, id string) (string, error) {
 	start := time.Now()
 	v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
 	if err != nil {

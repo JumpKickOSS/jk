@@ -319,7 +319,7 @@ func (waitingJournal) FindJob(context.Context, int64) (tools.Run, bool, error) {
 // so, with what runs them; the call does not wait for them.
 func TestTestsPastTheDeadline(t *testing.T) {
 	jobs := &waitingJobs{}
-	e := New(Config{Jobs: jobs, Journal: waitingJournal{}, TestDeadline: 50 * time.Millisecond})
+	e := New(Config{Jobs: jobs, Journal: waitingJournal{}, TestDeadline: 50 * time.Millisecond}).newCall()
 	start := time.Now()
 	ts, err := e.testEdited(context.Background(), trial{r: tools.RefactorRequest{Dir: "/w"}}, []string{"a.go"})
 	if err != nil {

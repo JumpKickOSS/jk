@@ -53,6 +53,9 @@ func Build(ctx context.Context, p *pgwasm.Parser, files []File) *catalog.Catalog
 func readInto(ctx context.Context, p *pgwasm.Parser, in *interp, path, src string, report func(outcome, Stmt, string)) {
 	dialect := Sniff(src)
 	effects := in.effects
+	if dialect == DialectSQLServer {
+		src = endBatches(src)
+	}
 	for _, st := range Split(src) {
 		switch st.Kind {
 		case StmtPsql:

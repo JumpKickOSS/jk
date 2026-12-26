@@ -8,8 +8,9 @@ import (
 	"jumpkick.build/jk/internal/graphsvc"
 )
 
-// The status's tier is exact only when a member's exact facts exist: a pass that landed with none
-// (its checker failed on the project, JK-1X0FS) leaves the workspace syntactic, not exact.
+// The status's tier is exact only when every code file has exact facts: a pass that landed with none
+// (its checker failed on the project, JK-1X0FS) leaves the workspace syntactic, one that reached
+// some of the files mixed. Files only the outline tier reads are no code.
 func TestStatusTier(t *testing.T) {
 	landed := time.Unix(1_800_000_000, 0)
 	exact := func(files int) graphsvc.MemberStatus {
@@ -21,7 +22,8 @@ func TestStatusTier(t *testing.T) {
 		want    string
 	}{
 		{"every file exact", []graphsvc.MemberStatus{exact(10)}, "exact"},
-		{"some files exact", []graphsvc.MemberStatus{exact(4)}, "exact"},
+		{"some files exact", []graphsvc.MemberStatus{exact(4)}, "mixed"},
+		{"all but one exact", []graphsvc.MemberStatus{exact(9)}, "mixed"},
 		{"a pass landed with no facts", []graphsvc.MemberStatus{exact(0)}, "syntactic"},
 		{"no pass yet", []graphsvc.MemberStatus{{Dir: ".", ExactPacks: []string{"p"}, Files: 10}}, "syntactic"},
 		{"pending over facts", []graphsvc.MemberStatus{func() graphsvc.MemberStatus { m := exact(10); m.Pending = true; return m }()}, "mixed"},
@@ -29,7 +31,7 @@ func TestStatusTier(t *testing.T) {
 		{"failed, no facts", []graphsvc.MemberStatus{func() graphsvc.MemberStatus { m := exact(0); m.ExactErr = "boom"; return m }()}, "syntactic"},
 		{"no pack offers it", []graphsvc.MemberStatus{{Dir: ".", Files: 10}}, "syntactic"},
 	} {
-		if got := statusTier(graphsvc.Status{Members: c.members}); got != c.want {
+		if got := statusTier(graphsvc.Status{Files: 13, OutlineFiles: 3, Members: c.members}); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}

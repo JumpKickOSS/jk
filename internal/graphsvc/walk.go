@@ -53,62 +53,88 @@ type walkOpts struct {
 // hold a use, as no search that honours them (git grep, ripgrep, an agent's Grep) looks in it. A
 // file a build compiles though the project ignores it is counted again on the build's word
 // (compiledUnwalked).
+//
+// The directories of one depth are read at once, on every core: a graph question walks the
+// workspace before it is answered, and the stat of every file is most of that. The rules that
+// decide a path are its ancestors', all of them read a depth before it.
 func walk(root string, o walkOpts) (map[string]entry, []skipped, srctree.Ignores, error) {
 	ign := srctree.Ignores{}
 	ign.Add(".", readText(filepath.Join(root, ".git", "info", "exclude")))
+	ign.Add(".", readText(filepath.Join(root, srctree.IgnoreFile)))
+	type sub struct{ path, rules string } // rules: its own ignore file's text
+	type found struct {
+		path string
+		e    entry
+	}
+	// listing is what one directory holds.
+	type listing struct {
+		files []found
+		left  []skipped
+		dirs  []sub
+		err   error
+	}
 	out := map[string]entry{}
 	var left []skipped
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if p == root {
-				return err
-			}
-			return nil // unreadable below the root: skip it
-		}
-		rel := "."
-		if p != root {
-			r, err := filepath.Rel(root, p)
+	for depth := []string{"."}; len(depth) > 0; {
+		lists := make([]listing, len(depth))
+		forEachOnCores(len(depth), func(i int) {
+			l, dir := &lists[i], depth[i]
+			abs := filepath.Join(root, filepath.FromSlash(dir))
+			ents, err := os.ReadDir(abs)
 			if err != nil {
-				return nil
+				l.err = err // what it read of the directory stands
 			}
-			rel = filepath.ToSlash(r)
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if p == root {
-				ign.Add(rel, readText(filepath.Join(p, srctree.IgnoreFile)))
-				return nil
+			for _, d := range ents {
+				name := d.Name()
+				rel, p := name, filepath.Join(abs, name)
+				if dir != "." {
+					rel = dir + "/" + name
+				}
+				if d.IsDir() {
+					if srctree.Hidden(name) || p == o.state || rel == srctree.OutputDir || o.packSkip != nil && o.packSkip(rel, name) || ign.Match(rel, true) {
+						continue
+					}
+					l.dirs = append(l.dirs, sub{rel, readText(filepath.Join(p, srctree.IgnoreFile))})
+					continue
+				}
+				if !d.Type().IsRegular() || ign.Match(rel, false) {
+					continue
+				}
+				info, err := d.Info()
+				if err != nil {
+					continue
+				}
+				if info.Size() > MaxFileBytes {
+					l.left = append(l.left, skipped{path: rel, reason: reasonTooBig})
+					continue
+				}
+				l.files = append(l.files, found{rel, entryOf(p, info)})
 			}
-			if srctree.Hidden(name) || p == o.state || rel == srctree.OutputDir || o.packSkip != nil && o.packSkip(rel, name) {
-				return filepath.SkipDir
+		})
+		if err := lists[0].err; err != nil && depth[0] == "." {
+			return out, left, ign, err // unreadable below the root: skipped
+		}
+		depth = nil
+		for _, l := range lists {
+			for _, f := range l.files {
+				out[f.path] = f.e
 			}
-			if ign.Match(rel, true) {
-				return filepath.SkipDir
+			left = append(left, l.left...)
+			for _, d := range l.dirs {
+				if !ign.Add(d.path, d.rules) && ign.Emptied(d.path) {
+					continue // every path inside is ignored (dir/**), and none is taken back
+				}
+				depth = append(depth, d.path)
 			}
-			if !ign.Add(rel, readText(filepath.Join(p, srctree.IgnoreFile))) && ign.Emptied(rel) {
-				return filepath.SkipDir // every path inside is ignored (dir/**), and none is taken back
-			}
-			return nil
 		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		if ign.Match(rel, false) {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		if info.Size() > MaxFileBytes {
-			left = append(left, skipped{path: rel, reason: reasonTooBig})
-			return nil
-		}
-		st := fstamp.Of(p, info)
-		out[rel] = entry{size: info.Size(), mod: st.Fold(), write: st.Changed().UnixNano()}
-		return nil
-	})
-	return out, left, ign, err
+	}
+	return out, left, ign, nil
+}
+
+// entryOf is the file at p as a walk records it, info its stat.
+func entryOf(p string, info fs.FileInfo) entry {
+	st := fstamp.Of(p, info)
+	return entry{size: info.Size(), mod: st.Fold(), write: st.Changed().UnixNano()}
 }
 
 // readText is the file at p; "" when it cannot be read.
@@ -150,7 +176,7 @@ func unextractedOf(w Workspace, all map[string]entry, claimed func(string) bool)
 		if claimed(p) {
 			continue
 		}
-		m, ok := memberAt(w.Members, path.Dir(p))
+		m, ok := w.memberAt(path.Dir(p))
 		if !ok {
 			continue
 		}

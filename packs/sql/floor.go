@@ -24,7 +24,7 @@ var (
 		return regexp.MustCompile("(?i)`[^`\n]+`|\\bENGINE\\s*=|\\bAUTO_INCREMENT\\b|\\bUNSIGNED\\b|^\\s*DELIMITER\\b")
 	})
 	sqlserverRE = sync.OnceValue(func() *regexp.Regexp {
-		return regexp.MustCompile(`(?im)^\s*GO\s*$|\[dbo\]|\bNVARCHAR\s*\(|\bIDENTITY\s*\(\s*\d+\s*,\s*\d+\s*\)|\bUNIQUEIDENTIFIER\b`)
+		return regexp.MustCompile(`(?im)^[ \t]*GO(?:[ \t]+\d+)?[ \t]*\r?$|\[dbo\]|\bNVARCHAR\s*\(|\bIDENTITY\s*\(\s*\d+\s*,\s*\d+\s*\)|\bUNIQUEIDENTIFIER\b`)
 	})
 	sqliteRE = sync.OnceValue(func() *regexp.Regexp {
 		return regexp.MustCompile(`(?i)\bAUTOINCREMENT\b|\bWITHOUT\s+ROWID\b|^\s*PRAGMA\b`)
@@ -76,17 +76,10 @@ func tokens(src string) []token {
 			j := skipQuoted(src, i, '\'', escapeString(src, i))
 			out = append(out, token{src[i:j], i})
 			i = j
-		case c == '"' || c == '`':
-			j := skipQuoted(src, i, c, false)
+		case c == '"' || c == '`' || c == '[' || isIdentStart(c) || c >= '0' && c <= '9':
+			j := nameEnd(src, i)
 			out = append(out, token{src[i:j], i})
 			i = j
-		case c == '[':
-			j := strings.IndexByte(src[i:], ']')
-			if j < 0 {
-				j = len(src) - i - 1
-			}
-			out = append(out, token{src[i : i+j+1], i})
-			i += j + 1
 		case c == '$':
 			if end, ok := dollarQuote(src, i); ok {
 				out = append(out, token{src[i:end], i})
@@ -95,32 +88,52 @@ func tokens(src string) []token {
 			}
 			out = append(out, token{"$", i})
 			i++
-		case isIdentStart(c) || c >= '0' && c <= '9':
-			j := i + 1
-			for j < len(src) && (isIdentPart(src[j]) || src[j] == '.' && j+1 < len(src) && (isIdentStart(src[j+1]) || src[j+1] == '"' || src[j+1] == '`' || src[j+1] == '[')) {
-				if src[j] == '.' {
-					j++
-					switch src[j] {
-					case '"', '`':
-						j = skipQuoted(src, j, src[j], false)
-						continue
-					case '[':
-						if k := strings.IndexByte(src[j:], ']'); k >= 0 {
-							j += k + 1
-							continue
-						}
-					}
-				}
-				j++
-			}
-			out = append(out, token{src[i:j], i})
-			i = j
 		default:
 			out = append(out, token{src[i : i+1], i})
 			i++
 		}
 	}
 	return out
+}
+
+// nameEnd is where the name (or number) starting at src[i] ends: its parts, each a word or written
+// in a dialect's quotes ("x", `x`, [x]), and the dots between them.
+func nameEnd(src string, i int) int {
+	for {
+		switch c := src[i]; {
+		case c == '"' || c == '`':
+			i = skipQuoted(src, i, c, false)
+		case c == '[':
+			k := strings.IndexByte(src[i:], ']')
+			if k < 0 {
+				return len(src)
+			}
+			i += k + 1
+		default:
+			for i++; i < len(src) && isIdentPart(src[i]); i++ {
+			}
+		}
+		if i+1 >= len(src) || src[i] != '.' {
+			return i
+		}
+		if c := src[i+1]; !isIdentStart(c) && c != '"' && c != '`' && c != '[' {
+			return i
+		}
+		i++
+	}
+}
+
+// goLine is a T-SQL batch separator, a line of its own: GO, or GO and a count.
+var goLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?im)^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?:--[^\n]*)?\r?$`)
+})
+
+// endBatches makes each GO line of a T-SQL script a semicolon, every byte else in its place: GO is
+// no statement, and it ends the one before it, which needs no semicolon.
+func endBatches(src string) string {
+	return goLine().ReplaceAllStringFunc(src, func(l string) string {
+		return ";" + strings.Repeat(" ", len(l)-1)
+	})
 }
 
 // floorName folds a name written in any dialect's quotes into the anchor form: [x] and `x`

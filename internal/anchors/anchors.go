@@ -32,6 +32,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -154,7 +156,7 @@ func definedBy(g *graph.Graph, p string) map[string]bool {
 
 func definedElsewhere(g *graph.Graph, id, except string) bool {
 	for _, e := range g.Incoming(id, graph.RelDefines) {
-		if e.File != "" && e.File != except && !generated(e.File) {
+		if e.File != "" && e.File != except {
 			return true
 		}
 	}
@@ -168,7 +170,7 @@ func carriers(g *graph.Graph, id, except string) []graph.Edge {
 	var out []graph.Edge
 	var h *graph.History
 	for _, e := range g.Incoming(id, graph.RelUses, graph.RelDefines) {
-		if e.File == "" || e.File == except || e.Grade == graph.Bound || generated(e.File) {
+		if e.File == "" || e.File == except || e.Grade == graph.Bound {
 			continue
 		}
 		if h == nil {
@@ -195,11 +197,6 @@ func carriersAcross(before, after *graph.Graph, id, except string, changed map[s
 		}
 	}
 	return out
-}
-
-// generated is a file under a build's output tree.
-func generated(p string) bool {
-	return strings.HasPrefix(p, "target/") || strings.Contains(p, "/target/")
 }
 
 var proseExt = map[string]bool{".md": true, ".markdown": true, ".txt": true, ".adoc": true, ".asciidoc": true, ".rst": true}
@@ -231,16 +228,17 @@ type Record struct {
 
 // Update folds one refresh into the record: the places this refresh's edit left, and every
 // earlier place whose file still carries the old name and whose old name is not defined again by
-// the file whose edit dropped it. A place in a file this refresh did not change still holds; one
-// in a changed file holds while the graph shows the use there, or, when nothing defines the old
-// name any more (so a mention of it links nowhere), while source says the file's line still
-// carries the name. source may be nil.
+// the file whose edit dropped it. A place in a file this refresh did not change still holds; the
+// places in a changed file are the lines the graph shows the use on now, or, when nothing defines
+// the old name any more (so a mention of it links nowhere), the lines source says carry the name,
+// the nearest to where each was: an edit above one moves it. source may be nil.
 func (r *Record) Update(before, after *graph.Graph, changed []string, source func(path string) ([]byte, error)) {
 	isChanged := map[string]bool{}
 	for _, f := range changed {
 		isChanged[f] = true
 	}
 	var keep []Place
+	left := map[string][]int{} // by anchor and file, the lines carrying the name no place has taken
 	for _, p := range r.Places {
 		if after == nil {
 			break
@@ -248,24 +246,73 @@ func (r *Record) Update(before, after *graph.Graph, changed []string, source fun
 		if definedBy(after, p.Edited)[p.Anchor] || p.Ended && after.AnchorHistory(p.Anchor).Current() {
 			continue // undone
 		}
-		still := !isChanged[p.File]
-		for _, e := range carriers(after, p.Anchor, p.Edited) {
-			if still || (e.File == p.File && e.Span.Start.Line == p.Line) {
-				still = true
-				break
+		if isChanged[p.File] {
+			k := p.Anchor + "\x00" + p.Edited + "\x00" + p.File
+			lines, ok := left[k]
+			if !ok {
+				lines = carrying(after, p, source)
 			}
-		}
-		if !still && source != nil && len(after.Incoming(p.Anchor, graph.RelDefines)) == 0 {
-			if b, err := source(p.File); err == nil {
-				lines := strings.Split(string(b), "\n")
-				still = p.Line > 0 && p.Line <= len(lines) && strings.Contains(lines[p.Line-1], p.Old)
+			if len(lines) == 0 {
+				continue
 			}
+			i := nearest(lines, p.Line)
+			p.Line = lines[i]
+			left[k] = slices.Delete(lines, i, i+1)
 		}
-		if still {
-			keep = append(keep, p)
-		}
+		keep = append(keep, p)
 	}
 	r.Places = dedupe(append(keep, Changes(before, after, changed)...))
+}
+
+// carrying are the lines of p's file that carry its old name now, in order.
+func carrying(g *graph.Graph, p Place, source func(path string) ([]byte, error)) []int {
+	var out []int
+	for _, e := range carriers(g, p.Anchor, p.Edited) {
+		if e.File == p.File {
+			out = append(out, e.Span.Start.Line)
+		}
+	}
+	if len(out) == 0 && source != nil && len(g.Incoming(p.Anchor, graph.RelDefines)) == 0 {
+		if b, err := source(p.File); err == nil {
+			for i, l := range strings.Split(string(b), "\n") {
+				if hasWord(l, p.Old) {
+					out = append(out, i+1)
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// nearest is the index of the line of lines, in order, nearest to line.
+func nearest(lines []int, line int) int {
+	best := 0
+	for i, l := range lines {
+		if max(l-line, line-l) < max(lines[best]-line, line-lines[best]) {
+			best = i
+		}
+	}
+	return best
+}
+
+// hasWord reports whether s holds word with no letter, digit or underscore against it.
+func hasWord(s, word string) bool {
+	inName := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	for off := 0; word != ""; {
+		i := strings.Index(s[off:], word)
+		if i < 0 {
+			return false
+		}
+		i += off
+		before, _ := utf8.DecodeLastRuneInString(s[:i])
+		after, _ := utf8.DecodeRuneInString(s[i+len(word):])
+		if !inName(before) && !inName(after) {
+			return true
+		}
+		off = i + 1
+	}
+	return false
 }
 
 // Marshal and Unmarshal persist the record.

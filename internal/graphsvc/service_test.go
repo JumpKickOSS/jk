@@ -893,11 +893,11 @@ func TestMemberOf(t *testing.T) {
 		{"web/app.ts", "web"},
 	}
 	for _, tt := range tests {
-		if got := memberOf(members, tt.path); got != tt.want {
+		if got := (Workspace{Members: members}).memberOf(tt.path); got != tt.want {
 			t.Errorf("memberOf(%q) = %q, want %q", tt.path, got, tt.want)
 		}
 	}
-	if got := memberOf([]Member{{Dir: "svc"}}, "other/a.go"); got != "" {
+	if got := (Workspace{Members: []Member{{Dir: "svc"}}}).memberOf("other/a.go"); got != "" {
 		t.Errorf("outside every member: %q", got)
 	}
 }

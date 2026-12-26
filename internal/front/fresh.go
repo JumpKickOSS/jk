@@ -76,6 +76,19 @@ type freshRun struct {
 	wall   time.Duration
 }
 
+// forget drops what is remembered of root, whose graph is gone; a build of it still running ends
+// unasked.
+func (f *freshener) forget(root string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.runs, root)
+	for k := range f.walls {
+		if strings.HasPrefix(k, root+"\x00") {
+			delete(f.walls, k)
+		}
+	}
+}
+
 func newFreshener(jobs tools.Jobs, journal tools.Journal, testKinds func() []string, log *slog.Logger) *freshener {
 	return &freshener{jobs: jobs, journal: journal, testKinds: testKinds, log: log, budget: freshBudget, longer: freshLonger,
 		runs: map[string]*freshRun{}, walls: map[string]time.Duration{}}
@@ -150,51 +163,56 @@ func (f *freshener) bring(ctx context.Context, v graphsvc.View, refresh func() (
 	if f == nil || a.Off {
 		return v, ""
 	}
-	scope := inScope(v.Root, v.Changed, a)
-	if len(scope) == 0 {
-		return v, ""
-	}
-	key, members, files := keyOf(v.Root, scope)
-	f.mu.Lock()
-	r := f.runs[v.Root]
-	switch {
-	case r != nil && r.key == key:
-		// The same content: wait on that build, or say how it ended.
-	case r != nil && !settled(r):
-		// Another build of ours runs for older content: let it end first (one at a time).
-	default:
-		r = f.start(v.Root, key, members, files, scope)
-	}
-	f.mu.Unlock()
-	if r == nil {
-		return v, ""
-	}
-	// Each question waits at most the budget, on a build it started or one already running; up to
-	// longer when the members' last compile took more than the budget.
-	f.mu.Lock()
-	wait, last := f.waitFor(r)
-	f.mu.Unlock()
-	t := time.NewTimer(time.Until(freshDeadline(graphsvc.AskedOf(ctx), r.started, wait, f.budget)))
-	defer t.Stop()
-	select {
-	case <-r.done:
-	case <-t.C:
-	case <-ctx.Done():
-	}
-	if !settled(r) {
-		again := "ask again in a few seconds"
-		if last > f.budget {
-			again = fmt.Sprintf("its last compile took %s: ask again then", last.Round(100*time.Millisecond))
+	var r *freshRun
+	for {
+		scope := inScope(v.Root, v.Changed, a)
+		if len(scope) == 0 {
+			return v, ""
 		}
-		if call := callform.Of(ctx).Await(r.job); call != "" {
-			again += ", or " + call + " waits for it"
+		key, members, files := keyOf(v.Root, scope)
+		f.mu.Lock()
+		r = f.runs[v.Root]
+		switch {
+		case r != nil && r.key == key:
+			// The same content: wait on that build, or say how it ended.
+		case r != nil && !settled(r):
+			// Another build of ours runs for older content: let it end first (one at a time).
+		default:
+			r = f.start(v.Root, key, members, files, scope)
 		}
-		v.Lead = fmt.Sprintf("jkd is compiling %s for exact facts (job %d, %s so far; no tests run); this answer is from the facts before it, so the changed files match by name only: %s.",
-			memberList(r.members), r.job, time.Since(r.started).Round(100*time.Millisecond), again)
-		return v, "" // said where the answer starts (View.Lead), not after its rows
-	}
-	if r.key != key {
-		return v, "" // an older build ended; this content is built by the next question
+		wait, last := f.waitFor(r)
+		f.mu.Unlock()
+		// Each question waits at most the budget, on a build it started or one already running; up
+		// to longer when the members' last compile took more than the budget.
+		t := time.NewTimer(time.Until(freshDeadline(graphsvc.AskedOf(ctx), r.started, wait, f.budget)))
+		select {
+		case <-r.done:
+		case <-t.C:
+		case <-ctx.Done():
+		}
+		t.Stop()
+		if !settled(r) {
+			again := "ask again in a few seconds"
+			if last > f.budget {
+				again = fmt.Sprintf("its last compile took %s: ask again then", last.Round(100*time.Millisecond))
+			}
+			if call := callform.Of(ctx).Await(r.job); call != "" {
+				again += ", or " + call + " waits for it"
+			}
+			v.Lead = fmt.Sprintf("jkd is compiling %s for exact facts (job %d, %s so far; no tests run); this answer is from the facts before it, so the changed files match by name only: %s.",
+				memberList(r.members), r.job, time.Since(r.started).Round(100*time.Millisecond), again)
+			return v, "" // said where the answer starts (View.Lead), not after its rows
+		}
+		if r.key == key {
+			break
+		}
+		// A build for older content ended: what it gave is read, and what it did not cover is
+		// built now, inside the same deadline.
+		nv, err := refresh()
+		if err != nil || ctx.Err() != nil {
+			return v, ""
+		}
+		v = nv
 	}
 	if !r.passed {
 		return v, fmt.Sprintf("jkd compiled %s for this answer and the compile failed, so the files it could not compile answer from their last good facts:\n%s",

@@ -2,6 +2,7 @@ package graphsvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 )
 
@@ -39,10 +41,11 @@ func (s *Service) activeWindow() time.Duration {
 
 // Activate marks the workspace holding dir graph-active now, without indexing it.
 func (s *Service) Activate(ctx context.Context, dir string) error {
-	_, st, err := s.resolve(ctx, dir)
+	_, st, release, err := s.hold(ctx, dir)
 	if err != nil {
 		return err
 	}
+	defer release()
 	return st.activate()
 }
 
@@ -56,7 +59,8 @@ func (st *wsState) activate() error {
 	if err := os.MkdirAll(st.dir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(p, []byte(st.root+"\n"), 0o644); err != nil {
+	// Whole or not at all: an expiry reads it meanwhile.
+	if err := cas.WriteFileAtomic(p, []byte(st.root+"\n"), 0o644); err != nil {
 		return err
 	}
 	return os.Chtimes(p, now, now)
@@ -120,12 +124,8 @@ func (s *Service) Expire(ctx context.Context) (ExpireReport, error) {
 		if !e.IsDir() || !isStateDir(dir) {
 			continue
 		}
-		root, gone, unused := "", false, true
-		if b, err := os.ReadFile(filepath.Join(dir, activeFile)); err == nil {
-			root = strings.TrimSpace(string(b))
-			if fi, err := os.Stat(filepath.Join(dir, activeFile)); err == nil && now.Sub(fi.ModTime()) < s.activeWindow() {
-				unused = false
-			}
+		root, gone, unused := s.rootOf(dir), false, s.unused(dir, now)
+		if root != "" {
 			if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 				gone = true
 			} else if err != nil && !unused {
@@ -138,13 +138,18 @@ func (s *Service) Expire(ctx context.Context) (ExpireReport, error) {
 		if !gone && !unused {
 			continue
 		}
-		if root != "" && !s.forget(root) {
-			s.log.Info("graph: an unused graph is kept while a pass writes it; the next expiry takes it", "root", root, "gone", gone)
+		var n int64
+		// A question may have asked about it since the mark was read.
+		expelled, err := s.expel(root, func() bool { return gone || s.unused(dir, now) }, func() error {
+			n, _ = dirBytes(dir)
+			return removeState(dir)
+		})
+		if err != nil {
+			s.log.Warn("graph: an unused graph's state could not be deleted; tried again at the next pass", "root", root, "dir", dir, "err", err)
 			continue
 		}
-		n, _ := dirBytes(dir)
-		if err := removeState(dir); err != nil {
-			s.log.Warn("graph: an unused graph's state could not be deleted; tried again at the next pass", "root", root, "dir", dir, "err", err)
+		if !expelled {
+			s.log.Info("graph: an unused graph is kept while it is asked about or a pass writes it; the next expiry takes it", "root", root, "gone", gone)
 			continue
 		}
 		rep.Bytes += n
@@ -156,6 +161,46 @@ func (s *Service) Expire(ctx context.Context) (ExpireReport, error) {
 		s.log.Info("graph: deleted an unused graph", "root", root, "gone", gone, "bytes", n)
 	}
 	return rep, nil
+}
+
+// unused reports whether the workspace whose state is in dir was not activated within the window.
+func (s *Service) unused(dir string, now time.Time) bool {
+	fi, err := os.Stat(filepath.Join(dir, activeFile))
+	return err != nil || now.Sub(fi.ModTime()) >= s.activeWindow()
+}
+
+// rootOf is the root whose state is in dir: what its mark says, else its table (never activated, or
+// a mark cut short), else the workspace this process keeps there; "" when nothing says.
+func (s *Service) rootOf(dir string) string {
+	if b, err := os.ReadFile(filepath.Join(dir, activeFile)); err == nil {
+		if root := strings.TrimSpace(string(b)); root != "" {
+			return root
+		}
+	}
+	if root := tableRoot(dir); root != "" {
+		return root
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for root, st := range s.ws {
+		if st.dir == dir {
+			return root
+		}
+	}
+	return ""
+}
+
+// tableRoot is the root the table in dir names, "" when it has none that reads.
+func tableRoot(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "table.json"))
+	if err != nil {
+		return ""
+	}
+	var t struct {
+		Root string `json:"root"`
+	}
+	_ = json.Unmarshal(b, &t)
+	return t.Root
 }
 
 // removeState deletes a workspace's state directory, its marks (isStateDir) last: a removal
@@ -199,25 +244,53 @@ func isStateDir(dir string) bool {
 	return false
 }
 
-// forget drops the workspace at root from memory unless an exact pass runs there; false then.
-func (s *Service) forget(root string) bool {
+// expel deletes the workspace at root, from memory and with remove from disk, under its lock: a
+// question that arrives meanwhile waits, finds the state gone (hold) and starts on an empty one,
+// rather than load or write files that are being deleted. It reports false, having done nothing,
+// when still says the workspace is wanted again, or while a request uses it, an exact pass runs or
+// a write is in flight. A remove that fails leaves the workspace out of memory all the same: the
+// next question loads what is left. Config.OnForget is told of a workspace deleted.
+func (s *Service) expel(root string, still func() bool, remove func() error) (bool, error) {
 	s.mu.Lock()
 	st := s.ws[root]
-	s.mu.Unlock()
-	if st == nil {
-		return true
-	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.working || st.inFlight.Load() > 0 {
-		return false
-	}
-	s.mu.Lock()
-	if s.ws[root] == st {
-		delete(s.ws, root)
+	made := st == nil
+	if made {
+		st = newState(s, root) // nothing is loaded: it stands for the root while its files go
+		if root != "" {
+			s.ws[root] = st
+		}
 	}
 	s.mu.Unlock()
-	return true
+	done, err := func() (bool, error) {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		drop := func() {
+			st.gone = true
+			s.mu.Lock()
+			if s.ws[root] == st {
+				delete(s.ws, root)
+			}
+			s.mu.Unlock()
+		}
+		if st.gone || st.working || st.inUse > 0 || st.inFlight.Load() > 0 || !still() {
+			if made && !st.loaded && st.inUse == 0 {
+				drop()
+			}
+			return false, nil
+		}
+		defer drop()
+		return true, remove()
+	}()
+	if !done || err != nil {
+		return false, err
+	}
+	s.envMu.Lock()
+	delete(s.envs, filepath.Clean(root))
+	s.envMu.Unlock()
+	if s.cfg.OnForget != nil && root != "" {
+		s.cfg.OnForget(root)
+	}
+	return true, nil
 }
 
 func dirBytes(dir string) (int64, error) {
@@ -251,12 +324,11 @@ func (s *Service) EvictLRU(ctx context.Context, need int64, grace time.Duration)
 		if !e.IsDir() || !isStateDir(dir) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, activeFile))
-		fi, serr := os.Stat(filepath.Join(dir, activeFile))
-		if err != nil || serr != nil {
+		fi, err := os.Stat(filepath.Join(dir, activeFile))
+		if err != nil {
 			continue // not graph-active: Expire's
 		}
-		cs = append(cs, cand{dir: dir, root: strings.TrimSpace(string(b)), at: fi.ModTime()})
+		cs = append(cs, cand{dir: dir, root: s.rootOf(dir), at: fi.ModTime()})
 	}
 	slices.SortStableFunc(cs, func(a, b cand) int { return a.at.Compare(b.at) })
 	now := s.cfg.Now()
@@ -264,12 +336,22 @@ func (s *Service) EvictLRU(ctx context.Context, need int64, grace time.Duration)
 		if freed >= need || ctx.Err() != nil {
 			break
 		}
-		if now.Sub(c.at) < grace || (c.root != "" && !s.forget(c.root)) {
+		if now.Sub(c.at) < grace {
 			continue
 		}
-		b, _ := dirBytes(c.dir)
-		if err := removeState(c.dir); err != nil {
+		var b int64
+		expelled, err := s.expel(c.root, func() bool {
+			fi, err := os.Stat(filepath.Join(c.dir, activeFile))
+			return err == nil && now.Sub(fi.ModTime()) >= grace
+		}, func() error {
+			b, _ = dirBytes(c.dir)
+			return removeState(c.dir)
+		})
+		if err != nil {
 			s.log.Info("graph: a graph the cache limit took could not be deleted; tried again at the next pass", "root", c.root, "err", err)
+			continue
+		}
+		if !expelled {
 			continue
 		}
 		s.log.Info("graph: deleted for the cache limit", "root", c.root, "bytes", b)

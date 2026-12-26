@@ -43,6 +43,12 @@ final class LangSource {
     final Set<Tok> claimed = new HashSet<>();
     final Map<String, Integer> cursor = new HashMap<>();
 
+    /** A Kotlin function's {@code @JvmName}: the name its classes have, and what stands before it. */
+    private static final Pattern JVM_NAME = Pattern.compile("@JvmName\\s*\\(\\s*\"([^\"$]+)\"\\s*\\)");
+
+    /** The functions compiled under another name ({@code @JvmName}), by that name: the token each is declared by. */
+    final Map<String, Tok> renamed = new HashMap<>();
+
     LangSource(String rel, String text, String digest) {
         this.rel = rel;
         this.text = text;
@@ -56,6 +62,18 @@ final class LangSource {
         for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '\n') starts.add(i + 1);
         lineStarts = starts.stream().mapToInt(Integer::intValue).toArray();
         tokenize();
+        if (kotlin) renamed();
+    }
+
+    private void renamed() {
+        Matcher m = JVM_NAME.matcher(text);
+        while (m.find()) {
+            if (code.charAt(m.start()) != '@') continue; // in a comment
+            Tok t = toks.stream().filter(x -> x.start > m.end()).findFirst().orElse(null);
+            while (t != null && !t.text.equals("fun") && t.index + 1 < toks.size()) t = toks.get(t.index + 1);
+            while (t != null && after(t.end) != '(') t = t.index + 1 < toks.size() ? toks.get(t.index + 1) : null;
+            if (t != null) renamed.putIfAbsent(m.group(1), t);
+        }
     }
 
     int lines() {
@@ -170,17 +188,22 @@ final class LangSource {
                 .finish());
     }
 
-    /** A dynamic call of a method named {@code name} with no receiver the compiler knew: the linker grades it. */
-    void dynamicCall(@Nullable String from, String name, String span) {
+    /**
+     * A call of a method named {@code name} whose declaration the compiled code does not show ({@code
+     * ctx} says why): the linker finds it by name and grades it. {@code hidden}: whatever its
+     * visibility, since nothing checked it.
+     */
+    void namedCall(@Nullable String from, String name, String span, String ctx, boolean hidden) {
         JsonFields m = JsonFields.object();
         if (from != null) m.number("from", sym(from));
         mentions.add(m.string("kind", "name")
                 .string("text", name)
                 .string("rel", "call")
                 .token("span", span)
-                .string("ctx", LangCodeRefs.DYNAMIC)
+                .string("ctx", ctx)
                 .string("scheme", "java")
                 .bool("unique", true)
+                .token("hidden", Boolean.toString(hidden))
                 .finish());
     }
 

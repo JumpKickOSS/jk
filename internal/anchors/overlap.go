@@ -68,6 +68,14 @@ func (o *Overlaps) Changed(root string, files []string) {
 	}
 }
 
+// Forget drops what is remembered of root: its graph is gone, and with it what tells of a change.
+func (o *Overlaps) Forget(root string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.pending, root)
+	delete(o.sessions, root)
+}
+
 // Line is what session's passing build in root says about the others, after claiming the files
 // changed since the last claim as its own: "W <who> is also editing <files and anchors>", or "".
 // anchorsOf gives the anchors (by label) files define or use, each to whether one of them

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphsvc"
@@ -63,23 +64,32 @@ type Config struct {
 type Engine struct {
 	cfg Config
 	log *slog.Logger
-	mu  sync.Mutex // one refactoring at a time: each builds and edits the tree
-	// wrote is the writes of the refactoring in flight (under mu), for the files its answer
-	// gives a new sha of.
+	// turns holds, by workspace root, a token the refactoring in flight there has taken.
+	mu    sync.Mutex
+	turns map[string]chan struct{}
+}
+
+// call is one refactoring: the engine, and what it gathers for its answer.
+type call struct {
+	*Engine
+	// wrote is its writes, for the files its answer gives a new sha of.
 	wrote []*undoRec
-	// listed is the candidates the refactoring in flight left to apply (under mu), for its
-	// answer's record (tools.RefactorResult.Listed).
+	// listed is the candidates it left to apply, for its answer's record
+	// (tools.RefactorResult.Listed).
 	listed []Candidate
-	// rec is what the answer of the refactoring in flight cut (under mu), written to its record
-	// file once the answer is made.
+	// rec is what its answer cut, written to its record file once the answer is made.
 	rec *record
-	// proved is, by build number, the members each build of the refactoring in flight built (nil:
-	// every one), for the check steps its proof runs after it (checks).
+	// proved is, by build number, the members each of its builds built (nil: every one), for the
+	// check steps its proof runs after it (checks).
 	proved map[int64][]string
 }
 
-// keep records a write of the refactoring in flight.
-func (e *Engine) keep(u *undoRec) { e.wrote = append(e.wrote, u) }
+func (e *Engine) newCall() *call {
+	return &call{Engine: e, rec: &record{}, proved: map[int64][]string{}}
+}
+
+// keep records a write.
+func (e *call) keep(u *undoRec) { e.wrote = append(e.wrote, u) }
 
 var _ tools.Refactor = (*Engine)(nil)
 
@@ -89,7 +99,7 @@ func New(cfg Config) *Engine {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Engine{cfg: cfg, log: log}
+	return &Engine{cfg: cfg, log: log, turns: map[string]chan struct{}{}}
 }
 
 // Available is true for rename, delete, move, pull up and signature.
@@ -97,15 +107,92 @@ func (e *Engine) Available(op string) bool {
 	return e != nil && e.cfg.Graphs != nil && e.cfg.Jobs != nil && e.cfg.Journal != nil && (op == "rename" || op == "delete" || op == "move" || op == "pull-up" || op == "signature")
 }
 
-// Refactor runs one refactoring.
+// rooter is the graph service naming the workspace of a directory (graphsvc.Service.Root).
+type rooter interface {
+	Root(ctx context.Context, dir string) (string, error)
+}
+
+// lockPoll is how often a refactoring waits for one of another jkd in the same workspace.
+const lockPoll = 100 * time.Millisecond
+
+// turn waits until no other refactoring runs in the workspace at root, in this jkd or (one still
+// finishing while its successor serves) another of this home: each builds and edits the tree.
+// Other workspaces' do not wait. A cancelled wait returns the context's error.
+func (e *Engine) turn(ctx context.Context, root string) (done func(), err error) {
+	e.mu.Lock()
+	t := e.turns[root]
+	if t == nil {
+		t = make(chan struct{}, 1)
+		e.turns[root] = t
+	}
+	e.mu.Unlock()
+	select {
+	case t <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	mine := func() { <-t }
+	if !filepath.IsAbs(e.cfg.StateDir) {
+		return mine, nil
+	}
+	dir := e.stateDir(root)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		mine()
+		return nil, err
+	}
+	for {
+		unlock, ok, err := cas.TryLockFile(dir + ".lock")
+		if err != nil {
+			mine()
+			return nil, fmt.Errorf("refactor: the workspace's refactoring lock: %w", err)
+		}
+		if ok {
+			return func() { unlock(); mine() }, nil
+		}
+		select {
+		case <-time.After(lockPoll):
+		case <-ctx.Done():
+			mine()
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// Refactor runs one refactoring, after settling what one cut short left in its workspace
+// (recoverUndone): the answer starts with what was done about it.
 func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.RefactorResult, error) {
 	if !e.Available(r.Op) {
 		return tools.RefactorResult{}, tools.ErrRefactorUnavailable
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.wrote, e.listed, e.rec, e.proved = nil, nil, &record{}, map[int64][]string{}
-	defer func() { e.wrote, e.listed, e.rec, e.proved = nil, nil, nil, nil }()
+	root := r.Dir
+	if g, ok := e.cfg.Graphs.(rooter); ok {
+		var err error
+		if root, err = g.Root(ctx, r.Dir); err != nil {
+			return tools.RefactorResult{}, err
+		}
+	}
+	done, err := e.turn(ctx, root)
+	if err != nil {
+		return tools.RefactorResult{}, err
+	}
+	defer done()
+	var said string
+	if filepath.IsAbs(e.cfg.StateDir) {
+		for _, s := range recoverUndone(root, e.stateDir(root)) {
+			e.log.Warn("refactor: one was cut short", "root", root, "did", s)
+			said += s + "\n"
+		}
+	}
+	res, err := e.newCall().run(ctx, r)
+	if err != nil && said != "" {
+		return res, fmt.Errorf("%s%w", said, err)
+	}
+	res.Text = said + res.Text
+	return res, err
+}
+
+// run is one refactoring, its workspace its own.
+func (e *call) run(ctx context.Context, r tools.RefactorRequest) (tools.RefactorResult, error) {
 	// The graph passes it waits for and the proofs the packs give run in the caller's environment,
 	// as its check build and test run do (r.Env): the agent's, the one its build() ran in.
 	ctx = graphsvc.WithEnv(ctx, r.Env)
@@ -133,7 +220,7 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 	res := tools.RefactorResult{Text: text, Listed: listedOf(e.listed)}
 	for _, u := range e.wrote {
 		if w := u.written(); len(w) > 0 {
-			res.Root = u.root
+			res.Root = u.Root
 			res.Files = append(res.Files, w...)
 		}
 	}
@@ -145,7 +232,7 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 
 // attachRecord ends res's answer with what it cut (e.rec): the line naming the file it went to,
 // or, where none can be written, the cut lines themselves, whole.
-func (e *Engine) attachRecord(res *tools.RefactorResult, r tools.RefactorRequest, now time.Time) {
+func (e *call) attachRecord(res *tools.RefactorResult, r tools.RefactorRequest, now time.Time) {
 	if e.rec.empty() {
 		return
 	}
@@ -168,7 +255,7 @@ const keptRecords = 20
 // first line says which call wrote it (a change of parameters with the parameters asked). It
 // keeps the newest keptRecords there, this one always, and deletes the rest. An error, and no
 // file, where the state directory is not an absolute path.
-func (e *Engine) writeRecord(root string, r tools.RefactorRequest, now time.Time) (string, error) {
+func (e *call) writeRecord(root string, r tools.RefactorRequest, now time.Time) (string, error) {
 	if root == "" || !filepath.IsAbs(e.cfg.StateDir) {
 		return "", errors.New("no state directory to write it to")
 	}
@@ -233,7 +320,7 @@ func listedOf(cs []Candidate) []tools.RefactorListed {
 		if c.Text {
 			grade = "text"
 		}
-		out = append(out, tools.RefactorListed{ID: c.ID, Path: c.Path, Line: c.Span.Start.Line, Col: c.Span.Start.Col, Where: where, Grade: grade, Text: c.Line})
+		out = append(out, tools.RefactorListed{ID: c.ID, Path: c.Path, Line: c.Span.Start.Line, Col: c.Span.Start.Col, Where: where, Grade: grade, Text: strings.TrimSuffix(c.Line, "\r")})
 	}
 	return out
 }
@@ -241,13 +328,13 @@ func listedOf(cs []Candidate) []tools.RefactorListed {
 // build runs a build of dir (members, or every one) that compiles the tests without running
 // them, and waits for its record. Of the members' dependencies it builds only what the members
 // consume: their facts are what a plan reads, and a dependency's own tests are not.
-func (e *Engine) build(ctx context.Context, r tools.RefactorRequest, members []string) (tools.Run, error) {
+func (e *call) build(ctx context.Context, r tools.RefactorRequest, members []string) (tools.Run, error) {
 	var skip []string
 	if e.cfg.TestKinds != nil {
 		skip = e.cfg.TestKinds()
 	}
 	run, err := e.job(ctx, tools.JobSpec{Kind: "build", Dir: r.Dir, Members: members, SkipKinds: skip, MembersOnly: len(members) > 0, Session: r.Session, Goal: r.Goal, Env: r.Env})
-	if err == nil && e.proved != nil {
+	if err == nil {
 		e.proved[run.BuildNumber] = members
 	}
 	return run, err
@@ -271,15 +358,15 @@ func (e *Engine) job(ctx context.Context, spec tools.JobSpec) (tools.Run, error)
 	return run, nil
 }
 
-// notKept is the refusal after the check build of a refactoring's edits did not pass and every
-// file was restored. A build that failed says so, with its errors; one that was cancelled (its
+// notKept is the refusal after the check build of a refactoring's edits did not pass and they were
+// undone (back). A build that failed says so, with its errors; one that was cancelled (its
 // verdict says who cancelled it) judged nothing, and the answer says so rather than call the edits
 // wrong. what is the refactoring's edits in words ("the edits", "the move").
-func (e *Engine) notKept(ctx context.Context, run tools.Run, what string) error {
+func (e *Engine) notKept(ctx context.Context, run tools.Run, what string, back restored) error {
 	if run.Cancelled() {
-		return refuse("Nothing was kept: the build after %s was cancelled before it finished, so every file was restored; nothing says %s did not compile, so ask again.\n%s", what, what, e.failText(ctx, run))
+		return refuse("Nothing was kept: the build after %s was cancelled before it finished, so %s; nothing says %s did not compile, so ask again.\n%s", what, back.said(), what, e.failText(ctx, run))
 	}
-	return refuse("Nothing was kept: after %s the build failed, so every file was restored.\n%s", what, e.failText(ctx, run))
+	return refuse("Nothing was kept: after %s the build failed, so %s.\n%s", what, back.said(), e.failText(ctx, run))
 }
 
 // notBuildingWhy begins the refusal of a refactoring whose workspace does not build.
@@ -308,7 +395,7 @@ func (e *Engine) failText(ctx context.Context, run tools.Run) string {
 // to the new name of a rename (else ""), and the declaration's language one whose uses spell the
 // name, only the members whose files spell the names are built (scopeFor); the scope is returned
 // for the check build after the edits.
-func (e *Engine) exactView(ctx context.Context, r tools.RefactorRequest, to string) (graphsvc.View, buildScope, error) {
+func (e *call) exactView(ctx context.Context, r tools.RefactorRequest, to string) (graphsvc.View, buildScope, error) {
 	if v, sc, ok := e.freshView(ctx, r, to); ok {
 		return v, sc, nil
 	}
@@ -395,7 +482,7 @@ type fileLister interface {
 // where its facts are not fresh for those names (freshForNames: on a just-built tree, a member
 // whose main sources alone spell them needs no build), and the view is the graph once those
 // builds' facts landed.
-func (e *Engine) exactViewOverlapped(ctx context.Context, r tools.RefactorRequest, to string, f fileLister) (graphsvc.View, buildScope, error) {
+func (e *call) exactViewOverlapped(ctx context.Context, r tools.RefactorRequest, to string, f fileLister) (graphsvc.View, buildScope, error) {
 	root, ms, paths, err := f.Files(ctx, r.Dir)
 	if err != nil {
 		return graphsvc.View{}, buildScope{}, err
@@ -494,7 +581,7 @@ func bareNames(address, to string) []string {
 	return out
 }
 
-func (e *Engine) exactViewOf(ctx context.Context, r tools.RefactorRequest, members []string) (graphsvc.View, error) {
+func (e *call) exactViewOf(ctx context.Context, r tools.RefactorRequest, members []string) (graphsvc.View, error) {
 	run, err := e.build(ctx, r, members)
 	if err != nil {
 		return graphsvc.View{}, err
@@ -568,7 +655,7 @@ func since(t time.Time) string { return time.Since(t).Round(100 * time.Milliseco
 
 // buildPassed is a proof's "build #N<scope> passed", with what of the check steps its packs'
 // check plans by default the proof ran or did not (checks): every refactoring's proof words it so.
-func (e *Engine) buildPassed(ctx context.Context, r tools.RefactorRequest, run tools.Run, scope string) string {
+func (e *call) buildPassed(ctx context.Context, r tools.RefactorRequest, run tools.Run, scope string) string {
 	return fmt.Sprintf("build #%d%s passed%s", run.BuildNumber, scope, e.checks(ctx, r, run))
 }
 
@@ -607,7 +694,7 @@ func (e *Engine) missedChecks(run tools.Run) map[string]string {
 // them: "; check steps not run: vet". An answer saying only "passed" left agents asking whether a
 // check ran (on the agent bench, 4 of 5 moves ran the check by hand after, and 5 of 5 did when check=true
 // still left it out). "" when every one ran, or none is known.
-func (e *Engine) checks(ctx context.Context, r tools.RefactorRequest, run tools.Run) string {
+func (e *call) checks(ctx context.Context, r tools.RefactorRequest, run tools.Run) string {
 	missed := e.missedChecks(run)
 	if len(missed) == 0 {
 		return ""
@@ -681,14 +768,14 @@ func (e *Engine) checks(ctx context.Context, r tools.RefactorRequest, run tools.
 // files this change did not edit"). It says nothing of when a finding came: one in a file the
 // change did not edit may still be its doing (a renamed method a check reads by name). Both sides
 // are compared by real path, so a workspace reached through a link still matches. "" for none.
-func (e *Engine) findingsSaid(cr tools.Run) string {
+func (e *call) findingsSaid(cr tools.Run) string {
 	if len(cr.Findings) == 0 {
 		return ""
 	}
 	edited := map[string]string{} // absolute path -> as the answer names it
 	for _, u := range e.wrote {
 		for _, p := range u.written() {
-			edited[osfile.RealPath(filepath.Join(u.root, filepath.FromSlash(p)))] = p
+			edited[osfile.RealPath(filepath.Join(u.Root, filepath.FromSlash(p)))] = p
 		}
 	}
 	var in []tools.Finding

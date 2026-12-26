@@ -428,6 +428,15 @@ func TestPlanDelete(t *testing.T) {
 	if got := d.cuts["p/Sq.x"]; len(got) != 1 || got[0] != [2]int{9, 9} {
 		t.Errorf("cuts %v", d.cuts)
 	}
+	// A declaration whose uses the facts may miss is never deleted for having none.
+	for _, f := range tr.frags {
+		for i := range f.Decls {
+			f.Decls[i].Partial = f.Decls[i].Name == "grow"
+		}
+	}
+	if _, err := planDelete(tr.graph(), tr.root, langRules, "Sq.grow", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "its compiler left no trace of") {
+		t.Errorf("delete of a declaration whose uses may be missing: %v", err)
+	}
 }
 
 // A file of a built member that no build compiles (a guard source, a template) is matched by

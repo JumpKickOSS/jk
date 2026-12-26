@@ -180,6 +180,7 @@ func (g *graphs) status(ctx context.Context, dir string, env map[string]string, 
 	}
 	out.State = "ready"
 	out.Files, out.Nodes, out.Edges, out.PartialFiles, out.OutlineFiles = st.Files, st.Nodes, st.Edges, st.PartialFiles, st.OutlineFiles
+	out.StoppedFiles = st.StoppedFiles
 	out.IndexedAt, out.IndexMs = ms(st.IndexedAt), st.IndexWall.Milliseconds()
 	out.RefreshedAt, out.RefreshMs = ms(st.RefreshedAt), st.RefreshWall.Milliseconds()
 	out.SnapshotPath = st.Snapshot
@@ -245,31 +246,25 @@ func firstLineOf(s string) string {
 	return s
 }
 
-// statusTier is the tier a question would be answered from now: exact when every member with an
-// exact tier has exact facts for its current content, syntactic when no file has any (a pass
-// that landed with no facts, its compiler having failed, leaves every file syntactic), else
-// mixed.
+// statusTier is the tier of the code files' facts, counted as an answer over all of them would be:
+// exact when every one has exact facts for its current content and no exact pass is pending, failed
+// or yet to land, syntactic when none has any, else mixed. The files only the outline tier reads
+// (a manifest, a page of prose) are no code and do not count.
 func statusTier(st graphsvc.Status) string {
-	exactTier, all := false, true
-	any := false
+	exact, all := 0, true
 	for _, m := range st.Members {
-		if len(m.ExactPacks) == 0 {
-			continue
-		}
-		exactTier = true
-		any = any || m.ExactFiles > 0
-		if m.Pending || m.ExactErr != "" || m.ExactAt.IsZero() {
+		exact += m.ExactFiles
+		if len(m.ExactPacks) > 0 && (m.Pending || m.ExactErr != "" || m.ExactAt.IsZero()) {
 			all = false
 		}
 	}
 	switch {
-	case exactTier && all && any:
-		return "exact"
-	case any:
-		return "mixed"
-	default:
+	case exact == 0:
 		return "syntactic"
+	case all && exact >= st.Files-st.OutlineFiles:
+		return "exact"
 	}
+	return "mixed"
 }
 
 func firstNonEmpty(s ...string) string {

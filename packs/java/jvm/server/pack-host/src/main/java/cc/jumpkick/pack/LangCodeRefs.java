@@ -7,7 +7,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -20,6 +22,7 @@ import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.LineNumberNode;
+import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
@@ -45,11 +48,36 @@ final class LangCodeRefs {
     /** The context of a call Groovy dispatches at run time and this reader did not bind: answers name it. */
     static final String DYNAMIC = "dynamic Groovy";
 
+    /** The context of a call Kotlin writes by a convention, its function's name spelled nowhere. */
+    static final String CONVENTION = "a Kotlin convention";
+
+    /** The context of a call of an inline function, read off the marker its copied body leaves. */
+    static final String INLINED = "a Kotlin inline function";
+
+    private static final String DEFAULT = "$default";
+
+    private static final String DEFAULT_IMPLS = "$DefaultImpls";
+
+    private static final String CONSTRUCTOR_MARKER = "Lkotlin/jvm/internal/DefaultConstructorMarker;";
+
+    /** The variable kotlinc puts beside an inline function's copied body: {@code $i$f$name}. */
+    private static final String INLINE_MARKER = "$i$f$";
+
+    /** The functions Kotlin calls by its conventions: operators, delegates, loops, destructuring. */
+    private static final Pattern CONVENTIONS =
+            Pattern.compile("plus|minus|times|div|rem|rangeTo|rangeUntil|(plus|minus|times|div|rem)Assign|unaryPlus"
+                    + "|unaryMinus|not|inc|dec|get|set|contains|invoke|compareTo|equals|iterator|hasNext|next"
+                    + "|getValue|setValue|provideDelegate|component\\d+");
+
     private final LangSource src;
     private final LangClasses cls;
     private final GroovyTypes types;
 
-    LangCodeRefs(LangSource src, LangClasses cls, GroovyTypes types) {
+    /** The names this compile's {@code @JvmName} functions are written by, by the name in the classes. */
+    private final Map<String, String> renamed;
+
+    LangCodeRefs(LangSource src, LangClasses cls, GroovyTypes types, Map<String, String> renamed) {
+        this.renamed = renamed;
         this.src = src;
         this.cls = cls;
         this.types = types;
@@ -75,7 +103,80 @@ final class LangCodeRefs {
                 }
                 if (in instanceof LdcInsnNode ldc && ldc.cst instanceof Type ty) classes.push(ty);
             }
+            if (src.kotlin) inlined(m, from);
         }
+    }
+
+    /**
+     * The calls of inline functions in {@code m}: each name a marker variable keeps, wherever the
+     * method's lines spell it. The marker names no owner, so the linker finds it by name.
+     */
+    private void inlined(MethodNode m, @Nullable String from) {
+        if (m.localVariables == null) return;
+        Set<String> names = new TreeSet<>();
+        for (LocalVariableNode v : m.localVariables) {
+            if (!v.name.startsWith(INLINE_MARKER)) continue;
+            names.add(spelled(v.name.substring(INLINE_MARKER.length())));
+        }
+        // The function's own body holds its own marker: no call.
+        names.remove(spelled(m.name));
+        if (names.isEmpty()) return;
+        TreeSet<Integer> lines = new TreeSet<>();
+        for (AbstractInsnNode in : m.instructions) {
+            if (in instanceof LineNumberNode ln && ln.line >= 1 && ln.line <= src.lines()) lines.add(ln.line);
+        }
+        if (lines.isEmpty()) return;
+        for (int line = Math.max(1, lines.first() - 1); line <= Math.min(src.lines(), lines.last() + 1); line++) {
+            for (Tok t : src.byLine.getOrDefault(line, List.of())) {
+                if (names.contains(t.text()) && !src.claimed.contains(t))
+                    src.namedCall(from, t.text(), src.span(t.start(), t.end()), INLINED, false);
+            }
+        }
+    }
+
+    /**
+     * The function a call was written to: a call that omits a default argument goes to {@code
+     * name$default}, or to a constructor taking a marker, which the source does not declare: its
+     * parameters are the function's (after the receiver of a member), a mask for each 32 of them
+     * and a marker. The call itself when it is none of these.
+     */
+    private MethodInsnNode written(MethodInsnNode mi) {
+        boolean ctor = mi.name.equals("<init>");
+        Type[] ps = Type.getArgumentTypes(mi.desc);
+        if (ctor
+                ? ps.length == 0 || !ps[ps.length - 1].getDescriptor().equals(CONSTRUCTOR_MARKER)
+                : !mi.name.endsWith(DEFAULT)) return mi;
+        String name = ctor ? mi.name : mi.name.substring(0, mi.name.length() - DEFAULT.length());
+        String owner = mi.owner.endsWith(DEFAULT_IMPLS)
+                ? mi.owner.substring(0, mi.owner.length() - DEFAULT_IMPLS.length())
+                : mi.owner;
+        Shape s = cls.shape(owner);
+        if (s == null) return mi;
+        for (MethodNode m : s.methods()) {
+            if (!m.name.equals(name) || (m.access & Opcodes.ACC_SYNTHETIC) != 0) continue;
+            Type[] own = Type.getArgumentTypes(m.desc);
+            int receiver = ctor || (m.access & Opcodes.ACC_STATIC) != 0 ? 0 : 1;
+            int masks = ps.length - 1 - receiver - own.length;
+            if (masks != (own.length + 31) / 32 && !(ctor && masks == 0)) continue;
+            boolean same = true;
+            for (int i = 0; i < own.length && same; i++) same = own[i].equals(ps[receiver + i]);
+            if (same) return new MethodInsnNode(mi.getOpcode(), owner, name, m.desc, mi.itf);
+        }
+        return mi;
+    }
+
+    /** A call no token spells: a lead on its line when Kotlin writes the function by a convention and a source declares it. */
+    private void convention(MethodInsnNode mi, int line, @Nullable String from) {
+        String name = spelled(mi.name);
+        if (!src.kotlin || !CONVENTIONS.matcher(name).matches()) return;
+        Shape owner = cls.shape(mi.owner);
+        if (owner == null || !owner.origin()[0].isEmpty()) return; // a library's
+        String to = cls.methodId(mi.owner, mi.name, mi.desc);
+        int start = src.lineStarts[line - 1];
+        int end = line < src.lines() ? src.lineStarts[line] - 1 : src.code.length();
+        while (start < end && Character.isWhitespace(src.code.charAt(start))) start++;
+        while (end > start && Character.isWhitespace(src.code.charAt(end - 1))) end--;
+        if (to != null && end > start) src.ref(from, to, "call", src.span(start, end), CONVENTION, "inferred");
     }
 
     /** The declaration a method's code belongs to: itself, or for a lambda or default-arguments body its function. */
@@ -88,7 +189,7 @@ final class LangCodeRefs {
             Matcher l = LAMBDA.matcher(name);
             String base = null;
             if (l.matches()) base = l.group(1) != null ? l.group(1) : l.group(2);
-            else if (name.endsWith("$default")) base = name.substring(0, name.length() - "$default".length());
+            else if (name.endsWith(DEFAULT)) base = name.substring(0, name.length() - DEFAULT.length());
             if (base != null) {
                 for (MethodNode o : cn.methods) {
                     if (o.name.equals(base) && (o.access & Opcodes.ACC_SYNTHETIC) == 0)
@@ -107,7 +208,8 @@ final class LangCodeRefs {
             int line,
             @Nullable String from,
             ArrayDeque<Type> classes) {
-        if (in instanceof MethodInsnNode mi) {
+        if (in instanceof MethodInsnNode made) {
+            MethodInsnNode mi = src.kotlin ? written(made) : made;
             if (compilerOwner(mi.owner) || mi.owner.startsWith("[")) return;
             if (mi.name.equals("<init>")) {
                 if (mi.owner.equals("java/lang/Object")) return;
@@ -124,13 +226,19 @@ final class LangCodeRefs {
                 if (to != null) src.ref(from, to, "call", span, null, null);
                 return;
             }
-            Tok t = take(line, spelled(mi.name));
+            Tok t = take(line, src.kotlin ? renamed.getOrDefault(mi.name, spelled(mi.name)) : spelled(mi.name));
             String prop = null;
-            if (t == null) {
+            boolean delegate = src.kotlin
+                    && (mi.name.equals("getValue") || mi.name.equals("setValue"))
+                    && Type.getArgumentTypes(mi.desc).length > 1;
+            if (t == null && !delegate) {
                 prop = LangFacts.propertyOf(mi.name);
                 if (prop != null) t = take(line, prop);
             }
-            if (t == null) return;
+            if (t == null) {
+                convention(mi, line, from);
+                return;
+            }
             String to = cls.methodId(mi.owner, mi.name, mi.desc);
             if (to != null) src.ref(from, to, "call", src.span(t.start(), t.end()), null, null);
             if (prop != null) {
@@ -286,7 +394,7 @@ final class LangCodeRefs {
         }
         if (found.isEmpty()) {
             // No receiver the compiler knew: a name for the linker to grade.
-            src.dynamicCall(from, name, span);
+            src.namedCall(from, name, span, DYNAMIC, true);
             return;
         }
         // Decided: the only method of its name and arity, or the overload whose parameters are the
@@ -360,9 +468,17 @@ final class LangCodeRefs {
         };
     }
 
-    private static String spelled(String name) {
+    /** The name a source writes for the compiled one: without what follows a {@code $}, or the hash of a function that takes a value class. */
+    static String spelled(String name) {
         int d = name.indexOf('$');
+        int hash = name.indexOf('-');
+        if (hash > 0 && (d < 0 || hash < d)) d = hash;
         return d > 0 ? name.substring(0, d) : name;
+    }
+
+    /** Whether {@code m} holds the marker of inline function {@code name}'s copied body. */
+    static boolean marks(MethodNode m, String name) {
+        return m.localVariables != null && m.localVariables.stream().anyMatch(v -> v.name.equals(INLINE_MARKER + name));
     }
 
     private @Nullable String propertySymbol(String owner, String prop) {

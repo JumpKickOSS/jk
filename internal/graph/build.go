@@ -13,9 +13,8 @@ func (l *Linker) Graph() *Graph {
 	l.resolve()
 	l.adoptCompaction()
 	changed := l.changedPaths()
-	// A base built from nothing, or an overlay so large its owner would merge it into a new base
-	// at once, is built on disk in segments when the linker builds there: never a whole graph,
-	// or a segment of thousands of files, in the heap.
+	// A base built from nothing, or an overlay too large to lay in the heap (diskRatio), is built
+	// on disk in segments when the linker builds there: never a whole graph in the heap.
 	if l.tune.diskDir != "" && (l.base == nil || l.overlayTooBig(changed, diskRatio)) {
 		if g, err := l.compactOnDisk(); err == nil {
 			return g
@@ -42,8 +41,11 @@ func (l *Linker) Graph() *Graph {
 }
 
 // diskRatio: an overlay estimated past 1/diskRatio of its base's edges is built as a new base
-// on disk instead (Linker.BuildOnDisk), as the graph service would merge it (its merge ratio).
-const diskRatio = 8
+// on disk instead (Linker.BuildOnDisk), while the question waits. Its owner merges a much smaller
+// one into its base off the question's path (the graph service: past an eighth); this bounds what
+// the heap holds when changes outrun that merge. At an eighth too, the reports of a background
+// compile won the race every second or third refresh, and a question waited 3 to 5 s for it.
+const diskRatio = 2
 
 // stamp records on g that it is l's graph as of now (see [Linker.AdoptBase]).
 func (l *Linker) stamp(g *Graph) *Graph {
@@ -61,6 +63,7 @@ func (l *Linker) Compact() *Graph {
 	l.noteErr(view.rd.err)
 	l.ovc = nil
 	clear(l.changedAt)
+	clear(l.orphans)
 	return l.stamp(l.base.withKey(l.key))
 }
 
@@ -85,6 +88,7 @@ func (l *Linker) AssumeBase(g *Graph) bool {
 	l.base, l.baseEpoch = &base, l.epoch
 	l.ovc, l.bg = nil, nil
 	clear(l.changedAt)
+	clear(l.orphans)
 	if g.ov != nil {
 		l.epoch++
 		seg := g.ov.seg
@@ -135,6 +139,11 @@ func (l *Linker) AdoptBase(snap, built *Graph) bool {
 	for p, e := range l.changedAt {
 		if e <= built.epoch {
 			delete(l.changedAt, p)
+		}
+	}
+	for id, e := range l.orphans {
+		if e <= built.epoch {
+			delete(l.orphans, id)
 		}
 	}
 	if l.bg != nil && l.bg.epoch <= built.epoch {
@@ -222,6 +231,11 @@ func (l *Linker) adoptCompaction() {
 			delete(l.changedAt, p)
 		}
 	}
+	for id, e := range l.orphans {
+		if e <= c.epoch {
+			delete(l.orphans, id)
+		}
+	}
 }
 
 // linkView is an immutable view of the linker's facts: what a base is built
@@ -301,6 +315,11 @@ func (l *Linker) segment(rd *factReader, b *Graph, changed []uint32, c *ovCache,
 		return i, ok && i < nbase
 	}
 	recheck := map[string]struct{}{}
+	if b != emptyGraph() {
+		for id := range l.orphans {
+			recheck[view.at(id)] = struct{}{}
+		}
+	}
 	touchBase := func(fid string) {
 		recheck[fid] = struct{}{}
 		if fi, ok := b.index(fid); ok {
@@ -526,7 +545,7 @@ func (l *Linker) nodeNow(rd *factReader, id string) (Node, bool) {
 		str := l.strs.view().keep
 		return Node{ID: id, Type: SymbolNode, Name: str(d.name), Kind: DeclKind(str(d.kind)), Subkind: str(d.sub),
 			Visibility: str(d.vis), Signature: ff.txt(d.sig), Doc: ff.txt(d.doc), File: str(l.winnerFile(sid)),
-			Parent: str(d.parent), Span: unpackSpan(d.span), Extent: unpackSpan(d.extent), Tier: d.tier}, true
+			Parent: str(d.parent), Span: unpackSpan(d.span), Extent: unpackSpan(d.extent), Tier: d.tier, Partial: d.partial}, true
 	}
 	if l.toRefs.at(sid) > 0 {
 		spec := bareSpec(id)

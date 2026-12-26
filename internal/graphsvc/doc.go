@@ -251,7 +251,9 @@
 // entries no workspace table names (a key is live while some tracked file has the content and
 // extractor versions that make it) and blobs no table or loaded workspace refers to, sparing
 // anything younger than Config.SweepGrace. In the daemon's CAS it deletes only blobs it stored
-// (each is marked under StateDir/graph/owned).
+// (each is marked under StateDir/graph/owned). No question waits for it: it lists what the
+// workspaces use, walks the entries with no lock held, and looks at each dead one's age again as it
+// deletes it, since a workspace that takes one up makes it young.
 //
 // # Units
 //

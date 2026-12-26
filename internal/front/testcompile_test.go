@@ -203,6 +203,10 @@ func TestTestCompilesQuestionMembersFirst(t *testing.T) {
 			if !slices.Equal(got.Members, want) || !slices.Equal(got.SkipKinds, []string{"x:test"}) {
 				t.Errorf("build %d: members %v skip %v, want %v", i+1, got.Members, got.SkipKinds, want)
 			}
+			// The first of two builds the question's members alone: not their prerequisites' tests.
+			if first := i+1 < len(c.want); got.MembersOnly != first {
+				t.Errorf("build %d of %d: MembersOnly %v", i+1, len(c.want), got.MembersOnly)
+			}
 			jobs.settle(int64(i + 1))
 		}
 		time.Sleep(20 * time.Millisecond)

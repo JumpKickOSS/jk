@@ -21,6 +21,22 @@ func SyncTree(root string) error {
 	return treeSyncer{limit: walkLimit, whole: syncFS, file: syncFile, dir: syncDir}.sync(root)
 }
 
+// SyncFiles makes files, all on root's filesystem, durable: a few one by one, more by one syncfs
+// where the system has it.
+func SyncFiles(root string, files []string) error {
+	if len(files) > walkLimit {
+		if ok, err := syncFS(root); ok {
+			return err
+		}
+	}
+	for _, f := range files {
+		if err := syncFile(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // treeSyncer is SyncTree with its system calls replaceable.
 type treeSyncer struct {
 	limit int

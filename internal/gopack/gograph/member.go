@@ -1719,6 +1719,9 @@ func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, [
 // summary is what a package's types offer to interfaces of packages it does not import: the
 // exported methods of each named type's pointer method set, and its interfaces whose methods are
 // all exported.
+//
+// A summary is kept from pass to pass, and a name read from export data is a piece of that file's
+// whole text: each kept here is a copy, or one name would hold megabytes.
 type summary struct {
 	pkg     string
 	unit    string
@@ -1882,7 +1885,7 @@ func (e *emitter) summarize() *summary {
 	}
 	s := &summary{pkg: pkg.Path(), unit: e.cp.t.unit, imports: map[string]bool{}}
 	for _, imp := range pkg.Imports() {
-		s.imports[imp.Path()] = true
+		s.imports[strings.Clone(imp.Path())] = true
 	}
 	s.ifaces = ifaceSums(e.rs, pkg, false)
 	scope := pkg.Scope()
@@ -1923,7 +1926,7 @@ func (e *emitter) summarize() *summary {
 					m.here, m.file, m.span = true, e.cp.paths[e.fileAt[f]], dsp
 				}
 			}
-			ts.methods[f.Name()] = m
+			ts.methods[strings.Clone(f.Name())] = m
 		}
 		if len(ts.methods) > 0 {
 			s.types = append(s.types, ts)
@@ -1945,7 +1948,7 @@ func ifaceSums(rs *runState, pkg *types.Package, exported bool) []ifaceSum {
 		if !ok {
 			continue
 		}
-		is := ifaceSum{sym: isym.String(), pkg: pkg.Path()}
+		is := ifaceSum{sym: isym.String(), pkg: strings.Clone(pkg.Path())}
 		exported := true
 		for i := 0; i < iface.NumMethods(); i++ {
 			im := iface.Method(i)
@@ -1958,7 +1961,7 @@ func ifaceSums(rs *runState, pkg *types.Package, exported bool) []ifaceSum {
 				exported = false
 				break
 			}
-			is.methods = append(is.methods, ifaceMethod{name: im.Name(), sig: sigString(im), sym: ms.String()})
+			is.methods = append(is.methods, ifaceMethod{name: strings.Clone(im.Name()), sig: sigString(im), sym: ms.String()})
 		}
 		if exported && len(is.methods) > 0 {
 			out = append(out, is)
