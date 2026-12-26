@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -550,32 +548,15 @@ func (r *rig) server(t *testing.T) *mcp.Server {
 	return s
 }
 
-// client is an initialized client over transport ("http" or "stdio").
-func (r *rig) client(t *testing.T, transport string, init map[string]any) (*mcptest.Client, *mcptest.HTTP) {
+// client is an initialized client over HTTP.
+func (r *rig) client(t *testing.T, init map[string]any) (*mcptest.Client, *mcptest.HTTP) {
 	t.Helper()
-	s := r.server(t)
-	var c *mcptest.Client
-	var h *mcptest.HTTP
-	if transport == "http" {
-		c, h = mcptest.NewHTTP(t, s)
-	} else {
-		c, _ = mcptest.NewStdio(t, func(ctx context.Context, rd io.Reader, w io.Writer) error {
-			return s.ServeStdio(ctx, rd, w, "")
-		})
-	}
+	c, h := mcptest.NewHTTP(t, r.server(t))
 	if m := c.Initialize(init); m.Error != nil {
 		t.Fatalf("initialize: %s", m.Raw)
 	}
 	return c, h
 }
-
-func both(t *testing.T, f func(t *testing.T, transport string)) {
-	for _, tr := range []string{"http", "stdio"} {
-		t.Run(tr, func(t *testing.T) { f(t, tr) })
-	}
-}
-
-func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // listedRefactor lists every refactoring but has no engine behind it: each answers
 // ErrRefactorUnavailable, so a call falls back to the uses to edit by hand.

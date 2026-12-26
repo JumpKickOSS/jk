@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -105,21 +104,7 @@ func newHarness() *harness {
 				}
 			}
 		}}
-	ask := fakeTool{mcp.Spec{Name: "ask", Description: "Ask.",
-		Input: mcp.ObjectOf([]mcp.Prop{mcp.P("url", mcp.Boolean()), mcp.P("wait_ms", mcp.Integer())})},
-		func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
-			q := mcp.Elicitation{Message: "Proceed?", Schema: mcp.ObjectOf([]mcp.Prop{mcp.P("ok", mcp.Boolean())}, "ok")}
-			if c.Flag("url") {
-				q = mcp.Elicitation{Message: "Open it", URL: "http://localhost/d/1", ElicitationID: "d1"}
-			}
-			wait := hungAfter
-			if n, ok := c.Int("wait_ms"); ok {
-				wait = time.Duration(n) * time.Millisecond
-			}
-			r := c.Elicit(ctx, q, wait, nil)
-			return mcp.Text(fmt.Sprintf("outcome=%d content=%v reason=%s", r.Outcome, r.Content, r.Reason)), nil
-		}}
-	h.cat = &catalog{tools: []mcp.Tool{echo, refuse, boom, fail, panics, big, slow, ask}, def: []string{"echo", "slow"}}
+	h.cat = &catalog{tools: []mcp.Tool{echo, refuse, boom, fail, panics, big, slow}, def: []string{"echo", "slow"}}
 	return h
 }
 
@@ -146,27 +131,15 @@ func newServer(t *testing.T, h *harness, opt mcp.Options) *mcp.Server {
 	return s
 }
 
-// transports runs f against a client over each transport.
-func transports(t *testing.T, opt mcp.Options, f func(t *testing.T, h *harness, c *mcptest.Client)) {
-	for _, name := range []string{"http", "stdio"} {
-		t.Run(name, func(t *testing.T) {
-			h := newHarness()
-			s := newServer(t, h, opt)
-			var c *mcptest.Client
-			if name == "http" {
-				c, _ = mcptest.NewHTTP(t, s)
-			} else {
-				c, _ = mcptest.NewStdio(t, func(ctx context.Context, r io.Reader, w io.Writer) error {
-					return s.ServeStdio(ctx, r, w, "")
-				})
-			}
-			f(t, h, c)
-		})
-	}
+// served runs f against a client of a server with opt.
+func served(t *testing.T, opt mcp.Options, f func(t *testing.T, h *harness, c *mcptest.Client)) {
+	h := newHarness()
+	c, _ := mcptest.NewHTTP(t, newServer(t, h, opt))
+	f(t, h, c)
 }
 
 func TestInitializeAndList(t *testing.T) {
-	transports(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
+	served(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
 		m := c.Initialize(map[string]any{"protocolVersion": "2025-06-18"})
 		res := m.ResultMap()
 		// instructions is optional in InitializeResult, and jk sends none.
@@ -193,7 +166,7 @@ func TestInitializeAndList(t *testing.T) {
 			t.Errorf("default list %v", got)
 		}
 		for _, ext := range []any{true, "true", 1} {
-			if got := names(c.Request("tools/list", map[string]any{"extended": ext})); len(got) != 8 {
+			if got := names(c.Request("tools/list", map[string]any{"extended": ext})); len(got) != 7 {
 				t.Errorf("extended=%v listed %v", ext, got)
 			}
 		}
@@ -210,7 +183,7 @@ func TestInitializeAndList(t *testing.T) {
 }
 
 func TestUnknownRevisionNegotiatesLatest(t *testing.T) {
-	transports(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
+	served(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
 		res := c.Initialize(map[string]any{"protocolVersion": "1999-01-01"}).ResultMap()
 		if res["protocolVersion"] != string(mcp.Latest) {
 			t.Fatalf("negotiated %v", res["protocolVersion"])
@@ -219,7 +192,7 @@ func TestUnknownRevisionNegotiatesLatest(t *testing.T) {
 }
 
 func TestToolResultsAndErrors(t *testing.T) {
-	transports(t, mcp.Options{MaxTextBytes: 3000}, func(t *testing.T, _ *harness, c *mcptest.Client) {
+	served(t, mcp.Options{MaxTextBytes: 3000}, func(t *testing.T, _ *harness, c *mcptest.Client) {
 		c.Initialize(nil)
 		// The label is "<client> <tag>": four hex digits of the session id.
 		if r := c.Tool("echo", map[string]any{"text": "hi", "dir": at("p")}); r.IsError || !strings.HasPrefix(r.Text, "text=hi dir="+at("p")+" label=mcptest ") || len(tagOf(r.Text)) != 4 {
@@ -257,7 +230,7 @@ func tagOf(s string) string {
 }
 
 func TestMethodsOtherThanTools(t *testing.T) {
-	transports(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
+	served(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
 		c.Initialize(nil)
 		if m := c.Request("ping", nil); string(m.Result) != "{}" {
 			t.Errorf("ping: %s", m.Raw)
@@ -292,7 +265,7 @@ func TestMethodsOtherThanTools(t *testing.T) {
 }
 
 func TestProgressAndCancelByRequestID(t *testing.T) {
-	transports(t, mcp.Options{}, func(t *testing.T, h *harness, c *mcptest.Client) {
+	served(t, mcp.Options{}, func(t *testing.T, h *harness, c *mcptest.Client) {
 		c.Initialize(nil)
 		p := c.GoTool("slow", map[string]any{"hook": true}, "tok-1")
 		<-h.started
@@ -321,7 +294,7 @@ func TestProgressAndCancelByRequestID(t *testing.T) {
 }
 
 func TestCancelByProgressTokenAndWithoutHook(t *testing.T) {
-	transports(t, mcp.Options{}, func(t *testing.T, h *harness, c *mcptest.Client) {
+	served(t, mcp.Options{}, func(t *testing.T, h *harness, c *mcptest.Client) {
 		c.Initialize(nil)
 		p := c.GoTool("slow", map[string]any{"hook": true}, 77)
 		<-h.started
@@ -344,97 +317,6 @@ func TestCancelByProgressTokenAndWithoutHook(t *testing.T) {
 		// A cancel naming nothing in flight changes nothing.
 		c.Notify("notifications/cancelled", map[string]any{"requestId": 999})
 	})
-}
-
-func TestElicitation(t *testing.T) {
-	transports(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
-		c.Initialize(map[string]any{"capabilities": map[string]any{"elicitation": map[string]any{"form": map[string]any{}, "url": map[string]any{}}}})
-		var asked mcptest.Message
-		var mu sync.Mutex
-		c.Answer = func(m mcptest.Message) (any, bool) {
-			mu.Lock()
-			asked = m
-			mu.Unlock()
-			if m.Params["mode"] == "url" {
-				return map[string]any{"action": "decline"}, true
-			}
-			return map[string]any{"action": "accept", "content": map[string]any{"ok": true}}, true
-		}
-		r := c.Tool("ask", nil)
-		if r.Text != fmt.Sprintf("outcome=%d content=map[ok:true] reason=", mcp.ElicitAccepted) {
-			t.Fatalf("form: %q", r.Text)
-		}
-		mu.Lock()
-		if asked.Method != "elicitation/create" || asked.Params["mode"] != "form" || asked.Params["message"] != "Proceed?" {
-			t.Errorf("request: %s", asked.Raw)
-		}
-		mu.Unlock()
-		if r := c.Tool("ask", map[string]any{"url": true}); !strings.HasPrefix(r.Text, fmt.Sprintf("outcome=%d", mcp.ElicitDeclined)) {
-			t.Fatalf("url: %q", r.Text)
-		}
-		// Unanswered: the question is withdrawn.
-		c.Answer = nil
-		if r := c.Tool("ask", map[string]any{"wait_ms": 50}); !strings.HasPrefix(r.Text, fmt.Sprintf("outcome=%d", mcp.ElicitTimedOut)) {
-			t.Fatalf("timeout: %q", r.Text)
-		}
-		n := c.NextNote(t, "notifications/cancelled", hungAfter)
-		if n.Params["reason"] != "timed out" || !strings.HasPrefix(fmt.Sprint(n.Params["requestId"]), "jk-") {
-			t.Errorf("withdraw: %s", n.Raw)
-		}
-	})
-}
-
-func TestElicitationNeedsTheModeDeclared(t *testing.T) {
-	transports(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
-		// 2025-03-26 has no elicitation, declared or not.
-		c.Initialize(map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"elicitation": map[string]any{}}})
-		r := c.Tool("ask", nil)
-		if !strings.HasPrefix(r.Text, fmt.Sprintf("outcome=%d", mcp.ElicitUnsupported)) || !strings.Contains(r.Text, "declared no form elicitation under 2025-03-26") {
-			t.Fatalf("got %q", r.Text)
-		}
-	})
-}
-
-func TestStdioPinnedProjectAndConcurrency(t *testing.T) {
-	h := newHarness()
-	s := newServer(t, h, mcp.Options{})
-	c, st := mcptest.NewStdio(t, func(ctx context.Context, r io.Reader, w io.Writer) error {
-		return s.ServeStdio(ctx, r, w, at("proj"))
-	})
-	// Before initialize a pinned client is refused.
-	if m := c.Request("tools/list", nil); m.Error == nil || m.Error.Code != mcp.CodeRequestFailed {
-		t.Fatalf("pre-initialize: %s", m.Raw)
-	}
-	res := c.Initialize(nil).ResultMap()
-	if _, has := res["instructions"]; has || res["serverInfo"] == nil {
-		t.Fatalf("initialize: %v", res)
-	}
-	if list := string(c.Request("tools/list", nil).Raw); strings.Contains(list, `"dir"`) {
-		t.Errorf("pinned card lists dir: %s", list)
-	}
-	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir="+at("proj")) {
-		t.Errorf("pinned dir: %q", r.Text)
-	}
-	// Garbage is answered with a parse error and the connection carries on.
-	if m := st.Raw("{not json", "null"); m.Error == nil || m.Error.Code != mcp.CodeParseError {
-		t.Errorf("garbage: %s", m.Raw)
-	}
-	if m := st.Raw(`[{"jsonrpc":"2.0","id":1,"method":"ping"}]`, "null"); m.Error == nil || m.Error.Code != mcp.CodeInvalidRequest {
-		t.Errorf("batch under 2025-11-25: %s", m.Raw)
-	}
-	// EOF while a call runs: the call still answers.
-	p := c.GoTool("slow", nil, nil)
-	<-h.started
-	go func() {
-		time.Sleep(20 * time.Millisecond)
-		close(h.release)
-	}()
-	if err := st.CloseInput(); err != nil {
-		t.Fatal(err)
-	}
-	if r := mcptest.ToolResultOf(p.Wait(t)); r.Text != "done" {
-		t.Errorf("in-flight call at EOF: %+v", r)
-	}
 }
 
 func TestNewServerRejectsBadCatalogs(t *testing.T) {
@@ -463,7 +345,7 @@ func TestMarshalKeepsAnglesAndOrder(t *testing.T) {
 // The postscript ends the answer after its cut: a notice it tells is never cut away.
 func TestPostscriptAfterTheCut(t *testing.T) {
 	ps := func(dir, text string) string { return "notice: rewrote AGENTS.md\n" }
-	transports(t, mcp.Options{MaxTextBytes: 3000, Postscript: ps}, func(t *testing.T, _ *harness, c *mcptest.Client) {
+	served(t, mcp.Options{MaxTextBytes: 3000, Postscript: ps}, func(t *testing.T, _ *harness, c *mcptest.Client) {
 		c.Initialize(nil)
 		if r := c.Tool("big", nil); !strings.HasPrefix(r.Text, "[!] TRUNCATED") || !strings.HasSuffix(r.Text, "\nnotice: rewrote AGENTS.md\n") {
 			t.Errorf("big answer: %d bytes, ends %q", len(r.Text), r.Text[max(0, len(r.Text)-80):])
@@ -508,7 +390,7 @@ func TestRelativeDirIsTheSessionsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	linked := os.Symlink(other, filepath.Join(root, "out")) == nil
-	transports(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
+	served(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
 		c.Initialize(nil)
 		if r := c.Tool("echo", map[string]any{"dir": "web"}); !r.IsError || !strings.Contains(r.Text, "no project to read it from: pass an absolute dir") {
 			t.Errorf("before a bind: %+v", r)

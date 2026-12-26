@@ -1,8 +1,6 @@
 package tools
 
 import (
-	"context"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -38,9 +36,7 @@ func servingEveryTool(t *testing.T) (*mcptest.Client, *Set) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	c, _ := mcptest.NewStdio(t, func(ctx context.Context, rd io.Reader, w io.Writer) error {
-		return s.ServeStdio(ctx, rd, w, "")
-	})
+	c, _ := mcptest.NewHTTP(t, s)
 	if m := c.Initialize(nil); m.Error != nil {
 		t.Fatalf("initialize: %s", m.Raw)
 	}
@@ -259,7 +255,7 @@ func TestArgumentRefusals(t *testing.T) {
 // a one-item list for a string, an enum in another case, goal left out.
 func TestArgumentFormsTaken(t *testing.T) {
 	r := newRig(t)
-	c, _ := r.client(t, "stdio", nil)
+	c, _ := r.client(t, nil)
 	for _, tc := range []struct {
 		tool string
 		args map[string]any

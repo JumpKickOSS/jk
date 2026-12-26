@@ -1,8 +1,6 @@
 package front
 
 import (
-	"context"
-	"io"
 	"reflect"
 	"slices"
 	"testing"
@@ -47,9 +45,7 @@ func TestEveryJobFieldIsServed(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	c, _ := mcptest.NewStdio(t, func(ctx context.Context, rd io.Reader, w io.Writer) error {
-		return s.ServeStdio(ctx, rd, w, "")
-	})
+	c, _ := mcptest.NewHTTP(t, s)
 	if m := c.Initialize(nil); m.Error != nil {
 		t.Fatalf("initialize: %s", m.Raw)
 	}

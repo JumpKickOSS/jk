@@ -20,9 +20,6 @@ const (
 	// CodeUnknownSession answers a request on an Mcp-Session-Id this server
 	// does not know: the client sends initialize again.
 	CodeUnknownSession = -32001
-	// CodeURLElicitationRequired is a call that needs the user to open a link
-	// before it can go on (MCP 2025-11-25); error.data carries the elicitations.
-	CodeURLElicitationRequired = -32042
 )
 
 // Error is a JSON-RPC error. A tool that returns one with [CodeInvalidParams]

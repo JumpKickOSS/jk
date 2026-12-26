@@ -43,10 +43,10 @@ const writeLimit = 30 * time.Second
 //   - POST: one JSON-RPC body. Notifications and responses are answered 202.
 //     A request whose POST accepts text/event-stream has its response turned
 //     into an event stream on the first message the server sends the client
-//     while it is outstanding (progress, an elicitation); the response is the
+//     while it is outstanding (progress); the response is the
 //     stream's last event. Otherwise the answer is application/json.
-//   - GET with Accept: text/event-stream: a stream of the server's own
-//     notifications (tools/list_changed) for a known session; any other GET
+//   - GET with Accept: text/event-stream: a stream for a known session, kept
+//     open and empty (jkd sends no notification outside a call); any other GET
 //     is a small discovery document.
 //   - DELETE: ends the session (204; 404 for an id never issued).
 //
@@ -157,9 +157,7 @@ func (s *Server) servePost(w http.ResponseWriter, r *http.Request) {
 	}
 	if sess != nil {
 		e, err := sess.useEnv(env, sent)
-		if errors.Is(err, errEnvLost) {
-			sess = nil // answered as unknown: its client opens a new session and sends it again
-		} else if err != nil {
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -299,32 +297,20 @@ func (p *postStream) finish(reply []byte) bool {
 
 // eventStream is one GET /mcp stream.
 type eventStream struct {
-	ch   chan []byte
 	once sync.Once
 	gone chan struct{}
 }
 
 func (e *eventStream) close() { e.once.Do(func() { close(e.gone) }) }
 
-func (s *Server) broadcast(msg []byte) {
-	s.streamsMu.Lock()
-	defer s.streamsMu.Unlock()
-	for es := range s.streams {
-		select {
-		case es.ch <- msg:
-		default: // a stream that does not keep up misses a notification, never blocks the rest
-		}
-	}
-}
-
-// serveEvents is GET /mcp with Accept: text/event-stream: the server's own
-// notifications, with a comment line every keepAlive so proxies keep it open.
+// serveEvents is GET /mcp with Accept: text/event-stream: a stream the server
+// sends nothing on but a comment line every keepAlive, so proxies keep it open.
 func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 	if id := r.Header.Get(SessionHeader); id != "" && s.sessions.find(id) == nil {
 		http.Error(w, "unknown Mcp-Session-Id", http.StatusNotFound)
 		return
 	}
-	es := &eventStream{ch: make(chan []byte, 16), gone: make(chan struct{})}
+	es := &eventStream{gone: make(chan struct{})}
 	s.streamsMu.Lock()
 	if len(s.streams) >= s.opt.MaxEventStreams {
 		s.streamsMu.Unlock()
@@ -354,9 +340,6 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-es.gone:
 			return
-		case msg := <-es.ch:
-			_ = rc.SetWriteDeadline(time.Now().Add(writeLimit))
-			_, err = fmt.Fprintf(w, "event: message\ndata: %s\n\n", msg)
 		case <-keep.C:
 			_ = rc.SetWriteDeadline(time.Now().Add(writeLimit))
 			_, err = io.WriteString(w, ": keep-alive\n\n")

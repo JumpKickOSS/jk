@@ -342,17 +342,8 @@ func (c *Call) Unknown(allowed ...string) []string {
 	return out
 }
 
-// CanAsk reports whether the session declared an elicitation mode and the
-// call has a way back to the client (or the client can open a link).
-func (c *Call) CanAsk() bool {
-	if c.session == nil || c.session.modes.None() {
-		return false
-	}
-	return c.out != nil || c.session.modes.URL
-}
-
 // CanStream reports whether the call has a way back to its client while it
-// is outstanding (progress, elicitation).
+// is outstanding (progress).
 func (c *Call) CanStream() bool { return c.out != nil }
 
 // Progress sends notifications/progress for the call's token: percent of a

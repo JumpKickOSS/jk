@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestNegotiateAndModes(t *testing.T) {
+func TestNegotiate(t *testing.T) {
 	for _, tc := range []struct {
 		asked string
 		want  Revision
@@ -18,24 +18,6 @@ func TestNegotiateAndModes(t *testing.T) {
 	}
 	if !Rev20250326.Batches() || Rev20250618.Batches() {
 		t.Error("batches end at 2025-06-18")
-	}
-	caps := func(e map[string]any) map[string]any { return map[string]any{"elicitation": e} }
-	for _, tc := range []struct {
-		name string
-		caps any
-		rev  Revision
-		want ElicitModes
-	}{
-		{"none declared", map[string]any{}, Latest, ElicitModes{}},
-		{"before form mode", caps(map[string]any{}), Rev20250326, ElicitModes{}},
-		{"empty is form", caps(map[string]any{}), Latest, ElicitModes{Form: true}},
-		{"form only before url", caps(map[string]any{"url": map[string]any{}}), Rev20250618, ElicitModes{Form: true}},
-		{"url alone", caps(map[string]any{"url": map[string]any{}}), Latest, ElicitModes{URL: true}},
-		{"both", caps(map[string]any{"url": map[string]any{}, "form": map[string]any{}}), Latest, ElicitModes{Form: true, URL: true}},
-	} {
-		if got := declaredModes(tc.caps, tc.rev); got != tc.want {
-			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
-		}
 	}
 }
 

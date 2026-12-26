@@ -15,48 +15,46 @@ import (
 // both transports; a range, a symbol or a view that names none carries nothing about anchors.
 func TestReadCarriesTheAnchorsOnItsLines(t *testing.T) {
 	const cartUse = "Anchors on these lines:\n  L7 env:TOKEN: app.env:1\n"
-	both(t, func(t *testing.T, transport string) {
-		r := newRig(t)
-		c, _ := r.client(t, transport, nil)
-		c.Tool("project", map[string]any{"dir": r.dir})
-		for _, tc := range []struct {
-			name, address, view string
-			want                string // "" : the answer says nothing about anchors
-		}{
-			{"range over the use", "a/Cart.x#line=6,7", "", "6|     shop.run();\n7|     env(\"TOKEN\");\n" + cartUse},
-			{"one-line range on the use", "a/Cart.x#line=7", "", "7|     env(\"TOKEN\");\n" + cartUse},
-			{"range before the use", "a/Cart.x#line=2,6", "", ""},
-			{"range after the use", "a/Cart.x#line=8,9", "", ""},
-			{"whole file", "a/Cart.x", "content", "9| }\n" + cartUse},
-			{"symbol whose body names it", "Cart.checkout", "", cartUse},
-			{"the defining side", "app.env#line=1", "", "1| TOKEN=1\nAnchors on these lines:\n  L1 env:TOKEN (defined here): a/Cart.x:7"},
-			{"symbol with none", "Shop.total", "", ""},
-			{"file with none", "a/Shop.x", "content", ""},
-			{"structure view", "Cart", "structure", ""},
-			{"headline view", "Cart.checkout", "headline", ""},
-		} {
-			args := map[string]any{"address": tc.address}
-			if tc.view != "" {
-				args["view"] = tc.view
-			}
-			res := c.Tool("read", args)
-			if res.IsError {
-				t.Fatalf("%s: %s", tc.name, res.Text)
-			}
-			if tc.want == "" {
-				if strings.Contains(res.Text, "Anchors") || strings.Contains(res.Text, "env:") {
-					t.Errorf("%s: an answer with no anchor on its lines mentions one:\n%s", tc.name, res.Text)
-				}
-				continue
-			}
-			if !strings.Contains(res.Text, tc.want) {
-				t.Errorf("%s: want\n%s\nin\n%s", tc.name, tc.want, res.Text)
-			}
-			if n := strings.Count(res.Text, "Anchors on these lines:"); n != 1 {
-				t.Errorf("%s: %d anchor blocks:\n%s", tc.name, n, res.Text)
-			}
+	r := newRig(t)
+	c, _ := r.client(t, nil)
+	c.Tool("project", map[string]any{"dir": r.dir})
+	for _, tc := range []struct {
+		name, address, view string
+		want                string // "" : the answer says nothing about anchors
+	}{
+		{"range over the use", "a/Cart.x#line=6,7", "", "6|     shop.run();\n7|     env(\"TOKEN\");\n" + cartUse},
+		{"one-line range on the use", "a/Cart.x#line=7", "", "7|     env(\"TOKEN\");\n" + cartUse},
+		{"range before the use", "a/Cart.x#line=2,6", "", ""},
+		{"range after the use", "a/Cart.x#line=8,9", "", ""},
+		{"whole file", "a/Cart.x", "content", "9| }\n" + cartUse},
+		{"symbol whose body names it", "Cart.checkout", "", cartUse},
+		{"the defining side", "app.env#line=1", "", "1| TOKEN=1\nAnchors on these lines:\n  L1 env:TOKEN (defined here): a/Cart.x:7"},
+		{"symbol with none", "Shop.total", "", ""},
+		{"file with none", "a/Shop.x", "content", ""},
+		{"structure view", "Cart", "structure", ""},
+		{"headline view", "Cart.checkout", "headline", ""},
+	} {
+		args := map[string]any{"address": tc.address}
+		if tc.view != "" {
+			args["view"] = tc.view
 		}
-	})
+		res := c.Tool("read", args)
+		if res.IsError {
+			t.Fatalf("%s: %s", tc.name, res.Text)
+		}
+		if tc.want == "" {
+			if strings.Contains(res.Text, "Anchors") || strings.Contains(res.Text, "env:") {
+				t.Errorf("%s: an answer with no anchor on its lines mentions one:\n%s", tc.name, res.Text)
+			}
+			continue
+		}
+		if !strings.Contains(res.Text, tc.want) {
+			t.Errorf("%s: want\n%s\nin\n%s", tc.name, tc.want, res.Text)
+		}
+		if n := strings.Count(res.Text, "Anchors on these lines:"); n != 1 {
+			t.Errorf("%s: %d anchor blocks:\n%s", tc.name, n, res.Text)
+		}
+	}
 }
 
 // A cut answer drops the anchor lines before any source line: they come after the lines they

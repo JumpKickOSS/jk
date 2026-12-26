@@ -222,69 +222,7 @@ func TestHTTPFullTableRefusesWithRetryAfter(t *testing.T) {
 	}
 }
 
-// memStore is a SessionStore in memory.
-type memStore struct {
-	mu sync.Mutex
-	m  map[string]mcp.StoredSession
-}
-
-func (s *memStore) Save(st mcp.StoredSession) { s.mu.Lock(); s.m[st.ID] = st; s.mu.Unlock() }
-func (s *memStore) Load(id string) (mcp.StoredSession, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st, ok := s.m[id]
-	return st, ok
-}
-func (s *memStore) Delete(id string)     { s.mu.Lock(); delete(s.m, id); s.mu.Unlock() }
-func (s *memStore) Holds(id string) bool { _, ok := s.Load(id); return ok }
-
-func TestHTTPStoredSessionOutlivesTheServer(t *testing.T) {
-	store := &memStore{m: map[string]mcp.StoredSession{}}
-	s1 := newServer(t, newHarness(), mcp.Options{Store: store})
-	c1, h1 := mcptest.NewHTTP(t, s1)
-	c1.Initialize(nil)
-	c1.Tool("echo", map[string]any{"dir": at("kept")})
-	id := h1.Session()
-
-	// A new server of the same version answers the session, bind and all.
-	s2 := newServer(t, newHarness(), mcp.Options{Store: store})
-	c2, h2 := mcptest.NewHTTP(t, s2)
-	h2.SetSession(id)
-	if r := c2.Tool("echo", nil); !strings.Contains(r.Text, "dir="+at("kept")) {
-		t.Fatalf("reloaded session: %+v", r)
-	}
-	// Another version does not: its client listed other tools.
-	s3 := newServer(t, newHarness(), mcp.Options{Store: store, Version: "2.0"})
-	_, h3 := mcptest.NewHTTP(t, s3)
-	if status, _, _ := h3.Post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{mcp.SessionHeader: id}); status != 404 {
-		t.Errorf("other version answered a stored session: %d", status)
-	}
-}
-
-func TestHTTPIdleSessionsUnloadWithAStore(t *testing.T) {
-	store := &memStore{m: map[string]mcp.StoredSession{}}
-	now := time.Unix(1_000_000, 0)
-	var mu sync.Mutex
-	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	s := newServer(t, newHarness(), mcp.Options{Store: store, MaxSessions: 1, Now: clock})
-	c, h := mcptest.NewHTTP(t, s)
-	c.Initialize(nil)
-	first := h.Session()
-	mu.Lock()
-	now = now.Add(time.Minute)
-	mu.Unlock()
-	// The idle first session is set aside for a second.
-	if status, _, _ := h.Post(initBody, nil); status != 200 {
-		t.Fatalf("second initialize: %d", status)
-	}
-	// And comes back on its next request.
-	h.SetSession(first)
-	if m := c.Request("ping", nil); m.Error != nil {
-		t.Fatalf("unloaded session did not come back: %s", m.Raw)
-	}
-}
-
-// Without a store (as jkd serves), clients that went without a word do not fill the table: one
+// Clients that went without a word do not fill the table: one
 // more session takes the place of the least recently used quiet one, or of every expired one, and
 // a client whose session made room is told to open another. Only sessions in use refuse a new one
 // (JK-GNZ4F).
@@ -383,36 +321,40 @@ func TestHTTPProgressTurnsTheResponseIntoAStream(t *testing.T) {
 	}
 }
 
-func TestHTTPEventStreamCarriesListChanged(t *testing.T) {
-	s := newServer(t, newHarness(), mcp.Options{})
+// A GET event stream stays open until the server closes, and only so many are open at once.
+func TestHTTPEventStreamsAreBoundedAndEndWithTheServer(t *testing.T) {
+	s := newServer(t, newHarness(), mcp.Options{MaxEventStreams: 1})
 	_, h := mcptest.NewHTTP(t, s)
-	req, _ := http.NewRequest(http.MethodGet, h.URL, nil)
-	req.Header.Set("Accept", "text/event-stream")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	got := make(chan string, 1)
-	go func() {
-		buf := make([]byte, 4096)
-		n, _ := resp.Body.Read(buf)
-		got <- string(buf[:n])
-	}()
-	// The stream registers before its headers go out; give the notify a moment.
-	deadline := time.After(hungAfter)
-	for {
-		s.NotifyToolsChanged()
-		select {
-		case text := <-got:
-			if !strings.Contains(text, "notifications/tools/list_changed") {
-				t.Fatalf("stream: %q", text)
-			}
-			return
-		case <-deadline:
-			t.Fatal(hung("list_changed on the stream"))
-		case <-time.After(20 * time.Millisecond):
+	open := func() *http.Response {
+		req, _ := http.NewRequest(http.MethodGet, h.URL, nil)
+		req.Header.Set("Accept", "text/event-stream")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
 		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	first := open()
+	if first.StatusCode != 200 || !strings.HasPrefix(first.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("stream: %d %s", first.StatusCode, first.Header.Get("Content-Type"))
+	}
+	if over := open(); over.StatusCode != 503 || over.Header.Get("Retry-After") == "" {
+		t.Errorf("a stream past the bound: %d", over.StatusCode)
+	}
+	s.Close()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, first.Body)
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(hungAfter):
+		t.Fatal(hung("the stream's end"))
 	}
 }
 
@@ -543,15 +485,12 @@ func TestHTTPEnvRefusals(t *testing.T) {
 
 // A session's environment is the one it was opened with: a later request may leave the header
 // out or repeat it, never change it (refused), so one session's jobs never run in two
-// environments. After a restart the session log holds only its digest: the same environment
-// sent again gives it back; a request without it is an unknown session (its client opens a new
-// one, sending it); another environment is refused.
+// environments.
 func TestHTTPEnvIsTheSessions(t *testing.T) {
-	store := &memStore{m: map[string]mcp.StoredSession{}}
-	s1 := envServer(t, mcp.Options{Store: store})
+	s := envServer(t, mcp.Options{})
 	agent := map[string]string{"GOMODCACHE": "/m"}
 	want := "env=map[GOMODCACHE:/m] derived=map[GOMODCACHE:/m] ctx=map[GOMODCACHE:/m]"
-	c, hc := mcptest.NewHTTP(t, s1)
+	c, hc := mcptest.NewHTTP(t, s)
 	hc.Env = agent
 	c.Initialize(nil)
 	id := hc.Session()
@@ -568,40 +507,9 @@ func TestHTTPEnvIsTheSessions(t *testing.T) {
 		t.Errorf("another environment: %d %s", status, body)
 	}
 	// A session opened without one cannot take one later.
-	c0, h0 := mcptest.NewHTTP(t, s1)
+	c0, h0 := mcptest.NewHTTP(t, s)
 	c0.Initialize(nil)
 	if status, _, _ := h0.Post(`{"jsonrpc":"2.0","id":9,"method":"ping"}`, map[string]string{mcp.SessionHeader: h0.Session(), mcp.EnvHeader: mcp.EncodeEnv(agent)}); status != 400 {
 		t.Errorf("an environment on a session opened without one: %d", status)
-	}
-	for _, st := range store.m {
-		b, _ := json.Marshal(st)
-		if strings.Contains(string(b), "/m") || strings.Contains(string(b), "GOMODCACHE") {
-			t.Errorf("the session log holds the environment: %s", b)
-		}
-	}
-
-	// A restart: the session is reloaded from the log.
-	restart := func() (*mcptest.Client, *mcptest.HTTP) {
-		s := envServer(t, mcp.Options{Store: store})
-		c, h := mcptest.NewHTTP(t, s)
-		h.SetSession(id)
-		return c, h
-	}
-	_, h2 := restart()
-	if status, _, _ := h2.Post(`{"jsonrpc":"2.0","id":9,"method":"ping"}`, map[string]string{mcp.SessionHeader: id}); status != 404 {
-		t.Errorf("reloaded, no environment sent: %d, want 404 (open a new session)", status)
-	}
-	_, h3 := restart()
-	if status, _, _ := h3.Post(`{"jsonrpc":"2.0","id":9,"method":"ping"}`, other); status != 400 {
-		t.Errorf("reloaded, another environment: %d", status)
-	}
-	c4, h4 := restart()
-	h4.Env = agent
-	if r := c4.Tool("env", nil); r.Text != want {
-		t.Errorf("reloaded, the same environment: %q", r.Text)
-	}
-	h4.Env = nil
-	if r := c4.Tool("env", nil); r.Text != want {
-		t.Errorf("reloaded, then left out: %q", r.Text)
 	}
 }

@@ -15,16 +15,16 @@ import (
 func TestDelegateKeepsTheClientsListAndKind(t *testing.T) {
 	inner := fakeTool{mcp.Spec{Name: "inner", Description: "Inner.", Input: mcp.ObjectOf(nil)},
 		func(_ context.Context, c *mcp.Call) (mcp.Result, error) {
-			return mcp.Text(fmt.Sprintf("echo=%v ask=%v cli=%v", c.Lists("echo"), c.Lists("ask"), c.CLI())), nil
+			return mcp.Text(fmt.Sprintf("echo=%v big=%v cli=%v", c.Lists("echo"), c.Lists("big"), c.CLI())), nil
 		}}
 	outer := fakeTool{mcp.Spec{Name: "outer", Description: "Outer.", Input: mcp.ObjectOf(nil)},
 		func(ctx context.Context, c *mcp.Call) (mcp.Result, error) { return c.Delegate(ctx, "inner", nil) }}
 	for _, tc := range []struct {
 		name, tools, calls, want string
 	}{
-		{"the default list", "", "", "echo=true ask=false cli=false"},
-		{"the client's list", "outer,ask", "", "echo=false ask=true cli=false"},
-		{"the command line", "", "cli", "echo=true ask=false cli=true"},
+		{"the default list", "", "", "echo=true big=false cli=false"},
+		{"the client's list", "outer,big", "", "echo=false big=true cli=false"},
+		{"the command line", "", "cli", "echo=true big=false cli=true"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness()
