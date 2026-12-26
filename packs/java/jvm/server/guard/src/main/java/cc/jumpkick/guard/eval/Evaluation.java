@@ -12,7 +12,8 @@ import java.util.TreeMap;
  * examined (by unit: {@code classes}, {@code files}, …), every violation as an observation, and a
  * note explaining a non-clean outcome in the rule's words. {@code bites} is the evidence the rule
  * can fire at all — an owner site, a current site, a {@code hit} that matched — without which a clean
- * pass is a rule looking at nothing (PRD §4.6, must bite).
+ * pass is a rule looking at nothing (PRD §4.6, must bite). {@code unresolved} is the signatures that
+ * name a type this lane cannot see: judged by no one when no other lane sees it either.
  */
 public record Evaluation(
         Outcome outcome,
@@ -20,18 +21,20 @@ public record Evaluation(
         List<Observation> observations,
         String note,
         boolean bites,
-        List<String> tools) {
+        List<String> tools,
+        List<String> unresolved) {
 
     public Evaluation {
         population = Collections.unmodifiableMap(new TreeMap<>(population));
         observations = List.copyOf(observations);
         tools = List.copyOf(tools);
+        unresolved = List.copyOf(unresolved);
     }
 
     /** Naming no tool: every outcome but a {@link #skipped(String, List)} for want of one. */
     public Evaluation(
             Outcome outcome, Map<String, Long> population, List<Observation> observations, String note, boolean bites) {
-        this(outcome, population, observations, note, bites, List.of());
+        this(outcome, population, observations, note, bites, List.of(), List.of());
     }
 
     /**
@@ -44,7 +47,12 @@ public record Evaluation(
 
     /** The same evaluation with bite evidence decided by the evaluator. */
     public Evaluation withBite(boolean bite) {
-        return new Evaluation(outcome, population, observations, note, bite, tools);
+        return new Evaluation(outcome, population, observations, note, bite, tools, unresolved);
+    }
+
+    /** The same evaluation, naming the signatures whose type this lane cannot see. */
+    Evaluation withUnresolved(List<String> signatures) {
+        return new Evaluation(outcome, population, observations, note, bites, tools, signatures);
     }
 
     static long examined(Map<String, Long> population) {
@@ -95,7 +103,7 @@ public record Evaluation(
      * under those tools' absence, and installing one is what has the guard judged.
      */
     public static Evaluation skipped(String note, List<String> tools) {
-        return new Evaluation(Outcome.SKIPPED, Map.of(), List.of(), note, false, tools);
+        return new Evaluation(Outcome.SKIPPED, Map.of(), List.of(), note, false, tools, List.of());
     }
 
     public static Evaluation ownerMissing(String note) {

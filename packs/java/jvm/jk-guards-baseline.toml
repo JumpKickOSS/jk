@@ -741,9 +741,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
-[published-poms]
-population = { poms = 46 }
-
 [repository-names]
 population = { constants = 6, files = 1604, literals = 36699 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"

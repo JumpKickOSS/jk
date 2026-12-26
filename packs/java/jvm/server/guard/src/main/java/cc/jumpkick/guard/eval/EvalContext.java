@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.guard.eval;
 
+import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.rules.RuleSet;
 import cc.jumpkick.guard.schema.Lane;
@@ -25,6 +26,7 @@ import org.jspecify.annotations.Nullable;
  * @param classpath the main source set's compile classpath, which {@link #hierarchy()} reads
  * @param testClasspath where a test's supertypes and annotations are read from beyond the module's
  *     own classes, the one the engine routes test tags through ({@link #testHierarchy()})
+ * @param workspace what the run compiled of every module, for a rule that looks beyond this lane's
  * @param rules every loaded rule, for kinds that refer to another rule ({@code metric matches:<id>})
  */
 public record EvalContext(
@@ -37,6 +39,7 @@ public record EvalContext(
         Supplier<@Nullable FactsIndex> testFactsSupplier,
         Supplier<List<Path>> classpath,
         Supplier<List<Path>> testClasspath,
+        WorkspaceFacts workspace,
         RuleSet rules) {
 
     /**
@@ -62,10 +65,19 @@ public record EvalContext(
                 testFactsSupplier,
                 classpath,
                 classpath,
+                WorkspaceFacts.NONE,
                 RuleSet.EMPTY);
     }
 
     public EvalContext withRules(RuleSet set) {
+        return with(workspace, set);
+    }
+
+    public EvalContext withWorkspace(WorkspaceFacts facts) {
+        return with(facts, rules);
+    }
+
+    private EvalContext with(WorkspaceFacts facts, RuleSet set) {
         return new EvalContext(
                 lane,
                 root,
@@ -76,6 +88,7 @@ public record EvalContext(
                 testFactsSupplier,
                 classpath,
                 testClasspath,
+                facts,
                 set);
     }
 

@@ -3,7 +3,6 @@ package cc.jumpkick.guard.eval;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.ModuleOrder;
-import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -85,23 +84,23 @@ public final class WorkspaceModel {
     }
 
     /**
-     * {@link #classModules(Path, List)} over the workspace {@code ctx}'s root declares, once per lane
-     * run; empty when the root's manifest does not read.
+     * Every class's module by internal name, spelled by {@link #rel}, over the workspace {@code ctx}'s
+     * root declares, once per lane run; empty when the root's manifest does not read.
      */
     static Map<String, String> classModules(EvalContext ctx) {
         return ctx.memo("classModules", c -> {
             try {
-                return classModules(c.root(), WorkspaceModules.of(c.root()));
+                return classModules(c, WorkspaceModules.of(c.root()));
             } catch (IOException unreadable) {
                 return Map.of();
             }
         });
     }
 
-    /** Every workspace class's module by internal name, spelled by {@link #rel}: the facts of each index, keyed once. */
-    public static Map<String, String> classModules(Path root, List<Path> modules) {
+    /** The module of every class of {@code modules} by internal name, spelled by {@link #rel}. */
+    static Map<String, String> classModules(EvalContext ctx, List<Path> modules) {
         Map<String, String> out = new HashMap<>();
-        WorkspaceFacts.classModuleDirs(root, modules).forEach((c, dir) -> out.put(c, rel(root, dir)));
+        ctx.workspace().classModuleDirs(modules).forEach((c, dir) -> out.put(c, rel(ctx.root(), dir)));
         return out;
     }
 }

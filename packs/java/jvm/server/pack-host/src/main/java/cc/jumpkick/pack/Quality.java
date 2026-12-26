@@ -178,7 +178,7 @@ final class Quality {
 
     /**
      * {@code jk guard}: one action for jkd's workspace root when it holds a {@code jk-guards.toml}, after every member's compile, run by {@link GuardRun}. Its
-     * inputs are each member's classes and the classpath its compile read, by member; its spec holds
+     * inputs are each member's classes, the classpath its compile read and the sources generated for it, by member; its spec holds
      * the digest of every manifest under the root, and the lock its rules read
      * ({@link GuardLock}). A front-end member under the root (the node
      * pack's) is a module of the guard's model, as under jk's engine: its manifest and its edges, no
@@ -250,6 +250,7 @@ final class Quality {
                     Map<String, Object> a = (Map<String, Object>) o;
                     if (!compile.equals(J.str(a, "id"))) continue;
                     inputs.add(J.obj("role", "classes:" + rel, "action", compile, "output", "classes"));
+                    inputs.addAll(generated(a, p.actions(), rel));
                     for (Map<String, Object> in : J.maps(a, "inputs")) {
                         if (!"classpath".equals(J.str(in, "role"))) continue;
                         Map<String, Object> copy = new LinkedHashMap<>(in);
@@ -275,7 +276,13 @@ final class Quality {
                     "lock",
                     GuardLock.data(root, relative(workspaceRoot, root), owner, all, resolutions, diags),
                     "guard",
-                    ask);
+                    ask,
+                    // What a kept lane verdict stands on beside the tree (GuardVerdicts.worldKey).
+                    "code",
+                    code,
+                    // A release takes no snapshot of a local install (DependEvaluator).
+                    "release",
+                    J.bool(request, "release"));
             // CI decides who may take a local install's snapshot (DependEvaluator), so it is keyed.
             inputs.add(J.obj("role", "env", "env", "CI"));
             out.add(J.obj(
@@ -313,6 +320,36 @@ final class Quality {
                     worker(spec),
                     "reports",
                     J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT))));
+        }
+        return out;
+    }
+
+    /**
+     * The directories of sources the build generated for the main compile {@code compile}, as inputs
+     * of the member {@code rel}'s guard: what plugin steps, templates and KSP wrote of Java, which the
+     * compile reads, and the Kotlin KSP wrote, which the Kotlin compile ahead of it does.
+     */
+    static List<Object> generated(Map<String, Object> compile, List<Object> actions, String rel) {
+        List<Map<String, Object>> found = new ArrayList<>();
+        Set<String> ahead = new HashSet<>();
+        for (Map<String, Object> in : J.maps(compile, "inputs")) {
+            if (Plugins.ROLE_GENERATED_SOURCES.equals(J.str(in, "role"))) found.add(in);
+            if (Langs.ROLE_CLASSES.equals(J.str(in, "role"))) ahead.add(J.str(in, "action", ""));
+        }
+        for (Object o : actions) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> a = (Map<String, Object>) o;
+            if (!ahead.contains(J.str(a, "id", ""))) continue;
+            for (Map<String, Object> in : J.maps(a, "inputs")) {
+                if (Langs.ROLE_KSP_KOTLIN.equals(J.str(in, "role"))) found.add(in);
+            }
+        }
+        List<Object> out = new ArrayList<>();
+        for (Map<String, Object> in : found) {
+            Map<String, Object> copy = new LinkedHashMap<>(in);
+            copy.put("role", GuardRun.GENERATED + rel);
+            copy.remove("name");
+            out.add(copy);
         }
         return out;
     }

@@ -4,12 +4,14 @@ package cc.jumpkick.guard.eval;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.guard.extract.FactsIndexing;
+import cc.jumpkick.guard.extract.ModuleIndexes;
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.FactsFormat;
 import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.rules.Allow;
 import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.layout.BuildLayout;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -57,16 +59,17 @@ class AllowScopeTest {
         return root;
     }
 
-    private static EvalContext moduleLane(Path root, String module, FactsIndex facts) {
+    private static EvalContext moduleLane(Path root, String module, FactsIndex facts) throws IOException {
         return new EvalContext(
-                Lane.MODULE,
-                root,
-                module,
-                root.resolve(module),
-                List.of(root.resolve(module)),
-                () -> facts,
-                () -> null,
-                List::of);
+                        Lane.MODULE,
+                        root,
+                        module,
+                        root.resolve(module),
+                        List.of(root.resolve(module)),
+                        () -> facts,
+                        () -> null,
+                        List::of)
+                .withWorkspace(ModuleIndexes.in(List.of(root.resolve("a"), root.resolve("b"))));
     }
 
     @Test

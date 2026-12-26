@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.extract.FactsExtractor;
+import cc.jumpkick.guard.extract.FactsIndexing;
+import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.extract.fixture.FixtureBytes;
 import cc.jumpkick.guard.extract.fixture.Sample;
 import cc.jumpkick.guard.extract.fixture.Tier;
@@ -67,6 +69,19 @@ class AnnotateEvaluatorTest {
     private static Evaluation evaluate(
             Path dir, String rules, String id, boolean jspecify, FactsIndex idx, FactsIndex... testIdx)
             throws Exception {
+        return evaluate(dir, rules, id, jspecify, List.of(), idx, testIdx);
+    }
+
+    /** As above; {@code generated} is where the build put the sources it generated for the module. */
+    private static Evaluation evaluate(
+            Path dir,
+            String rules,
+            String id,
+            boolean jspecify,
+            List<Path> generated,
+            FactsIndex idx,
+            FactsIndex... testIdx)
+            throws Exception {
         Files.writeString(dir.resolve(GuardsPresence.RULES_FILE), rules);
         LoadResult load = GuardRules.load(dir, GuardsConfig.ABSENT);
         assertThat(load.hasErrors()).as(load.problems().toString()).isFalse();
@@ -82,7 +97,11 @@ class AnnotateEvaluatorTest {
                 () -> idx,
                 () -> tests,
                 () -> jspecify ? List.of(classpath) : List.of());
-        return Evaluators.forKind(rule.kind()).evaluate(rule, ctx);
+        FactsIndexing.Ensured main =
+                new FactsIndexing.Ensured(dir.resolve("m.idx"), "m", 1, FactsIndexing.Ensured.Tier.FRESH);
+        WorkspaceFacts facts =
+                new WorkspaceFacts(Map.of(dir.resolve("m"), new WorkspaceFacts.Compiled(main, generated)));
+        return Evaluators.forKind(rule.kind()).evaluate(rule, ctx.withWorkspace(facts));
     }
 
     /**
@@ -396,8 +415,11 @@ class AnnotateEvaluatorTest {
         String pack = Files.readString(RepoRoot.file(AnnotateEvaluatorTest.class, "../guards/library/jk-guards.toml"));
         String id = "null-marked-packages";
         Path module = dir.resolve("m");
-        Files.createDirectories(module.resolve("target/generated-sources/avro/com/acme/events"));
-        Files.createDirectories(module.resolve("target/generated-sources/jaxb/com/acme/order"));
+        // where jk's build puts them: the root's target, never the module's
+        List<Path> generated =
+                List.of(dir.resolve("target/m/generated-sources/avro"), dir.resolve("target/m/generated-sources/jaxb"));
+        Files.createDirectories(generated.get(0).resolve("com/acme/events"));
+        Files.createDirectories(generated.get(1).resolve("com/acme/order"));
         Files.createDirectories(module.resolve("src/main/java/com/acme/app"));
         Files.createDirectories(module.resolve("src/main/java/com/acme/legacy"));
         FactsIndex idx = index(
@@ -408,7 +430,7 @@ class AnnotateEvaluatorTest {
                 compiledFrom("com/acme/app/App", "App.java"),
                 nullMarkedPackageInfo("com/acme/app"));
 
-        Evaluation before = evaluate(dir, pack, id, idx);
+        Evaluation before = evaluate(dir, pack, id, true, generated, idx);
         assertThat(before.observations())
                 .as("without [java.nullness] exclude, the hand-written package is judged")
                 .extracting(Observation::key)
@@ -424,7 +446,7 @@ class AnnotateEvaluatorTest {
                 [java.nullness]
                 exclude = ["com.acme.legacy"]
                 """);
-        Evaluation after = evaluate(dir, pack, id, idx);
+        Evaluation after = evaluate(dir, pack, id, true, generated, idx);
         assertThat(after.outcome()).as(after.observations().toString()).isEqualTo(Outcome.CLEAN);
         assertThat(after.population()).containsEntry("elements", 1L);
     }

@@ -354,7 +354,7 @@ public final class GuardSuites {
                     true);
         }
         Evaluation ev = Evaluation.of(population, sites);
-        return rule.fixture() != null ? ev.withBite(true) : ev.withBite(examined > 0 || found > 0);
+        return ev.withBite(examined > 0 || found > 0);
     }
 
     /** A site placed: its file from the workspace root (or none), the module its allows are judged by, its detail. */

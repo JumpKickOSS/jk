@@ -10,7 +10,9 @@ import cc.jumpkick.guard.baseline.Entry;
 import cc.jumpkick.guard.baseline.RuleBaseline;
 import cc.jumpkick.guard.extract.fixture.FixtureBytes;
 import cc.jumpkick.guard.extract.fixture.Sample;
+import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.rules.GuardsPresence;
+import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.util.FileLocks;
@@ -53,7 +55,7 @@ class FreezerTest {
     @Test
     void freeze_accepts_the_current_new_sites_with_the_reason(@TempDir Path dir) throws Exception {
         Path p = project(dir);
-        Freezer.Result r = Freezer.freeze(p, "one-digest", "PGP needs SHA-1 by spec", false, false);
+        Freezer.Result r = Freezer.freeze(p, "one-digest", "PGP needs SHA-1 by spec", false, false, ModuleContexts::of);
         assertThat(r.error()).isNull();
         assertThat(r.accepted()).isEqualTo(1);
         Baseline b = BaselineFile.read(GuardsPresence.baselineFile(p));
@@ -63,7 +65,8 @@ class FreezerTest {
         });
         assertThat(b.of("one-digest").population()).containsKey("classes");
         // A second freeze has nothing new.
-        assertThat(Freezer.freeze(p, "one-digest", "again", false, false).accepted())
+        assertThat(Freezer.freeze(p, "one-digest", "again", false, false, ModuleContexts::of)
+                        .accepted())
                 .isZero();
     }
 
@@ -88,7 +91,7 @@ class FreezerTest {
         BaselineFile.write(file, before);
         List<String> was = Files.readAllLines(file);
 
-        Freezer.Result r = Freezer.freeze(p, "one-digest", "PGP needs SHA-1 by spec", false, false);
+        Freezer.Result r = Freezer.freeze(p, "one-digest", "PGP needs SHA-1 by spec", false, false, ModuleContexts::of);
 
         assertThat(r.error()).isNull();
         assertThat(r.accepted()).isEqualTo(1);
@@ -100,19 +103,41 @@ class FreezerTest {
         assertThat(String.join("\n", added)).contains("PGP needs SHA-1 by spec");
     }
 
+    /** A freeze that examined nothing accepts nothing: it says so, and never "nothing new". */
+    @Test
+    void a_freeze_with_nothing_to_judge_is_refused(@TempDir Path dir) throws Exception {
+        Path p = project(dir);
+
+        Freezer.Result none = Freezer.freeze(
+                p, "one-digest", "PGP needs SHA-1 by spec", false, false, (root, lane, rule) -> List.of());
+        assertThat(none.error()).contains("one-digest").contains("was not frozen");
+
+        EvalContext empty =
+                new EvalContext(Lane.MODULE, p, "", p, List.of(p), () -> FactsIndex.EMPTY, () -> null, List::of);
+        Freezer.Result blind = Freezer.freeze(
+                p, "one-digest", "PGP needs SHA-1 by spec", false, false, (root, lane, rule) -> List.of(empty));
+        assertThat(blind.error()).contains("it examined nothing: ");
+        assertThat(GuardsPresence.baselineFile(p)).doesNotExist();
+    }
+
     @Test
     void refusals_no_reason_unknown_rule_and_retire(@TempDir Path dir) throws Exception {
         Path p = project(dir);
-        assertThat(Freezer.freeze(p, "one-digest", "", false, false).error()).contains("-W");
-        assertThat(Freezer.freeze(p, "nope", "r", false, false).error())
+        assertThat(Freezer.freeze(p, "one-digest", "", false, false, ModuleContexts::of)
+                        .error())
+                .contains("-W");
+        assertThat(Freezer.freeze(p, "nope", "r", false, false, ModuleContexts::of)
+                        .error())
                 .contains("no rule `nope`")
                 .contains("one-digest");
-        assertThat(Freezer.freeze(p, "one-digest", null, true, false).error()).contains("still declared");
+        assertThat(Freezer.freeze(p, "one-digest", null, true, false, ModuleContexts::of)
+                        .error())
+                .contains("still declared");
         // Retire a rule that is gone from the file but still in the baseline.
         BaselineFile.write(
                 GuardsPresence.baselineFile(p),
                 Baseline.EMPTY.with("gone", RuleBaseline.of(Map.of(), List.of(new Entry.Site("x", "r")))));
-        Freezer.Result retired = Freezer.freeze(p, "gone", null, true, false);
+        Freezer.Result retired = Freezer.freeze(p, "gone", null, true, false, ModuleContexts::of);
         assertThat(retired.error()).isNull();
         assertThat(retired.accepted()).isEqualTo(1);
         assertThat(BaselineFile.read(GuardsPresence.baselineFile(p)).rules()).isEmpty();
@@ -126,13 +151,14 @@ class FreezerTest {
         // The baseline remembers a population the tree no longer has: ten classes, and the fixture holds one.
         Path file = GuardsPresence.baselineFile(p);
         BaselineFile.write(file, Baseline.EMPTY.with("one-digest", RuleBaseline.of(Map.of("classes", 10L), List.of())));
-        Freezer.Result plain = Freezer.freeze(p, "one-digest", "sites", false, false);
+        Freezer.Result plain = Freezer.freeze(p, "one-digest", "sites", false, false, ModuleContexts::of);
         assertThat(plain.error()).contains("classes: 10 → ").contains("jk guard freeze one-digest -U");
         assertThat(BaselineFile.read(file).of("one-digest").population())
                 .as("a refused freeze writes nothing")
                 .containsEntry("classes", 10L);
 
-        Freezer.Result accepted = Freezer.freeze(p, "one-digest", "the sample corpus is one class", false, true);
+        Freezer.Result accepted =
+                Freezer.freeze(p, "one-digest", "the sample corpus is one class", false, true, ModuleContexts::of);
         assertThat(accepted.error()).isNull();
         assertThat(accepted.rebased()).isEqualTo(1);
         assertThat(accepted.accepted())
@@ -144,7 +170,7 @@ class FreezerTest {
         assertThat(Files.readString(file)).contains("\nscope-reason = \"the sample corpus is one class\"\n");
 
         // Nothing shrank and nothing is new: an accept-scope freeze has nothing to record and says so.
-        Freezer.Result nothing = Freezer.freeze(p, "one-digest", "again", false, true);
+        Freezer.Result nothing = Freezer.freeze(p, "one-digest", "again", false, true, ModuleContexts::of);
         assertThat(nothing.error()).isNull();
         assertThat(nothing.rebased()).isZero();
         assertThat(nothing.accepted()).isZero();
@@ -168,14 +194,16 @@ class FreezerTest {
         BaselineFile.write(
                 GuardsPresence.baselineFile(p),
                 Baseline.EMPTY.with("still-here", RuleBaseline.of(Map.of(), List.of(new Entry.Site("x", "r")))));
-        assertThat(Freezer.freeze(p, "still-here", null, true, false).error()).contains("still declared");
+        assertThat(Freezer.freeze(p, "still-here", null, true, false, ModuleContexts::of)
+                        .error())
+                .contains("still declared");
     }
 
     @Test
     void a_rule_without_baseline_true_accepts_no_site(@TempDir Path dir) throws Exception {
         Path p = project(dir);
         Files.writeString(p.resolve(GuardsPresence.RULES_FILE), RULES.replace("baseline   = true\n", ""));
-        Freezer.Result r = Freezer.freeze(p, "one-digest", "PGP needs SHA-1 by spec", false, false);
+        Freezer.Result r = Freezer.freeze(p, "one-digest", "PGP needs SHA-1 by spec", false, false, ModuleContexts::of);
         assertThat(r.error()).contains("has no baseline = true");
         assertThat(r.accepted()).isZero();
         assertThat(GuardsPresence.baselineFile(p)).doesNotExist();
@@ -204,7 +232,7 @@ class FreezerTest {
         assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
         CompletableFuture<Freezer.Result> freeze = CompletableFuture.supplyAsync(() -> {
             try {
-                return Freezer.freeze(p, "one-digest", "PGP needs SHA-1 by spec", false, false);
+                return Freezer.freeze(p, "one-digest", "PGP needs SHA-1 by spec", false, false, ModuleContexts::of);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

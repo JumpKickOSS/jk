@@ -3,7 +3,7 @@ package cc.jumpkick.guard.eval;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.guard.extract.WorkspaceFacts;
+import cc.jumpkick.guard.extract.ModuleIndexes;
 import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.schema.Lane;
 import java.io.IOException;
@@ -81,14 +81,14 @@ class UnseenModulesTest {
     void a_module_is_unseen_when_it_is_not_compiled_or_not_packaged(@TempDir Path root) throws IOException {
         List<Path> modules = workspace(root);
 
-        assertThat(UnseenModules.of(root, modules)).containsExactly("a", "b", "d", "e");
+        assertThat(UnseenModules.of(root, modules, ModuleIndexes.in(modules))).containsExactly("a", "b", "d", "e");
     }
 
     @Test
     void the_bytecode_and_output_views_alone_would_count_this_workspace_differently(@TempDir Path root)
             throws IOException {
         List<Path> modules = workspace(root);
-        FactsIndex merged = WorkspaceFacts.merged(root, modules);
+        FactsIndex merged = ModuleIndexes.in(modules).merged(modules);
         EvalContext workspaceLane =
                 new EvalContext(Lane.WORKSPACE, root, "", null, modules, () -> merged, () -> null, List::of);
 
@@ -98,7 +98,7 @@ class UnseenModulesTest {
         assertThat(OutputArtifacts.unbuilt(OutputArtifacts.of(root, modules, null)))
                 .as("the output lane's own view: a and d packaged nothing")
                 .containsExactly("a", "d");
-        assertThat(UnseenModules.of(root, modules))
+        assertThat(UnseenModules.of(root, modules, ModuleIndexes.in(modules)))
                 .as("one count for both: every module either view lacks")
                 .hasSize(4);
     }
@@ -114,6 +114,6 @@ class UnseenModulesTest {
             }
         }
 
-        assertThat(UnseenModules.of(root, modules)).isEmpty();
+        assertThat(UnseenModules.of(root, modules, ModuleIndexes.in(modules))).isEmpty();
     }
 }
