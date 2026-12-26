@@ -86,11 +86,18 @@ func (o mcpOps) Disk(ctx context.Context, action string, days int, dry bool) (ma
 	if err != nil {
 		return nil, opsErr(err)
 	}
-	parts := map[string]any{}
+	parts, reclaimable := map[string]any{}, map[string]any{}
 	for _, p := range r.Parts {
 		parts[p.Name] = p.Bytes
+		if p.ReclaimableBytes > 0 {
+			reclaimable[p.Name] = p.ReclaimableBytes
+		}
 	}
-	return map[string]any{"home": r.Home, "bytes": r.Bytes, "parts": parts, "cache": r.Cache}, nil
+	out := map[string]any{"home": r.Home, "bytes": r.Bytes, "parts": parts, "cache": r.Cache}
+	if len(reclaimable) > 0 {
+		out["reclaimable"] = reclaimable
+	}
+	return out, nil
 }
 
 func (o mcpOps) AffectedTests(ctx context.Context, dir, since string, limit int) (map[string]any, error) {

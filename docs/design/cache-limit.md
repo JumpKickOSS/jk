@@ -14,6 +14,7 @@ shared store is `action.Prune` (`internal/action/prune.go`).
 | `cache/go` | the go command's index (`GOCACHEPROG`, opt-in) | yes | 5 days unused | the same, then the limit | yes |
 | `cache/packages` | laid-down package files | yes | 30 days unused | the same, then the limit | yes; a file that is a hard link to its blob is counted once |
 | `cache/plan`, `cache/digests` | planning and digest files | yes | 30 days unwritten, 256 MiB each | the same, then the limit (`plan` tier) | yes |
+| `cache/git` | git dependencies: a mirror per repository, a tree per commit | yes, by fetch | none | 30 days unused, then the limit (`git` tier); never one used within a day | yes |
 | `graph` | graph states and their marked fragments | yes | 14 days not graph-active, or root gone | the same, then the limit, least recently activated first | yes |
 | `toolchains` | toolchains jk installed | yes, by download | none (`GC` had no caller) | 60 days unused, then the limit, last; never one a running jkd holds (below) | yes |
 | `own-writes` | records of jk's own writes | yes | 14 days | the same | yes |
@@ -125,8 +126,9 @@ used first within each tier:
 3. go command entries,
 4. laid-down packages,
 5. planning and digest files,
-6. graphs (least recently activated),
-7. toolchains.
+6. git dependencies' repositories and trees,
+7. graphs (least recently activated),
+8. toolchains.
 
 The store (action records and their blobs, go entries, packages) is never asked to go under a
 quarter of the target because the other tiers are large: they go instead, and what none can give
@@ -143,7 +145,10 @@ listed, trimmed or counted twice.
 Never evicted: anything within the grace (an hour, `cas.MinAgeForSweep`), what a running job's
 live set holds, a toolchain a running jkd holds, a toolchain whose use stamp is within a day and
 the grace (the stamp is written at most once a day, so a stamp that old may stand for a use a
-moment ago; what such toolchains keep over the limit is said, `unmet`), a package a job of this jkd checked within the
+moment ago; what such toolchains keep over the limit is said, `unmet`), a git repository or tree
+used within a day (its stamp, `<path>.used`, is written at most once an hour; a job of another jkd
+on the home may still read a tree it was handed), one a fetch or a checkout of this jkd holds, a
+package a job of this jkd checked within the
 grace (looked at again just before its removal, as go entries and toolchains are), and everything
 not counted above. A removal that fails (Windows: a file in use) is skipped and tried again at the
 next pass, never failing a build.

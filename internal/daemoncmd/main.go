@@ -221,7 +221,7 @@ func run(args []string, version string, stderr io.Writer) int {
 							"records", a.DeletedRecords, "blobs", a.DeletedBlobs+a.SweptBlobs,
 							"freedMiB", rep.FreedBytes>>20, "cacheMiB", rep.CacheBytes>>20,
 							"limitMiB", rep.Limit.Bytes>>20, "targetMiB", rep.Target>>20, "limitFrom", rep.Limit.From,
-							"goEntries", rep.GoTrimmed, "packages", rep.Packages, "toolchains", rep.Toolchains,
+							"goEntries", rep.GoTrimmed, "packages", rep.Packages, "gitSources", rep.GitSources, "toolchains", rep.Toolchains,
 							"temps", a.SweptTemps, "tiers", rep.Tiers, "unmanaged", rep.Unmanaged)
 					}
 					returnFreed(ctx, log)

@@ -190,7 +190,11 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 		if cacheOnly {
 			name = strings.TrimPrefix(name, "cache/")
 		}
-		tb.Row(name, tui.Size(p.Bytes), strconv.FormatInt(p.Files, 10), p.What)
+		what := p.What
+		if p.ReclaimableBytes > 0 {
+			what += " (" + tui.Size(p.ReclaimableBytes) + " reclaimable)"
+		}
+		tb.Row(name, tui.Size(p.Bytes), strconv.FormatInt(p.Files, 10), what)
 	}
 	tb.Row(t.Bright("total"), t.Bright(tui.Size(total)), "", "")
 	lines := append(tb.Lines(t), "")
