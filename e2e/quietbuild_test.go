@@ -140,11 +140,6 @@ func TestJavaQuietPassingBuild(t *testing.T) {
 				// else on either stream.
 				var lines []string
 				for _, l := range strings.Split(r.stdout+r.stderr, "\n") {
-					// The JVM's own line about the JAVA_TOOL_OPTIONS the harness sets to keep its
-					// user.home private: JK-JC8XN, open (the pack must mark the line).
-					if strings.HasPrefix(l, "Picked up JAVA_TOOL_OPTIONS: ") {
-						continue
-					}
 					if strings.TrimSpace(l) != "" {
 						lines = append(lines, l)
 					}
@@ -163,5 +158,30 @@ func TestJavaQuietPassingBuild(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestJavaPickedUpOptionsAreOperational: the line a JVM prints for the options variable it finds
+// ("Picked up JAVA_TOOL_OPTIONS: …") is a step's own output. A person running a passing test does
+// not see it, on a terminal or in a log; -O jsonl and the details transcript have it.
+func TestJavaPickedUpOptionsAreOperational(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javaapp")
+	const line = "Picked up JAVA_TOOL_OPTIONS: "
+	if r := firstJavaBuild(t, e, dir, "test"); r.code != 0 || strings.Contains(r.stdout+r.stderr, line) {
+		t.Fatalf("jk test: a person sees the line, or it failed: %s", r)
+	}
+	for _, mode := range []outMode{modeANSI, modePlain, modeJSONL} {
+		r := e.run(dir, mode.extra, filepath.Join(bin, exe("jk")), append([]string{"test", "--rerun"}, mode.args...)...)
+		if r.code != 0 {
+			t.Fatalf("%s: jk test: %s", mode.name, r)
+		}
+		if got := strings.Contains(r.stdout+r.stderr, line); got != (mode.name == modeJSONL.name) {
+			t.Errorf("%s: the line shown is %v:\n%s", mode.name, got, r)
+		}
+		d := e.jk(dir, "-O", "jsonl", "details", "-t", "output", "-n", "1000")
+		if !strings.Contains(d.stdout, line) {
+			t.Errorf("%s: the details transcript lacks the line:\n%s", mode.name, d)
+		}
 	}
 }
