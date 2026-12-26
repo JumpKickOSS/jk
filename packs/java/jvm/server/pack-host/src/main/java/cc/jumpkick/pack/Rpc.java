@@ -7,6 +7,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.GitConfigFiles;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.UserHome;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.UnreadableDirectory;
@@ -33,7 +34,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
@@ -151,11 +151,11 @@ final class Rpc {
      */
     static void homeFromEnvironment() {
         boolean windows = Os.isWindows();
-        String home = homeOf(ProcessEnv::get, windows);
+        String home = UserHome.of(ProcessEnv::get, windows);
         if (home == null || absolute(ProcessEnv.get("JK_HOME")) == null) {
             // The process's own stderr, which jkd keeps: no main has made its streams yet.
             new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8)
-                    .println("jk-java: started without its home directories: JK_HOME and " + homeVariable(windows)
+                    .println("jk-java: started without its home directories: JK_HOME and " + UserHome.variable(windows)
                             + " must both name an absolute path");
             System.exit(Exit.CONFIG);
             return;
@@ -165,15 +165,6 @@ final class Rpc {
             System.setProperty(GitConfigFiles.ACCOUNT_HOME_PROPERTY, account);
         }
         System.setProperty("user.home", home);
-    }
-
-    /** The user's home {@code env} names, or null when it names none. */
-    static @Nullable String homeOf(Function<String, @Nullable String> env, boolean windows) {
-        return absolute(env.apply(homeVariable(windows)));
-    }
-
-    private static String homeVariable(boolean windows) {
-        return windows ? "USERPROFILE" : "HOME";
     }
 
     private static @Nullable String absolute(@Nullable String path) {

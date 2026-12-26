@@ -15,6 +15,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.Processes;
+import cc.jumpkick.host.UserHome;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
@@ -122,6 +123,7 @@ public final class BuildLogicGroovyHost {
                 classpath,
                 List.of(),
                 (aotOut, scratch) -> trainerCommand(javaBin, classpath, aotOut, scratch)));
+        cmd.addAll(UserHome.flags(env));
         cmd.addAll(List.of("-cp", classpath, GroovyHostJar.HOST, "run"));
         cmd.add(script.toAbsolutePath().normalize().toString());
         cmd.add(compiled.toString());

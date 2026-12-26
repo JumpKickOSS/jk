@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.engine.plugin.WorkerEnv;
+import cc.jumpkick.host.Os;
 import cc.jumpkick.host.Processes;
+import cc.jumpkick.host.UserHome;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.repo.RepoGroup;
@@ -15,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -66,6 +69,24 @@ class BuildLogicGroovyCacheTest {
         assertThat(Files.getLastModifiedTime(jar).toMillis())
                 .as("a hit stamps the jar it ran, the age the retention reads")
                 .isGreaterThan(compiled.toMillis() - Duration.ofDays(1).toMillis());
+    }
+
+    /** A script's JVM has the home its environment names, not the account's. */
+    @Test
+    void a_scripts_user_home_is_the_one_of_its_environment(@TempDir Path dir) throws Exception {
+        Path script = script(dir, "home.groovy", "println \"home ${System.getProperty('user.home')}\"");
+        Path home = Files.createDirectories(dir.resolve("home"));
+        Map<String, String> env = new HashMap<>(WorkerEnv.strict().environment());
+        env.put(UserHome.variable(Os.isWindows()), home.toString());
+        String log = BuildLogicGroovyHost.evaluate(
+                script,
+                Files.createDirectories(dir.resolve("proj")),
+                Files.createDirectories(dir.resolve("out")),
+                env,
+                () -> false,
+                REPOS);
+        assertThat(log).contains("home " + home);
+        assertThat(KtsSession.hostProcess(env).command()).contains("-Duser.home=" + home);
     }
 
     /**

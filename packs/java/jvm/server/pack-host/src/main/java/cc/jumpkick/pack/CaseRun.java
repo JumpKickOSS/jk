@@ -11,6 +11,7 @@ import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.UserHome;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jsonl.MiniJson;
@@ -94,6 +95,9 @@ final class CaseRun {
 
     /** The top-level classes this run's test JVMs finished (their class container ended). */
     private final Set<String> finishedClasses = ConcurrentHashMap.newKeySet();
+
+    /** The test JVMs' environment, once it is known. */
+    private Map<String, String> childEnv = Map.of();
 
     CaseRun(PackWorkerMain.Exec x, Map<String, Object> spec, Rpc.Call call) {
         this.x = x;
@@ -188,7 +192,7 @@ final class CaseRun {
             tmpRoot = Files.createTempDirectory(sandbox, "run-");
         }
         runTmp = tmpRoot;
-        Map<String, String> childEnv = childEnv(
+        childEnv = childEnv(
                 callerEnv(x.jobEnv(), policy(J.map(spec, "envPolicy"))),
                 x.env(),
                 J.strs(spec, "callerEnv"),
@@ -370,8 +374,8 @@ final class CaseRun {
 
     /**
      * The argfile of test JVM {@code worker} (0 for a suite in one JVM): heap, temp root, jk's
-     * launcher's sandbox flags, the recording's flags, the worker jars, the suite's JVM arguments
-     * and jk's trailing ones, the classpath, the runner and its arguments.
+     * launcher's sandbox flags, the environment's home, the recording's flags, the worker jars, the
+     * suite's JVM arguments and jk's trailing ones, the classpath, the runner and its arguments.
      */
     private Path argfile(
             Path scratch,
@@ -415,6 +419,7 @@ final class CaseRun {
                 w.write(quote(flag) + "\n");
             }
             w.write(quote("-Duser.dir=" + x.cwd().normalize()) + "\n");
+            for (String flag : UserHome.flags(childEnv)) w.write(quote(flag) + "\n");
             for (String flag : readFlags) w.write(quote(flag) + "\n");
             for (String a : StepJvmArgs.after(spec, x, cp)) w.write(quote(a) + "\n");
             // jk test -T and -U (Coverage): jk's JaCoCo agent, and the debugger's JDWP agent, on
