@@ -99,8 +99,9 @@ public record Incompatibility(List<Term> terms, Cause cause) {
         record BudgetExceeded(String reason) implements Cause {}
     }
 
+    /** Its terms and cause; a derived one's parents are a graph as large as the solve, and are not walked. */
     @Override
     public String toString() {
-        return terms.toString() + " (because " + cause + ")";
+        return terms + " (because " + (cause instanceof Cause.Derived ? "derived" : cause) + ")";
     }
 }

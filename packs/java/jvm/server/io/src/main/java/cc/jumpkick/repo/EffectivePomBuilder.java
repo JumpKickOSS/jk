@@ -621,14 +621,21 @@ public final class EffectivePomBuilder {
             return Map.of(only.toGav(), buildInternal(only, visiting, depth));
         }
         Map<String, CompletableFuture<Built>> futures = new LinkedHashMap<>();
+        List<Interruptible> walks = new ArrayList<>();
         Map<String, Built> out = new LinkedHashMap<>();
         Thread self = Thread.currentThread();
         try {
             for (var e : unique.entrySet()) {
                 if (!EXPANSIONS.tryAcquire()) break;
-                futures.put(e.getKey(), expansion(e.getValue(), new HashSet<>(visiting), depth));
+                Interruptible walk = new Interruptible();
+                futures.put(e.getKey(), expansion(e.getValue(), new HashSet<>(visiting), depth, walk));
+                walks.add(walk);
             }
             joinExpansions(unique, futures, out, self);
+        } catch (InterruptedException cancelled) {
+            // Its walks are cancelled with it, or they would read and write on after it.
+            walks.forEach(Interruptible::interrupt);
+            throw cancelled;
         } finally {
             // Quiesce before returning OR throwing: an expansion future this thread broke away
             // from (sibling threw, bound elapsed) keeps running on the pool and writes into the
@@ -637,32 +644,59 @@ public final class EffectivePomBuilder {
             // a flight whose owner waits on this thread's own walk can only finish after this
             // thread does, so waiting on it would end only at the bound.
             long drainDeadline = Clock.SYSTEM.nanos() + TimeUnit.MILLISECONDS.toNanos(JOIN_FALLBACK_MS);
+            boolean interrupted = Thread.interrupted();
             for (var e : futures.entrySet()) {
-                if (e.getValue().isDone()) continue;
                 String bomKey = flightKey(Objects.requireNonNull(unique.get(e.getKey())));
-                try {
-                    awaitExpansion(bomKey, e.getValue(), self, drainDeadline);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    break;
-                } catch (ExecutionException ignored) {
-                    // outcome irrelevant — only quiescence matters here
+                while (!e.getValue().isDone()) {
+                    try {
+                        awaitExpansion(bomKey, e.getValue(), self, drainDeadline);
+                        break;
+                    } catch (InterruptedException ie) {
+                        interrupted = true;
+                        walks.forEach(Interruptible::interrupt);
+                    } catch (ExecutionException ignored) {
+                        // outcome irrelevant — only quiescence matters here
+                    }
                 }
             }
+            if (interrupted) self.interrupt();
         }
         return out;
     }
 
+    /** One walk on a pool's thread, which can be interrupted while it runs and never after. */
+    private static final class Interruptible {
+        private @Nullable Thread runner;
+        private boolean cancelled;
+
+        synchronized void interrupt() {
+            cancelled = true;
+            if (runner != null) runner.interrupt();
+        }
+
+        synchronized void begin() throws InterruptedException {
+            if (cancelled) throw new InterruptedException("cancelled before it began");
+            runner = Thread.currentThread();
+        }
+
+        synchronized void end() {
+            runner = null;
+            if (cancelled) Thread.interrupted(); // the pool's next task is no part of this
+        }
+    }
+
     /** One BOM expanded on a thread of its own, under the permit the caller took. */
-    private CompletableFuture<Built> expansion(Coordinate bom, Set<String> visiting, int depth) {
+    private CompletableFuture<Built> expansion(Coordinate bom, Set<String> visiting, int depth, Interruptible walk) {
         try {
             return CompletableFuture.supplyAsync(
                     () -> {
                         try {
+                            walk.begin();
                             return buildInternal(bom, visiting, depth);
                         } catch (IOException | InterruptedException ex) {
                             throw new CompletionException(ex);
                         } finally {
+                            walk.end();
                             EXPANSIONS.release();
                         }
                     },
