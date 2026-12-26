@@ -48,13 +48,6 @@ var digestKeep struct {
 	delay           time.Duration
 }
 
-// DigestMemoStats is what the digest memo holds and what its files gave since jkd started.
-type DigestMemoStats struct {
-	Remembered int64 // digests held
-	Loaded     int64 // read from files an earlier daemon kept
-	Written    int64 // files written
-}
-
 // shardFor is the shard of file path (one value per file in the process).
 func shardFor(path string, h keepHeader) *digestShard {
 	digestKeep.mu.Lock()
