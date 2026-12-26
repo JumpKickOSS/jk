@@ -99,7 +99,10 @@ class ReactorModulesTest {
         Cas cas = new Cas(root.resolve("cache"));
         MavenRepo fixture = new MavenRepo("fixture", http.base(), new Http(), cas, RepoCredential.ANONYMOUS, false);
         ReactorModelResolver reactor = new ReactorModelResolver(
-                new RepoModelResolver(RepoGroup.of(fixture), cas), List.of(), new Properties(), ImportJdk.LTS_BASE);
+                new RepoModelResolver(TestImporters.over(RepoGroup.of(fixture), cas)),
+                List.of(),
+                new Properties(),
+                ImportJdk.LTS_BASE);
         List<String> visited = new ArrayList<>();
 
         ReactorModules.collect(

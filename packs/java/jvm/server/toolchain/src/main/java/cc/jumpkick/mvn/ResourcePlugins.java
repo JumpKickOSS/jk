@@ -20,6 +20,7 @@ import java.util.TreeSet;
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
 import org.apache.maven.model.Resource;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
@@ -48,6 +49,7 @@ final class ResourcePlugins {
                 ? null
                 : model.getProjectDirectory().toPath();
         if (build == null || baseDir == null) return BuildBlock.Resources.EMPTY;
+        reportCopies(model, baseDir, report);
         List<String> dirs = new ArrayList<>();
         List<String> filtered = new ArrayList<>();
         List<String> testDirs = new ArrayList<>();
@@ -114,6 +116,42 @@ final class ResourcePlugins {
             }
         }
         return List.copyOf(delimiters);
+    }
+
+    /**
+     * A row for each execution of maven-resources-plugin that copies files of its own choice, which jk
+     * has no step for: what compiles or reads the copies (a template filtered into a source root)
+     * finds nothing there.
+     */
+    private static void reportCopies(Model model, Path baseDir, ImportReport.Builder report) {
+        Plugin plugin = PluginFacts.plugin(model, RESOURCES_PLUGIN).orElse(null);
+        if (plugin == null) return;
+        for (PluginExecution execution : plugin.getExecutions()) {
+            Xpp3Dom config = execution.getConfiguration() instanceof Xpp3Dom dom ? dom : null;
+            Xpp3Dom from = config == null ? null : config.getChild("resources");
+            String to =
+                    config == null ? null : PluginFacts.usable(PluginFacts.text(config.getChild("outputDirectory")));
+            boolean copies = execution.getGoals().contains("copy-resources");
+            if (!copies && from == null && to == null || "none".equalsIgnoreCase(execution.getPhase())) continue;
+            Set<String> dirs = new LinkedHashSet<>();
+            boolean filters = false;
+            for (Xpp3Dom resource : from == null ? new Xpp3Dom[0] : from.getChildren()) {
+                String dir = PluginFacts.usable(PluginFacts.text(resource.getChild("directory")));
+                if (dir != null) dirs.add(shown(dir, baseDir));
+                filters |= EnvValues.parseBool(PluginFacts.text(resource.getChild("filtering")))
+                        .orElse(false);
+            }
+            report.warning(RESOURCES_PLUGIN + " execution " + execution.getId() + " ("
+                    + String.join(", ", execution.getGoals()) + ") copies "
+                    + (dirs.isEmpty() ? "the module's resources" : String.join(", ", dirs))
+                    + (filters ? ", filtered," : "")
+                    + (to == null ? "" : " to " + shown(to, baseDir))
+                    + ": not imported, and nothing writes those files; write them in a before-compile script");
+        }
+    }
+
+    private static String shown(String dir, Path baseDir) {
+        return SourceTreePlugins.moduleRelative(dir.trim(), baseDir);
     }
 
     private static final String RESOURCES_PLUGIN = "maven-resources-plugin";

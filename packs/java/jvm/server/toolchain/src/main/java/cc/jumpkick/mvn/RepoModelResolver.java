@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.mvn;
 
-import cc.jumpkick.cache.Cas;
-import cc.jumpkick.http.Http;
+import cc.jumpkick.http.HttpStatusException;
+import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.PomParseException;
 import cc.jumpkick.repo.PomParser;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.repo.RepoMirrors;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -50,37 +50,44 @@ final class RepoModelResolver implements ModelResolver {
         }
     }
 
+    /** A repository that did not say whether it has a parent or a BOM: the POM's meaning is not known. */
+    static final class Unanswered extends RuntimeException {
+        Unanswered(String message, IOException cause) {
+            super(message, cause);
+        }
+    }
+
+    private final LockRepositories lock;
+    /** The group of each set of declared repositories, so what is learnt of one that is down is kept. */
+    private final Map<List<RepositorySpec>, RepoGroup> groups;
+
     private RepoGroup repos;
-    private final Http http;
-    private final Cas cas;
-    private final Set<String> declared;
+    private List<RepositorySpec> declared;
     private final AtomicLong reads;
     private final AtomicReference<String> phase;
     private final AtomicReference<@Nullable Runnable> firstRead;
 
-    RepoModelResolver(RepoGroup repos, Cas cas) {
+    RepoModelResolver(LockRepositories lock) {
         this(
-                repos,
-                new Http(),
-                cas,
-                new HashSet<>(),
+                lock,
+                new ConcurrentHashMap<>(),
+                List.of(),
                 new AtomicLong(),
                 new AtomicReference<>("reading the POM"),
                 new AtomicReference<>());
     }
 
     private RepoModelResolver(
-            RepoGroup repos,
-            Http http,
-            Cas cas,
-            Set<String> declared,
+            LockRepositories lock,
+            Map<List<RepositorySpec>, RepoGroup> groups,
+            List<RepositorySpec> declared,
             AtomicLong reads,
             AtomicReference<String> phase,
             AtomicReference<@Nullable Runnable> firstRead) {
-        this.repos = repos;
-        this.http = http;
-        this.cas = cas;
+        this.lock = lock;
+        this.groups = groups;
         this.declared = declared;
+        this.repos = with(declared);
         this.reads = reads;
         this.phase = phase;
         this.firstRead = firstRead;
@@ -106,13 +113,15 @@ final class RepoModelResolver implements ModelResolver {
         return phase.get();
     }
 
-    /** The group this resolver was built over: what the lock reads before a POM's own {@code <repository>} entries. */
+    /** What this resolver reads: the lock's repositories with those the POMs read so far declare. */
     RepoGroup repos() {
         return repos;
     }
 
-    Cas cas() {
-        return cas;
+    /** What the lock of a project declaring {@code repositories} reads. */
+    RepoGroup with(List<RepositorySpec> repositories) {
+        List<RepositorySpec> key = List.copyOf(repositories);
+        return groups.computeIfAbsent(key, lock::with);
     }
 
     @Override
@@ -139,7 +148,14 @@ final class RepoModelResolver implements ModelResolver {
             Path pom = hit.get().fetched().cachePath();
             PomParser.parseXml(Files.readAllBytes(pom));
             return new FileModelSource(pom.toFile());
-        } catch (IOException | PomParseException | IllegalArgumentException e) {
+        } catch (IOException e) {
+            if (!answered(e)) {
+                throw new Unanswered(
+                        phase.get() + ": " + e.getMessage() + ". Nothing is imported without it; import again", e);
+            }
+            throw new UnresolvableModelException(
+                    coord.toGav() + ": " + e.getMessage(), groupId, artifactId, version, e);
+        } catch (PomParseException | IllegalArgumentException e) {
             // IllegalArgumentException: a coordinate still carrying a ${placeholder} is not a path.
             throw new UnresolvableModelException(
                     coord.toGav() + ": " + e.getMessage(), groupId, artifactId, version, e);
@@ -149,6 +165,19 @@ final class RepoModelResolver implements ModelResolver {
         } finally {
             reads.incrementAndGet();
         }
+    }
+
+    /**
+     * Whether {@code e} is as much of an answer as there will be: access refused, or a run that is
+     * offline. A server that is failing, limiting its callers or not there may say another thing
+     * later.
+     */
+    private static boolean answered(IOException e) {
+        for (Throwable at = e; at != null; at = at.getCause()) {
+            if (at instanceof HttpStatusException status) return status.refusesAccess();
+            if (at instanceof OfflineException || at instanceof MavenRepo.ArtifactNotFoundException) return true;
+        }
+        return false;
     }
 
     @Override
@@ -178,19 +207,37 @@ final class RepoModelResolver implements ModelResolver {
         String url = repository.getUrl();
         if (url == null || url.isBlank() || isCentral(url) || CiFriendlyVersions.hasPlaceholder(url)) return;
         String id = repository.getId() == null || repository.getId().isBlank() ? url : repository.getId();
-        if (!declared.add(id)) return;
+        if (declared.stream().anyMatch(r -> r.name().equals(id))) return;
         try {
-            URI uri = new URI(url.trim());
-            if (repos.repos().stream().anyMatch(r -> r.baseUrl().equals(uri))) return;
-            repos = repos.withDeclaredAhead(List.of(RepoMirrors.apply(new MavenRepo(id, uri, http, cas))));
+            RepositorySpec spec = spec(repository, id);
+            if (repos.repos().stream().anyMatch(r -> r.baseUrl().equals(spec.url()))) return;
+            List<RepositorySpec> more = new ArrayList<>(declared);
+            more.add(spec);
+            repos = with(more);
+            declared = more;
         } catch (URISyntaxException | IllegalArgumentException e) {
-            declared.remove(id);
+            // Not a URL a request can go to: the lookup goes on through the others.
         }
+    }
+
+    /**
+     * {@code repository} as {@code [java.repositories]} declares it under {@code name}: with its
+     * policy, blocked when it is plain http as Maven blocks it, else one the lock can do without.
+     */
+    static RepositorySpec spec(Repository repository, String name) throws URISyntaxException {
+        URI url = RepositorySpec.normalizedUrl(new URI(repository.getUrl().trim()));
+        boolean releases =
+                repository.getReleases() == null || repository.getReleases().isEnabled();
+        boolean snapshots =
+                repository.getSnapshots() == null || repository.getSnapshots().isEnabled();
+        RepositorySpec spec = new RepositorySpec(name, url).withPolicy(releases, snapshots);
+        boolean plain = "http".equalsIgnoreCase(url.getScheme()) && !RepositorySpec.loopback(url.getHost());
+        return plain ? spec.withBlocked() : spec.withOptional();
     }
 
     @Override
     public ModelResolver newCopy() {
-        return new RepoModelResolver(repos, http, cas, new HashSet<>(declared), reads, phase, firstRead);
+        return new RepoModelResolver(lock, groups, declared, reads, phase, firstRead);
     }
 
     private String repoNames() {
