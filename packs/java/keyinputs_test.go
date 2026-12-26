@@ -27,6 +27,13 @@ func TestJavaKeyInputs(t *testing.T) {
 	packages := append(slices.Clone(javatest.FixturePackages), javatest.BootPackages...)
 	slices.Sort(packages)
 	f.stores = javatest.SeedLocal(t, t.TempDir(), slices.Compact(packages))
+	f.standInTools(t)
+	home, official := t.TempDir(), t.TempDir()
+	steps := f.stepsPluginJar(t, home, official)
+	graal := func(build string) map[string]string {
+		return map[string]string{"GRAALVM_HOME": standInGraal(t, build), "PATH": ""}
+	}
+	graal1 := graal("1")
 	kinds := packtest.NewKeyKinds(hostKeyKinds(t))
 	type job struct {
 		key, table string // a line of [java]; a table after it
@@ -35,6 +42,7 @@ func TestJavaKeyInputs(t *testing.T) {
 		req        string // the request, as JSON
 		env        map[string]string
 		jdk        string // the toolchain bound
+		lib        string // the sibling's tables
 	}
 	src := func(rel string) map[string]string { return map[string]string{rel: "package demo\n"} }
 	const main = "[java.application]\nmain = \"com.example.Greeter\"\n"
@@ -46,6 +54,10 @@ func TestJavaKeyInputs(t *testing.T) {
 	groovy := src("src/main/groovy/demo/Thing.groovy")
 	script := src(".jk/scripts/after-resources.groovy")
 	rootScript := map[string]string{"../.jk/scripts/after-build.groovy": "println 0\n"}
+	scala := src("src/main/scala/demo/Main.scala")
+	const ksp = "[java.processor-dependencies]\nlombok = \"1.18.48\"\n\n[java.build]\nksp-version = \"2.98."
+	const plugin = "[[java.kotlin-plugins]]\nid = \"com.example.plugin\"\ncoordinate = \"com.example.kotlin:plugin:2.98."
+	const intellij = "[java.intellij]\nversion = \"98.1\"\nlibraries = [\"platform:core\"]\n"
 	rows := []struct {
 		kind     string
 		on, edit job
@@ -154,11 +166,30 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key packager", on: job{table: boot + main}, edit: job{table: boot + "[java.application]\nmain = \"com.example.Other\"\n"}},
 		{kind: "entry package", on: job{table: boot + main}, edit: job{table: boot + main + "\n[java.runtime-dependencies]\nlombok = \"1.18.48\"\n"}},
 		{kind: "entry output", on: job{table: boot + main}, edit: job{files: map[string]string{"../LIB/src/main/java/lib/Lib.java": "1"}}, lib: true},
+		{kind: "key scala", on: job{key: "scala = \"3.98.1\"\n", files: scala}, edit: job{key: "scala = \"3.98.2\"\n"}},
+		{kind: "key ksp", on: job{table: ksp + "1\"\n", files: kts}, edit: job{table: ksp + "2\"\n"}},
+		{kind: "ksp-java output", on: job{table: ksp + "1\"\n", files: kts}, edit: job{files: map[string]string{"src/main/kotlin/demo/Main.kt": "package demo\n\n"}}},
+		{kind: "ksp-kotlin output", on: job{table: ksp + "1\"\n", files: kts}, edit: job{files: map[string]string{"src/main/kotlin/demo/Main.kt": "package demo\n\n"}}},
+		{kind: "key plugins", on: job{table: plugin + "1\"\n", files: kts}, edit: job{table: plugin + "2\"\n"}},
+		{kind: "key plugins", on: job{table: plugin + "1\"\n", files: kts}, edit: job{table: plugin + "1\"\noptions = [\"a=b\"]\n"}},
+		{kind: "generated *", on: job{table: steps, files: kts}, edit: job{files: map[string]string{"first/a": "1"}}},
+		{kind: "step:* output", on: job{table: steps}, edit: job{files: map[string]string{"first/a": "1"}}},
+		{kind: "test-classpath output", on: job{table: intellij}, edit: job{table: intellij + "since-build = \"98\"\n"}},
+		{kind: "test-jvm-args output", on: job{table: intellij}, edit: job{table: intellij + "since-build = \"98\"\n"}},
+		{kind: "sibling:* files", on: job{table: steps, lib: steps}, edit: job{files: map[string]string{"../LIB/shared/a": "1"}}, lib: true},
+		{kind: "key graal", on: job{verb: "native", table: main, env: graal1}, edit: job{env: graal("2")}},
+		{kind: "key resourceJars", on: job{verb: "native", table: main, env: graal1}, edit: job{table: main + "\n[java.micronaut]\nversion = \"98.0.0\"\n", env: graal1}, lib: true},
+		{kind: "key unshipped", on: job{verb: "native", table: main, env: graal1}, edit: job{table: boot + main, env: graal1}},
+		{kind: "added output", on: job{verb: "native", table: boot + main, env: graal1}, edit: job{files: map[string]string{"config/application.yml": "a: 1\n"}, env: graal1}},
 		{kind: "toolchain", edit: job{jdk: "toolchain:jdk:other-25"}},
 	}
 	root, wsRoot := t.TempDir(), t.TempDir()
-	apart := newBuilder(t, f, filepath.Join(root, "x"))
-	joined := newBuilder(t, f, filepath.Join(wsRoot, "x"))
+	trusting := func(c *pack.Config) {
+		c.Home = home
+		c.Env = func() []string { return append(f.env(), "JK_OFFICIAL_REPO_URL="+fileURL(official)+"/") }
+	}
+	apart := newBuilder(t, f, filepath.Join(root, "x"), trusting)
+	joined := newBuilder(t, f, filepath.Join(wsRoot, "x"), trusting)
 	put := func(root, id, lib string, j job) {
 		dir := filepath.Join(root, id)
 		names := strings.NewReplacer("LIB", lib)
@@ -186,7 +217,7 @@ func TestJavaKeyInputs(t *testing.T) {
 		if r.lib {
 			lib, at = fmt.Sprintf("m%dlib", i), wsRoot
 			libs = append(libs, id, lib)
-			write(t, filepath.Join(wsRoot, lib, "jk.toml"), "name = \""+lib+"\"\n")
+			write(t, filepath.Join(wsRoot, lib, "jk.toml"), "name = \""+lib+"\"\n\n"+r.on.lib)
 			write(t, filepath.Join(wsRoot, lib, "src/main/java/lib/Lib.java"), "package lib;\n\npublic class Lib {}\n")
 		}
 		fixtureIn(t, filepath.Join(at, id))
@@ -277,25 +308,11 @@ var keyedElsewhere = map[string]struct{ test, why string }{
 	"compile-classpath *":       {why: "written with runtime-classpath *, by one method"},
 	"compile-classpath package": {why: "written with runtime-classpath package, by one method"},
 
-	"added output":          {why: "unproved: needs Spring Boot's AOT step"},
-	"libs output":           {test: "TestJavaPluginSpringBoot", why: "a layer: jkd keys an image's own steps; unproved for the AOT cache's"},
-	"sbom output":           {test: "TestJavaImage", why: "attached to a pushed image: in no key"},
-	"cache output":          {test: "TestJavaImageAotCache", why: "a layer: jkd keys an image's own steps"},
-	"tree output":           {why: "unproved: needs Quarkus"},
-	"key unshipped":         {why: "unproved: a native build's: needs Spring Boot's AOT step"},
-	"generated *":           {why: "unproved: needs a generator beside Kotlin"},
-	"key graal":             {test: "TestJavaNativeGraalVM"},
-	"key metadata":          {why: "unproved: needs a GraalVM"},
-	"key resourceJars":      {why: "unproved: needs a GraalVM"},
-	"key ksp":               {why: "unproved: needs KSP"},
-	"ksp-java output":       {why: "unproved: needs KSP"},
-	"ksp-kotlin output":     {why: "unproved: needs KSP"},
-	"key plugins":           {why: "unproved: needs a Kotlin compiler plugin"},
-	"key scala":             {why: "unproved: needs Scala"},
-	"sibling:* files":       {why: "unproved: needs protoc"},
-	"step:* output":         {why: "unproved: needs a plugin whose step reads another's"},
-	"test-classpath output": {why: "unproved: needs an IntelliJ"},
-	"test-jvm-args output":  {why: "unproved: needs an IntelliJ or Quarkus"},
+	"key metadata": {test: "anImageIsKeyedOnTheReachabilityMetadataItReads"},
+	"libs output":  {test: "TestJavaPluginSpringBoot", why: "a layer: jkd keys an image's own steps; unproved for the AOT cache's"},
+	"sbom output":  {test: "TestJavaImage", why: "attached to a pushed image: in no key"},
+	"cache output": {test: "TestJavaImageAotCache", why: "a layer: jkd keys an image's own steps"},
+	"tree output":  {why: "unproved: needs Quarkus 4, whose own build says what is in it"},
 }
 
 // testNames are the names of the Java pack's tests: Go's here and in e2e, and the JVM's.

@@ -111,8 +111,8 @@ One exception, the owner's: two jk versions may share a home (CI runs the releas
 chooses beside the installed one). Neither reads the other's records and neither deletes them while
 they are in use. The code it covers, and no more: the record format in an action's key
 (`internal/action/key.go`, `Build`), the prune that leaves another version's record and the blobs it
-spells until it is unused (`internal/action/prune.go`, `otherFormat` and `spelledDigests`), and a
-kept file's name (`internal/pack/keep.go`, `keepName`).
+spells until it is unused for three days (`internal/action/prune.go`, `otherFormat` and
+`spelledDigests`), and a kept file's name (`internal/pack/keep.go`, `keepName`).
 
 ## Output: three audiences
 

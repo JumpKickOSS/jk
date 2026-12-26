@@ -485,7 +485,8 @@ func TestPruneKeepsWhatALiveSetHolds(t *testing.T) {
 
 // A record of another format is another version's (two versions share a home when CI runs the
 // release a project's form chooses): never junk, kept with every blob and read set it spells
-// until unused for the longest window; one of this format that does not parse is junk.
+// until unused for three days, whatever this version keeps its own for; one of this format that
+// does not parse is junk. Without the window (the pass's second sweep) none goes.
 func TestRecordsOfAnotherFormatAgeOutAndRootWhatTheySpell(t *testing.T) {
 	for _, c := range []struct {
 		name      string
@@ -497,8 +498,9 @@ func TestRecordsOfAnotherFormatAgeOutAndRootWhatTheySpell(t *testing.T) {
 		blobsStay bool
 	}{
 		{"another format, used lately", fmt.Sprint("FORMAT ", Format+1), 2 * time.Hour, true, 0, 0, true},
-		{"an older format, used lately", fmt.Sprint("FORMAT ", Format-1), 20 * day, true, 0, 0, true},
-		{"another format, unused past every window", fmt.Sprint("FORMAT ", Format+1), 91 * day, false, 0, 1, false},
+		{"an older format, used within three days", fmt.Sprint("FORMAT ", Format-1), 3*day - time.Minute, true, 0, 0, true},
+		{"an older format, unused for three days", fmt.Sprint("FORMAT ", Format-1), 3 * day, false, 0, 1, false},
+		{"another format, unused for three days", fmt.Sprint("FORMAT ", Format+1), 3 * day, false, 0, 1, false},
 		{"this format, torn", fmt.Sprint("FORMAT ", Format), 2 * time.Hour, false, 1, 0, false},
 		{"no format line", "", 2 * time.Hour, false, 1, 0, false},
 	} {
@@ -523,6 +525,13 @@ func TestRecordsOfAnotherFormatAgeOutAndRootWhatTheySpell(t *testing.T) {
 			os.WriteFile(rec, []byte(body), 0o600)
 			p.age(rec, c.age)
 
+			if c.foreign > 0 {
+				none := DefaultPolicy()
+				none.ForeignWindow = 0
+				if rep := p.prune(none); rep.ForeignRecords != 0 || !p.store.Has(info.Digest) {
+					t.Fatalf("without the window: %+v", rep)
+				}
+			}
 			rep := p.prune(DefaultPolicy())
 			if _, err := os.Stat(rec); (err == nil) != c.kept {
 				t.Fatalf("record kept %v, want %v: %+v", err == nil, c.kept, rep)
