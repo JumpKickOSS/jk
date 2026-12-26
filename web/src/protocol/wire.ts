@@ -511,6 +511,7 @@ export interface ProjectInfo {
   name: string;
   outputs?: ProjectOutput[];
   packs?: PackSections;
+  projectFiles?: string[];
   publish?: Publish;
   release?: Release;
   toolchains?: MemberToolchain[];
