@@ -20,7 +20,7 @@ import (
 
 // Options configures a [Server]. Only Token is required; every backend left nil answers 501.
 type Options struct {
-	// Token is the bearer token every /api route (but /api/identity) and every mounted handler
+	// Token is the bearer token every /api route (but /api/identity and /api/signin) and every mounted handler
 	// requires. See [LoadOrMintToken].
 	Token string
 
@@ -84,6 +84,7 @@ type Server struct {
 	streams chan struct{} // admission: event streams
 	calls   chan struct{} // admission: everything else
 	hosts   map[string]bool
+	codes   signInCodes
 
 	closing   chan struct{}
 	closeOnce sync.Once
@@ -136,6 +137,7 @@ func New(opt Options) (*Server, error) {
 		calls:   make(chan struct{}, opt.MaxRequests),
 		hosts:   map[string]bool{"localhost": true},
 		closing: make(chan struct{}),
+		codes:   signInCodes{now: time.Now},
 	}
 	if h, err := os.Hostname(); err == nil && h != "" {
 		s.hosts[strings.ToLower(h)] = true

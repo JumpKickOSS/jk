@@ -27,10 +27,10 @@ import (
 func (c *client) webCommands() []*args.Command {
 	return []*args.Command{
 		{
-			Name: "web", Help: "Open the dashboard in a browser, signed in, and print its address", OutputFormats: machineFormats,
+			Name: "web", Help: "Open the dashboard in a browser, signed in, and print an address that signs in once", OutputFormats: machineFormats,
 			Options: []args.Opt{
 				args.Flag("Print the address only; open no browser", "-n", "--no-open"),
-				args.Flag("With -O jsonl: include the daemon's bearer token (for an editor)", "-T", "--with-token"),
+				args.Flag("With -O jsonl: include a sign-in address and the daemon's bearer token (for an editor)", "-T", "--with-token"),
 			},
 			Run: c.cmdWeb,
 		},
@@ -62,6 +62,20 @@ func (c *client) webEndpoint(ctx context.Context) (string, string, error) {
 	return s.HTTP.URL, strings.TrimSpace(string(tok)), nil
 }
 
+// signInCode asks the daemon for a code that signs one page in, once.
+func signInCode(ctx context.Context, base, tok string) (string, error) {
+	var out struct {
+		Code string `json:"code"`
+	}
+	if err := apiCall(ctx, http.MethodPost, base, tok, "/api/signin/codes", nil, &out); err != nil {
+		return "", fmt.Errorf("asking the daemon for a sign-in address: %w", err)
+	}
+	return out.Code, nil
+}
+
+// cmdWeb prints an address that signs one page in (`#c=<code>`), and at a terminal opens another in
+// a browser. The daemon's token is in neither: an address is kept by a terminal, a transcript and
+// the process list of whatever opens it. Only -T prints it.
 func (c *client) cmdWeb(ctx context.Context, inv *args.Invocation) int {
 	d := c.decide(inv, true)
 	con := c.console(d)
@@ -70,22 +84,36 @@ func (c *client) cmdWeb(ctx context.Context, inv *args.Invocation) int {
 	if err != nil {
 		return c.fail(con, "Web", err.Error())
 	}
-	signed := base + "#t=" + url.QueryEscape(tok)
+	signed := func() (string, error) {
+		code, err := signInCode(ctx, base, tok)
+		return base + "#c=" + url.QueryEscape(code), err
+	}
 	if d.Machine {
-		// Machine output opens nothing, and carries the token only when asked.
-		row := map[string]string{"url": base, "signedUrl": signed}
+		// Machine output opens nothing, and signs nobody in unless asked.
+		row := map[string]string{"url": base}
 		if inv.IsSet("with-token") {
+			if row["signedUrl"], err = signed(); err != nil {
+				return c.fail(con, "Web", err.Error())
+			}
 			row["token"] = tok
 		}
 		_ = output.NewPrinter(c.stdout).EmitObject("web", row)
 		return tui.ExitOK
 	}
-	fmt.Fprintln(c.stdout, signed)
+	address, err := signed()
+	if err != nil {
+		return c.fail(con, "Web", err.Error())
+	}
+	fmt.Fprintln(c.stdout, address)
 	// A browser opens for a person at a terminal only: a script reads the address.
 	if inv.IsSet("no-open") || !d.Out.Live {
 		return tui.ExitOK
 	}
-	if err := c.openBrowser(signed); err != nil {
+	// The browser's is another: the one printed is still good for a person who copies it.
+	if address, err = signed(); err == nil {
+		err = c.openBrowser(address)
+	}
+	if err != nil {
 		con.ErrHint("no browser opened (" + err.Error() + "): copy the address above")
 	}
 	return tui.ExitOK

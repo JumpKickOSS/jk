@@ -2,7 +2,7 @@ import { render } from '@solidjs/web';
 import { createApp } from './App';
 import { createDashboard } from './core/dashboard';
 import { fragmentHistory } from './core/routes';
-import { takeToken } from './core/token';
+import { signInWith, takeCode, takeToken } from './core/token';
 import { installWorker } from './pwa/page';
 import { showProblem } from './ui/notices';
 import './styles.css';
@@ -10,11 +10,19 @@ import './styles.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('index.html has no #root');
 
-// The token leaves the address before anything else reads that.
-const dashboard = createDashboard(takeToken(), { onProblem: showProblem });
+// The token or the code for it leaves the address before anything else reads that.
+const code = takeCode();
+const dashboard = createDashboard(code ? await signInWith(code) : takeToken(), { onProblem: showProblem });
 // `jk web` followed in a tab that has the page open changes the fragment alone. This listener is
-// before the router's, which so never sees the token.
+// before the router's, which so never sees the code or the token.
 window.addEventListener('hashchange', () => {
+  const next = takeCode();
+  if (next) {
+    void signInWith(next).then((token) => {
+      dashboard.signIn(token);
+    });
+    return;
+  }
   const token = takeToken();
   if (token) dashboard.signIn(token);
 });

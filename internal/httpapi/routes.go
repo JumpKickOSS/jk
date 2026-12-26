@@ -26,6 +26,9 @@ func (s *Server) routes() {
 	api := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.authed(s.epochGate(h), authAPI)) }
 
 	m.HandleFunc("GET /api/identity", s.identity)
+	// No token: the page has none yet. What it gives instead is a code `jk web` got with the token.
+	m.HandleFunc("POST /api/signin", s.signIn)
+	api("POST /api/signin/codes", s.newSignInCode)
 	// Exempt from the epoch gate: status is how a page learns the epoch.
 	m.Handle("GET /api/status", s.authed(s.status, authAPI))
 	api("POST /api/jobs", s.absolute(s.submit, jobPaths...))

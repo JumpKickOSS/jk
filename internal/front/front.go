@@ -20,7 +20,7 @@
 // doctor say which daemon has it.
 //
 // daemon/status reports both endpoints: http {url, tokenPath} (the dashboard; a browser signs in
-// with the token in the URL fragment, `<url>#t=<token>`) and mcp {url, tokenPath} (`<url>mcp`).
+// with a one-use code in the URL fragment, `<url>#c=<code>`, which `jk web` gets for it) and mcp {url, tokenPath} (`<url>mcp`).
 // `jk mcp` reads them to relay its stdio to /mcp.
 //
 // # Configuration

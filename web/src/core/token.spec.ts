@@ -1,8 +1,27 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { leaveToken, splitToken, takeToken } from './token';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { leaveToken, signInWith, splitToken, takeCode, takeToken } from './token';
 
 afterEach(() => {
   window.history.replaceState(null, '', '/');
+});
+
+describe('the sign-in code in the address', () => {
+  it('leaves it at once, and is exchanged for the token', async () => {
+    window.history.replaceState(null, '', '/#c=one-use_code');
+    expect(takeToken()).toBe('');
+    const code = takeCode();
+    expect(code).toBe('one-use_code');
+    expect(window.location.href).toMatch(/\/$/);
+    expect(takeCode()).toBe('');
+    const ask = vi.spyOn(window, 'fetch').mockResolvedValueOnce(Response.json({ token: 'secret' }));
+    expect(await signInWith(code)).toBe('secret');
+    expect(ask).toHaveBeenCalledWith('/api/signin', expect.objectContaining({ method: 'POST', body: '{"code":"one-use_code"}' }));
+    ask.mockResolvedValueOnce(Response.json({ error: 'used already' }, { status: 401 }));
+    expect(await signInWith(code)).toBe('');
+    ask.mockRejectedValueOnce(new TypeError('nothing answers'));
+    expect(await signInWith(code)).toBe('');
+    expect([window.localStorage.length, window.sessionStorage.length, document.cookie]).toEqual([0, 0, '']);
+  });
 });
 
 describe('the token in the address', () => {
