@@ -3,7 +3,6 @@ description = "JumpKick's R8 minify plugin"
 
 [java.dependencies]
 jk-plugin-sdk.workspace = true
-jk-dynamic-surface.workspace = true
 
 [java.processor-dependencies]
 error_prone_core = { group = "com.google.errorprone", version = "2.54.0" }

@@ -702,10 +702,6 @@ reason = "a signed publish signs with Sigstore and wraps its provenance in DSSE"
 in     = "plugins/auditor -> shared/client-io"
 reason = "OSV queries go through Http, the one client jk routes through the configured proxy"
 
-[[guards.plugin-sdk-boundary.allow]]
-in     = "plugins/minified -> shared/dynamic-surface"
-reason = "R8 keep rules and native reachability share one model"
-
 # G2. `System.exit(n)` and `Runtime.halt(n)` are the only integers a user's shell sees, so each is
 # a named constant on Exit. Strings are blanked first: an exit code inside a text block is
 # generated source, not this file's contract.

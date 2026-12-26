@@ -3,8 +3,6 @@ package cc.jumpkick.minified;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.surface.DynamicSurface;
-import cc.jumpkick.surface.KeepRuleEmitter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
