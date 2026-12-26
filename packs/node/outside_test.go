@@ -81,9 +81,22 @@ func TestNodeKeyInputs(t *testing.T) {
 		"shared/node_modules/x/x.js":   "",
 		"packages/other/.env":          "",
 		"packages/other/tsconfig.json": "{}",
+		"packages/ts/package.json":     `{"name":"ts","scripts":{"typecheck":"tsc --noEmit"}}`,
+		"packages/ts/tsconfig.json":    `{"extends":"../../tsconfig.paths.json","include":["src","../../typings/**/*.d.ts"],"files":["../../globals/node.ts"]}`,
+		"packages/ts/src/main.ts":      "",
+		"tsconfig.paths.json":          `{"include":["never/*"],"compilerOptions":{"baseUrl":".","paths":{"@lib/*":["libs/lib/src/*"],"@one":["libs/one/src/index.ts"],"@dep":["node_modules/dep/index.d.ts"]}}}`,
+		"typings/v1/a.d.ts":            "",
+		"globals/node.ts":              "",
+		"libs/lib/package.json":        `{"name":"notnamed","scripts":{"build":"vite build"}}`,
+		"libs/lib/src/lib.ts":          "",
+		"libs/lib/README.md":           "",
+		"libs/one/src/index.ts":        "",
+		"libs/one/src/beside.ts":       "",
+		"never/x.ts":                   "",
+		"node_modules/dep/index.d.ts":  "",
 	}
-	const app, alone, ui = "packages/app", "packages/alone", "packages/ui"
-	everyone := []string{app, alone, ui}
+	const app, alone, ui, ts = "packages/app", "packages/alone", "packages/ui", "packages/ts"
+	everyone := []string{app, alone, ui, ts}
 	for _, c := range []struct {
 		name, file string
 		moves      []string
@@ -107,12 +120,21 @@ func TestNodeKeyInputs(t *testing.T) {
 		{"a referenced project's packages", "shared/node_modules/x/x.js", nil},
 		{"a file no tool looks for", "README.md", nil},
 		{"another package's config", "packages/other/tsconfig.json", nil},
+		{"a source a path alias of an extended tsconfig leads to", "libs/lib/src/lib.ts", []string{ts}},
+		{"a new source there", "libs/lib/src/new.ts", []string{ts}},
+		{"a file beside those sources", "libs/lib/README.md", nil},
+		{"a file a path alias names", "libs/one/src/index.ts", []string{ts}},
+		{"a source beside it", "libs/one/src/beside.ts", []string{ts}},
+		{"a file include matches", "typings/v1/a.d.ts", []string{ts}},
+		{"a file files names", "globals/node.ts", []string{ts}},
+		{"the include of the tsconfig its own replaces", "never/x.ts", nil},
+		{"an installed package an alias names", "node_modules/dep/index.d.ts", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
 			write(t, root, tree)
 			var ws []protocol.WorkspaceMember
-			for _, id := range []string{".", app, "packages/mid", "packages/lib", ui, "packages/core", "packages/tsc", alone} {
+			for _, id := range []string{".", app, "packages/mid", "packages/lib", ui, "packages/core", "packages/tsc", alone, ts, "libs/lib"} {
 				ws = append(ws, protocol.WorkspaceMember{Member: id, Dir: filepath.Join(root, filepath.FromSlash(id))})
 			}
 			keys := func() map[string]string {
@@ -129,7 +151,7 @@ func TestNodeKeyInputs(t *testing.T) {
 				return out
 			}
 			before := keys()
-			for _, id := range []string{app + ":node:build", app + ":node:check", app + ":node:test", alone + ":node:build", ui + ":node:build"} {
+			for _, id := range []string{app + ":node:build", app + ":node:check", app + ":node:test", alone + ":node:build", ui + ":node:build", ts + ":node:check"} {
 				if before[id] == "" {
 					t.Fatalf("%s is not planned: %v", id, slices.Sorted(maps.Keys(before)))
 				}
@@ -150,6 +172,33 @@ func TestNodeKeyInputs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A tsconfig that includes a whole workspace is keyed on its sources and on no member's output: its own
+// among them, or each build would run the next one again.
+func TestIncludedWorkspaceLeavesOutOutputs(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"package.json": `{"workspaces":["*"]}`, "package-lock.json": "{}",
+		"app/package.json": `{"name":"app","scripts":{"build":"tsc"}}`, "app/tsconfig.json": `{"include":["../**/*"]}`,
+		"app/src/a.ts": "1", "app/dist/a.js": "1", "lib/package.json": `{"name":"lib","scripts":{"build":"tsc"}}`,
+		"lib/src/b.ts": "1", "lib/dist/b.js": "1",
+	})
+	ws := []protocol.WorkspaceMember{{Member: ".", Dir: root}, {Member: "app", Dir: filepath.Join(root, "app")}, {Member: "lib", Dir: filepath.Join(root, "lib")}}
+	key := func() string {
+		p := New(Options{})
+		readWorkspace(t, p, root, ws)
+		return keyOf(t, action(planWorkspace(t, p, root, ws, "build", nil), "app:node:build"), root, filepath.Join(root, "app"))
+	}
+	before := key()
+	write(t, root, map[string]string{"app/dist/a.js": "2", "lib/dist/b.js": "2", "lib/node_modules/x/x.js": "2"})
+	if key() != before {
+		t.Error("an output moved the key")
+	}
+	write(t, root, map[string]string{"lib/src/b.ts": "2"})
+	if key() == before {
+		t.Error("a source did not move the key")
 	}
 }
 

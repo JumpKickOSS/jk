@@ -257,7 +257,7 @@ final class AnnotateEvaluator implements Evaluator {
     /**
      * The packages an {@code on = "package"} rule judges, each with its package-info (null when it
      * has none): a package is in scope when a class of it matches, unless its directory is under
-     * the module's generated-source trees and none of its source roots, or, for {@link
+     * a tree of sources the build generated for the module and none of its source roots, or, for {@link
      * #NULL_MARKED}, {@code [java.nullness] exclude} names it. Avro, JAXB, jOOQ, DGS and protoc write
      * whole packages the user does not own; JAXB writes their package-info too.
      */
@@ -273,7 +273,7 @@ final class AnnotateEvaluator implements Evaluator {
         List<String> excluded = annotation.equals(NULL_MARKED) ? nullnessExclude(ctx) : List.of();
         Map<String, @Nullable ClassFacts> out = new TreeMap<>();
         for (String pkg : infos.keySet()) {
-            if (moduleDir != null && SplitPackageEvaluator.generatedOnly(moduleDir, pkg)) continue;
+            if (moduleDir != null && SplitPackageEvaluator.generatedOnly(ctx, moduleDir, pkg)) continue;
             if (underAny(pkg, excluded)) continue;
             out.put(pkg, byPackage.get(pkg));
         }

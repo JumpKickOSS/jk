@@ -64,4 +64,39 @@ class GuardRunTest {
         Files.createDirectories(root.resolve("target/jk-guards"));
         assertThat(GuardRun.sameTree(now, TreeCorpus.scan(root))).isTrue();
     }
+
+    /** The guard is given the sources the compile was: a plugin step's, and the Kotlin a KSP round wrote. */
+    @Test
+    void theGeneratedSourcesOfACompileAreTheGuardsInputs() {
+        Map<String, Object> compile = J.obj(
+                "inputs",
+                J.list(
+                        J.obj("role", "source", "path", "src/main/java/A.java"),
+                        J.obj(
+                                "role",
+                                Plugins.ROLE_GENERATED_SOURCES,
+                                "name",
+                                "avro",
+                                "action",
+                                "step",
+                                "output",
+                                "java"),
+                        J.obj("role", Langs.ROLE_CLASSES, "action", "kotlin", "output", "classes")));
+        List<Object> actions = J.list(
+                J.obj(
+                        "id",
+                        "kotlin",
+                        "inputs",
+                        J.list(J.obj("role", Langs.ROLE_KSP_KOTLIN, "action", "ksp", "output", "kotlin"))),
+                J.obj(
+                        "id",
+                        "another",
+                        "inputs",
+                        J.list(J.obj("role", Langs.ROLE_KSP_KOTLIN, "action", "other", "output", "kotlin"))));
+
+        assertThat(Quality.generated(compile, actions, "app"))
+                .containsExactly(
+                        J.obj("role", "generated:app", "action", "step", "output", "java"),
+                        J.obj("role", "generated:app", "action", "ksp", "output", "kotlin"));
+    }
 }

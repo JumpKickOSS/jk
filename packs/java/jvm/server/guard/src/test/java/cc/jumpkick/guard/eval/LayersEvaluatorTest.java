@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.extract.FactsIndexing;
+import cc.jumpkick.guard.extract.ModuleIndexes;
 import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.FactsFormat;
@@ -87,17 +88,17 @@ class LayersEvaluatorTest {
         assertThat(load.hasErrors()).as(load.problems().toString()).isFalse();
         Rule rule = load.rules().rule("r").orElseThrow();
         assertThat(Evaluators.laneOf(rule)).isEqualTo(lane);
+        WorkspaceFacts facts = ModuleIndexes.in(modules);
         EvalContext ctx = new EvalContext(
                 lane,
                 root,
                 "",
                 null,
                 modules,
-                EvalContext.lazy(
-                        () -> lane == Lane.WORKSPACE ? WorkspaceFacts.merged(root, modules) : FactsIndex.EMPTY),
+                EvalContext.lazy(() -> lane == Lane.WORKSPACE ? facts.merged(modules) : FactsIndex.EMPTY),
                 () -> null,
                 List::of);
-        return Evaluators.forKind(rule.kind()).evaluate(rule, ctx);
+        return Evaluators.forKind(rule.kind()).evaluate(rule, ctx.withWorkspace(facts));
     }
 
     @Test
@@ -173,6 +174,29 @@ class LayersEvaluatorTest {
         assertThat(exact.observations()).extracting(Observation::key).containsExactly("module:web -> repo | unused");
         assertThat(exact.observations().get(0).detail())
                 .contains("declares a dependency on repo that no class of it uses");
+    }
+
+    /** A member's path is one key, whatever it holds: a slash, or a dot TOML would read as a step. */
+    @Test
+    void exports_name_a_member_by_its_path(@TempDir Path dir) throws Exception {
+        for (String member : List.of("shared/host", "acme.core")) {
+            Path root = workspace(Files.createDirectories(dir.resolve(member)));
+            module(root, member, "");
+            List<Path> modules = List.of(root.resolve("web"), root.resolve(member));
+            indexes(
+                    root,
+                    Map.of(
+                            "web",
+                            List.of(cls("demo/web/A", "core/impl/Hidden", "core/api/Open")),
+                            member,
+                            List.of(cls("core/impl/Hidden"), cls("core/api/Open"))));
+            String body = "layers = { all = [\"**\"] }\naccess = { all = [\"all\"] }\nedges = \"classes\"\n"
+                    + "exports = { \"" + member + "\" = [\"core.api\"] }\n";
+            assertThat(run(root, body, Lane.WORKSPACE, modules).observations())
+                    .as(member)
+                    .extracting(Observation::key)
+                    .containsExactly("demo.web.A -> core.impl.Hidden | export");
+        }
     }
 
     @Test

@@ -58,13 +58,14 @@ final class ForbidEvaluator implements Evaluator {
                             Map.of("classes", (long) facts.classes().size(), "sites", 0L),
                             List.of(),
                             "does not resolve on this module's classpath: " + String.join(", ", sigs.unresolved()))
-                    .withBite(false);
+                    .withBite(false)
+                    .withUnresolved(sigs.unresolved());
         }
 
         Scan scan = new Scan(
                 rule, ctx, sigs.live(), strings(t, "owner"), strings(t, "args"), strings(t, "except-annotated"));
         scan.indexed(facts, ctx.memo(SiteIndex.class, c -> SiteIndex.of(facts)));
-        return scan.finish(facts);
+        return scan.finish(facts).withUnresolved(sigs.unresolved());
     }
 
     /** The rule's signatures as this module resolves them; {@code unknownSet} names a set reference nothing bundles. */
@@ -94,8 +95,8 @@ final class ForbidEvaluator implements Evaluator {
             String owner = s.ownerToResolve();
             if (owner != null && !types.exists(owner)) {
                 // A type this module cannot see is a type no class here can reference: nothing to
-                // judge in this lane. A signature no module resolves is a typo, and the tree lane
-                // says so when no lane found bite evidence.
+                // judge in this lane. A signature no module resolves is a typo, and the run says so
+                // from every lane's summary (BiteEvidence).
                 if (!bundled.contains(s.raw())) unresolved.add(s.raw());
                 continue;
             }

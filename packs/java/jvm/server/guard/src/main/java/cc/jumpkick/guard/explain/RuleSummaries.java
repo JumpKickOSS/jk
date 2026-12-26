@@ -13,9 +13,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
@@ -29,6 +31,8 @@ public final class RuleSummaries {
 
     static final String SUFFIX = ".rules.jsonl";
 
+    private static final String LINES = ".jsonl";
+
     private RuleSummaries() {}
 
     /** One rule's last evaluation in one lane. */
@@ -41,7 +45,8 @@ public final class RuleSummaries {
             int baselined,
             long ts,
             @Nullable Boolean bite,
-            String note) {}
+            String note,
+            List<String> unresolved) {}
 
     public static Path dir(Path root) {
         return root.resolve(BuildLayout.TARGET).resolve("jk-guards");
@@ -64,6 +69,7 @@ public final class RuleSummaries {
                             .number("baselined", r.baselined().size())
                             .bool("bite", r.evaluation().bites())
                             .string("note", r.note())
+                            .optionalArray("unresolved", r.evaluation().unresolved())
                             .number("ts", now)
                             .finish())
                     .append('\n');
@@ -75,7 +81,36 @@ public final class RuleSummaries {
 
     /** The summary file of lane {@code taskId}: {@code target/jk-guards/<lane>.rules.jsonl}. */
     public static Path file(Path root, String taskId) {
-        return dir(root).resolve(taskId.replaceAll("[^A-Za-z0-9._-]", "_") + SUFFIX);
+        return dir(root).resolve(name(taskId) + SUFFIX);
+    }
+
+    /** The observations of lane {@code taskId}: {@code target/jk-guards/<lane>.jsonl}. */
+    public static Path observations(Path root, String taskId) {
+        return dir(root).resolve(name(taskId) + LINES);
+    }
+
+    private static String name(String taskId) {
+        return taskId.replaceAll("[^A-Za-z0-9._-]", "_");
+    }
+
+    /**
+     * Deletes the files of every lane but {@code lanes}: what a lane wrote of a member since renamed
+     * or removed, or of rules since deleted, is no evidence and no finding of this run.
+     */
+    public static void keep(Path root, Set<String> lanes) throws IOException {
+        Path dir = dir(root);
+        if (!Files.isDirectory(dir)) return;
+        Set<Path> kept = new HashSet<>();
+        for (String lane : lanes) {
+            kept.add(file(root, lane));
+            kept.add(observations(root, lane));
+        }
+        List<Path> gone = new ArrayList<>();
+        PathUtil.forEachChild(dir, (p, attrs) -> {
+            if (attrs.isRegularFile() && p.getFileName().toString().endsWith(LINES) && !kept.contains(p)) gone.add(p);
+            return true;
+        });
+        for (Path p : gone) Files.deleteIfExists(p);
     }
 
     static String population(Map<String, Long> population) {
@@ -124,6 +159,7 @@ public final class RuleSummaries {
                 Jsonl.intValue(line, "baselined", 0),
                 Jsonl.longValue(line, "ts", 0),
                 Jsonl.has(line, "bite") ? Jsonl.bool(line, "bite", false) : null,
-                note == null ? "" : note);
+                note == null ? "" : note,
+                Jsonl.has(line, "unresolved") ? Jsonl.strArray(line, "unresolved") : List.of());
     }
 }

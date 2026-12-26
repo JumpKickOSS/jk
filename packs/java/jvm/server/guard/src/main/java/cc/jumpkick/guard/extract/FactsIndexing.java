@@ -33,8 +33,7 @@ import java.util.TreeMap;
  * whose extractor reads class files differently rebuilds every index instead of trusting one that
  * lacks what it would find.
  *
- * <p>One writer per index: the module lane and the workspace lane both bring the same index up to
- * date from one engine, so {@link #ensure} serialises callers per index file and the one that
+ * <p>One writer per index: {@link #ensure} serialises callers per index file, and the one that
  * waited finds the other's fresh index instead of rewriting it.
  */
 public final class FactsIndexing {
@@ -121,10 +120,14 @@ public final class FactsIndexing {
         }
     }
 
-    /** Load the class table; callers hold the {@link Ensured} so the file is known current. */
+    /** Load the class table {@link #ensure} answered for; a file that holds another since is an error. */
     public static FactsIndex load(Ensured ensured) throws IOException {
         if (ensured.tier() == Ensured.Tier.ABSENT) return FactsIndex.EMPTY;
-        return FactsFormat.read(ensured.index());
+        FactsIndex index = FactsFormat.read(ensured.index());
+        if (!index.bodyDigest().equals(ensured.bodyDigest()))
+            throw new IOException("the facts index " + ensured.index()
+                    + " was rewritten from other classes while the guards ran; run them again");
+        return index;
     }
 
     private static Map<String, String> withExtractor(Map<String, String> classStamps, String extractor) {

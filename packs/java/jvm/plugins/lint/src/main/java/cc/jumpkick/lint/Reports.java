@@ -9,8 +9,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import javax.xml.XMLConstants;
 import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerException;
@@ -123,7 +125,11 @@ final class Reports {
         return findings;
     }
 
-    /** SpotBugs's BugCollection: priority 1 (high) is an error, the rest warnings; the primary source line locates it. */
+    /**
+     * SpotBugs's BugCollection: priority 1 (high) is an error, the rest warnings; the primary source
+     * line locates it. What the analysis failed on (a class file it cannot read, a detector that
+     * threw) is one error naming each failure once: those classes were not judged.
+     */
     static List<Finding> spotbugs(Element root, List<Path> sourceRoots) {
         List<Finding> findings = new ArrayList<>();
         for (Element bug : DomXml.childElements(root, "BugInstance")) {
@@ -146,7 +152,33 @@ final class Reports {
                             ? bug.getAttribute("type")
                             : message.getTextContent().strip()));
         }
+        Element errors = DomXml.childElement(root, "Errors");
+        if (errors != null && intAttr(errors, "errors") > 0) {
+            Set<String> said = new LinkedHashSet<>();
+            for (Element error : DomXml.childElements(errors, "Error")) {
+                Element message = DomXml.childElement(error, "ErrorMessage");
+                if (message != null) said.add(message.getTextContent().strip());
+            }
+            int n = intAttr(errors, "errors");
+            findings.add(new Finding(
+                    Finding.ERROR,
+                    null,
+                    0,
+                    0,
+                    "",
+                    "SpotBugs did not analyse every class, " + n + (n == 1 ? " error" : " errors")
+                            + (said.isEmpty() ? "" : ": " + String.join("; ", said))));
+        }
         return findings;
+    }
+
+    /** The classes a SpotBugs report says its analysis needed and did not find. */
+    static List<String> missingClasses(Path report) throws IOException {
+        Element errors = DomXml.childElement(DomXml.parse(report).getDocumentElement(), "Errors");
+        if (errors == null) return List.of();
+        return DomXml.childElements(errors, "MissingClass").stream()
+                .map(e -> e.getTextContent().strip())
+                .toList();
     }
 
     /** The bug's own {@code SourceLine}: the one marked primary, else the last direct child. */

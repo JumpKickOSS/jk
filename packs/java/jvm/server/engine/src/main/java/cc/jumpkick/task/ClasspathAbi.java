@@ -21,9 +21,10 @@ import java.util.zip.ZipException;
 
 /**
  * Whole-entry JVM ABI token for a jar or classes directory. {@code abi:<sha256>} of the sorted
- * per-class API lines, digested as they are read so no jar's API text is ever held whole; {@code missing:<module-relative path>} when the path is absent. Memoized on {@link
- * ClasspathFingerprint#entry} so the second sighting of the same bytes is a lookup. Does not switch
- * compile action keys.
+ * per-class API lines and of what else a dependent's compile takes from the entry ({@link
+ * CopiedCode}), digested as they are read so no jar's API text is ever held whole; {@code
+ * missing:<module-relative path>} when the path is absent. Memoized on {@link
+ * ClasspathFingerprint#entry} so the second sighting of the same bytes is a lookup.
  */
 public final class ClasspathAbi {
 
@@ -59,7 +60,8 @@ public final class ClasspathAbi {
         // their classpaths at once on a cold memo. The digest is over the same bytes a join would
         // have produced — each line, "\n" between lines — so the token is the same word.
         Lines digest = new Lines();
-        extract(abs, attrs, digest);
+        boolean runs = extract(abs, attrs, identity, digest);
+        AbiMemo.put(RUNS_NAMESPACE + identity, Boolean.toString(runs));
         String abi = "abi:" + digest.hex();
         AbiMemo.put(MEMO_NAMESPACE + identity, abi);
         return abi;
@@ -84,6 +86,22 @@ public final class ClasspathAbi {
         }
         String identity = ClasspathFingerprint.entry(abs);
         return token(abs, attrs, identity) + "+" + resources(abs, identity);
+    }
+
+    private static final String RUNS_NAMESPACE = "runs." + ClassAbi.FORMAT + ":";
+
+    /** Whether a compile that finds {@code entry} on its classpath runs code of it ({@link CompilerExtensions}). */
+    public static boolean runsInCompiles(Path entry) throws IOException {
+        Path abs = entry.toAbsolutePath().normalize();
+        String identity = ClasspathFingerprint.entry(abs);
+        if (identity.startsWith("missing:")) return false;
+        String known = AbiMemo.get(RUNS_NAMESPACE + identity);
+        if (known == null) {
+            known = Boolean.toString(
+                    extract(abs, Files.readAttributes(abs, BasicFileAttributes.class), identity, new Lines()));
+            AbiMemo.put(RUNS_NAMESPACE + identity, known);
+        }
+        return Boolean.parseBoolean(known);
     }
 
     /**
@@ -168,11 +186,16 @@ public final class ClasspathAbi {
         }
     }
 
-    private static void extract(Path abs, BasicFileAttributes attrs, Lines out) throws IOException {
+    /** Feeds {@code out} what the token digests, and answers whether a compile runs code of the entry. */
+    private static boolean extract(Path abs, BasicFileAttributes attrs, String identity, Lines out) throws IOException {
+        CopiedCode copied = new CopiedCode();
         forEachClass(abs, attrs, (name, bytes) -> {
             out.accept(name);
-            for (String line : ClassAbi.apiLines(bytes)) out.accept(line);
+            List<String> api = ClassAbi.apiLines(bytes);
+            for (String line : api) out.accept(line);
+            copied.accept(name, bytes, api, out::accept);
         });
+        return copied.finish(abs, identity, out::accept);
     }
 
     /**

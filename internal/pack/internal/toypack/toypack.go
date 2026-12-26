@@ -19,7 +19,7 @@
 //	JK_TOY_UNCACHEABLE a reason every worker execution reports its result not storable for
 //	JK_TOY_READS       what every worker execution reports it read beyond its key
 //	                   (ExecuteResult.Reads), comma-separated: env:NAME, file:/abs, dir:/abs,
-//	                   material:NAME
+//	                   material:NAME, input:NAME (an execution given a dep of that name)
 //	JK_TOY_READABLE    NAME=VALUE: readable key material every compile is planned with
 //	JK_TOY_READ_DIGESTS 1: the plan reports the content it read of JK_TOY_READS (PlanReads.Digests)
 //	JK_TOY_READS_REWRITE 1: the plan writes the bytes it read of JK_TOY_READS back after reading
@@ -713,7 +713,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 				id = u.Action
 			}
 		}
-		compile.Inputs = append(compile.Inputs, protocol.Input{Role: "dep", Action: id, Output: "out", Interface: true})
+		compile.Inputs = append(compile.Inputs, protocol.Input{Role: "dep", Name: id, Action: id, Output: "out", Interface: true})
 		if c.StateHint {
 			compile.Inputs = append(compile.Inputs, protocol.Input{Role: "dep-state", Name: id, Action: id, State: true})
 		}
@@ -1058,6 +1058,12 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 						res.Reads.Dirs = append(res.Reads.Dirs, protocol.ReadDir{Path: v})
 					case "material":
 						res.Reads.Material = append(res.Reads.Material, v)
+					case "input":
+						for _, in := range p.Inputs {
+							if in.Name == v && in.Role == "dep" {
+								res.Reads.Inputs = append(res.Reads.Inputs, v)
+							}
+						}
 					}
 				}
 			}

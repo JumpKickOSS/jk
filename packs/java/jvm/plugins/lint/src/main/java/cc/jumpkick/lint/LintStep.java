@@ -5,6 +5,8 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.DeterministicProperties;
+import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.host.OutputDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ToolJars;
 import cc.jumpkick.plugin.PluginConfig;
@@ -18,11 +20,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
@@ -86,8 +88,10 @@ final class LintStep {
         Path out = exec.outputDir(tool.out(run));
         Path report = out.resolve(tool.report());
         Files.deleteIfExists(report);
-        if (tool != LintTool.SPOTBUGS && !hasFiles(tool, roots, config)) {
-            exec.label(label + " (no sources)");
+        if (tool == LintTool.SPOTBUGS
+                ? !hasClasses(exec.classesDir())
+                : !hasFiles(tool, exec.moduleDir(), roots, config)) {
+            exec.label(label + (tool == LintTool.SPOTBUGS ? " (no classes)" : " (no sources)"));
             Files.writeString(report, "");
             return;
         }
@@ -135,7 +139,19 @@ final class LintStep {
             throw new IllegalStateException(label + " failed (exit " + exit + ") part way through its files" + said);
         }
         String failOnKey = config.stringOpt(tool.id() + "-fail-on").isPresent() ? tool.id() + "-fail-on" : "fail-on";
-        String failOn = config.stringOpt(failOnKey).orElse(Finding.ERROR).toLowerCase(Locale.ROOT);
+        String failOn = config.stringOpt(failOnKey).orElse(Finding.ERROR);
+        if (tool == LintTool.SPOTBUGS) {
+            // What SpotBugs could not follow it does not judge; it is no finding, so no threshold counts it.
+            List<String> absent = Reports.missingClasses(report);
+            if (!absent.isEmpty())
+                exec.diagnostic(
+                        Finding.WARNING,
+                        null,
+                        0,
+                        0,
+                        label + ": " + absent.size() + (absent.size() == 1 ? " class" : " classes")
+                                + " the analysis needs are not on the compile classpath: " + String.join(", ", absent));
+        }
         int errors = 0;
         for (Finding finding : findings) {
             exec.diagnostic(finding.severity(), finding.file(), finding.line(), finding.col(), finding.text());
@@ -156,8 +172,10 @@ final class LintStep {
     static boolean fails(Finding finding, String failOn) {
         return switch (failOn) {
             case "never" -> false;
-            case "warning" -> true;
-            default -> finding.isError();
+            case Finding.WARNING -> true;
+            case Finding.ERROR -> finding.isError();
+            default ->
+                throw new IllegalArgumentException("fail-on = \"" + failOn + "\" is not one of error, warning, never");
         };
     }
 
@@ -166,7 +184,7 @@ final class LintStep {
         return switch (tool) {
             case CHECKSTYLE -> true; // the exit is the error count
             case PMD -> PMD_RAN.contains(exit);
-            case SPOTBUGS -> exit >= 0 && exit <= 3; // bit 1 bugs found, bit 2 classes missing; anything else an error
+            case SPOTBUGS -> exit == 0; // its findings and errors are in the report: no -exitcode is asked for
             case DETEKT -> exit == 0 || exit == 2; // 2: the configured issue budget is spent
         };
     }
@@ -217,7 +235,7 @@ final class LintStep {
                 }
                 args.addAll(List.of("-f", "xml", "-o", report.toString()));
                 for (String glob : config.stringList("exclude")) args.addAll(List.of("-x", excludeRegex(glob)));
-                args.addAll(checkstyleFiles(config, roots, report));
+                args.addAll(checkstyleFiles(config, module, roots, report));
             }
             case PMD -> {
                 args.addAll(List.of("check", "--no-cache", "--no-progress", "--no-fail-on-violation"));
@@ -237,6 +255,10 @@ final class LintStep {
                     }
                 }
                 args.addAll(List.of("--rulesets", String.join(",", rulesets)));
+                // The rules that resolve types read the module's own classes and what it compiles against.
+                List<Path> aux = new ArrayList<>(List.of(exec.classesDir()));
+                aux.addAll(exec.compileClasspath());
+                args.addAll(List.of("--aux-classpath", Classpaths.join(aux)));
             }
             case SPOTBUGS -> {
                 args.addAll(List.of("-xml:withMessages", "-output", report.toString()));
@@ -415,43 +437,72 @@ final class LintStep {
 
     /**
      * Whether {@code roots} hold a file for {@code tool} to read: Checkstyle refuses an empty file
-     * set (it reads the Java sources, {@link #checkstyleFiles}), so its {@code exclude} globs are applied here the way its {@code -x} applies them, and a
-     * module whose every source they cover has nothing to lint.
+     * set ({@link #forEachChecked} is what it reads), so its {@code exclude} globs are applied here
+     * the way its {@code -x} applies them, and a module whose every source they cover has nothing to
+     * lint.
      */
-    static boolean hasFiles(LintTool tool, List<Path> roots, PluginConfig config) throws IOException {
+    static boolean hasFiles(LintTool tool, Path module, List<Path> roots, PluginConfig config) throws IOException {
         if (roots.isEmpty()) return false;
         if (tool != LintTool.CHECKSTYLE) return true;
         List<Pattern> excludes = new ArrayList<>();
         for (String glob : config.stringList("exclude")) excludes.add(Pattern.compile(excludeRegex(glob)));
         boolean[] found = {false};
-        for (Path root : roots) {
-            if (found[0]) break;
-            PathUtil.forEachRegularFile(root, (file, attrs) -> {
-                if (found[0]) return;
-                String path = file.toAbsolutePath().toString().replace('\\', '/');
-                if (isJava(file)
-                        && excludes.stream().noneMatch(p -> p.matcher(path).find())) found[0] = true;
-            });
-        }
+        forEachChecked(config, module, roots, path -> {
+            if (excludes.stream().noneMatch(p -> p.matcher(path).find())) found[0] = true;
+        });
+        return found[0];
+    }
+
+    /** Whether {@code classes} holds a class file: SpotBugs exits in error over a tree of none. */
+    private static boolean hasClasses(Path classes) throws IOException {
+        boolean[] found = {false};
+        PathUtil.forEachRegularFile(classes, (file, attrs) -> {
+            if (file.toString().endsWith(".class")) found[0] = true;
+        });
         return found[0];
     }
 
     /**
-     * What Checkstyle reads: the Java sources under {@code roots}, as maven-checkstyle-plugin's
-     * default includes ({@code **}{@code /*.java}) have it read them. Handed a root, Checkstyle reads
+     * Each file Checkstyle checks, absolute and spelled with slashes: those under {@code roots} that
+     * {@code checkstyle-includes} covers, the Java sources when it is not written, as
+     * maven-checkstyle-plugin's {@code <includes>} are. Version control's and jk's own directories
+     * and a member's build output are nobody's sources.
+     */
+    private static void forEachChecked(PluginConfig config, Path module, List<Path> roots, Consumer<String> visit)
+            throws IOException {
+        List<String> includes = config.stringList("checkstyle-includes");
+        List<Pattern> read = (includes.isEmpty() ? List.of("**/*.java") : includes)
+                .stream().map(g -> Pattern.compile(excludeRegex(g))).toList();
+        Path base = module.toAbsolutePath().normalize();
+        for (Path root : roots) {
+            PathUtil.forEachRegularFile(root, LintStep::notSources, (file, attrs) -> {
+                Path f = file.toAbsolutePath();
+                String rel =
+                        (f.startsWith(base) ? base.relativize(f) : f).toString().replace('\\', '/');
+                if (read.stream().anyMatch(p -> p.matcher(rel).find()))
+                    visit.accept(f.toString().replace('\\', '/'));
+            });
+        }
+    }
+
+    private static boolean notSources(Path dir) {
+        String name = String.valueOf(dir.getFileName());
+        return name.equals(".git")
+                || name.equals(".jk")
+                || name.equals(OutputDirs.TARGET) && Files.isRegularFile(dir.resolveSibling(ManifestNames.MANIFEST));
+    }
+
+    /**
+     * What Checkstyle reads ({@link #forEachChecked}), as arguments. Handed a root, Checkstyle reads
      * every file in it (a {@code doc-files} image, a properties file), and a rule such as {@code
      * NewlineAtEndOfFile} fails the build on them. Checkstyle 9 and later get the list in an
      * argument file beside the report (its command line reads {@code @}files), so a large module's
      * list stays off the command line; an older one gets the files themselves.
      */
-    static List<String> checkstyleFiles(PluginConfig config, List<Path> roots, Path report) {
+    static List<String> checkstyleFiles(PluginConfig config, Path module, List<Path> roots, Path report) {
         List<String> files = new ArrayList<>();
         try {
-            for (Path root : roots) {
-                PathUtil.forEachRegularFile(root, (file, attrs) -> {
-                    if (isJava(file)) files.add(file.toAbsolutePath().toString().replace('\\', '/'));
-                });
-            }
+            forEachChecked(config, module, roots, files::add);
             files.sort(null);
             if (majorOf(config.stringOpt("checkstyle-version").orElse("")) < 9) return files;
             StringBuilder lines = new StringBuilder();
@@ -466,10 +517,6 @@ final class LintStep {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    private static boolean isJava(Path file) {
-        return file.getFileName().toString().endsWith(".java");
     }
 
     /** The major release of a version such as {@code 10.12.4}; one with none (jk's default) reads as the newest. */

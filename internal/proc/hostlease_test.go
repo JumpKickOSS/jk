@@ -499,8 +499,9 @@ func TestAGrantIsDecidedOnceWhenTheLineCannotBeWritten(t *testing.T) {
 	if !w.logged("not written") {
 		t.Errorf("no note of the unwritable file: %q", w.logs)
 	}
-	full.Store(false)
 	held.Release()
+	awaitRecorded(t, b) // a reads b's release when it offers its line again, and not later: its reading stands an hour
+	full.Store(false)
 	granted(t, waiting).Release()
 	awaitRecorded(t, a, b)
 	a.mu.Lock()

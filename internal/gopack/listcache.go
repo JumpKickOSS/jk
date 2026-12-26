@@ -97,7 +97,7 @@ func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKe
 	}
 	paths, embeds := stampPaths(dir, modules, pkgs)
 	stamps, racy := pathStamps(paths, started)
-	e = listEntry{paths: paths, stamps: stamps, racy: racy, stamp: stampOf(paths, stamps), heads: goHeads(paths), dirs: dirListings(paths, embeds), embeds: embeds, sums: moduleSums(paths), pkgs: pkgs}
+	e = listEntry{paths: paths, stamps: stamps, racy: racy, stamp: stampOf(paths, stamps), heads: goHeads(paths), dirs: dirListings(paths, embeds), embeds: embeds, sums: moduleSums(paths, modules), pkgs: pkgs}
 	c.mu.Lock()
 	if c.entries == nil {
 		c.entries = map[string]listEntry{}
@@ -266,7 +266,7 @@ func (e listEntry) sameListing(stamps []string) (map[string]string, []string, []
 		if stamps[i] == "-" || e.stamps[i] == "-" {
 			return nil, nil, nil, false
 		}
-		if isModuleFile(p) {
+		if _, module := e.sums[p]; module || isModuleFile(p) {
 			// Moved: listed again. Racy, its stamp unchanged: its content says.
 			if stamps[i] != e.stamps[i] || e.sums == nil || treekey.FileSum(p) != e.sums[p] {
 				return nil, nil, nil, false
@@ -472,11 +472,11 @@ func holdsGo(dir string) bool {
 }
 
 // moduleSums are treekey.FileSum (read again while racy) of the module and workspace files among
-// paths that can be read.
-func moduleSums(paths []string) map[string]string {
+// paths that can be read, the ones of modules whatever their names.
+func moduleSums(paths, modules []string) map[string]string {
 	out := map[string]string{}
 	for _, p := range paths {
-		if isModuleFile(p) {
+		if isModuleFile(p) || slices.Contains(modules, p) {
 			if s := treekey.FileSum(p); s != "unreadable" {
 				out[p] = s
 			}
@@ -485,11 +485,12 @@ func moduleSums(paths []string) map[string]string {
 	return out
 }
 
-// goHeads are the heads of the Go files among paths ("" for one that cannot be read).
+// goHeads are the heads of the Go files among paths, without the vendored ones: there are many, a
+// person edits none, and a moved file without a head is listed again.
 func goHeads(paths []string) map[string]string {
 	out := map[string]string{}
 	for _, p := range paths {
-		if strings.HasSuffix(p, ".go") {
+		if strings.HasSuffix(p, ".go") && !strings.Contains(filepath.ToSlash(p), "/vendor/") {
 			h, err := goHead(p)
 			if err == nil {
 				out[p] = h

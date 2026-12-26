@@ -22,9 +22,9 @@ public record SiteOwners(Path root, Map<String, Path> dirByClass) {
         dirByClass = Map.copyOf(dirByClass);
     }
 
-    /** The owners as the members' main indexes record them; a member without an index owns nothing. */
-    public static SiteOwners of(Path root, List<Path> modules) {
-        return new SiteOwners(root, WorkspaceFacts.classModuleDirs(root, modules));
+    /** The owners as the run compiled the members; one it did not compile owns nothing. */
+    public static SiteOwners of(Path root, List<Path> modules, WorkspaceFacts workspace) {
+        return new SiteOwners(root, workspace.classModuleDirs(modules));
     }
 
     /** The directory of the member whose index holds {@code binaryName}, or {@code null} when none does. */

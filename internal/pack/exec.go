@@ -431,7 +431,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 			ev.sink = seen
 		}
 		countsOnly := pa.Tests != nil && x.opts.ReplayCounts
-		x.collectReportsAs(ctx, pa, outs, ev, func(string) int64 { return from }, nil, countsOnly)
+		x.collectReportsAs(ctx, pa, outs, ev, func(string) int64 { return from }, nil, countsOnly, false)
 		tReports = time.Now()
 		if seen != nil {
 			// A green run that left settled containers out was stored without them: they are in
@@ -625,7 +625,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if ctx.Err() == nil {
 		// A failed action's reports matter most; a pack may say from them that the run must not be
 		// stored (CollectResult.Uncacheable).
-		if why := x.collectReports(ctx, pa, outs, ev, keptFrom, p.tail); why != "" && p.uncacheable == "" {
+		if why := x.collectReports(ctx, pa, outs, ev, keptFrom, p.tail, err != nil); why != "" && p.uncacheable == "" {
 			p.uncacheable = why
 		}
 	}
@@ -717,6 +717,12 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		return nil
 	}
 	x.setResults(pa.ID, outs)
+	if ctx.Err() != nil {
+		// Cancelled as it ended: what its reports say of keeping it was not collected, nor what
+		// it read keyed, so the key at hand may not hold all it ran with.
+		x.m.logf("action %s: not cached: it was cancelled", pa.ID)
+		return nil
+	}
 	if quarantined {
 		x.m.logf("action %s: not cached: its quarantined tests failed", pa.ID)
 		return nil
@@ -741,6 +747,15 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
 				Severity: protocol.SeverityWarning, Code: "core:input-changed",
 				Message: moved + " while " + pa.ID + " ran; its result is not cached, and the next build runs it again"}})
+			return nil
+		}
+		if moved := p.treesMoved(pa); moved != "" {
+			// The run may have written there itself, so this is no warning.
+			x.m.logf("action %s: not cached: %s", pa.ID, moved)
+			if last != nil {
+				last.Why = moved
+				x.infoDiag(pa, CodeTestNotCached, "test results not cached: "+moved)
+			}
 			return nil
 		}
 		spec := final
@@ -794,6 +809,8 @@ type prepared struct {
 	// globs the glob inputs' matches, re-checked after a run before its outputs are stored.
 	checks map[string]inputCheck
 	globs  []globCheck
+	// trees are the tree inputs as keyed, digested again before the outputs are stored.
+	trees []treeCheck
 	// activate is what the action's toolchains contribute to its processes' environment.
 	activate *protocol.EnvActivation
 	// tail followed the exec's jk:jsonl reports while it ran (they are not read again after).
@@ -834,6 +851,29 @@ type globCheck struct {
 	dir, pattern string
 	exclude      []string
 	matched      string
+}
+
+// treeCheck is one tree input as its key holds it.
+type treeCheck struct {
+	root, name, token string
+}
+
+// treesMoved digests the action's tree inputs again and names one that is no longer what the key
+// holds: something under it changed while the action ran, by the run or beside it, and what the
+// run saw of it is not known. "" when none moved. File digests are memoized: it costs the stats.
+func (p *prepared) treesMoved(pa *PlannedAction) string {
+	for _, t := range p.trees {
+		d, err := pa.treeDigest(t.root)
+		if err != nil || d != t.token {
+			return "a file under " + t.name + " changed while " + pa.ID + " ran"
+		}
+	}
+	return ""
+}
+
+// treeDigest is the key of the tree at root less what the plan's other actions write there.
+func (pa *PlannedAction) treeDigest(root string) (string, error) {
+	return treekey.Digest(root, func(abs string) bool { return pa.skip[abs] })
 }
 
 // inputsMoved re-checks the action's file inputs against what its key holds: a file or tree whose
@@ -986,10 +1026,12 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 			// outputs under it are keyed as outputs (treeInputs), jkd's output root not at all.
 			dir, prefix := pa.inputBase(in.Base)
 			root := filepath.Join(dir, filepath.FromSlash(in.Path))
-			d, err := treekey.Digest(root, func(abs string) bool { return pa.skip[abs] })
+			d, err := pa.treeDigest(root)
 			if err != nil {
 				p.untreed = fmt.Sprintf("its tree %s%s could not be keyed: %v", prefix, in.Path, err)
 				d = "untreed"
+			} else {
+				p.trees = append(p.trees, treeCheck{root: root, name: prefix + in.Path, token: d})
 			}
 			if err := add(in.Role, prefix+in.Path, d); err != nil {
 				return nil, err
@@ -2277,15 +2319,16 @@ func (p *prepared) inputPaths(name string) []string {
 // ends, success or failure. A kept report the tool found current and the run did not write
 // replays from when the tool wrote it (keptFrom, by output name). Best effort: a pack that cannot
 // read them is logged.
-func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, keptFrom map[string]int64, tail *reportTail) (uncacheable string) {
-	return x.collectReportsAs(ctx, pa, outs, ev, func(name string) int64 { return keptFrom[name] }, tail, false)
+func (x *Executor) collectReports(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, keptFrom map[string]int64, tail *reportTail, failed bool) (uncacheable string) {
+	return x.collectReportsAs(ctx, pa, outs, ev, func(name string) int64 { return keptFrom[name] }, tail, false, failed)
 }
 
 // collectReportsAs is collectReports with the time each report output's results are replayed
 // from (0: this run's; on a cache hit, the record's creation); countsOnly (a replay for
-// RunOptions.ReplayCounts) leaves out the cases that passed or were skipped. It returns the first
+// RunOptions.ReplayCounts) leaves out the cases that passed or were skipped; failed is how the run
+// that wrote the reports ended. It returns the first
 // reason a pack gave why the run must not be stored (CollectResult.Uncacheable), "" for none.
-func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom func(output string) int64, tail *reportTail, countsOnly bool) (uncacheable string) {
+func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, ev *stepEvents, replayedFrom func(output string) int64, tail *reportTail, countsOnly, failed bool) (uncacheable string) {
 	if len(pa.Reports) == 0 {
 		return ""
 	}
@@ -2330,7 +2373,7 @@ func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs
 	for _, b := range formats {
 		f, replayedFrom := b.format, b.from
 		var r protocol.CollectResult
-		if err := x.m.collectCall(ctx, h, protocol.CollectParams{Action: pa.ID, Member: pa.Member, Format: f, Reports: byFormat[b]}, &r); err != nil {
+		if err := x.m.collectCall(ctx, h, protocol.CollectParams{Action: pa.ID, Member: pa.Member, Format: f, Reports: byFormat[b], Failed: failed}, &r); err != nil {
 			x.m.logf("action %s: test/collect %s: %v", pa.ID, f, err)
 			if uncacheable == "" {
 				uncacheable = "its " + f + " report could not be read"

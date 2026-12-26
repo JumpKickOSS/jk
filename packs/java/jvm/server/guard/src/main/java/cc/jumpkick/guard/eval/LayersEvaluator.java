@@ -12,6 +12,7 @@ import cc.jumpkick.lock.ManifestPaths;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,12 +41,12 @@ final class LayersEvaluator implements Evaluator {
         TomlTable accessTable = t.getTable("access");
         if (layersTable == null || accessTable == null) return Evaluation.failed("`layers` and `access` are required");
         Map<String, List<String>> layers = new LinkedHashMap<>();
-        for (String name : layersTable.keySet()) layers.put(name, strings(layersTable.get(name)));
+        for (String name : layersTable.keySet()) layers.put(name, strings(layersTable.get(List.of(name))));
         boolean closed = Boolean.TRUE.equals(t.getBoolean("closed"));
         Map<String, Set<String>> access = new LinkedHashMap<>();
         for (String name : accessTable.keySet()) {
             if (!layers.containsKey(name)) return Evaluation.failed("access names an unknown layer `" + name + "`");
-            Set<String> may = new LinkedHashSet<>(strings(accessTable.get(name)));
+            Set<String> may = new LinkedHashSet<>(strings(accessTable.get(List.of(name))));
             for (String m : may)
                 if (!layers.containsKey(m))
                     return Evaluation.failed("access." + name + " names an unknown layer `" + m + "`");
@@ -53,11 +54,15 @@ final class LayersEvaluator implements Evaluator {
         }
         String edges = t.isString("edges") ? String.valueOf(t.getString("edges")) : "manifest";
         boolean exact = Boolean.TRUE.equals(t.getBoolean("exact"));
+        // Keyed by a module's path, which a lookup by String would read as a dotted key.
+        Map<String, List<String>> exports = new LinkedHashMap<>();
         TomlTable exportsTable = t.getTable("exports");
+        if (exportsTable != null)
+            for (String module : exportsTable.keySet()) exports.put(module, strings(exportsTable.get(List.of(module))));
         if (exact && edges.equals("manifest"))
             return Evaluation.failed("exact needs class edges: edges = \"classes\" or \"both\"");
 
-        Scan scan = new Scan(rule, ctx, layers, closed, access, edges, exact, exportsTable);
+        Scan scan = new Scan(rule, ctx, layers, closed, access, edges, exact, exports);
         scan.manifestEdges();
         if (!edges.equals("manifest")) scan.classEdges();
         return scan.finish();
@@ -72,7 +77,10 @@ final class LayersEvaluator implements Evaluator {
         private final Map<String, Set<String>> access;
         private final String edges;
         private final boolean exact;
-        private final @Nullable TomlTable exportsTable;
+        private final Map<String, List<String>> exports;
+        /** Each class's layers by internal name: an edge asks for its target's, and a class is many edges' target. */
+        private final Map<String, Set<String>> layersOf = new HashMap<>();
+
         private final List<Path> moduleDirs;
         private final WorkspaceModel model;
         private final Map<Allow, Boolean> allowUsed = new LinkedHashMap<>();
@@ -89,7 +97,7 @@ final class LayersEvaluator implements Evaluator {
                 Map<String, Set<String>> access,
                 String edges,
                 boolean exact,
-                @Nullable TomlTable exportsTable)
+                Map<String, List<String>> exports)
                 throws IOException {
             this.rule = rule;
             this.ctx = ctx;
@@ -98,7 +106,7 @@ final class LayersEvaluator implements Evaluator {
             this.access = access;
             this.edges = edges;
             this.exact = exact;
-            this.exportsTable = exportsTable;
+            this.exports = exports;
             this.moduleDirs = ctx.modules();
             this.model = WorkspaceModel.of(ctx.root(), moduleDirs);
             for (Allow a : rule.allow()) allowUsed.put(a, false);
@@ -147,13 +155,13 @@ final class LayersEvaluator implements Evaluator {
         /** Class edges: a type reference across layers, exports, exact. */
         void classEdges() throws IOException {
             FactsIndex facts = ctx.facts();
-            Map<String, String> classModule = WorkspaceModel.classModules(ctx.root(), moduleDirs);
+            Map<String, String> classModule = WorkspaceModel.classModules(ctx, moduleDirs);
             Set<String> used = new TreeSet<>();
             for (ClassFacts c : facts.classList()) {
                 if (c.isPackageInfo()) continue;
                 String module = classModule.getOrDefault(c.name(), "");
                 if (!rule.applies(module)) continue;
-                Set<String> from = classLayers(layers, c, module);
+                Set<String> from = layersOf(c, module);
                 for (String l : from) members.merge(l, 1L, Long::sum);
                 for (String ref : c.typeRefs()) {
                     ClassFacts target = facts.classes().get(ref);
@@ -179,8 +187,12 @@ final class LayersEvaluator implements Evaluator {
             }
         }
 
+        private Set<String> layersOf(ClassFacts c, String module) {
+            return layersOf.computeIfAbsent(c.name(), k -> classLayers(layers, c, module));
+        }
+
         private void classEdge(ClassFacts c, String module, Set<String> from, ClassFacts target, String targetModule) {
-            Set<String> to = classLayers(layers, target, targetModule);
+            Set<String> to = layersOf(target, targetModule);
             for (String a : from) {
                 if (closed && to.isEmpty()) {
                     if (allowedClass(rule, allowUsed, c, module)) continue;
@@ -204,8 +216,8 @@ final class LayersEvaluator implements Evaluator {
                                     + " may depend on " + describe(access.get(a))));
                 }
             }
-            if (exportsTable != null && !module.equals(targetModule) && exportsTable.contains(targetModule)) {
-                List<String> visible = strings(exportsTable.get(targetModule));
+            List<String> visible = exports.get(targetModule);
+            if (visible != null && !module.equals(targetModule)) {
                 boolean exported = false;
                 for (String pkg : visible)
                     if (ClassPredicates.packageMatches(pkg, target.packageName())) exported = true;

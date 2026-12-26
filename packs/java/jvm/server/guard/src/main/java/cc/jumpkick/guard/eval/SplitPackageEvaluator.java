@@ -6,14 +6,10 @@ import cc.jumpkick.guard.extract.SourceRoots;
 import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.rules.Allow;
 import cc.jumpkick.guard.rules.Rule;
-import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.layout.ModuleLayout;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,26 +23,22 @@ import org.jspecify.annotations.Nullable;
  * workspace lane; a package two modules both compile is a violation unless an {@code allow} names
  * the package with the reason it is legal. The fingerprint carries the module pair, so a split that
  * gains a third module is a new site; an allow whose package is no longer split is stale, red. A
- * lane that read no index for a module whose main sources declare the allow's package (a partly
- * built worktree), or whose index predates a source there that its last compile did not read, does
- * not judge that allow: it cannot see whether the split is still there.
+ * run that compiled nothing of a module whose main sources declare the allow's package does not
+ * judge that allow: it cannot see whether the split is still there.
  *
  * <p>A module whose share of a split package is generated code only — the package's directory sits
- * under a generated-sources tree ({@code target/generated-sources/*}, {@code target/ksp/*}) and
- * under none of its source roots — does not claim it: processors such as Hilt write one package
- * into every module by design. Nor does a module whose share is only classes of sources that are
- * gone since its last compile ({@link WorkspaceFacts#removedClasses}).
+ * under a tree of sources the build generated ({@link WorkspaceFacts#generatedRoots}) and under none
+ * of its source roots — does not claim it: processors such as Hilt write one package into every
+ * module by design.
  */
 final class SplitPackageEvaluator implements Evaluator {
 
     @Override
     public Evaluation evaluate(Rule rule, EvalContext ctx) {
         Map<String, Map<String, Path>> dirsByPackage = new TreeMap<>();
-        Map<String, Set<Path>> packageDirs = WorkspaceFacts.packageModuleDirs(ctx.root(), ctx.modules());
-        Set<Path> indexed = new HashSet<>();
+        Map<String, Set<Path>> packageDirs = ctx.workspace().packageModuleDirs(ctx.modules());
         for (var e : packageDirs.entrySet()) {
             for (Path dir : e.getValue()) {
-                indexed.add(dir);
                 String module = WorkspaceModel.rel(ctx.root(), dir);
                 if (!rule.applies(module)) continue;
                 dirsByPackage.computeIfAbsent(e.getKey(), k -> new TreeMap<>()).put(module, dir);
@@ -57,7 +49,7 @@ final class SplitPackageEvaluator implements Evaluator {
             Set<String> owners = new TreeSet<>(e.getValue().keySet());
             if (owners.size() > 1) {
                 for (var m : e.getValue().entrySet()) {
-                    if (generatedOnly(m.getValue(), e.getKey())) owners.remove(m.getKey());
+                    if (generatedOnly(ctx, m.getValue(), e.getKey())) owners.remove(m.getKey());
                 }
             }
             modulesByPackage.put(e.getKey(), owners);
@@ -86,7 +78,7 @@ final class SplitPackageEvaluator implements Evaluator {
         if (modulesByPackage.isEmpty())
             return new Evaluation(Outcome.BLIND, population, List.of(), "no module index to read");
         List<String> stale = new ArrayList<>();
-        Unseen unseen = new Unseen(ctx, rule, indexed);
+        Unseen unseen = new Unseen(ctx, rule);
         for (var e : allowUsed.entrySet())
             if (!e.getValue() && !unseen.mayDeclare(e.getKey().in()))
                 stale.add(e.getKey().in());
@@ -101,34 +93,27 @@ final class SplitPackageEvaluator implements Evaluator {
     }
 
     /**
-     * The modules this lane cannot see whole: those it read no index for — not built yet in this
-     * worktree, or built before its index could be written — and those whose main sources hold a
-     * file their last compile did not read ({@link WorkspaceFacts#unseenPackages}). An allow is
+     * The modules this run compiled nothing of ({@link WorkspaceFacts#unseenPackages}). An allow is
      * judged only by a lane that saw every module that may own its package: while one of these
-     * declares a matching package in sources its index does not reflect, the split may still be
-     * there, and calling the allow stale would be a guess.
+     * declares a matching package in its sources, the split may still be there, and calling the allow
+     * stale would be a guess.
      */
     private static final class Unseen {
+        private final WorkspaceFacts workspace;
         private final List<Path> modules = new ArrayList<>();
-        private final Set<Path> indexed;
         private @Nullable Set<String> packages;
 
-        Unseen(EvalContext ctx, Rule rule, Set<Path> indexed) {
-            this.indexed = indexed;
+        Unseen(EvalContext ctx, Rule rule) {
+            this.workspace = ctx.workspace();
             for (Path m : ctx.modules()) {
                 if (rule.applies(WorkspaceModel.rel(ctx.root(), m))) modules.add(m);
             }
         }
 
-        /** Whether a package {@code in} names is in sources the lane's indexes do not reflect. */
+        /** Whether a package {@code in} names is in the sources of one of them. */
         boolean mayDeclare(String in) {
             Set<String> declared = packages;
-            if (declared == null) {
-                declared = new TreeSet<>();
-                for (Set<String> p :
-                        WorkspaceFacts.unseenPackages(modules, indexed).values()) declared.addAll(p);
-                packages = declared;
-            }
+            if (declared == null) packages = declared = workspace.unseenPackages(modules);
             for (String pkg : declared) {
                 if (pkg.equals(in) || Rule.globMatches(in, pkg)) return true;
             }
@@ -137,32 +122,15 @@ final class SplitPackageEvaluator implements Evaluator {
     }
 
     /** Whether {@code pkg}'s directory is under one of the module's generated trees and none of its source roots. */
-    static boolean generatedOnly(Path moduleDir, String pkg) {
+    static boolean generatedOnly(EvalContext ctx, Path moduleDir, String pkg) {
         String pkgPath = pkg.replace('.', '/');
         if (pkgPath.isEmpty()) return false;
         for (Path root : SourceRoots.roots(moduleDir, ModuleLayout.isCompact(moduleDir))) {
             if (Files.isDirectory(root.resolve(pkgPath))) return false;
         }
-        for (Path root : generatedRoots(moduleDir)) {
+        for (Path root : ctx.workspace().generatedRoots(moduleDir)) {
             if (Files.isDirectory(root.resolve(pkgPath))) return true;
         }
         return false;
-    }
-
-    /** Every {@code target/generated-sources/*} directory, then KSP's {@code target/ksp/java} and {@code target/ksp/kotlin}. */
-    private static List<Path> generatedRoots(Path moduleDir) {
-        Path target = BuildLayout.moduleTargetDir(moduleDir);
-        List<Path> out = new ArrayList<>();
-        try {
-            PathUtil.forEachChild(target.resolve("generated-sources"), (child, attrs) -> {
-                if (attrs.isDirectory()) out.add(child);
-                return true;
-            });
-        } catch (IOException unreadable) {
-            // An unreadable tree holds no generated package the rule could discount.
-        }
-        out.add(target.resolve("ksp").resolve("java"));
-        out.add(target.resolve("ksp").resolve("kotlin"));
-        return out;
     }
 }

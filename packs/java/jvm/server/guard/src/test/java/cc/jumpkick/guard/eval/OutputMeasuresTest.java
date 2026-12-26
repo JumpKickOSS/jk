@@ -75,7 +75,7 @@ class OutputMeasuresTest {
         Files.delete(m.jar());
         Evaluation none = Objects.requireNonNull(LaneRun.evaluate(rules, ctx).get("jar-cap"));
         assertThat(none.outcome()).isEqualTo(Outcome.NOT_EVALUATED);
-        assertThat(none.note()).contains("looked for " + m.jar());
+        assertThat(none.note()).contains("looked for core/target/core-1.0.0-SNAPSHOT.jar");
     }
 
     private static final String CHECKSTYLE_REPORT = """
@@ -139,7 +139,7 @@ class OutputMeasuresTest {
         assertThat(none.outcome()).isEqualTo(Outcome.NOT_EVALUATED);
         assertThat(none.note())
                 .contains("no lint report this build")
-                .contains(m.lintReport("checkstyle").toString());
+                .contains("looked for core/target/plugin/lint-checkstyle/lint/checkstyle/checkstyle.xml");
 
         Files.createDirectories(
                 Objects.requireNonNull(m.lintReport("checkstyle").getParent()));

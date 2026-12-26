@@ -36,14 +36,16 @@ func TestAcceptOutlastsAShortage(t *testing.T) {
 	op := func(e syscall.Errno) error {
 		return &net.OpError{Op: "accept", Net: "unix", Err: os.NewSyscallError("accept4", e)}
 	}
+	var every []error
+	for _, e := range passing {
+		every = append(every, op(e))
+	}
 	for _, tc := range []struct {
 		name string
 		errs []error
 		ok   bool
 	}{
-		{"out of descriptors", []error{op(syscall.EMFILE), op(syscall.ENFILE), op(syscall.EMFILE)}, true},
-		{"the client left", []error{op(syscall.ECONNABORTED)}, true},
-		{"out of memory", []error{op(syscall.ENOBUFS), op(syscall.ENOMEM)}, true},
+		{"each that passes", every, true},
 		{"the socket is gone", []error{op(syscall.EBADF)}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

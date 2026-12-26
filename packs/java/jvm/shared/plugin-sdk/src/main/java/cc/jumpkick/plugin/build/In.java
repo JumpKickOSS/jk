@@ -69,6 +69,12 @@ public record In(Kind kind, @Nullable String step) {
          */
         REPOSITORIES,
         /**
+         * Where this checkout and jk's own stores are on this machine. For a step whose output names
+         * a file by its absolute path: keyed on the places, it is never replayed in another checkout or
+         * home, where it would lead into the ones it was written in.
+         */
+        LOCATION,
+        /**
          * Whether the build is a recompile: the compile goal alone, as {@code jk compile} and the
          * rebuild {@code jk dev} runs on every change are, with a compile that wrote classes (an
          * edit to resources alone is not one). A step that declares it reads {@code
@@ -156,6 +162,11 @@ public record In(Kind kind, @Nullable String step) {
     /** The module's routed remote repositories — read in the body via {@code exec.repositories()}. */
     public static In repositories() {
         return new In(Kind.REPOSITORIES, null);
+    }
+
+    /** Where this checkout and jk's stores are, for a step whose output names absolute paths. */
+    public static In location() {
+        return new In(Kind.LOCATION, null);
     }
 
     /**

@@ -151,6 +151,11 @@ final class Resolutions {
         return byMember.get(member);
     }
 
+    /** Drops the resolution of a member that left the workspace. */
+    void forget(String member) {
+        byMember.remove(member);
+    }
+
     /** Each member's early resolution while a resolve that asked for them runs. */
     private final EarlyResolutions early = new EarlyResolutions();
 

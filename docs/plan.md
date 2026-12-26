@@ -1468,7 +1468,11 @@ project facts, in memory and under jk's cache directory) and turns each source-g
 a `java:plugin-step` action: module and sibling files by content, the classpaths, chained steps'
 outputs as inputs, config and tool digests in the key, the declared output directories as outputs;
 the compile reads the contributed sources (role `generated-sources`, resources copied into the
-classes). A step runs on a `javac` worker slot, which writes jk's spec file (`SpecWriter`) and forks
+classes). A step that reads what no file holds declares a `KeyProbe` (jOOQ's `jdbc-url`: a digest of
+the live schema): an action of its own, `java:plugin-probe`, never cached, runs it ahead of the step,
+which takes its answer as an input, so an unchanged schema is a hit (`KeyProbes`;
+`TestJavaJooqLiveSchema`). A step runs on a `javac` worker slot, which writes jk's spec file
+(`SpecWriter`) and forks
 the plugin's own JVM on its own classpath (`-Xmx512m`, leased by jkd as `cost.childBytes` 704 MiB),
 as jk's engine forked one per step; a plugin never runs inside a pack JVM. A plugin that packages
 the main artifact (Spring Boot's boot jar) runs jk's packager as the `java:jar` action, and when the

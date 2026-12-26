@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -178,7 +179,7 @@ func (l *listener) bind() error {
 // client left before it was accepted.
 func passes(err error) bool {
 	var ne net.Error
-	return errors.Is(err, syscall.ENOBUFS) || errors.Is(err, syscall.ENOMEM) || errors.Is(err, syscall.ECONNABORTED) ||
+	return slices.ContainsFunc(passing, func(e syscall.Errno) bool { return errors.Is(err, e) }) ||
 		errors.As(err, &ne) && (ne.Timeout() || ne.Temporary()) // Temporary as net/http's Serve reads it
 }
 

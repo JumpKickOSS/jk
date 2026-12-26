@@ -32,6 +32,10 @@
           },
           "minItems": 1,
           "description": "Absolute paths of the report files or directories."
+        },
+        "failed": {
+          "type": "boolean",
+          "description": "The run that wrote the reports failed (a non-zero exit, say): it is no pass, whatever its reports show. Never set for a stored result's."
         }
       },
       "required": [

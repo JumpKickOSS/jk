@@ -132,7 +132,7 @@ public final class DiscoveryRules {
             "jdk.FileWrite",
             List.of("path"),
             "jdk.ProcessStart",
-            List.of("command"),
+            List.of("command", "directory"),
             "jdk.SocketRead",
             List.of("host", "address"),
             "jdk.SocketWrite",
@@ -142,9 +142,9 @@ public final class DiscoveryRules {
 
     /**
      * What one run's recordings say, event by event ({@link #EVENTS}): the files the run read or
-     * wrote that {@code candidate} accepts, the programs it started and the hosts past this one it
-     * reached. Relative paths resolve against {@code cwd}; a file it both read and wrote is judged by
-     * {@link FirstTouches#inputs} against {@code workspace}.
+     * wrote that {@code candidate} accepts, the script each program it started was given, the programs
+     * and the hosts past this one it reached. Relative paths resolve against {@code cwd}; a file it
+     * both read and wrote is judged by {@link FirstTouches#inputs} against {@code workspace}.
      */
     public static final class Recording {
         private final Path cwd;
@@ -175,7 +175,13 @@ public final class DiscoveryRules {
                     // The program, not its arguments: a pid or a temp path in them would
                     // make every run's command new.
                     String command = values[0];
-                    if (command != null && !command.isBlank()) commands.add(executable(command));
+                    if (command == null || command.isBlank()) return;
+                    String program = executable(command);
+                    commands.add(program);
+                    Path ranIn = resolve(cwd, values[1]);
+                    Path script = script(command, program, ranIn != null ? ranIn : cwd);
+                    if (script != null && (touched.holds(script) || candidate.test(script)))
+                        touched.read(script, atNanos);
                 }
                 case "jdk.SocketRead", "jdk.SocketWrite" -> {
                     if (!local(values[1])) hosts.add(hostName(values[0], values[1]));
@@ -374,7 +380,13 @@ public final class DiscoveryRules {
     /**
      * The files of {@code files} no key already covers: outside every root in {@code keyed} (the
      * classes, classpath, resources, sources, JDK, outputs and sandbox of the run), outside the
-     * operating system's live pseudo trees, whose content changes with every read, and still there.
+     * operating system's live pseudo trees, whose content changes with every read.
+     * One of the workspace that is gone once the run ended is among them: the suite read a file and
+     * removed it, or made it by a means no recording shows (a rename, a program). It is keyed as
+     * absent, which a file the run made always is again, and a checkout that puts the project's own
+     * back is not, so what the run saw of it never answers for other content. One outside the
+     * workspace that is gone is left out: most are some tool's temporary files, a path of this machine
+     * in the reads keeps the result off every other, and nothing tells the two apart.
      * Also left out is a file under a directory outside {@code workspace} that was created at or
      * after {@code startedMillis}: the run made it (a temp root a test framework chose, a store a
      * nested build filled), so what is in it is the run's own output, whichever process wrote it.
@@ -390,12 +402,14 @@ public final class DiscoveryRules {
             // A file is the same input under either spelling (macOS's /var is /private/var).
             if (real(f).filter(r -> under(r, roots)).isPresent()) continue;
             if (workspace != null && madeDuringRun(f, workspace, startedMillis, made)) continue;
-            // Gone once the run ended: made and removed by it, or consumed by it; either way
-            // nothing to key, and a run that needs it back finds it missing on its own.
-            if (!Files.exists(f)) continue;
+            if (!inside(f, workspace) && !Files.exists(f)) continue;
             out.add(f);
         }
         return out;
+    }
+
+    private static boolean inside(Path f, @Nullable Path workspace) {
+        return workspace != null && f.startsWith(workspace.toAbsolutePath().normalize());
     }
 
     /** The commands of {@code commands} whose program lies outside {@code keyed}: one the run made itself is its own. */
@@ -547,6 +561,44 @@ public final class DiscoveryRules {
             if (namesProgram(words)) return hostSpelling(words);
         }
         return hostSpelling(namesProgram(c) ? c : c.substring(0, space));
+    }
+
+    /**
+     * The first argument of a recorded command line that names a file, from the directory it ran in:
+     * the script of {@code sh -e tool.sh} or {@code python tool.py}, the jar of {@code java -jar},
+     * which the program reads in a process no recording sees. Null when none does. Only the first:
+     * what follows it is the script's own, an output it writes as often as an input. Words are
+     * joined as {@link #executable} finds them, a few at a time ({@link #SCRIPT_WORDS}): a long
+     * command line costs no more than a short one.
+     */
+    static @Nullable Path script(String command, String program, Path ranIn) {
+        String c = command.strip();
+        // Windows names a program without its .exe, and hostSpelling keeps the length.
+        String rest =
+                c.length() > program.length() ? c.substring(program.length()).strip() : "";
+        int from = 0;
+        for (int args = 0; args < SCRIPT_ARGS && from < rest.length(); args++, from = next(rest, from)) {
+            if (rest.charAt(from) == '-' || rest.charAt(from) == ' ') continue;
+            int to = from;
+            for (int words = 0; words < SCRIPT_WORDS && to < rest.length(); words++) {
+                to = rest.indexOf(' ', to + 1);
+                if (to < 0) to = rest.length();
+                Path f = resolve(ranIn, rest.substring(from, to));
+                if (f != null && Files.isRegularFile(f)) return f;
+            }
+        }
+        return null;
+    }
+
+    /** How many arguments {@link #script} looks at, and how many words it joins to one path. */
+    private static final int SCRIPT_ARGS = 16;
+
+    private static final int SCRIPT_WORDS = 4;
+
+    /** Where the word after the one at {@code from} begins; the end when there is none. */
+    private static int next(String words, int from) {
+        int space = words.indexOf(' ', from);
+        return space < 0 ? words.length() : space + 1;
     }
 
     private static boolean namesProgram(String words) {

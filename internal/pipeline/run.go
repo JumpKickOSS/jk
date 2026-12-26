@@ -117,16 +117,37 @@ func afterFormat(check bool, out protocol.JobOutcome, err error, verb func() (pr
 // tells the job's own time from waiting on a registry.
 func (p *Pipeline) runVerb(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
 	if p.net == nil {
-		return p.runVerbOnce(ctx, job, verb, req, emit)
+		return p.runOrBuild(ctx, job, verb, req, emit)
 	}
 	mark := p.net.mark()
-	out, err := p.runVerbOnce(ctx, job, verb, req, emit)
+	out, err := p.runOrBuild(ctx, job, verb, req, emit)
 	traffic := p.net.since(mark)
 	for _, n := range networkNotes(traffic) {
 		emit(n)
 	}
 	out.Network = append(out.Network, traffic...)
 	return out, err
+}
+
+// runOrBuild is runVerbOnce, and a release's install where a member's pack installs nothing: those
+// members are built and tested first, since the install would not touch them, then the rest is
+// installed, if there is any. A release is never cut of what was neither built nor tested.
+func (p *Pipeline) runOrBuild(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+	out, err := p.runVerbOnce(ctx, job, verb, req, false, emit)
+	var first *buildFirst
+	if !errors.As(err, &first) {
+		return out, err
+	}
+	emit(&protocol.Note{Text: first.Error()})
+	breq := req
+	if !first.all {
+		breq.Members = first.members
+	}
+	out, err = p.runVerbOnce(ctx, job, "build", breq, false, emit)
+	if err != nil || out.Status != protocol.JobSucceeded || first.all {
+		return out, err
+	}
+	return p.runVerbOnce(ctx, job, verb, req, true, emit)
 }
 
 // networkNotes are trafficNotes as the job's network notes.
@@ -152,8 +173,9 @@ func lockNote(verb string, wrote bool) *protocol.Note {
 	return n
 }
 
-// runVerbOnce is runVerb's work.
-func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (out protocol.JobOutcome, err error) {
+// runVerbOnce is runVerb's work; built says a release has built the members its install leaves out
+// (else the error is a buildFirst naming them).
+func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, built bool, emit func(protocol.JobEvent)) (out protocol.JobOutcome, err error) {
 	ctx = pack.WithNotes(ctx, func(s string) { emit(&protocol.Note{Text: s}) })
 	ctx = pack.WithEvents(ctx, emit)
 	if req.Offline {
@@ -164,6 +186,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	phases.Mark("workspace", wsStart)
 	if err != nil {
 		return configFailure(emit, err), nil
+	}
+	// From here to its turn the job may be joined: what it read above it reads again then. Not a guard:
+	// whether it formats first is decided from the manifest already (formatsFirst).
+	if job.Verb != "guard" {
+		job.Waits()
 	}
 	if p.admit != nil {
 		// Waits only while jkd's own memory is near its limit (after a collection shows it is):
@@ -189,6 +216,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		if err := e.run.Lock(ctx, func(s string) { emit(&protocol.Note{Text: s}) }); err != nil {
 			return protocol.JobOutcome{}, err
 		}
+		job.Begin()
 		// The workspace as it is now: a manifest may have been edited while the job waited.
 		again, l, err := p.workspace(job.Dir)
 		if err != nil {
@@ -551,6 +579,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	if delivers(verb) {
 		why, left := undelivered(plan, verb, picked)
+		if first := leftOut(why, left, picked); req.Cut && verb == "install" && !built && first != nil {
+			early.Stop()
+			return protocol.JobOutcome{}, first
+		}
 		if why != "" {
 			early.Stop()
 			r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: why, Code: DeliverCode, Data: membersData(picked)})

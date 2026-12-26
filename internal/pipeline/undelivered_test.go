@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -84,5 +85,28 @@ func TestUndelivered(t *testing.T) {
 	}
 	if delivers("build") || !delivers("image") {
 		t.Error("delivers: build must not, image must")
+	}
+}
+
+// What a release builds before it installs: every member where none installs, else those whose pack
+// installs nothing; a member of a pack that installs others is its pack's own business.
+func TestLeftOut(t *testing.T) {
+	diag := func(sev protocol.Severity, members ...string) protocol.Diagnostic {
+		return protocol.Diagnostic{Severity: sev, Code: DeliverCode, Data: membersData(members)}
+	}
+	for _, c := range []struct {
+		name string
+		why  string
+		left []protocol.Diagnostic
+		want *buildFirst
+	}{
+		{"none installs", "nothing to install", nil, &buildFirst{members: []string{"app", "web"}, all: true}},
+		{"a pack installs nothing", "", []protocol.Diagnostic{diag(protocol.SeverityInfo, "lib"), diag(protocol.SeverityNotice, "svc", "web")}, &buildFirst{members: []string{"svc", "web"}}},
+		{"left out by its own pack", "", []protocol.Diagnostic{diag(protocol.SeverityInfo, "lib")}, nil},
+		{"all install", "", nil, nil},
+	} {
+		if got := leftOut(c.why, c.left, []string{"app", "web"}); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
 	}
 }

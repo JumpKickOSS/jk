@@ -3,6 +3,8 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.SnapshotQualifier;
+import cc.jumpkick.config.StampedMemo;
+import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
@@ -26,9 +28,11 @@ import cc.jumpkick.runtime.PluginBuild;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -320,13 +324,23 @@ final class Plugins {
             List<Object> compileInputs,
             List<Object> testCompileInputs,
             List<Object> testJvmInputs,
+            StepJvmArgs.Tools testJvmTools,
             boolean oneTestJvm,
             @Nullable String classesAction,
             List<String> problems,
             List<String> nativeOnly,
             List<String> errors) {
-        static final Planned NONE =
-                new Planned(List.of(), List.of(), List.of(), List.of(), false, null, List.of(), List.of(), List.of());
+        static final Planned NONE = new Planned(
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                new StepJvmArgs.Tools(),
+                false,
+                null,
+                List.of(),
+                List.of(),
+                List.of());
     }
 
     /**
@@ -386,6 +400,7 @@ final class Plugins {
         List<Object> compileIns = new ArrayList<>();
         List<Object> testCompileIns = new ArrayList<>();
         List<Object> testJvmIns = new ArrayList<>();
+        StepJvmArgs.Tools testJvmTools = new StepJvmArgs.Tools();
         boolean oneTestJvm = false;
         String classesAction = null;
         List<String> problems = new ArrayList<>();
@@ -453,14 +468,18 @@ final class Plugins {
                         compileClasspathInputs,
                         repos);
                 List<String> keyed = new ArrayList<>(in.keyed());
+                String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
                 Map<String, Object> extras;
+                Map<String, Object> probe;
                 try {
                     extras = stepTools(tools, m, b, id, step, r.lock(), repos, picked, keyed);
+                    probe = KeyProbes.plan(
+                            m, id, a.config().env(), code, step, extras, in.ins(), toolchain, forkHome, packCode);
                 } catch (IOException | RuntimeException e) {
                     errors.add("[" + a.manifest().path() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
                 }
-                String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
+                if (probe != null) actions.add(probe);
                 actions.add(stepAction(
                         m,
                         b,
@@ -483,6 +502,7 @@ final class Plugins {
                                         : transform ? "compile" : check(step) ? "check" : "generate"));
                 StepJvmArgs.planned(step, stepId, step.contributesTestJvmArgs(), ROLE_TEST_JVM_ARGS, testJvmIns);
                 StepJvmArgs.planned(step, stepId, step.contributesTestClasspath(), ROLE_TEST_CLASSPATH, testJvmIns);
+                if (feedsTestJvm(step)) testJvmTools.add(extras, keyed);
                 if (step.oneTestJvm()) oneTestJvm = true;
                 for (String rel : step.contributesSources()) {
                     compileIns.add(J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
@@ -502,12 +522,16 @@ final class Plugins {
                 compileIns,
                 testCompileIns,
                 testJvmIns,
+                testJvmTools,
                 oneTestJvm,
                 classesAction,
                 problems,
                 nativeOnly,
                 errors);
     }
+
+    /** What the key's line of a tool, by its content, starts with. */
+    static final String TOOL = "tool:";
 
     /**
      * The tools {@code step} reads, fetched as the lock pins them and keyed by their bytes in
@@ -530,15 +554,16 @@ final class Plugins {
         for (Map.Entry<String, Path> t :
                 tools.fetch(deps, JkStores.storeCas(), lock, repos).entrySet()) {
             extras.put(t.getKey(), t.getValue().toString());
-            keyed.add("tool:" + t.getKey() + "=" + picked.readTool(t.getValue()));
+            keyed.add(TOOL + t.getKey() + "=" + picked.readTool(t.getValue()));
         }
         for (LockClosures.Repo closure :
                 tools.lockClosures(b, m.dir(), JkStores.storeCas(), lock, plugin, step.name(), repos)) {
             Path repo = closure.materialize();
             picked.readToolDirectory(repo);
             extras.put(closure.extra(), repo.toString());
-            keyed.add("tool:" + closure.token());
+            keyed.add(TOOL + closure.token());
         }
+        StepPlaces.into(step, TestPick.workspaceRoot(m), m.dir(), extras, keyed);
         return extras;
     }
 
@@ -565,6 +590,7 @@ final class Plugins {
      */
     static @Nullable String nativeUnsupported(TaskDecl step) {
         if (step.transforms()) return "replaces the compiled classes";
+        if (step.keyProbe() != null) return "reads a live input, which jk native does not probe";
         if (!step.contributesSources().isEmpty()) return "contributes sources, which the compile would have read";
         if (feedsTestJvm(step) || step.testOnly()) return "contributes to the test JVM";
         String unread = unread(step, true);
@@ -724,7 +750,8 @@ final class Plugins {
 
     /**
      * What {@code step} reads, by its declared inputs: the member's files, sibling members' trees,
-     * an earlier step's outputs, the compile or runtime classpath. {@code config} is keyed apart.
+     * an earlier step's outputs, the compile or runtime classpath. {@code config} is keyed apart,
+     * and {@code location} with the tools ({@link StepPlaces}).
      */
     private static StepInputs stepInputs(
             Members.Member m,
@@ -1001,7 +1028,8 @@ final class Plugins {
                     || input.equals("runtime-classpath")
                     || input.equals("runtime-entries")
                     || input.equals("test-runtime-entries")
-                    || input.equals("repositories");
+                    || input.equals("repositories")
+                    || input.equals(StepPlaces.INPUT);
             if (!ok) return "reads " + input + ", which the Java pack does not hand a plugin step yet";
         }
         return null;
@@ -1063,25 +1091,37 @@ final class Plugins {
         return out;
     }
 
-    private static final Map<Path, String> TOOL_DIGESTS = new ConcurrentHashMap<>();
+    /**
+     * By path and, for a file, its stamp: a jar replaced in place is another tool. A directory's
+     * stamp says nothing (each use touches it), and its content is what its name says it is.
+     */
+    private static final StampedMemo<Path, Object, String> TOOL_DIGESTS = StampedMemo.bounded(4_096);
 
     /** A fetched tool by content: a file's sha256, a directory's (a closure, an unpacked archive) tree. */
     static String toolDigest(Path p) throws IOException {
-        String known = TOOL_DIGESTS.get(p);
-        if (known != null) return known;
-        String d;
-        if (Files.isDirectory(p)) {
+        boolean dir = Files.isDirectory(p);
+        FileStamp stamp = dir ? null : FileStamp.of(p);
+        if (!dir && stamp == null) throw new NoSuchFileException(p.toString());
+        try {
+            return TOOL_DIGESTS.get(p, dir ? "directory" : stamp, () -> readToolDigest(p, dir));
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    private static String readToolDigest(Path p, boolean dir) {
+        try {
+            if (!dir) return Hashing.sha256Hex(p);
             Set<String> lines = new TreeSet<>();
             PathUtil.forEachRegularFile(
                     p, (f, attrs) -> lines.add(p.relativize(f).toString().replace('\\', '/') + "=" + attrs.size()));
             // A content-addressed directory (jk's closure and archive caches are named by what they
             // hold): its name and its listing stand for its bytes.
-            d = Hashing.sha256Hex((p.getFileName() + "\n" + String.join("\n", lines)).getBytes(StandardCharsets.UTF_8));
-        } else {
-            d = Hashing.sha256Hex(p);
+            return Hashing.sha256Hex(
+                    (p.getFileName() + "\n" + String.join("\n", lines)).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
-        TOOL_DIGESTS.put(p, d);
-        return d;
     }
 
     // ---- packaging ---------------------------------------------------------------------------
@@ -1157,7 +1197,7 @@ final class Plugins {
                         b, m.dir(), JkStores.storeCas(), r.lock(), repos)
                 .entrySet()) {
             extras.put(t.getKey(), t.getValue().toString());
-            keyed.add("tool:" + t.getKey() + "=" + picked.readTool(t.getValue()));
+            keyed.add(TOOL + t.getKey() + "=" + picked.readTool(t.getValue()));
         }
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_PACKAGE, null, id)

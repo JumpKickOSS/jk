@@ -124,6 +124,12 @@ func planFixture(t *testing.T, verb string, req *protocol.BuildRequest, tables s
 func planFixtureEnv(t *testing.T, verb string, req *protocol.BuildRequest, tables string, jobEnv, goenv map[string]string) (protocol.PlanResult, *replayRunner) {
 	t.Helper()
 	r, mod := newReplay(t)
+	return planJob(t, r, mod, verb, req, tables, jobEnv, goenv, Token("1.27.3", linuxAmd64)), r
+}
+
+// planJob plans the fixture with a toolchain bound.
+func planJob(t *testing.T, r *replayRunner, mod, verb string, req *protocol.BuildRequest, tables string, jobEnv, goenv map[string]string, toolchain string) protocol.PlanResult {
+	t.Helper()
 	r.env = goenv
 	p := New(Options{Runner: r, CacheProg: "${pack}/jk gocacheprog -dir /c", Installs: fakeInstalls, Exe: filepath.Join("opt", "jk", "jk")})
 	ctx := context.Background()
@@ -138,11 +144,11 @@ func planFixtureEnv(t *testing.T, verb string, req *protocol.BuildRequest, table
 		t.Fatal(err)
 	}
 	res, err := p.plan(ctx, protocol.PlanParams{Root: filepath.Dir(mod), Verb: verb, Members: []protocol.PlanInput{{Member: "planmod", Dir: mod}}, Request: req, Platform: linuxAmd64, Env: jobEnv,
-		Toolchains: []protocol.BoundToolchain{{Member: "planmod", Toolchain: Token("1.27.3", linuxAmd64), Home: "/sdk/go1.27.3"}}})
+		Toolchains: []protocol.BoundToolchain{{Member: "planmod", Toolchain: toolchain, Home: "/sdk/go1.27.3"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return res, r
+	return res
 }
 
 func actionByID(res protocol.PlanResult, id string) *protocol.Action {

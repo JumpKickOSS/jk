@@ -12,7 +12,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.jar.JarOutputStream;
 import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -246,5 +248,26 @@ class GraphFactsTest {
                                 .finish() + "\n",
                 StandardOpenOption.APPEND);
         assertThat(GraphFacts.covers(r)).isFalse();
+    }
+
+    /** A local jar replaced in place, or a repository's snapshot, has the coordinates it holds now. */
+    @Test
+    void aLibraryReplacedAtItsPathHasItsNewCoordinates() throws Exception {
+        Path jar = dir.resolve("local.jar");
+        library(jar, "g:old", "1.0");
+        assertThat(GraphFacts.Artifacts.of(jar)).containsExactly("maven", "g:old", "1.0");
+        library(jar, "g:new", "2.0");
+        assertThat(GraphFacts.Artifacts.of(jar)).containsExactly("maven", "g:new", "2.0");
+        Files.delete(jar);
+        assertThat(GraphFacts.Artifacts.of(jar)).containsExactly("jar", "local.jar", "");
+    }
+
+    private static void library(Path jar, String ga, String version) throws IOException {
+        String[] c = ga.split(":");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new ZipEntry("META-INF/maven/" + c[0] + "/" + c[1] + "/pom.properties"));
+            out.write(("groupId=" + c[0] + "\nartifactId=" + c[1] + "\nversion=" + version + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
     }
 }

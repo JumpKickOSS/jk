@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Runs every rule a lane owns. Collected: one run reports every red rule. A throwing evaluator is
@@ -158,9 +159,6 @@ public final class LaneRun {
         Map<String, Evaluation> evaluations = evaluate(rules, ctx);
         for (Rule rule : rules) {
             Evaluation ev = evaluations.getOrDefault(rule.id(), Evaluation.failed("the evaluator returned no result"));
-            // A fixture is bite evidence the gate proves (`jk guard test`, the guard-fixtures step): a
-            // rule that names one is not looking at nothing even when the tree has no site today.
-            if (rule.fixture() != null && !ev.bites()) ev = ev.withBite(true);
             // Entries are tolerated only for a rule that says `baseline = true`: dropping the flag
             // makes the sites it tolerated red again. The population floor is kept either way.
             RuleBaseline before = !Evaluators.acceptsBaseline(rule)
@@ -194,9 +192,15 @@ public final class LaneRun {
                 Outcome outcome =
                         rec.fresh().isEmpty() && rec.baselined().isEmpty() ? Outcome.CLEAN : Outcome.VIOLATIONS;
                 if (outcome == Outcome.CLEAN && !ev.bites() && lane != Lane.MODULE) {
-                    // A module lane sees one module; its bite is judged across lanes by the tree lane.
-                    reports.add(new RuleReport(rule, Outcome.NO_BITE, ev, rec, noBiteNote(rule)));
-                    continue;
+                    // A module lane sees one module; its bite is judged over every lane's (BiteEvidence).
+                    FixtureProof proof = rule.fixture() == null
+                            ? null
+                            : FixtureProof.of(ctx.root(), rule, ctx.classpath().get());
+                    if (proof == null || proof.problem() != null) {
+                        reports.add(new RuleReport(rule, Outcome.NO_BITE, ev, rec, noBiteNote(rule, proof)));
+                        continue;
+                    }
+                    ev = ev.withBite(true);
                 }
                 reports.add(new RuleReport(rule, outcome, ev, rec, ev.note()));
             } else {
@@ -206,12 +210,17 @@ public final class LaneRun {
         List<String> missing = unseen == null ? List.of() : unseen;
         int modules = missing.isEmpty()
                 ? 0
-                : UnseenModules.of(ctx.root(), ctx.modules()).size();
+                : UnseenModules.of(ctx.root(), ctx.modules(), ctx.workspace()).size();
         return new Result(lane, reports, current, tightened, missing, modules);
     }
 
-    /** Why a clean pass with no bite evidence is red, in the kind's own terms. */
-    public static String noBiteNote(Rule rule) {
+    /**
+     * Why a clean pass with no bite evidence is red, in the kind's own terms; {@code proof} is what
+     * the rule's fixture came to, {@code null} when it names none.
+     */
+    public static String noBiteNote(Rule rule, @Nullable FixtureProof proof) {
+        if (proof != null && proof.problem() != null)
+            return "the rule fired nowhere, and its fixture proves nothing: " + proof.problem();
         String path =
                 switch (rule.kind()) {
                     case FORBID ->
@@ -219,8 +228,8 @@ public final class LaneRun {
                     case TEXT -> "add `hit` (a snippet the pattern must match through its view)";
                     default -> "give the rule something to examine";
                 };
-        String fixture = rule.fixture() == null ? "" : ", or `fixture` (a Bad/Ok directory `jk guard test` proves)";
-        return "the rule fired nowhere and carries no evidence it can — " + path + fixture;
+        return "the rule fired nowhere and carries no evidence it can — " + path
+                + ", or `fixture` (a directory with a Bad file the rule must catch and an Ok file it must not)";
     }
 
     /**

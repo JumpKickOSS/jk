@@ -1325,10 +1325,11 @@ func TestMissingBackendsSaySo(t *testing.T) {
 	}
 	c, _ := mcptest.NewHTTP(t, s)
 	c.Initialize(nil)
+	dir := t.TempDir()
 	for name, args := range map[string]map[string]any{
-		"build":       {"dir": "/w"},
+		"build":       {"dir": dir},
 		"diagnostics": {},
-		"usages":      {"address": "X", "dir": "/w"},
+		"usages":      {"address": "X", "dir": dir},
 		"toolchain":   {},
 	} {
 		if res := c.Tool(name, args); !res.IsError || !strings.Contains(res.Text, "not available in this jk daemon") {

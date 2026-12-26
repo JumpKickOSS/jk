@@ -28,7 +28,7 @@ public final class UnseenModules {
      * label ({@code root} for the workspace root), in the order given. A directory with no manifest
      * is judged by its sources alone; one whose artefacts cannot be listed is unseen.
      */
-    public static List<String> of(Path root, List<Path> modules) {
+    public static List<String> of(Path root, List<Path> modules, WorkspaceFacts workspace) {
         List<Path> dirs = modules.isEmpty() ? List.of(root) : modules;
         Map<Path, Boolean> packaged = new HashMap<>();
         try {
@@ -43,7 +43,7 @@ public final class UnseenModules {
             Path key = dir.toAbsolutePath().normalize();
             boolean hasManifest = Files.isRegularFile(ManifestPaths.manifestIn(dir));
             boolean unpackaged = hasManifest && !packaged.getOrDefault(key, false);
-            if (unpackaged || !uncompiled(root, dir).isEmpty()) {
+            if (unpackaged || !uncompiled(root, dir, workspace).isEmpty()) {
                 String rel = WorkspaceModel.rel(root, dir);
                 out.add(rel.isEmpty() ? "root" : rel);
             }
@@ -51,7 +51,7 @@ public final class UnseenModules {
         return out;
     }
 
-    private static List<String> uncompiled(Path root, Path module) {
-        return ClassesView.uncompiled(root, module, ClassesView.compiledTails(WorkspaceFacts.module(root, module)));
+    private static List<String> uncompiled(Path root, Path module, WorkspaceFacts workspace) {
+        return ClassesView.uncompiled(root, module, ClassesView.compiledTails(workspace.module(module)));
     }
 }

@@ -23,7 +23,8 @@ import org.jspecify.annotations.Nullable;
  * uncached and says why.
  *
  * <p>What keys the program is its file's content (jkd digests a read file by content, remembered
- * by its stat, so an unchanged file costs a stat): not what it reads, loads or starts in turn.
+ * by its stat, so an unchanged file costs a stat): not what it reads, loads or starts in turn. The
+ * script it was given is a file the run read ({@code DiscoveryRules.Recording}).
  */
 final class TestPrograms {
 
