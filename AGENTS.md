@@ -97,6 +97,13 @@ importing another tool's project (Maven, Gradle), reading the ecosystem's format
 repositories, `package.json`), and the installer and `jk self update` fetching, verifying and
 swapping in a release.
 
+One exception, the owner's: two jk versions may share a home (CI runs the release a project's form
+chooses beside the installed one). Neither reads the other's records and neither deletes them while
+they are in use. The code it covers, and no more: the record format in an action's key
+(`internal/action/key.go`, `Build`), the prune that leaves another version's record and the blobs it
+spells until it is unused (`internal/action/prune.go`, `otherFormat` and `spelledDigests`), and a
+kept file's name (`internal/pack/keep.go`, `keepName`).
+
 ## Output: three audiences
 
 Every fact a run produces has one home by its audience; follow this when you emit or render one.
