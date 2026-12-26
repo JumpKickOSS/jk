@@ -20,6 +20,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -68,6 +70,19 @@ public final class WorkspaceFacts {
         modules.forEach((dir, c) -> {
             if (c.main().tier() != FactsIndexing.Ensured.Tier.ABSENT) byModule.put(key(dir), c);
         });
+    }
+
+    /** What the lanes of the run derive alike from these facts, by what it is. */
+    private final Map<Object, Object> derived = new ConcurrentHashMap<>();
+
+    /**
+     * {@code compute}'s value for {@code key}, computed once for the run: a map over every class of
+     * the workspace must not be built again by each module's lane. {@code compute} derives nothing else
+     * here.
+     */
+    @SuppressWarnings("unchecked")
+    public <K, V> V derived(K key, Function<K, V> compute) {
+        return (V) derived.computeIfAbsent(key, k -> compute.apply((K) k));
     }
 
     private static Path key(Path dir) {

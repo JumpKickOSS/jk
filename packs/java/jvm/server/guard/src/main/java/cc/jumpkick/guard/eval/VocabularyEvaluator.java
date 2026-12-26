@@ -122,7 +122,7 @@ final class VocabularyEvaluator implements BatchEvaluator {
             // lexed in parallel, then scanned in corpus order. A member nested in this one's directory
             // holds its files, so they are its and never this module's.
             FileModules nested = FileModules.of(m, ctx.modules());
-            List<TextFiles.Entry> own = TextFiles.corpus(m).stream()
+            List<TextFiles.Entry> own = TextFiles.corpus(ctx, m).stream()
                     .filter(f -> nested.moduleOf(f.rel()).isEmpty())
                     .toList();
             List<@Nullable Lexed> lexed = ParallelMap.<TextFiles.Entry, @Nullable Lexed, IOException>map(

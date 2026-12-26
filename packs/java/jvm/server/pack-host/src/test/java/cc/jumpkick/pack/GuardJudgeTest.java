@@ -202,6 +202,44 @@ class GuardJudgeTest {
                 .isNotEqualTo(second);
     }
 
+    /** An edit judges again the lanes that read what it changed, and no other. */
+    @Test
+    void anEditJudgesAgainOnlyTheLanesThatReadIt() throws Exception {
+        rules(NO_UUID + SPLIT + "[guards.no-todo]\nkind = \"text\"\nfiles = [\"**/*.md\"]\npattern = \"TODO\"\n"
+                + "hit = \"TODO\"\nmiss = \"x\"\ninstead = \"a ticket\"\nwhy = \"w\"\n");
+        Path readme = Files.writeString(root.resolve("README.md"), "one\n");
+        assertThat(judge().of("error")).isEmpty();
+        assertThat(judgedAgain()).isEmpty();
+
+        Files.writeString(readme, "another line\n");
+        assertThat(judgedAgain()).containsExactly("guard:tree");
+
+        // The same class with another body: only its module, and what reads every module, see it.
+        compile(root.resolve("target/a/classes"), "p.a", "A", "int one() { return 1; }");
+        assertThat(judgedAgain()).containsExactly("guard:module:a", "guard:tree", "guard:workspace");
+
+        // A new class: an allow entry of another module may have named it.
+        compile(root.resolve("target/a/classes"), "p.a", "Another", "");
+        assertThat(judgedAgain()).containsExactly("guard:module:a", "guard:module:b", "guard:tree", "guard:workspace");
+
+        env.put("CI", "true");
+        assertThat(judgedAgain()).containsExactly("guard:module:a", "guard:module:b", "guard:tree", "guard:workspace");
+    }
+
+    /** Runs the guard and answers the lanes whose verdict was not a kept one: they wrote their evidence. */
+    private List<String> judgedAgain() throws Exception {
+        List<String> lanes = List.of("guard:module:a", "guard:module:b", "guard:tree", "guard:workspace");
+        Map<String, String> before = new LinkedHashMap<>();
+        for (String lane : lanes) before.put(lane, Files.readString(RuleSummaries.file(root, lane)));
+        Thread.sleep(5);
+        judge();
+        List<String> judged = new ArrayList<>();
+        for (String lane : lanes) {
+            if (!Files.readString(RuleSummaries.file(root, lane)).equals(before.get(lane))) judged.add(lane);
+        }
+        return judged;
+    }
+
     /** A freeze sees what the judging run sees: the workspace lane's sites are accepted, then green. */
     @Test
     void aFreezeOfAWorkspaceRuleAcceptsWhatTheRunReports() throws Exception {
