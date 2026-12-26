@@ -1,0 +1,8 @@
+{
+  "name": "jk-hosting",
+  "private": true,
+  "description": "The Firebase CLI scripts/release/hosting.sh deploys the site with, locked with everything it brings",
+  "dependencies": {
+    "firebase-tools": "16.0.1"
+  }
+}

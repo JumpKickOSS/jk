@@ -139,7 +139,7 @@ func TestProductInputsCoverWhatJkIsBuiltFrom(t *testing.T) {
 		{"cmd/jk/main.go", true},
 		{"internal/pipeline/run.go", true}, // a package the test binary does not import
 		{"internal/gopack/plan.go", true},
-		{"web/static/app.js", true}, // embedded
+		{"web/dist/.gitkeep", true}, // embedded
 		{"e2e/casepack", true},
 		{"packs/java/pack.json", true},
 		{"internal/pipeline/activation_cache_test.go", false},

@@ -294,7 +294,7 @@ public final class WorkspaceLoader {
     }
 
     /**
-     * {@code module} carrying the workspace root's {@code [java.image]} registry facts under its own
+     * {@code module} carrying the workspace root's {@code [image]} registry facts under its own
      * table — {@link ManifestImage#inheritFromRoot}. One registry, one base image, one set of
      * labels is a workspace fact; the image's name, entry point, ports and Dockerfile are not.
      */

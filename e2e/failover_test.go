@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"crypto/sha1"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,8 +39,7 @@ func failoverEnv(t *testing.T, refuse http.HandlerFunc) (e *env, dir string, cen
 				return
 			}
 			if rel, ok := strings.CutPrefix(q.URL.Path, "/maven2/"); ok && !strings.Contains(rel, "..") {
-				if p := filepath.Join(m2, filepath.FromSlash(rel)); fileExists(p) {
-					http.ServeFile(w, q, p)
+				if serveSeeded(w, q, m2, rel) {
 					return
 				}
 				if b := versionList(m2, rel); b != nil {
@@ -90,6 +91,22 @@ func versionList(m2, rel string) []byte {
 <metadata><groupId>` + strings.ReplaceAll(ga[:i], "/", ".") + `</groupId><artifactId>` + ga[i+1:] +
 		`</artifactId><versioning><versions>` + vs.String() + `</versions></versioning></metadata>
 `)
+}
+
+// serveSeeded answers for rel from the local Maven repository m2, as a remote one would: with the
+// checksum of a file m2 holds, which a local repository may keep none of.
+func serveSeeded(w http.ResponseWriter, q *http.Request, m2, rel string) bool {
+	if p := filepath.Join(m2, filepath.FromSlash(rel)); fileExists(p) {
+		http.ServeFile(w, q, p)
+		return true
+	}
+	if of, sum := strings.CutSuffix(rel, ".sha1"); sum {
+		if b, err := os.ReadFile(filepath.Join(m2, filepath.FromSlash(of))); err == nil {
+			_, _ = fmt.Fprintf(w, "%x", sha1.Sum(b))
+			return true
+		}
+	}
+	return false
 }
 
 // TestJavaRateLimitFailsOver: a repository that answers HTTP 429 for a coordinate (Maven Central

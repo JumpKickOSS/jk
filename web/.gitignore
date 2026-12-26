@@ -1,0 +1,5 @@
+/node_modules/
+# What vite build writes. The .gitkeep, which vite copies from public/, keeps `go build` working in
+# a clone where nothing was built (embed.go).
+/dist/*
+!/dist/.gitkeep

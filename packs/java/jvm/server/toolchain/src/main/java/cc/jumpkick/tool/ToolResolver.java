@@ -8,6 +8,7 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.ToolCoordSpec;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
@@ -93,15 +94,16 @@ public final class ToolResolver {
         roots.addAll(extras);
         Resolution resolution = resolver.resolve(roots);
 
-        // 2. Fetch each resolved jar. Primary first so classpath order is stable.
-        Path primaryJar = fetchJar(primary);
-        List<Path> classpath = new ArrayList<>();
-        classpath.add(primaryJar);
+        // 2. Fetch the resolved jars at once. Primary first so classpath order is stable.
+        List<Coordinate> jars = new ArrayList<>();
+        jars.add(primary);
         String primaryKey = primary.group() + ":" + primary.artifact();
         for (Resolution.ResolvedModule m : resolution.modules().values()) {
             if (m.module().equals(primaryKey)) continue;
-            classpath.add(fetchJar(m.coordinate()));
+            jars.add(m.coordinate());
         }
+        List<Path> classpath = fetchJars(jars);
+        Path primaryJar = classpath.getFirst();
 
         // 3. Main-Class detection.
         String mainClass = mainClassOverride;
@@ -166,11 +168,17 @@ public final class ToolResolver {
         return Optional.empty();
     }
 
-    private Path fetchJar(Coordinate coord) throws IOException, InterruptedException {
-        return repos.tryFetchArtifact(coord)
-                .orElseThrow(
-                        () -> new MavenRepo.ArtifactNotFoundException("jar not found in any declared repo: " + coord))
-                .fetched()
-                .cachePath();
+    private List<Path> fetchJars(List<Coordinate> coords) throws IOException, InterruptedException {
+        List<Optional<RepoGroup.RepoFetched>> hits = ArtifactFanOut.artifacts(repos, coords);
+        List<Path> out = new ArrayList<>(coords.size());
+        for (int i = 0; i < coords.size(); i++) {
+            Coordinate coord = coords.get(i);
+            out.add(hits.get(i)
+                    .orElseThrow(() ->
+                            new MavenRepo.ArtifactNotFoundException("jar not found in any declared repo: " + coord))
+                    .fetched()
+                    .cachePath());
+        }
+        return out;
     }
 }

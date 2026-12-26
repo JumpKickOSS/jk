@@ -12,7 +12,6 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/cas"
-	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -108,7 +107,7 @@ func (p *Pipeline) sync(ctx context.Context, dir string, env map[string]string, 
 	// The IDE sync writes the sections it resolved, never the form: no person's command asked
 	// for the project's files. On a CI it writes nothing, as a job.
 	out.wrote, _ = p.settleLock(ctx, w.Root, ls, plan, false, func(d protocol.Diagnostic) { out.diags = append(out.diags, d) }, func() {})
-	p.layDown(ctx, plan, offline, out)
+	p.layDown(ctx, mgr, plan, offline, out)
 	return out, nil
 }
 
@@ -195,8 +194,9 @@ func primeAll(mgr *pack.Manager, plan *pack.Plan) error {
 
 // layDown fetches every file of the plan's resolved packages (at most a few at once), counting
 // what was already on disk; a file that cannot be had is a warning and is left out of files.
-func (p *Pipeline) layDown(ctx context.Context, plan *pack.Plan, offline bool, out *synced) {
+func (p *Pipeline) layDown(ctx context.Context, mgr *pack.Manager, plan *pack.Plan, offline bool, out *synced) {
 	type job struct {
+		pack string
 		pkg  protocol.ResolvedPackage
 		file protocol.PackageFile
 	}
@@ -209,11 +209,11 @@ func (p *Pipeline) layDown(ctx context.Context, plan *pack.Plan, offline bool, o
 					continue
 				}
 				seen[f.Digest] = true
-				jobs = append(jobs, job{pkg, f})
+				jobs = append(jobs, job{pk, pkg, f})
 			}
 		}
 	}
-	f := &packageFetcher{p: p, offline: offline, creds: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}}
+	f := &packageFetcher{p: p, offline: offline, logins: p.loginsOf(mgr)}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, min(8, max(2, runtime.NumCPU()/2)))
@@ -224,7 +224,7 @@ func (p *Pipeline) layDown(ctx context.Context, plan *pack.Plan, offline bool, o
 			defer wg.Done()
 			defer func() { <-slots }()
 			had := f.has(j.file)
-			path, err := f.Fetch(ctx, j.pkg, j.file)
+			path, err := f.Fetch(pack.WithPack(ctx, j.pack), j.pkg, j.file)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {

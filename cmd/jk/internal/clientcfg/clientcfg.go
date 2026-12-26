@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -231,27 +232,57 @@ func scalar(v any) string {
 
 // FindProject is the jk.toml nearest start: start itself, then each parent until the next would be
 // a ceiling. "" when there is none.
-func FindProject(start, ceilings string) string {
-	if start == "" {
-		return ""
-	}
-	dir, err := filepath.Abs(start)
-	if err != nil {
-		return ""
-	}
-	stops := ceilingSet(ceilings)
-	for {
-		p := filepath.Join(dir, Manifest)
-		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
-			return p
+func FindProject(start, ceilings string) string { return first(Projects(start, ceilings)) }
+
+// FindProjectAbove is the jk.toml nearest above dir, not dir's own; "" when there is none.
+func FindProjectAbove(dir, ceilings string) string {
+	return first(func(yield func(string) bool) {
+		for p := range Projects(dir, ceilings) {
+			if filepath.Dir(p) != filepath.Clean(dir) && !yield(p) {
+				return
+			}
 		}
-		parent := filepath.Dir(dir)
-		if parent == dir || stops[parent] {
-			return ""
+	})
+}
+
+func first(seq iter.Seq[string]) string {
+	for p := range seq {
+		return p
+	}
+	return ""
+}
+
+// Projects is every jk.toml at and above start, nearest first, below any ceiling. One above start
+// that belongs to another user is none (osfile.ForeignOwner): its settings and its workspace are
+// not this project's.
+func Projects(start, ceilings string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if start == "" {
+			return
 		}
-		dir = parent
+		from, err := filepath.Abs(start)
+		if err != nil {
+			return
+		}
+		stops := ceilingSet(ceilings)
+		for dir := from; ; {
+			p := filepath.Join(dir, Manifest)
+			if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && (dir == from || foreignOwner(p, from) == "") {
+				if !yield(p) {
+					return
+				}
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir || stops[parent] {
+				return
+			}
+			dir = parent
+		}
 	}
 }
+
+// foreignOwner is osfile.ForeignOwner; a variable for the tests, which own every file they make.
+var foreignOwner = osfile.ForeignOwner
 
 // ceilingSet is the absolute entries of a JK_CEILING_DIRECTORIES value, each also by its real path.
 func ceilingSet(raw string) map[string]bool {

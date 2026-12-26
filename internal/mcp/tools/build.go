@@ -152,7 +152,7 @@ func failed(err error) (mcp.Result, error) {
 	if errors.As(err, &inv) {
 		return mcp.Result{}, mcp.InvalidParams("%s", inv.Msg)
 	}
-	return mcp.ErrorText(withNewline(err.Error())), nil
+	return mcp.ErrorText(mcp.WithNewline(err.Error())), nil
 }
 
 // decodeJob reads a call's arguments as the job they ask for; the server has held them to the
@@ -251,7 +251,7 @@ func (s *Set) verdict(ctx context.Context, jid int64, kind string, heldMs int64)
 			if err != nil || strings.TrimSpace(text) == "" {
 				return noRecord
 			}
-			text = withNewline(text)
+			text = mcp.WithNewline(text)
 			if heldMs >= 1000 {
 				text += fmt.Sprintf("on hold for memory %ds in all\n", heldMs/1000)
 			}
@@ -290,7 +290,7 @@ func (s *Set) earlier(ctx context.Context, c *mcp.Call, id string) (mcp.Result, 
 	if err != nil {
 		return failed(err)
 	}
-	return mcp.Text(withNewline(text)), nil
+	return mcp.Text(mcp.WithNewline(text)), nil
 }
 
 // jobProgress is a parked call's notifications/progress: the job's running
@@ -522,7 +522,7 @@ func (s *Set) runTool() mcp.Tool {
 		if err != nil {
 			return failed(err)
 		}
-		return mcp.Result{Text: withNewline(text), IsError: isErr}, nil
+		return mcp.Result{Text: mcp.WithNewline(text), IsError: isErr}, nil
 	}}
 }
 

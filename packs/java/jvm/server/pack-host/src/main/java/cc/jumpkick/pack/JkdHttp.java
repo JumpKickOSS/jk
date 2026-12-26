@@ -4,8 +4,10 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.repo.s3.SigV4Signer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.Authenticator;
@@ -21,27 +23,29 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 import org.jspecify.annotations.Nullable;
 
 /**
- * jk's {@link Http} with every request sent through jkd's {@code fetch/get} ({@link #http}), for
- * the code the pack reuses that speaks HTTP itself rather than through a repository transport: the
- * advisory database's queries (audit), the JDK feed, a Gradle distribution an import provisions.
+ * jkd's {@code fetch/get} as what every {@link Http} of this process sends over ({@link #through}):
+ * the code the pack reuses that speaks HTTP itself rather than through a repository transport (the
+ * advisory database's queries, the JDK feed, a Gradle or Kotlin distribution, a tool by its URL).
  * So jkd's logins, proxies and offline setting apply to them as to a resolve's requests, and no
  * request leaves this process on its own. A GET or a POST (with its body in a file jkd reads) is
- * all jkd sends; jkd's answer becomes a 200 with the body, a 404, or the status jkd's error names.
+ * all jkd sends; jkd's answer becomes a 200 with the body and its ETag,
+ * a 304 to an {@code If-None-Match}, a 404, or the status jkd's error names.
  */
 final class JkdHttp extends HttpClient {
 
@@ -50,6 +54,7 @@ final class JkdHttp extends HttpClient {
     /** Send jk's HTTP through {@code caller} from now on ({@code null}: straight to the network). */
     static void through(JkdFetch.@Nullable Caller caller) {
         jkd = caller;
+        Http.sendThrough(caller == null ? null : new JkdHttp(caller));
     }
 
     /** jkd's fetch/get when jkd serves it to this process, else null: a repository's requests go out directly. */
@@ -57,19 +62,11 @@ final class JkdHttp extends HttpClient {
         return jkd;
     }
 
-    /** jk's HTTP client as this process sends it: through jkd when jkd serves fetch/get. */
-    static Http http() {
-        JkdFetch.Caller c = jkd;
-        return c == null ? new Http() : Http.over(new JkdHttp(c));
-    }
-
     private final JkdFetch.Caller caller;
 
     JkdHttp(JkdFetch.Caller caller) {
         this.caller = caller;
     }
-
-    private static final Pattern STATUS = Pattern.compile("HTTP (\\d{3})");
 
     @Override
     public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)
@@ -91,15 +88,21 @@ final class JkdHttp extends HttpClient {
             }
             int status;
             byte[] answer = new byte[0];
+            String etag = null;
             try {
                 Map<String, Object> r = caller.fetch(
                         request.uri().toString(),
-                        null,
+                        DownloadRealms.of(request.uri()),
                         method,
                         body == null ? null : body.toString(),
-                        request.headers().firstValue("Content-Type").orElse(null));
+                        request.headers().firstValue("Content-Type").orElse(null),
+                        request.headers().firstValue("If-None-Match").orElse(null),
+                        signed(request));
+                etag = J.str(r, "etag");
                 if (J.bool(r, "notFound")) {
                     status = 404;
+                } else if (J.bool(r, "notModified")) {
+                    status = 304;
                 } else {
                     String path = J.str(r, "path");
                     if (path == null) throw new IOException("fetch/get " + request.uri() + ": jkd answered no file");
@@ -111,17 +114,31 @@ final class JkdHttp extends HttpClient {
                     }
                     status = 200;
                 }
-            } catch (IOException refused) {
-                // jkd's error names the registry's answer: hand it back as that status, so jk's
-                // client judges a 4xx as it would (no retry), not as a network fault.
-                Matcher m = STATUS.matcher(String.valueOf(refused.getMessage()));
-                if (!m.find()) throw refused;
-                status = Integer.parseInt(m.group(1));
+            } catch (HttpStatusException refused) {
+                // The registry's answer: hand it back as that status, so jk's client judges a 4xx
+                // as it would (no retry), not as a network fault.
+                status = refused.status();
             }
-            return response(request, handler, status, answer);
+            return response(request, handler, status, answer, etag);
         } finally {
             if (body != null) Files.deleteIfExists(body);
         }
+    }
+
+    /**
+     * The signature of a request an object store's transport signed ({@code S3Transport}): its
+     * {@code Authorization} and the {@code x-} headers it covers. Any other login a client of this
+     * process set is left here: jkd holds the one that is sent.
+     */
+    static Map<String, String> signed(HttpRequest request) {
+        if (!SigV4Signer.isSignature(
+                request.headers().firstValue("Authorization").orElse(""))) return Map.of();
+        Map<String, String> out = new LinkedHashMap<>();
+        request.headers().map().forEach((name, values) -> {
+            if (name.equalsIgnoreCase("Authorization")
+                    || name.toLowerCase(Locale.ROOT).startsWith("x-")) out.put(name, values.getFirst());
+        });
+        return out;
     }
 
     /** {@code request}'s body, read from its publisher. */
@@ -161,10 +178,12 @@ final class JkdHttp extends HttpClient {
     }
 
     private static <T> HttpResponse<T> response(
-            HttpRequest request, HttpResponse.BodyHandler<T> handler, int status, byte[] answer)
+            HttpRequest request, HttpResponse.BodyHandler<T> handler, int status, byte[] answer, @Nullable String etag)
             throws IOException, InterruptedException {
-        HttpHeaders headers =
-                HttpHeaders.of(Map.of("content-length", List.of(String.valueOf(answer.length))), (a, b) -> true);
+        Map<String, List<String>> sent = new HashMap<>();
+        sent.put("content-length", List.of(String.valueOf(answer.length)));
+        if (etag != null && !etag.isBlank()) sent.put("etag", List.of(etag));
+        HttpHeaders headers = HttpHeaders.of(sent, (a, b) -> true);
         HttpResponse.ResponseInfo info = new HttpResponse.ResponseInfo() {
             @Override
             public int statusCode() {

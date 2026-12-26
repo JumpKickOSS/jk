@@ -147,3 +147,8 @@ With no remote cache configured, nothing. With one, a step that misses on this m
 service once for its result and its read sets together, and a test whose read sets match asks once
 more for the candidate results, at most eight, in one request. The service's issued seed is asked
 for once an hour. `e2e/BENCH.md` has the numbers.
+
+A result the service lacked is asked for again after five minutes: another machine may have stored it.
+A lookup with no answer in five seconds is a miss, and a transfer ends only when nothing of it has
+moved for ten. After a failure, or five lookups in a row that took more than five seconds together, the service is
+left alone for a minute.

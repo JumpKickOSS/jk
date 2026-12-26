@@ -47,7 +47,7 @@ public final class LockPipeline {
         /**
          * A warning the pass has for the user — what a plugin said while the lock asked it for a
          * closure. Outside a plan step there is no report to carry it, so it is a run notice: said
-         * once, on the client's stream and the run's verdict.
+         * once, a warning of the request the lock runs in.
          */
         default void warn(String code, String message) {
             RunNotices.warnOnce("lock-warning:" + code + "\0" + message, () -> code + ": " + message);

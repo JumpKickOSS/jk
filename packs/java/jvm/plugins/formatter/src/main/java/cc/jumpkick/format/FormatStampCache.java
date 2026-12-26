@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.format;
 
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import java.io.IOException;
@@ -143,14 +144,13 @@ final class FormatStampCache {
      * Write both indexes once, most-recently-used last, capped at {@link #MAX_ENTRIES} and
      * {@link #MAX_TIMEOUTS}.
      *
-     * <p>Called at the end of a run. Not atomic-replaced: this is a pure cache whose loss costs one
-     * format pass, and {@code AtomicWrites} is a 372.7&nbsp;µs operation on NTFS buying durability no
-     * reader of this file needs. A torn index simply fails to parse and starts empty.
+     * <p>Called at the end of a run. Each index is replaced whole: a daemon of another workspace reads
+     * and writes the same ones, and a list cut short would format again what is already stamped. Of
+     * two that end together the later one's list stands, which costs the other's files one pass.
      */
     void save() {
         if (!dirty) return;
         try {
-            Files.createDirectories(index.getParent());
             List<Map.Entry<String, Long>> ordered = new ArrayList<>(keys.entrySet());
             ordered.sort(Comparator.comparingLong(Map.Entry::getValue));
             int drop = Math.max(0, ordered.size() - MAX_ENTRIES);
@@ -158,7 +158,7 @@ final class FormatStampCache {
             for (int i = drop; i < ordered.size(); i++) {
                 sb.append(ordered.get(i).getKey()).append('\n');
             }
-            Files.writeString(index, sb.toString());
+            AtomicWrites.replace(index, sb.toString());
             saveTimeouts();
             dirty = false;
         } catch (IOException | RuntimeException ignored) {
@@ -189,7 +189,7 @@ final class FormatStampCache {
                     .append(ordered.get(i).getValue().limitMs())
                     .append('\n');
         }
-        Files.writeString(timeoutIndex, sb.toString());
+        AtomicWrites.replace(timeoutIndex, sb.toString());
     }
 
     /** Load the timeout index. A line this cannot parse is a line that never happened. */
@@ -232,7 +232,7 @@ final class FormatStampCache {
      * report. One {@code list} of a directory that normally holds a handful of index files.
      *
      * <p>Other configurations' indexes are kept — several coexist here, one per configuration a
-     * workspace formats with, so two workers sweeping concurrently cannot delete each other's.
+     * workspace formats with, so two workers sweeping concurrently cannot delete each other's, nor what one is writing.
      */
     private static void sweepResidue(Path root) {
         try {
@@ -240,7 +240,7 @@ final class FormatStampCache {
             PathUtil.forEachChild(root, (p, attrs) -> {
                 String name = p.getFileName().toString();
                 boolean index = name.endsWith(INDEX_SUFFIX) || name.endsWith(TIMEOUT_SUFFIX);
-                return attrs.isRegularFile() && index || residue.add(p);
+                return attrs.isRegularFile() && index || AtomicWrites.inFlightTarget(p) != null || residue.add(p);
             });
             residue.forEach(PathUtil::deleteRecursively);
         } catch (IOException | RuntimeException ignored) {

@@ -43,7 +43,7 @@ func TestColumns(t *testing.T) {
 		{"漢漢漢", 6},
 		// ZWJ sequences are not shaped: the parts are summed.
 		{"👨\u200d👩\u200d👧", 6},
-		{Hyperlink("https://example.com/very/long/url", "text"), 4},
+		{"\x1b]8;;https://example.com/very/long/url\atext\x1b]8;;\a", 4},
 		{"\x1b]8;;https://example.com\x1b\\text\x1b]8;;\x1b\\", 4},
 		{"before \x1b]8;;https://example.com/clipped", 7}, // unterminated OSC consumes to the end
 		{"a\tb", 2},
@@ -57,7 +57,7 @@ func TestColumns(t *testing.T) {
 
 func TestStripANSI(t *testing.T) {
 	tests := []struct{ in, want string }{
-		{Hyperlink("https://example.com/path", "hi"), "hi"},
+		{"\x1b]8;;https://example.com/path\ahi\x1b]8;;\a", "hi"},
 		{"before \x1b]8;;https://example.com/clipped", "before "},
 		{"\x1b[1;38;2;1;2;3mx\x1b[0m", "x"},
 		{"no escapes", "no escapes"},

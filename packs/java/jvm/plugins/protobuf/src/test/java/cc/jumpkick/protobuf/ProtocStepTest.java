@@ -147,6 +147,27 @@ class ProtocStepTest {
         assertThat(io.labels()).containsExactly("protoc (1 file)");
     }
 
+    /** {@code test-exclude} is the test protos' own list, as {@code exclude} is the main ones'. */
+    @Test
+    void test_exclude_leaves_test_protos_out_and_exclude_does_not(@TempDir Path tmp) throws Exception {
+        FakeBuildIo io = new FakeBuildIo(tmp, "protobuf")
+                .config(Map.of(
+                        "exclude", List.of("kept.proto"),
+                        "test-src", "src/test/proto",
+                        "test-exclude", List.of("*legacy.proto")));
+        Path protoDir = tmp.resolve("src/test/proto");
+        Path kept = write(protoDir.resolve("kept.proto"), "syntax = \"proto3\";");
+        write(protoDir.resolve("test_legacy.proto"), "syntax = \"proto3\";");
+        Path argv = tmp.resolve("argv.txt");
+        io.extra("protoc", stubProtoc(tmp, argv, 0));
+
+        ProtocStep.runTests(io);
+
+        assertThat(Files.readAllLines(argv))
+                .contains(kept.toAbsolutePath().toString())
+                .noneMatch(a -> a.endsWith("test_legacy.proto"));
+    }
+
     /** No protos is a no-op: nothing forks, no label, an empty gen. */
     @Test
     void an_empty_or_missing_proto_dir_runs_nothing(@TempDir Path tmp) throws Exception {

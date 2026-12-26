@@ -67,7 +67,7 @@ func TestUnsupportedSequencesAreErrors(t *testing.T) {
 
 func TestCellsKeepPenAndLink(t *testing.T) {
 	s := New(1, 20)
-	s.MustWrite(term.Plain.Bold().Foreground(1, 2, 3).Render("B") + term.Hyperlink("https://x", "L") + "p")
+	s.MustWrite(term.Plain.Bold().Foreground(1, 2, 3).Render("B") + "\x1b]8;;https://x\aL\x1b]8;;\a" + "p")
 	cells := s.Cells(0)
 	if cells[0].Pen != (term.Pen{Attrs: 1, Fg: "38;2;1;2;3"}) || cells[0].Link != "" {
 		t.Errorf("cell 0 = %+v", cells[0])

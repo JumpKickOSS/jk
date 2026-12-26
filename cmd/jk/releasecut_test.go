@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -1228,6 +1229,38 @@ func TestOnABranch(t *testing.T) {
 		r := &releaseRecord{Commit: c.commit, Parent: c.parent, git: gitRunner{dir: b.dir, env: b.env}}
 		if on, err := r.onABranch(); on != c.want || err != nil {
 			t.Errorf("%s after %s: %v, %v", c.commit, c.parent, on, err)
+		}
+	}
+}
+
+// A git that could not run is told in its own words wherever a release asks for its records, and is
+// never read as "there is no record" (JK-ZX96V).
+func TestReleaseTellsAGitThatFailed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shell script stands in for git.exe")
+	}
+	b := newCutBench(t)
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	b.put(filepath.Join(bin, "git"), "#!/bin/sh\ncase \"$*\" in *--absolute-git-dir*) echo 'fatal: no resources left' >&2; exit 114;; esac\nexec '"+real+"' \"$@\"\n")
+	if err := os.Chmod(filepath.Join(bin, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	git := gitRunner{dir: b.dir, env: b.env}
+	head, err := git.object("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, busy := lockReleases(git, false)
+	_, found := findRelease(git, b.home, b.top, b.dir, head)
+	for what, said := range map[string]string{"the lock": busy, "a stale record": staleRecord(git, head, "v1.2.0"), "the record at HEAD": fmt.Sprint(found),
+		"a new record": fmt.Sprint((&releaseRecord{git: git, Head: head, Tag: "v1.2.0"}).save(true))} {
+		if !strings.Contains(said, "no resources left") {
+			t.Errorf("%s: %q does not tell what git said", what, said)
 		}
 	}
 }

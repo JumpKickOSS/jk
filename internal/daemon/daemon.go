@@ -2,8 +2,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -221,10 +219,8 @@ func New(cfg Config) (*Daemon, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	idb := make([]byte, 6)
-	_, _ = rand.Read(idb)
 	d := &Daemon{
-		cfg: cfg, log: log, started: cfg.Now(), identity: "jkd-" + hex.EncodeToString(idb),
+		cfg: cfg, log: log, started: cfg.Now(), identity: identityOf(cfg.Listener.Paths()),
 		gate: sched.NewGate(), selftest: SelftestRunner{},
 		sessions: map[*session]struct{}{}, jobs: map[int64]*Job{},
 		stopping: make(chan struct{}), forced: make(chan struct{}), drained: make(chan struct{}),
@@ -833,19 +829,4 @@ func (d *Daemon) liveJobList() []*Job {
 		_, live := j.summary()
 		return !live
 	})
-}
-
-// pingSessions pings every client that said hello; used by tests and kept for liveness checks.
-func (d *Daemon) pingSessions(ctx context.Context) {
-	d.mu.Lock()
-	ss := make([]*session, 0, len(d.sessions))
-	for s := range d.sessions {
-		ss = append(ss, s)
-	}
-	d.mu.Unlock()
-	for _, s := range ss {
-		if s.helloed() {
-			_ = s.conn.Call(ctx, "ping", protocol.PingParams{}, nil)
-		}
-	}
 }

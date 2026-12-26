@@ -15,9 +15,7 @@ import java.util.Set;
  * with the first edit anywhere in the checkout, so a stamp that hashed the files whole re-ran the
  * module's suite for an edit it cannot observe.
  *
- * <p>The rule is the one jk keys its own engine by ({@code BuildIdentity.keyId} leaves the
- * packaging's {@code Build-Commit} and {@code Build-Time} stamps out of the code's identity), the
- * one Bazel applies to its volatile status keys, and what Gradle's runtime classpath normalization
+ * <p>The rule is the one Bazel applies to its volatile status keys, and what Gradle's runtime classpath normalization
  * ({@code properties("**}{@code /build-info.properties") { ignoreProperty("build.time") }}) is
  * configured to do by hand: a stable value keys, a volatile one does not, unless a test
  * demonstrably reads it. "Demonstrably" is the suite's own sources naming one: a key, the file, or

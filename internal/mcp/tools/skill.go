@@ -278,7 +278,7 @@ func (p packSkills) Topic(name string) (string, bool) {
 			continue
 		}
 		if ok {
-			text = withNewline(text) + "\n" + pg.Text
+			text = mcp.WithNewline(text) + "\n" + pg.Text
 		} else {
 			text, ok = pg.Text, true
 		}

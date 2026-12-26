@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,29 @@ import org.junit.jupiter.api.io.TempDir;
 class JdkInventoryTest {
 
     private static final String STATE_PROPERTY = "jk.env.JK_STATE_DIR";
+
+    /** A writer drops the memo under the monitor while it holds the file's lock: a reader never waits for that lock inside it. */
+    @Test
+    void a_reader_waiting_for_the_file_lock_does_not_hold_the_monitor(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("jk-jdks.toml");
+        JdkInventory inv = new JdkInventory(Files.createDirectories(tmp.resolve("jdks")), file);
+        String lock =
+                tmp.resolve("jk-jdks.toml.lock").toAbsolutePath().normalize().toString();
+        Thread reader;
+        Thread monitor;
+        try (var held = JdkInventory.JVM_LOCKS.hold(lock)) {
+            reader = Thread.ofPlatform().start(inv::defaultId); // no inventory yet: it writes one, under the lock
+            while (reader.getState() != Thread.State.WAITING) Thread.onSpinWait();
+            monitor = Thread.ofPlatform().start(() -> {
+                synchronized (inv) {
+                    // taken, so a writer would go on
+                }
+            });
+            monitor.join(Duration.ofSeconds(5));
+            assertThat(monitor.isAlive()).isFalse();
+        }
+        reader.join();
+    }
 
     @Test
     void set_default_and_graal_are_independent(@TempDir Path tmp) throws IOException {

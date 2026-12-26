@@ -3,6 +3,7 @@ package cc.jumpkick.plugin.build;
 
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.TreeContent;
@@ -302,6 +303,7 @@ public interface TaskExec {
             List<String> command = new ArrayList<>();
             command.add(executable);
             if (inheritsUserHome(executable, args)) command.add("-Duser.home=" + System.getProperty("user.home"));
+            if (isJava(executable) && !HostTemp.named(args)) command.add(HostTemp.jvmFlag());
             command.addAll(heapCeiling(executable, args, memoryBytes));
             command.addAll(args);
             return command;
@@ -327,8 +329,7 @@ public interface TaskExec {
          */
         static List<String> heapCeiling(String executable, List<String> args, long memoryBytes) {
             if (memoryBytes <= 0) return List.of();
-            String exe = Path.of(executable).getFileName().toString().toLowerCase(Locale.ROOT);
-            if (!exe.equals("java") && !exe.equals("java.exe")) return List.of();
+            if (!isJava(executable)) return List.of();
             for (String a : args) {
                 for (String f : HEAP_FLAGS) {
                     if (a.startsWith(f)) return List.of();
@@ -344,8 +345,7 @@ public interface TaskExec {
          * config. Not when the args set it, and not for other launchers.
          */
         static boolean inheritsUserHome(String executable, List<String> args) {
-            String exe = Path.of(executable).getFileName().toString().toLowerCase(Locale.ROOT);
-            if (!exe.equals("java") && !exe.equals("java.exe")) return false;
+            if (!isJava(executable)) return false;
             if (System.getProperty("user.home") == null) return false;
             for (String a : args) if (a.startsWith("-Duser.home=")) return false;
             return true;
@@ -386,7 +386,7 @@ public interface TaskExec {
                                     + " cannot read it in the system encoding " + charset.name());
                 }
                 if (viaArgFile) {
-                    argFile = Files.createTempFile("jk-tool-args-", ".txt");
+                    argFile = HostTemp.file("tool-args", ".txt");
                     cmd = writeArgFile(cmd, argFile, charset);
                 }
             }
@@ -455,6 +455,11 @@ public interface TaskExec {
         }
 
         /** A {@code java} or {@code javac} launcher with arguments: the tools that read an argfile. */
+        private static boolean isJava(String executable) {
+            String exe = Path.of(executable).getFileName().toString().toLowerCase(Locale.ROOT);
+            return exe.equals("java") || exe.equals("java.exe");
+        }
+
         private static boolean isJavaLauncher(List<String> cmd) {
             if (cmd.size() <= 1) return false;
             String exe = Path.of(cmd.get(0)).getFileName().toString().toLowerCase(Locale.ROOT);

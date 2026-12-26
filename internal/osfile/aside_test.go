@@ -67,3 +67,46 @@ func TestHeldErrorSays(t *testing.T) {
 		}
 	}
 }
+
+// A new tree whose rename Windows refuses while a scanner reads it is moved once the scanner lets
+// go; a target another process made first ends the wait at once, as does any other failure.
+func TestMoveNewWaitsOutAHolder(t *testing.T) {
+	inUse, denied := errors.New("in use"), errors.New("denied")
+	tests := []struct {
+		name     string
+		refusals []error // what the first renames answer; the next one renames
+		taken    bool    // another process has made the target
+		want     error
+		tries    int
+	}{
+		{"a free tree", nil, false, nil, 1},
+		{"a holder that lets go", []error{inUse, inUse}, false, nil, 3},
+		{"a target made first", []error{inUse, inUse}, true, inUse, 1},
+		{"another failure", []error{denied}, false, denied, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir, target := filepath.Join(root, "stage"), filepath.Join(root, "tool")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tt.taken {
+				if err := os.Mkdir(target, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tries := 0
+			rename := func(from, to string) error {
+				if tries++; tries <= len(tt.refusals) {
+					return tt.refusals[tries-1]
+				}
+				return os.Rename(from, to)
+			}
+			err := moveNew(dir, target, time.Minute, rename, func(err error) bool { return errors.Is(err, inUse) })
+			if !errors.Is(err, tt.want) || tries != tt.tries {
+				t.Fatalf("err %v after %d tries, want %v after %d", err, tries, tt.want, tt.tries)
+			}
+		})
+	}
+}

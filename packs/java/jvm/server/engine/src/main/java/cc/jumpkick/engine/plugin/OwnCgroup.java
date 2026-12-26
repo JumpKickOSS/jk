@@ -62,16 +62,6 @@ final class OwnCgroup {
         return List.copyOf(out);
     }
 
-    /** The smallest finite {@code memory.max} along {@code chain}; {@code -1} when none is finite. */
-    static long tightestMax(List<Path> chain) {
-        long tightest = -1L;
-        for (Path group : chain) {
-            long max = limit(read(group.resolve("memory.max")));
-            if (max > 0 && (tightest < 0 || max < tightest)) tightest = max;
-        }
-        return tightest;
-    }
-
     /**
      * {@code root}'s {@code sys/fs/cgroup}. {@code /sys/fs/cgroup} itself for the host, so a reader
      * of the running host does not build the path again on every sample.
@@ -104,20 +94,6 @@ final class OwnCgroup {
         try {
             long v = Long.parseLong(s);
             return v <= 0 || v >= MemoryProbe.CGROUP_UNLIMITED ? -1L : v;
-        } catch (NumberFormatException e) {
-            return -1L;
-        }
-    }
-
-    /**
-     * A usage file's bytes, such as {@code memory.current}: {@code 0} for an empty group, {@code -1}
-     * when it is absent or does not parse.
-     */
-    static long usage(@Nullable String text) {
-        if (text == null) return -1L;
-        try {
-            long v = Long.parseLong(text.trim());
-            return v < 0 ? -1L : v;
         } catch (NumberFormatException e) {
             return -1L;
         }

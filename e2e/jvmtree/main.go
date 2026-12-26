@@ -453,16 +453,6 @@ type perf struct {
 
 func (p perf) str(k string) string { return p.strs[k] }
 
-func (p perf) sum(prefix, suffix string) int64 {
-	var n int64
-	for k, v := range p.longs {
-		if strings.HasPrefix(k, prefix) && strings.HasSuffix(k, suffix) {
-			n += v
-		}
-	}
-	return n
-}
-
 // heapCommitted is the generations' capacity (young and old; the class space is not heap).
 func (p perf) heapCommitted() int64 {
 	return p.longs["sun.gc.generation.0.capacity"] + p.longs["sun.gc.generation.1.capacity"]

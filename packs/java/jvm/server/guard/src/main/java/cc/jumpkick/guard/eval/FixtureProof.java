@@ -9,6 +9,7 @@ import cc.jumpkick.guard.schema.Kind;
 import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.guard.schema.Substrate;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import java.io.IOException;
 import java.io.StringWriter;
@@ -102,7 +103,7 @@ public record FixtureProof(@Nullable String problem, List<String> unresolved) {
         if (javac == null) return none("compiling it needs a JDK");
         List<Path> java =
                 files.stream().filter(f -> f.toString().endsWith(".java")).toList();
-        Path out = Files.createTempDirectory("jk-guard-fixture");
+        Path out = HostTemp.directory("guard-fixture");
         try {
             StringWriter errors = new StringWriter();
             try (StandardJavaFileManager fm = javac.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {

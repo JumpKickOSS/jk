@@ -1,68 +1,56 @@
 package pack
 
-import "jumpkick.build/jk/protocol"
+import (
+	"reflect"
 
-// withRoot is params with the workspace root filled in where the request is about a workspace:
-// one host serves every workspace whose plan needs it, so each such request names its own
-// (protocol: the root field). A value is answered changed; a pointer is changed in place. Params of
-// other methods are answered as they are.
-func withRoot(params any, root string) any {
-	switch p := params.(type) {
-	case protocol.MemberReadParams:
-		p.Root = root
-		return p
-	case *protocol.MemberReadParams:
-		p.Root = root
-	case protocol.WorkspaceMembersParams:
-		p.Root = root
-		return p
-	case *protocol.WorkspaceMembersParams:
-		p.Root = root
-	case protocol.ResolveParams:
-		p.Root = root
-		return p
-	case *protocol.ResolveParams:
-		p.Root = root
-	case protocol.PlanParams:
-		p.Root = root
-		return p
-	case *protocol.PlanParams:
-		p.Root = root
-	case protocol.CollectParams:
-		p.Root = root
-		return p
-	case *protocol.CollectParams:
-		p.Root = root
-	case protocol.ExtractParams:
-		p.Root = root
-		return p
-	case *protocol.ExtractParams:
-		p.Root = root
-	case protocol.CredsLookupParams:
-		p.Root = root
-		return p
-	case *protocol.CredsLookupParams:
-		p.Root = root
-	case protocol.DepsParams:
-		p.Root = root
-		return p
-	case *protocol.DepsParams:
-		p.Root = root
-	case protocol.DepsEditParams:
-		p.Root = root
-		return p
-	case *protocol.DepsEditParams:
-		p.Root = root
-	case protocol.IdeModelParams:
-		p.Root = root
-		return p
-	case *protocol.IdeModelParams:
-		p.Root = root
-	case protocol.ExportParams:
-		p.Root = root
-		return p
-	case *protocol.ExportParams:
-		p.Root = root
+	"jumpkick.build/jk/protocol"
+)
+
+// addressed is params as the host gets them: the workspace root filled in where the request is
+// about a workspace (one host serves every workspace whose plan needs it, so each such request
+// names its own; protocol: the root field), and the token jkd answers what the request asks of it
+// under, where the request may ask (the token field). Other params, and params that are not a
+// struct, are answered as they are; the caller's own value is never changed.
+func addressed(params any, root, token string) any {
+	v := structOf(params)
+	if !v.IsValid() {
+		return params
 	}
-	return params
+	to := reflect.New(v.Type()).Elem()
+	to.Set(v)
+	for name, value := range map[string]string{"Root": root, "Token": token} {
+		if f := to.FieldByName(name); f.IsValid() && f.Kind() == reflect.String {
+			f.SetString(value)
+		}
+	}
+	return to.Interface()
+}
+
+// offlineParams is whether a request's params ask for no network (the job's or the command's
+// offline setting): their Offline field, or their build request's.
+func offlineParams(params any) bool {
+	v := structOf(params)
+	if !v.IsValid() {
+		return false
+	}
+	if f := v.FieldByName("Offline"); f.IsValid() && f.Kind() == reflect.Bool && f.Bool() {
+		return true
+	}
+	if f := v.FieldByName("Request"); f.IsValid() {
+		r, _ := f.Interface().(*protocol.BuildRequest)
+		return r != nil && r.Offline
+	}
+	return false
+}
+
+// structOf is the struct params hold, by value or by pointer; invalid when they hold none.
+func structOf(params any) reflect.Value {
+	v := reflect.ValueOf(params)
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return reflect.Value{}
+	}
+	return v
 }

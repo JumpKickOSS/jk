@@ -2,7 +2,6 @@
 package cc.jumpkick.runtime;
 
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.ReleaseSources;
 import java.util.jar.Attributes;
 import org.jspecify.annotations.Nullable;
 
@@ -23,10 +22,5 @@ public final class PlannerVersions {
 
     public static boolean declared(@Nullable JkBuild project) {
         return project != null && project.build().isMultiRelease();
-    }
-
-    /** The {@code --release} an entry compiles at: its own, raised to the module's. */
-    static int compileRelease(ReleaseSources entry, int moduleRelease) {
-        return Math.max(entry.release(), moduleRelease);
     }
 }

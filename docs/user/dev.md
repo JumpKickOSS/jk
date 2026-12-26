@@ -40,7 +40,8 @@ first save of a burst that never goes quiet.
 The rebuild is the same build `jk run` does (the same cache, so a one-line edit is an incremental
 compile and a package; "changed" is judged by the build's step keys, so an undone edit, all cache
 hits, still restarts the program), and the restart is a new process: there is no in-process class reload and
-no framework dev mode (Spring Boot DevTools, Quarkus dev mode) in this release. A change to a
+no framework dev mode (Quarkus dev mode) in this release. A development dependency
+(`[java.dev-dependencies]`, Spring Boot DevTools) is beside the program. A change to a
 `[dev]` table mid-session is reported, not applied: restart `jk dev`.
 
 ## Sidecars (`[dev.sidecars]`)
@@ -144,8 +145,9 @@ program is admitted against the memory the program holds.
   member. Declare the dev server in `[dev.sidecars]` to run it.
 - A whole workspace as one stack (every program of a root at once, each restarted on its own
   changes): `jk dev` runs one program, picked as `jk run` picks it.
-- In-process reload: Spring Boot DevTools' restart, Quarkus dev mode, class hot-swap. The
-  Java-only jk ran DevTools when the project had it; this one restarts the process.
+- In-process reload: Quarkus dev mode, class hot-swap. This one restarts the process; Spring Boot
+  DevTools, declared under `[java.dev-dependencies]`, is beside the program and restarts nothing by
+  itself, for a rebuild replaces the process.
 - The keys `r` (rebuild and restart), `c` (clear) and `q` (quit) on a terminal.
 - MCP starts no dev session: its `build` tool lists the build verbs only, and `run` starts the
   program alone. One started over `POST /api/jobs` gets jkd's minimal environment.

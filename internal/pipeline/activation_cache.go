@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -304,6 +305,45 @@ type activationInput struct {
 	packDirs []string
 }
 
+// featureAsks are, by kind, the requests member's manifest makes for a feature of a toolchain
+// (ToolchainFeature.Table), by feature.
+func featureAsks(tools *toolchain.Service, m *workspace.Member) map[string]map[string]string {
+	if m.Manifest == nil {
+		return nil
+	}
+	out := map[string]map[string]string{}
+	for _, t := range m.Toolchains {
+		d, ok := tools.Descriptor(t.Kind)
+		if !ok || out[t.Kind] != nil {
+			continue
+		}
+		for _, f := range d.Inspect.Features {
+			if f.Table == "" {
+				continue
+			}
+			var at any = map[string]any(m.Manifest.PackTables(t.Pack))
+			for _, k := range append([]string{t.Pack}, strings.Split(f.Table, ".")...) {
+				tab, _ := at.(map[string]any)
+				at = tab[k]
+			}
+			tab, ok := at.(map[string]any)
+			if !ok {
+				continue
+			}
+			vendor, _ := tab["vendor"].(string)
+			version, _ := tab["version"].(string)
+			required, _ := tab["required"].(bool)
+			if req := d.TableRequest(vendor, version, required); req != "" {
+				if out[t.Kind] == nil {
+					out[t.Kind] = map[string]string{}
+				}
+				out[t.Kind][f.Name] = req
+			}
+		}
+	}
+	return out
+}
+
 // computeAndCacheActivation is the shell activation for dir in workspace w, and its notes: for
 // each toolchain request of w's members (the member holding dir first), the install selected
 // without downloading (the lock's pin honoured), activated with its features and supplements. It
@@ -312,7 +352,7 @@ func computeAndCacheActivation(ctx context.Context, in activationInput, w *works
 	tools, hints := in.tools, in.hints
 	b := &binder{pins: in.pins}
 	type selKey struct {
-		kind, req, pinID string
+		kind, req, pinID, asks string
 	}
 	type selVal struct {
 		inst     *toolchain.Installed
@@ -320,12 +360,12 @@ func computeAndCacheActivation(ctx context.Context, in activationInput, w *works
 		supHomes []string
 	}
 	memo := map[selKey]selVal{}
-	lookup := func(kind, req string, pin *toolchain.Pin) selVal {
+	lookup := func(kind, req string, pin *toolchain.Pin, asks map[string]string) selVal {
 		pid := ""
 		if pin != nil {
 			pid = pin.Identity
 		}
-		k := selKey{kind: kind, req: req, pinID: pid}
+		k := selKey{kind: kind, req: req, pinID: pid, asks: fmt.Sprint(asks)}
 		if v, ok := memo[k]; ok {
 			return v
 		}
@@ -336,10 +376,12 @@ func computeAndCacheActivation(ctx context.Context, in activationInput, w *works
 		}
 		tools.Touch(*sel.Installed) // a shell runs from it: a use, as a build's
 		base := tools.Activation(*sel.Installed)
-		sup, supHomes := tools.SupplementActivation(ctx, *sel.Installed, req, hints)
+		sup, supHomes := tools.SupplementActivation(ctx, *sel.Installed, req, asks, hints)
+		env := toolchain.MergeEnv(base, sup)
+		maps.Copy(env.Set, sup.Set) // a supplement the project asked for is before the install's own
 		v := selVal{
 			inst:     sel.Installed,
-			env:      toolchain.MergeEnv(base, sup),
+			env:      env,
 			supHomes: supHomes,
 		}
 		memo[k] = v
@@ -358,6 +400,14 @@ func computeAndCacheActivation(ctx context.Context, in activationInput, w *works
 			}
 			return 0
 		})
+		asks := map[string]map[string]string{} // kind -> feature -> request
+		for _, m := range members {
+			for kind, fs := range featureAsks(tools, m) {
+				if asks[kind] == nil {
+					asks[kind] = fs
+				}
+			}
+		}
 		var envs []toolchain.Env
 		var homes []string
 		var notes []string
@@ -373,7 +423,7 @@ func computeAndCacheActivation(ctx context.Context, in activationInput, w *works
 					continue
 				}
 				seen[key] = true
-				v := lookup(t.Kind, t.Request, b.pinFor(t.Kind, m.ID))
+				v := lookup(t.Kind, t.Request, b.pinFor(t.Kind, m.ID), asks[t.Kind])
 				if v.inst == nil {
 					notes = append(notes, fmt.Sprintf("no installed %s satisfies %s (member %s): jk toolchain install %s %s", t.Kind, t.Request, m.ID, t.Kind, t.Request))
 					continue

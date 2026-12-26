@@ -3,16 +3,18 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
-	"os/exec"
 	"strconv"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/devloop"
 	"jumpkick.build/jk/internal/fswatch"
 	"jumpkick.build/jk/internal/ownwrite"
-	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -92,11 +94,10 @@ func (l *watchLoop) loop(ctx context.Context) int {
 		}()
 		// While it runs, a change cancels it.
 		wctx, cancelWatch := context.WithCancel(ctx)
-		changes := make(chan []string, 1)
+		changes := make(chan []string, 1) // what the wait found; empty when it ended with nothing
 		go func() {
-			if ch, err := l.w.Wait(wctx); err == nil {
-				changes <- ch
-			}
+			ch, _ := l.w.Wait(wctx)
+			changes <- ch
 		}()
 		var changed []string
 		select {
@@ -110,20 +111,28 @@ func (l *watchLoop) loop(ctx context.Context) int {
 				l.note(fmt.Sprintf("initial %s failed; watching anyway", l.verb))
 			}
 			l.note(fmt.Sprintf("watching: %s again when a file changes (Ctrl-C stops)", l.verb))
-			// A change the watcher caught as the run ended is not lost.
-			select {
-			case ch := <-changes:
-				changed = ch
-			default:
+			// The wait begun with the run ends before the next begins: a change it caught as the
+			// run ended counts, and one goroutine uses the watcher at a time.
+			changed = <-changes
+			if len(changed) == 0 {
 				ch, err := l.w.Wait(ctx)
 				if err != nil {
 					cancelRun()
-					return r.code
+					return l.stopped(ctx, err, r.code)
 				}
 				changed = ch
 			}
 		case ch := <-changes:
 			cancelWatch()
+			if len(ch) == 0 { // the watcher failed: the run ends as it will, and the next wait says why
+				r := <-done
+				cancelRun()
+				if r.interrupted || ctx.Err() != nil {
+					return r.code
+				}
+				_, err := l.w.Wait(ctx)
+				return l.stopped(ctx, err, r.code)
+			}
 			l.note(fmt.Sprintf("%s changed: cancelling the %s in flight", fswatch.Describe(ch), l.verb))
 			cancelRun()
 			<-done
@@ -138,10 +147,20 @@ func (l *watchLoop) loop(ctx context.Context) int {
 		first = false
 		all, err := fswatch.Settle(ctx, l.w, changed, l.debounce, 0)
 		if err != nil {
-			return tui.ExitInterrupted
+			return l.stopped(ctx, err, tui.ExitInterrupted)
 		}
 		l.note(fswatch.Describe(all) + " changed: running " + l.verb)
 	}
+}
+
+// stopped is the exit of a loop whose watcher ended with err: code when the user stopped it, else a
+// failure that says why.
+func (l *watchLoop) stopped(ctx context.Context, err error, code int) int {
+	if ctx.Err() != nil || err == nil {
+		return code
+	}
+	l.note("watching stopped: " + err.Error())
+	return tui.ExitFailure
 }
 
 func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title string) int {
@@ -152,7 +171,7 @@ func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title st
 		defer con.Close()
 		return c.fail(con, "Watch", err.Error())
 	}
-	root := c.watchRoot(ctx, dir)
+	root, projects := c.watchRoot(ctx, dir)
 	debounce := defaultDebounce
 	if v, ok := inv.Value("debounce-ms"); ok {
 		n, _ := strconv.Atoi(v)
@@ -175,28 +194,14 @@ func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title st
 			}
 		}
 	}
-	var prog *exec.Cmd
-	stopProgram := func() {
-		if prog != nil && prog.Process != nil {
-			_ = prog.Process.Signal(os.Interrupt)
-			done := make(chan struct{})
-			go func() { _, _ = prog.Process.Wait(); close(done) }()
-			select {
-			case <-done:
-			case <-time.After(programGrace):
-				_ = prog.Process.Kill()
-				<-done
-			}
-		}
-		prog = nil
-	}
-	defer stopProgram()
-	poller := fswatch.NewPoller(root, fswatch.DefaultInterval)
+	prog := &watchedProgram{note: note}
+	defer prog.stop()
+	poller := fswatch.NewPoller(root, fswatch.DefaultInterval, projects...)
 	home := c.jkHome()
 	poller.Own = func(path string) bool { return ownwrite.Mine(home, path) } // jkd's own writes: the lock, the wiring
 	l := &watchLoop{w: poller, debounce: debounce, note: note, stop: stop, verb: verb,
 		run: func(ctx context.Context) (int, bool) {
-			stopProgram()
+			prog.stop()
 			restore := c.handleSignals(func(os.Signal) { stopOnce() })
 			defer restore()
 			code := c.runJob(ctx, inv, verb, title)
@@ -205,15 +210,10 @@ func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title st
 			}
 			if verb == "run" && code == tui.ExitOK && c.program != nil && ctx.Err() == nil {
 				argv := append(append([]string{}, c.program.Argv...), inv.Positionals()...)
-				prog = proc.Command(argv[0], argv[1:]...)
-				prog.Env = programEnv(nil)
-				prog.Stdout, prog.Stderr = c.stdout, c.stderr
-				if err := prog.Start(); err != nil {
+				if err := prog.start(c.program.Program, argv, programEnv(nil), c.stdout, c.stderr); err != nil {
 					note("start " + c.program.Program + ": " + err.Error())
-					prog = nil
 					return tui.ExitFailure, false
 				}
-				note("started " + c.program.Program + " (pid " + strconv.Itoa(prog.Process.Pid) + ")")
 			}
 			return code, false
 		}}
@@ -223,16 +223,66 @@ func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title st
 	return l.loop(ctx)
 }
 
-// watchRoot is the workspace root holding dir (the daemon's answer), else dir.
-func (c *client) watchRoot(ctx context.Context, dir string) string {
+// watchedProgram is the program jk watch run keeps running: one at a time, its whole process tree
+// stopped before the next starts (a wrapper's server would hold the port).
+type watchedProgram struct {
+	note func(string)
+	p    devloop.Process
+	// stopping is closed as stop begins: an exit after it is not the program's own.
+	stopping chan struct{}
+	noted    chan struct{} // the goroutine that says an exit has ended
+}
+
+func (w *watchedProgram) start(name string, argv, env []string, out, errOut io.Writer) error {
+	var mu sync.Mutex // the two streams may be one terminal or one buffer
+	p, err := devloop.ProcLauncher(devloop.ProcSpec{Argv: argv, Env: env, Label: name, Out: func(stream, line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		to := out
+		if stream == "stderr" {
+			to = errOut
+		}
+		_, _ = fmt.Fprintln(to, line)
+	}})
+	if err != nil {
+		return err
+	}
+	w.p, w.stopping, w.noted = p, make(chan struct{}), make(chan struct{})
+	w.note(fmt.Sprintf("started %s (pid %d)", name, p.PID()))
+	go func(stopping, noted chan struct{}) {
+		defer close(noted)
+		<-p.Done()
+		select {
+		case <-stopping:
+		default:
+			w.note(fmt.Sprintf("%s exited (%d); it starts again after the next change", name, p.ExitCode()))
+		}
+	}(w.stopping, w.noted)
+	return nil
+}
+
+func (w *watchedProgram) stop() {
+	if w.p == nil {
+		return
+	}
+	close(w.stopping)
+	w.p.Stop(programGrace)
+	<-w.noted
+	w.p = nil
+}
+
+// watchRoot is the workspace root holding dir (the daemon's answer), else dir, and the names of the
+// files that mark a project's directory in it.
+func (c *client) watchRoot(ctx context.Context, dir string) (string, []string) {
+	only := []string{workspace.ManifestName}
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {
-		return dir
+		return dir, only
 	}
 	defer conn.Close()
 	var info protocol.ProjectInfo
 	if err := conn.Call(ctx, "project/info", protocol.ProjectInfoParams{Dir: dir}, &info); err != nil || info.WorkspaceRoot == "" {
-		return dir
+		return dir, only
 	}
-	return info.WorkspaceRoot
+	return info.WorkspaceRoot, info.ProjectFiles
 }

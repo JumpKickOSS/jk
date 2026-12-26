@@ -120,13 +120,12 @@ func (u *uploader) upload(it upItem) {
 		if stopped || !u.c.remote.Writable() {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		ctx := context.Background() // the backend bounds a transfer that stops moving; one that moves ends
 		if it.r != nil {
 			err = u.c.Upload(ctx, it.r, u.known)
 		} else {
 			err = u.c.putReadSet(ctx, it.stable, it.set)
 		}
-		cancel()
 		var missing *BlobsMissingError
 		if errors.As(err, &missing) && try+1 < uploadTries {
 			continue // the store lost blobs between the check and the put: send them again

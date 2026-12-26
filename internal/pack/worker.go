@@ -216,10 +216,20 @@ func (w *worker) connect(ctx context.Context, spec peerSpec, hello protocol.Work
 	return nil
 }
 
+// asks is the record of what is in flight on the connection that carries w's fetch/get and
+// fetch/put: the serving host's, else its own.
+func (w *worker) asks() *offlineCalls {
+	if w.host != nil {
+		return &w.host.off
+	}
+	return &w.off
+}
+
 // execute sends one worker/execute with a fresh exec token ("e" and the call's number on this
 // connection) and routes its worker/event notifications to onEvent.
-// grow, when not nil, answers the execution's worker/lease requests.
-func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
+// grow, when not nil, answers the execution's worker/lease requests; job is the
+// workspace and environment that what it asks of a registry is answered for.
+func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower, logins loginGranter, job callJob) (protocol.ExecuteResult, error) {
 	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
 	w.retire.Store(false)
 	if onEvent != nil {
@@ -234,11 +244,9 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 		w.logins.Store(p.Exec, logins)
 		defer w.logins.Delete(p.Exec)
 	}
-	off := &w.off
-	if w.host != nil {
-		off = &w.host.off // the host's connection carries this worker's fetch/get
-	}
+	off := w.asks()
 	defer off.begin(p.Exec, p.Offline)()
+	defer off.serving(p.Exec, job)()
 	if w.host != nil {
 		// The host serves the pool: it may not idle out while it runs an execution, and one that
 		// restarted since is not this worker.
@@ -580,7 +588,7 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 			return m.hostServed(ctx, h, label, launch, size, slots, onWait, pool.Busy()+pool.Idle())
 		}
 		w := &worker{label: label}
-		spec := peerSpec{label: label, serve: serve, memory: size, tap: m.cfg.Tap, register: m.registryMethods(h.name, &w.off, nil, nil)}
+		spec := peerSpec{label: label, serve: serve, memory: size, tap: m.cfg.Tap, register: m.registryMethods(h.name, &w.off, nil, func(token, _ string) (*Manager, error) { return w.off.answersFor(token) })}
 		reserved := size
 		if serve == nil {
 			// The ceiling is what it was sized at; the reservation what it last held, when that
@@ -599,7 +607,7 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 			w.grant, w.tree = g, g
 			w.mem = &workerMemory{key: memKey, base: base, ceiling: size, raised: raisedNow, oom: launch.Memory.OutOfMemory}
 			w.final = func() { m.record(w) }
-			vals := launchVals{pack: packDir, toolchain: toolchainHome, memoryBytes: size, platform: m.cfg.Platform}
+			vals := launchVals{pack: packDir, toolchain: toolchainHome, tmp: m.cfg.Tmp, memoryBytes: size, platform: m.cfg.Platform}
 			spec.argv = withRaisedLimits(vals.argv(launch.Argv), memKey, &m.cfg.Hosts.raised)
 			w.mem.argv = spec.argv
 			spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, launch.Toolchain, toolchainHome)), launch.Env)

@@ -1,0 +1,7 @@
+name = "pairs"
+version = "1.0.0"
+
+# Backends in Go and in Java, a static front end and a front end with a Node server. Each front end
+# talks to whichever backend is started as "api"; cmd/shop and java/shop hold the static one.
+[workspace]
+members = [".", "web/site", "web/server", "java/api", "java/shop"]

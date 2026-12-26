@@ -902,32 +902,6 @@ func TestMemberOf(t *testing.T) {
 	}
 }
 
-func TestGitignore(t *testing.T) {
-	g := parseGitignore("# comment\n\n/build\ngen/\n*.log\n!keep.log\ndocs/**/draft.md\n")
-	tests := []struct {
-		rel  string
-		dir  bool
-		want bool
-	}{
-		{"build", true, true},
-		{"sub/build", true, false}, // anchored
-		{"gen", true, true},
-		{"x/gen", true, true},
-		{"gen", false, false}, // dir-only pattern, a file named gen
-		{"a.log", false, true},
-		{"deep/b.log", false, true},
-		{"keep.log", false, false}, // negated
-		{"docs/a/b/draft.md", false, true},
-		{"docs/draft.md", false, true},
-		{"src/main.go", false, false},
-	}
-	for _, tt := range tests {
-		if got := g.match(tt.rel, tt.dir); got != tt.want {
-			t.Errorf("match(%q, dir=%v) = %v, want %v", tt.rel, tt.dir, got, tt.want)
-		}
-	}
-}
-
 // Nested .gitignore files apply below their directory, deeper ones and later lines winning;
 // .git/info/exclude applies like the root's.
 func TestWalkNestedGitignore(t *testing.T) {

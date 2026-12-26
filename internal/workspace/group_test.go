@@ -48,9 +48,6 @@ func TestGroupMembers(t *testing.T) {
 	if g.Members[1].ExcludedBecause != "downloads the Android SDK" || g.Members[2].Excluded() {
 		t.Fatalf("exclusions %+v", g.Members)
 	}
-	if g.Members[0].Label() != "acme-libs" || g.Members[3].Label() != "tools" {
-		t.Fatalf("labels %q %q", g.Members[0].Label(), g.Members[3].Label())
-	}
 	if got := g.IncludedBy(g.Members[1]); got != "all" {
 		t.Fatalf("included by %q", got)
 	}

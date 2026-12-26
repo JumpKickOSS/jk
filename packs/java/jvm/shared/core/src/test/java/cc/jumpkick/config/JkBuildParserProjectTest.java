@@ -351,9 +351,9 @@ class JkBuildParserProjectTest {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
                 [java.build]
-                test-plugin-jars = ["publisher", "image-builder"]
+                test-plugin-jars = ["publisher", "auditor"]
                 """);
-        assertThat(parsed.build().testPluginJars()).containsExactly("publisher", "image-builder");
+        assertThat(parsed.build().testPluginJars()).containsExactly("publisher", "auditor");
         assertThat(parsed.build().orderAfter()).isEmpty();
     }
 
@@ -428,13 +428,12 @@ class JkBuildParserProjectTest {
 
     @Test
     void parses_test_fixtures_true_as_the_default_root() {
-        assertThat(JkBuildParser.parse(PROJECT).build().hasFixtures()).isFalse();
+        assertThat(JkBuildParser.parse(PROJECT).build().fixtures()).isNull();
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
                 [java.test]
                 fixtures = true
                 """);
-        assertThat(parsed.build().hasFixtures()).isTrue();
         assertThat(parsed.build().fixtures()).isEqualTo(BuildBlock.DEFAULT_FIXTURES);
     }
 
@@ -449,7 +448,7 @@ class JkBuildParserProjectTest {
 
                 [java.test]
                 fixtures = false
-                """).build().hasFixtures()).isFalse();
+                """).build().fixtures()).isEqualTo(BuildBlock.NO_FIXTURES);
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
                 [java.test]

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.host.Platform;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.JkVersion;
@@ -64,10 +66,11 @@ class PluginSdkFloorTest {
                 groups = ["com.acme"]
                 """.formatted(tmp.resolve("repo").toUri())), null, new Cas(tmp.resolve("cas")));
 
-        List<Coordinate> closure = PluginSdkFloor.closure(repos, Coordinate.of("com.acme", "hello-plugin", "1.0"));
+        List<ClosureJar> closure =
+                PluginSdkFloor.closure(repos, Coordinate.of("com.acme", "hello-plugin", "1.0"), Platform.ALL);
 
         assertThat(closure)
-                .extracting(Coordinate::toGav)
+                .extracting(ClosureJar::toString)
                 .containsExactlyInAnyOrder("com.acme:runs:1.0", "com.acme:deeper:1.0");
     }
 

@@ -3,6 +3,7 @@ package cc.jumpkick.compile;
 
 import cc.jumpkick.engine.plugin.PluginLoader;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import java.io.IOException;
@@ -51,7 +52,7 @@ public final class KotlincSpec {
         for (KotlincRequest.Plugin plugin : request.plugins()) {
             sw.compilerPlugin(plugin.id(), plugin.jar(), plugin.options());
         }
-        Path spec = Files.createTempFile("jk-kotlinc-", ".spec");
+        Path spec = HostTemp.file("kotlinc", ".spec");
         Files.write(spec, sw.lines(), StandardCharsets.UTF_8);
         PluginLoader.sealNetworkPolicy(spec);
         return spec;

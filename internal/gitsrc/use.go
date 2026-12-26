@@ -8,8 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/cas"
 )
 
 // UseStampEvery is how often a mirror's or tree's use is written down (<path>.used): a use costs a
@@ -130,20 +131,12 @@ func (s *Store) Evict(k Kept, before time.Time) bool {
 	return true
 }
 
-// tryLock is lock without waiting; false when the repository is in use.
+// tryLock is lock without waiting; false when the repository is in use, by this process or another.
 func (s *Store) tryLock(key string) (func(), bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.locks == nil {
-		s.locks = map[string]*sync.Mutex{}
-	}
-	l := s.locks[key]
-	if l == nil {
-		l = &sync.Mutex{}
-		s.locks[key] = l
-	}
-	if !l.TryLock() {
+	dir := filepath.Join(s.Dir, "lock")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, false
 	}
-	return l.Unlock, true
+	unlock, ok, err := cas.TryLockFile(filepath.Join(dir, key))
+	return unlock, ok && err == nil
 }

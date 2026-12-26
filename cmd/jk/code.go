@@ -85,11 +85,10 @@ func (c *client) codeCommand() *args.Command {
 	}
 	move := &args.Command{
 		Name: "move", Help: "Move a static Type.method or Type.field to another type; proven by a rebuild (a file moves by rename file:PATH)", OutputFormats: machineFormats,
-		Params:  []args.Param{{Name: "address", Help: "What to move", Arity: args.One}, {Name: "to", Help: "The type it moves to", Arity: args.One}},
-		Options: []args.Opt{args.Value("<ROUTE>", "An instance method's route, as the last move listed: f1, p1", "--via")},
+		Params: []args.Param{{Name: "address", Help: "What to move", Arity: args.One}, {Name: "to", Help: "The type it moves to", Arity: args.One}},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
 			p := inv.Positionals()
-			return c.cmdCodeTool(ctx, inv, "Move", "move", map[string]any{"address": p[0], "to": p[1], "via": value(inv, "via")})
+			return c.cmdCodeTool(ctx, inv, "Move", "move", map[string]any{"address": p[0], "to": p[1]})
 		},
 	}
 	pullUp := &args.Command{
@@ -283,7 +282,7 @@ func (c *client) cmdCodeTool(ctx context.Context, inv *args.Invocation, title, t
 // toolProject is the workspace root a tool call for dir is pinned to: the nearest workspace by
 // its jk.toml, else the one the daemon finds (a project a pack recognises by its own files).
 func (c *client) toolProject(ctx context.Context, dir string) string {
-	project := workspaceRoot(dir)
+	project := c.workspaceRoot(dir)
 	if project == dir && !fileExists(filepath.Join(dir, "jk.toml")) {
 		if r := c.daemonWorkspaceRoot(ctx, dir); r != "" {
 			project = r
@@ -356,7 +355,7 @@ func (c *client) cmdCodeFind(ctx context.Context, inv *args.Invocation) int {
 		for _, s := range r.Anchors {
 			_ = p.EmitObject("graph-anchor", s)
 		}
-		_ = p.EmitObject("graph-find", withTier(map[string]any{"pattern": r.Pattern, "decls": len(r.Decls), "anchors": len(r.Anchors), "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
+		_ = p.EmitObject("graph-find", withTier(map[string]any{"pattern": r.Pattern, "decls": len(r.Decls), "anchors": len(r.Anchors), "coverage": r.Coverage, "complete": r.Complete, "completeness": r.Completeness}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
 	c.printAnswer(con, inv, r.Text, r.Note, r.GraphAnswerTier)
@@ -384,7 +383,7 @@ func (c *client) cmdCodeOutline(ctx context.Context, inv *args.Invocation) int {
 		for _, a := range r.Anchors {
 			_ = p.EmitObject("graph-anchor", a)
 		}
-		_ = p.EmitObject("graph-outline", withTier(map[string]any{"file": r.File, "found": r.Found, "rows": len(r.Rows), "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
+		_ = p.EmitObject("graph-outline", withTier(map[string]any{"file": r.File, "found": r.Found, "rows": len(r.Rows), "coverage": r.Coverage, "complete": r.Complete, "completeness": r.Completeness}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
 	if !r.Found {
@@ -408,7 +407,7 @@ func (c *client) cmdCodeImpact(ctx context.Context, inv *args.Invocation) int {
 		for _, dep := range r.Dependents {
 			_ = p.EmitObject("graph-dependent", dep)
 		}
-		_ = p.EmitObject("graph-impact", withTier(map[string]any{"seeds": r.Seeds, "dependents": len(r.Dependents), "cut": r.Cut, "tally": r.Tally, "coverage": r.Coverage, "complete": r.Complete}, r.Note, r.GraphAnswerTier))
+		_ = p.EmitObject("graph-impact", withTier(map[string]any{"seeds": r.Seeds, "dependents": len(r.Dependents), "cut": r.Cut, "tally": r.Tally, "coverage": r.Coverage, "complete": r.Complete, "completeness": r.Completeness}, r.Note, r.GraphAnswerTier))
 		return tui.ExitOK
 	}
 	c.printAnswer(con, inv, r.Text, r.Note, r.GraphAnswerTier)

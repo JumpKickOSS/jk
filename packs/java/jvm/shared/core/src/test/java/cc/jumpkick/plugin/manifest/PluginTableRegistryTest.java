@@ -386,11 +386,9 @@ class PluginTableRegistryTest {
     void built_in_grails_manifest_loads_with_packaging_roots() {
         var grails = PluginTableRegistry.byTable("grails").orElseThrow();
         assertThat(grails.id()).isEqualTo("grails");
-        assertThat(grails.schema()).containsKeys("version", "boot-version");
+        assertThat(grails.schema()).containsOnlyKeys("version");
         assertThat(Objects.requireNonNull(grails.schema().get("version")).required())
                 .isTrue();
-        assertThat(Objects.requireNonNull(grails.schema().get("boot-version")).defaultValue())
-                .isEqualTo("4");
         assertThat(Objects.requireNonNull(grails.code(), "grails code").worker())
                 .isEqualTo("jk-grails");
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compile;
 
-import cc.jumpkick.engine.plugin.JobWorkers;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ModuleDescriptors;
@@ -82,7 +82,7 @@ public final class JavadocTool {
                             javaHome)
                     .directory(workdir.toFile())
                     .redirectErrorStream(true);
-            Process proc = JobWorkers.start(pb);
+            Process proc = ChildEnv.start(pb);
             Processes.Captured c = Processes.capture(pb, proc, Duration.ofMinutes(TIMEOUT_MINUTES));
             if (c.timedOut()) throw new IOException("javadoc timed out after " + TIMEOUT_MINUTES + " minutes");
             return parse(c.exit(), c.output(), proc.pid());

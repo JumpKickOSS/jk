@@ -37,6 +37,22 @@ class TestReadsTest {
                 .containsEntry("PATH", "/bin");
     }
 
+    /** One of jk's credentials passes when it is keyed or fixed by name, and is named to what the tests start. */
+    @Test
+    void aCredentialReachesTheTestJvmOnlyWhenListed() {
+        Map<String, String> env = CaseRun.childEnv(
+                Map.of("JK_REPO_A_TOKEN", "a", "JK_REPO_B_TOKEN", "b", "JK_ENV_FORWARDED", "JK_REPO_B_TOKEN"),
+                Map.of("JK_REPO_A_TOKEN", "a"),
+                List.of("JK_REPO_A_TOKEN"),
+                Map.of("JK_REPO_C_PASSWORD", "c"),
+                Path.of("/jdks/21"));
+        assertThat(env)
+                .containsEntry("JK_REPO_A_TOKEN", "a")
+                .containsEntry("JK_REPO_C_PASSWORD", "c")
+                .containsEntry("JK_ENV_FORWARDED", "JK_REPO_A_TOKEN,JK_REPO_C_PASSWORD")
+                .doesNotContainKey("JK_REPO_B_TOKEN");
+    }
+
     @Test
     void theProbesLookupsNameWhatWasReadLessWhatJkFixes(@TempDir Path dir) throws Exception {
         Files.writeString(

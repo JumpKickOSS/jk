@@ -600,9 +600,9 @@ func (l *Lock) Stale(current map[string]string) []string {
 
 // LockInputs is the digest of what each part of the lock is produced from: per pack, the manifest
 // subtrees the pack is handed for each of its members (and the workspace root's, which the pack
-// may inherit) and the contents of the members' truth and lock files; under "core", every
-// member's toolchain requests. Comments, formatting and tables of other packs do not count, so an
-// edit to a Go member never stales the Java section.
+// may inherit) and the contents of the members' truth and lock files, with the lock files of a
+// root that is no member; under "core", every member's toolchain requests. Comments, formatting
+// and tables of other packs do not count, so an edit to a Go member never stales the Java section.
 func (w *Workspace) LockInputs() map[string]string {
 	hashes := map[string]*lockHasher{}
 	get := func(k string) *lockHasher {
@@ -642,6 +642,11 @@ func (w *Workspace) LockInputs() map[string]string {
 				h.add("root")
 				h.addJSON(w.Manifest.PackTables(p))
 			}
+		}
+	}
+	for _, n := range w.rootNative {
+		if h := hashes[n.Pack]; h != nil && n.Role == RoleLock && n.Digest != "" {
+			h.add("root-native", n.File, n.Digest)
 		}
 	}
 	out := map[string]string{}

@@ -35,6 +35,8 @@
 # the Java e2e tests with the pack and the host's JDK 25+ ; selfhost = TestSelfHostJavaTree, online
 # into the private stores ; bench = the platform bench (e2e TestPortsBench).
 set -euo pipefail
+# shellcheck source=scripts/remote-check/name.sh
+. "$(dirname "$0")/remote-check/name.sh"
 
 jump="" stages="build,vet,short,e2e,java" run="" keep=0 out="" name=jkd-ports-scratch
 while [ $# -gt 0 ]; do
@@ -51,6 +53,7 @@ while [ $# -gt 0 ]; do
 	esac
 done
 [ -n "${host:-}" ] || { echo "usage: $0 [-J jump] [--stages list] [--keep] <ssh-host>" >&2; exit 2; }
+plain_name --name "$name"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
@@ -59,20 +62,24 @@ out=${out:-$work/${host//[^A-Za-z0-9._-]/_}}
 mkdir -p "$work/cache" "$out"
 sshopts=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=10)
 [ -n "$jump" ] && sshopts+=(-J "$jump")
+# shellcheck disable=SC2029 # the command is built here for the remote shell
 rsh() { ssh "${sshopts[@]}" "$host" "$@"; }
 rcp() { scp -q "${sshopts[@]}" "$@"; }
 
 # Which OS: PowerShell expands $env:OS, a Unix shell prints it literally.
+# shellcheck disable=SC2016 # PowerShell's own $variables, here and below
 probe=$(rsh 'echo $env:OS' | tr -d '\r')
 if [ "$probe" = "Windows_NT" ]; then
 	os=windows
+	# shellcheck disable=SC2016
 	arch=$(rsh 'echo $env:PROCESSOR_ARCHITECTURE' | tr -d '\r')
 	case "$arch" in AMD64) arch=amd64 ;; ARM64) arch=arm64 ;; esac
+	# shellcheck disable=SC2016
 	rtemp=$(rsh 'echo $env:LOCALAPPDATA' | tr -d '\r')'\Temp'
 	scratch="$rtemp\\$name"
 	scratch_scp="/${scratch//\\//}"
 else
-	os=$(rsh 'uname -s' | tr 'A-Z' 'a-z')
+	os=$(rsh 'uname -s' | tr '[:upper:]' '[:lower:]')
 	arch=$(rsh 'uname -m')
 	case "$arch" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac
 	scratch=/var/tmp/$name
@@ -83,6 +90,7 @@ echo "host $host: $os/$arch, scratch $scratch"
 # The Go toolchain go.mod names, unless the host's is that one.
 want=$(awk '/^go /{print $2; exit}' "$root/go.mod")
 if [ "$os" = windows ]; then
+	# shellcheck disable=SC2016
 	have=$(rsh 'try { (go version) -replace ".*go([0-9.]+).*","$1" } catch { "" }' 2>/dev/null | tr -d '\r' || true)
 else
 	have=$(rsh 'bash -lc "go version 2>/dev/null"' | sed -n 's/.*go\([0-9.]*\) .*/\1/p' || true)
@@ -114,8 +122,9 @@ trap 'rm -rf "$pay"' EXIT
 	tar --null -T - -cf "$pay/src.tar")
 if [ -f "$root/packs/java/lib/jk-pack-host.jar" ] && [ -f "$root/packs/java/describe.json" ]; then
 	# lib/, plugins/ and describe.json are jars and JSON, the same on every OS.
-	(cd "$root" && tar -cf "$pay/javapack.tar" packs/java/lib packs/java/describe.json \
-		$( [ -d packs/java/plugins ] && echo packs/java/plugins))
+	plugins=()
+	[ -d "$root/packs/java/plugins" ] && plugins=(packs/java/plugins)
+	(cd "$root" && tar -cf "$pay/javapack.tar" packs/java/lib packs/java/describe.json ${plugins[@]+"${plugins[@]}"})
 fi
 mkdir -p "$pay/seed/m2" "$pay/seed/home/store"
 realm2=${JK_SEED_M2:-$HOME/.m2/repository}
@@ -142,13 +151,15 @@ status=0
 if [ "$os" = windows ]; then
 	rsh "if (Test-Path '$scratch') { Remove-Item -Recurse -Force '$scratch' }; New-Item -ItemType Directory -Force '$scratch' | Out-Null"
 	rcp "$pay"/*.tar "$here/remote-check/run.ps1" ${gozip:+"$pay/$gozip"} "$host:$scratch_scp/"
+	# shellcheck disable=SC2016
 	rsh "powershell -NoProfile -ExecutionPolicy Bypass -File '$scratch\\run.ps1' -Scratch '$scratch' -Stages '$stages'${gozip:+ -GoArchive '$gozip'}${run:+ -Run '$run'}" || status=$?
 	rcp -r "$host:$scratch_scp/logs" "$out/" || true
 	[ $keep = 1 ] || rsh "Get-Process | Where-Object { \$_.Path -like '$scratch\\*' } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2; Remove-Item -Recurse -Force '$scratch'" || true
 else
 	rsh "rm -rf $scratch && mkdir -p $scratch"
 	for f in "$pay"/*.tar ${gozip:+"$pay/$gozip"} "$here/remote-check/run.sh"; do
-		rsh "cat > $scratch/$(basename "$f")" < "$f"
+		base=$(basename "$f")
+		rsh "cat > $scratch/$base" < "$f"
 	done
 	# Detached, so a dropped connection (a jump host that times out) does not end the run; polled
 	# over fresh connections until run.sh leaves its exit code in run.rc.
@@ -169,4 +180,4 @@ else
 fi
 echo "logs in $out/logs"
 [ -f "$out/logs/summary.txt" ] && cat "$out/logs/summary.txt"
-exit $status
+exit "$status"

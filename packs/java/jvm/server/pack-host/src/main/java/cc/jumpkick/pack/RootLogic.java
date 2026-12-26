@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.BuildLogicToml;
 import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.runtime.BuildLogicScripts;
 import cc.jumpkick.runtime.base.BuildLogicAnchor;
 import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
@@ -36,7 +37,8 @@ final class RootLogic {
             boolean build,
             boolean guard,
             String code,
-            List<Object> diags) {
+            List<Object> diags)
+            throws IOException {
         Map<Path, List<Members.Member>> byRoot = new LinkedHashMap<>();
         for (Quality.Planned p : planned)
             byRoot.computeIfAbsent(root(p.m(), workspaceRoot), k -> new ArrayList<>())
@@ -78,6 +80,7 @@ final class RootLogic {
                         ins.add(J.obj("role", "built", "action", id, "output", "jar"));
                 }
             }
+            ScriptEnv env = null;
             for (BuildLogicScripts.ScriptTask s : scripts) {
                 if (!s.anchor().workspaceScoped()) continue;
                 boolean after = s.anchor() == BuildLogicAnchor.AFTER_BUILD;
@@ -87,7 +90,8 @@ final class RootLogic {
                     continue;
                 }
                 if (after ? !build : !guard) continue;
-                out.add(action(owner, root, workspaceRoot, s, ins, deps, toolchain, code));
+                if (env == null) env = env(owner, root);
+                out.add(action(owner, root, workspaceRoot, s, ins, deps, toolchain, code, env));
             }
         }
         return out;
@@ -153,6 +157,14 @@ final class RootLogic {
                 J.obj("file", s.file().toAbsolutePath().toString()));
     }
 
+    /** A root script's environment: the root's own {@code [env]}, which no member hands on. */
+    private static ScriptEnv env(Members.Member owner, Path root) throws IOException {
+        JkBuild own = owner.dir().toAbsolutePath().normalize().equals(root)
+                ? owner.build()
+                : RootInheritance.shared(owner.id(), owner.dir());
+        return ScriptEnv.of(own == null ? owner.build() : own, root);
+    }
+
     private static Map<String, Object> action(
             Members.Member owner,
             Path root,
@@ -161,7 +173,8 @@ final class RootLogic {
             List<Object> built,
             List<String> deps,
             String toolchain,
-            String code) {
+            String code,
+            ScriptEnv env) {
         Path base = workspaceRoot != null ? workspaceRoot.toAbsolutePath().normalize() : root;
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "script", "path", rel(base, s.file()), "base", "workspace"));
@@ -181,6 +194,15 @@ final class RootLogic {
             }
         }
         ins.addAll(built);
+        Map<String, Object> spec = J.obj(
+                "op",
+                BuildLogic.OP,
+                "script",
+                s.file().toAbsolutePath().toString(),
+                "kind",
+                s.kind().name(),
+                "moduleDir",
+                root.toString());
         boolean after = s.anchor() == BuildLogicAnchor.AFTER_BUILD;
         Map<String, Object> a = J.obj(
                 "id",
@@ -200,30 +222,24 @@ final class RootLogic {
                 "deps",
                 deps,
                 "key",
-                Planner.key(
-                        code,
-                        "root-script",
-                        s.kind().name(),
-                        "groovy",
-                        s.kind() == BuildLogicScripts.ScriptKind.GROOVY ? BuildLogicGroovyHost.GROOVY_VER : null),
+                Planner.tookEnv(
+                        Planner.key(
+                                code,
+                                "root-script",
+                                s.kind().name(),
+                                "groovy",
+                                s.kind() == BuildLogicScripts.ScriptKind.GROOVY
+                                        ? BuildLogicGroovyHost.GROOVY_VER
+                                        : null,
+                                "env",
+                                env.token()),
+                        "env",
+                        env.taken()),
                 "cost",
                 J.obj("childBytes", BuildLogic.CHILD_BYTES),
                 "run",
-                J.obj(
-                        "worker",
-                        J.obj(
-                                "pool",
-                                PackWorkerMain.POOL_JAVAC,
-                                "spec",
-                                J.obj(
-                                        "op",
-                                        BuildLogic.OP,
-                                        "script",
-                                        s.file().toAbsolutePath().toString(),
-                                        "kind",
-                                        s.kind().name(),
-                                        "moduleDir",
-                                        root.toString()))));
+                J.obj("worker", J.obj("pool", PackWorkerMain.POOL_JAVAC, "spec", spec)));
+        env.apply(a, ins, spec);
         if (toolchain != null) a.put("toolchain", toolchain);
         if (s.always()) a.put("cacheable", false);
         return a;

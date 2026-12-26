@@ -1,8 +1,6 @@
-// Package mcptest is a scripted MCP client for tests: the same calls over
-// Streamable HTTP (an http.Handler behind an httptest server) and over
-// newline-delimited stdio (a pair of pipes), so one script exercises both
-// transports. It answers the server's requests (elicitation/create) through
-// [Client.Answer] and collects every notification on [Client.Notes].
+// Package mcptest is a scripted MCP client for tests, over Streamable HTTP
+// (an http.Handler behind an httptest server). It collects every notification
+// on [Client.Notes].
 package mcptest
 
 import (
@@ -86,10 +84,6 @@ type Client struct {
 	id atomic.Int64
 	// Notes receives every notification the server sends, in order.
 	Notes chan Message
-	// Requests receives every request the server sends, after Answer saw it.
-	Requests chan Message
-	// Answer answers a server request; ok false leaves it unanswered.
-	Answer func(Message) (result any, ok bool)
 }
 
 type transport interface {
@@ -99,7 +93,7 @@ type transport interface {
 }
 
 func newClient(t testing.TB) *Client {
-	return &Client{t: t, Notes: make(chan Message, 1024), Requests: make(chan Message, 64)}
+	return &Client{t: t, Notes: make(chan Message, 1024)}
 }
 
 // serverMessage handles a message the server sent that is not the response
@@ -107,21 +101,7 @@ func newClient(t testing.TB) *Client {
 func (c *Client) serverMessage(m Message) {
 	switch {
 	case m.IsRequest():
-		var res any
-		ok := false
-		if c.Answer != nil {
-			res, ok = c.Answer(m)
-		}
-		select {
-		case c.Requests <- m:
-		default:
-		}
-		if ok {
-			b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": res})
-			if err := c.tr.send(b); err != nil {
-				c.t.Errorf("answering %s: %v", m.Method, err)
-			}
-		}
+		c.t.Errorf("the server asked the client %s", m.Method)
 	case m.Method != "":
 		select {
 		case c.Notes <- m:
@@ -133,8 +113,6 @@ func (c *Client) serverMessage(m Message) {
 
 // Close ends the client's transport.
 func (c *Client) Close() { c.tr.close() }
-
-func key(id json.RawMessage) string { return strings.TrimSpace(string(id)) }
 
 // Request sends a request and waits for its response.
 func (c *Client) Request(method string, params any) Message {
@@ -150,13 +128,17 @@ type Pending struct {
 	err  error
 }
 
-// Wait waits for the response (up to a minute).
+// hungAfter ends a wait whose event never came: a backstop for a hung server, never a bound on how
+// long an answer may take on a loaded machine.
+const hungAfter = 5 * time.Minute
+
+// Wait waits for the response.
 func (p *Pending) Wait(t testing.TB) Message {
 	t.Helper()
 	select {
 	case <-p.done:
-	case <-time.After(time.Minute):
-		t.Fatalf("no response to request %d", p.ID)
+	case <-time.After(hungAfter):
+		t.Fatalf("no response to request %d after %s: hung", p.ID, hungAfter)
 	}
 	if p.err != nil {
 		t.Fatalf("request %d: %v", p.ID, p.err)
@@ -427,122 +409,3 @@ func (h *HTTP) send(msg []byte) error {
 }
 
 func (h *HTTP) close() { h.srv.Close() }
-
-// --- stdio ---
-
-// Stdio is the stdio side of a client.
-type Stdio struct {
-	c       *Client
-	w       *io.PipeWriter
-	wmu     sync.Mutex // writes; never held while delivering a response
-	mu      sync.Mutex
-	waiters map[string]chan Message
-	done    chan error
-	once    sync.Once
-}
-
-// NewStdio is a client of serve, which reads requests from r and writes
-// responses to w until r reaches EOF.
-func NewStdio(t testing.TB, serve func(ctx context.Context, r io.Reader, w io.Writer) error) (*Client, *Stdio) {
-	c := newClient(t)
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	s := &Stdio{c: c, w: inW, waiters: map[string]chan Message{}, done: make(chan error, 1)}
-	c.tr = s
-	go func() {
-		err := serve(context.Background(), inR, outW)
-		_ = outW.Close()
-		s.done <- err
-	}()
-	go s.read(outR)
-	t.Cleanup(s.close)
-	return c, s
-}
-
-func (s *Stdio) read(r io.Reader) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64<<10), 64<<20)
-	for sc.Scan() {
-		line := sc.Bytes()
-		if bytes.ContainsAny(bytes.TrimRight(line, "\r"), "\r\n") {
-			s.c.t.Errorf("a stdio message held a raw line break")
-		}
-		m, err := parse(line)
-		if err != nil {
-			s.c.t.Errorf("%v", err)
-			continue
-		}
-		if m.IsResponse() {
-			s.mu.Lock()
-			ch := s.waiters[key(m.ID)]
-			delete(s.waiters, key(m.ID))
-			s.mu.Unlock()
-			if ch != nil {
-				ch <- m
-			} else {
-				s.c.t.Errorf("response to no request: %s", line)
-			}
-			continue
-		}
-		// A request is answered on its own goroutine: the read loop must keep
-		// reading while the answer is written.
-		go s.c.serverMessage(m)
-	}
-	s.mu.Lock()
-	for k, ch := range s.waiters {
-		close(ch)
-		delete(s.waiters, k)
-	}
-	s.mu.Unlock()
-}
-
-func (s *Stdio) roundTrip(ctx context.Context, k string, msg []byte) (Message, error) {
-	ch := make(chan Message, 1)
-	s.mu.Lock()
-	s.waiters[k] = ch
-	s.mu.Unlock()
-	if err := s.send(msg); err != nil {
-		return Message{}, err
-	}
-	select {
-	case m, ok := <-ch:
-		if !ok {
-			return Message{}, errors.New("server closed stdout before answering")
-		}
-		return m, nil
-	case <-ctx.Done():
-		return Message{}, ctx.Err()
-	}
-}
-
-// Raw writes line as is and waits for the response with id (JSON text, such
-// as "7" or "null").
-func (s *Stdio) Raw(line, id string) Message {
-	s.c.t.Helper()
-	m, err := s.roundTrip(context.Background(), id, []byte(line))
-	if err != nil {
-		s.c.t.Fatalf("raw %q: %v", line, err)
-	}
-	return m
-}
-
-func (s *Stdio) send(msg []byte) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.w.Write(append(append([]byte(nil), msg...), '\n'))
-	return err
-}
-
-// CloseInput closes the server's stdin and waits for it to return.
-func (s *Stdio) CloseInput() error {
-	_ = s.w.Close()
-	select {
-	case err := <-s.done:
-		s.done <- err
-		return err
-	case <-time.After(time.Minute):
-		return errors.New("server did not return after EOF")
-	}
-}
-
-func (s *Stdio) close() { s.once.Do(func() { _ = s.CloseInput() }) }

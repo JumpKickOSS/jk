@@ -27,7 +27,6 @@ import cc.jumpkick.testing.LoopbackHttp;
 import cc.jumpkick.testing.MavenStub;
 import cc.jumpkick.testing.RepoRoot;
 import cc.jumpkick.testing.Symlinks;
-import cc.jumpkick.util.ToolUse;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -116,9 +115,6 @@ class LockClosuresTest {
         assertThat(planned.getFirst().token()).isEqualTo("lock-closure.deployment:" + repo.getFileName());
         assertThat(repo.getParent()).isEqualTo(ToolClosures.root(cas));
         assertThat(repo.getFileName().toString()).startsWith("lock-quarkus-deployment__");
-        // Every hand-out is a use the tools collector counts down from.
-        assertThat(ToolUse.ledger(cas.root().resolve("tools")).load())
-                .containsKey(ToolUse.key(ToolClosures.FAMILY, repo.getFileName().toString()));
         for (Map.Entry<Coordinate, byte[]> file : published.entrySet()) {
             Path linked = repo.resolve(MavenLayout.artifactPath(file.getKey()));
             assertThat(linked).as(file.getKey().toString()).hasBinaryContent(file.getValue());

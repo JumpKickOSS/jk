@@ -727,7 +727,9 @@ func TestDeadlineFor(t *testing.T) {
 // A large file that parses slowly gets more time than a small one: with a
 // scaled deadline a file a fixed one cuts short completes.
 func TestDeadlineScalesWithSize(t *testing.T) {
-	src := bigJava(1000) // ~160 KB, ~25 ms to parse on a 2026 desktop core
+	// ~1.3 MB, ~200 ms to parse on a 2026 desktop core: many ticks of Windows' thread clock, which
+	// moves every 15.6 ms.
+	src := bigJava(8000)
 	for _, tt := range []struct {
 		o       Options
 		partial bool

@@ -14,6 +14,7 @@ func TestClassify(t *testing.T) {
 		{"apache header", "Licensed under the Apache License, Version 2.0 (the \"License\");", "Apache-2.0"},
 		{"mit", "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software ... The above copyright notice and this permission notice shall be included in all\ncopies", "MIT"},
 		{"mit in markdown", "**Permission is hereby granted, free of charge, to any person obtaining a copy** of this. The above copyright notice and this\npermission notice shall be included in all", "MIT"},
+		{"mit naming its next paragraph", "Permission is hereby granted, free of charge, to any person obtaining a copy of this. The above copyright notice and this permission notice (including the next paragraph) shall be included in all", "MIT"},
 		{"bsd3", "Redistribution and use in source and binary forms, with or without\nmodification, are permitted provided that ...\n * Neither the name of Google Inc. nor", "BSD-3-Clause"},
 		{"bsd2", "Redistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n1. ...\n2. ...", "BSD-2-Clause"},
 		{"isc", "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.", "ISC"},

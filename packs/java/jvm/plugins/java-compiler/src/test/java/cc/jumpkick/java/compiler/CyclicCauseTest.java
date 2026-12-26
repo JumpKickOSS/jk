@@ -2,7 +2,6 @@
 package cc.jumpkick.java.compiler;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.time.Duration;
@@ -17,19 +16,6 @@ class CyclicCauseTest {
         outer.initCause(inner);
         inner.initCause(outer);
         return outer;
-    }
-
-    @Test
-    void a_cyclic_failure_with_no_cancel_in_it_is_not_a_cancel() {
-        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> CompileCancel.rethrowIfCancelled(cycle()));
-    }
-
-    @Test
-    void a_cancel_under_a_wrapper_is_still_found() {
-        CompileCancel.Cancelled cancelled = new CompileCancel.Cancelled();
-        assertThatThrownBy(
-                        () -> CompileCancel.rethrowIfCancelled(new RuntimeException(new RuntimeException(cancelled))))
-                .isSameAs(cancelled);
     }
 
     @Test

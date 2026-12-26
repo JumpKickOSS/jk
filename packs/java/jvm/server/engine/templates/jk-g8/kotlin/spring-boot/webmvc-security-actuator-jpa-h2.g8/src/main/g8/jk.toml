@@ -33,8 +33,10 @@ starter-test = "org.springframework.boot:spring-boot-starter-test"
 
 # `jk image`: the default base, a JRE of this project's `java`, and a JEP 514 AOT cache trained
 # with the image's own JVM.
+[image]
+name = "$name$"
+
 [java.image]
-name      = "$name$"
 aot-cache = true
 
 # Tests see every variable of your shell. Uncommented, this keeps them to these names: results

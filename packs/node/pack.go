@@ -26,6 +26,7 @@ const (
 	KindTest    = "node:test"
 	KindStage   = "node:stage"
 	KindCheck   = "node:check"
+	KindImage   = "node:image"
 )
 
 // StepKinds are the kinds the pack's plans use.
@@ -35,6 +36,7 @@ var StepKinds = []protocol.StepKindDecl{
 	{Kind: KindCheck, Label: "type-check", Stage: "check"},
 	{Kind: KindTest, Label: "test", Stage: "test"},
 	{Kind: KindStage, Label: "stage", Stage: "package"},
+	{Kind: KindImage, Label: "image", Stage: "package"},
 }
 
 // BakedEnv are the variables a front end's build bakes into what it writes (the frameworks'
@@ -89,6 +91,7 @@ type Pack struct {
 	// pending are the source snapshots of test actions planned and not yet collected, by root
 	// and action id: a run that passes records its snapshot as the member's last pass.
 	pending  map[string]*pendingPass
+	names    map[string]roundNames // by root, those of the last round of reads (packageNames)
 	versions versionCache
 	// tsHost is the TypeScript host's program, written under cacheDir at describe ("" with no
 	// cache directory: type-checks then run as their scripts).
@@ -97,6 +100,12 @@ type Pack struct {
 	tsHostErr error
 	// budget is what the daemon's workers may use (pack/describe): it sizes the host's ceiling.
 	budget int64
+}
+
+// roundNames are a workspace's members by package name, as one round of member/read found them.
+type roundNames struct {
+	round string
+	ids   map[string]protocol.WorkspaceMember
 }
 
 func memberKey(root, id string) string { return root + "\x00" + id }
@@ -136,7 +145,7 @@ func New(opts Options) *Pack {
 	if opts.Index == nil {
 		opts.Index = HTTPIndex{}
 	}
-	return &Pack{opts: opts, members: map[string]*member{}, pending: map[string]*pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
+	return &Pack{opts: opts, members: map[string]*member{}, names: map[string]roundNames{}, pending: map[string]*pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
 // Serve speaks the pack contract on rwc (the daemon's in-process host registration).
@@ -300,7 +309,7 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	if m.label == "" {
 		m.label = filepath.Base(in.Dir)
 	}
-	deps, wsDiag := placeInWorkspace(m, in)
+	deps, wsDiag := p.placeInWorkspace(m, in)
 	if wsDiag != nil {
 		res.Diagnostics = append(res.Diagnostics, *wsDiag)
 	}
@@ -327,6 +336,9 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 		res.Version = pj.Version
 	}
 	res.Toolchains = []protocol.ToolchainRequest{{Kind: Kind, Request: req}}
+	if m.builds(want{build: true}) {
+		res.Builds = []protocol.BuiltDir{{Dir: m.out.Dir, By: fmt.Sprintf("the %q script of package.json", m.buildScript())}}
+	}
 	for _, w := range warn {
 		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: w, Code: "node:unsupported", ManifestKey: PackName})
 	}

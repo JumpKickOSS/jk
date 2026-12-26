@@ -11,23 +11,18 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.OutputStreamWriter;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,13 +33,8 @@ class FileLocksTest {
     void a_hold_refuses_a_second_taker_until_it_closes(@TempDir Path dir) throws Exception {
         Path lock = dir.resolve("state/build.lock");
         FileLocks.Hold first = (FileLocks.Hold) FileLocks.tryHold(lock);
-        first.write("pid=1\n\n[java]\nbuild=7\n");
         assertThat(FileLocks.tryHold(lock)).as("held").isInstanceOf(FileLocks.Held.class);
-        assertThat(FileLocks.describeHolder(lock)).contains("build=7");
         first.close();
-        assertThat(FileLocks.describeHolder(lock))
-                .as("the description leaves with the hold")
-                .isEmpty();
         FileLocks.Probe second = FileLocks.tryHold(lock);
         assertThat(second).isInstanceOf(FileLocks.Hold.class);
         ((FileLocks.Hold) second).close();
@@ -138,87 +128,8 @@ class FileLocksTest {
         assertThat(probeFromAnotherProcess(lock)).isEqualTo("free");
     }
 
-    /** Describing the holder must not open a second channel: that close drops the POSIX lock. */
-    @Test
-    void describing_the_holder_keeps_the_os_lock(@TempDir Path dir) throws Exception {
-        Path lock = dir.resolve("build.lock");
-        FileLocks.Hold hold = (FileLocks.Hold) FileLocks.tryHold(lock);
-        hold.write("pid=1\n\n[java]\nbuild=7\n");
-        try {
-            assertThat(FileLocks.describeHolder(lock)).contains("build=7");
-            assertThat(probeFromAnotherProcess(lock)).isEqualTo("held");
-        } finally {
-            hold.close();
-        }
-        assertThat(probeFromAnotherProcess(lock)).isEqualTo("free");
-    }
-
     /**
-     * A thread describing the holder while another takes the lock must not drop that thread's POSIX
-     * lock by closing a descriptor of its own. The take is made while the describer is inside its read
-     * of the file, widened by a large file: a describer that opened the file with no JVM lock held
-     * closed it after the take and released the new hold. A forked judge probes after each take.
-     */
-    @Test
-    @DisabledOnOs(OS.WINDOWS)
-    void describing_the_holder_while_another_thread_takes_the_lock_keeps_the_os_lock(@TempDir Path dir)
-            throws Exception {
-        Path lock = Files.createFile(dir.resolve("build.lock"));
-        byte[] large = new byte[LARGE_DESCRIPTION];
-        Arrays.fill(large, (byte) 'x');
-        Process judge = start(javaCommand(ProbeLoopMain.class, lock.toString()));
-        try (BufferedReader answers =
-                        new BufferedReader(new InputStreamReader(judge.getInputStream(), StandardCharsets.UTF_8));
-                Writer probes = new OutputStreamWriter(judge.getOutputStream(), StandardCharsets.UTF_8)) {
-            int caught = 0;
-            for (int attempt = 0; caught < 5; attempt++) {
-                assertThat(attempt)
-                        .as("takes made while the describer was reading")
-                        .isLessThan(100);
-                Files.write(lock, large); // no hold is open, so this descriptor's close drops nothing
-                Thread describer = Thread.ofPlatform().daemon().start(() -> FileLocks.describeHolder(lock));
-                if (!seenReadingTheFile(describer)) continue; // finished unseen; no take was made
-                FileLocks.Hold hold = takeWhileDescribed(lock);
-                try {
-                    describer.join(Duration.ofSeconds(10));
-                    probes.write("probe\n");
-                    probes.flush();
-                    assertThat(answers.readLine())
-                            .as("judge's view after take " + caught)
-                            .isEqualTo("held");
-                } finally {
-                    hold.close();
-                }
-                caught++;
-            }
-        } finally {
-            judge.destroy();
-            judge.waitFor();
-        }
-    }
-
-    /** Bytes in the lock file, so that {@link #seenReadingTheFile} catches the describer reading. */
-    private static final int LARGE_DESCRIPTION = 32 << 20;
-
-    /**
-     * Whether {@code describer} was seen inside {@link Files#readString} before it finished: a take
-     * made after that comes before the read's close.
-     */
-    private static boolean seenReadingTheFile(Thread describer) {
-        while (describer.isAlive()) {
-            for (StackTraceElement frame : describer.getStackTrace()) {
-                if (frame.getClassName().equals(Files.class.getName())
-                        && frame.getMethodName().equals("readString")) {
-                    return true;
-                }
-            }
-            Thread.onSpinWait();
-        }
-        return false;
-    }
-
-    /**
-     * An interrupted thread taking, describing, writing and closing a hold must not close the
+     * An interrupted thread taking and closing a hold must not close the
      * channel: on every platform that releases the lock while the holder still believes it holds it.
      * The forked process is the judge, and the caller's interrupt survives each call.
      */
@@ -229,8 +140,6 @@ class FileLocksTest {
         Thread.currentThread().interrupt();
         try {
             hold = (FileLocks.Hold) FileLocks.tryHold(lock);
-            hold.write("pid=1\n\n[java]\nbuild=7\n");
-            FileLocks.describeHolder(lock);
             assertThat(Thread.currentThread().isInterrupted())
                     .as("the interrupt is kept")
                     .isTrue();
@@ -239,7 +148,6 @@ class FileLocksTest {
         }
         try {
             assertThat(probeFromAnotherProcess(lock)).isEqualTo("held");
-            assertThat(FileLocks.describeHolder(lock)).contains("build=7");
         } catch (Throwable failed) {
             hold.close();
             throw failed;
@@ -250,85 +158,7 @@ class FileLocksTest {
         } finally {
             Thread.interrupted();
         }
-        assertThat(FileLocks.describeHolder(lock))
-                .as("an interrupted close still empties the description")
-                .isEmpty();
         assertThat(probeFromAnotherProcess(lock)).isEqualTo("free");
-    }
-
-    /**
-     * Describers interrupted at any point of their read never close the channel an open hold lives
-     * on. The forked process is the judge.
-     */
-    @Test
-    void interrupting_a_describer_keeps_a_hold(@TempDir Path dir) throws Exception {
-        Path lock = dir.resolve("build.lock");
-        FileLocks.Hold hold = (FileLocks.Hold) FileLocks.tryHold(lock);
-        try {
-            hold.write("pid=1\nbuild=7\n" + "x".repeat(32 * 1024));
-            interruptDescribers(lock, Duration.ofMillis(300));
-            assertThat(probeFromAnotherProcess(lock)).isEqualTo("held");
-            hold.write("pid=1\n\n[java]\nbuild=8\n");
-        } finally {
-            hold.close();
-        }
-    }
-
-    /** As {@link #interrupting_a_describer_keeps_a_hold}, while a body runs under the lock. */
-    @Test
-    void interrupting_a_describer_keeps_the_lock_a_body_runs_under(@TempDir Path dir) throws Exception {
-        Path lock = Files.writeString(dir.resolve("build.lock"), "x".repeat(32 * 1024));
-        String seen = FileLocks.withLock(lock, () -> {
-            interruptDescribers(lock, Duration.ofMillis(300));
-            return probeFromAnotherProcess(lock);
-        });
-        assertThat(seen).isEqualTo("held");
-    }
-
-    /**
-     * Four threads describe the holder for {@code duration} while a fifth interrupts each one whenever
-     * it runs rather than waits, which is when it is reading through the lock's channel.
-     */
-    private static void interruptDescribers(Path lock, Duration duration) {
-        AtomicBoolean stop = new AtomicBoolean();
-        AtomicBoolean described = new AtomicBoolean();
-        List<Thread> describers = new ArrayList<>();
-        for (int i = 0; i < 4; i++) {
-            describers.add(Thread.ofPlatform().daemon().start(() -> {
-                while (!stop.get()) {
-                    Thread.interrupted();
-                    FileLocks.describeHolder(lock);
-                }
-            }));
-        }
-        Thread interrupter = Thread.ofPlatform().daemon().start(() -> {
-            while (!described.get()) {
-                for (Thread describer : describers) {
-                    if (describer.getState() == Thread.State.RUNNABLE) describer.interrupt();
-                }
-                Thread.onSpinWait();
-            }
-        });
-        try {
-            Thread.sleep(duration);
-            stop.set(true);
-            for (Thread describer : describers) describer.join(Duration.ofSeconds(10));
-            described.set(true);
-            interrupter.join(Duration.ofSeconds(10));
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError(interrupted);
-        }
-    }
-
-    /** {@link FileLocks#tryHold} until it holds; the describer's brief turns under the JVM lock refuse it. */
-    private static FileLocks.Hold takeWhileDescribed(Path lock) {
-        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-        while (System.nanoTime() < deadline) {
-            if (FileLocks.tryHold(lock) instanceof FileLocks.Hold hold) return hold;
-            Thread.onSpinWait();
-        }
-        throw new AssertionError("never took " + lock);
     }
 
     /** A hold and a fold on one file from one JVM share the channel: the fold runs under the hold. */

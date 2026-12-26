@@ -28,6 +28,7 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)) |
 | `[java.managed-dependencies]`, `[java.repositories]` | Managed versions, repositories |
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |
+| `[java.nullness]` | Null checks at compile time (JSpecify, Error Prone, NullAway). Sources a build step wrote are not checked, so a generator needs no `exclude` |
 | `[java.build]` | `extra-src` (more source roots), `include-src` and `exclude-src` (which main sources compile, below) |
 | `[java.jar]` | `exclude`: globs over entry names the jar leaves out (the jar plugin's `<excludes>`, Gradle's `jar { exclude(…) }`) |
 | `[java.application]` | `main` (what `jk run` starts), `jvm-args`, `assembly`, `lib-dir` |
@@ -54,11 +55,12 @@ harness's error, not the core's.
 
 ## The split tables
 
-`[test]`, `[publish]` and `[format]` are split: what any language has stays in the core table,
-the JVM's half goes in `[java.test]`, `[java.publish]`, `[java.format]`. A key in the wrong half is
+`[test]`, `[publish]`, `[format]` and `[image]` are split: what any language has stays in the core
+table, the JVM's half goes in `[java.test]`, `[java.publish]`, `[java.format]`, `[java.image]`. A key in the wrong half is
 an error that names where it goes. Examples: `[test] suites`, `env`, `quarantine` are core;
 `[java.test] jvm-args` is Java's. `[publish] sign`, `key-file`, `sbom`, `provenance` are core;
-`[java.publish] repository`, `licenses`, `scm` are Java's.
+`[java.publish] repository`, `licenses`, `scm` are Java's. `[image] base`, `registry`, `platforms` are
+core; `[java.image] main`, `aot-cache` are Java's.
 
 ## The lock
 
@@ -76,7 +78,7 @@ group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versio
 | `[profiles.<name>]` (with `[profiles.<name>.java]`) | every profile the root declares; one the member declares too is merged (`env` and `jvm-args` add, a name both set takes the root's value; the root's `javac` wins) |
 | `[test.suites.<name>]` | every suite the root declares; a member may add `env`, `jvm-args`, `system-properties` or a `timeout` to one, not change which tests it claims |
 | `[publish]` with `[java.publish]` | the root's whole table when the member writes none, except `skip` |
-| `[java.image]` | the registry facts (registry, base, user, env, labels, tag, platforms), never the image's name, entry point or ports |
+| `[image]` with `[java.image]` | the facts of all its images (registry, tag, base, user, env, labels, platforms, engine, `aot-cache`, `referrers`, `sigstore`), never the image's name, entry point or ports |
 | `[env] scope` | the root's when the member names none (`require`, `optional` and `vars` stay the root's) |
 
 ## What is missing
@@ -87,6 +89,5 @@ group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versio
   `[guards]` and `[audit]`. The core reads one lane key itself, `[format] enforce`.
 - No harness applies `[profiles.<name>]` yet: `-p` is checked against the root and sent, nothing
   more.
-- `[java.application] lib-versions = false` is not applied.
 - Error positions from the Java harness's model refer to its internal translated text, not your
   file (`docs/manifest.md`, "The Java pack's edge").

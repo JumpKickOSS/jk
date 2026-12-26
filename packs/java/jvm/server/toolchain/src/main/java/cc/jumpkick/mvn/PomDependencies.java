@@ -47,6 +47,7 @@ public final class PomDependencies {
             List<Pom.Dep> processorPaths,
             @Nullable List<Dependency> hoisted,
             Predicate<String> pluginPlatform,
+            PomAggregators aggregators,
             Set<String> platformSupplied,
             Set<String> bomSupplied,
             Set<String> reactorSupplied) {
@@ -83,7 +84,7 @@ public final class PomDependencies {
                             .orElse(false)) {
                 reactorSupplied.add(declared.dep().module());
             }
-            mapDependency(declared.dep(), byScope, report);
+            mapDependency(declared.dep(), aggregators, byScope, report);
         }
         mapManagement(mgmt, byScope, report, hoisted, pluginPlatform);
         managedBy.forEach((source, modules) ->
@@ -95,8 +96,12 @@ public final class PomDependencies {
         return byScope;
     }
 
-    private static void mapDependency(Pom.Dep dep, Map<Scope, List<Dependency>> byScope, ImportReport.Builder report) {
-        DependencyMapping.map(dep, report)
+    private static void mapDependency(
+            Pom.Dep dep,
+            PomAggregators aggregators,
+            Map<Scope, List<Dependency>> byScope,
+            ImportReport.Builder report) {
+        DependencyMapping.map(dep, aggregators, report)
                 .ifPresent(mapped -> byScope.computeIfAbsent(mapped.scope(), s -> new ArrayList<>())
                         .add(mapped.dependency()));
     }
@@ -198,7 +203,7 @@ public final class PomDependencies {
             if (DependencyMapping.unmappedType(dep) != null || !seen.add(dep.module())) continue;
             Dependency row = ExclusionMapping.apply(
                     Dependency.of(
-                            dep.artifactId(),
+                            DependencyMapping.handle(dep),
                             dep.module(),
                             VersionSelector.parse(dep.version().trim())),
                     dep,

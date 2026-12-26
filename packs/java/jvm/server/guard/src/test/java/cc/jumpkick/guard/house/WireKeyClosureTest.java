@@ -3,8 +3,8 @@ package cc.jumpkick.guard.house;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.guard.api.Blank;
-import cc.jumpkick.guard.api.Text;
+import cc.jumpkick.host.CodeText;
+import cc.jumpkick.testing.RepoText;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -44,23 +44,11 @@ class WireKeyClosureTest {
     /** The scripts jk runs inside Gradle, whose output jk decodes. */
     private static final String GRADLE_SCRIPTS = "**/src/main/resources/**/*.gradle";
 
-    /**
-     * The one read written by tests alone: {@code sourceOutput} is a field of the Java compiler's
-     * spec-file entry (JavaIncrementalCompiler), which nothing but its tests calls. It goes with
-     * that entry.
-     */
-    private static final String PLUGIN_SPEC =
-            "shared/plugin-sdk/src/main/java/cc/jumpkick/plugin/protocol/PluginSpec.java:";
-
     @Test
     void every_json_key_read_is_written_somewhere_in_the_tree() {
-        Text text = HouseTree.checkout();
+        RepoText text = HouseTree.checkout();
         assertThat(reads(text).keySet()).as("keys read by literal").hasSizeGreaterThan(40);
-        List<String> orphans = new ArrayList<>(orphans(text));
-        assertThat(orphans.removeIf(site -> site.startsWith("\"sourceOutput\" at " + PLUGIN_SPEC)))
-                .as("the exception for sourceOutput is deleted once nothing needs it")
-                .isTrue();
-        assertThat(orphans)
+        assertThat(orphans(text))
                 .as("each reads a JSON key nothing in the tree writes: delete the read, or spell it as its writer does")
                 .isEmpty();
     }
@@ -96,11 +84,11 @@ class WireKeyClosureTest {
     }
 
     /** Each key read and never written, with where it is read. */
-    private static List<String> orphans(Text text) {
+    private static List<String> orphans(RepoText text) {
         Set<String> writes = new LinkedHashSet<>();
-        for (String rel : HouseTree.mainJava(text)) writtenKeys(text.blanked(rel, Blank.NONE), writes);
+        for (String rel : HouseTree.mainJava(text)) writtenKeys(text.blanked(rel, CodeText.Blank.NONE), writes);
         for (String rel : text.files(GRADLE_SCRIPTS)) {
-            Matcher entry = GROOVY_ENTRY.matcher(text.blanked(rel, Blank.COMMENTS));
+            Matcher entry = GROOVY_ENTRY.matcher(text.blanked(rel, CodeText.Blank.COMMENTS));
             while (entry.find()) writes.add(entry.group(1) == null ? entry.group(2) : entry.group(1));
         }
         List<String> out = new ArrayList<>();
@@ -111,9 +99,9 @@ class WireKeyClosureTest {
     }
 
     /** Every key read by literal, with a "file:line" per file that reads it. */
-    private static Map<String, List<String>> reads(Text text) {
+    private static Map<String, List<String>> reads(RepoText text) {
         Map<String, List<String>> out = new TreeMap<>();
-        for (String rel : HouseTree.mainJava(text)) readKeys(rel, text.blanked(rel, Blank.NONE), out);
+        for (String rel : HouseTree.mainJava(text)) readKeys(rel, text.blanked(rel, CodeText.Blank.NONE), out);
         return out;
     }
 

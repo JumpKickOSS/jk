@@ -32,10 +32,6 @@ public final class GlobalConfig {
 
     private GlobalConfig() {}
 
-    public static final UserConfigTable CREDENTIALS = UserConfigTable.of("credentials");
-
-    static final UserConfigTable.Key CREDENTIALS_STORE = CREDENTIALS.key("store");
-
     public static final UserConfigTable RELEASE = UserConfigTable.of("release");
 
     private static final UserConfigTable.Key RELEASE_TRUSTED_KEYS = RELEASE.key("trusted-keys");
@@ -50,26 +46,6 @@ public final class GlobalConfig {
     public static final UserConfigTable IMPORT = UserConfigTable.of("import");
 
     private static final UserConfigTable.Key IMPORT_ENV = IMPORT.key("env");
-
-    /**
-     * {@code [credentials] store}: where {@code jk repo login} and {@code jk auth login} keep a
-     * secret ({@code keychain} or {@code file}), as written. Empty when unset.
-     *
-     * <p>Strict, like every reader that decides what a request carries: a file that does not parse
-     * is a {@link UserConfigParseException}, never "unset". Read leniently, a broken file would turn
-     * {@code store = "keychain"} into the default and let a login write its secret to the file the
-     * user ruled out.
-     *
-     * @throws UserConfigParseException when the file exists and is not valid TOML
-     */
-    public static Optional<String> credentialsStore() {
-        return credentialsStore(JkDirs.userConfigFile());
-    }
-
-    /** As {@link #credentialsStore()} against an explicit config file. */
-    public static Optional<String> credentialsStore(Path configFile) {
-        return parseConfig(configFile).flatMap(CREDENTIALS_STORE::string).map(String::strip);
-    }
 
     /** {@code [release] trusted-keys}: base64 RSA SPKI keys extending built-in release trust. */
     public static List<String> releaseTrustedKeys() {

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/protocol"
 )
@@ -148,7 +149,7 @@ var readsValued atomic.Int64
 // listings remembers listing tokens by directory and exception list while the directory's stamp
 // holds and is past its racy window: an entry added or removed moves the stamp, so a lookup of an
 // unchanged directory costs a stat.
-var listings sync.Map // string -> stampedDigest
+var listings sync.Map // string -> filesum.Entry
 
 // listingsRead counts the directories listing tokens were read from (tests).
 var listingsRead atomic.Int64
@@ -158,14 +159,14 @@ func listingToken(abs string, except []string) string {
 	key := abs + "\x00" + strings.Join(except, "\x00")
 	st, fi, err := fstamp.Stat(abs)
 	if err == nil && fi.IsDir() {
-		if v, ok := listings.Load(key); ok && v.(stampedDigest).stamp == st {
-			return v.(stampedDigest).digest
+		if v, ok := listings.Load(key); ok && v.(filesum.Entry).Stamp == st {
+			return v.(filesum.Entry).Digest
 		}
 	}
 	tok := readListing(abs, except)
-	if err == nil && fi.IsDir() && !st.Racy(time.Now(), windowOf(st)) {
+	if err == nil && fi.IsDir() && !st.Racy(time.Now(), filesum.WindowOf(st)) {
 		if after, _, err := fstamp.Stat(abs); err == nil && after == st {
-			listings.Store(key, stampedDigest{stamp: st, digest: tok})
+			listings.Store(key, filesum.Entry{Stamp: st, Digest: tok})
 		}
 	}
 	return tok

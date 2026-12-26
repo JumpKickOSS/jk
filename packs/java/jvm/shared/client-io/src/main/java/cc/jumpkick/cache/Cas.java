@@ -4,7 +4,6 @@ package cc.jumpkick.cache;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
-import cc.jumpkick.util.AccessLedger;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -17,7 +16,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
-import org.jspecify.annotations.Nullable;
 
 /**
  * SHA-256-keyed content-addressed store ({@code <root>/sha256/AB/CD/<rest>}). Atomic writes;
@@ -53,25 +51,8 @@ public final class Cas {
 
     private final Path root;
 
-    private final @Nullable AccessLedger ledger;
-
     public Cas(Path root) {
         this.root = Objects.requireNonNull(root, "root");
-        this.ledger = null;
-    }
-
-    private Cas(Path root, AccessLedger ledger) {
-        this.root = root;
-        this.ledger = ledger;
-    }
-
-    /**
-     * A CAS that records each blob it is asked for in the access ledger kept under {@code root}, which
-     * says how often a blob is reached for and not only how old it is.
-     */
-    public static Cas tracked(Path root) {
-        Objects.requireNonNull(root, "root");
-        return new Cas(root, AccessLedger.at(root.resolve(".access")));
     }
 
     public Path root() {
@@ -89,16 +70,10 @@ public final class Cas {
      */
     public Path pathFor(String sha256Hex) {
         String hex = lowerHex(sha256Hex);
-        if (ledger != null) ledger.touch(useKey(hex));
         return root.resolve("sha256")
                 .resolve(hex.substring(0, 2))
                 .resolve(hex.substring(2, 4))
                 .resolve(hex.substring(4));
-    }
-
-    /** The ledger key of the blob with {@code sha256Hex}. */
-    static String useKey(String sha256Hex) {
-        return "cas:" + sha256Hex;
     }
 
     /** {@code sha256Hex} lowercased; refused unless it is at least 4 hex digits. */

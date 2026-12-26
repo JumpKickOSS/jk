@@ -134,11 +134,6 @@ public final class BuildLayout {
         return moduleTargetDir(moduleRoot);
     }
 
-    /** Where the module's plugin steps and commands keep their scratch: {@code <target>/plugin/}. */
-    public Path pluginDir() {
-        return moduleTargetDir().resolve("plugin");
-    }
-
     /** {@code <module>/target/} — the one rule, for callers that hold only the module directory. */
     public static Path moduleTargetDir(Path moduleRoot) {
         return moduleRoot.toAbsolutePath().normalize().resolve(TARGET);
@@ -231,19 +226,9 @@ public final class BuildLayout {
         };
     }
 
-    /** {@code target/site/} — generated documentation and report sites. */
-    public Path siteDir() {
-        return buildDir().resolve("site");
-    }
-
     /** {@code target/jacoco.exec} — the JaCoCo agent's execution data. */
     public Path jacocoExec() {
         return buildDir().resolve("jacoco.exec");
-    }
-
-    /** {@code target/site/jacoco/} — the JaCoCo report: {@code index.html}, {@code jacoco.xml}. */
-    public Path jacocoReportDir() {
-        return siteDir().resolve("jacoco");
     }
 
     // Note: target/jk-results.md deliberately has no helper here. The real contract is
@@ -296,7 +281,7 @@ public final class BuildLayout {
         return Os.isWindows() ? name + ".exe" : name;
     }
 
-    /** {@code <artifactDir>/<artifact>.oci.tar} — default Jib OCI tarball. */
+    /** {@code <artifactDir>/<artifact>.oci.tar} — default image archive. */
     public Path ociImageTar() {
         return artifactDir().resolve(artifact + ".oci.tar");
     }

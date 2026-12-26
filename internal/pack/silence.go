@@ -6,6 +6,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/webreq"
 )
 
 // silentAfter is how long a streaming call to a pack host (deps/resolve, plan/actions) may go
@@ -92,7 +94,7 @@ func (c *callWatch) silence(now time.Time) (time.Duration, string) {
 		fs = append(fs, f)
 	}
 	sort.Slice(fs, func(i, j int) bool { return fs[i].since.Before(fs[j].since) })
-	s := "it waits on GET " + redactURL(fs[0].url) + " (for " + now.Sub(fs[0].since).Round(time.Second).String() + ")"
+	s := "it waits on GET " + webreq.Redact(fs[0].url) + " (for " + now.Sub(fs[0].since).Round(time.Second).String() + ")"
 	if len(fs) > 1 {
 		s += fmt.Sprintf(" and %d other registry requests", len(fs)-1)
 	}

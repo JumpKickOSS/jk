@@ -76,8 +76,7 @@ public final class Freezer {
             return new Result(
                     "jk-guards.toml did not load: " + load.errors().get(0).render(), 0, 0, 0);
         if (retire) {
-            if (load.rules().rule(ruleId).isPresent()
-                    || GuardSuites.declaredIdsInSource(root).contains(ruleId))
+            if (load.rules().rule(ruleId).isPresent())
                 return new Result(
                         "`" + ruleId + "` is still declared; remove the rule first, then retire its baseline entries",
                         0,
@@ -91,11 +90,6 @@ public final class Freezer {
             return new Result(null, dropped, after.entryCount(), 0);
         }
         Rule rule = load.rules().rule(ruleId).orElse(null);
-        if (rule == null) {
-            GuardSuites.Located guard =
-                    GuardSuites.declaredAcrossWorkspace(root).get(ruleId);
-            if (guard != null) rule = GuardSuites.rule(guard.declared(), root, guard.module());
-        }
         if (rule == null)
             return new Result(
                     "no rule `" + ruleId + "` in jk-guards.toml; ids are "
@@ -151,7 +145,7 @@ public final class Freezer {
                         baseline.entryCount(),
                         0);
             }
-            String slice = LaneRun.sliceOf(lane, rule, ctx.module());
+            String slice = LaneRun.sliceOf(lane, ctx.module());
             Reconciliation rec = Reconciliation.of(
                     ruleId, current, e.observations(), e.population(), slice, Evaluators.toleranceOf(rule));
             String shrunk = rec.scopeShrunk();

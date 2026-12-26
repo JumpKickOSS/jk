@@ -2,7 +2,6 @@ package graphsvc
 
 import (
 	"io/fs"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/srctree"
 )
 
 // entry is one file found by a walk.
@@ -20,10 +20,6 @@ type entry struct {
 	write int64 // its last write (fstamp.Stamp.Changed), Unix nanoseconds, for the racy rule
 }
 
-// OutputDir is the workspace root's directory jkd writes build outputs under
-// (<root>/target/<member>/): never walked.
-const OutputDir = "target"
-
 // skipped is a file a walk left out that it reports: one over MaxFileBytes. The caller decides
 // which could hold facts.
 type skipped struct {
@@ -32,14 +28,6 @@ type skipped struct {
 }
 
 const reasonTooBig = "over the size bound"
-
-// forgeDirs are the hidden directories a walk enters: a forge's workflows, templates and owners
-// live there, and the outline tier reads them.
-var forgeDirs = map[string]bool{".github": true, ".gitlab": true}
-
-// hidden reports whether a walk leaves the directory named name out: a dot directory but a
-// forge's.
-func hidden(name string) bool { return strings.HasPrefix(name, ".") && !forgeDirs[name] }
 
 // walkOpts are what a walk leaves out besides hidden directories and ignored paths.
 type walkOpts struct {
@@ -52,7 +40,7 @@ type walkOpts struct {
 }
 
 // walk lists the regular files under root (workspace-relative slash paths) that are the
-// project's sources: no hidden directory (but a forge's, forgeDirs), not the root's OutputDir, no
+// project's sources: no hidden directory (but a forge's, srctree.Hidden), not the root's srctree.OutputDir, no
 // directory a pack names (o.packSkip), no path the project's ignore files name, no symbolic link,
 // nothing over MaxFileBytes, nothing under o.state. It also returns the files over MaxFileBytes
 // (answers count those as unread rather than pretend they are not there) and the ignore rules it
@@ -69,14 +57,11 @@ type walkOpts struct {
 // The directories of one depth are read at once, on every core: a graph question walks the
 // workspace before it is answered, and the stat of every file is most of that. The rules that
 // decide a path are its ancestors', all of them read a depth before it.
-func walk(root string, o walkOpts) (map[string]entry, []skipped, ignores, error) {
-	ign := ignores{}
-	if g := readGitignore(filepath.Join(root, ".git", "info", "exclude")); len(g) > 0 {
-		ign["."] = g
-	}
-	if g := readGitignore(filepath.Join(root, ".gitignore")); len(g) > 0 {
-		ign["."] = append(ign["."], g...)
-	}
+func walk(root string, o walkOpts) (map[string]entry, []skipped, srctree.Ignores, error) {
+	ign := srctree.Ignores{}
+	ign.Add(".", readText(filepath.Join(root, ".git", "info", "exclude")))
+	ign.Add(".", readText(filepath.Join(root, srctree.IgnoreFile)))
+	type sub struct{ path, rules string } // rules: its own ignore file's text
 	type found struct {
 		path string
 		e    entry
@@ -85,8 +70,7 @@ func walk(root string, o walkOpts) (map[string]entry, []skipped, ignores, error)
 	type listing struct {
 		files []found
 		left  []skipped
-		dirs  []string
-		rules map[string]gitignore // of those dirs that have an ignore file of their own
+		dirs  []sub
 		err   error
 	}
 	out := map[string]entry{}
@@ -107,23 +91,13 @@ func walk(root string, o walkOpts) (map[string]entry, []skipped, ignores, error)
 					rel = dir + "/" + name
 				}
 				if d.IsDir() {
-					if hidden(name) || p == o.state || rel == OutputDir || o.packSkip != nil && o.packSkip(rel, name) || ign.match(rel, true) {
+					if srctree.Hidden(name) || p == o.state || rel == srctree.OutputDir || o.packSkip != nil && o.packSkip(rel, name) || ign.Match(rel, true) {
 						continue
 					}
-					g := readGitignore(filepath.Join(p, ".gitignore"))
-					if len(g) == 0 && ign.emptied(rel) {
-						continue // every path inside is ignored (dir/**), and none is taken back
-					}
-					if len(g) > 0 {
-						if l.rules == nil {
-							l.rules = map[string]gitignore{}
-						}
-						l.rules[rel] = g
-					}
-					l.dirs = append(l.dirs, rel)
+					l.dirs = append(l.dirs, sub{rel, readText(filepath.Join(p, srctree.IgnoreFile))})
 					continue
 				}
-				if !d.Type().IsRegular() || ign.match(rel, false) {
+				if !d.Type().IsRegular() || ign.Match(rel, false) {
 					continue
 				}
 				info, err := d.Info()
@@ -146,8 +120,12 @@ func walk(root string, o walkOpts) (map[string]entry, []skipped, ignores, error)
 				out[f.path] = f.e
 			}
 			left = append(left, l.left...)
-			depth = append(depth, l.dirs...)
-			maps.Copy(ign, l.rules)
+			for _, d := range l.dirs {
+				if !ign.Add(d.path, d.rules) && ign.Emptied(d.path) {
+					continue // every path inside is ignored (dir/**), and none is taken back
+				}
+				depth = append(depth, d.path)
+			}
 		}
 	}
 	return out, left, ign, nil
@@ -157,6 +135,12 @@ func walk(root string, o walkOpts) (map[string]entry, []skipped, ignores, error)
 func entryOf(p string, info fs.FileInfo) entry {
 	st := fstamp.Of(p, info)
 	return entry{size: info.Size(), mod: st.Fold(), write: st.Changed().UnixNano()}
+}
+
+// readText is the file at p; "" when it cannot be read.
+func readText(p string) string {
+	b, _ := os.ReadFile(p)
+	return string(b)
 }
 
 // unreadOf is what answers must count as unread of the files the walk left out: the claimed ones
@@ -174,168 +158,6 @@ func unreadOf(root string, left []skipped, claimed func(string) bool) []graph.Un
 	}
 	slices.SortFunc(out, func(a, b graph.UnreadFile) int { return strings.Compare(a.Path, b.Path) })
 	return out
-}
-
-// ignores are the .gitignore rules found so far, by the slash directory they apply under ("."
-// for the root).
-type ignores map[string]gitignore
-
-// match reports whether rel (a directory when dir) is ignored: the rules of every directory
-// above it, from the root down, the last matching rule deciding. Directories are pruned as the
-// walk meets them, so a path's own rules are enough.
-func (ig ignores) match(rel string, dir bool) bool {
-	if len(ig) == 0 {
-		return false
-	}
-	ignored := false
-	try := func(base, sub string) {
-		if g := ig[base]; len(g) > 0 {
-			if m, neg := g.decide(sub, dir); m {
-				ignored = !neg
-			}
-		}
-	}
-	try(".", rel)
-	for i := 0; i < len(rel); i++ {
-		if rel[i] == '/' {
-			try(rel[:i], rel[i+1:])
-		}
-	}
-	return ignored
-}
-
-// ignored reports whether the workspace path p (a file) is one the rules a walk read leave out:
-// it, or a directory above it, is ignored. Those rules are every ignore file of a directory the
-// walk entered, which are all a path's ancestors up to the first ignored one.
-func (ig ignores) ignored(p string) bool {
-	for i := 0; i < len(p); i++ {
-		if p[i] == '/' && (ig.match(p[:i], true) || ig.emptied(p[:i]) && len(ig[p[:i]]) == 0) {
-			return true
-		}
-	}
-	return ig.match(p, false)
-}
-
-// emptied reports whether every path inside the directory rel is ignored by the rules found so
-// far and none of them takes a path back (no negation applies there): "dir/**" or "dir/*", which
-// leave the directory itself unignored. The directory's own .gitignore is not among them: the
-// walk asks only when it has none.
-func (ig ignores) emptied(rel string) bool {
-	if len(ig) == 0 {
-		return false
-	}
-	neg := func(base string) bool {
-		return slices.ContainsFunc(ig[base], func(r ignoreRule) bool { return r.neg })
-	}
-	if neg(".") {
-		return false
-	}
-	for i := 0; i < len(rel); i++ {
-		if rel[i] == '/' && neg(rel[:i]) {
-			return false
-		}
-	}
-	// A name no rule can spell but a wildcard: matched only by a rule for every path inside.
-	return ig.match(rel+"/\x00", false)
-}
-
-// gitignore is one .gitignore file's rules, as git reads them: name and path globs (a [!…] class
-// negated), a pattern with a slash before its end anchored to the file's directory, ** across
-// directories (zero or more of them, but one or more at the end: "dir/**" is everything inside
-// dir, not dir), a trailing / for directories only, a leading ! negating, a leading \ escaping
-// # or !, trailing blanks dropped but an escaped one, lines ending CRLF.
-type gitignore []ignoreRule
-
-type ignoreRule struct {
-	segs    []pathSeg
-	dirOnly bool
-	neg     bool
-}
-
-func readGitignore(p string) gitignore {
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return nil
-	}
-	return parseGitignore(string(b))
-}
-
-func parseGitignore(text string) gitignore {
-	var out gitignore
-	for line := range strings.Lines(text) {
-		line = strings.TrimRight(line, "\r\n")
-		if t := strings.TrimRight(line, " \t"); strings.HasSuffix(t, `\`) && len(t) < len(line) {
-			line = t[:len(t)-1] + line[len(t):len(t)+1] // "a\ " keeps its escaped blank
-		} else {
-			line = t
-		}
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		r := ignoreRule{}
-		if strings.HasPrefix(line, "!") {
-			r.neg = true
-			line = line[1:]
-		} else if strings.HasPrefix(line, `\`) {
-			line = line[1:]
-		}
-		if strings.HasSuffix(line, "/") {
-			r.dirOnly = true
-			line = strings.TrimRight(line, "/")
-		}
-		anchored := strings.Contains(line, "/")
-		line = strings.TrimPrefix(line, "/")
-		if line == "" {
-			continue
-		}
-		parts := strings.Split(line, "/")
-		bad := false
-		for _, s := range parts {
-			if _, err := path.Match(strings.ReplaceAll(s, "[!", "[^"), ""); err != nil {
-				bad = true
-			}
-		}
-		if bad {
-			continue
-		}
-		if !anchored {
-			r.segs = append(r.segs, pathSeg{kind: segAny})
-		}
-		for _, s := range parts {
-			c := compileSeg(s)
-			if c.kind == segAny && len(r.segs) > 0 && r.segs[len(r.segs)-1].kind == segAny {
-				continue // a/**/**/b is a/**/b
-			}
-			r.segs = append(r.segs, c)
-		}
-		if n := len(r.segs); r.segs[n-1].kind == segAny {
-			// At the end it is one or more: "dir/**" is what is inside dir, not dir.
-			r.segs = append(r.segs[:n-1], pathSeg{kind: segStar}, pathSeg{kind: segAny})
-		}
-		out = append(out, r)
-	}
-	return out
-}
-
-// match reports whether the slash path rel (relative to the file's directory; a directory when
-// dir) is ignored by these rules alone.
-func (g gitignore) match(rel string, dir bool) bool {
-	m, neg := g.decide(rel, dir)
-	return m && !neg
-}
-
-// decide is the last rule matching rel: matched, and whether it negates.
-func (g gitignore) decide(rel string, dir bool) (matched, neg bool) {
-	parts := strings.Split(rel, "/")
-	for _, r := range g {
-		if r.dirOnly && !dir {
-			continue
-		}
-		if segsMatch(r.segs, parts) {
-			matched, neg = true, r.neg
-		}
-	}
-	return matched, neg
 }
 
 // reasonUnextracted is why a source a pack compiles, that no extractor reads, is unread.

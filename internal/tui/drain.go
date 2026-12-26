@@ -38,6 +38,7 @@ func NewDrainView(con *Console, jobs int, now func() time.Time, size func() term
 	}
 	v := &DrainView{con: con, t: con.OutTheme(), now: now, start: now(), jobs: jobs}
 	con.Begin()
+	// Two rows: the cursor rests under them (term.ParkInRow holds one row only).
 	v.region = term.NewRegion(consoleRaw{con}, term.ParkBelow, true).WithSize(size)
 	con.Raw(term.HideCursor)
 	v.paint()

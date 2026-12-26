@@ -22,7 +22,7 @@ final class Programs {
     private Programs() {}
 
     /**
-     * What a verb looks for. {@code table} is the artifact's table under {@code [java]} and {@code
+     * What a verb looks for. {@code table} is the artifact's table, the core's or under {@code [java]}, and {@code
      * main} the main class it names; {@code off} says a member's table turns the artifact off;
      * {@code nothing} opens the refusal and {@code remedy} ends it.
      */
@@ -102,7 +102,7 @@ final class Programs {
         JkBuild b = m.build();
         if (sought.off().test(b)) return false;
         if (b.application() != null || blank(sought.main().apply(b)) != null) return true;
-        if (!id.equals(".") && members.packTable(id).get(sought.table()) != null) return true;
+        if (!id.equals(".") && members.writes(id, sought.table())) return true;
         return PluginShapes.appTree(b, m.dir()) != null || PluginShapes.scansMain(b, m.dir());
     }
 

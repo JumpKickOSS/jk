@@ -4,12 +4,12 @@ package cc.jumpkick.pack;
 import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.kotlin.KotlinResolver;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
@@ -25,6 +25,7 @@ import cc.jumpkick.scala.ScalaResolver;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -76,7 +77,7 @@ final class CompilerPins {
      */
     static Lockfile pin(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
             throws IOException, InterruptedException {
-        if (!Langs.mix(m, false).kotlin() && !Langs.mix(m, true).kotlin()) return lock;
+        if (Arrays.stream(Part.values()).noneMatch(p -> Langs.mix(m, p).kotlin())) return lock;
         String v = CompileToolchain.kotlinVersionFor(lock, m.build());
         String version = KotlinResolver.floored(v == null || v.isBlank() ? KotlinResolver.DEFAULT_VERSION : v);
         // Each plugin the lock does not pin: the previous lock's row, else its jar fetched. The jars
@@ -128,10 +129,14 @@ final class CompilerPins {
         }
     }
 
-    /** The compilers {@code m}'s main and test compiles load, at the versions {@code lock} gives them. */
+    /** The compilers {@code m}'s main, fixtures and test compiles load, at the versions {@code lock} gives them. */
     static List<Compiler> compilers(Members.Member m, Lockfile lock) {
-        Langs.Mix main = Langs.mix(m, false);
-        Langs.Mix test = Langs.mix(m, true);
+        // The fixtures are production code: they run what the main compile runs.
+        Langs.Mix own = Langs.mix(m, Part.MAIN);
+        Langs.Mix fixtures = Langs.mix(m, Part.FIXTURES);
+        Langs.Mix main = new Langs.Mix(
+                own.kotlin() || fixtures.kotlin(), own.groovy() || fixtures.groovy(), own.scala() || fixtures.scala());
+        Langs.Mix test = Langs.mix(m, Part.TESTS);
         JkBuild b = m.build();
         List<Compiler> out = new ArrayList<>();
         if (main.kotlin() || test.kotlin()) {
@@ -140,8 +145,7 @@ final class CompilerPins {
             out.add(new Compiler("Kotlin", List.of(coordinate(KotlinBtaResolver.BTA_IMPL_MODULE, version))));
         }
         // KSP's round runs ahead of a Kotlin compile whose member has processors (Langs.ksp).
-        if ((main.kotlin() || test.kotlin())
-                && !b.dependencies().of(Scope.PROCESSOR).isEmpty()) {
+        if (main.kotlin() && ProcessorTables.any(b, false) || test.kotlin() && ProcessorTables.any(b, true)) {
             out.add(new Compiler("KSP", List.of(coordinate(KspResolver.KSP_AA_MODULE, KspResolver.versionFor(b)))));
         }
         if (main.groovy() || test.groovy()) {
@@ -260,8 +264,8 @@ final class CompilerPins {
     /** {@code closure}'s row and the row pinning each of its jars in {@code lock}; null when one is missing. */
     private static @Nullable List<ToolEntry> rowsOf(ToolEntry closure, Lockfile lock) {
         List<ToolEntry> out = new ArrayList<>(List.of(closure));
-        for (String jar : closure.closure()) {
-            Coordinate c = Coordinate.parse(jar);
+        for (ClosureJar jar : closure.closureJars()) {
+            Coordinate c = jar.jar();
             ToolEntry pin = null;
             for (ToolEntry row : lock.tools()) if (row.pins(c)) pin = row;
             if (pin == null) return null;
@@ -308,7 +312,11 @@ final class CompilerPins {
             throw new IOException("the " + c.name() + " compiler " + c.root().toGav() + " resolved to no jars");
         jars.sort(Comparator.comparing(Coordinate::toString));
         List<ToolEntry> out = new ArrayList<>();
-        out.add(ToolEntry.closureOf(c.root(), c.roots().subList(1, c.roots().size()), null, jars));
+        out.add(ToolEntry.closureOf(
+                c.root(),
+                c.roots().subList(1, c.roots().size()),
+                null,
+                jars.stream().map(ClosureJar::everywhere).toList()));
         out.addAll(pins);
         return out;
     }
@@ -332,8 +340,8 @@ final class CompilerPins {
                 continue;
             }
             Set<String> pinned = new HashSet<>();
-            for (String jar : row.closure()) {
-                Coordinate jc = Coordinate.parse(jar);
+            for (ClosureJar jar : row.closureJars()) {
+                Coordinate jc = jar.jar();
                 for (ToolEntry pin : lock.tools()) {
                     if (pin.pins(jc)) pinned.add(pin.sha256Hex(jc.classifier()));
                 }

@@ -774,3 +774,17 @@ func outputDigests(data []byte) []cas.Digest {
 	}
 	return out
 }
+
+// pruneEmptyDirs removes directories under root left empty, deepest first; root stays.
+func pruneEmptyDirs(root string) {
+	var dirs []string
+	filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+		if err == nil && de.IsDir() && p != root {
+			dirs = append(dirs, p)
+		}
+		return nil
+	})
+	for i := len(dirs) - 1; i >= 0; i-- {
+		os.Remove(dirs[i])
+	}
+}

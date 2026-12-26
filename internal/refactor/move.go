@@ -679,9 +679,6 @@ func (e *call) move(ctx context.Context, r tools.RefactorRequest) (string, error
 		// A file moves by rename, which fixes its imports: the call to make instead.
 		return "", refuse("Nothing was moved: move moves a member to another type; a file moves, its imports fixed, by rename: %s", callform.Of(ctx).MoveFile(r.Address, r.To))
 	}
-	if strings.TrimSpace(r.Via) != "" {
-		return "", refuse("Nothing was moved: moving an instance method through a field or parameter (via) is not done by this jkd yet.")
-	}
 	v, _, err := e.exactView(ctx, r, "")
 	if err != nil {
 		return "", err

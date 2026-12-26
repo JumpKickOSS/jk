@@ -95,7 +95,7 @@ public final class JkBuildParser {
      * Memo of {@link #document(Path)}, keyed by absolute path and stamped by {@link ManifestStamp} —
      * the same staleness rule as {@link #PARSE_CACHE}, for the same reason. Holds the TOML document
      * rather than the {@link JkBuild}, so the single-table entry points below ({@code [java.deny]},
-     * {@code [java.train]}, {@code [java.image]}, {@code [test]} tags, {@code [java.jvm]}) share one disk read and
+     * {@code [java.train]}, {@code [image]}, {@code [test]} tags, {@code [java.jvm]}) share one disk read and
      * one {@link Interpolation#guard} with the full parse instead of each doing their own.
      */
     private static final StampedMemo<Path, ManifestStamp, TomlParseResult> DOC_CACHE =
@@ -163,7 +163,7 @@ public final class JkBuildParser {
      *
      * <p>The ratio is the property is about, and it is not observable any other way — a
      * memo that returns the right answer while re-reading the file every time passes every
-     * correctness test there is. {@code FileHashMemo} exports the same pair for the same reason.
+     * correctness test there is.
      */
     private static final AtomicLong PARSE_REQUESTS = new AtomicLong();
 
@@ -328,7 +328,7 @@ public final class JkBuildParser {
      * What the workspace root's manifest {@code file} gives every member, whatever the root is
      * itself: the project settings it writes (the rest pending), the version catalog, the BOMs and
      * managed pins, repositories, profiles, {@code [test]}, {@code [java.resolve]}, {@code [env]},
-     * {@code [format]}, {@code [publish]} and {@code [java.image]}. Nothing else of it is read.
+     * {@code [format]}, {@code [publish]} and {@code [image]}. Nothing else of it is read.
      */
     public static JkBuild parseShared(Path file) throws IOException {
         Path key = file.toAbsolutePath().normalize();
@@ -362,7 +362,7 @@ public final class JkBuildParser {
                 .build(env.isEmpty() ? build : build.withEnv(env))
                 .format(ManifestTables.parseFormat(root))
                 .publish(ManifestTables.parsePublish(root).orElse(null))
-                .image(ManifestImage.parse(java))
+                .image(ManifestImage.parse(root))
                 .build();
     }
 
@@ -469,17 +469,7 @@ public final class JkBuildParser {
      * disk; string parses use {@code catalog} as-is.
      */
     public static JkBuild parse(String toml, LibraryCatalog catalog) {
-        return parse(toml, catalog, null);
-    }
-
-    /**
-     * Full parse. {@code moduleDir} may be null (string parses); when set, loads third-party
-     * manifests from {@link PluginDescriptorStore}. Short-name resolution uses the catalog the
-     * caller supplied (disk parse passes {@link LibraryCatalog#forProject}).
-     */
-    private static JkBuild parse(String toml, LibraryCatalog catalog, @Nullable Path moduleDir) {
-        Objects.requireNonNull(toml, "toml");
-        return build(document(toml), catalog, moduleDir);
+        return build(document(toml), catalog, null);
     }
 
     private static JkBuild build(TomlParseResult result, LibraryCatalog catalog, @Nullable Path moduleDir) {
@@ -620,7 +610,7 @@ public final class JkBuildParser {
                 format,
                 variants,
                 publish,
-                ManifestImage.parse(java));
+                ManifestImage.parse(result));
         for (EnvRead read : EnvRead.of(parsed)) {
             if (read instanceof EnvRead.PluginValue value) {
                 ManifestEnv.refuseWithheld(value.name(), "a plugin table's " + EnvRead.PLUGIN_PREFIX + value.name());

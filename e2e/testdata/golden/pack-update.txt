@@ -30,7 +30,6 @@ jk: * Download > jk 2.0.2: <SIZE> from 127.0.0.1:<PORT>
 jk: * Download > fakep pack 2.0.2: <SIZE> from 127.0.0.1:<PORT>
 jk: + Download > fakep pack 2.0.2 <SIZE> - took <T>
   installed in <JK_HOME>/pack-payloads/fakep/2.0.2
-removed the pack payload fakep 2.0.0
 jk: + Update > Updated jk 2.0.1 -> 2.0.2
 
 -- stderr

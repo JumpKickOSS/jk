@@ -3,6 +3,7 @@ package e2e
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/base64"
@@ -269,4 +270,180 @@ func TestJavaLockKeepsAVanishedDependency(t *testing.T) {
 	if got := read(t, lockFile); got != lock {
 		t.Errorf("jk lock that failed over secret-lib served nowhere rewrote jk-lock.toml:\n%s", got)
 	}
+}
+
+// TestJavaDownloadMirrorLogin: the login of a settings.xml <server> is sent to the <mirror> of its
+// id that a tool's download goes through (here the JDK catalog's, the one download that needs no
+// distribution), and is in no output, log or record; without the <server> nothing is sent.
+func TestJavaDownloadMirrorLogin(t *testing.T) {
+	javaPacks(t)
+	parallel(t, jvmSlots)
+	mirror := newCredsRepo(t)
+	for _, login := range []bool{true, false} {
+		e := javaEnvWith(t, func(dir string) javatest.Stores { return javatest.Seed(t, dir, nil) })
+		e.vars = slices.DeleteFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "JK_PACK_JAVA_OFFLINE=") })
+		e.vars = append(e.vars, "JK_PACK_JDK_FEED=https://feed.invalid/jdks.json")
+		server := ""
+		if login {
+			server = "<servers><server><id>nexus</id><username>" + credsUser + "</username><password>" + credsPass + "</password></server></servers>"
+		}
+		writeAll(t, filepath.Join(e.user, ".m2", "settings.xml"), "<settings>"+server+"<mirrors><mirror><id>nexus</id><mirrorOf>jdk</mirrorOf><url>"+mirror.srv.URL+"/jdk/</url></mirror></mirrors></settings>\n")
+		before := len(mirror.requests())
+		r := e.jk(t.TempDir(), "toolchain", "install", "jdk", "99")
+		asked := mirror.requests()[before:]
+		if want := fmt.Sprintf("/jdk/feed.invalid/jdks.json login=%v", login); !slices.Contains(asked, want) {
+			t.Errorf("login %v: the mirror saw %v, want %q\n%s", login, asked, want, r)
+		}
+		held := map[string]string{"the output": r.stdout + r.stderr}
+		_ = filepath.WalkDir(e.home, func(p string, d os.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() {
+				b, _ := os.ReadFile(p)
+				held[p] = string(b)
+			}
+			return nil
+		})
+		for where, text := range held {
+			if strings.Contains(text, credsPass) || strings.Contains(text, base64.StdEncoding.EncodeToString([]byte(credsUser+":"+credsPass))) {
+				t.Errorf("the login is in %s", where)
+			}
+		}
+	}
+}
+
+// objectStore is a loopback S3 endpoint over repo's files under /corp-bucket/: it answers 403 to a
+// request whose signature is not the made-up key's over exactly what arrived, and keeps each
+// request's Authorization.
+type objectStore struct {
+	srv  *httptest.Server
+	mu   sync.Mutex
+	auth []string
+}
+
+const (
+	storeKey    = "AKIAMADEUPEXAMPLE"
+	storeSecret = "not-a-real-secret-key-51d0"
+	storeRegion = "eu-west-1"
+)
+
+func newObjectStore(t *testing.T, repo *credsRepo) *objectStore {
+	t.Helper()
+	mac := func(key []byte, text string) []byte {
+		h := hmac.New(sha256.New, key)
+		h.Write([]byte(text))
+		return h.Sum(nil)
+	}
+	digest := func(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
+	s := &objectStore{}
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		got := req.Header.Get("Authorization")
+		s.mu.Lock()
+		s.auth = append(s.auth, got)
+		s.mu.Unlock()
+		_, names, _ := strings.Cut(got, "SignedHeaders=")
+		names, _, _ = strings.Cut(names, ",")
+		var headers strings.Builder
+		for _, n := range strings.Split(names, ";") {
+			v := req.Header.Get(n)
+			if n == "host" {
+				v = req.Host
+			}
+			headers.WriteString(n + ":" + v + "\n")
+		}
+		at := req.Header.Get("X-Amz-Date")
+		day, _, _ := strings.Cut(at, "T")
+		scope := day + "/" + storeRegion + "/s3/aws4_request"
+		canonical := strings.Join([]string{req.Method, req.URL.EscapedPath(), req.URL.RawQuery, headers.String(), names, req.Header.Get("X-Amz-Content-Sha256")}, "\n")
+		key := []byte("AWS4" + storeSecret)
+		for _, part := range []string{day, storeRegion, "s3", "aws4_request"} {
+			key = mac(key, part)
+		}
+		signature := fmt.Sprintf("%x", mac(key, "AWS4-HMAC-SHA256\n"+at+"\n"+scope+"\n"+digest(canonical)))
+		path, ours := strings.CutPrefix(req.URL.Path, "/corp-bucket")
+		if !ours || !strings.Contains(got, "Credential="+storeKey+"/"+scope+",") || !strings.HasSuffix(got, "Signature="+signature) {
+			http.Error(w, "<Error/>", http.StatusForbidden)
+			return
+		}
+		inner := req.Clone(req.Context())
+		inner.URL.Path = path
+		inner.SetBasicAuth(credsUser, credsPass)
+		repo.srv.Config.Handler.ServeHTTP(w, inner)
+	}))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+// signed are the Authorization headers the endpoint was sent since the last call.
+func (s *objectStore) signed() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.auth
+	s.auth = nil
+	return out
+}
+
+// TestJavaObjectStoreRepository: an s3:// repository's region, endpoint and keys, out of the user's
+// configuration and the caller's shell, sign what jkd sends it: a locking build, and one on a
+// machine that has nothing of the package but the committed lock. A project that names another
+// endpoint beside the user's variables gets no signature with them, and the secret key is in no
+// output, file of the home or of the project.
+func TestJavaObjectStoreRepository(t *testing.T) {
+	javaPacks(t)
+	parallel(t, jvmSlots)
+	store := newObjectStore(t, newCredsRepo(t))
+	elsewhere := newObjectStore(t, newCredsRepo(t))
+	home := func(config string, vars ...string) *env {
+		e := javaEnvWith(t, func(dir string) javatest.Stores { return javatest.Seed(t, dir, nil) })
+		e.vars = slices.DeleteFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "JK_PACK_JAVA_OFFLINE=") })
+		e.vars = append(e.vars, vars...)
+		if config != "" {
+			writeAll(t, filepath.Join(e.home, "config.toml"), config)
+		}
+		return e
+	}
+	project := func(more string) string {
+		dir := t.TempDir()
+		writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.dependencies]\nsecret-lib = { group = \"com.corp\", name = \"secret-lib\", version = \"1.0\" }\n\n[java.repositories.corp]\nurl = \"s3://corp-bucket/maven/\"\ngroups = [\"com.corp\"]\n"+more)
+		writeAll(t, filepath.Join(dir, "src/main/java/app/App.java"), "package app;\n\npublic class App {\n    String word() {\n        return com.corp.Secret.word();\n    }\n}\n")
+		return dir
+	}
+	nowhere := func(what string, e *env, dir string, r result) {
+		t.Helper()
+		if strings.Contains(r.stdout+r.stderr, storeSecret) {
+			t.Errorf("%s: the secret key is in the output", what)
+		}
+		for _, root := range []string{e.home, dir} {
+			_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+				if err == nil && d.Type().IsRegular() {
+					if b, _ := os.ReadFile(p); bytes.Contains(b, []byte(storeSecret)) {
+						t.Errorf("%s: the secret key is in %s", what, p)
+					}
+				}
+				return nil
+			})
+		}
+	}
+
+	users := "[repositories.corp]\nurl = \"s3://corp-bucket/maven/\"\nregion = \"" + storeRegion + "\"\nendpoint = \"" + store.srv.URL + "\"\naccess-key = \"${CORP_KEY}\"\nsecret-key = \"${CORP_SECRET}\"\n"
+	keys := []string{"CORP_KEY=" + storeKey, "CORP_SECRET=" + storeSecret}
+	dir := project("")
+	for _, when := range []string{"locking", "from the lock on another machine"} {
+		e := home(users, keys...)
+		r := e.jk(dir, "-O", "jsonl", "build")
+		if sent := store.signed(); r.code != 0 || len(sent) == 0 {
+			t.Errorf("%s: the endpoint was sent %d requests\n%s", when, len(sent), r)
+		}
+		nowhere(when, e, dir, r)
+		if err := os.RemoveAll(filepath.Join(dir, "target")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dir = project("region = \"" + storeRegion + "\"\nendpoint = \"" + elsewhere.srv.URL + "\"\naccess-key = \"${JK_REPO_CORP_ACCESS_KEY}\"\nsecret-key = \"${JK_REPO_CORP_SECRET_KEY}\"\n")
+	e := home("", "JK_REPO_CORP_HOST=corp-bucket", "JK_REPO_CORP_ACCESS_KEY="+storeKey, "JK_REPO_CORP_SECRET_KEY="+storeSecret)
+	r := e.jk(dir, "-O", "jsonl", "build")
+	sent := elsewhere.signed()
+	if r.code == 0 || len(sent) == 0 || slices.ContainsFunc(sent, func(a string) bool { return a != "" }) {
+		t.Errorf("a project's own endpoint: exit %d, it was sent %q", r.code, sent)
+	}
+	nowhere("a project's own endpoint", e, dir, r)
 }

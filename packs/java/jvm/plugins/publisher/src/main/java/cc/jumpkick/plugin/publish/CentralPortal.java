@@ -3,22 +3,18 @@ package cc.jumpkick.plugin.publish;
 
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.time.Clock;
-import cc.jumpkick.http.FileBody;
-import cc.jumpkick.http.Http;
+import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -102,46 +98,12 @@ public final class CentralPortal {
     public record Answer(int status, String body) {}
 
     private final URI base;
-    private final String bearer;
-    private final @Nullable Http http;
-    private final @Nullable Poster poster;
-
-    public CentralPortal(URI base, RepoCredential credential, Http http) throws IOException {
-        this.base = normalize(Objects.requireNonNull(base, "base"));
-        this.bearer = bearerToken(Objects.requireNonNull(credential, "credential"));
-        this.http = Objects.requireNonNull(http, "http");
-        this.poster = null;
-    }
+    private final Poster poster;
 
     /** A Portal whose calls {@code poster} sends, with the login it holds. */
     public CentralPortal(URI base, Poster poster) {
         this.base = normalize(Objects.requireNonNull(base, "base"));
-        this.bearer = "";
-        this.http = null;
         this.poster = Objects.requireNonNull(poster, "poster");
-    }
-
-    private Http http() {
-        return Objects.requireNonNull(http, "http");
-    }
-
-    /**
-     * The Portal's bearer token for {@code credential}: a stored user token as-is, or a
-     * name/password pair encoded the way the Portal documents.
-     */
-    static String bearerToken(RepoCredential credential) throws IOException {
-        return switch (credential) {
-            case RepoCredential.Bearer b -> b.token();
-            case RepoCredential.Basic b ->
-                Base64.getEncoder()
-                        .encodeToString((b.username() + ":" + b.password()).getBytes(StandardCharsets.UTF_8));
-            case RepoCredential.Anonymous ignored ->
-                throw new IOException(
-                        "Central Portal needs a user token; run jk repo login " + CREDENTIAL_ID + " -U " + DEFAULT_URL
-                                + "\n  with the token name as --username and its password on stdin"
-                                + "\n  or export JK_REPO_CENTRAL_USERNAME and JK_REPO_CENTRAL_PASSWORD"
-                                + "\n  with JK_REPO_CENTRAL_HOST=central.sonatype.com");
-        };
     }
 
     /**
@@ -154,31 +116,15 @@ public final class CentralPortal {
         URI uri = base.resolve("api/v1/publisher/upload?name=" + encode(name) + "&publishingType=USER_MANAGED");
         int code;
         String text;
-        if (poster != null) {
-            // The multipart body as a file beside the bundle, for the poster to stream.
-            Path form = bundle.resolveSibling(bundle.getFileName() + ".form");
-            try {
-                writeMultipart(boundary, name + ".zip", bundle, form);
-                Answer a = poster.post(uri, form, "multipart/form-data; boundary=" + boundary);
-                code = a.status();
-                text = a.body().trim();
-            } finally {
-                Files.deleteIfExists(form);
-            }
-        } else {
-            HttpRequest.BodyPublisher body = multipart(boundary, name + ".zip", bundle);
-            // One attempt: the Portal may have taken the bundle before a 5xx or a reset, and a second
-            // upload would be a second deployment.
-            HttpResponse<byte[]> response = http().documents()
-                    .postOnce(
-                            uri,
-                            body,
-                            Map.of(
-                                    "Authorization", "Bearer " + bearer,
-                                    "Content-Type", "multipart/form-data; boundary=" + boundary,
-                                    "Accept", "text/plain"));
-            code = response.statusCode();
-            text = new String(response.body(), StandardCharsets.UTF_8).trim();
+        // The multipart body as a file beside the bundle, for the poster to stream.
+        Path form = bundle.resolveSibling(bundle.getFileName() + ".form");
+        try {
+            writeMultipart(boundary, name + ".zip", bundle, form);
+            Answer a = poster.post(uri, form, "multipart/form-data; boundary=" + boundary);
+            code = a.status();
+            text = a.body().trim();
+        } finally {
+            Files.deleteIfExists(form);
         }
         if (code / 100 != 2) {
             throw new IOException("Central Portal upload returned HTTP " + code + " for " + uri
@@ -193,20 +139,10 @@ public final class CentralPortal {
     /** Release the validated deployment {@code deploymentId} to Central. */
     public void publish(String deploymentId) throws IOException, InterruptedException {
         URI uri = base.resolve("api/v1/publisher/deployment/" + encode(deploymentId));
-        if (poster != null) {
-            Answer a = poster.post(uri, null, null);
-            if (a.status() / 100 != 2) {
-                String text = a.body().trim();
-                throw new IOException("Central Portal publish returned HTTP " + a.status() + " for deployment "
-                        + deploymentId + (text.isEmpty() ? "" : ": " + clip(text)));
-            }
-            return;
-        }
-        HttpResponse<byte[]> response = http().documents()
-                .postOnce(uri, HttpRequest.BodyPublishers.noBody(), Map.of("Authorization", "Bearer " + bearer));
-        if (response.statusCode() / 100 != 2) {
-            String text = new String(response.body(), StandardCharsets.UTF_8).trim();
-            throw new IOException("Central Portal publish returned HTTP " + response.statusCode() + " for deployment "
+        Answer a = poster.post(uri, null, null);
+        if (a.status() / 100 != 2) {
+            String text = a.body().trim();
+            throw new IOException("Central Portal publish returned HTTP " + a.status() + " for deployment "
                     + deploymentId + (text.isEmpty() ? "" : ": " + clip(text)));
         }
     }
@@ -214,21 +150,14 @@ public final class CentralPortal {
     /** One status read for {@code deploymentId}. */
     public Status status(String deploymentId) throws IOException, InterruptedException {
         URI uri = base.resolve("api/v1/publisher/status?id=" + encode(deploymentId));
-        int code;
-        String text;
-        if (poster != null) {
-            Answer a = poster.post(uri, null, null);
-            code = a.status();
-            text = a.body();
-        } else {
-            HttpResponse<byte[]> response = http().documents()
-                    .post(uri, new byte[0], Map.of("Authorization", "Bearer " + bearer, "Accept", "application/json"));
-            code = response.statusCode();
-            text = new String(response.body(), StandardCharsets.UTF_8);
-        }
+        Answer a = poster.post(uri, null, null);
+        int code = a.status();
+        String text = a.body();
         if (code / 100 != 2) {
-            throw new IOException("Central Portal status returned HTTP " + code + " for deployment " + deploymentId
-                    + (text.isBlank() ? "" : ": " + clip(text.trim())));
+            throw new HttpStatusException(
+                    code,
+                    "Central Portal status returned HTTP " + code + " for deployment " + deploymentId
+                            + (text.isBlank() ? "" : ": " + clip(text.trim())));
         }
         return parseStatus(text, deploymentId);
     }
@@ -236,24 +165,37 @@ public final class CentralPortal {
     /**
      * Poll {@link #status} until the deployment is {@linkplain Status#terminal terminal} for
      * {@code until}, backing off from half a second to five, and give up after {@code timeout} on
-     * {@code clock} naming the id and the last state seen.
+     * {@code clock} naming the id and the last state seen. A read that fails (a 5xx, a dropped
+     * connection) says nothing of the deployment and is asked again within the same timeout; a 401,
+     * 403 or 404 is the Portal's answer and ends the wait.
      */
     public Status awaitTerminal(String deploymentId, Until until, Duration timeout, Clock clock, Sleeper sleeper)
             throws IOException, InterruptedException {
         long started = clock.nanos();
         long wait = FIRST_POLL_MILLIS;
-        Status last = status(deploymentId);
-        while (!last.terminal(until)) {
+        String last = "not known";
+        while (true) {
+            IOException unread = null;
+            try {
+                Status status = status(deploymentId);
+                if (status.terminal(until)) return status;
+                last = status.state();
+            } catch (IOException e) {
+                if (e instanceof HttpStatusException s && (s.refusesAccess() || s.status() == 404)) throw e;
+                unread = e;
+            }
             // A difference of two readings: the ticker has no origin, so a sum can wrap.
             if (clock.nanos() - started >= timeout.toNanos()) {
-                throw new IOException("Central Portal deployment " + deploymentId + " is still " + last.state()
-                        + " after " + timeout.toMinutes() + " minutes; check it at " + base + "publishing/deployments");
+                throw new IOException(
+                        "Central Portal deployment " + deploymentId + " is still " + last + " after "
+                                + timeout.toMinutes() + " minutes"
+                                + (unread == null ? "" : " (the last status read failed: " + unread.getMessage() + ")")
+                                + "; check it at " + base + "publishing/deployments",
+                        unread);
             }
             sleeper.sleep(wait);
             wait = Math.min(wait * 2, MAX_POLL_MILLIS);
-            last = status(deploymentId);
         }
-        return last;
     }
 
     /** The status document's state and messages; a body that is not the Portal's shape is an error. */
@@ -303,21 +245,13 @@ public final class CentralPortal {
         return ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
     }
 
-    /** The upload's multipart body written to {@code out}: the same bytes {@link #multipart} streams. */
+    /** The upload's multipart body written to {@code out}. */
     private static void writeMultipart(String boundary, String filename, Path content, Path out) throws IOException {
         try (var w = Files.newOutputStream(out, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
             w.write(multipartHead(boundary, filename));
             Files.copy(content, w);
             w.write(multipartTail(boundary));
         }
-    }
-
-    private static HttpRequest.BodyPublisher multipart(String boundary, String filename, Path content)
-            throws IOException {
-        return HttpRequest.BodyPublishers.concat(
-                HttpRequest.BodyPublishers.ofByteArray(multipartHead(boundary, filename)),
-                FileBody.of(content),
-                HttpRequest.BodyPublishers.ofByteArray(multipartTail(boundary)));
     }
 
     /**

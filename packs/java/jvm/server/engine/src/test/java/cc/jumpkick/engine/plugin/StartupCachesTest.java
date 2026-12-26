@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -202,20 +203,24 @@ class StartupCachesTest {
     void a_cache_another_process_maps_is_in_use_where_the_os_shows_it(@TempDir Path state) throws Exception {
         Assumptions.assumeTrue(
                 ProcessHandle.current().info().arguments().isPresent(),
-                "this platform shows no process arguments; only this engine's own workers count there");
+                "this platform shows no process arguments; none counts there");
         Path cache = worker(state, "graph", SNAPSHOT, "aaaaaaaa", 30, 10);
         Process p = Sleepers.sleeperMentioning(60, "-XX:AOTCache=" + cache).start();
         Path normal = cache.toAbsolutePath().normalize();
         try {
-            Set<Path> inUse = StartupCaches.inUse(WorkerLeases.engine(), StartupCaches.OTHER_PROCESSES);
+            Set<Path> inUse = StartupCaches.inUse(StartupCaches.OTHER_PROCESSES);
             assertThat(inUse).contains(normal);
             StartupCaches.sweep(state, SNAPSHOT, inUse, NOW, DELETE, NO_RECORDER);
             assertThat(cache).exists();
         } finally {
             p.destroyForcibly().waitFor();
         }
-        assertThat(StartupCaches.inUse(WorkerLeases.engine(), StartupCaches.OTHER_PROCESSES))
-                .doesNotContain(normal);
+        // A loaded macOS still lists a process it has reaped.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (StartupCaches.inUse(StartupCaches.OTHER_PROCESSES).contains(normal) && System.nanoTime() < deadline) {
+            Thread.sleep(50);
+        }
+        assertThat(StartupCaches.inUse(StartupCaches.OTHER_PROCESSES)).doesNotContain(normal);
     }
 
     /**

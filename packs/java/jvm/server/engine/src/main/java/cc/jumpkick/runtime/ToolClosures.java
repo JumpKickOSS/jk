@@ -2,11 +2,12 @@
 package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.Cas;
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.Platform;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
@@ -23,9 +24,7 @@ import cc.jumpkick.resolver.PlatformConstraints;
 import cc.jumpkick.resolver.PubGrubResolver;
 import cc.jumpkick.resolver.Resolution;
 import cc.jumpkick.resolver.pubgrub.UnsatisfiableException;
-import cc.jumpkick.task.TransferBoard;
 import cc.jumpkick.util.FileLocks;
-import cc.jumpkick.util.ToolUse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
@@ -43,6 +42,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -72,7 +73,7 @@ final class ToolClosures {
             Coordinate root,
             List<Coordinate> with,
             @Nullable String managedBy,
-            List<Coordinate> jars) {}
+            List<ClosureJar> jars) {}
 
     /**
      * {@code dep}'s closure resolved from its POMs: what {@code jk lock} pins.
@@ -88,8 +89,11 @@ final class ToolClosures {
      * together, never to a mix. At most {@value #MAX_FALLBACKS} times. {@code unserved} is told
      * once, per family, what was passed over. A closure with no floating coordinate is solved once,
      * as written, and fetches nothing here.
+     *
+     * <p>A jar whose classifier names the platform is resolved for each of {@code platforms}.
      */
-    static Resolved resolve(PluginContributions.StepDep dep, RepoGroup repos, Consumer<String> unserved)
+    static Resolved resolve(
+            PluginContributions.StepDep dep, List<Platform> platforms, RepoGroup repos, Consumer<String> unserved)
             throws IOException, InterruptedException {
         Set<String> passedOver = new LinkedHashSet<>();
         String lastMissing = null;
@@ -105,7 +109,7 @@ final class ToolClosures {
             String missing;
             Resolved resolved = null;
             try {
-                resolved = closure(roots, repos);
+                resolved = closure(roots, platforms, repos);
                 missing = floated.isEmpty() ? null : firstUnserved(resolved.jars(), repos);
             } catch (UnsatisfiableException e) {
                 missing = floated.isEmpty() ? null : e.unavailable().orElse(null);
@@ -159,26 +163,36 @@ final class ToolClosures {
      * The jars {@code root} runs on, from its POMs, as a tool's closure is resolved (the root among
      * them): what a third-party plugin pinned by coordinate forks with.
      */
-    static List<Coordinate> runtimeJars(Coordinate root, RepoGroup repos) throws IOException, InterruptedException {
-        return closure(new Roots(List.of(root), null), repos).jars();
+    static List<ClosureJar> runtimeJars(Coordinate root, List<Platform> platforms, RepoGroup repos)
+            throws IOException, InterruptedException {
+        return closure(new Roots(List.of(root), null), platforms, repos).jars();
     }
 
-    private static Resolved closure(Roots roots, RepoGroup repos) throws IOException, InterruptedException {
+    private static Resolved closure(Roots roots, List<Platform> platforms, RepoGroup repos)
+            throws IOException, InterruptedException {
         List<Coordinate> list = roots.roots();
         // A tool runs in a worker on the engine's own JDK.
         KmpRedirects kmp =
                 new KmpRedirects(repos, "standard-jvm", Runtime.version().feature());
-        Resolution resolution = resolve(list, roots.managedBy(), repos, kmp);
+        PubGrubResolver resolver = resolver(roots.managedBy(), repos, kmp).withLockPlatforms(platforms);
+        Resolution resolution = resolver.resolve(declared(list));
         return new Resolved(
-                list.getFirst(), list.subList(1, list.size()), roots.managedBy(), jars(list, resolution, kmp));
+                list.getFirst(),
+                list.subList(1, list.size()),
+                roots.managedBy(),
+                jars(list, resolution, kmp, resolver::platformsOf));
     }
 
     /**
-     * The first of {@code jars} no repository serves, or null when every one is served: each
-     * fetched at once, as the lock's digest pass fetches it next (from the store, then).
+     * The first of {@code jars} this host loads that no repository serves, or null when every one is
+     * served: each fetched at once, as the lock's digest pass fetches it next (from the store, then).
+     * Another platform's jar that is not published is that platform's gap.
      */
-    private static @Nullable String firstUnserved(List<Coordinate> jars, RepoGroup repos)
+    private static @Nullable String firstUnserved(List<ClosureJar> closure, RepoGroup repos)
             throws IOException, InterruptedException {
+        Platform host = Platform.host();
+        List<Coordinate> jars =
+                closure.stream().filter(j -> j.on(host)).map(ClosureJar::jar).toList();
         List<ArtifactFanOut.Fetch<Boolean>> fetches = new ArrayList<>(jars.size());
         for (Coordinate jar : jars)
             fetches.add(() -> repos.tryFetchArtifact(jar).isPresent());
@@ -220,33 +234,25 @@ final class ToolClosures {
         String rootSpec = Objects.requireNonNull(dep.coordinateSpec(), "coordinate");
         ToolEntry row =
                 lock == null ? null : ToolEntry.closureIn(lock.tools(), rootSpec, dep.with(), dep.managedBySpec());
-        if (row == null) {
+        if (lock == null || row == null) {
             throw new IOException("jk-lock.toml pins no tool closure for " + rootSpec + "; run jk lock");
         }
-        Map<Coordinate, String> pinned = new LinkedHashMap<>();
-        for (String jar : row.closure()) {
-            Coordinate coord = Coordinate.parse(jar);
-            pinned.put(coord, PluginBuild.lockedSha256(coord, lock));
-        }
+        Map<Coordinate, String> pinned = pinned(rootSpec, row, lock);
         List<Coordinate> roots = new ArrayList<>();
         roots.add(row.root());
         for (String w : row.with()) roots.add(Coordinate.parse(w));
 
         Path dir = root(cas).resolve(cacheKey(row.root(), pinned));
-        if (complete(dir)) return used(cas, dir);
+        if (complete(dir)) return dir;
         Path staging = null;
         try {
             staging = Files.createTempDirectory(Files.createDirectories(dir.getParent()), ".closure-");
-            // The closure's jars at once, as a declared set on the run's board: the sync stage and
-            // its estimate then see every file still to come, not only the one streaming. One by
-            // one, jk's IntelliJ plugin tools took 19 s after the IDE zip with the bar at its top.
-            TransferBoard board = SessionContext.current().io().transfers();
+            // The closure's jars at once: one by one, jk's IntelliJ plugin tools took 19 s.
             List<ArtifactFanOut.Fetch<Fetched>> fetches = new ArrayList<>(pinned.size());
             for (Coordinate coord : pinned.keySet()) {
                 fetches.add(() -> new Fetched(coord, PluginBuild.fetchPinned(repos, coord, lock)));
             }
-            for (Fetched f : ArtifactFanOut.all(
-                    fetches, f -> board.claimLanding(f.coord().toString()))) {
+            for (Fetched f : ArtifactFanOut.all(fetches)) {
                 alias(staging, f.coord(), f.jar());
             }
             writeListing(staging);
@@ -255,7 +261,7 @@ final class ToolClosures {
             if (staging != null) PathUtil.deleteRecursively(staging);
             throw failure(roots, dir, e);
         }
-        return used(cas, dir);
+        return dir;
     }
 
     /**
@@ -267,14 +273,19 @@ final class ToolClosures {
         String rootSpec = Objects.requireNonNull(dep.coordinateSpec(), "coordinate");
         ToolEntry row =
                 lock == null ? null : ToolEntry.closureIn(lock.tools(), rootSpec, dep.with(), dep.managedBySpec());
-        if (row == null) return List.of();
-        Map<Coordinate, String> pinned = new LinkedHashMap<>();
-        for (String jar : row.closure()) {
-            Coordinate coord = Coordinate.parse(jar);
-            pinned.put(coord, PluginBuild.lockedSha256(coord, lock));
-        }
+        if (lock == null || row == null) return List.of();
+        Map<Coordinate, String> pinned = pinned(rootSpec, row, lock);
         if (complete(root(cas).resolve(cacheKey(row.root(), pinned)))) return List.of();
         return List.copyOf(pinned.keySet());
+    }
+
+    /** The jars of {@code row} this host loads, each to the digest its own row pins. */
+    private static Map<Coordinate, String> pinned(String root, ToolEntry row, Lockfile lock) throws IOException {
+        Map<Coordinate, String> pinned = new LinkedHashMap<>();
+        for (ClosureJar jar : ClosureJar.forHost("tool " + root, row.closureJars(), Platform.host())) {
+            pinned.put(jar.jar(), PluginBuild.lockedSha256(jar.jar(), lock));
+        }
+        return pinned;
     }
 
     /** One jar of a closure and where its bytes are. */
@@ -291,48 +302,52 @@ final class ToolClosures {
         return cas.root().resolve("tools").resolve(FAMILY);
     }
 
-    /** Record a use of the closure directory {@code dir}, which the collector counts down from; answers it. */
-    static Path used(Cas cas, Path dir) {
-        ToolUse.record(cas.root().resolve("tools"), FAMILY, dir);
-        return dir;
-    }
-
-    /** One graph over every root, BOM-aligned when a BOM manages it, KMP roots redirected. */
-    private static Resolution resolve(
-            List<Coordinate> roots, @Nullable String managedByResolved, RepoGroup repos, KmpRedirects kmp)
-            throws IOException, InterruptedException {
+    private static List<Dependency> declared(List<Coordinate> roots) {
         List<Dependency> declared = new ArrayList<>();
         for (Coordinate root : roots) {
             declared.add(
                     new Dependency(root.group() + ":" + root.artifact(), VersionSelector.parse("=" + root.version())));
         }
+        return declared;
+    }
+
+    /** One graph over every root, BOM-aligned when a BOM manages it, KMP roots redirected. */
+    private static PubGrubResolver resolver(@Nullable String managedByResolved, RepoGroup repos, KmpRedirects kmp)
+            throws IOException, InterruptedException {
         Map<String, String> bomConstraints = Map.of();
         if (managedByResolved != null) {
             bomConstraints = loadBomConstraints(repos, managedByResolved);
         }
-        return new PubGrubResolver(repos, bomConstraints, Map.of(), kmp).resolve(declared);
+        return new PubGrubResolver(repos, bomConstraints, Map.of(), kmp);
     }
 
     /**
      * Every resolved jar and every root, each GAV once per classifier: a classified jar is a jar of
      * its own beside the plain one. A multiplatform root whose JVM target is in the resolution is
      * left out: its own jar holds Kotlin metadata and no class, and the target supplies the classes.
+     * {@code platformsOf} names the platforms of a package only some load, null for any other.
      */
-    static List<Coordinate> jars(List<Coordinate> roots, Resolution resolution, KmpRedirects kmp) {
+    static List<ClosureJar> jars(
+            List<Coordinate> roots,
+            Resolution resolution,
+            KmpRedirects kmp,
+            Function<String, @Nullable List<String>> platformsOf)
+            throws IOException, InterruptedException {
         // Dedupe by GAV and classifier so package-id keys of two types don't list one jar twice.
         LinkedHashSet<String> seen = new LinkedHashSet<>();
-        List<Coordinate> out = new ArrayList<>();
+        List<ClosureJar> out = new ArrayList<>();
         for (var resolved : resolution.modules().values()) {
             Coordinate coord = resolved.coordinate();
             if (!seen.add(jarKey(coord))) continue;
             if (kmp.selectionFor(coord.module(), coord.version()).isPresent()) continue;
-            out.add(coord);
+            List<String> platforms = platformsOf.apply(resolved.module());
+            out.add(new ClosureJar(coord, platforms == null ? List.of() : platforms));
         }
         // Ensure declared roots are present even if the solver key form differed.
         for (Coordinate root : roots) {
             if (!seen.add(jarKey(root))) continue;
             if (kmp.selectionFor(root.module(), root.version()).isPresent()) continue;
-            out.add(root);
+            out.add(ClosureJar.everywhere(root));
         }
         return out;
     }
@@ -371,11 +386,16 @@ final class ToolClosures {
      * deleted: a step may be running on it.
      */
     static void publish(Path staging, Path dir) throws IOException {
+        publish(staging, dir, ToolClosures::complete);
+    }
+
+    /** {@link #publish(Path, Path)} for a tool's directory of any kind; {@code whole} tells a whole one. */
+    static void publish(Path staging, Path dir, Predicate<Path> whole) throws IOException {
         // Under the directory's lock, so the check and the replace are one step: two builders of
-        // one closure (two modules, two engines) cannot see it incomplete, and then one of them
+        // one directory (two modules, two engines) cannot see it incomplete, and then one of them
         // delete the whole directory the other just published and a step is reading.
         FileLocks.withLock(lockFile(dir), () -> {
-            if (complete(dir)) {
+            if (whole.test(dir)) {
                 PathUtil.deleteRecursively(staging);
                 return;
             }
@@ -383,7 +403,7 @@ final class ToolClosures {
             try {
                 AtomicWrites.publish(staging, dir);
             } catch (IOException e) {
-                if (!complete(dir)) throw e;
+                if (!whole.test(dir)) throw e;
                 PathUtil.deleteRecursively(staging);
             }
         });

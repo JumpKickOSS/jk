@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.host;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.function.Function;
@@ -210,35 +209,8 @@ public final class JkDirs {
         return current().stateDir();
     }
 
-    public static Path builds() {
-        return current().buildsDir();
-    }
-
-    /** Forge tokens and per-repo credentials: {@link #credsDir()}. */
-    public static Path creds() {
-        return current().credsDir();
-    }
-
-    public static Path binDir() {
-        return current().binDirectory();
-    }
-
-    /** The record of what JumpKick changed outside projects: {@link #changesDir()}. */
-    public static Path changes() {
-        return current().changesDir();
-    }
-
-    public static Path toolEnvs() {
-        return current().toolEnvsDir();
-    }
-
     public static Path tmp() {
         return current().tmpDir();
-    }
-
-    /** Product library for the live engine jar and installed fat/minified app jars. */
-    public static Path productLib() {
-        return current().productLibDir();
     }
 
     public static Path jdks() {
@@ -256,115 +228,14 @@ public final class JkDirs {
         return Path.of(userHome).resolve(HOME_DIR);
     }
 
-    /**
-     * The default home's own store, {@code $HOME/.jk/store}, when this home is another one and
-     * {@code store} is that same directory, reached through {@code JK_STORE_DIR} or a link; null
-     * otherwise. Such a home may read the default store, but it pins what it shelves in its own
-     * {@code lib/jk-engine/}: a jar it shelved there would sit in the default home's {@code
-     * repos/jk-local} with no pin naming it, where it shadows the default home's own installs.
-     */
-    public @Nullable Path borrowedDefaultStore(Path store) {
-        if (isDefaultHome()) return null;
-        Path defaultStore = realOrNormal(Path.of(userHome).resolve(HOME_DIR).resolve("store"));
-        return realOrNormal(store).equals(defaultStore) ? defaultStore : null;
-    }
-
-    /** True when this home is the default one, {@code $HOME/.jk}, however it is reached. */
-    public boolean isDefaultHome() {
-        return realOrNormal(homeDir()).equals(realOrNormal(Path.of(userHome).resolve(HOME_DIR)));
-    }
-
-    /**
-     * True when this home is an install of its own, which may claim what names one home for the whole
-     * account (the User PATH, the shell activation, the desktop identity): the default home, or on
-     * Windows the {@code JK_HOME} set as a User environment variable ({@link PersistedHome}), as a
-     * home on a Dev Drive is. A {@code JK_HOME} set for one process alone is a private home.
-     */
-    public boolean isInstalledHome() {
-        return isDefaultHome() || (Os.isWindows(osName) && PersistedHome.isPersisted(homeDir()));
-    }
-
-    /**
-     * True when this home is the one the person's own shells use: an installed home ({@link
-     * #isInstalledHome}) that is also {@code .jk} under the home the OS records for the account,
-     * {@code user.home} as this JVM started, rather than under {@code $HOME}. A scratch or gate home
-     * run as {@code HOME=/var/tmp/x JK_HOME=/var/tmp/x/.jk} is the default home by {@code $HOME}'s
-     * rule, but not the account's: what one home may hold for the whole machine (port 8910) asks this.
-     */
-    public boolean isAccountHome() {
-        return isAccountHome(STARTUP_USER_HOME);
-    }
-
-    /** {@link #isAccountHome()} with the account's home {@code accountUserHome}: testable without the process. */
-    boolean isAccountHome(@Nullable String accountUserHome) {
-        if (Os.isWindows(osName) && PersistedHome.isPersisted(homeDir())) return true;
-        if (accountUserHome == null || !isDefaultHome()) return false;
-        return realOrNormal(homeDir())
-                .equals(realOrNormal(Path.of(accountUserHome).resolve(HOME_DIR)));
-    }
-
-    private static Path realOrNormal(Path path) {
-        try {
-            return path.toRealPath();
-        } catch (IOException missing) {
-            return path.toAbsolutePath().normalize();
-        }
-    }
-
     /** True when the home comes from the overlay, so the environment's root overrides describe another home. */
     private boolean overlayHome() {
         return nonBlank(overlay.apply("JK_HOME")) != null;
     }
 
-    /**
-     * Create the home and {@code state} roots {@code rwx------}, tightening pre-existing looser
-     * ones. Best-effort: a root that cannot be created fails with a real error at the first write,
-     * and {@code jk doctor} reports a mode that would not tighten.
-     */
-    public void secureRoots() {
-        for (Path root : new Path[] {homeDir(), stateDir()}) {
-            try {
-                OwnerOnlyFiles.directory(root);
-            } catch (IOException ignored) {
-                // surfaces at the first write into the root
-            }
-        }
-    }
-
     /** User config file: {@code <home>/config.toml}. */
     public Path userConfigFilePath() {
         return homeDir().resolve(ManifestNames.CONFIG);
-    }
-
-    /**
-     * Per-app config root: {@code <home>/config}, holding one {@code <bin>/config.toml} per
-     * installed app. The global {@code config.toml} is not in here — it sits at the home root
-     * ({@link #userConfigFilePath()}), so this directory has exactly one kind of child.
-     */
-    public Path configDir() {
-        return homeDir().resolve("config");
-    }
-
-    /**
-     * Forge tokens ({@code creds/forge}) and per-repo credentials ({@code creds/repo}).
-     *
-     * <p>A root rather than a corner of {@link #storeDir()}, because roots are what nukes delete.
-     * Everything in the store is re-fetchable; a token is not, and {@code jk repo logout} is the
-     * only thing that should ever remove one. As a sibling it is out of reach of every nuke target
-     * by construction. Permissions are {@link OwnerOnlyFiles}' business, wherever the files live.
-     */
-    public Path credsDir() {
-        return homeDir().resolve("creds");
-    }
-
-    /**
-     * The change journal: one line per change JumpKick made to state outside a project ({@code
-     * config.toml}, credentials, installs, cleans and nukes, machine setup). A root of its own for
-     * the reason {@link #credsDir()} is: no nuke target deletes it, so the entry {@code jk self nuke}
-     * writes before it deletes is still there afterwards.
-     */
-    public Path changesDir() {
-        return homeDir().resolve("changes");
     }
 
     /** Rebuildable action-cache tier. Override with {@code JK_CACHE_DIR}. */
@@ -430,52 +301,11 @@ public final class JkDirs {
     }
 
     /**
-     * Machine-scoped build state that must survive {@code jk clean}: host calibration and the
-     * persisted build-history journal. Always {@code <state>/builds}.
-     */
-    public Path buildsDir() {
-        return stateDir().resolve("builds");
-    }
-
-    /**
      * Scratch space for transient, regenerable artifacts (e.g. {@code jk import} reports). Always
      * {@code <state>/tmp}.
      */
     public Path tmpDir() {
         return stateDir().resolve("tmp");
-    }
-
-    /**
-     * Installed tool environments — one {@code <name>/env.json} per {@code jk install}ed tool,
-     * paired with the launcher {@link #binDirectory()} carries for it. Always
-     * {@code <state>/tools/envs}: an env records absolute CAS classpaths, so it is state that a
-     * store wipe invalidates, not an artifact.
-     */
-    public Path toolEnvsDir() {
-        return toolEnvsDir(stateDir());
-    }
-
-    /** {@link #toolEnvsDir()} beneath an explicit state root — the {@code --state-dir} seams. */
-    public static Path toolEnvsDir(Path stateDir) {
-        return stateDir.resolve("tools").resolve("envs");
-    }
-
-    /**
-     * Where {@code jk} / {@code jkx} and {@code jk tool install} launchers live: {@code <home>/bin},
-     * which shell activation puts on {@code PATH}. jk owns this directory outright, so a name in it
-     * is jk's to replace.
-     */
-    public Path binDirectory() {
-        return homeDir().resolve("bin");
-    }
-
-    /**
-     * Live engine and installed fat/minified app jars: {@code <home>/lib} ({@code jk-engine/<jar>}
-     * / {@code <bin>/…}). jk hosts exactly one engine, so this is a single live tree with no
-     * per-version subdirectories.
-     */
-    public Path productLibDir() {
-        return homeDir().resolve("lib");
     }
 
     /**

@@ -3,6 +3,7 @@ package cc.jumpkick.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.resolver.KmpRedirects;
 import cc.jumpkick.resolver.Resolution;
@@ -93,8 +94,9 @@ class ToolClosuresTest {
         assertThat(ToolClosures.jars(
                         List.of(Coordinate.of("org.xmlresolver", "xmlresolver", "5.3.3")),
                         resolution,
-                        KmpRedirects.NONE))
-                .extracting(Coordinate::toString)
+                        KmpRedirects.NONE,
+                        pkg -> null))
+                .extracting(ClosureJar::toString)
                 .containsExactlyInAnyOrder(
                         "org.xmlresolver:xmlresolver:5.3.3", "org.xmlresolver:xmlresolver:5.3.3:data");
 

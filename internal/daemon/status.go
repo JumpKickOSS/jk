@@ -2,15 +2,27 @@ package daemon
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"runtime"
 	"slices"
 
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
 
 func pid() int { return os.Getpid() }
+
+// identityOf names the daemon of a home on this machine. Every process that serves the home has the
+// one name, so a dashboard can tell a daemon that restarted (the version and start say which process
+// it is) from another daemon that took its address.
+func identityOf(p transport.DaemonPaths) string {
+	host, _ := os.Hostname()
+	sum := sha256.Sum256([]byte(host + "\x00" + p.HTTPToken))
+	return "jkd-" + hex.EncodeToString(sum[:6])
+}
 
 // status answers daemon/status.
 func (d *Daemon) status() protocol.StatusResult {

@@ -22,6 +22,7 @@ checked by `internal/pack/packtest`; `docs/writing-a-pack.md` walks through one.
 | Path | What |
 |---|---|
 | `schema/*.schema.json` | JSON Schema 2020-12, one file per message family (the definition) |
+| `schema/client-output.schema.json` | The lines `jk -O jsonl` prints: a job's events under the envelope (`schema`, `ts`, `type`), and each record of the client's own by its type. Generated from the client's Go types (`go test ./cmd/jk -run TestClientOutputSchema -update-client-output`); not a message of the protocol. `validate.Line` checks a line against it, as every test of `cmd/jk` and `e2e` that reads one does |
 | `*.go` | Go types for every message (package `protocol`) and the method registry `Methods`. The package imports only the standard library and `protocol/schema`, so speaking the protocol costs a binary no schema library and no graph model |
 | `schema/schema.go` | Package `protocol/schema`: the embedded schema files, a dependency-free leaf |
 | `validate/` | Package `protocol/validate`: `Validator` over the schemas (the JSON Schema library lives here only) |
@@ -105,8 +106,11 @@ Direction is sender → receiver. "req" expects a response; "notif" does not.
 | `toolchain/catalog` | jkd → pack | req | For a kind whose catalog says `fromPack`: its downloadable builds as jkd's catalog entries, translated by the pack from an upstream feed (the Java pack: the JetBrains JDK feed). jkd asks at most once per TTL, keeps the answer on disk, and selects from it itself |
 | `member/read` | jkd → pack | req | The workspace's `root` (as every request about a workspace), a member's core fields (`name`, `version`, `description`: core keys, never among the tables), its manifest tables (parsed by jkd), the same tables of the workspace root (`rootTables`, for inheritance: the member's own key wins), native files, and every member of the workspace (`workspace`: id, name, dir, packs, so a pack can name siblings) → name, version, member deps, toolchain requests, declared packages, its project section, diagnostics (which may name a manifest key instead of a location) |
 | `deps/resolve` | jkd → pack | req | `frozen` / `lock` / `update` (below): resolved packages (with file digests and where to fetch them) and the pack's own lock section, which jkd stores without reading. With `early` (lock mode, online, a pack declaring an early step kind whose `verbs`, when given, name the plan's verb): each member's early resolution is kept as soon as it is decided, its packages fetched and verified first, and said with a `pack/event` of type `early` (`docs/design/early.md`); `early` is not part of the request's identity. With `builds` (a plan follows) a resolution this machine cannot build from is an error in every mode; a lock section beside an error is whole, and jkd writes it though the request fails |
-| `fetch/get` | pack → jkd | req | A document a resolution reads (an index, metadata, a manifest, a file a lock records), by URL and `realm`: jkd fetches it under its credentials (as for package files), proxies and the job's offline setting, writes it under the pack's cache directory and answers the path, or `notFound` (404, 410). Offered when `pack/describe` says `fetch`; the pack never handles a secret |
-| `plan/actions` | jkd → pack | req | Members + request → actions (below). The pack never runs anything here. With `early`: planned from the members' early resolutions while the resolve runs, only the actions of early step kinds, keyed as the final plan keys them; never a resolve, a member without an early resolution refused; no diagnostic shown |
+| `fetch/get` | pack → jkd | req | A document a resolution reads (an index, metadata, a manifest, a file a lock records), by URL and `realm`: jkd fetches it under its credentials (as for package files), proxies and the job's offline setting, writes it under the pack's cache directory and answers the path, or `notFound` (404, 410). Offered when `pack/describe` says `fetch`; the pack never handles a secret; `signed` are the headers of a request the pack signed itself (an object store), sent as they are and never with a login or past a redirect. A registry's refusal is an error whose `data` holds its HTTP `status` |
+| `creds/login` | pack → jkd | req | The login jkd sends the registry at `url` under `realm`, for a client of the pack's that opens it while the pack plans (a step asks `worker/logins`). jkd alone reads its login store; a login it holds and may not use is an error naming the file |
+| `creds/forge` | pack → jkd | req | The token jkd holds for a git forge (`forge`, `host`), for a package registry the forge runs: the job's environment, the forge's command, `jk auth login` |
+| `job/env` | pack → jkd | req | Variables, by name, of the environment of the job the pack's request or execution serves; `unknown` when jkd holds none for it |
+| `plan/actions` | jkd → pack | req | Members + request → actions (below). The pack never runs anything here. With `early`: planned from the members' early resolutions while the resolve runs, only the actions of early step kinds, keyed as the final plan keys them; never a resolve, a member without an early resolution refused; no diagnostic shown. For `image`, the answer's `images` describe container images (base, layers, entrypoint) and jkd builds them (`docs/design/images.md`) |
 | `test/collect` | jkd → pack | req | An action's declared reports in the pack's own formats (compiler messages, lint findings, test results; `Action.reports`) → diagnostics and the neutral test model; called after the action ends, success or failure, once per format, and again on a cache hit. After a run, `uncacheable` in the answer keeps that run's result out of the cache (the tool the action ran declined to reuse its own answer, say); a report that cannot be collected does the same. A report in the neutral `jk:jsonl` format needs none: jkd reads it itself |
 | `graph/extract` | jkd → pack | req | Graph fact fragments for files, per tier (syntactic, exact): `internal/graph`'s fragment model, SCIP-shaped symbol ids, byte-column spans |
 | `pack/event` | pack → jkd | notif | Progress / label / output / diagnostic of a request that passed a `token`; `early` (a member and its early resolution's packages) on a `deps/resolve` that asked for it |
@@ -159,7 +163,7 @@ what the worker reported they held (`childPeakBytes` in the result, scaled by `c
 `childBytes` in `worker/execute` says what jkd leased for them. A pool's `memory.outOfMemory`
 (`exitCodes`, `signals`, `lines`) says how its runtime dies of memory: an execution such a death cut
 short runs again on a worker twice the size, at most three times and never past the budget, each
-retry a `core:memory-retry` warning on the step, and the size that worked is where the pool's next
+retry a `core:memory-retry` info diagnostic on the step, and the size that worked is where the pool's next
 workers start. Its `limits` (`name`, `lines`, `remedy`, `arg`) are the runtime's limits apart from
 that size, read first: a death one names runs again once with the launch's own `arg` doubled when
 exactly one launch argument sets it, else fails the step naming the limit and the remedy. An exec action's `outOfMemory` does the same for its process and `${memoryBytes}`
@@ -204,7 +208,7 @@ a socket, as the `data` of an SSE frame (event name = `type`), and into the jour
   (`job-queued` or `job-started`) also carries the `origin`, which is how a caller with several
   submits in flight learns which job is its own. No event of a job follows its submit's response.
 - worker: `worker/execute` carries a jkd-chosen `exec` token; every `worker/event` carries it.
-- pack: a long request takes an optional `token`; `pack/event` carries it.
+- pack: a request takes a `token` of jkd's; `pack/event` and what the pack asks of jkd carry it.
 
 Cancelling the request (its context, hence `$/cancel`) cancels the work it started.
 
@@ -232,7 +236,11 @@ about a workspace names it in `root` (its absolute root directory): `member/read
 `creds/lookup`, `deps/*`, `ide/model`, `project/export`; `pack/describe` names none. A host keeps
 what it learns of a workspace under its root, since member ids repeat across workspaces. A
 `fetch/get` a host sends while serving such a request carries the request's `root`, and jkd
-answers it for that workspace (its pack's `creds/lookup` asked with that root).
+answers it for that workspace (its pack's `creds/lookup` asked with that root). A request that may
+make the pack ask jkd for something (a file, a login) carries a `token` of jkd's as well, and the
+asking names it: jkd answers for that request's workspace, with its job's environment and its offline
+setting. A token of no running request is refused, whatever root it comes with, and so is an asking
+that names neither while the host serves several workspaces.
 
 **Members.** A member is its workspace-relative directory with forward slashes; the root (or the
 only project) is `"."`, never `""`, so an omitted member is never confused with the root. Java's
@@ -367,7 +375,7 @@ location; jkd turns it into file:line:col before a client sees it. Locations rea
 to the workspace root.
 
 **Workers.** Launch is any argv from the descriptor; jkd substitutes `${toolchain}`, `${pack}`,
-`${memoryBytes}`, `${memoryMiB}`, `${exe}`, `${os}`, `${arch}` and `${pathListSep}`, applies the
+`${memoryBytes}`, `${memoryMiB}`, `${tmp}`, `${exe}`, `${os}`, `${arch}` and `${pathListSep}`, applies the
 toolchain's activation, and sets `JK_MEMORY_BUDGET_BYTES`. A pack host's `pack.json` may override
 its argv and env per platform (`host.platforms`, keyed `<os>` or `<os>-<arch>`). The budget is bytes; a JVM
 pack turns it into `-Xmx${memoryMiB}m` in its own argv, the core never says `-Xmx`. The network

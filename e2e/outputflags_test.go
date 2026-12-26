@@ -58,7 +58,7 @@ func TestOutputFlags(t *testing.T) {
 			for _, l := range strings.Split(all, "\n") {
 				// The budget is for jk's words: a deep absolute path and this machine's name are as
 				// long as the machine makes them, and a failure's line carries the system's words.
-				if strings.HasPrefix(l, "jk: ! ") {
+				if strings.HasPrefix(l, "jk: x ") {
 					continue
 				}
 				own := deepPath.ReplaceAllString(l, "/p")

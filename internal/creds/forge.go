@@ -1,6 +1,7 @@
 package creds
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,15 +18,14 @@ import (
 )
 
 // Forge logins: a token for a git forge's API and its HTTPS git remotes, by host. They live
-// beside the repository logins, one owner-only file per host, as the Java engine kept them
-// (shared/client-io TokenStore):
+// beside the repository logins, one owner-only file per host:
 //
 //	<home>/creds/forge/<host>     the token itself (a file that holds "keychain <backend> <item>"
 //	                              points at an OS keychain, which jkd does not read)
 //
 // A token is found, first match wins, in JK_<KIND>_TOKEN, the forge's own variables (GH_TOKEN,
 // GITHUB_TOKEN, GITLAB_TOKEN, …), the forge's own CLI (gh auth token, glab auth token), then the
-// store: the Java engine's order (ForgeAuth.resolveSilently).
+// store.
 
 // Forge is a kind of git forge.
 type Forge struct {
@@ -133,7 +133,7 @@ func ForgeDir(credsDir string) string { return filepath.Join(credsDir, "forge") 
 
 func (s ForgeStore) path(host string) string { return filepath.Join(s.Dir, sanitizeHost(host)) }
 
-// sanitizeHost is the Java engine's file name for a host: letters, digits, dots and hyphens
+// sanitizeHost is the file name for a host: letters, digits, dots and hyphens
 // kept (lower-cased), every other character an underscore.
 func sanitizeHost(host string) string {
 	var b strings.Builder
@@ -175,7 +175,7 @@ func (s ForgeStore) Resolve(f Forge, host string) (t ForgeToken, ok bool, err er
 }
 
 // runTokenCLI runs a forge CLI's token command, found on Env's PATH and run with Env, best
-// effort: "" when it is not there, fails or takes more than two seconds.
+// effort: "" when it is not there, fails or takes more than forgeCLIWait.
 func (s ForgeStore) runTokenCLI(argv []string) string {
 	exe := ""
 	for _, d := range filepath.SplitList(s.getenv("PATH")) {
@@ -190,25 +190,24 @@ func (s ForgeStore) runTokenCLI(argv []string) string {
 	if exe == "" {
 		return ""
 	}
-	cmd := proc.Command(exe, argv[1:]...)
+	ctx, cancel := context.WithTimeout(context.Background(), forgeCLIWait)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, exe, argv[1:]...)
 	cmd.Env = s.Env
-	cmd.Stdin = nil
-	done := make(chan struct{})
-	var out []byte
-	go func() {
-		out, _ = cmd.Output()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return strings.TrimSpace(string(out))
-	case <-time.After(2 * time.Second):
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
+	cmd.WaitDelay = forgeCLIDrain
+	out, err := cmd.Output()
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return ""
 	}
+	return strings.TrimSpace(string(out))
 }
+
+// forgeCLIWait bounds a forge CLI's token command; forgeCLIDrain, what is waited for its output
+// once it ended, when a process it left behind still holds that open.
+var (
+	forgeCLIWait  = 2 * time.Second
+	forgeCLIDrain = 500 * time.Millisecond
+)
 
 // ErrKeychain is a stored login whose token an OS keychain holds: jkd reads none yet.
 var ErrKeychain = errors.New("the token is in an OS keychain, which this jk does not read: run jk auth login again")

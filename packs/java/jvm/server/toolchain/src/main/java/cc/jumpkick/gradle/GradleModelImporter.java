@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.gradle;
 
+import cc.jumpkick.compat.CatalogShortNames;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.NodeImportMapping;
+import cc.jumpkick.compat.PortablePaths;
 import cc.jumpkick.config.UserConfigEditor;
 import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.Languages;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
@@ -406,7 +409,6 @@ final class GradleModelImporter {
         int toolchain = toolchainMajor(p);
         int java = javaRelease(p);
         GradleModuleSettings.reportOldToolchain(p, local);
-        GradleModuleSettings.reportMachineJvmArgs(p, local);
         String kotlin = p.kotlinVersion();
         Project.Builder project = Project.builder(
                         p.group().isBlank() ? "com.example" : p.group(),
@@ -460,7 +462,8 @@ final class GradleModelImporter {
         if (!manifest.isEmpty()) jkBuild = jkBuild.withManifest(manifest);
         jkBuild = GradleModuleSettings.compilerArgs(p, jkBuild, local);
         GradleModuleSettings.suggestNullness(p, buildRoot.resolve(p.dir()), jkBuild, local);
-        jkBuild = GradleModuleSettings.testJvm(p, jkBuild);
+        jkBuild = GradleModuleSettings.testJvm(
+                p, jkBuild, new PortablePaths(buildRoot.resolve(p.dir()), buildRoot), local);
         jkBuild = GradleModuleSettings.testScan(p, jkBuild, local);
         jkBuild = GradleModuleSettings.jarExcludes(p, jkBuild);
         jkBuild = GradleModuleSettings.sourceGlobs(p, jkBuild);
@@ -791,9 +794,8 @@ final class GradleModelImporter {
                 local.warning(GradleDependencies.placeholderRow(module, pin));
                 dep = Dependency.platformManaged(shortName, module);
             }
-        } else if (version.endsWith("+") || version.startsWith("latest.")) {
-            local.warning(module + " " + version + " is dynamic; wrote latest, pinned by jk lock");
-            dep = Dependency.of(shortName, module, VersionSelector.parse("latest"));
+        } else if (GradleVersions.moves(version)) {
+            dep = Dependency.of(shortName, module, GradleVersions.selector(module, version, local));
         } else if (platformed && managedAbove(p, module, version)) {
             // Gradle's dependency-management lets a declared version undercut the BOM; a jk pin below
             // the version the platform aligns the rest of the graph on does not resolve.
@@ -801,11 +803,12 @@ final class GradleModelImporter {
                     + p.managedVersions().get(module) + "; wrote managed");
             dep = Dependency.platformManaged(shortName, module);
         } else {
-            dep = Dependency.of(shortName, module, VersionSelector.parse(raised(p, d, version, local)));
+            dep = Dependency.of(
+                    shortName, module, GradleVersions.selector(module, raised(p, d, version, local), local));
         }
         if (d.classifier() != null && !d.classifier().isBlank()) dep = dep.withClassifier(d.classifier());
         if (d.type() != null && !d.type().isBlank()) {
-            local.warning(module + ": artifact type " + d.type() + " dropped; JumpKick uses the jar");
+            GradleVersions.typeDropped(module, d.type(), local);
         }
         List<String> exclusions = exclusions(d);
         if (!exclusions.isEmpty()) dep = dep.withExclusions(exclusions);
@@ -864,8 +867,13 @@ final class GradleModelImporter {
         for (GradleModel.SourceSet s : p.sourceSets()) {
             if (s.name().equals("testFixtures")) {
                 Path dir = buildRoot.resolve(p.dir());
-                if (s.resources().stream().anyMatch(r -> holdsFiles(dir.resolve(r)))) {
-                    local.warning("testFixtures: resources not imported");
+                // The resources directory beside the java root is the fixtures' own (FixtureRoots).
+                String root =
+                        s.java().isEmpty() ? "src/testFixtures/java" : s.java().getFirst();
+                FixtureRoots taken = FixtureRoots.of(BuildBlock.EMPTY.withFixtures(root), false);
+                for (String r : s.resources()) {
+                    if (taken != null && r.equals(taken.resources())) continue;
+                    if (holdsFiles(dir.resolve(r))) local.warning("testFixtures: resources of " + r + " not imported");
                 }
                 continue;
             }
@@ -933,7 +941,7 @@ final class GradleModelImporter {
         try {
             uri = RepositorySpec.normalizedUrl(new URI(normalized));
         } catch (URISyntaxException e) {
-            report.warning("repository URL " + url + " is not a valid URI; skipped");
+            report.warning("repository URL " + RepositorySpec.withoutUserInfo(url) + " is not a valid URI; skipped");
             return;
         }
         String name = repositoryName(repo.name());

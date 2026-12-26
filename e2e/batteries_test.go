@@ -246,7 +246,7 @@ class ModuleTest {
 	if r.code != 0 || !strings.Contains(r.stdout, "module=javafx.base value=ready") {
 		t.Errorf("jk run did not start the program with javafx.base on its module path: %s", r)
 	}
-	// An OCI image would start it with java -cp, without the module path: refused, never built.
+	// An OCI image would start it with java -jar, without the module path: refused, never built.
 	r = e.jk(dir, "image", "--tarball", filepath.Join(dir, "fx.tar"))
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "not built: the OCI image of a [javafx] application") {
 		t.Errorf("jk image of a JavaFX application: want a refusal naming [javafx], got %s", r)

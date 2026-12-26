@@ -11,16 +11,8 @@ type PriceModel interface {
 	Price(n *Node) (time.Duration, bool)
 }
 
-// WeightPrice prices every node at its weight times Unit: the model with no history.
-type WeightPrice struct{ Unit time.Duration }
-
-// Price implements PriceModel.
-func (w WeightPrice) Price(n *Node) (time.Duration, bool) {
-	return time.Duration(n.weight()) * w.Unit, true
-}
-
 // Progress follows one job's events and reads them as a fraction of the work done, the stage the
-// job is in, and an estimate of what is left. It is an EventSink; put it on the job with Tee.
+// job is in, and an estimate of what is left. It is an EventSink.
 //
 // The fraction counts each node's weight once it ends (a cache hit or a skip counts whole, so a
 // fully cached job ends at 1) and the reported share of a running node's weight. It never goes

@@ -239,8 +239,9 @@ func forEachCompiler(t *testing.T, test func(t *testing.T, dir, version string))
 	}
 }
 
-// shortFixture is a shorthand property reading a const, its object of a declared type, and a
-// shorthand pattern reading that type's property into a local.
+// shortFixture is a shorthand property reading a const, its object of a declared type, a shorthand
+// pattern reading that type's property into a local, and a property whose name is empty, which has
+// no symbol of its own (one with an empty name once failed the member's whole pass).
 var shortFixture = map[string]string{"src/short.ts": `export const origin = "o";
 export interface Opts { n: number; origin: string }
 export function pack(n: number): Opts {
@@ -251,6 +252,7 @@ export function unpack(o: Opts): string {
   return origin;
 }
 export const lit = { origin };
+export const tree = { "": { under: 1 }, named: 2 };
 `}
 
 func testTSHostFacts(t *testing.T, dir, version string) {
@@ -403,6 +405,131 @@ func mapKeys[V any](m map[string]V) func(func(string) bool) {
 			}
 		}
 	}
+}
+
+// A component's props are set by the attributes of its uses: each names the property of the props'
+// type, spelled whole, with no value, and through an intersection as a framework's JSX types make.
+func TestTSHostFactsJSXAttributes(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, func(t *testing.T, dir, _ string) {
+		write(t, dir, map[string]string{
+			"tsconfig.json": `{"compilerOptions":{"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","jsx":"preserve","types":[],"noEmit":true},"include":["src"]}`,
+			"src/badge.tsx": `declare global {
+  namespace JSX {
+    type Element = object;
+    interface IntrinsicAttributes { key?: string }
+    interface IntrinsicElements { b: { title?: string } }
+  }
+}
+export interface BadgeProps { kind: string; dim?: boolean }
+export function Badge(props: BadgeProps) {
+  return <b title={props.kind} />;
+}
+`,
+			"src/page.tsx": `import { Badge } from "./badge.js";
+export const one = () => <Badge kind="ok" dim key="a" />;
+export const two = () => <Badge kind={"no"}></Badge>;
+`,
+		})
+		h := startTSHost(t, 512)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		res, err := h.extract(ctx, dir, "package.json", "src/badge.tsx", "src/page.tsx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Diagnostics) > 0 {
+			t.Fatalf("diagnostics on a project that compiles: %+v", res.Diagnostics)
+		}
+		frags := decodeFacts(t, res)
+		const props = "ts . . . `src/badge`/BadgeProps#"
+		if got := refsTo(frags["src/page.tsx"], props+"kind."); !slices.Equal(got, []string{"write@2:33", "write@3:33"}) {
+			t.Errorf("uses of kind: %q", got)
+		}
+		if got := refsTo(frags["src/page.tsx"], props+"dim."); !slices.Equal(got, []string{"write@2:43"}) {
+			t.Errorf("uses of dim: %q", got)
+		}
+		if got := refsTo(frags["src/badge.tsx"], props+"kind."); !slices.Equal(got, []string{"read@10:26"}) {
+			t.Errorf("uses of kind in the component: %q", got)
+		}
+	})
+}
+
+// A prop whose type is written in the component's parameter is the component's own: declared,
+// read, and set by the attributes of other files, as one of a named type is. Alone, beside a named
+// type, within a wrapper, and on an arrow function. A name in a body or a default value stays local.
+func TestTSHostFactsInlineProps(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, func(t *testing.T, dir, _ string) {
+		write(t, dir, map[string]string{
+			"tsconfig.json": `{"compilerOptions":{"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","jsx":"preserve","types":[],"noEmit":true},"include":["src"]}`,
+			"src/badge.tsx": `declare global {
+  namespace JSX {
+    type Element = object;
+    interface IntrinsicAttributes { key?: string }
+    interface IntrinsicElements { b: { title?: string } }
+  }
+}
+export interface Base { dim?: boolean }
+type Wrapped<T> = T & { children?: object };
+export function Badge(props: { kind: string }) {
+  return <b title={props.kind} />;
+}
+export function Both(props: Base & { mark: string }) {
+  return <b title={props.mark} />;
+}
+export const Arrow = (props: Wrapped<{ tone: string }>) => <b title={props.tone} />;
+export function taken({ size }: { size: number }, more = { extra: 1 }) {
+  const inner = (p: { deep: number }) => p.deep;
+  return size + more.extra + inner({ deep: 1 });
+}
+`,
+			"src/page.tsx": `import { Arrow, Badge, Both, taken } from "./badge.js";
+export const one = () => <Badge kind="ok" />;
+export const two = () => <Both dim mark="m" />;
+export const three = () => <Arrow tone="t" />;
+export const four = taken({ size: 4 });
+`,
+		})
+		h := startTSHost(t, 512)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		res, err := h.extract(ctx, dir, "package.json", "src/badge.tsx", "src/page.tsx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Diagnostics) > 0 {
+			t.Fatalf("diagnostics on a project that compiles: %+v", res.Diagnostics)
+		}
+		frags := decodeFacts(t, res)
+		badge, page := frags["src/badge.tsx"], frags["src/page.tsx"]
+		const mod = "ts . . . `src/badge`/"
+		for _, c := range []struct {
+			sym       string
+			line      int
+			own, uses []string
+		}{
+			{"Badge().(props)kind.", 10, []string{"read@11:26"}, []string{"write@2:33"}},
+			{"Both().(props)mark.", 13, []string{"read@14:26"}, []string{"write@3:36"}},
+			{"Arrow.(props)tone.", 16, []string{"read@16:76"}, []string{"write@4:35"}},
+			{"taken().(0)size.", 17, []string{"read@17:25"}, []string{"write@5:29"}},
+		} {
+			if d := declOf(badge, mod+c.sym); d == nil || d.Span.Start.Line != c.line || d.Kind != graph.KindProperty {
+				t.Errorf("%s: declared as %+v", c.sym, d)
+			}
+			if got := refsTo(badge, mod+c.sym); !slices.Equal(got, c.own) {
+				t.Errorf("uses of %s in its file: %q, want %q", c.sym, got, c.own)
+			}
+			if got := refsTo(page, mod+c.sym); !slices.Equal(got, c.uses) {
+				t.Errorf("uses of %s in the page: %q, want %q", c.sym, got, c.uses)
+			}
+		}
+		for _, d := range badge.Decls {
+			if (d.Name == "deep" || d.Name == "extra") && !strings.HasPrefix(d.Symbol, "local ") {
+				t.Errorf("%s is %s, want a local", d.Name, d.Symbol)
+			}
+		}
+	})
 }
 
 // The compiler's errors in a file come back as located diagnostics (the graph then counts the

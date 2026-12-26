@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -237,12 +236,7 @@ func TestJavaNonASCIINamesInAnyLocale(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.name == "Latin-1" {
-				// A locale that is not installed is the C locale to a program that asks for it.
-				cmd := exec.Command("locale", "charmap")
-				cmd.Env = append(os.Environ(), c.locale...)
-				if b, err := cmd.Output(); err != nil || !strings.Contains(string(b), "8859-1") {
-					t.Skipf("no en_US.ISO-8859-1 locale on this machine (%q, %v)", b, err)
-				}
+				skipWithoutLatin1(t, c.locale)
 			}
 			const tables = "\n[java.resources]\ndirs = [\"données\"]\nsource-templates = [{ from = \"modèles\" }]\n"
 			boot := fixture(t, "javaboot")

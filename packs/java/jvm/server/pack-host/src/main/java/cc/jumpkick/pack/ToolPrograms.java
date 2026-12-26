@@ -8,6 +8,7 @@ import cc.jumpkick.compat.ToolRegistry;
 import cc.jumpkick.gradle.GradleResolver;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.http.Http;
 import cc.jumpkick.mvn.MavenResolver;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,8 +28,8 @@ import org.jspecify.annotations.Nullable;
  * host's JDK ({@code JAVA_HOME}).
  *
  * <p>Not done, said here so nothing claims it: the Java jk's Maven event spy (the reactor journaled
- * into {@code jk results}) and its {@code --tools-dir}, {@code --no-discover} and {@code
- * --accept-unverified-tool} options; and the run is on the pack's JDK, not the project's pinned one.
+ * into {@code jk results}) and its {@code --tools-dir} and {@code --no-discover}
+ * options; and the run is on the pack's JDK, not the project's pinned one.
  */
 final class ToolPrograms {
 
@@ -99,7 +100,7 @@ final class ToolPrograms {
             ToolProvisioning.Result r = ToolProvisioning.provision(
                     dist,
                     new ToolRegistry(JkDirs.tools()),
-                    JkdHttp.http(),
+                    new Http(),
                     ToolProvisioning.Policy.DEFAULT,
                     ToolProgress.NONE,
                     new ToolDownloads(through, downloads));

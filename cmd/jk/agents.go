@@ -130,18 +130,7 @@ func (c *client) cmdAgents(ctx context.Context, inv *args.Invocation) int {
 			return c.fail(con, "Agents", "--global needs "+transport.UserHomeVar()+" set to your home directory")
 		}
 	}
-	mode := ""
-	switch {
-	case inv.IsSet("all"):
-		mode = string(agents.All)
-	default:
-		switch strings.ToLower(strings.TrimSpace(func() string { v, _ := c.env("JK_AGENTS"); return v }())) {
-		case "all":
-			mode = string(agents.All)
-		case "none":
-			mode = string(agents.None)
-		}
-	}
+	mode := c.agentsMode(inv.IsSet("all"))
 	var r protocol.AgentsSetupResult
 	d, con, code, ok := c.codeCall(ctx, inv, "Agents", "agents/setup", func(dir string) any {
 		if pos := inv.Positionals(); len(pos) > 0 {
@@ -197,9 +186,9 @@ func (c *client) cmdAgents(ctx context.Context, inv *args.Invocation) int {
 	case remove:
 		msg = "Removed jk's wiring" + files
 	case len(r.Changes) == 0:
-		msg = "Already wired: " + wired
+		msg = "Already wired: " + nameFew(r.Wired, wired)
 	default:
-		msg = "Wired " + wired + files
+		msg = "Wired " + nameFew(r.Wired, wired) + files
 	}
 	if where != "." && !(remove && len(r.Changes) == 0) {
 		msg += " in " + where

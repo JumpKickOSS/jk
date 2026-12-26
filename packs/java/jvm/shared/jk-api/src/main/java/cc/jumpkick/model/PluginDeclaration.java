@@ -4,7 +4,6 @@ package cc.jumpkick.model;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -49,11 +48,6 @@ public record PluginDeclaration(
         config = config == null ? Map.of() : Map.copyOf(config);
     }
 
-    /** Maven / path pin from identity fields only (tests). */
-    public PluginDeclaration(String alias, String group, String name, String version, String sha256) {
-        this(alias, group, name, version, null, sha256, Map.of());
-    }
-
     /** Maven {@code group:name} coordinate without version. */
     public String coordinate() {
         return group + ":" + name;
@@ -66,10 +60,6 @@ public record PluginDeclaration(
 
     public boolean isPathPin() {
         return path != null;
-    }
-
-    public Optional<String> pathOpt() {
-        return Optional.ofNullable(path);
     }
 
     /** Strip optional {@code sha256:} prefix and lowercase. */

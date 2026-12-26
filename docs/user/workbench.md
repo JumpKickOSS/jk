@@ -65,7 +65,9 @@ one of those directories is followed.
 
 No process a build starts gets jk's own secrets (`JK_REPO_<ID>_TOKEN` and the other repository
 logins, the forge tokens, `JK_GPG_PASSPHRASE`, `JK_CACHE_REMOTE_TOKEN`): only the step that signs a
-publish reads the passphrase. Tests otherwise get your environment, as you run them.
+publish reads the passphrase. The one exception is a login a Java member lists by name, which its
+tests and build scripts get ([java/tests.md](java/tests.md#credentials)). Tests otherwise get your
+environment, as you run them.
 
 ## The code graph
 
@@ -226,8 +228,6 @@ stderr.
 - Only Go and the JVM have harnesses. TypeScript/JavaScript and SQL are the next phase; Python
   after that (`docs/roadmap.md`).
 - The IntelliJ and VS Code clients are not served by jkd (`docs/plan.md`, Phase 1).
-- Dashboard screens still answered "not served" (501): Console and Sessions, Activity, the
-  notices bell, the files pane and viewer, the new-project wizard (`internal/httpapi/ROUTES.md`).
 - `jk explain` covers past runs only; the forecast (what would run) is not done.
 - `jkx` / `jk tool run` is not available. `-p/--profile` is sent but no
   harness applies a profile yet. `-M` is accepted and ignored.

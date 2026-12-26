@@ -84,6 +84,9 @@ func (p *rawPeer) recv(t *testing.T) map[string]any {
 	}
 }
 
+// RegisterFunc registers f for method.
+func (m *Mux) RegisterFunc(method string, f HandlerFunc) { m.Register(method, f) }
+
 func echoMux() *Mux {
 	m := NewMux()
 	m.Register("echo", Typed(func(ctx context.Context, p map[string]any) (map[string]any, error) { return p, nil }))

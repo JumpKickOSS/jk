@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -71,6 +70,11 @@ final class SplitRerun {
     private final Path classes;
     private final @Nullable Path memo;
     private final boolean enabled;
+    /**
+     * What the memo holds, whichever of its classes this run runs: a run of a few classes must not
+     * forget the others.
+     */
+    private Map<String, Boolean> remembered = Map.of();
     /** The classes this run keeps out of the split, as the memo says ({@link #split}). */
     private Set<String> kept = Set.of();
     /** Those of {@link #kept} that run apart, after the others; the rest run together beside them. */
@@ -109,11 +113,12 @@ final class SplitRerun {
      * which {@link #run} runs together beside them, or apart after them.
      */
     List<String> split(List<String> queue) {
-        Map<String, Boolean> remembered = memo == null ? Map.of() : read(memo, classes, queue);
+        remembered = memo == null ? Map.of() : read(memo, classes);
         kept = new TreeSet<>(remembered.keySet());
+        kept.retainAll(Set.copyOf(queue));
         Set<String> alone = new TreeSet<>();
         remembered.forEach((c, a) -> {
-            if (a) alone.add(c);
+            if (a && kept.contains(c)) alone.add(c);
         });
         apart = alone;
         if (kept.isEmpty()) return queue;
@@ -209,12 +214,12 @@ final class SplitRerun {
             warn.accept(raced.size() + (raced.size() == 1 ? " test class" : " test classes")
                     + " kept together failed beside the other test JVMs and passed alone; run apart from now on: "
                     + String.join(", ", raced));
-        Map<String, Boolean> remembered = new TreeMap<>();
-        for (String c : kept) remembered.put(c, apart.contains(c) || raced.contains(c));
-        for (String c : fresh) remembered.put(c, false);
+        Map<String, Boolean> next = new TreeMap<>(remembered);
+        for (String c : raced) next.put(c, true);
+        for (String c : fresh) next.put(c, false);
         if (memo != null) {
             try {
-                write(memo, classes, remembered);
+                write(memo, classes, next);
             } catch (IOException unwritten) {
                 // the next split runs them with the others again, and this one reruns them again
             }
@@ -243,13 +248,12 @@ final class SplitRerun {
     }
 
     /**
-     * The classes the memo at {@code file} keeps out of the split among {@code discovered}, each
-     * with whether it runs apart ({@link #APART}) rather than together beside the others: none, and
-     * the memo removed, when any class it names changed (its class files' digest under {@code
-     * classes}) or is gone. A class not discovered (a selection that leaves it out) is not run, and
-     * stays.
+     * The classes the memo at {@code file} keeps out of the split, each with whether it runs apart
+     * ({@link #APART}) rather than together beside the others. One that is gone (no class file
+     * under {@code classes}) is left out; when one changed (its class files' digest) there are none,
+     * and the memo is removed.
      */
-    static Map<String, Boolean> read(Path file, Path classes, Collection<String> discovered) {
+    static Map<String, Boolean> read(Path file, Path classes) {
         Map<String, String> remembered = new LinkedHashMap<>();
         Set<String> alone = new TreeSet<>();
         try {
@@ -265,11 +269,12 @@ final class SplitRerun {
         Map<String, Boolean> out = new TreeMap<>();
         for (Map.Entry<String, String> e : remembered.entrySet()) {
             String now = digest(classes, e.getKey());
-            if (now == null || !now.equals(e.getValue())) {
+            if (now == null) continue;
+            if (!now.equals(e.getValue())) {
                 forget(file);
                 return Map.of();
             }
-            if (discovered.contains(e.getKey())) out.put(e.getKey(), alone.contains(e.getKey()));
+            out.put(e.getKey(), alone.contains(e.getKey()));
         }
         return out;
     }

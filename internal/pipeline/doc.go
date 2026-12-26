@@ -99,6 +99,7 @@
 //	cache/actions    action records and task pointers
 //	cache/packs      each pack's own cache directory (cache/packs/<pack>)
 //	cache/packages   resolved package files laid down from the CAS, by digest
+//	cache/images     which base image each name was last (its layers are in the CAS)
 //	packs            installed out-of-process packs (<pack>/pack.json)
 //	toolchains       the toolchain store
 //	journal          build records, results, histories

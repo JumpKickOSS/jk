@@ -170,7 +170,8 @@ final class ToolchainEvaluator implements Evaluator {
                             "repository:" + r.name(),
                             m.file(),
                             0,
-                            m.where() + " declares repository `" + r.name() + "` (" + r.url() + "); allowed: " + only));
+                            m.where() + " declares repository `" + r.name() + "` ("
+                                    + RepositorySpec.withoutUserInfo(r.url().toString()) + "); allowed: " + only));
                 }
             }
         }

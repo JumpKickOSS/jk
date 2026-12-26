@@ -79,9 +79,12 @@ public record Incompatibility(List<Term> terms, Cause cause) {
          * The exact version {@code pkg@version} is advertised by metadata but definitively
          * unavailable (its POM 404s in every declared repo — a half-published release). The solver
          * excluded it and retreated to the next candidate.
+         *
+         * @param unreadable the version is there and its description does not read; {@code reason} says why
          */
         record Unavailable(
-                String pkg, String version, @Nullable String reason, boolean declaredOnly) implements Cause {}
+                String pkg, String version, @Nullable String reason, boolean declaredOnly, boolean unreadable)
+                implements Cause {}
 
         /**
          * Conflict-resolution derived this from two prior incompatibilities. Used by the diagnostic
@@ -96,8 +99,9 @@ public record Incompatibility(List<Term> terms, Cause cause) {
         record BudgetExceeded(String reason) implements Cause {}
     }
 
+    /** Its terms and cause; a derived one's parents are a graph as large as the solve, and are not walked. */
     @Override
     public String toString() {
-        return terms.toString() + " (because " + cause + ")";
+        return terms + " (because " + (cause instanceof Cause.Derived ? "derived" : cause) + ")";
     }
 }

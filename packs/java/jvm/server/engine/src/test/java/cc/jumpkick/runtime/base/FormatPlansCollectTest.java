@@ -38,48 +38,12 @@ class FormatPlansCollectTest {
         Files.writeString(build.resolve("Gen.kt"), "class Gen");
         Files.writeString(tmp.resolve("build.gradle"), "plugins { id 'java' }");
 
-        FormatSources.CollectedSources found = FormatSources.collectSources(tmp);
+        FormatSources.CollectedSources found = FormatSources.collectSources(tmp, new FormatExclusions());
         assertThat(found.javaFiles()).containsExactly(keepJava);
         assertThat(found.kotlinFiles()).containsExactly(keepKt);
         assertThat(found.groovyFiles()).containsExactly(keepGroovy);
         assertThat(found.scalaFiles()).containsExactly(keepScala);
         assertThat(found.total()).isEqualTo(4);
-    }
-
-    /**
-     * A module's {@code [java.build] generated-src} roots and the root's {@code [format] exclude} globs
-     * are never collected: the files there compile but are not jk's to format.
-     */
-    @Test
-    void generated_roots_and_excluded_globs_are_not_collected(@TempDir Path tmp) throws Exception {
-        Files.writeString(tmp.resolve("jk.toml"), """
-                name = "root"
-                version = "1.0.0"
-
-                [java]
-                group = "com.example"
-                [workspace]
-                members = ["app"]
-                [format]
-                exclude = ["vendor/**"]
-                """);
-        Path app = Files.createDirectories(tmp.resolve("app"));
-        Files.writeString(app.resolve("jk.toml"), """
-                name = "app"
-                [java.build]
-                generated-src = ["src/generated/java"]
-                """);
-        Path keep = app.resolve("src/main/java/Keep.java");
-        Path generated = app.resolve("src/generated/java/Gen.java");
-        Path vendored = tmp.resolve("vendor/lib/src/main/java/Vendored.java");
-        for (Path f : List.of(keep, generated, vendored)) {
-            Files.createDirectories(f.getParent());
-            Files.writeString(f, "class X {}");
-        }
-
-        FormatSources.CollectedSources found = FormatSources.collectSources(tmp);
-
-        assertThat(found.javaFiles()).containsExactly(keep);
     }
 
     /**
@@ -103,7 +67,8 @@ class FormatPlansCollectTest {
         Files.createDirectories(tmp.resolve("vendor/other/.git"));
         Files.writeString(clone.resolve("Cloned.java"), "class Cloned {}");
 
-        assertThat(FormatSources.collectSources(tmp).javaFiles()).containsExactly(keep);
+        assertThat(FormatSources.collectSources(tmp, new FormatExclusions()).javaFiles())
+                .containsExactly(keep);
     }
 
     /** Each glob is relative to the directory given with it; the walk reads no manifest for them. */
@@ -135,7 +100,8 @@ class FormatPlansCollectTest {
         Path pkg = Files.createDirectories(tmp.resolve("src/main/java/cc/jumpkick/plugin/build"));
         Path keep = pkg.resolve("Keep.java");
         Files.writeString(keep, "class Keep {}");
-        assertThat(FormatSources.collectSources(tmp).javaFiles()).containsExactly(keep);
+        assertThat(FormatSources.collectSources(tmp, new FormatExclusions()).javaFiles())
+                .containsExactly(keep);
     }
 
     @Test
@@ -145,6 +111,7 @@ class FormatPlansCollectTest {
         Files.createDirectories(src);
         Path keep = src.resolve("Keep.java");
         Files.writeString(keep, "class Keep {}");
-        assertThat(FormatSources.collectSources(project).javaFiles()).containsExactly(keep);
+        assertThat(FormatSources.collectSources(project, new FormatExclusions()).javaFiles())
+                .containsExactly(keep);
     }
 }

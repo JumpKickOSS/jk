@@ -129,8 +129,8 @@ public final class BuildPluginHarness {
             } catch (Exception ex) {
                 throw new IllegalStateException(ex);
             }
-            if (plugin instanceof RunExtension || plugin instanceof ImageExtension) {
-                throw new IllegalStateException("terminal-target capability (run/image) on plugin `" + id
+            if (plugin instanceof RunExtension) {
+                throw new IllegalStateException("terminal-target capability (run) on plugin `" + id
                         + "` runs via its own worker entry, not the build harness");
             }
         };
@@ -655,7 +655,9 @@ public final class BuildPluginHarness {
 
         @Override
         public Optional<String> secret(String key) {
-            return Optional.ofNullable(spec.secrets().get(key));
+            // The worker hands a step's at run time; its spec, a file, holds none.
+            return Optional.ofNullable(StepLogins.secret(key))
+                    .or(() -> Optional.ofNullable(spec.secrets().get(key)));
         }
 
         @Override
@@ -747,6 +749,11 @@ public final class BuildPluginHarness {
         @Override
         public Path moduleDir() {
             return required(spec.moduleDir(), "layout.moduleDir");
+        }
+
+        @Override
+        public Path scratch() {
+            return required(spec.scratch(), "layout.scratch");
         }
 
         @Override

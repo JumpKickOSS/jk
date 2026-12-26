@@ -250,6 +250,28 @@ class TestJdkTest {
                 .noneMatch(l -> l.contains("nearest installed"));
         assertThat(TestJdk.effective(members.get("ik"), lucene)).isEqualTo(TestJdkSpec.soft(21));
 
+        // jkd is asked for the JDK nearest the raised line, which it was not told when it bound 17.
+        Map<String, Object> raised = TestJdk.raised(members.get("ik"), t25, lucene);
+        assertThat(J.map(raised, "request"))
+                .containsEntry("role", "test")
+                .containsEntry("request", TestJdkSpec.soft(21).request())
+                .containsEntry("level", "21")
+                .doesNotContainKey("stage");
+        assertThat(TestJdk.raised(members.get("ik"), t21, lucene))
+                .as("they run on that line already")
+                .isNull();
+        assertThat(TestJdk.raised(members.get("ik"), t17, older))
+                .as("nothing raised it")
+                .isNull();
+        assertThat(TestJdk.raised(members.get("held"), t17, lucene))
+                .as("a requirement is not widened")
+                .isNull();
+        TestJdk.Runs cold = new TestJdk.Runs();
+        cold.unread.put("far.jar", "offline");
+        assertThat(cold.diagnostics()).singleElement().satisfies(d -> assertThat(
+                        J.str((Map<String, Object>) d, "message"))
+                .contains("far.jar", "offline"));
+
         TestJdk.Runs none = new TestJdk.Runs();
         none.ran(members.get("ik"), t17, lucene);
         assertThat(none.diagnostics())

@@ -30,10 +30,13 @@ func TestJavaUnknownPackKey(t *testing.T) {
 			"[java] unknown key `aplication` (did you mean `application`?)", "[java.aplication]"},
 		{"a key of [java.test]", "javaapp", string(app) + "\n[java.test]\njvm-arg = [\"-ea\"]\n",
 			"[java.test] unknown key `jvm-arg` (did you mean `jvm-args`?)", "jvm-arg"},
+		{"a key of a profile", "javaapp", string(app) + "\n[profiles.ci.java]\njvm-arg = [\"-ea\"]\n",
+			"[profiles.ci.java] unknown key `jvm-arg` (did you mean `jvm-args`?)", "jvm-arg"},
 		{"a key of the root's [workspace.java]", "javatrio", string(trio) + "\n[workspace.java.dependncies]\ncommons-lang3 = \"3.21.0\"\n",
 			"[workspace.java] unknown key `dependncies` (did you mean `dependencies`?)", "[workspace.java.dependncies]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := fixture(t, c.fixture)
 			write(t, filepath.Join(dir, "jk.toml"), c.manifest)
 			// The key's line: a table's header, where the file names the table.

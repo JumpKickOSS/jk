@@ -55,7 +55,6 @@ public final class ScalaToolResolver {
         if (!refresh) {
             List<Path> cached = readValidatedClosure(libDir, cacheFile);
             if (cached != null) {
-                ToolClosure.stamp(cas, "scala", entry);
                 return cached;
             }
         }
@@ -93,7 +92,6 @@ public final class ScalaToolResolver {
                     + " and its dependencies");
         }
         List<Path> jars = install(libDir, cacheFile, fetched);
-        ToolClosure.stamp(cas, "scala", entry);
         return jars;
     }
 
@@ -129,7 +127,7 @@ public final class ScalaToolResolver {
         }
         pruneOrphanJars(libDir, jars);
         // Write the completion marker LAST — its presence + jar-count match is the read-path gate.
-        writeCachedClosure(cacheFile, shas);
+        ToolClosure.writeCachedClosure(cacheFile, shas);
         // The read path's order (listLibJars), not resolution order: the same closure is one list.
         jars.sort(null);
         return jars;
@@ -242,10 +240,5 @@ public final class ScalaToolResolver {
         PathUtil.forEachChild(libDir, (p, attrs) -> !p.getFileName().toString().endsWith(".jar") || jars.add(p));
         jars.sort(null);
         return jars.isEmpty() ? null : jars;
-    }
-
-    static void writeCachedClosure(Path cacheFile, List<String> shas) throws IOException {
-        Files.createDirectories(cacheFile.getParent());
-        Files.write(cacheFile, shas, StandardCharsets.UTF_8);
     }
 }

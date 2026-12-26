@@ -37,14 +37,6 @@ type GroupMember struct {
 // Excluded reports whether the root's verbs skip the member by default.
 func (m GroupMember) Excluded() bool { return m.ExcludedBecause != "" }
 
-// Label is the member's name, else its directory name.
-func (m GroupMember) Label() string {
-	if m.Name != "" {
-		return m.Name
-	}
-	return path.Base(m.Path)
-}
-
 // LoadGroup reads the group root at root.
 func LoadGroup(root string, opts LoadOptions) (*Group, error) {
 	if opts.Claims == nil {

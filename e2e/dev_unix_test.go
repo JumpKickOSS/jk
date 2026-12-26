@@ -33,7 +33,12 @@ type devSession struct {
 
 func startDev(t *testing.T, e *env, dir string, extraEnv ...string) *devSession {
 	t.Helper()
-	cmd := exec.Command(filepath.Join(bin, exe("jk")), "dev", "-O", "jsonl", "--debounce-ms", "100")
+	return startDevOf(t, e, dir, nil, extraEnv...)
+}
+
+func startDevOf(t *testing.T, e *env, dir string, args []string, extraEnv ...string) *devSession {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(bin, exe("jk")), append([]string{"dev", "-O", "jsonl", "--debounce-ms", "100"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(append([]string{}, e.vars...), extraEnv...)
 	if err := e.checkEnv(cmd.Env); err != nil {
@@ -340,4 +345,38 @@ func devStopsWithoutItsClient(t *testing.T, e *env) {
 			assertGone(t, e, pids, asked, s.text())
 		})
 	}
+}
+
+// TestDevRebuildsWhatTheProgramEmbeds: an edit to the page another member makes restarts the program
+// that embeds it, selected by -m, with the new page; the session names that member as built into the
+// program, and no member the program holds nothing of.
+func TestDevRebuildsWhatTheProgramEmbeds(t *testing.T) {
+	needNode(t)
+	e := newEnv(t)
+	dir := embedsWeb(t, "wait(time.Hour)")
+	s := startDevOf(t, e, dir, []string{"-m", "cmd/show"})
+	shown := func(page string) func() bool {
+		return func() bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			for _, ev := range s.evs {
+				if ev["type"] == "app-output" && ev["line"] == page {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	s.waitFor("first page", shown("<p>0</p>"))
+	s.waitFor("ready", func() bool { return s.count("dev-ready") == 1 })
+	writeFile(t, filepath.Join(dir, "web/index.html"), "<p>1</p>\n")
+	s.waitFor("page after the edit", shown("<p>1</p>"))
+	s.mu.Lock()
+	raw := s.raw.String()
+	s.mu.Unlock()
+	if !strings.Contains(raw, "member web (the node pack) is served from the app's build") || strings.Contains(raw, "member other (") {
+		t.Errorf("the session names the wrong members as the program's:\n%s", raw)
+	}
+	_ = s.cmd.Process.Signal(os.Interrupt)
+	<-s.done
 }

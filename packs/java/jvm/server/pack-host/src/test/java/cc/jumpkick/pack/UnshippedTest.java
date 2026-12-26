@@ -72,6 +72,6 @@ class UnshippedTest {
     }
 
     private static Resolutions.Pkg pkg(String id) {
-        return new Resolutions.Pkg(id, "4.1.2", "central", "a.jar", null, null, "sha256:0", 1);
+        return new Resolutions.Pkg(id, "4.1.2", "central", "a.jar", null, null, "sha256:0", 1, null);
     }
 }

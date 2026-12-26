@@ -389,20 +389,20 @@ final class ManifestBuildTable {
             }
         }
         // [java.test] fixtures — a source root compiled to target/test-fixtures/classes, never an
-        // artifact. `true` means src/fixtures/java; a string names the root.
+        // artifact. `true` means src/fixtures/java, `false` none; a string names the root.
         if (test.contains("fixtures")) {
             Object raw = test.get("fixtures");
             if (raw instanceof Boolean flag) {
-                s.fixtures = flag ? BuildBlock.DEFAULT_FIXTURES : null;
+                s.fixtures = flag ? BuildBlock.DEFAULT_FIXTURES : BuildBlock.NO_FIXTURES;
             } else if (raw instanceof String path) {
                 if (path.isBlank()) {
                     throw new JkBuildParseException(
-                            "[java.test].fixtures must be `true` or a non-empty module-relative directory");
+                            "[java.test].fixtures must be `true`, `false` or a non-empty module-relative directory");
                 }
                 s.fixtures = path;
             } else {
                 throw new JkBuildParseException(
-                        "[java.test].fixtures must be `true` or a non-empty module-relative directory");
+                        "[java.test].fixtures must be `true`, `false` or a non-empty module-relative directory");
             }
         }
         readTestScan(test, s);

@@ -16,8 +16,7 @@ public enum EventType {
     STARTED,
 
     /**
-     * A test or container finished. Payload: {@code {id, status, duration_ms, throwable?}}; a failure's
-     * {@code throwable} carries {@code snapshot} when {@link FailureSnapshots} recorded one.
+     * A test or container finished. Payload: {@code {id, status, duration_ms, throwable?}}.
      */
     FINISHED,
 

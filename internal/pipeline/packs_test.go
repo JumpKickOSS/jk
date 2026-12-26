@@ -210,6 +210,10 @@ func TestPackageFetcher(t *testing.T) {
 	if want := "maven:x:a 1.0 (f-1.0.jar) is not on this machine and its pack plans offline: build once with the network to fetch it"; err == nil || err.Error() != want {
 		t.Errorf("no URL: %v, want %q", err, want)
 	}
+	_, err = f.Fetch(ctx, pkg, protocol.PackageFile{Name: "g-1.0.jar", Digest: digestOf([]byte("g")), Unavailable: "repository `corp` is blocked"})
+	if want := "maven:x:a 1.0 (g-1.0.jar) is not on this machine: repository `corp` is blocked"; err == nil || err.Error() != want {
+		t.Errorf("no URL for a reason: %v, want %q", err, want)
+	}
 	if hits.Load() != before {
 		t.Errorf("a file with no URL made %d requests", hits.Load()-before)
 	}
@@ -262,7 +266,7 @@ func TestPackageFetcherMirrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeLogin(t, filepath.Join(credDir, "repo", "corp"), "basic "+registry.URL+"\nalice\nsecret-pw\n")
-	f := &packageFetcher{p: p, creds: creds.Store{Dir: credDir}}
+	f := &packageFetcher{p: p, logins: logins{store: creds.Store{Dir: credDir}, log: p.log}}
 	pkg := protocol.ResolvedPackage{Package: "maven:x:a", Version: "1.0"}
 	for _, name := range []string{"good.jar", "lagging.jar", "torn.jar"} {
 		got, err := f.Fetch(context.Background(), pkg, protocol.PackageFile{Name: name, URL: registry.URL + "/" + name,
@@ -390,6 +394,9 @@ func TestPackIDCollisions(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `named "acme"`) || !strings.Contains(err.Error(), filepath.Join(first, "acme")) {
 		t.Fatalf("an on-disk pack named as a built-in one: %v", err)
 	}
+	if left, _ := filepath.Glob(filepath.Join(root, "home", "state", "tmp", "*")); len(left) > 0 {
+		t.Errorf("a pipeline that did not open left %v", left)
+	}
 	p, err := New(Config{Home: filepath.Join(root, "home2"), Packs: []string{first, second}})
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +468,7 @@ func TestPackageFetcherDigestsAndCredentials(t *testing.T) {
 	pkg := protocol.ResolvedPackage{Package: "npm:left-pad", Version: "1.3.0"}
 	s512 := sha512.Sum512(body)
 	s1 := sha1.Sum(body)
-	f := &packageFetcher{p: p, creds: creds.Store{Dir: filepath.Join(home, "creds")}}
+	f := &packageFetcher{p: p, logins: logins{store: creds.Store{Dir: filepath.Join(home, "creds")}, log: p.log}}
 
 	for _, c := range []struct{ name, digest string }{
 		{"hex512.tgz", "sha512:" + hex.EncodeToString(s512[:])},

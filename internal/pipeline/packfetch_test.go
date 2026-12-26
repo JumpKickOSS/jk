@@ -4,16 +4,19 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -133,6 +136,72 @@ func TestRegistryFetchPost(t *testing.T) {
 	}
 }
 
+// TestRegistryFetchSigned: a request a pack signed goes out with its signature and no login of jkd's,
+// is followed nowhere else, and its headers are in no error and no log line.
+func TestRegistryFetchSigned(t *testing.T) {
+	const signature, session = "AWS4-HMAC-SHA256 made-up-signature", "made-up-session"
+	var asked []string
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { asked = append(asked, "elsewhere "+r.URL.Path) }))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/unsigned" {
+			_, _ = io.WriteString(w, r.Header.Get("Authorization"))
+			return
+		}
+		if r.Header.Get("Authorization") != signature || r.Header.Get("X-Amz-Security-Token") != session {
+			t.Errorf("%s: Authorization %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		switch r.URL.Path {
+		case "/ok":
+			_, _ = io.WriteString(w, "ok")
+		case "/moved":
+			http.Redirect(w, r, other.URL+"/moved", http.StatusTemporaryRedirect)
+		default:
+			http.Error(w, "no", http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+	store := filepath.Join(t.TempDir(), "creds")
+	if err := os.MkdirAll(filepath.Join(store, "repo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(store, "repo", "corp"), []byte("bearer "+srv.URL+"\njkds-own\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	f := newRegistryFetch(creds.Store{Dir: store}, slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})), nil)
+	get := func(path string, signed map[string]string) (string, error) {
+		r, err := f.fetch(context.Background(), t.TempDir(), protocol.FetchParams{URL: srv.URL + path, Realm: "corp", Signed: signed})
+		b, _ := os.ReadFile(r.Path)
+		return string(b), err
+	}
+	headers := map[string]string{"Authorization": signature, "x-amz-security-token": session}
+	if b, err := get("/ok", headers); err != nil || b != "ok" {
+		t.Errorf("signed: %q %v", b, err)
+	}
+	if b, err := get("/unsigned", nil); err != nil || b != "Bearer jkds-own" {
+		t.Errorf("jkd's own login of the host: %q %v", b, err)
+	}
+	said := log.String()
+	for path, want := range map[string]string{"/moved": "HTTP 307", "/denied": "the signature the pack sent with it was refused"} {
+		_, err := get(path, headers)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", path, err, want)
+			continue
+		}
+		said += err.Error()
+	}
+	if len(asked) > 0 {
+		t.Errorf("a signed request was sent on: %v", asked)
+	}
+	if strings.Contains(said, "made-up") {
+		t.Errorf("a header is in an error or the log: %s", said)
+	}
+	if _, err := get("/ok", map[string]string{"Cookie": "a=b"}); err == nil || !strings.Contains(err.Error(), "not a header") {
+		t.Errorf("a Cookie was taken: %v", err)
+	}
+}
+
 // TestRegistryFetchRefusesRedirectToPlainHTTP covers fetch/get, the pack's route to every
 // registry (Central, its mirror, a private repository): a file asked for over https is never
 // fetched over plain http behind the pack's back, as the toolchain's default client refuses it;
@@ -160,7 +229,7 @@ func TestRegistryFetchRefusesRedirectToPlainHTTP(t *testing.T) {
 	if r, err := f.fetch(ctx, dir, protocol.FetchParams{URL: secure.URL + "/a.jar.sha1"}); err == nil {
 		b, _ := os.ReadFile(r.Path)
 		t.Fatalf("https redirected to plain http was followed: %q", b)
-	} else if !errors.Is(err, errPlainRedirect) {
+	} else if !errors.Is(err, webreq.ErrPlainRedirect) {
 		t.Fatalf("refused, but not as a redirect to plain http: %v", err)
 	}
 	r, err := f.fetch(ctx, dir, protocol.FetchParams{URL: secure.URL + "/hop"})
@@ -219,5 +288,45 @@ func TestRegistryFetchSilence(t *testing.T) {
 				t.Errorf("%s asked %d times, want once: silence is not asked again", tc.path, hits[tc.path])
 			}
 		})
+	}
+}
+
+// A pack that holds a document asks after it by its ETag, and downloads it only when it changed.
+func TestRegistryFetchNotModified(t *testing.T) {
+	etag, sent := `"v1"`, []string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.Header.Get("If-None-Match"))
+		if r.URL.Path == "/odd" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", etag)
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = io.WriteString(w, "body")
+	}))
+	defer srv.Close()
+	f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil, nil)
+	dir, ctx := t.TempDir(), context.Background()
+	get := func(path, held string) (protocol.FetchResult, error) {
+		return f.fetch(ctx, dir, protocol.FetchParams{URL: srv.URL + path, IfNoneMatch: held})
+	}
+	if r, err := get("/a", ""); err != nil || r.Path == "" || r.ETag != `"v1"` || r.NotModified {
+		t.Fatalf("the first: %+v, %v", r, err)
+	}
+	if r, err := get("/a", `"v1"`); err != nil || !r.NotModified || r.Path != "" || r.ETag != `"v1"` {
+		t.Errorf("an unchanged one: %+v, %v", r, err)
+	}
+	etag = `"v2"`
+	if r, err := get("/a", `"v1"`); err != nil || r.NotModified || r.Path == "" || r.ETag != `"v2"` {
+		t.Errorf("a changed one: %+v, %v", r, err)
+	}
+	if r, err := get("/odd", ""); err == nil {
+		t.Errorf("a 304 nobody asked for: %+v", r)
+	}
+	if !slices.Equal(sent, []string{"", `"v1"`, `"v1"`, ""}) {
+		t.Errorf("sent %q", sent)
 	}
 }

@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"sync"
 
@@ -187,6 +186,3 @@ func (j *Job) Stopping() <-chan struct{} { return j.d.stopping }
 
 // Recorded is the job's journal record handle (build number, files); nil when not recorded.
 func (j *Job) Recorded() Recording { return j.rec }
-
-// ErrNoJob is returned for a job id the daemon does not know.
-var ErrNoJob = errors.New("unknown job")

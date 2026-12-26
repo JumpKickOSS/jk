@@ -131,9 +131,9 @@ func newBootFixture(t *testing.T, entries []protocol.ToolchainCatalogEntry, file
 	}
 	t.Cleanup(func() { p.Close(context.Background()) })
 	f.p = p
-	// The same store with quick retries and a short stall, so the failure cases end in
-	// milliseconds.
-	f.retool(t, 300*time.Millisecond)
+	// The same store with quick retries, so the failure cases end in milliseconds; the case of a
+	// stalled download sets its own short stall.
+	f.retool(t, hungAfter)
 	return f
 }
 
@@ -237,6 +237,27 @@ func TestHostToolchainBootstrap(t *testing.T) {
 	}
 }
 
+// The mirror is the job's: its environment names one jkd, started without it, never saw.
+func TestHostToolchainMirrorOfTheJob(t *testing.T) {
+	t.Parallel()
+	b := fakeRuntime(t, "tar.gz", "3.4.1")
+	f := newBootFixture(t, []protocol.ToolchainCatalogEntry{entryFor("tar.gz", "3.4.1", "a.tar.gz", b)}, map[string][]byte{"a.tar.gz": b})
+	mirror := f.getenv("JK_TEST_ACME_MIRROR")
+	f.setenv("JK_TEST_ACME_MIRROR", "")
+	p, err := New(Config{Home: filepath.Join(f.root, "started-without"), Packs: []string{filepath.Join(f.root, "packs")}, LookupEnv: f.lookupEnv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close(context.Background()) })
+	f.p = p
+	f.retool(t, 300*time.Millisecond)
+	res, err := f.p.toolchainInstall(pack.WithJobEnv(context.Background(), map[string]string{"JK_TEST_ACME_MIRROR": mirror}),
+		protocol.ToolchainsParams{Kind: "acmert", Request: "3"})
+	if err != nil || !res.Changed || f.gets.Load() != 1 {
+		t.Errorf("installed %+v from the mirror in %d requests: %v", res.Installs, f.gets.Load(), err)
+	}
+}
+
 // Every way the download can go wrong leaves nothing in the store and says what to run.
 func TestHostToolchainBootstrapRefusals(t *testing.T) {
 	t.Parallel()
@@ -280,6 +301,10 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 			ctx: func(c context.Context) context.Context {
 				return pack.WithJobEnv(c, map[string]string{"JK_TOOLCHAIN_DOWNLOAD": "0"})
 			}, want: []string{"automatic toolchain downloads are off", "JK_TOOLCHAIN_DOWNLOAD", "jk toolchain install acmert 3"}},
+		{name: "downloads off in a file the client read", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", good), body: good,
+			ctx: func(c context.Context) context.Context {
+				return pack.WithJobEnv(c, map[string]string{"JK_TOOLCHAIN_DOWNLOAD": "false", "JK_TOOLCHAIN_DOWNLOAD_FROM": "/w/jk.toml"})
+			}, want: []string{"(toolchain-download = false, /w/jk.toml)"}},
 		{name: "downloads off in config.toml", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", good), body: good,
 			home: map[string]string{"config.toml": "[config]\ntoolchain-download = false\n"},
 			want: []string{"automatic toolchain downloads are off", "config.toml"}},

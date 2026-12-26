@@ -23,7 +23,7 @@ import org.tomlj.TomlParseResult;
  * member. The identity a member inherits (its {@code version}, {@code [java] group} and the Java
  * level, {@code [java] version}) is left to the root where the root names it and the caller sent
  * nothing else ({@code -p java=17}); and so are the tables the root owns, and the {@code
- * [java.image]} base (a workspace fact, whose JRE tag must follow the level the module builds for):
+ * [image]} base (a workspace fact, whose JRE tag must follow the level the module builds for):
  * the test suites (a member may not set a suite's tags), {@code [format]} and the rules file. What
  * the template adds beyond that (its name, dependencies, {@code [java.application]}, a framework's
  * table, {@code [java.nullness]}) stays as written.
@@ -131,7 +131,7 @@ final class MemberScaffold {
             if (!key.isEmpty() && keys.contains(path)) continue;
             // The base image is a workspace fact, and the template's names a JRE of its own level:
             // left out, the root's base applies, else the default that follows the module's java.
-            if (path.equals(PACK + ".image.base")) continue;
+            if (path.equals("image.base")) continue;
             out.add(line);
         }
         return collapseBlanks(withoutEmptyPackTable(out));

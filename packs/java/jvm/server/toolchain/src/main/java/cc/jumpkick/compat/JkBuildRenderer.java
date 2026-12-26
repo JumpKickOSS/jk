@@ -384,7 +384,7 @@ public final class JkBuildRenderer {
         if (frontEnd) sb.append("pack     = ").append(quote(NODE_PACK)).append('\n');
         sb.append("\n[").append(PACK).append("]\n");
         sb.append("group    = ").append(quote(p.group())).append('\n');
-        String jdkTable = JdkTable.render(p.jdkSpec());
+        String jdkTable = JdkTable.render("jdk", p.jdkSpec());
         if (jdkTable == null && p.jdk() != null) jdkTable = JdkTable.fromRetired(p.jdk());
         if (jdkTable != null) {
             sb.append(jdkTable.replaceFirst("^jdk = ", "jdk      = ")).append('\n');
@@ -561,14 +561,9 @@ public final class JkBuildRenderer {
             }
             sb.append("]\n");
         }
-        // graal defaults to "graalvm" at parse time when [java.native] is declared and the key is
-        // omitted — elide exactly that default so a round-trip stays minimal. "native" is a
-        // DISTINCT legal spec (parseGraalSpec: "graalvm-25", "25", or "native"); eliding it
-        // silently re-parsed as "graalvm" and flipped the toolchain choice.
-        if (nc.graal() != null && !nc.graal().equals("graalvm")) {
-            sb.append("graal      = ").append(quote(nc.graal())).append('\n');
-        }
-        // Same rule as graal: the parser substitutes METADATA_REPOSITORY_DEFAULT for an omitted
+        String graal = JdkTable.render("graal     ", nc.graal());
+        if (graal != null) sb.append(graal).append('\n');
+        // The parser substitutes METADATA_REPOSITORY_DEFAULT for an omitted
         // key, so eliding exactly that selector keeps a round-trip minimal without losing a
         // deliberate pin — `=1.1.4` and `^1` both survive.
         VersionSelector metadata = nc.metadataRepository();
@@ -577,16 +572,22 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [java.image]} — only the keys that are set, in the table's documented order; no table when none is. */
+    /** {@code [image]} and {@code [java.image]}: only the keys that are set, in the documented order; no table when none is. */
     private static void renderImage(StringBuilder sb, ImageTable image) {
-        if (image.isEmpty()) return;
-        sb.append(header("image"));
+        StringBuilder core = new StringBuilder();
+        StringBuilder jvm = new StringBuilder();
+        imageKeys(core, jvm, image);
+        if (!core.isEmpty()) sb.append("\n[image]\n").append(core);
+        if (!jvm.isEmpty()) sb.append(header("image")).append(jvm);
+    }
+
+    private static void imageKeys(StringBuilder sb, StringBuilder jvm, ImageTable image) {
         string(sb, "base", image.base());
         string(sb, "name", image.name());
         string(sb, "user", image.user());
         string(sb, "registry", image.registry());
         string(sb, "tag", image.tag());
-        string(sb, "main", image.main());
+        string(jvm, "main", image.main());
         if (!image.ports().isEmpty()) {
             sb.append("ports = [");
             for (int i = 0; i < image.ports().size(); i++) {
@@ -600,21 +601,19 @@ public final class JkBuildRenderer {
         if (!image.env().isEmpty())
             sb.append("env = ").append(inlineTable(image.env())).append('\n');
         if (!image.trainingEnv().isEmpty())
-            sb.append("training-env = ")
+            jvm.append("training-env = ")
                     .append(inlineTable(image.trainingEnv()))
                     .append('\n');
         if (!image.labels().isEmpty())
             sb.append("labels = ").append(inlineTable(image.labels())).append('\n');
-        string(sb, "docker-executable", image.dockerExecutable());
-        string(sb, "docker-file", image.dockerFile());
+        string(sb, "engine", image.dockerExecutable());
+        string(jvm, "docker-file", image.dockerFile());
         if (image.aotCache() != null)
-            sb.append("aot-cache = ").append(image.aotCache()).append('\n');
-        if (image.kind() != null)
-            sb.append("kind = ").append(quote(image.kind())).append('\n');
+            jvm.append("aot-cache = ").append(image.aotCache()).append('\n');
         if (image.referrers() != null)
             sb.append("referrers = ").append(image.referrers()).append('\n');
         if (image.sigstore() != null)
-            sb.append("sigstore = ").append(image.sigstore()).append('\n');
+            jvm.append("sigstore = ").append(image.sigstore()).append('\n');
     }
 
     private static void string(StringBuilder sb, String key, @Nullable String value) {
@@ -776,7 +775,6 @@ public final class JkBuildRenderer {
                 case GitRefSpec.Rev r -> sb.append(", rev = ").append(quote(r.sha()));
             }
             if (s.path() != null) sb.append(", path = ").append(quote(s.path()));
-            if (!s.submodules()) sb.append(", submodules = false");
             if (s.verifySignature()) sb.append(", verify-signed = true");
         } else {
             sb.append("group = ").append(quote(d.group()));

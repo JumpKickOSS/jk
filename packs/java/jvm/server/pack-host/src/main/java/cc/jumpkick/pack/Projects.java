@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.cache.Cas;
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compat.ImportProgress;
 import cc.jumpkick.compat.ProjectImport;
 import cc.jumpkick.compat.ToolProvisioning;
@@ -19,6 +17,7 @@ import cc.jumpkick.gradle.GradleModelQuery;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.http.Http;
 import cc.jumpkick.mvn.PomImporter;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.scaffold.NewGroupGuess;
@@ -75,12 +74,9 @@ final class Projects {
     /** project/templates: every template jk's index finds (shipped, catalogue, local), filtered by {@code lang}. */
     Map<String, Object> templates(Map<String, Object> p) {
         String lang = J.str(p, "lang");
-        String dir = J.str(p, "dir");
-        List<Path> roots = dir == null
-                ? Giter8TemplateIndex.defaultSearchRoots(List.of())
-                : Giter8TemplateIndex.searchRoots(Path.of(dir));
+        NewProjectOps.cloneCatalogues();
         List<Object> out = new ArrayList<>();
-        for (TemplateSpec t : Giter8TemplateIndex.picker(roots)) {
+        for (TemplateSpec t : Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots())) {
             if (lang != null && !lang.isBlank() && !t.language().equalsIgnoreCase(lang)) continue;
             out.add(J.obj(
                     "id", t.id(),
@@ -148,8 +144,7 @@ final class Projects {
                 params,
                 true,
                 dir.toString(),
-                J.str(p, "dir", parent.toString()),
-                null);
+                J.str(p, "dir", parent.toString()));
         Supplier<RepoGroup> repos =
                 () -> standalone ? Tools.repositories(jkd.get()) : Resolutions.forNewMember(parent, jkd.get());
         if (J.bool(p, "dryRun")) {
@@ -211,9 +206,8 @@ final class Projects {
             // Nothing was written: no "wrote" list (J.obj leaves an empty one out).
             if (android != null) return J.obj("exit", 1, "error", android);
         }
-        Cas cas = JkStores.storeCas();
-        PomImporter poms =
-                new PomImporter(Resolutions.withoutMember(jkd.get()), cas).activeProfiles(J.strs(p, "profiles"));
+        PomImporter poms = new PomImporter(declared -> Resolutions.declared(declared, jkd.get()), new Http())
+                .activeProfiles(J.strs(p, "profiles"));
         Path tmp = JkDirs.tmp();
         // Gradle's distribution comes through jkd (ToolDownloads), and Gradle keeps its caches and
         // daemon logs under this host's user home (HOME, as jkd gave it), not the account's.
@@ -221,7 +215,7 @@ final class Projects {
         Path downloads = Files.createTempDirectory(tmp, "jk-tool-download-");
         GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
                 JkDirs.tools(),
-                JkdHttp.http(),
+                new Http(),
                 ToolProvisioning.Policy.DEFAULT,
                 tmp,
                 new ToolDownloads(jkd.get(), downloads),

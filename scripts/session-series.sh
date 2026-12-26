@@ -30,6 +30,8 @@
 # the box owner's ~/.jk, ~/.m2 or ~/.gradle. clean stops what the series started (by its pid
 # file) and removes the scratch.
 set -euo pipefail
+# shellcheck source=scripts/remote-check/name.sh
+. "$(dirname "$0")/remote-check/name.sh"
 
 cmd=${1:-}; shift || true
 host="" run="" arms="" name=session-series out="" workname="" redo=""
@@ -48,6 +50,8 @@ while [ $# -gt 0 ]; do
 done
 case "$cmd" in start|status|fetch|clean) ;; *) sed -n '2,35p' "$0"; exit 2 ;; esac
 [ -n "$host" ] || { echo "usage: $0 $cmd <ssh-host>" >&2; exit 2; }
+plain_name --name "$name"
+[ -z "$workname" ] || plain_name --work "$workname"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 tip=$(git -C "$root" rev-parse HEAD)
@@ -57,6 +61,7 @@ fi
 scratch=/var/tmp/$name
 workname=${workname:-work-$tip}
 sshopts=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=10)
+# shellcheck disable=SC2029 # the command is built here for the remote shell
 rsh() { ssh "${sshopts[@]}" "$host" "$@"; }
 
 case "$cmd" in

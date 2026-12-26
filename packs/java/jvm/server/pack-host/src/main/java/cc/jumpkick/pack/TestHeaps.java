@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.engine.plugin.WorkerLeases;
+import cc.jumpkick.engine.plugin.HeapLadder;
 import java.util.function.Consumer;
 
 /**
  * The heap a suite's test JVMs start on when the pack plans it (the suite sets no {@code -Xmx}),
- * learned as jk's engine learned it ({@code LearnedHeaps.size}): the most an earlier run's JVMs
+ * learned from earlier runs: the most an earlier run's JVMs
  * held in their heap at its fullest, which jkd remembers per test action and runtime line and hands
  * back as {@code childDemandBytes}, times {@link #HEADROOM_PERCENT}, a whole multiple of {@link
  * TestJvms#HEAP_STEP}, at least {@link TestJvms#HEAP_FLOOR} and at most a quarter of the host's RAM.
@@ -17,8 +17,7 @@ import java.util.function.Consumer;
 final class TestHeaps {
 
     /**
-     * The heap over the fullest the suite's JVMs held, in percent: jk's engine's ({@code
-     * LearnedHeaps.HEADROOM_PERCENT}). The fullest is read before collections, so it already holds
+     * The heap over the fullest the suite's JVMs held, in percent. The fullest is read before collections, so it already holds
      * the young generation the collector used; on commons-collections the heaviest JVM held 822 MiB
      * at its fullest for 524 MiB live.
      */
@@ -54,10 +53,10 @@ final class TestHeaps {
         if (heap <= 0 || heap == planned) return 0;
         note.accept(
                 rung >= learned
-                        ? "the test JVMs start at " + WorkerLeases.format(heap)
+                        ? "the test JVMs start at " + HeapLadder.format(heap)
                                 + " of heap, where an earlier run's ran enough"
-                        : "the test JVMs start at " + WorkerLeases.format(heap) + " of heap: "
-                                + HEADROOM_PERCENT + " % of the " + WorkerLeases.format(demand)
+                        : "the test JVMs start at " + HeapLadder.format(heap) + " of heap: "
+                                + HEADROOM_PERCENT + " % of the " + HeapLadder.format(demand)
                                 + " an earlier run's held at most");
         return heap;
     }

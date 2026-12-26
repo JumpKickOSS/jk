@@ -23,6 +23,7 @@ func (p *Pipeline) prefetchPackages(ctx context.Context, plan *pack.Plan, f *pac
 		return
 	}
 	type job struct {
+		pack string
 		pkg  protocol.ResolvedPackage
 		file protocol.PackageFile
 	}
@@ -35,7 +36,7 @@ func (p *Pipeline) prefetchPackages(ctx context.Context, plan *pack.Plan, f *pac
 					continue
 				}
 				p.prefetchedFiles[file.Digest] = true
-				jobs = append(jobs, job{pkg, file})
+				jobs = append(jobs, job{pk, pkg, file})
 			}
 		}
 	}
@@ -43,8 +44,8 @@ func (p *Pipeline) prefetchPackages(ctx context.Context, plan *pack.Plan, f *pac
 	if len(jobs) == 0 {
 		return
 	}
-	bg := &packageFetcher{p: p, creds: f.creds}
-	c, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	bg := &packageFetcher{p: p, logins: f.logins}
+	c, cancel := context.WithCancel(context.WithoutCancel(ctx)) // keeps the job's environment, for its logins
 	stop := context.AfterFunc(p.bg, cancel)
 	if !p.goBackground(func() {
 		defer cancel()
@@ -59,7 +60,7 @@ func (p *Pipeline) prefetchPackages(ctx context.Context, plan *pack.Plan, f *pac
 			go func() {
 				defer wg.Done()
 				defer func() { <-slots }()
-				if _, err := bg.Fetch(c, j.pkg, j.file); err != nil {
+				if _, err := bg.Fetch(pack.WithPack(c, j.pack), j.pkg, j.file); err != nil {
 					mu.Lock()
 					failed++
 					mu.Unlock()

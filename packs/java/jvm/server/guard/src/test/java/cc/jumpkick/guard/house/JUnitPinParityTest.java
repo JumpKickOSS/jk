@@ -3,8 +3,8 @@ package cc.jumpkick.guard.house;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.guard.api.Blank;
-import cc.jumpkick.guard.api.Text;
+import cc.jumpkick.host.CodeText;
+import cc.jumpkick.testing.RepoText;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,7 +32,7 @@ class JUnitPinParityTest {
 
     @Test
     void every_fixture_pins_the_junit_the_lock_resolved() {
-        Text text = HouseTree.checkout();
+        RepoText text = HouseTree.checkout();
         assertThat(lockedVersions(text)).as("the train's artifacts in the lock").hasSizeGreaterThan(4);
         assertThat(lockedVersions(text).stream().distinct()).as("one version").hasSize(1);
         Pins pins = pins(text);
@@ -63,12 +63,12 @@ class JUnitPinParityTest {
 
     private record Pins(int count, List<String> astray) {}
 
-    private static Pins pins(Text text) {
+    private static Pins pins(RepoText text) {
         String expected = lockedVersions(text).getFirst();
         List<String> astray = new ArrayList<>();
         int count = 0;
         for (String rel : text.files("**/src/test/**/*.java")) {
-            String src = text.blanked(rel, Blank.NONE);
+            String src = text.blanked(rel, CodeText.Blank.NONE);
             Matcher m = PIN.matcher(src);
             while (m.find()) {
                 if (m.group(2).contains(OFF_THE_TRAIN)) continue;
@@ -82,9 +82,9 @@ class JUnitPinParityTest {
     }
 
     /** The version of each {@code org.junit.*} artifact in the lock. */
-    private static List<String> lockedVersions(Text text) {
+    private static List<String> lockedVersions(RepoText text) {
         List<String> out = new ArrayList<>();
-        Matcher m = LOCKED.matcher(text.blanked("jk-lock.toml", Blank.NONE));
+        Matcher m = LOCKED.matcher(text.blanked("jk-lock.toml", CodeText.Blank.NONE));
         while (m.find()) out.add(m.group(1));
         return out;
     }

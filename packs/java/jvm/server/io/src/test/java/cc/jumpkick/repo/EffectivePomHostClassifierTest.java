@@ -68,8 +68,9 @@ class EffectivePomHostClassifierTest {
                 .as("both classifiers are this host's words, not placeholders")
                 .containsExactly(javafx, detected);
         assertThat(pom.platformClassified())
-                .containsOnlyKeys("org.openjfx:javafx-graphics", "io.grpc:protoc-gen-grpc-java");
-        assertThat(pom.platformClassified().get("org.openjfx:javafx-graphics"))
+                .containsOnlyKeys(
+                        "org.openjfx:javafx-graphics:jar:" + javafx, "io.grpc:protoc-gen-grpc-java:exe:" + detected);
+        assertThat(pom.platformClassified().get("org.openjfx:javafx-graphics:jar:" + javafx))
                 .as("every platform's OpenJFX word; none for Windows on arm64, which OpenJFX does not publish")
                 .isEqualTo(new EffectivePom.PlatformClassifier(
                         "${javafx.platform}",
@@ -79,7 +80,7 @@ class EffectivePomHostClassifierTest {
                                 "darwin-amd64", "mac",
                                 "darwin-arm64", "mac-aarch64",
                                 "windows-amd64", "win")));
-        assertThat(Objects.requireNonNull(pom.platformClassified().get("io.grpc:protoc-gen-grpc-java"))
+        assertThat(Objects.requireNonNull(pom.platformClassified().get("io.grpc:protoc-gen-grpc-java:exe:" + detected))
                         .byPlatform())
                 .hasSize(6)
                 .containsEntry("darwin-arm64", "osx-aarch_64")
@@ -179,11 +180,13 @@ class EffectivePomHostClassifierTest {
                 .extracting(Pom.Dep::module, Pom.Dep::version)
                 .containsExactlyInAnyOrder(
                         tuple("org.openjfx:javafx-base", "25.0.3"), tuple("io.grpc:protoc-gen-grpc-java", "1.71.0"));
+        String javafxBase =
+                "org.openjfx:javafx-base:jar:" + HostClassifiers.properties().get("javafx.platform");
         assertThat(pom.platformClassified())
                 .as("the parent's platform-classified dependency carries its expression; the one the child"
                         + " redeclares with a written classifier does not")
-                .containsOnlyKeys("org.openjfx:javafx-base");
-        assertThat(Objects.requireNonNull(pom.platformClassified().get("org.openjfx:javafx-base"))
+                .containsOnlyKeys(javafxBase);
+        assertThat(Objects.requireNonNull(pom.platformClassified().get(javafxBase))
                         .expression())
                 .isEqualTo("${javafx.platform}");
     }

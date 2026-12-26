@@ -76,6 +76,9 @@ type Config struct {
 	// Home is the jk home hosts run with (JK_HOME): what a plan-cache input based on "home" is
 	// relative to.
 	Home string
+	// Tmp is where hosts and workers keep their temporary files (${tmp} in a launch). Empty: the
+	// system's temporary directory.
+	Tmp string
 	// OutputRoot holds every member's outputs: <OutputRoot>/<member>/<output path>. Default
 	// <WorkspaceRoot>/target.
 	OutputRoot string
@@ -94,9 +97,13 @@ type Config struct {
 	// under jkd's credentials for p.Realm (a publish).
 	Put func(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error)
 	// Login, when set, is the login jkd holds for a request to url under realm (its store, then the
-	// planning pack's creds/lookup, with the job's environment on ctx), for worker/logins: the one
-	// hand-over of a login to a step, for a registry its action declared (Action.Logins).
-	Login func(ctx context.Context, realm, url string) (protocol.RegistryLogin, bool)
+	// planning pack's creds/lookup, with the job's environment on ctx), for worker/logins, the
+	// hand-over of a login to a step for a registry its action declared (Action.Logins), and for
+	// creds/login, a host's own client. An error says why a login that is stored was not used.
+	Login func(ctx context.Context, realm, url string) (protocol.RegistryLogin, bool, error)
+	// ForgeToken, when set, answers a host's creds/forge: the token jkd holds for the git forge
+	// (its id) at host, from the environment on ctx, the forge's own command or jkd's store.
+	ForgeToken func(ctx context.Context, forge, host string) (token string, ok bool, err error)
 	// Env is the base environment of hosts, workers and exec actions; os.Environ by default.
 	Env func() []string
 	// HostIdle is how long an idle out-of-process host stays up when its descriptor says

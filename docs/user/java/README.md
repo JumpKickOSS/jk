@@ -35,6 +35,13 @@ assemble, image, release, audit, deny, deps, why, outdated, add, remove, update,
 repo, ide, vscode, sync, bsp (`packs/java/pack.json` `verbs`; `cmd/jk/harness.go`).
 
 `jk new` (alias `create`) and `jk init` make a project from a template (`jk template list`).
+**Moving a Maven or Gradle build to jk: run `jk import`, then ask a coding agent to finish.** The
+import carries over the common cases, which is most builds' most part (the aim is 80% and up). It
+cannot foresee every custom build script, plugin and quirk, and it does not pretend to: its report
+names what it left out. Hand the rest to your agent ("`jk import` has run; read its report, then make
+`jk build` and `jk test` pass, with the same tests as `mvn test` ran"). `jk skill import` tells the
+agent how to go about it. The old build's files stay where they are, so the two can be compared.
+
 `jk import` writes `jk.toml` from a Maven or Gradle build. Its first line says what it runs: a
 Gradle build's own scripts are evaluated to read the model (they are the project's code); a Maven
 build is read from its POMs, no Maven runs. The Gradle run gets a minimal environment: `PATH`,
@@ -43,8 +50,8 @@ Gradle reads itself stays reachable (a repository's login in `gradle.properties`
 home); a variable the build reads a login from does not pass unless you name it in your own
 configuration: `[import] env = ["ARTIFACTORY_USER", "ARTIFACTORY_PASSWORD"]` in
 `<home>/config.toml`, or `JK_IMPORT_ENV=ARTIFACTORY_USER,ARTIFACTORY_PASSWORD` in the shell that runs
-jk. jk's own secrets never pass. An agent's `import` over MCP is refused unless you allow it
-([../mcp.md](../mcp.md)).
+jk. jk's own secrets never pass. An agent's `import` over MCP runs as
+yours does ([../mcp.md](../mcp.md)).
 
 The Gradle a wrapper names is used only when its `distributionUrl` is the official distribution of
 that version (services.gradle.org, or the Gradle mirror in your `[mirrors]`), shared with jk's
@@ -149,9 +156,11 @@ downloads, from where and how large, with a progress bar on a terminal. Nothing 
 offline (`--offline`, `JK_OFFLINE`) or with `toolchain-download = false` (`[config]` in
 `~/.jk/config.toml` or a `jk.toml`, or `JK_TOOLCHAIN_DOWNLOAD=0`): jk then says so and names the
 command to run. `jk toolchain install jdk <N>` works with no JDK present: 25 straight from the
-pinned list, another line after the host's own JDK. `JK_PACK_HOST_JDK_URL` points the download at
-a mirror holding the same files (where jkd starts). Windows on arm64 has no pinned build (Temurin
-ships none): install a JDK 25 and set `JAVA_HOME`. A `JAVA_HOME` without `javac` (a runtime, not a
+pinned list, another line after the host's own JDK. It installs what the request names, whatever
+newer JDK is there; `ensure` and `home` take any JDK that satisfies it, as a build does.
+`JK_PACK_HOST_JDK_URL`, in the shell that runs jk, points the download at a mirror holding the same
+files. Alpine and other musl systems get Temurin's musl build. Windows on arm64 has no pinned build
+(Temurin ships none): install a JDK 25 and set `JAVA_HOME`. A `JAVA_HOME` without `javac` (a runtime, not a
 JDK) is passed over for another install: `jk doctor` and `jk toolchain list` name it and what it
 lacks, as does a build under `-v`. `JK_TOOLCHAIN_DISCOVER=off` makes jkd see only
 the toolchains in its store, none of the machine's (a CI that wants only what jk installed).
@@ -233,7 +242,7 @@ groovy = "5.1.4"
 main = "com.example.Application"
 
 [java.grails]
-version = "8.1.1"   # the Apache grails-bom release: org.apache.grails dependencies are versionless
+version = "8.1.1"   # the Apache grails-bom release: org.apache.grails dependencies are versionless; jk update moves it
 
 [java.dependencies]
 grails-core     = { group = "org.apache.grails", name = "grails-core" }
@@ -282,7 +291,8 @@ junit = "junit:junit:4.13.2"        # the platform's test bases are JUnit 3 Test
   `modules/`, `bin/` and the named bundled plugins) when the tests first run. A build that runs no
   test does not unpack it.
 - **Tests.** The test JVMs run on the distribution's own jars plus the platform test framework,
-  with the distribution's launcher flags from its `product-info.json`, a sandbox under
+  with the distribution's launcher flags from its `product-info.json`, configuration and
+  system directories of the run's own (new for each run), logs under
   `target/intellij-sandbox/<version>/`, the module's `plugin.xml` read from the classpath and the
   jars of every bundled plugin the named ones need (the `intellij-test-env` step, cached on the
   table). All of a module's tests run in one JVM, as one IDE. The IDE under test collects and sends
@@ -307,8 +317,6 @@ resident memory.
 
 ## What is missing
 
-- **Not installable yet.** The harness is built by `packs/java/assemble.sh` from the old repository
-  and does not ship in any release.
 - The member `clients/intellij` of jk's tree (the old jk's own IntelliJ client, a Gradle build)
   does not build.
 - Quarkus builds, tests and ships its image (below); `jk native` of a Quarkus or
@@ -323,7 +331,8 @@ resident memory.
   and say so: build Android modules with Gradle and the Android Gradle Plugin meanwhile. Android is
   planned after the first release.
 - Not carried by the plugin bridge (refused or warned): Helidon,
-  schema-registry, third-party `[plugins]` and plugin commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
+  schema-registry, plugin commands, and what a declared plugin may not do yet
+  ([plugins](plugins.md#what-is-missing)). Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
   others. Tested: antlr, protobuf, Spring Boot.
 - No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,
   no Kotlin and Groovy in one member. Spock, Kotest and scalafmt are untested.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.androidsdk;
 
+import cc.jumpkick.compat.ToolRegistry;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
@@ -77,28 +78,12 @@ public final class AndroidSdk {
         return root;
     }
 
-    /** {@code platforms;android-28} → {@code <root>/platforms/android-28} — sdkmanager's layout. */
-    /**
-     * The installed component's dotted revision, read from its {@code source.properties}
-     * ({@code Pkg.Revision} — the sdkmanager on-disk contract), or null when absent/unreadable.
-     */
-    public @Nullable String installedRevision(String componentPath) {
-        Path props = componentDir(componentPath).resolve("source.properties");
-        if (!Files.isRegularFile(props)) return null;
-        try {
-            for (String line : Files.readAllLines(props)) {
-                if (line.startsWith("Pkg.Revision="))
-                    return line.substring("Pkg.Revision=".length()).strip();
-            }
-        } catch (IOException ignored) {
-            // unreadable — treated as unknown
-        }
-        return null;
-    }
-
     public Path componentDir(String componentPath) {
         Path dir = root;
         for (String part : componentPath.split(";")) {
+            if (ToolRegistry.invalidVersion(part) != null) {
+                throw new IllegalArgumentException("not an Android SDK component: " + componentPath);
+            }
             dir = dir.resolve(part);
         }
         return dir;

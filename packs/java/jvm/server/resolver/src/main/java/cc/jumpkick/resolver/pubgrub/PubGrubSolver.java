@@ -384,7 +384,7 @@ public class PubGrubSolver {
         }
     }
 
-    private void checkBudget() {
+    private void checkBudget() throws InterruptedException {
         // Count every entry: unit-prop rounds and conflict-resolution steps, not only decides.
         stepCount++;
         if (stepCount > maxSteps) {
@@ -395,6 +395,8 @@ public class PubGrubSolver {
         }
         StallWatch stalls = watch;
         if (stalls != null && stalls.tripped()) throwBudget(stalls.stall());
+        // A cancelled solve ends here too, not only in its reads.
+        if (Thread.interrupted()) throw new InterruptedException("cancelled while " + phase);
     }
 
     private void throwBudget(String reason) {
@@ -539,7 +541,8 @@ public class PubGrubSolver {
     private PartialSolution.Assignment findSatisfier(Term term) {
         PartialSolution.Assignment satisfier = satisfierGiven(term, null);
         if (satisfier == null) {
-            throw new IllegalStateException("term not actually satisfied: " + term + " in " + solution.assignments());
+            throw new IllegalStateException("term not actually satisfied: " + term + " by "
+                    + solution.assignments().size() + " assignments");
         }
         return satisfier;
     }
@@ -834,7 +837,7 @@ public class PubGrubSolver {
                 addIncompatibility(new Incompatibility(
                         List.of(Term.positive(pkg, VersionSet.exact(pick))),
                         new Incompatibility.Cause.Unavailable(
-                                pkg, pick, e.getMessage(), declaredOnlyUniverses.contains(pkg))));
+                                pkg, pick, e.getMessage(), declaredOnlyUniverses.contains(pkg), e.isUnreadable())));
                 return pkg;
             }
         }

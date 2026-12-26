@@ -17,6 +17,7 @@ import cc.jumpkick.testing.MavenStub;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
@@ -65,7 +66,8 @@ class PooledLegSessionTest {
         assertThat(group.availableVersions(LIB, wanted, false)).containsExactlyInAnyOrder("1.0", "2.0");
         RepoGroup.clearProcessVersionsCache();
 
-        MavenMetadataCache.withForceRevalidate(() -> group.availableVersions(LIB, wanted, false));
+        MavenMetadataCache.withRevalidation(
+                Instant.now().plusSeconds(1), () -> group.availableVersions(LIB, wanted, false));
 
         assertThat(first.requestsFor(META))
                 .as("the leg on the pool revalidated")

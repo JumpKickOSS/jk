@@ -103,7 +103,10 @@ public final class RepoGroupBuilder {
      * exactly as {@code secret-key} would. Literal values are the declaring manifest's own and are
      * used as written. A user-config declaration of the repository at this origin supplies its own
      * object-store table instead, whatever the project wrote. A project's references may name only
-     * the repository's {@code JK_REPO_<ID>_*} variables under a binding; otherwise the keys that
+     * the repository's {@code JK_REPO_<ID>_*} variables under a binding of the host the requests go
+     * to, the project's own literal {@code endpoint} when it writes one, so that no project chooses
+     * where the user's keys are used; its region and endpoint may be {@code JK_REPO_<ID>_REGION} and
+     * {@code JK_REPO_<ID>_ENDPOINT} alone, since both leave in clear. Refused, the keys that
      * carry a reference are left unset — the transport falls back to the ambient chain, or goes
      * unsigned — and the literal keys stay.
      *
@@ -114,14 +117,18 @@ public final class RepoGroupBuilder {
      */
     static ObjectStoreConfig expandObjectStore(
             RepositorySpec spec, RepoCredentialResolver creds, Function<String, @Nullable String> env) {
-        ObjectStoreConfig declared = spec.objectStoreOpt().orElse(ObjectStoreConfig.EMPTY);
-        if (declared.isEmpty()) return ObjectStoreConfig.EMPTY;
-        List<ConfigReference> references = referencesIn(declared);
-        if (references.isEmpty()) return declared;
         Optional<ObjectStoreConfig> own =
                 creds.userDeclaration(spec.name(), spec.url()).flatMap(RepositorySpec::objectStoreOpt);
         if (own.isPresent()) return expandStrictly(spec.name(), own.get(), env, ReferenceResolver.Origin.USER_CONFIG);
-        if (creds.projectMayRead(spec.name(), spec.url(), references)) {
+        ObjectStoreConfig declared = spec.objectStoreOpt().orElse(ObjectStoreConfig.EMPTY);
+        List<ConfigReference> references = referencesIn(declared);
+        if (references.isEmpty()) return declared;
+        String endpoint = literalOrNull(declared.endpoint());
+        URI asked = endpoint == null || endpoint.isBlank() ? spec.url() : URI.create(endpoint.strip());
+        if (creds.projectMayRead(spec.name(), asked, references)) {
+            String prefix = RepoCredentialResolver.envVarPrefix(spec.name());
+            inClear(spec.name(), "region", declared.region(), prefix + "REGION");
+            inClear(spec.name(), "endpoint", declared.endpoint(), prefix + "ENDPOINT");
             return expandStrictly(spec.name(), declared, env, ReferenceResolver.Origin.PROJECT);
         }
         return new ObjectStoreConfig(
@@ -130,6 +137,15 @@ public final class RepoGroupBuilder {
                 literalOrNull(declared.accessKey()),
                 literalOrNull(declared.secretKey()),
                 literalOrNull(declared.sessionToken()));
+    }
+
+    /** Refuses a project's {@code key}, sent in clear, that names another variable than {@code variable}. */
+    private static void inClear(String repoName, String key, @Nullable String value, String variable) {
+        if (value == null
+                || ConfigReference.all(value).isEmpty()
+                || value.strip().equals("${" + variable + "}")) return;
+        throw new JkBuildParseException("repositories." + repoName + "." + key + " is sent in clear: it may name ${"
+                + variable + "} alone, not " + value.strip());
     }
 
     /** Every reference the five object-store keys carry, in key order. */
@@ -187,7 +203,8 @@ public final class RepoGroupBuilder {
      * (the project's, the user's config's, the public baseline, mirrors from the user's
      * config and {@code settings.xml}, group bindings, blocked and optional repositories), for a
      * caller that holds no credentials: every repository and mirror is asked anonymously, over the
-     * transport {@code over} gives it. Object-store and {@code file:} repositories keep jk's own.
+     * transport {@code over} gives it. Object-store and {@code file:} repositories keep jk's own, an
+     * object store's requests signed as its settings and {@code env} say.
      */
     public static RepoGroup buildWithoutCredentials(
             JkBuild project, Cas cas, Function<String, @Nullable String> env, TransportOver over) {
@@ -322,10 +339,16 @@ public final class RepoGroupBuilder {
             // expansion belongs where the request's environment is in scope — and under the
             // resolver's provenance rule, so a project names only its own variables.
             Http repoHttp = MavenRepo.passable(spec.optional(), spec.url()) ? http.withoutSilenceRetries() : http;
-            RepoTransport transport = RepoTransports.forUrl(
-                    spec.url(),
-                    repoHttp,
-                    anonymousOver != null ? ObjectStoreConfig.EMPTY : expandObjectStore(spec, creds, env));
+            ObjectStoreConfig store = ObjectStoreConfig.EMPTY;
+            if (RepoTransports.objectStore(spec.url())) {
+                try {
+                    store = expandObjectStore(spec, creds, env);
+                } catch (IllegalStateException | JkBuildParseException unresolved) {
+                    if (projectNames.contains(spec.name())) throw unresolved;
+                    refusal = unresolved.getMessage();
+                }
+            }
+            RepoTransport transport = RepoTransports.forUrl(spec.url(), repoHttp, store, env);
             boolean routed = false;
             if (anonymousOver != null) {
                 RepoTransport own = transport;
@@ -348,8 +371,10 @@ public final class RepoGroupBuilder {
                             spec.allowInsecure())
                     .withPolicy(spec.releases(), spec.snapshots())
                     .withOptional(spec.optional());
-            String unverifiedIn = spec.withheld().get(RepositorySpec.Permission.ALLOW_UNVERIFIED);
+            RepositorySpec.Refusal refused = spec.withheld().get(RepositorySpec.Permission.ALLOW_UNVERIFIED);
+            String unverifiedIn = refused == null ? null : refused.where();
             if (anonymousOver != null) {
+                if (refusal != null) repo.refusingRequests(refusal);
                 repos.add(RepoMirrors.applyWithoutCredentials(repo, mirrors, settings, anonymousOver::over)
                         .unverifiedWithheldIn(unverifiedIn));
                 claims.add(claimsFor(spec, !byName.containsKey(spec.name())));

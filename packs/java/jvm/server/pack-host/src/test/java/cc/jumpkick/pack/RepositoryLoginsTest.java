@@ -4,7 +4,6 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.ToolJars;
 import cc.jumpkick.jsonl.JsonFields;
@@ -22,7 +21,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashSet;
@@ -237,6 +235,45 @@ class RepositoryLoginsTest {
         assertThat(Path.of(spec + ".out")).doesNotExist();
     }
 
+    /** A secret the plugin's own table names is its own, whoever wrote the plugin. */
+    @Test
+    void a_declared_plugin_reads_its_own_tables_secret_from_its_standard_input() throws Exception {
+        Path spec = spec("own-secret");
+        StepSecrets secrets = StepSecrets.read(J.obj("db-password", "DB_PASSWORD"), Map.of("DB_PASSWORD", TOKEN)::get);
+        PluginFork.Result r = PluginFork.fork(
+                "login-fixture",
+                classpath,
+                true,
+                LoginFixturePlugin.PREFIX,
+                spec,
+                System.getProperty("java.home"),
+                null,
+                null,
+                () -> false,
+                null,
+                secrets.beside(Map.of()));
+        assertThat(r.exit()).as(r.failure()).isZero();
+        assertThat(Path.of(spec + ".own")).hasContent(TOKEN);
+        assertThat(Files.readAllLines(Path.of(spec + ".proc")))
+                .containsExactly("command-line false", "environment false");
+        noSecretIn("the spec file", Files.readString(spec));
+    }
+
+    @Test
+    void a_secret_is_masked_in_what_the_run_says_and_an_unset_one_is_named() {
+        StepSecrets secrets = StepSecrets.read(
+                J.obj("db-password", "DB_PASSWORD", "other", "OTHER"),
+                Map.of("DB_PASSWORD", TOKEN, "OTHER", TOKEN + "-longer")::get);
+        PluginFork.Result r = secrets.mask(new PluginFork.Result(
+                1, List.of(), "login with " + TOKEN + " failed", List.of("tried " + TOKEN + "-longer")));
+        assertThat(r.failure()).isEqualTo("login with *** failed\ntried ***");
+        assertThat(secrets.env(J.obj("PGPASSWORD", "db-password", "NONE", "absent")))
+                .isEqualTo(Map.of("PGPASSWORD", TOKEN));
+        assertThatThrownBy(() -> StepSecrets.read(J.obj("db-password", "DB_PASSWORD"), name -> null))
+                .hasMessageContaining("DB_PASSWORD (db-password)")
+                .hasMessageContaining(".env");
+    }
+
     @Test
     void jkds_answer_is_read_and_a_withheld_login_refuses_a_declared_plugins_step() {
         RepositoryLogins.Handed h = RepositoryLogins.handed(J.obj(
@@ -290,27 +327,23 @@ class RepositoryLoginsTest {
     }
 
     /**
-     * jkd's store keeps a login per host (`<creds>/host/<host>[_<port>]`), bound to the origins its
-     * first line names: the lock-closure path finds it as jkd would, and only for a bound origin
-     * and an owner-only file.
+     * The lock-closure path hands a plugin what jkd answers for each remote repository of its spec, and
+     * goes on without a login jkd refuses to use.
      */
     @Test
-    void a_host_login_of_jkds_store_is_found_for_its_origin_only() throws Exception {
-        Path creds = Files.createDirectories(dir.resolve("creds/host"));
-        Path file = creds.resolve("127.0.0.1_8081");
-        Files.writeString(file, "basic http://127.0.0.1:8081\nci\n" + PASSWORD + "\n");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
-        var found = RepositoryLogins.hostLogin(dir.resolve("creds"), URI.create("http://127.0.0.1:8081/m2"));
-        assertThat(found).isEqualTo(new RepoCredential.Basic("ci", PASSWORD));
-        assertThat(RepositoryLogins.hostLogin(dir.resolve("creds"), URI.create("https://127.0.0.1:8081/m2"))
-                        .isAnonymous())
-                .as("another origin")
-                .isTrue();
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
-        assertThat(RepositoryLogins.hostLogin(dir.resolve("creds"), URI.create("http://127.0.0.1:8081/m2"))
-                        .isAnonymous())
-                .as("a file others may read")
-                .isTrue();
+    void a_closures_logins_are_jkds() throws Exception {
+        Path spec = Files.writeString(dir.resolve("closure.jsonl"), """
+                {"t":"repository","id":"corp","url":"https://nexus.example/m2/"}
+                {"t":"repository","id":"open","url":"https://open.example/m2/"}
+                {"t":"repository","id":"none","url":"https://none.example/m2/"}
+                """);
+        Map<String, String[]> logins = RepositoryLogins.ofSpec(spec, (id, url) -> switch (id) {
+            case "corp" -> JkdFetch.credential(J.obj("scheme", "basic", "username", "ci", "secret", PASSWORD));
+            case "open" -> throw new Rpc.Failure(Rpc.REQUEST_FAILED, "creds/repo/open: readable by other users");
+            default -> JkdFetch.credential(J.obj());
+        });
+        assertThat(logins).containsOnlyKeys("corp\nhttps://nexus.example/m2/");
+        assertThat(logins.get("corp\nhttps://nexus.example/m2/")).containsExactly("ci", PASSWORD);
     }
 
     /** {@code src} as a jar: itself, or its class directory packed into {@code target}. */

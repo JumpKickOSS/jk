@@ -4,6 +4,8 @@ package cc.jumpkick.resolver;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.config.RunNotices;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.model.RepositorySpec;
@@ -16,8 +18,10 @@ import cc.jumpkick.testing.MavenStub;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
@@ -202,9 +206,33 @@ class MavenPackageSourceTest {
         assertThat(src.refusalNotes("org.x:lib:jar:")).isEmpty();
     }
 
+    /** A snapshot list that could not be read keeps the pin and says so; it does not read as nothing newer. */
+    @Test
+    void an_unread_snapshot_list_keeps_the_pin_and_says_so(@TempDir Path tempDir) throws Exception {
+        http.answer("/com/foo/widget/maven-metadata.xml", 503);
+        MavenPackageSource src = newSource(tempDir, Http.failFast());
+        src.setSnapshotPackages(Set.of("com.foo:widget"));
+        src.setLockedVersionPrefs(Map.of("com.foo:widget", "1.0-SNAPSHOT"));
+        List<String> said = new ArrayList<>();
+        RunNotices.clear();
+        RunNotices.openSink(SessionContext.current().io(), (code, message) -> said.add(code + " " + message));
+        try {
+            assertThat(src.preferredVersion("com.foo:widget")).contains("1.0-SNAPSHOT");
+        } finally {
+            RunNotices.clear();
+        }
+        assertThat(said).anySatisfy(line -> assertThat(line)
+                .startsWith("repo-snapshot-unread:com.foo:widget ")
+                .contains("the lock's 1.0-SNAPSHOT is kept", "503"));
+    }
+
     private MavenPackageSource newSource(Path tempDir) {
+        return newSource(tempDir, new Http());
+    }
+
+    private MavenPackageSource newSource(Path tempDir, Http client) {
         Cas cas = new Cas(tempDir.resolve("cache"));
-        MavenRepo repo = new MavenRepo("local", http.base(), new Http(), cas);
+        MavenRepo repo = new MavenRepo("local", http.base(), client, cas);
         return sources.track(new MavenPackageSource(repo, new EffectivePomBuilder(repo)));
     }
 }

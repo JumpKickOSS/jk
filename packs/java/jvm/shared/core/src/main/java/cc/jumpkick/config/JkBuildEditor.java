@@ -50,23 +50,11 @@ public final class JkBuildEditor {
      */
     public static String addDependency(
             String content, Scope scope, String name, String group, String artifact, String versionLiteral) {
-        return addDependency(content, scope, name, group, artifact, versionLiteral, LibraryCatalog.bundled());
-    }
-
-    /** {@link #addDependency(String, Scope, String, String, String, String)} spelled against {@code catalog}. */
-    public static String addDependency(
-            String content,
-            Scope scope,
-            String name,
-            String group,
-            String artifact,
-            String versionLiteral,
-            LibraryCatalog catalog) {
-        return addDependency(content, scope, name, group, artifact, versionLiteral, null, catalog);
+        return addDependency(content, scope, name, group, artifact, versionLiteral, null, LibraryCatalog.bundled());
     }
 
     /**
-     * As {@link #addDependency(String, Scope, String, String, String, String, LibraryCatalog)}; a
+     * As {@link #addDependency(String, Scope, String, String, String, String)}; a
      * non-null {@code classifier} names the classified jar, which only the inline table can spell:
      *
      * <pre>{@code
@@ -304,6 +292,24 @@ public final class JkBuildEditor {
             }
         }
         throw new IllegalStateException("\"" + name + "\" not found in [" + tablePath + "]");
+    }
+
+    /** Whether the entry {@code name} of the table at {@code tablePath} writes a version {@link #setDependencyVersion} can change. */
+    public static boolean versionWritten(String content, String tablePath, String name) {
+        List<String> lines = Lines.split(content).lines();
+        int header = findHeader(lines, tableHeader(tablePath));
+        if (header < 0) return false;
+        for (int i = header + 1, end = endOfTable(lines, header); i < end; i++) {
+            Matcher m = DEP_ENTRY.matcher(lines.get(i));
+            if (!m.matches() || !depKey(m).equals(name)) continue;
+            try {
+                rewriteVersion(lines.get(i), tablePath + "." + name, "0");
+                return true;
+            } catch (IllegalStateException none) {
+                return false;
+            }
+        }
+        return false;
     }
 
     private static void requireVersionLiteral(String versionLiteral) {

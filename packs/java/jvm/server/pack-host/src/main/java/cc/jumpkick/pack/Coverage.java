@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * java:coverage} action after them writes JaCoCo's XML and HTML report under {@code
  * target/site/jacoco} with jk's {@link CoverageTools} and reports its line and branch counters
  * as an info diagnostic whose data is jkd's neutral finding (kind {@code coverage}). JaCoCo's agent
- * and CLI resolve through the member's repositories (through jkd), the newest release, as jk's.
+ * and CLI resolve through the member's repositories (through jkd), at the release the pack pins.
  * Debug: the test JVM starts with {@link DebugJvm}'s JDWP agent; the run is one JVM.
  */
 final class Coverage {

@@ -93,7 +93,7 @@ class PomInheritanceImportTest {
         assertThat(rendered)
                 .as("a catalog name is the word, any other handle the bare coordinate")
                 .contains("guava = \"managed\"\n")
-                .contains("jackson-databind = \"com.fasterxml.jackson.core:jackson-databind\"\n")
+                .contains("jackson2-databind = \"managed\"\n")
                 .contains("junit-jupiter = \"managed\"\n");
 
         List<String> messages = result.report().issues().stream()

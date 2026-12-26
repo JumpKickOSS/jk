@@ -27,7 +27,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
 import org.junit.jupiter.api.AfterEach;
@@ -109,7 +108,7 @@ class LaneRunTest {
             assertThat(rep.red()).isTrue();
             assertThat(rep.note()).contains("fired nowhere");
         });
-        assertThat(GuardMessages.render(res.reports().get(0))).startsWith("GUARD one-owner  no-bite");
+        assertThat(GuardMessages.outcome(res.reports().get(0))).startsWith("GUARD one-owner  no-bite");
 
         Evaluators.register(Kind.FORBID, (rule, ctx) -> Evaluation.of(Map.of("classes", 3L), List.of())
                 .withBite(false));
@@ -136,31 +135,6 @@ class LaneRunTest {
         LaneRun.Result result = new LaneRun.Result(Lane.TREE, List.of(skipped), Baseline.EMPTY, 0);
         assertThat(result.red()).isFalse();
         assertThat(result.skippedReports()).containsExactly(skipped);
-        assertThat(result.verdictTools())
-                .as("a verdict with a rule that did not run, naming no tool, is not one to cache")
-                .isEmpty();
-        assertThat(new LaneRun.Result(Lane.TREE, List.of(), Baseline.EMPTY, 0).verdictTools())
-                .contains(Set.of());
-    }
-
-    @Test
-    void a_rule_skipped_for_want_of_named_tools_leaves_a_verdict_on_their_absence(@TempDir Path dir)
-            throws IOException {
-        Files.writeString(dir.resolve(GuardsPresence.RULES_FILE), RULES);
-        Rule rule = GuardRules.load(dir, GuardsConfig.ABSENT)
-                .rules()
-                .rule("one-owner")
-                .orElseThrow();
-        RuleReport skipped = new RuleReport(
-                rule,
-                Outcome.SKIPPED,
-                Evaluation.skipped("shellcheck: not installed", List.of("shellcheck", "docker")),
-                null,
-                "");
-        LaneRun.Result result = new LaneRun.Result(Lane.TREE, List.of(skipped), Baseline.EMPTY, 0);
-
-        assertThat(result.red()).isFalse();
-        assertThat(result.verdictTools()).contains(Set.of("docker", "shellcheck"));
     }
 
     @Test
@@ -176,9 +150,6 @@ class LaneRunTest {
 
         assertThat(result.red()).isFalse();
         assertThat(result.skippedReports()).as("still printed as a notice").containsExactly(notHere);
-        assertThat(result.verdictTools())
-                .as("no install on this platform changes it: this platform's verdict is cached")
-                .contains(Set.of());
     }
 
     @Test
@@ -194,7 +165,7 @@ class LaneRunTest {
             assertThat(rep.outcome()).isEqualTo(Outcome.UNSUPPORTED);
             assertThat(rep.red()).isTrue();
         });
-        assertThat(GuardMessages.render(res.reports().get(0)))
+        assertThat(GuardMessages.outcome(res.reports().get(0)))
                 .startsWith("GUARD no-sysout  unsupported")
                 .contains("Instead:  a logger")
                 .contains("Why:      stdout");
@@ -242,13 +213,6 @@ class LaneRunTest {
         assertThat(res.baseline().of("one-owner").entries())
                 .extracting(Entry::key)
                 .containsExactly("a.b");
-        String msg = GuardMessages.render(rep);
-        assertThat(msg)
-                .startsWith("GUARD one-owner  (1 new; 1 baselined)")
-                .contains("c.d in x and z")
-                .contains("Exempt:   ask the user")
-                .doesNotContain("Instead:");
-        assertThat(GuardMessages.summary(res, 1)).isEqualTo("1 rule broken (1 new) · 1 baseline entries tightened");
 
         // A freeze grows the baseline it was given and nothing else: the stale entry is the engine's
         // to drop, on the next run.
@@ -265,7 +229,6 @@ class LaneRunTest {
                 ctx(dir, Lane.WORKSPACE, ""),
                 again.baseline());
         assertThat(settled.tightened()).isZero();
-        assertThat(GuardMessages.summary(settled, 1)).isEqualTo("1 rule · clean");
     }
 
     @Test

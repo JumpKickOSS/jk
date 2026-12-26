@@ -28,6 +28,7 @@ import (
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/treekey"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -309,7 +310,7 @@ func cacheable(pa *PlannedAction) bool { return pa.Cacheable == nil || *pa.Cache
 const outputDeclRole = "output-decl"
 
 // outputDeclToken is the part of an output's declaration that decides where and how its files
-// are kept: its path, what that is relative to, its kind, its store and its marker.
+// are kept: its path, what that is relative to, its kind, its store, its marker and what is left out.
 func outputDeclToken(o protocol.OutputDecl) string {
 	base := o.Base
 	if base == "" {
@@ -322,7 +323,11 @@ func outputDeclToken(o protocol.OutputDecl) string {
 	if o.Marker != "" {
 		store += "|" + o.Marker
 	}
-	return base + "/" + o.Path + "|" + o.Kind + "|" + store
+	tok := base + "/" + o.Path + "|" + o.Kind + "|" + store
+	if len(o.Scratch) > 0 {
+		tok += "|-" + strings.Join(o.Scratch, "|-")
+	}
+	return tok
 }
 
 // Check implements sched.Cache: compute the key, look it up, restore the outputs.
@@ -612,7 +617,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	}
 	start := time.Now()
 	var produced []protocol.ProducedOutput
-	if pa.Run.Worker != nil {
+	if pa.Core != nil {
+		err = pa.Core(ctx, &CoreRun{p: p, outs: outs, ev: ev})
+	} else if pa.Run.Worker != nil {
 		produced, err = x.runWorker(ctx, pa, p, mats, outs, step, ev)
 	} else {
 		err = x.runExec(ctx, pa, p, outs, step, ev)
@@ -733,7 +740,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if p.uncacheable == "" && unkept != "" {
 		x.m.logf("action %s: not cached: %s", pa.ID, unkept)
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-			Severity: protocol.SeverityWarning, Code: "core:input-changed",
+			Severity: protocol.SeverityWarning, Code: CodeInputChanged,
 			Message: unkept + "; its result is not cached, and the next build runs it again"}})
 		return nil
 	}
@@ -745,7 +752,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			p.unkept = moved
 			x.mu.Unlock()
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-				Severity: protocol.SeverityWarning, Code: "core:input-changed",
+				Severity: protocol.SeverityWarning, Code: CodeInputChanged,
 				Message: moved + " while " + pa.ID + " ran; its result is not cached, and the next build runs it again"}})
 			return nil
 		}
@@ -1452,7 +1459,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 			}
 			x.m.logf("%s", line)
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-				Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+				Severity: protocol.SeverityInfo, Code: CodeMemoryRetry, Message: line}})
 			ev.forget()
 			if err := x.clearOutputs(pa); err != nil {
 				return nil, err
@@ -1506,7 +1513,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 		line := retryLine(who, pa.ID, we.Ceiling, next, len(tried))
 		x.m.logf("%s", line)
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-			Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+			Severity: protocol.SeverityInfo, Code: CodeMemoryRetry, Message: line}})
 		ev.forget()
 		if err := x.clearOutputs(pa); err != nil {
 			return nil, err
@@ -1695,7 +1702,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	if launch.Concurrency > 1 {
 		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow, x.loginGranter(pa))
 	} else {
-		res, err = w.execute(ctx, params, ev.worker, grow, x.loginGranter(pa))
+		res, err = w.execute(ctx, params, ev.worker, grow, x.loginGranter(pa), x.callJob())
 		if err != nil {
 			w.kill()
 			lease.Done(false)
@@ -1751,7 +1758,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 // cancelled one, or finishes it, on its own time; a pack whose executions share state across a
 // cancel guards it in the worker). Only a worker that went away is killed.
 func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lease[*worker], params protocol.ExecuteParams, ev *stepEvents, warm bool, grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
-	res, err := w.execute(ctx, params, ev.worker, grow, logins)
+	res, err := w.execute(ctx, params, ev.worker, grow, logins, x.callJob())
 	var we *WorkerError
 	switch {
 	case errors.As(err, &we):
@@ -1900,7 +1907,7 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 			}
 			x.m.logf("%s", line)
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-				Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+				Severity: protocol.SeverityInfo, Code: CodeMemoryRetry, Message: line}})
 			ev.forget()
 			if err := x.clearOutputs(pa); err != nil {
 				return err
@@ -1930,7 +1937,7 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 		line := retryLine(pa.ID, pa.ID, mem, next, len(tried))
 		x.m.logf("%s", line)
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-			Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+			Severity: protocol.SeverityInfo, Code: CodeMemoryRetry, Message: line}})
 		x.m.raised.raise(key, next)
 		mem, raised, samples = next, true, nil
 		ev.forget()
@@ -2108,10 +2115,10 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 		for _, want := range p.Logins {
 			i := slices.IndexFunc(declared, func(d protocol.LoginRef) bool { return d.Realm == want.Realm && d.URL == want.URL })
 			if i < 0 {
-				return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: %s did not declare the registry %s (%s)", pa.ID, want.Realm, redactURL(want.URL))
+				return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: %s did not declare the registry %s (%s)", pa.ID, want.Realm, webreq.Redact(want.URL))
 			}
 			ref := declared[i]
-			l, ok := x.m.cfg.Login(ctx, ref.Realm, ref.URL)
+			l, ok, _ := x.m.cfg.Login(ctx, ref.Realm, ref.URL) // jkd's log says why one was not used
 			if !ok {
 				continue
 			}
@@ -2129,6 +2136,11 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 // (${quotedOutput}).
 func quotedWord(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+// callJob is the job an execution's registry requests are answered for (a publish's fetch/put).
+func (x *Executor) callJob() callJob {
+	return callJob{env: environMap(x.jobEnv()), by: x.m}
 }
 
 // jobEnv is the base environment of the job's exec actions.

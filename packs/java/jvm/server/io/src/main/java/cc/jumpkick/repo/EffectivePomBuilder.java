@@ -70,7 +70,7 @@ public final class EffectivePomBuilder {
      * share one model, as long as the asking group also serves the parent and BOM files the model
      * was built from ({@link #servesInputsOf}); a group that does not builds its own. No TTL:
      * published release GAVs are immutable, and a model whose parent chain or BOM imports reach a
-     * non-unique snapshot is not kept at all; force / {@link #clearProcessCache} drop the memo and
+     * non-unique snapshot is not kept at all; {@link #clearProcessCache} drops the memo and
      * the idle engine drops it through {@link #dropProcessMemo}. Bounded by {@value #PROCESS_WEIGHT_MAX} weight of declared entries, the
      * least recently used going first.
      */
@@ -120,7 +120,7 @@ public final class EffectivePomBuilder {
         return PROCESS_CACHE.clear();
     }
 
-    /** Drop every process-wide resolve memo, the misses included (force / tests). */
+    /** Drop every process-wide resolve memo, the misses included; for tests. */
     public static void clearProcessCache() {
         PROCESS_CACHE.clear();
         StorePoms.dropMemo();
@@ -387,7 +387,12 @@ public final class EffectivePomBuilder {
         for (Pom.Dep dep : child.inheritableManaged()) {
             if (isBomImport(dep)) imports.add(dep);
         }
-        if (parent != null) imports.addAll(parent.inheritedImports());
+        if (parent != null) {
+            // An import this POM writes again replaces the inherited one whole, whatever versions the two name.
+            Set<String> own = new HashSet<>();
+            for (Pom.Dep dep : imports) own.add(depKey(dep));
+            for (Pom.Dep dep : parent.inheritedImports()) if (!own.contains(depKey(dep))) imports.add(dep);
+        }
         List<Coordinate> bomCoordsOrdered = new ArrayList<>();
         for (Pom.Dep dep : imports) bomCoordsOrdered.add(bomCoordinate(dep, props));
         Map<String, Built> bomsByGav = buildBomImportsParallel(bomCoordsOrdered, visiting, depth + 1);
@@ -485,6 +490,12 @@ public final class EffectivePomBuilder {
                     retainedProps, groupId, child.artifactId(), version, child.packaging(), child.parent());
         }
 
+        List<String> unread = child.unreadProfiles();
+        if (parent != null && !parent.unreadProfiles().isEmpty()) {
+            unread = new ArrayList<>(unread);
+            unread.addAll(parent.unreadProfiles());
+        }
+
         // A relocation belongs to the POM that declares it — it is not inherited from a parent.
         return new Built(
                 new EffectivePom(
@@ -501,7 +512,8 @@ public final class EffectivePomBuilder {
                         repositories(child, parent, props),
                         retainedInherited,
                         !child.licenses().isEmpty() || parent == null ? child.licenses() : parent.licenses(),
-                        pomPackaging ? List.copyOf(imports) : List.of()),
+                        pomPackaging ? List.copyOf(imports) : List.of(),
+                        unread),
                 moving,
                 self == null ? null : new Source(self.coord(), self.file(), List.copyOf(inputs)));
     }
@@ -540,7 +552,7 @@ public final class EffectivePomBuilder {
 
     /**
      * The dependencies whose classifier a platform property (and not the chain's own properties)
-     * filled, keyed by valued module: the {@code ${...}} expression as written, and its value for
+     * filled, keyed by {@link #depKey valued key}: the {@code ${...}} expression as written, and its value for
      * every platform ({@link HostClassifiers#properties(Platform)} in place of the host's words). The
      * child's own are read off its classifiers as written. The parent's arrive valued, so they come
      * from the parent's map, except one the child redeclares, which replaces it.
@@ -552,11 +564,8 @@ public final class EffectivePomBuilder {
             Set<String> ownKeys = new HashSet<>();
             for (Pom.Dep dep : substituteAll(own, props)) ownKeys.add(depKey(dep));
             for (Pom.Dep dep : parent.dependencies()) {
-                EffectivePom.PlatformClassifier inherited =
-                        parent.platformClassified().get(dep.module());
-                if (inherited != null && !ownKeys.contains(depKey(dep))) {
-                    out.put(dep.module(), inherited);
-                }
+                EffectivePom.PlatformClassifier inherited = parent.platformClassifier(dep);
+                if (inherited != null && !ownKeys.contains(depKey(dep))) out.put(depKey(dep), inherited);
             }
         }
         Map<String, String> hostWords = HostClassifiers.properties();
@@ -582,9 +591,7 @@ public final class EffectivePomBuilder {
                 String valued = substitute(classifier, theirs);
                 if (!valued.contains("${")) byPlatform.put(platform.word(), valued);
             }
-            out.put(
-                    substitute(dep.groupId(), props) + ":" + substitute(dep.artifactId(), props),
-                    new EffectivePom.PlatformClassifier(classifier, byPlatform));
+            out.put(depKey(substitute(dep, props)), new EffectivePom.PlatformClassifier(classifier, byPlatform));
         }
         return out;
     }
@@ -614,14 +621,21 @@ public final class EffectivePomBuilder {
             return Map.of(only.toGav(), buildInternal(only, visiting, depth));
         }
         Map<String, CompletableFuture<Built>> futures = new LinkedHashMap<>();
+        List<Interruptible> walks = new ArrayList<>();
         Map<String, Built> out = new LinkedHashMap<>();
         Thread self = Thread.currentThread();
         try {
             for (var e : unique.entrySet()) {
                 if (!EXPANSIONS.tryAcquire()) break;
-                futures.put(e.getKey(), expansion(e.getValue(), new HashSet<>(visiting), depth));
+                Interruptible walk = new Interruptible();
+                futures.put(e.getKey(), expansion(e.getValue(), new HashSet<>(visiting), depth, walk));
+                walks.add(walk);
             }
             joinExpansions(unique, futures, out, self);
+        } catch (InterruptedException cancelled) {
+            // Its walks are cancelled with it, or they would read and write on after it.
+            walks.forEach(Interruptible::interrupt);
+            throw cancelled;
         } finally {
             // Quiesce before returning OR throwing: an expansion future this thread broke away
             // from (sibling threw, bound elapsed) keeps running on the pool and writes into the
@@ -630,32 +644,59 @@ public final class EffectivePomBuilder {
             // a flight whose owner waits on this thread's own walk can only finish after this
             // thread does, so waiting on it would end only at the bound.
             long drainDeadline = Clock.SYSTEM.nanos() + TimeUnit.MILLISECONDS.toNanos(JOIN_FALLBACK_MS);
+            boolean interrupted = Thread.interrupted();
             for (var e : futures.entrySet()) {
-                if (e.getValue().isDone()) continue;
                 String bomKey = flightKey(Objects.requireNonNull(unique.get(e.getKey())));
-                try {
-                    awaitExpansion(bomKey, e.getValue(), self, drainDeadline);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    break;
-                } catch (ExecutionException ignored) {
-                    // outcome irrelevant — only quiescence matters here
+                while (!e.getValue().isDone()) {
+                    try {
+                        awaitExpansion(bomKey, e.getValue(), self, drainDeadline);
+                        break;
+                    } catch (InterruptedException ie) {
+                        interrupted = true;
+                        walks.forEach(Interruptible::interrupt);
+                    } catch (ExecutionException ignored) {
+                        // outcome irrelevant — only quiescence matters here
+                    }
                 }
             }
+            if (interrupted) self.interrupt();
         }
         return out;
     }
 
+    /** One walk on a pool's thread, which can be interrupted while it runs and never after. */
+    private static final class Interruptible {
+        private @Nullable Thread runner;
+        private boolean cancelled;
+
+        synchronized void interrupt() {
+            cancelled = true;
+            if (runner != null) runner.interrupt();
+        }
+
+        synchronized void begin() throws InterruptedException {
+            if (cancelled) throw new InterruptedException("cancelled before it began");
+            runner = Thread.currentThread();
+        }
+
+        synchronized void end() {
+            runner = null;
+            if (cancelled) Thread.interrupted(); // the pool's next task is no part of this
+        }
+    }
+
     /** One BOM expanded on a thread of its own, under the permit the caller took. */
-    private CompletableFuture<Built> expansion(Coordinate bom, Set<String> visiting, int depth) {
+    private CompletableFuture<Built> expansion(Coordinate bom, Set<String> visiting, int depth, Interruptible walk) {
         try {
             return CompletableFuture.supplyAsync(
                     () -> {
                         try {
+                            walk.begin();
                             return buildInternal(bom, visiting, depth);
                         } catch (IOException | InterruptedException ex) {
                             throw new CompletionException(ex);
                         } finally {
+                            walk.end();
                             EXPANSIONS.release();
                         }
                     },
@@ -767,6 +808,7 @@ public final class EffectivePomBuilder {
         String scope = substituteOrNull(d.scope(), props);
         String classifier = substituteOrNull(d.classifier(), props);
         String type = substituteOrNull(d.type(), props);
+        String optional = substituteOrNull(d.optionalText(), props);
         List<Pom.Dep.Exclusion> exclusions = substituteExclusions(d.exclusions(), props);
         boolean unchanged = groupId == d.groupId()
                 && artifactId == d.artifactId()
@@ -774,6 +816,7 @@ public final class EffectivePomBuilder {
                 && scope == d.scope()
                 && classifier == d.classifier()
                 && type == d.type()
+                && optional == d.optionalText()
                 && exclusions == d.exclusions();
         if (unchanged) return d;
         return new Pom.Dep(
@@ -781,7 +824,7 @@ public final class EffectivePomBuilder {
                 Interned.of(artifactId),
                 Interned.ofNullable(version),
                 Interned.ofNullable(scope),
-                d.optional(),
+                optional,
                 Interned.ofNullable(classifier),
                 Interned.ofNullable(type),
                 exclusions);
@@ -818,7 +861,7 @@ public final class EffectivePomBuilder {
         List<Pom.Dep.Exclusion> exclusions =
                 (dep.exclusions() == null || dep.exclusions().isEmpty()) ? managed.exclusions() : dep.exclusions();
         return new Pom.Dep(
-                dep.groupId(), dep.artifactId(), version, scope, dep.optional(), classifier, type, exclusions);
+                dep.groupId(), dep.artifactId(), version, scope, dep.optionalText(), classifier, type, exclusions);
     }
 
     private static boolean blank(@Nullable String s) {
@@ -834,7 +877,7 @@ public final class EffectivePomBuilder {
     private static Coordinate bomCoordinate(Pom.Dep dep, Map<String, String> props) {
         String version = dep.version();
         if (version == null) {
-            throw new IllegalStateException("BOM import " + dep.groupId() + ":" + dep.artifactId() + " has no version");
+            throw new PomParseException("BOM import " + dep.groupId() + ":" + dep.artifactId() + " has no version");
         }
         return Coordinate.of(
                 substitute(dep.groupId(), props), substitute(dep.artifactId(), props), substitute(version, props));

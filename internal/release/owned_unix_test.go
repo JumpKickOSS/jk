@@ -38,10 +38,13 @@ func TestOwnedLinksOut(t *testing.T) {
 		name string
 		run  func(t *testing.T, home string, o Owned) error
 	}{
-		{"prune payloads", func(t *testing.T, home string, o Owned) error {
-			if gone := PrunePackPayloads(o, func(string) bool { return false }); len(gone) > 0 {
-				t.Errorf("pruned %v", gone)
+		{"remove payloads", func(t *testing.T, home string, o Owned) error {
+			h, err := ownFS(o)
+			if err != nil {
+				return err
 			}
+			defer h.close()
+			h.removePayloads("1.0.0")
 			return nil
 		}},
 		{"retain", func(t *testing.T, home string, o Owned) error {

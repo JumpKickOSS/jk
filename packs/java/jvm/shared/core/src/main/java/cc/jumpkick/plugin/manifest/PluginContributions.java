@@ -312,24 +312,24 @@ public final class PluginContributions {
      * Every coordinate the active plugins fetch as one Maven artifact — the step, command and
      * packager lanes — on this host and on each {@link Interpolation.Host#LOCKED} platform.
      */
-    public static List<LockedTool> lockedArtifacts(JkBuild build, Path moduleDir, Map<String, String> platformPins) {
+    public static List<LockedTool> lockedArtifacts(JkBuild build, Path moduleDir, Map<String, String> pins) {
         List<LockedTool> out = new ArrayList<>();
-        for (StepDep tool : toolLanes(build, moduleDir, platformPins)) {
+        for (StepDep tool : toolLanes(build, moduleDir, pins)) {
             if (!tool.isPinnedArtifact()) continue;
             for (String spec : tool.lockedCoordinates()) {
                 out.add(new LockedTool(spec, spec.equals(tool.coordinateSpec())));
             }
         }
-        for (PackagerDep dep : packagerDependencies(build, moduleDir, platformPins)) {
+        for (PackagerDep dep : packagerDependencies(build, moduleDir, pins)) {
             out.add(new LockedTool(dep.module() + ":" + dep.version(), true));
         }
         return out;
     }
 
     /** Every URL the active plugins fetch a file from, on this host and on each locked platform. */
-    public static List<LockedTool> lockedUrls(JkBuild build, Path moduleDir, Map<String, String> platformPins) {
+    public static List<LockedTool> lockedUrls(JkBuild build, Path moduleDir, Map<String, String> pins) {
         List<LockedTool> out = new ArrayList<>();
-        for (StepDep tool : toolLanes(build, moduleDir, platformPins)) {
+        for (StepDep tool : toolLanes(build, moduleDir, pins)) {
             for (String url : tool.lockedUrls()) out.add(new LockedTool(url, url.equals(tool.url())));
         }
         return out;
@@ -795,11 +795,11 @@ public final class PluginContributions {
     /**
      * The active plugins' {@code [[contribute.packager-dependency]]} entries with conditions
      * evaluated and coordinates interpolated — the engine fetches these (never into the project's
-     * dependency graph) and hands them to the packager worker by name. {@code platformPins} is
-     * the lock's {@link cc.jumpkick.lock.Lockfile#platformPins()} — see {@link #toolConfig}.
+     * dependency graph) and hands them to the packager worker by name. {@code pins} is
+     * the lock's {@link cc.jumpkick.lock.Lockfile#versionPins()} — see {@link #toolConfig}. An entry
+     * versioned by a module the lock does not resolve is left out: there is nothing to match it to.
      */
-    public static List<PackagerDep> packagerDependencies(
-            JkBuild build, Path moduleDir, Map<String, String> platformPins) {
+    public static List<PackagerDep> packagerDependencies(JkBuild build, Path moduleDir, Map<String, String> pins) {
         List<PackagerDep> out = new ArrayList<>();
         for (var c : holding(
                 PluginTableRegistry.manifestsFor(moduleDir, build.plugins()),
@@ -807,8 +807,14 @@ public final class PluginContributions {
                 Conditions.of(build, null),
                 PluginDescriptor.Contributions::packagerDependencies,
                 PluginDescriptor.PackagerDependency::when,
-                (manifest, declared) -> toolConfig(manifest, declared, build, platformPins))) {
+                (manifest, declared) -> toolConfig(manifest, declared, build, pins))) {
             String coordinate = Interpolation.resolve(c.entry().coordinate(), c.config(), build.project(), null);
+            String versionOf = c.entry().versionOf();
+            if (versionOf != null) {
+                String version = pins.get(versionOf);
+                if (version == null) continue;
+                coordinate += ":" + version;
+            }
             PlatformDep split = splitCoordinate(coordinate, c.manifest().id());
             out.add(new PackagerDep(c.entry().artifact(), split.module(), split.version()));
         }
@@ -842,6 +848,23 @@ public final class PluginContributions {
             values.put(key, version);
         }
         return values == null ? config : config.withValues(values);
+    }
+
+    /**
+     * The key of {@code [java.<table>]} that holds the version of {@code module}, a platform the
+     * table brings; null when the version is written another way, or by no plugin of that table.
+     */
+    public static @Nullable String platformVersionKey(
+            JkBuild build, @Nullable Path moduleDir, String table, String module) {
+        for (PluginDescriptor manifest : PluginTableRegistry.manifestsFor(moduleDir, build.plugins())) {
+            if (!manifest.table().equals(table)) continue;
+            for (PluginDescriptor.PlatformDependency dep :
+                    manifest.contributions().platformDependencies()) {
+                String[] parts = dep.coordinate().split(":");
+                if (parts.length == 3 && module.equals(parts[0] + ":" + parts[1])) return configKey(parts[2]);
+            }
+        }
+        return null;
     }
 
     /** The {@code key} of a segment that is exactly {@code ${config.<key>}}, else null. */

@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Parsed contents of a project's {@code jk.toml}: one nested record per block, plus the derived
  * answers that read across blocks ({@link #nativeMode} reconciles {@code [java.application] native} with
- * {@code [java.native] enabled}; {@link #graal} falls back only when native is on). The {@code [project]}
+ * {@code [java.native] enabled}). The {@code [project]}
  * block is its own top-level {@link Project}, as are {@link Layout}, {@link SourcesMode} and
  * {@link ProjectInherit} — the identity vocabulary is referenced far more widely than this record is
  * and had no reason to be reached through it.
@@ -38,7 +38,7 @@ public record JkBuild(
          * scm. {@code null} when the manifest (and its workspace root) declares none.
          */
         @Nullable PomMetadata publish,
-        /** {@code [java.image]}: the OCI image the module builds; {@link ImageTable#EMPTY} when the table is absent. */
+        /** {@code [image]}: the OCI image the module builds; {@link ImageTable#EMPTY} when the table is absent. */
         ImageTable image) {
 
     public JkBuild {
@@ -119,11 +119,6 @@ public record JkBuild(
     /** {@code [java.application] lib-dir}, or {@code null} when the module does not declare it. */
     public @Nullable LibDir libDir() {
         return application == null ? null : application.libDir();
-    }
-
-    /** True when a {@code main} class is set — the {@code [java.application]} table declares one. */
-    public boolean isRunnable() {
-        return mainClass() != null;
     }
 
     /** True when {@code [java.application]} is declared. */
@@ -226,11 +221,6 @@ public record JkBuild(
         return toBuilder(project).dependencies(dependencies).build();
     }
 
-    /** This build with its {@code [java.variants]} replaced. */
-    public JkBuild withVariants(Variants variants) {
-        return toBuilder(project).variants(variants).build();
-    }
-
     /** This build with its {@code [java.features]} replaced. */
     public JkBuild withFeatures(Features features) {
         return toBuilder(project).features(features).build();
@@ -260,12 +250,6 @@ public record JkBuild(
     /** True when an R8-minified jar is requested alongside the fat jar. */
     public boolean minified() {
         return application != null && application.minified();
-    }
-
-    /** {@code [java.native].graal} — the GraalVM spec {@code jk native} uses, or {@code null} if unset. */
-    public @Nullable String graal() {
-        if (nativeConfig != null && nativeConfig.graal() != null) return nativeConfig.graal();
-        return nativeMode() != NativeMode.DISABLED ? "graalvm" : null;
     }
 
     /**
@@ -456,7 +440,7 @@ public record JkBuild(
             return this;
         }
 
-        /** The {@code [java.image]} table; {@code null} means none. */
+        /** The {@code [image]} table; {@code null} means none. */
         public Builder image(@Nullable ImageTable image) {
             this.image = image == null ? ImageTable.EMPTY : image;
             return this;
@@ -494,7 +478,7 @@ public record JkBuild(
         return toBuilder(project).publish(publish).build();
     }
 
-    /** This build carrying {@code image} as its {@code [java.image]} table — how a member takes the root's shared keys. */
+    /** This build carrying {@code image} as its {@code [image]} table — how a member takes the root's shared keys. */
     public JkBuild withImage(ImageTable image) {
         Objects.requireNonNull(image, "image");
         if (image.equals(this.image)) return this;
@@ -545,10 +529,6 @@ public record JkBuild(
          * build}, {@code jk install}, and {@code jk native}.
          */
         ALWAYS;
-
-        public boolean isEnabled() {
-            return this != DISABLED;
-        }
     }
 
     /**
@@ -629,16 +609,6 @@ public record JkBuild(
         public Application(String main, boolean assembly) {
             this(main, assembly, false, false, null);
         }
-
-        /** Convenience: no native image, no config template. */
-        public Application(String main, boolean assembly, boolean minified) {
-            this(main, assembly, minified, false, null);
-        }
-
-        /** Convenience: no config template. */
-        public Application(String main, boolean assembly, boolean minified, boolean nativeImage) {
-            this(main, assembly, minified, nativeImage, null);
-        }
     }
 
     /**
@@ -647,16 +617,16 @@ public record JkBuild(
      * key). {@link #metadataRepository} selects the GraalVM reachability-metadata repository
      * release, in the same grammar as a dependency version and defaulting to {@link
      * #METADATA_REPOSITORY_DEFAULT} — {@code jk lock} resolves it and pins the answer, exactly as
-     * it does for a floating dependency. See {@link JkBuild#nativeMode}.
+     * it does for a floating dependency. {@link #graal} is the {@code graal} table: which GraalVM
+     * links the image, apart from the JDK that builds the module. See {@link JkBuild#nativeMode}.
      */
     public record NativeConfig(
             @Nullable String mainClass,
             @Nullable String name,
             List<String> args,
-            @Nullable String graal,
+            ToolchainSpec graal,
             NativeMode enabled,
-            VersionSelector metadataRepository,
-            ToolchainSpec graalSpec) {
+            VersionSelector metadataRepository) {
 
         /** {@code metadata-repository} when the key is omitted: newest stable at lock time. */
         public static final VersionSelector METADATA_REPOSITORY_DEFAULT = VersionSelector.parse("latest");
@@ -665,31 +635,9 @@ public record JkBuild(
             args = args == null ? List.of() : List.copyOf(args);
             if (mainClass != null && mainClass.isBlank()) mainClass = null;
             name = executableBasename(name);
-            if (graal != null && graal.isBlank()) graal = null;
+            if (graal == null) graal = ToolchainSpec.NONE;
             if (enabled == null) enabled = NativeMode.SUPPORTED;
             if (metadataRepository == null) metadataRepository = METADATA_REPOSITORY_DEFAULT;
-            if (graalSpec == null) graalSpec = ToolchainSpec.NONE;
-        }
-
-        /**
-         * The pre-{@link ToolchainSpec} arity: {@code graal} alone says what to resolve, never
-         * whether the author pinned it, so the spec reads as undeclared.
-         */
-        public NativeConfig(
-                @Nullable String mainClass,
-                @Nullable String name,
-                List<String> args,
-                @Nullable String graal,
-                NativeMode enabled,
-                @Nullable VersionSelector metadataRepository) {
-            this(
-                    mainClass,
-                    name,
-                    args,
-                    graal,
-                    enabled,
-                    metadataRepository == null ? METADATA_REPOSITORY_DEFAULT : metadataRepository,
-                    ToolchainSpec.NONE);
         }
 
         /**

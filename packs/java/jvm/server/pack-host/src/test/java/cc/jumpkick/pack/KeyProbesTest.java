@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.plugin.build.KeyProbe;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -117,7 +118,7 @@ class KeyProbesTest {
         return KeyProbes.plan(
                 requireNonNull(members.get("db")),
                 "jooq",
-                List.of(),
+                new PluginConfig("jooq", Map.of()),
                 new PluginCode(List.of(member), "sha256:c0de", null),
                 PluginsTest.probed(probe),
                 Map.of("codegen", "/store/codegen"),

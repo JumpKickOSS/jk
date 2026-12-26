@@ -3,7 +3,9 @@ package cc.jumpkick.resolver;
 
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.PackageId;
@@ -40,6 +42,9 @@ public final class PubGrubResolver implements Resolver {
 
     private static final String ROOT_PKG = "<root>";
     private static final String ROOT_VERSION = "0.0.0";
+
+    /** Rounds after the first in which the exclusions may settle: a graph still moving then is said to be. */
+    static final int EXCLUSION_ROUNDS = 16;
 
     private final PackageSource source;
 
@@ -127,6 +132,17 @@ public final class PubGrubResolver implements Resolver {
         return this;
     }
 
+    /** The platforms an edge whose classifier names the platform is followed for; every one by default. */
+    public PubGrubResolver withLockPlatforms(List<Platform> platforms) {
+        if (source instanceof MavenPackageSource maven) maven.setLockPlatforms(platforms);
+        return this;
+    }
+
+    /** The platforms that take {@code pkg} of what was resolved; null for a package every platform takes. */
+    public @Nullable List<String> platformsOf(String pkg) {
+        return source instanceof MavenPackageSource maven ? maven.platformsOf(pkg) : null;
+    }
+
     /**fire during each PubGrub decision so lock progress can advance mid-scope. */
     public PubGrubResolver withOnDecision(BiConsumer<String, String> onDecision) {
         this.onDecision = onDecision;
@@ -164,13 +180,18 @@ public final class PubGrubResolver implements Resolver {
             // A package expands under the exclusions of the paths registered by then: a clean
             // path found later, or a path the solver backtracked away from, leaves its expansion
             // disagreeing with the set its live paths converge on. Re-solve against the decided
-            // round while that is so; in practice one extra round, and only when it bit.
+            // round while that is so; in practice one extra round, and only when it bit. A chain
+            // of exclusions takes one round per link.
             if (source instanceof MavenPackageSource mps) {
                 mps.decided(decisions);
-                for (int round = 0; round < 4 && mps.anyExpansionStale(); round++) {
+                Set<String> stale = mps.staleExpansions();
+                for (int round = 0; round < EXCLUSION_ROUNDS && !stale.isEmpty(); round++) {
                     decisions = solveFor(rootTerms, written);
                     mps.decided(decisions);
+                    stale = mps.staleExpansions();
                 }
+                if (!stale.isEmpty()) warnUnsettled(stale);
+                mps.settled(new TreeMap<>(decisions));
             }
         } finally {
             // Speculative prefetches run on threads of their own with no handle back here. Let them
@@ -252,8 +273,7 @@ public final class PubGrubResolver implements Resolver {
                         continue;
                     if (d.version() == null || d.version().isBlank()) continue;
                     // An edge whose classifier names the platform is one edge per platform's artifact.
-                    EffectivePom.PlatformClassifier spelled =
-                            pom.platformClassified().get(d.module());
+                    EffectivePom.PlatformClassifier spelled = pom.platformClassifier(d);
                     Collection<String> childPkgs = spelled == null
                             ? List.of(MavenPackageSource.packageKey(d))
                             : new TreeSet<>(spelled.byPlatform().values())
@@ -300,6 +320,16 @@ public final class PubGrubResolver implements Resolver {
                             valueless.getOrDefault(e.getKey(), List.of())));
         }
         return new Resolution(out);
+    }
+
+    /** The graph's exclusions do not settle: what the lock holds under {@code stale} may be more or less than Maven's. */
+    static void warnUnsettled(Set<String> stale) {
+        String names = String.join(
+                ", ", new TreeSet<>(stale).stream().map(ExclusionLedger::gaOf).toList());
+        RunNotices.warnOnce(
+                "exclusions-unsettled:" + names,
+                () -> "jk: warning: the exclusions on " + names + " do not settle after " + EXCLUSION_ROUNDS
+                        + " rounds; a dependency of theirs may be missing from the lock or locked without need");
     }
 
     /** Run the solver, retrying once with full candidate histories, and render diagnostics on unsat. */

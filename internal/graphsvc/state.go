@@ -24,6 +24,7 @@ import (
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/srctree"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -371,7 +372,7 @@ type wsState struct {
 	unread []graph.UnreadFile
 	// ign are the ignore rules the last walk read; unasked, by member and pack ("dir\x00pack"),
 	// the untracked files the pack's last exact answer covered (compiledIgnored).
-	ign     ignores
+	ign     srctree.Ignores
 	unasked map[string][]string
 	// sniffed: whether each walked file no extractor reads is binary, by its stat (noExtractorOf).
 	sniffed map[string]sniffed
@@ -568,15 +569,6 @@ func (st *wsState) loadLocked() {
 			st.snapshotAt = info.ModTime()
 		}
 	}
-}
-
-// hasGraph reports whether the workspace has a graph, in memory or on disk. Caller holds st.mu.
-func (st *wsState) hasGraph() bool {
-	if st.graph != nil {
-		return true
-	}
-	_, err := os.Stat(filepath.Join(st.dir, "table.json"))
-	return err == nil
 }
 
 // onDisk reports whether the table and snapshot on disk are the current state. Caller holds st.mu.

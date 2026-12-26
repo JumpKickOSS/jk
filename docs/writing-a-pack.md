@@ -34,7 +34,8 @@ A pack is a directory jkd finds under `--packs`, `$JK_PACKS` or `<jk home>/packs
 `describe.json` lets jkd claim members and register toolchain kinds before any host runs; build it
 from the host itself (`node-pack --describe`) so it cannot drift. Substitutions in argv and env:
 `${pack}`, `${toolchain}` (the home the host runs on, chosen by `toolchain` and
-`toolchainRequest`), `${memoryBytes}`, `${memoryMiB}`, and the platform's `${exe}` (`.exe` on
+`toolchainRequest`), `${memoryBytes}`, `${memoryMiB}`, `${tmp}` (the daemon's own directory for
+temporary files, in the jk home and removed with the daemon), and the platform's `${exe}` (`.exe` on
 Windows), `${os}`, `${arch}` (Go spellings) and `${pathListSep}`. `platforms` overrides argv and
 env per `<os>` or `<os>-<arch>`. `name` is what people see the host process called (`jk status`,
 jkd's log; the Java pack's is `jk-java`); without it, `pack host <pack>`. A host that serves worker pools itself
@@ -52,7 +53,7 @@ host's kind, each pinned by sha256, which jkd downloads, verifies and installs i
 store itself when nothing satisfies `toolchainRequest` (the same identity and tree a
 `jk toolchain install` makes). They are also the kind's inline catalog entries, so
 `jk toolchain install <kind> <request>` needs no host. A relative `url` is joined to `baseUrl`, or
-to the value of the variable `baseUrlEnv` names when it is set (a mirror, a test's server):
+to the value of the variable `baseUrlEnv` names when the job's environment sets it (a mirror, a test's server):
 
 ```json
 {"source": "Acme Builds", "baseUrl": "https://example.org/dl/", "baseUrlEnv": "NODE_PACK_RUNTIME_URL",
@@ -95,7 +96,9 @@ workspace's absolute root directory, on `member/read`, `workspace/members`, `dep
 and `project/export`. Keep what you learn about a workspace under its root (member ids repeat
 across workspaces: `"."` is every workspace's root member), never under a member id alone, and
 let two workspaces' requests run at once. A `fetch/get` you send while serving such a request
-names its `root` too, so jkd answers it with that workspace's logins. pack/describe names no
+names its `root` too, so jkd answers it with that workspace's logins. A client of your own that
+must hold a login asks jkd for it (`creds/login`, or `creds/forge` for a git forge's token): never
+read `<home>/creds`. pack/describe names no
 workspace. A host that keeps a lot per workspace should drop the least recently used ones'
 when it is asked to give memory back (`worker/trim`, for a host that serves pools), so it does
 not grow with every workspace it has seen.
@@ -208,6 +211,12 @@ the person's that may hold a login says `personal`, for the same reason), and ho
 A plan for a verb that exists for one thing (`install`, `publish`, `native`, `docs`, `assemble`,
 `image`) sets `delivers` on the action that makes it, not on what leads up to it. A job of such a
 verb in which no member asked for has one fails before anything runs, naming the members.
+
+For `image`, answer `images` beside the actions instead of an action that delivers: each says a base
+image, the layers over it (which files, from which action, go where) and how the program starts, and
+jkd builds, pushes, loads or archives it. `PlanInput.image` has the member's `[image]` settings, whose
+`platforms` say what to build for. `protocol/conformance/pack-image.jsonl` is a whole exchange;
+`docs/design/images.md` has the fields.
 
 **Inputs** come from exactly one source. Paths and globs are member-relative by default; with
 `"base": "workspace"` they are relative to the workspace root: the root `pnpm-lock.yaml`,

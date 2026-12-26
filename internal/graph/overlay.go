@@ -44,10 +44,9 @@ type overlay struct {
 
 type bitset []uint64
 
-func newBitset(n int) bitset           { return make(bitset, (n+63)/64) }
-func (b bitset) set(i uint32)          { b[i/64] |= 1 << (i % 64) }
-func (b bitset) has(i uint32) bool     { return int(i/64) < len(b) && b[i/64]&(1<<(i%64)) != 0 }
-func (s *Graph) flags(i uint32) uint32 { return s.nodes[i].Flags }
+func newBitset(n int) bitset       { return make(bitset, (n+63)/64) }
+func (b bitset) set(i uint32)      { b[i/64] |= 1 << (i % 64) }
+func (b bitset) has(i uint32) bool { return int(i/64) < len(b) && b[i/64]&(1<<(i%64)) != 0 }
 
 // newOverlay lays seg over base; it derives the indices queries need (a bit per
 // base node, and the segment's live versions).
@@ -141,9 +140,6 @@ func (g *Graph) baseEdgeHidden(e uint32) bool {
 }
 
 func (g *Graph) shadowedAt(i uint32) bool { return g.ov.shadow.has(i) }
-
-// segEdge is segment edge e as an Edge.
-func (o *overlay) segEdge(e uint32) Edge { return o.seg.edge(e) }
 
 func (g *Graph) ovNames(prefix string, exact bool, limit int) ([]Node, int) {
 	f := Fold(prefix)

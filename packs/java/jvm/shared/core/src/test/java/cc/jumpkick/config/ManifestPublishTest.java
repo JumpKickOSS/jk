@@ -103,7 +103,6 @@ class ManifestPublishTest {
         assertThat(m.developers()).containsExactly(new PomMetadata.Developer("ada", "Ada", "ada@example.com"));
         assertThat(requireNonNull(m.scm()).developerConnection())
                 .isEqualTo("scm:git:ssh://git@github.com/example/widget.git");
-        assertThat(m.centralGaps(b.project().description())).isEmpty();
 
         String xml = PublishablePom.render(b).xml();
         // Central requires <name>; the artifact id stands in when the table names nothing better.
@@ -114,13 +113,6 @@ class ManifestPublishTest {
         assertThat(xml).contains("<id>ada</id>");
         assertThat(xml)
                 .contains("<developerConnection>scm:git:ssh://git@github.com/example/widget.git</developerConnection>");
-    }
-
-    @Test
-    void central_gaps_name_every_missing_key() throws Exception {
-        JkBuild b = parse("[java.publish]\nurl = \"https://example.com\"\n");
-        assertThat(b.pomMetadata().centralGaps(null)).containsExactly("description", "licenses", "developers", "scm");
-        assertThat(b.pomMetadata().centralGaps("described")).containsExactly("licenses", "developers", "scm");
     }
 
     @Test

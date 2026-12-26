@@ -8,8 +8,11 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.giter8.ShippedTemplates;
+import cc.jumpkick.host.GitCommand;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
+import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.InstalledJdk;
 import cc.jumpkick.jdk.JdkInventory;
 import cc.jumpkick.model.ImageTable;
@@ -22,6 +25,8 @@ import cc.jumpkick.util.FileLocks;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -44,8 +49,7 @@ class NewProjectOpsTest {
         Path root = result.path();
         assertThat(root).isEqualTo(temp.resolve("widget"));
         assertThat(root.resolve("jk.toml")).exists();
-        assertThat(root.resolve("AGENTS.md")).exists();
-        assertThat(Files.readString(root.resolve("AGENTS.md"))).contains("jk skill");
+        assertThat(root.resolve(".gitignore")).exists();
         String toml = Files.readString(root.resolve("jk.toml"));
         assertThat(toml).contains("name = \"widget\"").contains("group = \"com.acme\"");
         assertThat(toml).contains("main = \"com.acme.Main\"");
@@ -188,8 +192,8 @@ class NewProjectOpsTest {
     }
 
     @Test
-    void template_apply_seeds_agents_md_when_missing(@TempDir Path temp) throws Exception {
-        Path g8 = temp.resolve("seed-agents.g8");
+    void template_apply_seeds_a_gitignore_and_leaves_the_agent_guide_to_jkd(@TempDir Path temp) throws Exception {
+        Path g8 = temp.resolve("seed.g8");
         Files.createDirectories(g8.resolve("src/main/g8"));
         Files.writeString(g8.resolve("default.properties"), "name=demo\n");
         Files.writeString(g8.resolve("src/main/g8/jk.toml"), "name = \"$name$\"\n");
@@ -203,8 +207,8 @@ class NewProjectOpsTest {
                 "traditional",
                 g8.toAbsolutePath().toString()));
         assertThat(result.path().resolve("jk.toml")).exists();
-        assertThat(result.path().resolve("AGENTS.md")).exists();
-        assertThat(Files.readString(result.path().resolve("AGENTS.md"))).contains("jk skill");
+        assertThat(result.path().resolve(".gitignore")).exists();
+        assertThat(result.path().resolve("AGENTS.md")).doesNotExist();
     }
 
     @Test
@@ -313,9 +317,55 @@ class NewProjectOpsTest {
         }
     }
 
+    /**
+     * A configured catalogue answers for a name the pack ships too, without a miss having cloned it
+     * first, and at the revision configured now: not at the one an earlier {@code config.toml} named,
+     * whose clone the store still holds.
+     */
+    @Test
+    @ExtendWith(SysProps.class)
+    void a_configured_catalogue_answers_for_a_shipped_name_at_its_revision(@TempDir Path temp) throws Exception {
+        System.setProperty("jk.env.JK_STORE_DIR", temp.resolve("store").toString());
+        System.setProperty("jk.env.JK_HOME", temp.resolve("home").toString());
+        Path catalogue = Files.createDirectories(temp.resolve("catalogue"));
+        git(catalogue, "init", "-q", "-b", "main");
+        for (String branch : List.of("main", "next")) {
+            if (branch.equals("next")) git(catalogue, "checkout", "-q", "-b", branch);
+            Path g8 = Files.createDirectories(catalogue.resolve("java/app.g8/src/main/g8"));
+            Files.writeString(catalogue.resolve("java/app.g8/.jk-template.toml"), """
+                    language = "java"
+                    name = "app"
+                    description = "The company's app"
+                    """);
+            Files.writeString(g8.resolve("default.properties"), "name=demo\n");
+            Files.writeString(g8.resolve("jk.toml"), "name = \"$name$\"\n# from " + branch + "\n");
+            git(catalogue, "add", "-A");
+            git(catalogue, "commit", "-q", "-m", branch);
+        }
+        Path config = JkDirs.userConfigFile();
+        Files.createDirectories(config.getParent());
+        Path parent = Files.createDirectories(temp.resolve("apps"));
+        for (String branch : List.of("main", "next")) {
+            Files.writeString(config, "[templates]\nofficial = \"" + catalogue.toUri() + "#" + branch + "\"\n");
+            Path made = NewProjectOps.create(new NewProjectOps.Request(
+                            "from-" + branch, parent.toString(), "com.acme", "java", null, "app"))
+                    .path();
+            assertThat(made.resolve("jk.toml")).content().contains("# from " + branch);
+        }
+    }
+
+    private static void git(Path dir, String... args) throws Exception {
+        List<String> cmd = GitCommand.of("-C", dir.toString(), "-c", "user.name=t", "-c", "user.email=t@example.com");
+        cmd.addAll(List.of(args));
+        Processes.Captured run = Processes.capture(cmd, Duration.ofMinutes(1));
+        assertThat(run.ok())
+                .as("git %s: %s", String.join(" ", args), run.output())
+                .isTrue();
+    }
+
     @Test
     void layout_simple_refused_when_template_metadata_omits_it(@TempDir Path temp) throws Exception {
-        Path templates = temp.resolve("templates");
+        Path templates = JkDirs.templates();
         Path g8 = templates.resolve("java").resolve("acme-trad-only.g8");
         Files.createDirectories(g8.resolve("src/main/g8"));
         Files.writeString(g8.resolve(".jk-template.toml"), """
@@ -329,11 +379,15 @@ class NewProjectOpsTest {
         Path parent = temp.resolve("apps");
         Files.createDirectories(parent);
 
-        assertThatThrownBy(() -> NewProjectOps.create(new NewProjectOps.Request(
-                        "widget", parent.toString(), "com.acme", "java", "simple", "acme-trad-only")))
-                .hasMessageContaining("does not support --layout simple")
-                .hasMessageContaining("traditional");
-        assertThat(parent.resolve("widget")).doesNotExist();
+        try {
+            assertThatThrownBy(() -> NewProjectOps.create(new NewProjectOps.Request(
+                            "widget", parent.toString(), "com.acme", "java", "simple", "acme-trad-only")))
+                    .hasMessageContaining("does not support --layout simple")
+                    .hasMessageContaining("traditional");
+            assertThat(parent.resolve("widget")).doesNotExist();
+        } finally {
+            PathUtil.deleteRecursively(g8);
+        }
     }
 
     /**
@@ -353,8 +407,7 @@ class NewProjectOpsTest {
     }
 
     @Test
-    void resolve_template_finds_dogfood_short_name(@TempDir Path temp) throws Exception {
-        // Unique short name so the official cache cannot steal the hit.
+    void a_templates_directory_above_the_project_is_no_catalogue(@TempDir Path temp) throws Exception {
         Path templates = temp.resolve("templates");
         Path g8 = templates.resolve("java").resolve("acme-demo.g8");
         Files.createDirectories(g8.resolve("src/main/g8"));
@@ -368,8 +421,12 @@ class NewProjectOpsTest {
         Files.writeString(g8.resolve("src/main/g8/jk.toml"), "name=demo\n");
         Path parent = temp.resolve("apps");
         Files.createDirectories(parent);
-        Path resolved = NewProjectOps.resolveTemplate("acme-demo", parent);
-        assertThat(resolved).isEqualTo(g8.toAbsolutePath().normalize());
+        // Another user of a shared directory could have put it there: its build scripts would run.
+        assertThatThrownBy(() -> NewProjectOps.resolveTemplate("acme-demo", parent))
+                .hasMessageContaining("template not found: acme-demo");
+        // By its path it is what the user asked for.
+        assertThat(NewProjectOps.resolveTemplate("../templates/java/acme-demo.g8", parent))
+                .isEqualTo(g8.toAbsolutePath().normalize());
     }
 
     @Test
@@ -534,7 +591,7 @@ class NewProjectOpsTest {
                 Path toml = project.resolve("jk.toml");
                 var build = JkBuildParser.parseLocal(toml);
                 assertThat(build.project().javaRelease()).as(name).isEqualTo(level);
-                assertThat(build.image()).as("%s has a [java.image]", name).isNotEqualTo(ImageTable.EMPTY);
+                assertThat(build.image()).as("%s has an [image]", name).isNotEqualTo(ImageTable.EMPTY);
                 String base = ImageBaseJava.resolve(
                         build.image().base(), build.project().javaRelease());
                 assertThat(ImageBaseJava.javaMajor(base))

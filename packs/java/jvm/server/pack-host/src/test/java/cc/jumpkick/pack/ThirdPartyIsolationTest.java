@@ -103,7 +103,8 @@ class ThirdPartyIsolationTest {
                 null,
                 null,
                 () -> false,
-                null);
+                null,
+                Map.of());
         assertThat(r.exit()).as("the fork of a jar with no worker fails").isNotZero();
         assertThat(String.join("\n", r.tail())).contains("PluginMain");
         assertThat(InHostPlugins.isLoaded(id)).isFalse();
@@ -129,7 +130,8 @@ class ThirdPartyIsolationTest {
                 null,
                 null,
                 () -> false,
-                null);
+                null,
+                Map.of());
         assertThat(r.error()).contains("not trusted", "jk trust plugin sha256:" + sha);
         // Trusted under another digest: the jar that would fork is not that one.
         String other = "ef".repeat(32);
@@ -144,7 +146,8 @@ class ThirdPartyIsolationTest {
                 null,
                 null,
                 () -> false,
-                null);
+                null,
+                Map.of());
         assertThat(r.error()).contains("is not the jar trusted as sha256:" + other);
         assertThat(descendants()).isSubsetOf(before);
         assertThat(InHostPlugins.isLoaded("lint")).isFalse();

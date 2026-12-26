@@ -814,7 +814,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   real previous release (the published binary, verified; or built from its tag) to the candidate,
   then a project the candidate makes built, tested, guarded and locked, and a rollback and update
   (`jk lock` never drops a pin it cannot find again, JK-NRF9X);
-  `release.yml`'s build job runs alone as a rehearsal (dispatch or a `v*-rehearsal*` tag),
+  `release.yml`'s checks and build jobs run alone as a rehearsal (dispatch or a `v*-rehearsal*` tag),
   untested on GitHub until the first dispatch. Not done: CI has never run on
   GitHub; Sigstore, SLSA and a real Authenticode signature on a release never produced; no
   workflow updates the tap and the bucket (a manual step); the SDK not on Maven Central; `jk self update` only against a

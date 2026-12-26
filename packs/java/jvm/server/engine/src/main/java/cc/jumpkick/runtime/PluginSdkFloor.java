@@ -2,6 +2,8 @@
 package cc.jumpkick.runtime;
 
 import cc.jumpkick.engine.plugin.PluginJar;
+import cc.jumpkick.host.Platform;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkVersion;
 import cc.jumpkick.model.PluginDeclaration;
@@ -37,12 +39,14 @@ public final class PluginSdkFloor {
     /**
      * The jars a plugin pinned by coordinate at {@code root} runs on besides its own, from its POMs
      * (resolved as a tool's runtime closure), in classpath order. Its SDK is among them when its POM
-     * names it at run time.
+     * names it at run time. A jar whose classifier names the platform is there for each of {@code
+     * platforms}.
      */
-    public static List<Coordinate> closure(RepoGroup repos, Coordinate root) throws IOException, InterruptedException {
-        List<Coordinate> out = new ArrayList<>();
-        for (Coordinate jar : ToolClosures.runtimeJars(root, repos)) {
-            if (!jar.module().equals(root.module())) out.add(jar);
+    public static List<ClosureJar> closure(RepoGroup repos, Coordinate root, List<Platform> platforms)
+            throws IOException, InterruptedException {
+        List<ClosureJar> out = new ArrayList<>();
+        for (ClosureJar jar : ToolClosures.runtimeJars(root, platforms, repos)) {
+            if (!jar.jar().module().equals(root.module())) out.add(jar);
         }
         return List.copyOf(out);
     }

@@ -405,7 +405,7 @@ func (v *view) verdictWord(s StepRecord) string {
 // warning about the run itself.
 func (v *view) decidingWarning() (DiagRecord, bool) {
 	for _, d := range v.r.Diagnostics {
-		if !isWarning(d) || strings.TrimSpace(d.Diagnostic.Message) == "" || d.Diagnostic.Code == "inputs-changed" {
+		if !isWarning(d) || strings.TrimSpace(d.Diagnostic.Message) == "" || d.Diagnostic.Code == inputChangedCode {
 			continue
 		}
 		if !isMemoryNote(d) && !v.isGuard(d) {
@@ -1721,7 +1721,9 @@ type slowRow struct {
 	ms                 int64
 }
 
-func (v *view) slowest(limit int) (string, int) {
+// ranking is the containers and the cases that took slowMs or longer in this run, each slowest
+// first. A replayed or cached one was not timed, so it is not ranked.
+func (v *view) ranking() (containers, slowCases []slowRow) {
 	tiers := map[string]string{}
 	var conts []slowRow
 	cases := map[string]*slowRow{}
@@ -1756,9 +1758,6 @@ func (v *view) slowest(limit int) (string, int) {
 			addCase(c.Member, c.Result.Test.Container, c.Result.Test.Case, c.Result.DurationMs)
 		}
 	}
-	if len(conts) == 0 && len(cases) == 0 {
-		return "", 0
-	}
 	var rows []slowRow
 	for _, k := range caseOrder {
 		r := *cases[k]
@@ -1766,12 +1765,16 @@ func (v *view) slowest(limit int) (string, int) {
 		r.tier = tiers[r.member+"\x00"+cont]
 		rows = append(rows, r)
 	}
-	top := func(rs []slowRow) []slowRow {
+	for _, rs := range [][]slowRow{conts, rows} {
 		sort.SliceStable(rs, func(a, b int) bool { return rs[a].ms > rs[b].ms })
-		if len(rs) > slowTop {
-			rs = rs[:slowTop]
-		}
-		return rs
+	}
+	return conts, rows
+}
+
+func (v *view) slowest(limit int) (string, int) {
+	conts, rows := v.ranking()
+	if len(conts) == 0 && len(rows) == 0 {
+		return "", 0
 	}
 	var sb strings.Builder
 	sb.WriteString("## Slowest tests\n\nTests that took " + fmtDuration(slowMs) + " or more. Cached suites are not timed.\n" +
@@ -1786,8 +1789,8 @@ func (v *view) slowest(limit int) (string, int) {
 		}
 		sb.WriteByte('\n')
 	}
-	table("Container", top(conts))
-	table("Case", top(rows))
+	table("Container", conts[:min(slowTop, len(conts))])
+	table("Case", rows[:min(slowTop, len(rows))])
 	if sb.Len() > limit {
 		return "", len(conts) + len(rows)
 	}

@@ -2,10 +2,6 @@
 package cc.jumpkick.host;
 
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Every top-level entry jk writes under the cache root, named once.
@@ -13,8 +9,8 @@ import java.util.stream.Collectors;
  * <p>The table is <strong>total</strong>: the engine's retention pass reclaims any top-level entry
  * no constant here names. That cuts both ways, and the second way is why this enum is in the host
  * leaf rather than beside the pass that reads it. A tier is written by one process and reclaimed,
- * measured and wiped by others — {@code base-jre} by the image-builder worker, {@code format/stamps}
- * by the formatter worker, {@code sha256} by the CAS, all three by {@code jk cache} in the native
+ * measured and wiped by others — {@code format/stamps} by the formatter
+ * worker, {@code sha256} by the CAS, both by {@code jk cache} in the native
  * client — so a name spelled at the producer and re-spelled at the reclaimer is a rename that
  * half-lands: the producer keeps filling a directory the sweep now calls residue, or the sweep
  * bounds a directory nothing writes. Both were live. Naming the entry here, where every jk process
@@ -47,32 +43,11 @@ public enum CacheTree {
     /** One index per formatter configuration, rewritten in place on every {@code jk format}. */
     FORMAT_FRESHNESS("format/freshness"),
 
-    /** Content hashes keyed by absolute path, sharded two hex digits deep. */
-    HASH_MEMO("hash-memo"),
-
-    /** JVM ABI tokens keyed by classpath-entry content identity. */
-    ABI_MEMO("abi-memo"),
-
     /** Kotlin ABI snapshots for the incremental classpath. */
     KOTLIN_CP_SNAPSHOTS("kotlin-cp-snapshots"),
 
     /** Hard-link aliases {@code jk jshell} builds a stable classpath out of. */
     JSHELL_CP("jshell-cp"),
-
-    /** An extracted JRE per base image digest, written by the image-builder worker. */
-    BASE_JRE("base-jre"),
-
-    /**
-     * Jib's base-image layer cache, which the image-builder worker points here rather than at
-     * Jib's default {@code ~/.cache/google-cloud-tools-java}, which nothing bounds.
-     */
-    JIB_LAYERS("jib-layers"),
-
-    /**
-     * Image layers kept across builds, one tree per layer key: the compressed layer Jib built, and
-     * for release jars a copy of the jars it was built from, written by the image-builder worker.
-     */
-    IMAGE_LAYERS("image-layers"),
 
     /** A materialized Maven repo per path-dependency, keyed by source path then by fingerprint. */
     PATH_ARTIFACTS("path-artifacts"),
@@ -138,45 +113,5 @@ public enum CacheTree {
     /** This entry under {@code cacheRoot}. The one way to build the path; see the class javadoc. */
     public Path under(Path cacheRoot) {
         return cacheRoot.resolve(entry);
-    }
-
-    /**
-     * Why this entry is jk's own bookkeeping rather than cached bytes, or {@code ""} when it holds
-     * cached bytes. A cadence sentinel and a lock file are not cache: wiping them mid-prune breaks
-     * the prune, and there is nothing there for a byte budget to bound. The engine turns a non-blank
-     * reason into a deliberately unbounded {@code Bound}, so the reason is written once, here.
-     */
-    public String bookkeeping() {
-        return bookkeeping;
-    }
-
-    /** Whether this entry holds rebuildable bytes — the ones a wipe takes and a budget measures. */
-    public boolean holdsCachedBytes() {
-        return bookkeeping.isEmpty();
-    }
-
-    /**
-     * Every <em>top-level</em> name the retention pass recognises — the whitelist its residue
-     * sweep spares. A nested entry ({@code format/stamps}) contributes its first segment, or the
-     * sweep would reclaim the container directory as unknown.
-     */
-    public static Set<String> entries() {
-        return Arrays.stream(values())
-                .map(CacheTree::entry)
-                .map(e -> {
-                    int slash = e.indexOf('/');
-                    return slash < 0 ? e : e.substring(0, slash);
-                })
-                .collect(Collectors.toUnmodifiableSet());
-    }
-
-    /** What {@code jk cache nuke} wipes and {@code jk cache usage} measures: everything jk caches. */
-    public static List<CacheTree> cached() {
-        return Arrays.stream(values()).filter(CacheTree::holdsCachedBytes).toList();
-    }
-
-    /** {@link #cached()} resolved under {@code cacheRoot}, in declaration order. */
-    public static List<Path> cachedUnder(Path cacheRoot) {
-        return cached().stream().map(t -> t.under(cacheRoot)).toList();
     }
 }

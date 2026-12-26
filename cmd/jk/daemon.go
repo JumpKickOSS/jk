@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"jumpkick.build/jk/internal/buildstamp"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
@@ -50,31 +50,6 @@ type Dialer func(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloRes
 // ErrNotRunning is a dial without spawn that found no daemon.
 var ErrNotRunning = errors.New("no daemon is running")
 
-// commit is the VCS revision the binary was built from, as jkd spells its build id: twelve hex
-// digits, "+dirty" when the tree had changes; "" when not recorded.
-func commit() string {
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return ""
-	}
-	rev, dirty := "", false
-	for _, s := range bi.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			rev = s.Value
-		case "vcs.modified":
-			dirty = s.Value == "true"
-		}
-	}
-	if len(rev) > 12 {
-		rev = rev[:12]
-	}
-	if rev != "" && dirty {
-		rev += "+dirty"
-	}
-	return rev
-}
-
 // describe is "1.2.3 · commit abcdef012345".
 func describe(v, stamp string) string {
 	if stamp == "" {
@@ -108,7 +83,7 @@ func (c *client) roleCommand(name, help string, hidden bool) *args.Command {
 
 // versionLines follow "jk <version>" under -V -v: the client's build and the running daemon's.
 func (c *client) versionLines() []string {
-	lines := []string{"  client  " + describe(version, commit())}
+	lines := []string{"  client  " + describe(version, buildstamp.Commit())}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeProbe})
@@ -117,7 +92,7 @@ func (c *client) versionLines() []string {
 	}
 	defer d.Close()
 	line := "  daemon  " + describe(hello.Version, hello.BuildID) + " · pid " + strconv.Itoa(hello.PID)
-	if hello.BuildID != "" && commit() != "" && hello.BuildID != commit() {
+	if hello.BuildID != "" && buildstamp.Commit() != "" && hello.BuildID != buildstamp.Commit() {
 		line += " (not the client's build)"
 	}
 	return append(lines, line)
@@ -333,8 +308,8 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 	lines := []string{tui.Chip(t, icon, variant, "Daemon", head)}
 	row := func(label, value string) { lines = append(lines, tui.DetailRow(t, label, value)) }
 	row("Version", describe(s.Version, s.Identity.Commit))
-	client := describe(version, commit())
-	if s.Identity.Commit != "" && commit() != "" && s.Identity.Commit != commit() {
+	client := describe(version, buildstamp.Commit())
+	if s.Identity.Commit != "" && buildstamp.Commit() != "" && s.Identity.Commit != buildstamp.Commit() {
 		client += " (not the daemon's build)"
 	}
 	row("Client", client)
@@ -628,12 +603,17 @@ func (c *client) stop(ctx context.Context, now bool, con *tui.Console, watch boo
 // writes in (Windows refuses to rename one a process holds a file under).
 var daemonExitWait = 15 * time.Second
 
+// aliveCheck is how a daemon's process is seen alive.
+func (c *client) aliveCheck() func(proc.Owner) bool {
+	if c.daemonAlive != nil {
+		return c.daemonAlive
+	}
+	return proc.Owner.Alive
+}
+
 // awaitExit waits for the daemon o names to exit, for at most within (0: until ctx ends).
 func (c *client) awaitExit(ctx context.Context, o proc.Owner, within time.Duration) error {
-	alive := c.daemonAlive
-	if alive == nil {
-		alive = proc.Owner.Alive
-	}
+	alive := c.aliveCheck()
 	deadline := time.Now().Add(within)
 	for alive(o) {
 		if within > 0 && !time.Now().Before(deadline) {
@@ -652,6 +632,9 @@ func (c *client) awaitExit(ctx context.Context, o proc.Owner, within time.Durati
 const exitPoll = 20 * time.Millisecond
 
 func stoppedText(ranMs int64) string { return "Daemon stopped. Ran for " + tui.Uptime(ranMs) + "." }
+
+// drainAnswerWait is how long one look at a draining daemon waits for its answer.
+var drainAnswerWait = 2 * time.Second
 
 // drainPoll is how often the drain view asks the daemon how many jobs remain.
 const drainPoll = 200 * time.Millisecond
@@ -701,6 +684,7 @@ func (c *client) drainOnTTY(ctx context.Context, d Daemon, hello *protocol.Hello
 	forced := false
 	tick := time.NewTicker(drainPoll / 2)
 	defer tick.Stop()
+	alive := c.aliveCheck()
 	for n := 0; ; n++ {
 		select {
 		case <-watchCtx.Done():
@@ -720,12 +704,15 @@ func (c *client) drainOnTTY(ctx context.Context, d Daemon, hello *protocol.Hello
 		if n%2 != 0 {
 			continue
 		}
-		sctx, scancel := context.WithTimeout(ctx, 2*time.Second)
+		sctx, scancel := context.WithTimeout(ctx, drainAnswerWait)
 		var s protocol.StatusResult
 		err := d.Call(sctx, "daemon/status", protocol.StatusParams{}, &s)
 		scancel()
-		if err != nil {
+		if errors.Is(err, rpc.ErrClosed) || err != nil && !alive(owner) {
 			break // the connection went with the daemon
+		}
+		if err != nil {
+			continue // slow to answer, and still finishing its jobs
 		}
 		live := 0
 		for _, j := range s.Jobs {

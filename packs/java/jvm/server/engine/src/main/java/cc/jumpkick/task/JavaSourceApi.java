@@ -33,7 +33,6 @@ import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import org.jspecify.annotations.Nullable;
@@ -76,8 +75,8 @@ public final class JavaSourceApi {
      * the exported view even though they are private: their accessors are the record's API.
      */
     public enum View {
-        DECLARATIONS("java-src.2:"),
-        EXPORTED("java-api.2:"),
+        DECLARATIONS,
+        EXPORTED,
         /**
          * What an annotation processor can shape output from: {@link #DECLARATIONS} less private
          * methods that carry no annotation. A processor generates from fields, types and annotated
@@ -85,19 +84,12 @@ public final class JavaSourceApi {
          * method, so renaming one is a body edit even in a module that runs a processor. The
          * forecast's body-only hint reads it; compile keys keep {@link #DECLARATIONS}.
          */
-        PROCESSOR("java-proc.2:"),
+        PROCESSOR,
         /**
          * The whole file as code, bodies included, without its comments and layout: two files with
          * one code digest compile to classes that differ in their line tables alone.
          */
-        CODE("java-code.1:");
-
-        /** The memo's key prefix; it moves with what {@link #renderUnit} writes, so no earlier shape is served. */
-        private final String memoNamespace;
-
-        View(String memoNamespace) {
-            this.memoNamespace = memoNamespace;
-        }
+        CODE
     }
 
     /**
@@ -144,7 +136,7 @@ public final class JavaSourceApi {
             if (out.containsKey(abs)) continue;
             String content = FileHashMemo.contentHash(abs);
             contentByPath.put(abs, content);
-            String hit = AbiMemo.get(view.memoNamespace + content);
+            String hit = AbiMemo.get(view + ":" + content);
             if (hit != null) {
                 out.put(abs, hit);
             } else {
@@ -161,7 +153,7 @@ public final class JavaSourceApi {
                 String token;
                 if (shape != null) {
                     token = PREFIX + Hashing.sha256Hex(shape);
-                    AbiMemo.put(view.memoNamespace + content, token);
+                    AbiMemo.put(view + ":" + content, token);
                 } else {
                     // Not memoized: the next sighting asks javac again, in case the file was
                     // mid-edit.
@@ -191,7 +183,7 @@ public final class JavaSourceApi {
         try {
             List<Path> parseable = new ArrayList<>(files.size());
             for (Path file : files) {
-                if (sizeOf(file) <= maxFileBytes) parseable.add(file);
+                if (Files.size(file) <= maxFileBytes) parseable.add(file);
                 else Log.debug("parse: " + file + " is over " + maxFileBytes + " bytes; keyed on its content");
             }
             for (List<Path> batch : batches(parseable, batchBytes)) out.putAll(parseBatch(javac, batch, view));
@@ -212,7 +204,7 @@ public final class JavaSourceApi {
         List<Path> batch = new ArrayList<>();
         long bytes = 0;
         for (Path file : files) {
-            long size = sizeOf(file);
+            long size = Files.size(file);
             if (!batch.isEmpty() && bytes + size > maxBytes) {
                 out.add(List.copyOf(batch));
                 batch.clear();
@@ -254,25 +246,8 @@ public final class JavaSourceApi {
         return out;
     }
 
-    /**
-     * The bytes javac reads for {@code file}: a forecast's projected file reads the blob its sha
-     * names, under the file's own URI, so it parses as the file the build restores there will.
-     */
     private static JavaFileObject unitOf(StandardJavaFileManager fm, Path file) {
-        Path blob = ProjectedFiles.blob(file);
-        if (blob == null) return fm.getJavaFileObjects(file).iterator().next();
-        return new SimpleJavaFileObject(file.toUri(), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) throws IOException {
-                return Files.readString(blob, StandardCharsets.UTF_8);
-            }
-        };
-    }
-
-    /** The size of what {@link #unitOf} reads for {@code file}. */
-    private static long sizeOf(Path file) throws IOException {
-        Path blob = ProjectedFiles.blob(file);
-        return Files.size(blob != null ? blob : file);
+        return fm.getJavaFileObjects(file).iterator().next();
     }
 
     private static void renderUnit(CompilationUnitTree unit, StringBuilder sb, View view) {

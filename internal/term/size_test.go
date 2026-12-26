@@ -31,30 +31,13 @@ func TestRepeatedReadsProbeOnce(t *testing.T) {
 	}
 }
 
-func TestRefreshReprobesAndUpdatesTheCache(t *testing.T) {
-	w := Window{24, 120}
-	calls := withProbe(t, &w)
-	CurrentSize()
-	w = Window{24, 100}
-	if got := RefreshSize(); got != w {
-		t.Errorf("refresh %v", got)
-	}
-	if CurrentSize().Cols != 100 || *calls != 2 {
-		t.Errorf("cols %d after %d probes", CurrentSize().Cols, *calls)
-	}
-}
-
-func TestAResizeDropsTheCacheAndTellsWatchers(t *testing.T) {
+func TestAResizeDropsTheCache(t *testing.T) {
 	w := Window{24, 120}
 	withProbe(t, &w)
 	CurrentSize()
-	told := make(chan struct{}, 1)
-	stop := WatchResize(func() { told <- struct{}{} })
-	defer stop()
 	gen := SizeGeneration()
 	w = Window{40, 66}
 	OnResize()
-	<-told
 	if CurrentSize() != w || SizeGeneration() != gen+1 {
 		t.Errorf("after resize %v gen %d", CurrentSize(), SizeGeneration())
 	}
@@ -99,7 +82,7 @@ func TestEnvSize(t *testing.T) {
 
 func TestTheRealProbeAnswersSomethingPositive(t *testing.T) {
 	cachedSize.Store(nil)
-	w := RefreshSize()
+	w := CurrentSize()
 	if w.Rows <= 0 || w.Cols <= 0 || CurrentSize() != w {
 		t.Errorf("size %v", w)
 	}

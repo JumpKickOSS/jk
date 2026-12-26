@@ -3,6 +3,7 @@ package cc.jumpkick.engine.plugin;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cc.jumpkick.config.DiskGuard;
 import cc.jumpkick.config.JkCacheConfig;
@@ -205,9 +206,9 @@ class WorkerAotCacheTest {
         List<String> mapping =
                 WorkerAotCache.flags("kotlinc", pinned, "/w/old-kotlin.jar", List.of(), (out, scratch) -> List.of());
         assertThat(mapping).contains("-XX:AOTCache=" + mapped);
-        // A warm worker still running on the old Kotlin, started by this engine with the cache: its
-        // lease lists it, on every OS (Windows shows no process's arguments).
-        Process worker = JobWorkers.start(StartupCachesTest.javaSleeper(dir, mapped));
+        // A worker still running on the old Kotlin: its arguments name the cache.
+        assumeTrue(ProcessHandle.current().info().arguments().isPresent(), "this platform shows no process arguments");
+        Process worker = StartupCachesTest.javaSleeper(dir, mapped).start();
         FileTime longAgo = FileTime.fromMillis(
                 System.currentTimeMillis() - Duration.ofHours(13).toMillis());
         Files.setLastModifiedTime(mapped, longAgo);

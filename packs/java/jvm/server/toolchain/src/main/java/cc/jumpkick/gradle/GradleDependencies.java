@@ -4,10 +4,10 @@ package cc.jumpkick.gradle;
 import static cc.jumpkick.gradle.GradleScriptText.STR;
 import static cc.jumpkick.gradle.GradleScriptText.firstNonNull;
 
+import cc.jumpkick.compat.CatalogShortNames;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Scope;
-import cc.jumpkick.model.VersionSelector;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -288,7 +288,10 @@ final class GradleDependencies {
         if (rawCoord.isBlank()) return;
         GradleProperties.Interpolated interpolated = properties.interpolate(rawCoord);
         String coord = interpolated.text();
-        String[] parts = coord.split(":");
+        // group:artifact:version:classifier@type, each part after the artifact free to be left out.
+        int at = coord.indexOf('@');
+        String type = at < 0 ? "" : coord.substring(at + 1);
+        String[] parts = (at < 0 ? coord : coord.substring(0, at)).split(":");
         if (parts.length < 2 || parts[0].isBlank() || parts[1].isBlank()) {
             report.error(coord + ": not group:artifact:version; dropped");
             return;
@@ -300,6 +303,7 @@ final class GradleDependencies {
             return;
         }
         String shortName = shortNames.of(module).orElse(parts[1]);
+        if (!type.isBlank() && !type.equals("jar")) GradleVersions.typeDropped(module, type, report);
         if (parts.length == 2) {
             // Version-less `g:a` -- normal in Boot builds, where the plugin's BOM manages the
             // version. jk models it as platform-managed; [java.spring-boot] (or an explicit
@@ -308,9 +312,6 @@ final class GradleDependencies {
             return;
         }
         String versionToken = parts[2];
-        if (parts.length > 3) {
-            report.warning(coord + ": classifier/type dropped");
-        }
         if (versionToken.indexOf('$') >= 0) {
             report.warning(module + ": version from undefined propert" + plural(interpolated.unresolved())
                     + "; pin it in jk.toml or a [java.platform-dependencies] BOM");
@@ -328,8 +329,9 @@ final class GradleDependencies {
                 return;
             }
         }
-        VersionSelector selector = VersionSelector.parse(versionToken);
-        byScope.computeIfAbsent(scope, s -> new ArrayList<>()).add(Dependency.of(shortName, module, selector));
+        Dependency dep = Dependency.of(shortName, module, GradleVersions.selector(module, versionToken, report));
+        if (parts.length > 3 && !parts[3].isBlank()) dep = dep.withClassifier(parts[3]);
+        byScope.computeIfAbsent(scope, s -> new ArrayList<>()).add(dep);
     }
 
     /** The version refreshVersions writes in a script while the pin lives in {@code versions.properties}. */

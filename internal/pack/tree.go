@@ -90,22 +90,6 @@ func entryOf(p, rel string, fi fs.FileInfo) (treeEntry, bool, error) {
 	return treeEntry{}, false, nil // sockets, devices: not outputs
 }
 
-// hasLinks reports whether a tree holds a symbolic link (stopping at the first).
-func hasLinks(root string) bool {
-	found := false
-	_ = filepath.WalkDir(root, func(_ string, de fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if de.Type()&fs.ModeSymlink != 0 {
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return found
-}
-
 // packTree writes root's tree to w as a tar archive (see above).
 func packTree(root string, w io.Writer, keepTimes bool) error {
 	entries, err := walkTree(root)

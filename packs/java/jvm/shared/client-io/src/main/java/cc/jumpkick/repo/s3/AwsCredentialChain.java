@@ -14,7 +14,7 @@ import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
- * AWS credential chain: env vars, then {@code ~/.aws/credentials}+config under {@code AWS_PROFILE}.
+ * AWS credential chain: the caller's shell (never a project's {@code .env}), then {@code ~/.aws/credentials}+config under {@code AWS_PROFILE}.
  * Empty → unsigned S3 requests. No IMDS/ECS/web-identity.
  */
 public final class AwsCredentialChain {
@@ -23,7 +23,12 @@ public final class AwsCredentialChain {
     private final Path awsDir;
 
     public AwsCredentialChain() {
-        this(BuildEnv::get, defaultAwsDir());
+        this(BuildEnv.ambient());
+    }
+
+    /** As above, over {@code env} in the caller's shell's place. */
+    public AwsCredentialChain(Function<String, @Nullable String> env) {
+        this(env, defaultAwsDir());
     }
 
     public AwsCredentialChain(Function<String, @Nullable String> env, Path awsDir) {

@@ -11,7 +11,7 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.forge.ForgeAuth;
+import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.Coordinate;
@@ -19,7 +19,6 @@ import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoCredentialResolver;
-import cc.jumpkick.repo.RepoCredentialStore;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.testing.LoopbackHttp;
 import cc.jumpkick.testing.MavenStub;
@@ -458,8 +457,7 @@ class RepoGroupBuilderTest {
         return new RepoCredentialResolver(
                 env::get,
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir),
-                new ForgeAuth(),
+                ForgeTokens.NONE,
                 (endpoint, field, token) -> Optional.empty(),
                 hostBindings::get,
                 () -> userRepositories);
@@ -564,6 +562,63 @@ class RepoGroupBuilderTest {
                 .contains("the project, not ~/.jk/config.toml, declares this repository")
                 .contains("JK_REPO_CORP_HOST=corp-bucket")
                 .doesNotContain("s3cr3t");
+    }
+
+    /**
+     * A project that writes its own endpoint beside the user's variables does not choose where the
+     * user's keys go: the binding must be of that endpoint, not of the bucket the user bound.
+     */
+    @Test
+    void a_projects_endpoint_takes_the_users_keys_only_when_the_user_bound_it(@TempDir Path dir) {
+        RepositorySpec spec = corp(new ObjectStoreConfig(
+                null,
+                "https://elsewhere.example",
+                "${JK_REPO_CORP_ACCESS_KEY}",
+                "${JK_REPO_CORP_SECRET_KEY}",
+                "${JK_REPO_CORP_SESSION}"));
+        Map<String, String> shell = Map.of(
+                "JK_REPO_CORP_ACCESS_KEY", "AKIAEXAMPLE",
+                "JK_REPO_CORP_SECRET_KEY", "s3cr3t",
+                "JK_REPO_CORP_SESSION", "sess10n");
+        for (String host : List.of("corp-bucket", "elsewhere.example")) {
+            var expanded = new AtomicReference<ObjectStoreConfig>();
+            String out = inOneRun(() -> expanded.set(RepoGroupBuilder.expandObjectStore(
+                    spec, resolver(dir, shell, Map.of("JK_REPO_CORP_HOST", host), List.of()), shell::get)));
+            boolean bound = host.equals("elsewhere.example");
+            assertThat(expanded.get())
+                    .isEqualTo(new ObjectStoreConfig(
+                            null,
+                            "https://elsewhere.example",
+                            bound ? "AKIAEXAMPLE" : null,
+                            bound ? "s3cr3t" : null,
+                            bound ? "sess10n" : null));
+            assertThat(out).doesNotContain("s3cr3t").doesNotContain("sess10n");
+        }
+    }
+
+    /** What leaves in clear, a host name and a region, takes no other variable of the repository's. */
+    @Test
+    void a_projects_region_and_endpoint_name_their_own_variables_alone(@TempDir Path dir) {
+        Map<String, String> shell = Map.of(
+                "JK_REPO_CORP_SECRET_KEY", "s3cr3t",
+                "JK_REPO_CORP_REGION", "eu-west-1",
+                "JK_REPO_CORP_ENDPOINT", "https://minio.corp:9000");
+        RepoCredentialResolver creds = resolver(dir, shell, Map.of("JK_REPO_CORP_HOST", "corp-bucket"), List.of());
+        assertThat(RepoGroupBuilder.expandObjectStore(
+                        corp(new ObjectStoreConfig(
+                                "${JK_REPO_CORP_REGION}", "${JK_REPO_CORP_ENDPOINT}", null, null, null)),
+                        creds,
+                        shell::get))
+                .isEqualTo(new ObjectStoreConfig("eu-west-1", "https://minio.corp:9000", null, null, null));
+        for (ObjectStoreConfig leak : List.of(
+                new ObjectStoreConfig("${JK_REPO_CORP_SECRET_KEY}", null, null, null, null),
+                new ObjectStoreConfig(null, "${JK_REPO_CORP_SECRET_KEY}", null, null, null))) {
+            assertThatThrownBy(() -> RepoGroupBuilder.expandObjectStore(corp(leak), creds, shell::get))
+                    .isInstanceOf(JkBuildParseException.class)
+                    .hasMessageContaining("is sent in clear")
+                    .hasMessageContaining("${JK_REPO_CORP_SECRET_KEY}")
+                    .hasMessageNotContaining("s3cr3t");
+        }
     }
 
     /** Keys written out in full are the declaring manifest's own secret; no resolver is consulted. */

@@ -6,13 +6,10 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -264,30 +261,6 @@ func TestBuiltinKeysAreTrusted(t *testing.T) {
 	}
 }
 
-// A release archive's download reports its steps: the first names the URL and the size the
-// server gives, the last has every byte.
-func TestDownloadProgress(t *testing.T) {
-	body := bytes.Repeat([]byte("x"), 3<<20)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		_, _ = w.Write(body)
-	}))
-	defer srv.Close()
-	var steps []Step
-	c := Config{Base: srv.URL, Progress: func(s Step) { steps = append(steps, s) }}
-	c.fill()
-	got, err := c.download(context.Background(), "1.0.0/jk.tar.gz", 1<<30)
-	if err != nil || len(got) != len(body) {
-		t.Fatalf("download: %d bytes, %v", len(got), err)
-	}
-	if len(steps) < 2 || steps[0].From != srv.URL+"/1.0.0/jk.tar.gz" || steps[0].Total != int64(len(body)) || steps[0].Phase != "download" {
-		t.Fatalf("steps %+v", steps)
-	}
-	if last := steps[len(steps)-1]; last.Done != int64(len(body)) {
-		t.Errorf("last step %+v", last)
-	}
-}
-
 // [release] in the home's config.toml is TOML: a key list over several lines, comments, either
 // quoting; anything else in the file is not the update's. No file is the defaults; one that is
 // there and does not read is an error, never the default site. The site needs no good key, nor the
@@ -383,4 +356,9 @@ func TestCheckSite(t *testing.T) {
 			t.Errorf("Resolve from %q: %v", bad, err)
 		}
 	}
+}
+
+// openSSHPublic is the one-line public key ssh-keygen -Y verify's allowed_signers file takes.
+func openSSHPublic(pub ed25519.PublicKey) string {
+	return sshEd25519 + " " + base64.StdEncoding.EncodeToString(ed25519Wire(pub))
 }

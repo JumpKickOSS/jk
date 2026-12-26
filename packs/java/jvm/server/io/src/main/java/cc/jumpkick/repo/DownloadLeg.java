@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.StaleScratch;
+import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.HostRateLimiter;
 import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.RepositorySpec;
-import cc.jumpkick.task.TransferBoard;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -159,14 +158,25 @@ final class DownloadLeg {
             return mirror != null && !mirror.vouches() && mirror.carries(published.from());
         }
 
+        /** The mirror's copy whose sidecars are asked before those beside {@code artifact}, or null. */
+        private @Nullable URI first() {
+            return mirror != null && mirror.vouches() && mirror.matches(artifact)
+                    ? mirror.routeForDownload(artifact)
+                    : null;
+        }
+
+        /** The files whose sidecars {@link #start} asks for. */
+        List<URI> asked() {
+            URI first = first();
+            return first == null ? List.of(artifact) : List.of(artifact, first);
+        }
+
         /**
          * The sidecar reads: beside {@code artifact}, and for a Central file whose mirror vouches
          * ({@link CentralMirror#vouches()}) at the mirror's copy first.
          */
         ChecksumSidecars start(RepoTransport transport, RepoCredential credential) {
-            URI first = mirror != null && mirror.vouches() && mirror.matches(artifact)
-                    ? mirror.routeForDownload(artifact)
-                    : null;
+            URI first = first();
             return sha1First
                     ? ChecksumSidecars.startSha1First(transport, credential, artifact, first)
                     : ChecksumSidecars.start(transport, credential, artifact);
@@ -175,13 +185,9 @@ final class DownloadLeg {
 
     /**
      * The body landed in its temp file, and the sidecar reads started beside it when the leg asked
-     * for them. Its {@code transfer} is still open: the board counts the file only once its bytes
-     * are verified, so a body the pin or the published checksum rejects — a mirror copy Central
-     * disowns, downloaded again from Central — is not a file the run landed. Its row has already
-     * left the board: the checksum read may wait on the host's permits, and a row parked at 100%
-     * would hide transfers still moving.
+     * for them.
      */
-    private record Streamed(Downloaded stored, @Nullable ChecksumSidecars sidecars, TransferBoard.Transfer transfer) {}
+    private record Streamed(Downloaded stored, @Nullable ChecksumSidecars sidecars) {}
 
     /**
      * Download {@code uri} under its host's permit. {@code abort} is checked before the permit is
@@ -238,7 +244,6 @@ final class DownloadLeg {
                     throw new VouchUnread(unread);
                 }
             }
-            streamed.transfer().finished();
         } catch (IOException | InterruptedException | RuntimeException e) {
             // Whatever failed the leg, its temp is a whole artifact nothing will read.
             try {
@@ -247,9 +252,6 @@ final class DownloadLeg {
                 e.addSuppressed(deleting);
             }
             throw e;
-        } finally {
-            // Rejected bytes leave as they came: streamed, never counted as landed.
-            if (streamed != null) streamed.transfer().close();
         }
         Downloaded stored = streamed.stored();
         return new Downloaded(stored.path(), stored.sha256(), stored.size(), kept);
@@ -274,9 +276,8 @@ final class DownloadLeg {
     }
 
     /**
-     * Stream the body to {@code tmp}, hashing as it lands and reporting it to the run's {@link
-     * TransferBoard}, so every download shows whichever step asked for it; the sidecars {@code
-     * vouch} names are started beside it.
+     * Stream the body to {@code tmp}, hashing as it lands; the sidecars {@code vouch} names are
+     * started beside it.
      */
     private Streamed stream(Coordinate coord, String relativePath, URI uri, Path tmp, @Nullable Vouch vouch)
             throws IOException, InterruptedException {
@@ -287,10 +288,6 @@ final class DownloadLeg {
                 vouch != null && beside ? vouch.start(transport, credentialFor(vouch.artifact())) : null;
         MessageDigest digest = Hashing.newSha256();
         long size;
-        TransferBoard board = SessionContext.current().io().transfers();
-        String label = label(coord, relativePath);
-        TransferBoard.Transfer transfer =
-                artifactFile(coord, relativePath) ? board.openArtifact(label) : board.open(label);
         try {
             Optional<RepoTransport.Body> answered = transport.fetchBody(uri, credentialFor(uri));
             if (answered.isEmpty()) {
@@ -298,23 +295,17 @@ final class DownloadLeg {
                 throw new MavenRepo.ArtifactNotFoundException("not found in " + name + ": " + uri);
             }
             bodiesServed.incrementAndGet();
-            RepoTransport.Body body = answered.get();
             if (vouch != null && sidecars == null) sidecars = vouch.start(transport, credentialFor(vouch.artifact()));
-            transfer.started(body.length());
-            try (InputStream in = body.in();
+            try (InputStream in = answered.get().in();
                     OutputStream out = new DigestOutputStream(Files.newOutputStream(tmp), digest)) {
-                size = copyBody(uri, in, out, transfer);
+                size = copyBody(uri, in, out);
             }
-            // The row leaves now; the file is counted only once it verifies (the caller's finished).
-            transfer.landed();
         } catch (IOException | InterruptedException | RuntimeException e) {
             // The sidecars were only ever worth reading beside a body that arrived.
             if (sidecars != null) sidecars.cancel();
-            transfer.close();
             throw e;
         }
-        // Counted as landed by the caller, once the bytes verify.
-        return new Streamed(new Downloaded(tmp, Hashing.hex(digest.digest()), size, null), sidecars, transfer);
+        return new Streamed(new Downloaded(tmp, Hashing.hex(digest.digest()), size, null), sidecars);
     }
 
     /**
@@ -345,11 +336,10 @@ final class DownloadLeg {
         }
     }
 
-    /** {@link #copy}, with a read failure raised as {@link BodyCutShort} so the leg asks again. */
-    private static long copyBody(URI uri, InputStream in, OutputStream out, TransferBoard.Transfer transfer)
-            throws IOException {
+    /** {@link InputStream#transferTo}, with a read failure raised as {@link BodyCutShort} so the leg asks again. */
+    private static long copyBody(URI uri, InputStream in, OutputStream out) throws IOException {
         try {
-            return copy(new ReadFailures(in), out, transfer);
+            return new ReadFailures(in).transferTo(out);
         } catch (ReadFailure e) {
             throw new BodyCutShort(uri, e.cause);
         }
@@ -378,49 +368,6 @@ final class DownloadLeg {
                 throw new ReadFailure(e);
             }
         }
-    }
-
-    /**
-     * {@link InputStream#transferTo} with a report per chunk: the same 16 KiB buffer, so a download
-     * in flight still costs its connection and that buffer, never its payload.
-     */
-    static long copy(InputStream in, OutputStream out, TransferBoard.Transfer transfer) throws IOException {
-        byte[] buffer = new byte[16 * 1024];
-        long total = 0;
-        int n;
-        while ((n = in.read(buffer)) >= 0) {
-            if (n == 0) continue;
-            out.write(buffer, 0, n);
-            total += n;
-            transfer.advanced(total);
-        }
-        return total;
-    }
-
-    /**
-     * What a download shows as: {@code g:a:v} for the artifact a coordinate names, with the file's
-     * extension beside it when the leg fetches another of its files ({@code g:a:v · pom}).
-     */
-    static String label(Coordinate coord, String relativePath) {
-        String gav = coord.toString();
-        return artifactFile(coord, relativePath) ? gav : gav + " · " + extension(relativePath);
-    }
-
-    /**
-     * Whether {@code relativePath} is {@code coord}'s own file (its jar or aar), not its POM, Gradle
-     * module or metadata. A parent POM or a BOM is fetched under a {@code pom}-typed coordinate, so
-     * a matching type alone does not make a file an artifact.
-     */
-    static boolean artifactFile(Coordinate coord, String relativePath) {
-        String ext = extension(relativePath);
-        if ("pom".equals(ext) || "module".equals(ext) || "xml".equals(ext)) return false;
-        return ext.isEmpty() || "jar".equals(ext) || ext.equals(coord.type());
-    }
-
-    private static String extension(String relativePath) {
-        String file = relativePath.substring(relativePath.lastIndexOf('/') + 1);
-        int dot = file.lastIndexOf('.');
-        return dot < 0 ? "" : file.substring(dot + 1);
     }
 
     /**
@@ -457,6 +404,7 @@ final class DownloadLeg {
             Vouch vouch)
             throws IOException, InterruptedException {
         Optional<ChecksumSidecars.Published> published = sidecars.strongest();
+        if (published.isEmpty() && !allowUnverified) published = askedNow(vouch);
         if (published.isPresent()) {
             Optional<String> differing = differing(published.get(), stored.path(), stored.sha256());
             if (differing.isPresent()) {
@@ -470,6 +418,15 @@ final class DownloadLeg {
         }
         unpublished(coord, relativePath, leg);
         return null;
+    }
+
+    /**
+     * The checksum published now, for a file about to be refused for having none: a miss remembered
+     * from before the checksum arrived would refuse it for as long as it is remembered.
+     */
+    private Optional<ChecksumSidecars.Published> askedNow(Vouch vouch) throws IOException, InterruptedException {
+        for (URI file : vouch.asked()) transport.forgetMiss(file, Clock.SYSTEM.instant());
+        return vouch.start(transport, credentialFor(vouch.artifact())).strongest();
     }
 
     /**
@@ -515,8 +472,11 @@ final class DownloadLeg {
             // A file nobody here has verified, found in the Maven local repository, has only the
             // repository's word to stand on: none published, nothing vouches, even under allow-unverified.
             if (requirePublished) return Optional.empty();
-            unpublished(coord, relativePath, leg);
-            return Optional.of(new Confirmed(null));
+            if (!allowUnverified) published = askedNow(vouch);
+            if (published.isEmpty()) {
+                unpublished(coord, relativePath, leg);
+                return Optional.of(new Confirmed(null));
+            }
         }
         Optional<String> differing = differing(published.get(), path, sha256);
         if (differing.isPresent()) {

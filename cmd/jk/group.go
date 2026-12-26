@@ -210,7 +210,11 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 	for _, m := range g.Skipped {
 		why := m.Path + ": " + m.ExcludedBecause
 		if m.IncludedBy != "" {
-			why += fmt.Sprintf(" (jk %s -p %s includes it)", verb, m.IncludedBy)
+			if takes(inv.Command, "profile") {
+				why += fmt.Sprintf(" (jk %s -p %s includes it)", verb, m.IncludedBy)
+			} else {
+				why += fmt.Sprintf(" (jk %s --%s %s runs there)", verb, sel, m.Path)
+			}
 		}
 		if printer != nil {
 			_ = printer.Emit("group-skip", output.F("member", m.Path), output.F("reason", m.ExcludedBecause), output.F("includedBy", m.IncludedBy))
@@ -253,8 +257,7 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 			}
 			run := mc.memberVerb(verb)
 			if run == nil {
-				r.code = tui.ExitFailure
-				_, _ = fmt.Fprintf(mc.stderr, "jk: no verb %s\n", verb)
+				r.code = mc.failAlone(inv, title, "no verb "+verb, tui.ExitFailure)
 				return
 			}
 			r.code = run(mctx, inv)
@@ -311,6 +314,11 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 		con.Fail(title, total)
 	}
 	return exit
+}
+
+// takes reports whether cmd has the option name.
+func takes(cmd *args.Command, name string) bool {
+	return cmd != nil && slices.ContainsFunc(cmd.Options, func(o args.Opt) bool { return o.Canonical() == name })
 }
 
 // groupLine paints, on a live terminal, one line of how many of runs are done and which listed

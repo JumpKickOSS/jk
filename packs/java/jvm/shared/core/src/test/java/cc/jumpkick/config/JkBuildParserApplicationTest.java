@@ -9,6 +9,7 @@ import cc.jumpkick.model.InstallDestination;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Layout;
 import cc.jumpkick.model.SourcesMode;
+import cc.jumpkick.model.ToolchainSpec;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -137,7 +138,6 @@ class JkBuildParserApplicationTest {
         assertThat(parsed.isApplication()).isTrue();
         assertThat(parsed.applicationOpt().orElseThrow().nativeImage()).isTrue();
         assertThat(parsed.nativeMode()).isEqualTo(JkBuild.NativeMode.ALWAYS);
-        assertThat(parsed.graal()).isEqualTo("graalvm");
     }
 
     @Test
@@ -255,7 +255,7 @@ class JkBuildParserApplicationTest {
         assertThat(nc.args()).containsExactly("-O3", "--gc=serial");
         assertThat(nc.enabled()).isEqualTo(JkBuild.NativeMode.ALWAYS);
         assertThat(nc.always()).isTrue();
-        assertThat(nc.graal()).isEqualTo("graalvm"); // defaulted — no graal key given
+        assertThat(nc.graal()).isEqualTo(ToolchainSpec.NONE);
     }
 
     @Test

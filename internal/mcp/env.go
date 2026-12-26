@@ -24,23 +24,16 @@ import (
 // It belongs to the session: fixed by the request that opens it (initialize), with or without
 // one, so one session's jobs never run in two environments. A later request may leave the header
 // out (the session's is used) or send the same one; one that sends another is refused, since
-// a client whose environment changed opens a new session. The session log keeps only a digest:
-// after a restart the first request that sends the same environment gives the reloaded session its
-// values back, and one that sends none is answered as an unknown session, so its client opens a
-// new one and sends it again (`jk mcp` sends it on every request).
+// a client whose environment changed opens a new session.
 //
 // The header is refused on a request that carries Origin (a browser never needs it), and bounded:
 // at most maxEnvVars variables and maxEnvBytes of names and values, every name non-empty without
-// '=' or NUL, every value without NUL. Its values are never written to a log, an error or the
-// session log.
+// '=' or NUL, every value without NUL. Its values are never written to a log, an error.
 
 const (
 	maxEnvVars  = 4096
 	maxEnvBytes = 256 << 10
 )
-
-// errEnvLost: a reloaded session whose environment's values were not sent again.
-var errEnvLost = errors.New("this session's environment was not sent again since jkd restarted")
 
 // errEnvDiffers: a request whose environment is not its session's.
 var errEnvDiffers = errors.New(EnvHeader + " differs from the environment this session was opened with: open a new session to change it")
@@ -88,7 +81,7 @@ func EncodeEnv(env map[string]string) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-// envDigest is the identity of an environment, as the session log keeps it: "" for none.
+// envDigest is the identity of an environment: "" for none.
 func envDigest(env map[string]string) string {
 	if env == nil {
 		return ""
@@ -105,16 +98,10 @@ func (s *Session) useEnv(env map[string]string, sent bool) (map[string]string, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !sent {
-		if s.envLost {
-			return nil, errEnvLost
-		}
 		return s.env, nil
 	}
 	if envDigest(env) != s.envDigest {
 		return nil, errEnvDiffers
-	}
-	if s.envLost {
-		s.env, s.envLost = env, false
 	}
 	return s.env, nil
 }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.model;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -64,15 +63,6 @@ public record Variants(List<Dimension> dimensions) {
             }
             return new Selection(buildType, values, false);
         }
-
-        public String encode() {
-            StringBuilder b = new StringBuilder(buildType == null ? "" : buildType);
-            for (Map.Entry<String, String> e : values.entrySet()) {
-                if (b.length() > 0) b.append('|');
-                b.append(e.getKey()).append('=').append(e.getValue());
-            }
-            return b.toString();
-        }
     }
 
     public Variants {
@@ -128,21 +118,6 @@ public record Variants(List<Dimension> dimensions) {
             throw new IllegalStateException(d.module() + " is " + prior[0] + " in " + prior[1] + " but " + selector
                     + " in " + origin + "; use one version across variants");
         }
-    }
-
-    /** Per-value dependency overlay lines for conflict hints ({@code "contentType=demo → ads"}). */
-    public static List<String> describeDependencyOverlays(JkBuild build) {
-        List<String> out = new ArrayList<>();
-        for (Dimension dimension : build.variants().dimensions()) {
-            for (Map.Entry<String, Value> e : dimension.values().entrySet()) {
-                List<String> names = new ArrayList<>();
-                e.getValue().dependencies().values().forEach(deps -> deps.forEach(d -> names.add(d.name())));
-                if (!names.isEmpty()) {
-                    out.add(dimension.name() + "=" + e.getKey() + " → " + String.join(", ", names));
-                }
-            }
-        }
-        return out;
     }
 
     /** One axis: values (name → overlay) and optional default. No default → selection mandatory. */

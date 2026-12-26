@@ -16,7 +16,7 @@ final class Pull {
     /** The classes this JVM runs before it is told DONE; 0 for no limit. */
     final int budget;
 
-    private int served;
+    private volatile int served;
     volatile @Nullable String held;
     volatile boolean done;
     /** The JVM's hang watch, once it started. */
@@ -29,6 +29,11 @@ final class Pull {
         this.queue = queue;
         this.commands = commands;
         this.budget = budget;
+    }
+
+    /** The classes the JVM was handed: none, when it ended before it asked for one. */
+    int served() {
+        return served;
     }
 
     /** {@code ready}: the next class, or DONE once the queue is empty or this JVM ran its budget. */

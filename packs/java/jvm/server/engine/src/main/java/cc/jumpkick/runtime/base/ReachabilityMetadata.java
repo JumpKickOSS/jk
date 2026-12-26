@@ -227,11 +227,27 @@ public final class ReachabilityMetadata {
         if (Files.isRegularFile(marker)) return root;
 
         Path tmp = Files.createTempDirectory(Files.createDirectories(root.getParent()), version + ".extract-");
+        try {
+            unpack(zip, tmp);
+            Files.writeString(tmp.resolve(".complete"), version);
+            AtomicWrites.publish(tmp, root);
+        } catch (IOException e) {
+            // Another build won the race (publish handles a non-atomic FS itself): fine if the
+            // winner completed.
+            if (!Files.isRegularFile(marker)) throw e;
+        } finally {
+            // Moved away when it was published; what a failure left is nobody's.
+            PathUtil.deleteRecursively(tmp);
+        }
+        return root;
+    }
+
+    private static void unpack(Path zip, Path into) throws IOException {
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             ZipEntry entry;
             while ((entry = in.getNextEntry()) != null) {
-                Path target = tmp.resolve(entry.getName()).normalize();
-                if (!target.startsWith(tmp)) continue; // zip-slip guard
+                Path target = into.resolve(entry.getName()).normalize();
+                if (!target.startsWith(into)) continue; // zip-slip guard
                 if (entry.isDirectory()) {
                     Files.createDirectories(target);
                 } else {
@@ -244,15 +260,5 @@ public final class ReachabilityMetadata {
                 }
             }
         }
-        Files.writeString(tmp.resolve(".complete"), version);
-        try {
-            AtomicWrites.publish(tmp, root);
-        } catch (IOException e) {
-            // Another build won the race (publish handles a non-atomic FS itself): fine if the
-            // winner completed.
-            PathUtil.deleteRecursively(tmp);
-            if (!Files.isRegularFile(marker)) throw e;
-        }
-        return root;
     }
 }

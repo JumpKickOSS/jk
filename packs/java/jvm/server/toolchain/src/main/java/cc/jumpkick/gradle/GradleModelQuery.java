@@ -10,9 +10,9 @@ import cc.jumpkick.compat.ToolRegistry;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.ChildEnv;
-import cc.jumpkick.host.Forks;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
+import cc.jumpkick.host.Processes;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.jdk.InstalledJdk;
@@ -216,6 +216,9 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
                     // (mockito's publishes every run) would send this machine's build to a server.
                     "--no-scan",
                     "-Dorg.gradle.configuration-cache=false",
+                    // Isolated Projects needs the configuration cache, and refuses an init script
+                    // that reads every project.
+                    "-Dorg.gradle.unsafe.isolated-projects=false",
                     "-Dorg.gradle.configureondemand=false",
                     "-Dorg.gradle.welcome=never",
                     // A build whose logic is Kotlin (buildSrc, a kotlin-dsl included build) compiles
@@ -344,25 +347,21 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
     }
 
     /**
-     * Run the fork to its end, or destroy it when the request is cancelled or its output has stood
+     * Run the fork to its end, or destroy it when its output has stood
      * still for the stall window — that refusal opens with {@link PomImporter#BUDGET_EXCEEDED} and
      * names the build and the last line the fork printed.
      */
     private Run run(ProcessBuilder pb, Path buildRoot, String label, ProjectCounter counter) throws IOException {
-        Process process = Forks.start(pb);
+        Process process = ChildEnv.start(pb);
         Output output = new Output();
         output.lastAdvanceNanos = clock.nanos();
         Thread pump = SessionContext.startPlatform("jk-gradle-import-pump", () -> pump(process, output, counter));
         long windowNanos = stallWindowMs <= 0 ? 0L : TimeUnit.MILLISECONDS.toNanos(stallWindowMs);
         try {
             while (!process.waitFor(200, TimeUnit.MILLISECONDS)) {
-                if (SessionContext.current().cancelled()) {
-                    process.destroyForcibly();
-                    throw new IOException("import cancelled while Gradle was evaluating " + buildRoot);
-                }
                 long still = clock.nanos() - output.lastAdvanceNanos;
                 if (windowNanos > 0 && still > windowNanos) {
-                    process.destroyForcibly();
+                    Processes.killTree(process);
                     String last = output.lastLine;
                     throw new IOException(PomImporter.BUDGET_EXCEEDED + "no Gradle output for "
                             + TimeUnit.NANOSECONDS.toSeconds(still) + " s while evaluating " + buildRoot + " (" + label
@@ -373,11 +372,11 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
             pump.join(TimeUnit.SECONDS.toMillis(5));
             return new Run(process.exitValue(), output.lines());
         } catch (InterruptedException e) {
-            process.destroyForcibly();
+            Processes.killTree(process);
             Thread.currentThread().interrupt();
             throw new IOException("interrupted while Gradle was evaluating " + buildRoot, e);
         } finally {
-            if (process.isAlive()) process.destroyForcibly();
+            if (process.isAlive()) Processes.killTree(process);
             try {
                 process.getInputStream().close();
             } catch (IOException ignored) {

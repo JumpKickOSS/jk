@@ -170,7 +170,7 @@ func TestReplayPackDescribePlan(t *testing.T) {
 	var events []protocol.PackEventParams
 	res, err := h.Resolve(ctx, protocol.ResolveParams{Mode: "lock", Members: []string{"lib"}},
 		func(e protocol.PackEventParams) { events = append(events, e) })
-	if err != nil || len(res.Packages) != 1 || len(events) != 2 || events[0].Token != "r4" {
+	if err != nil || len(res.Packages) != 1 || len(events) != 2 || events[0].Token != "r3" {
 		t.Fatalf("deps/resolve: %+v events %+v %v", res, events, err)
 	}
 	plan, err := h.PlanActions(ctx, protocol.PlanParams{
@@ -231,7 +231,7 @@ func TestReplayWorkerExecute(t *testing.T) {
 			if e.Type == protocol.WevDiagnostic {
 				cancel3() // the job was cancelled
 			}
-		}, nil, nil)
+		}, nil, nil, callJob{})
 		r2 <- result{r, err}
 	}()
 	<-read // e2
@@ -241,7 +241,7 @@ func TestReplayWorkerExecute(t *testing.T) {
 			Inputs:  []protocol.MaterialInput{{Role: "source", Path: "/contract/ws/app/src/main/java/app/Main.java"}},
 			Outputs: []protocol.MaterialOutput{{Name: "classes", Path: "/contract/ws/target/app/classes", Kind: "dir"}},
 			Offline: true,
-		}, nil, nil, nil)
+		}, nil, nil, nil, callJob{})
 		r3 <- result{r, err}
 	}()
 	if got := <-r3; !errors.Is(got.err, context.Canceled) {

@@ -1,6 +1,10 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+)
 
 // ---- dependency queries and edits (client → jkd → pack) ----
 //
@@ -46,6 +50,8 @@ type DepsParams struct {
 type DepsResult struct {
 	Members     []MemberDeps `json:"members,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	// Network is the registry traffic jkd sent for the question, by host, as a job's outcome has it.
+	Network []HostTraffic `json:"network,omitempty"`
 }
 
 // MemberDeps is one member's answer to a deps/* query; the field of the query asked is set.
@@ -96,6 +102,29 @@ type DepUpdate struct {
 	// version is a pin, which jk update moves; a range or "latest" floats on a relock).
 	Direct   bool   `json:"direct,omitempty"`
 	Selector string `json:"selector,omitempty"`
+	// Table is the pack's own table whose version this is, when no dependency table declares the
+	// package: jk update takes it for the package's name.
+	Table string `json:"table,omitempty"`
+}
+
+// Move is the version jk update moves u's pin to: the newest on its major, or with major the newest;
+// empty when u is none of names (no names: every package is) or no pin a newer version is out for. A
+// range or latest has none: the relock moves it, and the manifest keeps its text.
+func (u DepUpdate) Move(names []string, major bool) string {
+	to := u.Compatible
+	if major {
+		to = u.Latest
+	}
+	if !u.Direct || to == u.Current || u.Selector != u.Current || len(names) > 0 && !slices.ContainsFunc(names, u.named) {
+		return ""
+	}
+	return to
+}
+
+// named reports whether name is u's package, with its kind or without, the end of it, or the table that holds its version.
+func (u DepUpdate) named(name string) bool {
+	kind, _, _ := strings.Cut(u.Package, ":")
+	return strings.HasSuffix(u.Package, ":"+strings.TrimPrefix(name, kind+":")) || u.Table != "" && name == u.Table
 }
 
 // DepsEditParams: deps/edit. Add and Remove change a member's manifest; the pack answers the new
@@ -110,7 +139,8 @@ type DepsEditParams struct {
 	Remove []string    `json:"remove,omitempty"`
 	// DryRun answers the edits without writing them (client → jkd).
 	DryRun bool `json:"dryRun,omitempty"`
-	// Update (client → jkd) is that the edit is jk update's (DepsParams.Update).
+	// Update is that the edit is jk update's (DepsParams.Update): each package's version changes
+	// where it is written for the member, which may be the workspace's manifest.
 	Update bool `json:"update,omitempty"`
 	// Lock is the pack's lock section (jkd → pack): one it cannot use fails the edit, before a
 	// manifest is written that no lock would follow.
@@ -138,6 +168,9 @@ type DepsEditResult struct {
 	// Declared says, one line each, what the manifest now declares that it did not ("commons-lang3
 	// = 3.21.0 in [java.dependencies]"), and what it no longer does.
 	Declared []string `json:"declared,omitempty"`
+	// Changed are the packages whose version an update's edits change; one that is at its version
+	// already is not among them.
+	Changed []string `json:"changed,omitempty"`
 	// Relock (jkd → client) is the members the lock job after the edit resolves beside those of its
 	// own scope (BuildRequest.lockMembers): the one edited, those that use it, and every member of
 	// its pack where the lock was whole.

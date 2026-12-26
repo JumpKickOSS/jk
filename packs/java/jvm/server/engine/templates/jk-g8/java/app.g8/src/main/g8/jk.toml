@@ -14,15 +14,17 @@ $else$
 
 $endif$
 $if(native.truthy)$
-# `jk native`: a GraalVM native executable. No [java.image]: the binary runs on its own, and a container
+# `jk native`: a GraalVM native executable. No [image]: the binary runs on its own, and a container
 # image would wrap it in a runtime it does not need.
 [java.native]
 
 $else$
 # `jk image`: the default base, a JRE of this project's `java`, and a JEP 514 AOT cache trained
 # with the image's own JVM.
+[image]
+name = "$name$"
+
 [java.image]
-name      = "$name$"
 aot-cache = true
 
 $endif$

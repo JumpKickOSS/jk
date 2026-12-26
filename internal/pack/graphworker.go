@@ -82,10 +82,10 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 	what := pack + " exact pass of " + p.Member
 	params := protocol.WorkerExtractParams{ExtractParams: p, Cwd: memberDir(p.Root, p.Member)}
 	params.Tier = "exact"
-	var warns []protocol.Diagnostic
-	warn := func(code, line string) {
+	var said []protocol.Diagnostic
+	note := func(s protocol.Severity, code, line string) {
 		m.logf("%s", line)
-		warns = append(warns, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: code, Message: line})
+		said = append(said, protocol.Diagnostic{Severity: s, Code: code, Message: line})
 	}
 	var tried []int64
 	var key string
@@ -99,7 +99,7 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 			if len(tried) > 0 && key != "" {
 				m.rememberProcess(key, journal.MemorySample{Ceiling: m.cfg.Hosts.raised.get(key), Raised: true})
 			}
-			res.Diagnostics = append(warns, res.Diagnostics...)
+			res.Diagnostics = append(said, res.Diagnostics...)
 			return res, nil
 		case ctx.Err() != nil || !errors.As(err, &we):
 			return res, err
@@ -113,14 +113,14 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 			if lerr != nil {
 				return protocol.ExtractResult{}, fmt.Errorf("%s: %w", what, lerr)
 			}
-			warn(CodeMemoryRetry, line)
+			note(protocol.SeverityInfo, CodeMemoryRetry, line)
 			continue
 		case !we.OutOfMemory && !we.Stale && !we.AtCap:
 			if died != nil {
 				return res, fmt.Errorf("%w (and %s before, run again on a fresh worker)", err, died.How)
 			}
 			died = we
-			warn(CodeWorkerReplay, fmt.Sprintf("%s %s while running the %s; ran it again on a fresh worker", we.Worker, we.How, what))
+			note(protocol.SeverityWarning, CodeWorkerReplay, fmt.Sprintf("%s %s while running the %s; ran it again on a fresh worker", we.Worker, we.How, what))
 			continue
 		case !we.OutOfMemory:
 			return res, err
@@ -139,7 +139,7 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 			return protocol.ExtractResult{}, fmt.Errorf("%s: %s", what, spentLine(we.Worker, what, tried, limit))
 		}
 		m.cfg.Hosts.raised.raise(key, next)
-		warn(CodeMemoryRetry, retryLine(we.Worker, what, we.Ceiling, next, len(tried)))
+		note(protocol.SeverityInfo, CodeMemoryRetry, retryLine(we.Worker, what, we.Ceiling, next, len(tried)))
 	}
 }
 
@@ -158,7 +158,7 @@ func (m *Manager) extractOnce(ctx context.Context, h *Host, launch protocol.Work
 	}
 	defer unpin()
 	warm := launch.Reuse == "warm"
-	res, err := w.extract(ctx, p, what)
+	res, err := w.extract(ctx, m, p, what)
 	var we *WorkerError
 	switch {
 	case errors.As(err, &we):
@@ -172,13 +172,14 @@ func (m *Manager) extractOnce(ctx context.Context, h *Host, launch protocol.Work
 	return res, err
 }
 
-// extract sends one worker/extract with a fresh exec token. The fragments of its fragments events
+// extract sends one worker/extract with a fresh exec token, for by (execute). The fragments of its fragments events
 // come first in the answer, in the order they arrived, then the result's own. A worker that goes
 // away during it is a *WorkerError, saying whether it died of memory; one whose message passed the
 // framing's line bound is not (another worker would write the same message): that error says so.
-func (w *worker) extract(ctx context.Context, p protocol.WorkerExtractParams, what string) (protocol.ExtractResult, error) {
+func (w *worker) extract(ctx context.Context, by *Manager, p protocol.WorkerExtractParams, what string) (protocol.ExtractResult, error) {
 	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
 	w.retire.Store(false)
+	defer w.asks().serving(p.Exec, callJob{env: JobEnvOf(ctx), by: by})()
 	// Events run on the connection's read goroutine, one at a time, and every one sent before the
 	// result is handled before Call returns (internal/rpc, "Streams"): no lock is needed.
 	var streamed []json.RawMessage

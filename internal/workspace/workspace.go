@@ -94,10 +94,15 @@ type Workspace struct {
 	// Manifest is the root's jk.toml; nil when the root is a member known only by native files.
 	Manifest *Manifest
 	Claims   *Claims
-	members  []*Member
-	byID     map[string]*Member
-	graph    *Graph
-	print    *Fingerprint
+	// Foreign is what Open left aside above it (Location.Foreign).
+	Foreign []ForeignFile
+	members []*Member
+	byID    map[string]*Member
+	graph   *Graph
+	print   *Fingerprint
+	// rootNative is the native files of a root that is no member: a pack's lock may hold what one
+	// of them asks for all the same.
+	rootNative []NativeMatch
 }
 
 // LoadOptions tune Load.
@@ -295,6 +300,9 @@ func (l *loader) load() (*Workspace, error) {
 	for _, m := range members {
 		w.byID[m.ID] = m
 	}
+	if w.byID["."] == nil {
+		w.rootNative = l.nativeFiles(l.root, l.native(l.root))
+	}
 	if err := w.resolveUses(); err != nil {
 		return nil, err
 	}
@@ -408,6 +416,21 @@ func entryValues(es []Entry) []string {
 	return out
 }
 
+// nativeFiles is matches with the digest of each truth and lock file.
+func (l *loader) nativeFiles(dir string, matches []nativeMatch) []NativeMatch {
+	var out []NativeMatch
+	for _, n := range matches {
+		nm := NativeMatch{Pack: n.Pack, File: n.File, Role: n.Role}
+		if n.Role == RoleTruth || n.Role == RoleLock {
+			if data, err := l.readFile(filepath.Join(dir, n.File)); err == nil {
+				nm.Digest = "sha256:" + cas.Sum(lineEndings(data)).String()
+			}
+		}
+		out = append(out, nm)
+	}
+	return out
+}
+
 func (l *loader) native(dir string) []nativeMatch { return l.claims.matchNative(l.lister.names(dir)) }
 
 func (l *loader) member(id string, rootMan *Manifest, rootPrimary string) (*Member, error) {
@@ -432,16 +455,7 @@ func (l *loader) member(id string, rootMan *Manifest, rootPrimary string) (*Memb
 		}
 	}
 	native := l.native(dir)
-	for _, n := range native {
-		nm := NativeMatch{Pack: n.Pack, File: n.File, Role: n.Role}
-		if n.Role == RoleTruth || n.Role == RoleLock {
-			file := filepath.Join(dir, n.File)
-			if data, err := l.readFile(file); err == nil {
-				nm.Digest = "sha256:" + cas.Sum(lineEndings(data)).String()
-			}
-		}
-		m.Native = append(m.Native, nm)
-	}
+	m.Native = l.nativeFiles(dir, native)
 	inherit := ""
 	if id != "." {
 		inherit = rootPrimary
@@ -640,20 +654,29 @@ func byWrapper(native []nativeMatch, cands []string, dir string) (string, error)
 	return "", e
 }
 
-// BuildTool is the pack that builds dir as it is by its build files (RoleBuild) alone, as a
-// directory without a jk.toml is decided: the one pack with build files there; of several, the
-// one whose wrapper is there (a *ToolChoiceError when each one's is, or none is); "" when no build
-// file is there. files are that pack's build files in dir.
-func (c *Claims) BuildTool(dir string) (pack string, files []string, err error) {
+// dirFiles is the names in dir but its directories'.
+func dirFiles(dir string) ([]string, error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	names := make([]string, 0, len(ents))
 	for _, e := range ents {
 		if !e.IsDir() {
 			names = append(names, e.Name())
 		}
+	}
+	return names, nil
+}
+
+// BuildTool is the pack that builds dir as it is by its build files (RoleBuild) alone, as a
+// directory without a jk.toml is decided: the one pack with build files there; of several, the
+// one whose wrapper is there (a *ToolChoiceError when each one's is, or none is); "" when no build
+// file is there. files are that pack's build files in dir.
+func (c *Claims) BuildTool(dir string) (pack string, files []string, err error) {
+	names, err := dirFiles(dir)
+	if err != nil {
+		return "", nil, err
 	}
 	native := c.matchNative(names)
 	var packs []string

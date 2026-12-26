@@ -181,60 +181,6 @@ public final class CodeText {
         return i + 2;
     }
 
-    /**
-     * Drop whitespace between tokens, keeping every string / char / text-block literal verbatim, so
-     * a call wrapped across two lines cannot evade a pattern written on one.
-     */
-    public static String squashBetweenLiterals(String src) {
-        StringBuilder out = new StringBuilder(src.length());
-        int i = 0;
-        int n = src.length();
-        while (i < n) {
-            char c = src.charAt(i);
-            if (c == '"' || c == '\'') {
-                String close = c == '"' && src.startsWith("\"\"\"", i) ? "\"\"\"" : String.valueOf(c);
-                out.append(close);
-                i += close.length();
-                while (i < n) {
-                    if (src.charAt(i) == '\\') {
-                        out.append(src, i, Math.min(i + 2, n));
-                        i += 2;
-                    } else if (src.startsWith(close, i)) {
-                        out.append(close);
-                        i += close.length();
-                        break;
-                    } else {
-                        out.append(src.charAt(i));
-                        i++;
-                    }
-                }
-            } else if (Character.isWhitespace(c)) {
-                i++;
-            } else {
-                out.append(c);
-                i++;
-            }
-        }
-        return out.toString();
-    }
-
-    /** Drop {@code import} / {@code package} lines from already-comment-blanked source, then squash. */
-    public static String squashImportsOut(String commentsBlanked) {
-        StringBuilder kept = new StringBuilder(commentsBlanked.length());
-        for (String l : commentsBlanked.split("\n", -1)) {
-            String s = l.stripLeading();
-            if (s.startsWith("import ") || s.startsWith("package ")) continue;
-            if (kept.length() > 0) kept.append('\n');
-            kept.append(l);
-        }
-        return squashBetweenLiterals(kept.toString());
-    }
-
-    /** The text a code-ban pattern is matched against: comments and imports gone, whitespace squashed. */
-    public static String guardText(String src) {
-        return squashImportsOut(blank(src, Blank.COMMENTS));
-    }
-
     /** One string literal: its span in the source (quotes included) and its body as written. */
     public record Literal(int start, int end, String body) {}
 
@@ -282,13 +228,6 @@ public final class CodeText {
                 }
             }
         }
-        return out;
-    }
-
-    /** The bodies of {@link #literals(String)}. */
-    public static List<String> stringLiterals(String src) {
-        List<String> out = new ArrayList<>();
-        for (Literal l : literals(src)) out.add(l.body());
         return out;
     }
 

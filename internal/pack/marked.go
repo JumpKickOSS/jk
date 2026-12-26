@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
@@ -43,9 +44,9 @@ const (
 
 // markedTree is a marked output's tree as collect reads it.
 type markedTree struct {
-	content string   // its digest: treeDigest over its files, links ("link:"), junctions ("junction:") and empty directories ("dir")
-	files   []string // its regular files, absolute
-	shape   []string // its shape lines, sorted
+	content string        // its digest: treeDigest over its files, links ("link:"), junctions ("junction:") and empty directories ("dir")
+	files   []action.File // its regular files, absolute
+	shape   []string      // its shape lines, sorted
 	// unrestorable says why no other checkout could get the tree back as it is ("" when one can).
 	unrestorable string
 }
@@ -100,12 +101,16 @@ func readMarkedTree(pa *PlannedAction, o protocol.OutputDecl, root string) (mark
 			if err != nil {
 				return err
 			}
-			d, err := sumFile(p, info)
+			d, err := filesum.Sum(p, info)
 			if err != nil {
 				return err
 			}
 			sums[rel] = d
-			t.files = append(t.files, p)
+			f, err := summedFile(p, info, d)
+			if err != nil {
+				return err
+			}
+			t.files = append(t.files, f)
 		}
 		return nil
 	})
@@ -116,7 +121,7 @@ func readMarkedTree(pa *PlannedAction, o protocol.OutputDecl, root string) (mark
 		sums[rel] = shapeDir
 		t.shape = append(t.shape, rel+"\x00\x00"+shapeDir)
 	}
-	sort.Strings(t.files)
+	sortFiles(t.files)
 	sort.Strings(t.shape)
 	t.content = treeDigest(sums)
 	if t.unrestorable == "" {
@@ -160,7 +165,7 @@ func markerDigest(p string) string {
 	if err != nil || !fi.Mode().IsRegular() {
 		return absent
 	}
-	d, err := sumFile(p, fi)
+	d, err := filesum.Sum(p, fi)
 	if err != nil {
 		return absent
 	}
@@ -342,7 +347,7 @@ func collectMarked(pa *PlannedAction, o protocol.OutputDecl, info *OutputInfo, s
 	base, pre := pa.outputBase(o.Base), recordPrefix(o)
 	pre = strings.TrimSuffix(pre, o.Path)
 	for _, f := range t.files {
-		rel, err := filepath.Rel(base, f)
+		rel, err := filepath.Rel(base, f.Path)
 		if err != nil {
 			return err
 		}

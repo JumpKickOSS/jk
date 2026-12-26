@@ -9,9 +9,8 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.forge.ForgeAuth;
 import cc.jumpkick.forge.ForgeIdentity;
-import cc.jumpkick.forge.TokenStore;
+import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.m2.MavenSettings;
@@ -64,8 +63,7 @@ class RepoCredentialFileSourcesTest {
         return new RepoCredentialResolver(
                 env::get,
                 MavenSettings.empty(),
-                new RepoCredentialStore(dir.resolve("store")),
-                new ForgeAuth(new TokenStore(dir.resolve("tokens")), k -> null, argv -> Optional.empty()),
+                ForgeTokens.NONE,
                 (ForgeIdentity) (endpoint, field, token) -> Optional.empty(),
                 shell::get,
                 () -> user);

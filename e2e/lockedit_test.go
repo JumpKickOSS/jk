@@ -467,3 +467,44 @@ func TestJavaUpdateSaysWhoStaysBehind(t *testing.T) {
 		}
 	}
 }
+
+// jk update moves a version the workspace shares once, in the root's manifest, with every member that
+// uses it locked at it, whether it runs at the root or for one member; the next finds nothing to move.
+func TestJavaUpdateMovesASharedVersion(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo, dir := filepath.Join(root, "repo"), filepath.Join(root, "ws")
+	const g = "com.example.g"
+	fixtureModule(t, repo, g, "other", "1.0.0", nil, nil)
+	manifest := "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"app\", \"lib\"]\n\n" +
+		"[workspace.java.dependencies]\nother = \"" + g + ":other:1.0.0\"\n\n[java.repositories.local]\nurl = \"" + fileURL(repo) + "/\"\ngroups = [\"" + g + "\"]\n"
+	writeAll(t, filepath.Join(dir, "jk.toml"), manifest)
+	for _, name := range []string{"app", "lib"} {
+		writeAll(t, filepath.Join(dir, name, "jk.toml"), "name = \""+name+"\"\n\n[java.dependencies]\nother.workspace = true\n")
+		writeAll(t, filepath.Join(dir, name, "src/main/java", name, "Use.java"), "package "+name+";\n\npublic final class Use {}\n")
+	}
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	for _, c := range []struct {
+		version string
+		args    []string
+	}{{"1.1.0", []string{"update"}}, {"1.2.0", []string{"update", "-m", "app"}}} {
+		fixtureModule(t, repo, g, "other", c.version, nil, nil)
+		r := e.jk(dir, c.args...)
+		if n := strings.Count(r.stdout+r.stderr, "for every member that uses it"); r.code != 0 || n != 1 {
+			t.Errorf("jk %v says the shared version moved %d times: %s", c.args, n, r)
+		}
+		if got := read(t, filepath.Join(dir, "jk.toml")); got != strings.Replace(manifest, ":1.0.0", ":"+c.version, 1) {
+			t.Errorf("jk %v left the root's manifest\n%s", c.args, got)
+		}
+		for _, name := range []string{"app", "lib"} {
+			if v := lockedVersions(lockSection(t, read(t, filepath.Join(dir, workspace.LockName)), name), g+":other"); len(v) != 1 || v[0] != c.version {
+				t.Errorf("jk %v: %s is locked at %v, want %s", c.args, name, v, c.version)
+			}
+		}
+	}
+	if r := e.jk(dir, "update"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "for every member that uses it") {
+		t.Errorf("jk update with nothing to move: %s", r)
+	}
+}

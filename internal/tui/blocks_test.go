@@ -25,11 +25,11 @@ func TestPlainWedgeShapes(t *testing.T) {
 		name, got, want string
 	}{
 		{"ok", OKWedge("Build", "done").Line(Plain, 0), "jk: + Build > done"},
-		{"fail", FailWedge("Build", "boom").Line(Plain, 0), "jk: ! Build > boom"},
+		{"fail", FailWedge("Build", "boom").Line(Plain, 0), "jk: x Build > boom"},
 		{"spinner frame", Wedge{Icon: IconSpinner, Title: "Status", Message: "working"}.Line(Plain, 7), "jk: * Status > working"},
 		{"format settle", OKWedge("Format", "Already formatted "+Plain.Took(547*time.Millisecond, 0)).Line(Plain, 0),
 			"jk: + Format > Already formatted - took 547ms"},
-		{"failed to", FailedTo(Plain, "Build", "app - took 2.6s").Line(Plain, 0), "jk: ! Build > Failed to build app - took 2.6s"},
+		{"failed to", FailedTo(Plain, "Build", "app - took 2.6s").Line(Plain, 0), "jk: x Build > Failed to build app - took 2.6s"},
 		{"cancelled", CancelledWedge(Plain, "Build", "", true, "- took 1.0s").Line(Plain, 0),
 			"jk: o Build > job was cancelled by user - took 1.0s"},
 		{"menu", MenuWedge("Daemon", "").Line(Plain, 0), "jk: = Daemon >"},
@@ -116,9 +116,6 @@ func TestDurations(t *testing.T) {
 		{Plain.Took(547*time.Millisecond, 0), "- took 547ms"}, {Plain.Took(1200*time.Millisecond, 0), "- took 1.2s"},
 		{Plain.Took(time.Second, 274_000), "- took 1.0s, suspended 4m 34s"},
 		{Plain.TookWaiting(15400*time.Millisecond, 14900), "- took 15.4s, 14.9s waiting"},
-		{CoarseFloor(0), "<1s"}, {CoarseFloor(999), "<1s"}, {CoarseFloor(1000), "1s"}, {CoarseFloor(8_400), "8s"},
-		{CoarseFloor(59_999), "59s"}, {CoarseFloor(60_000), "1m 0s"}, {CoarseFloor(80_000), "1m 20s"},
-		{CoarseFloor(3_600_000), "60m 0s"},
 		{OmitZero(-1), "—"}, {OmitZero(0), "0ms"}, {OmitZero(999), "999ms"}, {OmitZero(1000), "1s"},
 		{OmitZero(60_000), "1m"}, {OmitZero(62_000), "1m 2s"}, {OmitZero(3_600_000), "1h"},
 		{OmitZero(86_400_000 + 4*3_600_000 + 12_000), "1d 4h 12s"},
@@ -138,7 +135,7 @@ func TestPlainASCII(t *testing.T) {
 	for in, want := range map[string]string{
 		"plain":        "plain",
 		"Locking g:n…": "Locking g:n...",
-		"● ○ • · ✓ ✘ ‼ ▶ ■ ≡ □": "* o - - + ! ! > x = [ ]",
+		"● ○ • · ✓ ✘ ‼ ▶ ■ ≡ □": "* o - - + x ! > o = [ ]",
 		"a — b – c → d ➜ e":     "a -- b - c -> d -> e",
 		"⊛ ⠒↑ ▰▱ › │":           "o -^ #- > |",
 		"naïve":                 "naïve",
@@ -204,7 +201,7 @@ func TestDiagnostics(t *testing.T) {
 	if !strings.Contains(term.StripANSI(RenderDiagnostic(nerd, "lib", "compile", warn)[0]), PillLeftNerd+"Compile"+PillRightNerd) {
 		t.Error("the pill axis paints half circles")
 	}
-	if DiagTitle("", "test-failure") != "Test Failure" || DiagTitle("parse-build@ab12", "") != "Parse-build@ab12" && DiagTitle("parse-build", "") != "Parse Build" {
+	if DiagTitle("", "test-failure") != "Test Failure" || DiagTitle("", "core:unclaimed") != "Unclaimed" || DiagTitle("parse-build@ab12", "") != "Parse-build@ab12" && DiagTitle("parse-build", "") != "Parse Build" {
 		t.Error("DiagTitle")
 	}
 	fails := []protocol.Diagnostic{{

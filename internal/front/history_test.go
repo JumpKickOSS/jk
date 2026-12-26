@@ -3,6 +3,7 @@ package front
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -89,5 +90,38 @@ func TestListHistoryLimitsAfterFiltering(t *testing.T) {
 				t.Errorf("read %d pages, want %d", h.lists, tc.pages)
 			}
 		})
+	}
+}
+
+// detailsReader keeps what it was asked and answers one page.
+type detailsReader struct {
+	daemon.HistoryReader
+	asked protocol.HistoryDetailsParams
+}
+
+func (h *detailsReader) HistoryDetails(_ context.Context, p protocol.HistoryDetailsParams) (protocol.HistoryDetailsResult, error) {
+	h.asked = p
+	return protocol.HistoryDetailsResult{Count: 9, Next: 4}, nil
+}
+
+// TestReadDetailsAsksForThePage: the request's types and cursor reach the journal, for the run its
+// id names, and the journal's page is the answer.
+func TestReadDetailsAsksForThePage(t *testing.T) {
+	h := &detailsReader{}
+	q := httpapi.DetailsQuery{Types: []string{"output"}, Tail: 2, Next: 2, MaxBytes: 1000}
+	raw, err := readDetails(context.Background(), h, "7@/w@x", q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := protocol.HistoryDetailsParams{Dir: "/w@x", Build: 7, Types: q.Types, Tail: 2, Next: 2, MaxBytes: 1000}
+	if !reflect.DeepEqual(h.asked, want) {
+		t.Errorf("asked %+v, want %+v", h.asked, want)
+	}
+	var got protocol.HistoryDetailsResult
+	if err := json.Unmarshal(raw, &got); err != nil || got.Count != 9 || got.Next != 4 {
+		t.Errorf("answer %s (%v), want the journal's page", raw, err)
+	}
+	if _, err := readDetails(context.Background(), h, "no id", q); err == nil {
+		t.Error("an id that names no run was read")
 	}
 }

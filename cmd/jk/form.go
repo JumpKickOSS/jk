@@ -75,8 +75,8 @@ func formRecordAt(start, project, ceilings string) formRecord {
 	}
 	r.lockFile = filepath.Join(r.root, workspace.LockName)
 	r.lock, r.hasLock, _ = workspace.ReadForm(r.lockFile)
-	if parent := filepath.Dir(r.root); !r.hasLock && r.manifest && parent != r.root && !slices.Contains(workspace.Ceilings(ceilings), parent) {
-		if up := clientcfg.FindProject(parent, ceilings); up != "" {
+	if !r.hasLock && r.manifest {
+		if up := clientcfg.FindProjectAbove(r.root, ceilings); up != "" {
 			file := filepath.Join(filepath.Dir(up), workspace.LockName)
 			if form, ok, _ := workspace.ReadForm(file); ok {
 				r.root, r.lockFile, r.lock, r.hasLock = filepath.Dir(up), file, form, true
@@ -283,8 +283,6 @@ func (c *client) memberForm(ctx context.Context, inv *args.Invocation) (int, boo
 	return 0, false
 }
 
-// formRecord is formRecordAt for inv's start directory, over the project file the client's
-// settings search found (configFor, which the verb's output decision reads anyway, so the climb
 // memberPath is the member inv runs in as the person passes it to -C from where they stand: relative
 // to the working directory when inside it, else its absolute path.
 func (c *client) memberPath(inv *args.Invocation) string {
@@ -297,6 +295,8 @@ func (c *client) memberPath(inv *args.Invocation) string {
 	return dir
 }
 
+// formRecord is formRecordAt for inv's start directory, over the project file the client's
+// settings search found (configFor, which the verb's output decision reads anyway, so the climb
 // is done once per invocation). --config-file and --no-config do not change where the project is.
 func (c *client) formRecord(inv *args.Invocation) formRecord {
 	start := c.startDir(inv)

@@ -516,10 +516,11 @@ const NS = '/';
 const TYPE = '#';
 const TERM = '.';
 const METHOD = '().';
+const PARAM = ')';
 
 function symbolText(pkg, module, descs) {
   let s = `ts ${field(pkg.manager)} ${field(pkg.name)} ${field(pkg.version)} ` + writeName(module) + NS;
-  for (const [name, suffix] of descs) s += writeName(name) + suffix;
+  for (const [name, suffix] of descs) s += (suffix === PARAM ? '(' : '') + writeName(name) + suffix;
   return s;
 }
 
@@ -586,8 +587,9 @@ class Ids {
   }
 
   // globalOf is the id of decl when it is declared at a file's top, in a namespace or as a member
-  // of a type or of an object at a file's top; null for a local one (in a body, a parameter) or
-  // one with no name the id scheme can write.
+  // of a type or of an object at a file's top, or of a type written in a parameter of a function
+  // there (Badge's `props: { kind: string }`: other files set it, so it is its function's); null for
+  // a local one (in a body, a parameter itself) or one with no name the id scheme can write.
   globalOf(decl, sym) {
     const ts = this.ts;
     const descs = [];
@@ -625,6 +627,22 @@ class Ids {
         descs.push([n.name.text, TYPE]);
         continue;
       }
+      if (isTypeAround(ts, n)) continue;
+      if (ts.isParameter(n)) {
+        if (!inTypeOf(n, decl)) return null; // its default value
+        const f = n.parent;
+        // By its place when it is a pattern: ({ kind }: { kind: string }).
+        descs.push([ts.isIdentifier(n.name) ? n.name.text : String(f.parameters.indexOf(n)), PARAM]);
+        if (ts.isFunctionDeclaration(f) || ts.isMethodDeclaration(f) || ts.isMethodSignature(f) || ts.isConstructorDeclaration(f)) {
+          const d = descriptorOf(ts, f);
+          if (!d) return null;
+          descs.push(d);
+        } else if (!ts.isArrowFunction(f) && !ts.isFunctionExpression(f) && f.kind !== ts.SyntaxKind.FunctionType) {
+          return null;
+        }
+        n = f;
+        continue;
+      }
       if (ts.isVariableDeclaration(n)) {
         if (!ts.isIdentifier(n.name)) return null;
         descs.push([n.name.text, TERM]);
@@ -642,12 +660,26 @@ class Ids {
   }
 }
 
+// isTypeAround is whether n is a type whose properties are those of a type written in it: a
+// parenthesized one, a union, an intersection, or a generic's one argument (ParentProps<{ … }>;
+// with two, one name could be a property of each).
+function isTypeAround(ts, n) {
+  const SK = ts.SyntaxKind;
+  return n.kind === SK.ParenthesizedType || n.kind === SK.UnionType || n.kind === SK.IntersectionType ||
+    (n.kind === SK.TypeReference && !!n.typeArguments && n.typeArguments.length === 1);
+}
+
+// inTypeOf is whether decl is written in parameter p's type.
+function inTypeOf(p, decl) {
+  return !!p.type && decl.pos >= p.type.pos && decl.end <= p.type.end;
+}
+
 // nameText is a declaration name's text as source spells it (a private name with its #), null for
-// a computed one.
+// a computed one, and for the empty one ({'': 1}), which no symbol id can spell.
 function nameText(ts, name) {
   if (!name) return null;
   if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name)) return name.text;
-  if (ts.isStringLiteral(name) || ts.isNumericLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text;
+  if (ts.isStringLiteral(name) || ts.isNumericLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text || null;
   return null;
 }
 
@@ -724,6 +756,12 @@ class FileFacts {
     const mapped = (n) => !!n && m.range(n.getStart(m.sf), n.getEnd()) !== null;
     if (!mapped(decl.name)) return false;
     for (let n = decl.parent; n && !ts.isSourceFile(n); n = n.parent) {
+      if (ts.isParameter(n) && inTypeOf(n, decl)) { // its id names the parameter and its function
+        const f = n.parent;
+        if (!mapped(n.name) || (f.name && !mapped(f.name))) return false;
+        n = f;
+        continue;
+      }
       if (ts.isFunctionLike(n) || ts.isBlock(n)) return true; // a local: its containers name it not
       if ((ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n) ||
           ts.isModuleDeclaration(n) || ts.isVariableDeclaration(n)) && n.name && !mapped(n.name)) return false;
@@ -925,6 +963,18 @@ class FileFacts {
     }
     if (isDeclName(ts, n)) {
       this.declName(n);
+      return;
+    }
+    if (ts.isJsxAttribute(p) && p.name === n) {
+      // <Badge kind={…}>: the property of the component's props that it sets.
+      let prop;
+      try {
+        const t = this.checker.getContextualType(p.parent);
+        prop = t && this.checker.getPropertyOfType(t, n.text);
+      } catch {
+        return;
+      }
+      for (const id of this.idsOf(prop)) this.ref(id, 'write', n);
       return;
     }
     let s;

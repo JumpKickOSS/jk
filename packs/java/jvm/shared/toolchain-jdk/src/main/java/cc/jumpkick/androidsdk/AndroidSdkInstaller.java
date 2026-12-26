@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.androidsdk;
 
-import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.task.TransferBoard;
 import cc.jumpkick.util.PoolUse;
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -40,7 +41,15 @@ public final class AndroidSdkInstaller {
 
     private final AndroidSdk sdk;
     private final Http http;
-    private @Nullable AndroidRepoFeed feed; // fetched once per installer instance
+
+    /** Google's feed by its URL, as this process last read it: megabytes of XML, the same for every component. */
+    private static final StampedMemo<String, String, @Nullable AndroidRepoFeed> FEEDS =
+            StampedMemo.<String, String, @Nullable AndroidRepoFeed>bounded(1)
+                    .keeping(Objects::nonNull)
+                    .expiring(Duration.ofMinutes(10));
+
+    /** One download of a component at a time: a second ask for it finds it installed. */
+    private static final KeyedLocks<Path> INSTALLING = new KeyedLocks<>();
 
     public AndroidSdkInstaller(AndroidSdk sdk) {
         this(sdk, new Http());
@@ -63,11 +72,17 @@ public final class AndroidSdkInstaller {
      */
     public Path ensure(String componentPath) throws IOException, InterruptedException {
         Path dir = sdk.componentDir(componentPath);
-        if (sdk.installed(componentPath)) {
-            PoolUse.touch(sdk.root(), dir);
-            return dir;
+        if (!sdk.installed(componentPath)) {
+            try (KeyedLocks.Held one =
+                    INSTALLING.holdInterruptibly(dir.toAbsolutePath().normalize())) {
+                if (!sdk.installed(componentPath)) return install(componentPath, dir);
+            }
         }
+        PoolUse.touch(sdk.root(), dir);
+        return dir;
+    }
 
+    private Path install(String componentPath, Path dir) throws IOException, InterruptedException {
         AndroidRepoFeed.Component component = feed().find(componentPath);
         if (component == null) {
             throw new IOException(
@@ -94,21 +109,23 @@ public final class AndroidSdkInstaller {
         return dir;
     }
 
-    /** The parsed feed (fetched once; {@code file:} fixture override for tests). */
+    /** The parsed feed, fetched once in ten minutes by a process ({@code file:} fixture override for tests). */
     public AndroidRepoFeed feed() throws IOException, InterruptedException {
-        if (feed == null) {
-            String url = System.getProperty(FEED_URL_PROPERTY, AndroidRepoFeed.FEED_URL);
-            if (url.startsWith("file:")) {
-                feed = AndroidRepoFeed.parse(Files.readAllBytes(Path.of(URI.create(url))));
-            } else {
-                HttpResponse<byte[]> response = http.documents().get(URI.create(url));
-                if (response.statusCode() != 200) {
-                    throw new IOException("Android SDK feed " + url + " returned " + response.statusCode());
-                }
-                feed = AndroidRepoFeed.parse(response.body());
-            }
+        String url = System.getProperty(FEED_URL_PROPERTY, AndroidRepoFeed.FEED_URL);
+        if (url.startsWith("file:")) {
+            return AndroidRepoFeed.parse(Files.readAllBytes(Path.of(URI.create(url))));
         }
-        return feed;
+        synchronized (AndroidSdkInstaller.class) {
+            AndroidRepoFeed last = FEEDS.get(url, "", () -> null);
+            if (last != null) return last;
+            HttpResponse<byte[]> response = http.documents().get(URI.create(url));
+            if (response.statusCode() != 200) {
+                throw new IOException("Android SDK feed " + url + " returned " + response.statusCode());
+            }
+            AndroidRepoFeed feed = AndroidRepoFeed.parse(response.body());
+            FEEDS.get(url, "", () -> feed);
+            return feed;
+        }
     }
 
     /**
@@ -120,59 +137,35 @@ public final class AndroidSdkInstaller {
             throws IOException, InterruptedException {
         Path downloads = Files.createDirectories(sdk.root().resolve(".downloads"));
         Path target = Files.createTempFile(downloads, "jk-sdk-", ".zip");
-        URI uri = URI.create(AndroidRepoFeed.REPOSITORY_BASE + archive.url());
+        boolean whole = false;
+        try {
+            download(URI.create(AndroidRepoFeed.REPOSITORY_BASE + archive.url()), archive, target);
+            whole = true;
+            return target;
+        } finally {
+            // A request refused, cut short or cancelled leaves nothing in .downloads.
+            if (!whole) Files.deleteIfExists(target);
+        }
+    }
+
+    private void download(URI uri, AndroidRepoFeed.Archive archive, Path target)
+            throws IOException, InterruptedException {
         HttpResponse<InputStream> response = http.getStream(uri);
         if (response.statusCode() != 200) {
             try (InputStream body = response.body()) {
                 body.transferTo(OutputStream.nullOutputStream());
             }
-            Files.deleteIfExists(target);
             throw new IOException("Android SDK download " + uri + " returned " + response.statusCode());
         }
         MessageDigest sha1 = Hashing.newDigest("SHA-1");
-        try {
-            receive(response.body(), Http.declaredLength(response), archive, componentPath, sha1, target);
-        } catch (IOException | RuntimeException e) {
-            Files.deleteIfExists(target); // a transfer that died leaves no partial zip in .downloads
-            throw e;
+        try (DigestInputStream in = new DigestInputStream(response.body(), sha1);
+                OutputStream out = Files.newOutputStream(target)) {
+            in.transferTo(out);
         }
         String actual = Hashing.hex(sha1.digest());
         if (!actual.equalsIgnoreCase(archive.sha1())) {
-            Files.deleteIfExists(target);
             throw new IOException("Android SDK download " + uri + " checksum mismatch: expected " + archive.sha1()
                     + ", got " + actual);
-        }
-        return target;
-    }
-
-    /**
-     * Stream {@code body} into {@code target} through {@code sha1}, reporting it to the run's {@link
-     * TransferBoard} so the archive shows beside every other download of the run. The feed states
-     * each archive's size, which stands in when the server declared no length ({@code declared} is
-     * {@code -1}).
-     */
-    static void receive(
-            InputStream body,
-            long declared,
-            AndroidRepoFeed.Archive archive,
-            String componentPath,
-            MessageDigest sha1,
-            Path target)
-            throws IOException {
-        try (DigestInputStream in = new DigestInputStream(body, sha1);
-                OutputStream out = Files.newOutputStream(target);
-                TransferBoard.Transfer transfer =
-                        SessionContext.current().io().transfers().open("Android SDK " + componentPath)) {
-            transfer.started(declared >= 0 ? declared : archive.size() > 0 ? archive.size() : -1L);
-            byte[] buf = new byte[64 * 1024];
-            long read = 0;
-            for (int n; (n = in.read(buf)) >= 0; ) {
-                if (n == 0) continue;
-                out.write(buf, 0, n);
-                read += n;
-                transfer.advanced(read);
-            }
-            transfer.finished();
         }
     }
 

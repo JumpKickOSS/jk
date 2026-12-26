@@ -101,133 +101,6 @@ public record Project(
                 ToolchainSpec.NONE);
     }
 
-    /** Javadoc only when published or asked for (the default); every other component as given. */
-    public Project(
-            String group,
-            String name,
-            String version,
-            @Nullable String jdk,
-            int java,
-            @Nullable VersionSelector kotlin,
-            @Nullable VersionSelector groovy,
-            @Nullable VersionSelector scala,
-            SourcesMode sourcesMode,
-            @Nullable String description,
-            boolean m2integration,
-            @Nullable InstallDestination installDestination,
-            Layout layout,
-            Set<ProjectInherit> workspaceInherits,
-            ToolchainSpec jdkSpec) {
-        this(
-                group,
-                name,
-                version,
-                jdk,
-                java,
-                kotlin,
-                groovy,
-                scala,
-                sourcesMode,
-                JavadocMode.PUBLISH,
-                description,
-                m2integration,
-                installDestination,
-                layout,
-                workspaceInherits,
-                jdkSpec,
-                ToolchainSpec.NONE);
-    }
-
-    /** Unset Scala pin; {@code workspaceInherits} as given. */
-    public Project(
-            String group,
-            String name,
-            String version,
-            @Nullable String jdk,
-            int java,
-            @Nullable VersionSelector kotlin,
-            @Nullable VersionSelector groovy,
-            SourcesMode sourcesMode,
-            @Nullable String description,
-            boolean m2integration,
-            Layout layout,
-            Set<ProjectInherit> workspaceInherits) {
-        this(
-                group,
-                name,
-                version,
-                jdk,
-                java,
-                kotlin,
-                groovy,
-                null,
-                sourcesMode,
-                description,
-                m2integration,
-                null,
-                layout,
-                workspaceInherits);
-    }
-
-    /** Unset Scala pin and no workspace inheritance flags. */
-    public Project(
-            String group,
-            String name,
-            String version,
-            @Nullable String jdk,
-            int java,
-            @Nullable VersionSelector kotlin,
-            @Nullable VersionSelector groovy,
-            SourcesMode sourcesMode,
-            @Nullable String description,
-            boolean m2integration,
-            Layout layout) {
-        this(
-                group,
-                name,
-                version,
-                jdk,
-                java,
-                kotlin,
-                groovy,
-                null,
-                sourcesMode,
-                description,
-                m2integration,
-                null,
-                layout,
-                Set.of());
-    }
-
-    /** AUTO layout, no workspace inheritance flags. */
-    public Project(
-            String group,
-            String name,
-            String version,
-            @Nullable String jdk,
-            int java,
-            @Nullable VersionSelector kotlin,
-            @Nullable VersionSelector groovy,
-            SourcesMode sourcesMode,
-            @Nullable String description,
-            boolean m2integration) {
-        this(
-                group,
-                name,
-                version,
-                jdk,
-                java,
-                kotlin,
-                groovy,
-                null,
-                sourcesMode,
-                description,
-                m2integration,
-                null,
-                Layout.AUTO,
-                Set.of());
-    }
-
     /** True when any project identity field still needs workspace-root resolution. */
     public boolean inheritsFromWorkspace() {
         return !workspaceInherits.isEmpty();
@@ -519,18 +392,6 @@ public record Project(
             return this;
         }
 
-        /** The declaration behind {@link #jdk}: what was suggested, what was pinned with {@code =}. */
-        public Builder jdkSpec(ToolchainSpec jdkSpec) {
-            this.jdkSpec = jdkSpec;
-            return this;
-        }
-
-        /** The {@code node} declaration: the Node.js toolchain a node build runs on. */
-        public Builder nodeSpec(ToolchainSpec nodeSpec) {
-            this.nodeSpec = nodeSpec;
-            return this;
-        }
-
         public Project build() {
             return new Project(
                     group,
@@ -591,17 +452,6 @@ public record Project(
             }
         }
         return 0;
-    }
-
-    /** True when the spec pins a point release (e.g. {@code "25.0.3"}); jk rejects these. */
-    public static boolean hasPointRelease(@Nullable String spec) {
-        if (spec == null) return false;
-        for (String tok : spec.toLowerCase(Locale.ROOT).replace(">=", "").split("[-_]")) {
-            if (!tok.isEmpty() && Character.isDigit(tok.charAt(0)) && tok.indexOf('.') >= 0) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** {@code "java"} / {@code "kotlin"} / {@code "groovy"} / {@code "scala"} — derived from which compiler field is set. */

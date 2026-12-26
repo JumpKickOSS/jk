@@ -20,9 +20,6 @@ const (
 	// CodeUnknownSession answers a request on an Mcp-Session-Id this server
 	// does not know: the client sends initialize again.
 	CodeUnknownSession = -32001
-	// CodeURLElicitationRequired is a call that needs the user to open a link
-	// before it can go on (MCP 2025-11-25); error.data carries the elicitations.
-	CodeURLElicitationRequired = -32042
 )
 
 // Error is a JSON-RPC error. A tool that returns one with [CodeInvalidParams]
@@ -166,11 +163,6 @@ func notificationBytes(method string, params any) []byte {
 		o = o.With("params", params)
 	}
 	return MustMarshal(o)
-}
-
-// requestBytes is a request the server sends the client.
-func requestBytes(id string, method string, params any) []byte {
-	return MustMarshal(Obj("jsonrpc", "2.0", "id", id, "method", method, "params", params))
 }
 
 // idKey is a request id as a map key: 5 and 5.0 are one id, and a string is

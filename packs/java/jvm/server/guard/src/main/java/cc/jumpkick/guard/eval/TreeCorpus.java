@@ -28,13 +28,20 @@ public final class TreeCorpus {
      */
     public record Scan(Map<Path, BasicFileAttributes> files, Map<Path, List<String>> dirs) {}
 
-    /** {@link Scan} of the tree under {@code root}, as the corpus walk sees it. */
+    /**
+     * {@link Scan} of the tree under {@code root}, as the corpus walk sees it. The first of a request
+     * is what its text rules read the corpus from: no lane walks the tree again.
+     */
     public static Scan scan(Path root) throws IOException {
         Map<Path, BasicFileAttributes> files = new TreeMap<>();
         Map<Path, List<String>> dirs = new TreeMap<>();
+        List<TextFiles.Entry> corpus = new ArrayList<>();
         TextFiles.walk(
                 root,
-                (rel, file, attrs) -> files.put(file.toAbsolutePath().normalize(), attrs),
+                (rel, file, attrs) -> {
+                    files.put(file.toAbsolutePath().normalize(), attrs);
+                    corpus.add(TextFiles.entry(rel, file, attrs));
+                },
                 new TextFiles.DirVisit() {
                     @Override
                     public void entered(Path dir) {
@@ -54,6 +61,7 @@ public final class TreeCorpus {
                                 .add(abs.getFileName().toString());
                     }
                 });
+        TextFiles.remember(root, corpus);
         return new Scan(files, dirs);
     }
 }

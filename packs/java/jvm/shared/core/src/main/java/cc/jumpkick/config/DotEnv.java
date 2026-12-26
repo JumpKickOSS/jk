@@ -20,7 +20,8 @@ import java.util.Map;
  * <ul>
  * <li>{@code KEY=value}, one per line; surrounding whitespace on both sides is trimmed
  * <li>{@code #} begins a comment; blank lines are ignored
- * <li>single or double quotes may wrap a value, and are removed
+ * <li>single or double quotes may wrap a value, and are removed; only blanks and a {@code #}
+ * comment may follow the closing one
  * <li>escapes ({@code \\n}, {@code \\t}, {@code \\"}, {@code \\\\}) are honoured <b>only</b> inside
  * double quotes — single quotes are literal, as in the shell
  * <li>a leading {@code export } is tolerated and ignored, so a file can double as something you
@@ -75,14 +76,29 @@ public final class DotEnv {
      * every dotenv implementation.
      */
     private static String value(String raw) {
-        if (raw.length() >= 2 && raw.charAt(0) == '\'' && raw.endsWith("'")) {
-            return raw.substring(1, raw.length() - 1); // literal, no escapes
-        }
-        if (raw.length() >= 2 && raw.charAt(0) == '"' && raw.endsWith("\"")) {
-            return unescape(raw.substring(1, raw.length() - 1));
+        int close = closingQuote(raw);
+        if (close > 0) {
+            String quoted = raw.substring(1, close);
+            return raw.charAt(0) == '"' ? unescape(quoted) : quoted; // single quotes are literal
         }
         int hash = raw.indexOf(" #");
         return hash >= 0 ? raw.substring(0, hash).strip() : raw;
+    }
+
+    /** Where {@code raw}'s leading quote closes, with nothing but a comment after it; -1 if it does not. */
+    private static int closingQuote(String raw) {
+        if (raw.isEmpty() || (raw.charAt(0) != '\'' && raw.charAt(0) != '"')) return -1;
+        char quote = raw.charAt(0);
+        for (int i = 1; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '\\' && quote == '"') {
+                i++;
+            } else if (c == quote) {
+                String rest = raw.substring(i + 1).strip();
+                if (rest.isEmpty() || rest.startsWith("#")) return i;
+            }
+        }
+        return -1;
     }
 
     private static String unescape(String s) {

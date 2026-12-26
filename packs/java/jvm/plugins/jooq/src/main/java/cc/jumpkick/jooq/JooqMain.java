@@ -2,6 +2,7 @@
 package cc.jumpkick.jooq;
 
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
 import java.lang.reflect.InvocationTargetException;
@@ -247,7 +248,7 @@ public final class JooqMain {
     /** The scripts copied under one directory, by file name, for DDLDatabase to order and apply. */
     static Path stageScripts(List<Path> scripts) throws Exception {
         if (scripts.isEmpty()) throw new IllegalArgumentException("no DDL script to generate from");
-        Path dir = Files.createTempDirectory("jk-jooq-ddl");
+        Path dir = HostTemp.directory("jooq-ddl");
         try {
             for (Path script : scripts) {
                 Path target = dir.resolve(script.getFileName().toString());

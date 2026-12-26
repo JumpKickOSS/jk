@@ -32,7 +32,7 @@ func TestLoadOrMintToken(t *testing.T) {
 	if err != nil || again != first {
 		t.Fatalf("a restart keeps the token: %q %q %v", again, first, err)
 	}
-	// A blank file is minted over; a loose one is tightened.
+	// A blank file is minted over; one others could read is replaced.
 	if err := os.WriteFile(path, []byte("  \n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -44,11 +44,15 @@ func TestLoadOrMintToken(t *testing.T) {
 		if err := os.Chmod(path, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := LoadOrMintToken(path, nil); err != nil {
-			t.Fatal(err)
+		fresh, err := LoadOrMintToken(path, nil)
+		if err != nil || fresh == minted || fresh == "" {
+			t.Fatalf("a token others could read is still used: %q %v", fresh, err)
 		}
 		if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
-			t.Fatalf("a loose token file stays %v", fi.Mode())
+			t.Fatalf("its file is %v", fi.Mode())
+		}
+		if kept, err := LoadOrMintToken(path, nil); err != nil || kept != fresh {
+			t.Fatalf("the new one is kept: %q %q %v", kept, fresh, err)
 		}
 	}
 	// The daemon's own owner-only writer is used when given.

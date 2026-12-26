@@ -222,7 +222,7 @@ func TestCIRunsTheReleaseOfAnOlderForm(t *testing.T) {
 	}
 	said, chose := false, false
 	for _, ev := range events(t, r.stdout) {
-		if m, _ := ev["message"].(string); ev["type"] == "diagnostic" && strings.HasPrefix(m, notice+"; withdrawals last checked 2") {
+		if m, _ := jobj(ev["diagnostic"])["message"].(string); ev["type"] == "diagnostic" && strings.HasPrefix(m, notice+"; withdrawals last checked 2") {
 			said = true
 		}
 		if last, _ := ev["withdrawalsLastChecked"].(string); ev["type"] == "form-release" && ev["version"] == "2.0.2" && ev["installed"] == selectVersion &&

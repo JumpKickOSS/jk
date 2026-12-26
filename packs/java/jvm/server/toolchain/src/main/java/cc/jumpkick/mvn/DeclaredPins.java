@@ -1,24 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.mvn;
 
-import cc.jumpkick.cache.Cas;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.time.Clock;
-import cc.jumpkick.http.Http;
 import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.RateLimitedException;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.DownloadSlots;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.repo.RepoMirrors;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
 import java.time.Duration;
@@ -80,30 +76,12 @@ public final class DeclaredPins {
      */
     public static ImportReport check(
             JkBuild root, Map<String, JkBuild> modules, ImportReport report, PomImporter importer) {
-        RepoGroup base = importer.resolver.repos();
-        return check(root, modules, report, lockRepos(base, root, importer.resolver.cas()), Clock.SYSTEM, BUDGET);
+        return check(root, modules, report, importer.resolver.with(root.repositories()), Clock.SYSTEM, BUDGET);
     }
 
     /** Catalog walks in flight at once: half the host's download width, {@link #WALKS_IN_FLIGHT_FLOOR} at least. */
     static int walksInFlight() {
         return Math.max(WALKS_IN_FLIGHT_FLOOR, DownloadSlots.width() / 2);
-    }
-
-    /**
-     * The repositories the lock of {@code imported} reads, in the lock's order: every
-     * {@code [java.repositories]} entry the import wrote onto it, under its release/snapshot policy,
-     * ahead of {@code base}.
-     */
-    static RepoGroup lockRepos(RepoGroup base, JkBuild imported, Cas cas) {
-        List<MavenRepo> declared = new ArrayList<>();
-        Http http = new Http();
-        for (RepositorySpec spec : imported.repositories()) {
-            if (base.repos().stream().anyMatch(r -> r.baseUrl().equals(spec.url()))) continue;
-            // Through the mirror that stands in for it: the lock will ask it there, never at its own URL.
-            declared.add(RepoMirrors.apply(
-                    new MavenRepo(spec.name(), spec.url(), http, cas).withPolicy(spec.releases(), spec.snapshots())));
-        }
-        return base.withDeclaredAhead(declared);
     }
 
     /** Checks the declared pins against the served POMs, the sweep's budget read off {@code clock}. */

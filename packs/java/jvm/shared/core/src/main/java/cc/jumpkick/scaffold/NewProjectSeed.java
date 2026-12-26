@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.scaffold;
 
-import cc.jumpkick.docs.AgentsGuide;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -17,13 +16,11 @@ public final class NewProjectSeed {
     private NewProjectSeed() {}
 
     /**
-     * What every standalone scaffold gets from a template: a
-     * seeded {@code .gitignore} unless one is already there, and jk's section of {@code AGENTS.md}.
-     * A workspace module gets neither; the workspace root owns both.
+     * What every standalone scaffold gets from a template: a seeded {@code .gitignore} unless one is
+     * already there. A workspace module gets none; the workspace root owns it.
      */
     public static void finish(Path dir) throws IOException {
         writeGitignore(dir);
-        AgentsGuide.sync(dir);
     }
 
     /**

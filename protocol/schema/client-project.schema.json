@@ -54,6 +54,12 @@
             "$ref": "#/$defs/Output"
           }
         },
+        "projectFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "envRefs": {
           "type": "array",
           "items": {

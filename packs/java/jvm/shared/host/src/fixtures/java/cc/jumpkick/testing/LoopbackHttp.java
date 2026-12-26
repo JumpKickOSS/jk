@@ -85,6 +85,9 @@ public class LoopbackHttp implements BeforeEachCallback, AfterEachCallback {
     /** Paths that answer 302 with a {@code Location} instead of a body — see {@link #redirect}. */
     private final Map<String, URI> redirects = new ConcurrentHashMap<>();
 
+    /** Paths that answer a bare status whatever is served there: see {@link #answer}. */
+    private final Map<String, Integer> answers = new ConcurrentHashMap<>();
+
     /** Every request path in arrival order — for "did it re-fetch?" without a bespoke handler. */
     private final List<String> requested = new CopyOnWriteArrayList<>();
 
@@ -122,6 +125,18 @@ public class LoopbackHttp implements BeforeEachCallback, AfterEachCallback {
     /** Stop answering {@code <path>.sha1} for served paths: a repository that publishes no checksums. */
     public LoopbackHttp withoutChecksums() {
         this.checksums = false;
+        return this;
+    }
+
+    /** Answer {@code path} with the bare {@code status}: a repository that refuses, or fails. */
+    public LoopbackHttp answer(String path, int status) {
+        answers.put(path, status);
+        return this;
+    }
+
+    /** Stop {@link #answer}ing {@code path} with a status: what is served there is served again. */
+    public LoopbackHttp recover(String path) {
+        answers.remove(path);
         return this;
     }
 
@@ -186,7 +201,10 @@ public class LoopbackHttp implements BeforeEachCallback, AfterEachCallback {
                 byte[] artifact = served.get(path.substring(0, path.length() - ".sha1".length()));
                 if (artifact != null) body = sha1Hex(artifact).getBytes(StandardCharsets.UTF_8);
             }
-            if (target != null) {
+            Integer refused = answers.get(path);
+            if (refused != null) {
+                exchange.sendResponseHeaders(refused, -1);
+            } else if (target != null) {
                 exchange.getResponseHeaders().add("Location", target.toString());
                 exchange.sendResponseHeaders(302, -1);
             } else if (body == null) {
@@ -258,6 +276,12 @@ public class LoopbackHttp implements BeforeEachCallback, AfterEachCallback {
     /** Seed {@code path} with {@code body} as UTF-8 — the common case, spelled once. */
     public LoopbackHttp serve(String path, String body) {
         served.put(path, body.getBytes(StandardCharsets.UTF_8));
+        return this;
+    }
+
+    /** Seed {@code path} with {@code body}. */
+    public LoopbackHttp serve(String path, byte[] body) {
+        served.put(path, body);
         return this;
     }
 

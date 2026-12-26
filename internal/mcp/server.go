@@ -31,8 +31,6 @@ type Options struct {
 	MaxSessions int
 	// SessionExpiry ends a session idle this long (default 24h; negative: never).
 	SessionExpiry time.Duration
-	// Store keeps sessions beyond the table. Optional.
-	Store SessionStore
 	// ResolveDir turns a user's dir (a Jk-Project header, a dir argument) into
 	// the key the daemon uses. A relative dir argument arrives joined to its
 	// session's root ([Call.ResolveDir]). Default: ~ expanded, cleaned, and a
@@ -57,9 +55,8 @@ type Options struct {
 	Postscript func(dir, text string) string
 }
 
-// Server is the MCP server: one method table behind two transports, an
-// [http.Handler] (ServeHTTP, Streamable HTTP) and newline-delimited stdio
-// (ServeStdio).
+// Server is the MCP server: one method table behind an [http.Handler]
+// (ServeHTTP, Streamable HTTP).
 type Server struct {
 	opt      Options
 	tools    map[string]Tool
@@ -119,16 +116,15 @@ func NewServer(opt Options) (*Server, error) {
 	if expiry < 0 {
 		expiry = 0
 	}
-	s.sessions = &sessions{live: map[string]*Session{}, max: opt.MaxSessions, expiry: expiry, store: opt.Store,
-		version: opt.Version, now: opt.Now}
+	s.sessions = &sessions{live: map[string]*Session{}, max: opt.MaxSessions, expiry: expiry, now: opt.Now}
 	return s, nil
 }
 
 // Counts is the session table's bound and load.
 func (s *Server) Counts() SessionCounts { return s.sessions.counts() }
 
-// Close ends every loaded session (their pending questions fail, their calls
-// are cancelled) and every event stream. Stored sessions stay stored.
+// Close ends every loaded session (their calls are cancelled) and every event
+// stream.
 func (s *Server) Close() {
 	s.sessions.closeAll()
 	s.streamsMu.Lock()
@@ -136,11 +132,6 @@ func (s *Server) Close() {
 		es.close()
 	}
 	s.streamsMu.Unlock()
-}
-
-// NotifyToolsChanged tells every open event stream the tool list changed.
-func (s *Server) NotifyToolsChanged() {
-	s.broadcast(notificationBytes("notifications/tools/list_changed", nil))
 }
 
 // ResolveUserDir is the default [Options.ResolveDir]: "~" and "~/…" from the
@@ -169,8 +160,6 @@ type exchange struct {
 	session *Session
 	out     outbound
 	pin     string
-	// scope is where calls without a session are kept for cancellation.
-	scope *scope
 	// opened is the session initialize minted.
 	opened *Session
 	// status and retryAfter are an HTTP refusal (0: none).
@@ -256,10 +245,7 @@ func (s *Server) handleOne(ctx context.Context, ex *exchange, raw json.RawMessag
 	if err != nil {
 		return errorBytes(nil, Errorf(CodeParseError, "parse error: %v", err))
 	}
-	if m.isResponse() {
-		if ex.session != nil {
-			ex.session.answer(m, raw)
-		}
+	if m.isResponse() { // jkd asks its clients nothing
 		return nil
 	}
 	if !m.HasMethod {
@@ -366,9 +352,6 @@ func (s *Server) scopeOf(ex *exchange) *scope {
 	if ex.session != nil {
 		return ex.session.scope
 	}
-	if ex.scope != nil {
-		return ex.scope
-	}
 	return s.anon
 }
 
@@ -377,12 +360,11 @@ func (s *Server) scopeOf(ex *exchange) *scope {
 func (s *Server) initialize(ex *exchange, params map[string]any) (any, error) {
 	requested, _ := params["protocolVersion"].(string)
 	rev := Negotiate(requested)
-	modes := declaredModes(params["capabilities"], rev)
 	client := ""
 	if info, ok := params["clientInfo"].(map[string]any); ok {
 		client, _ = info["name"].(string)
 	}
-	sess, err := s.sessions.open(client, ex.pin, rev, modes, ex.env)
+	sess, err := s.sessions.open(client, ex.pin, rev, ex.env)
 	if err != nil {
 		var full *errFull
 		if errors.As(err, &full) {
@@ -503,7 +485,7 @@ func (s *Server) callTool(ctx context.Context, ex *exchange, m *message) (any, e
 // result flagged isError, and the text is cut to the backstop.
 func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, error) {
 	if why := s.refuseArgs(tool.Spec(), c); why != "" {
-		return ErrorText(withNewline(why)), nil
+		return ErrorText(WithNewline(why)), nil
 	}
 	if d, _ := c.Args["dir"].(string); strings.TrimSpace(d) != "" {
 		abs, err := c.ResolveDir(d)
@@ -530,9 +512,9 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		case errors.As(err, &e) && e.Code != CodeInvalidParams:
 			return Result{}, e
 		case e != nil:
-			res = ErrorText(withNewline(e.Message))
+			res = ErrorText(WithNewline(e.Message))
 		default:
-			res = ErrorText(withNewline(err.Error()))
+			res = ErrorText(WithNewline(err.Error()))
 		}
 	}
 	if len(res.Text) > s.opt.MaxTextBytes {
@@ -576,8 +558,9 @@ func (s *Server) refuseArgs(spec Spec, c *Call) string {
 	return argRefusal(spec, c.Args, pinned, c.BoundDir() != "")
 }
 
-func withNewline(s string) string {
-	if strings.HasSuffix(s, "\n") {
+// WithNewline is s ending in a line's end; an empty s stays empty.
+func WithNewline(s string) string {
+	if s == "" || strings.HasSuffix(s, "\n") {
 		return s
 	}
 	return s + "\n"

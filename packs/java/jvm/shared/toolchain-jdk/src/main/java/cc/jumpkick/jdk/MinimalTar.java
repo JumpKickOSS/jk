@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -56,8 +58,7 @@ public final class MinimalTar {
         String pendingLink = null; // GNU 'K' or PAX 'linkpath'
 
         while (true) {
-            int read = readFully(tar, header, 0, 512);
-            if (read < 512) break;
+            if (readFully(tar, header, 0, 512) < 512) throw new IOException("tar archive is cut short");
 
             // Two consecutive all-zero blocks = end of archive.
             if (isZeroBlock(header)) {
@@ -65,6 +66,7 @@ public final class MinimalTar {
                 break;
             }
 
+            requireChecksum(header);
             String name = nullTermStr(header, 0, 100);
             int mode = octalInt(header, 100, 8);
             long size = entrySize(header, 124, 12);
@@ -73,17 +75,14 @@ public final class MinimalTar {
 
             // USTAR/POSIX prefix (bytes 345-499) extends the name.
             String prefix = nullTermStr(header, 345, 155);
-            if (!prefix.isEmpty() && typeFlag != 'L' && typeFlag != 'K' && typeFlag != 'x' && typeFlag != 'g') {
-                name = prefix + "/" + name;
-            }
+            if (!prefix.isEmpty()) name = prefix + "/" + name;
 
-            // Apply any pending long name from a previous 'L'/'K'/PAX entry.
-            if (pendingName != null) {
-                name = pendingName;
+            // The long name and link of the records before it are the next real entry's, past any
+            // record between them ('K' then 'L').
+            if (typeFlag != 'L' && typeFlag != 'K' && typeFlag != 'x' && typeFlag != 'g') {
+                if (pendingName != null) name = pendingName;
+                if (pendingLink != null) linkName = pendingLink;
                 pendingName = null;
-            }
-            if (pendingLink != null) {
-                linkName = pendingLink;
                 pendingLink = null;
             }
 
@@ -100,21 +99,10 @@ public final class MinimalTar {
                     pendingLink = withoutTrailingNuls(readString(tar, size));
                     skipPadding(tar, dataBlocks, size);
                 }
-                case 'x', 'g' -> {
-                    // PAX extended header: parse "size key=value\n" records.
-                    String pax = readString(tar, size);
-                    String[] lines = pax.split("\n");
-                    for (String line : lines) {
-                        int spaceIdx = line.indexOf(' ');
-                        if (spaceIdx < 0) continue;
-                        String kv = line.substring(spaceIdx + 1);
-                        int eqIdx = kv.indexOf('=');
-                        if (eqIdx < 0) continue;
-                        String k = kv.substring(0, eqIdx);
-                        String v = kv.substring(eqIdx + 1);
-                        if ("path".equals(k)) pendingName = v;
-                        if ("linkpath".equals(k)) pendingLink = v;
-                    }
+                case 'x' -> {
+                    Map<String, String> pax = paxRecords(readBytes(tar, size));
+                    pendingName = pax.getOrDefault("path", pendingName);
+                    pendingLink = pax.getOrDefault("linkpath", pendingLink);
                     skipPadding(tar, dataBlocks, size);
                 }
                 case '5' -> {
@@ -139,7 +127,7 @@ public final class MinimalTar {
                     skipPadding(tar, dataBlocks, size);
                 }
                 default -> {
-                    // Unknown type — skip.
+                    // Another type, or a global PAX header (no one entry's name is in it): skip.
                     skipBlocks(tar, dataBlocks);
                 }
             }
@@ -375,10 +363,52 @@ public final class MinimalTar {
 
     /** The entry's data as text, capped at 1 MiB; the rest of an oversized record is skipped so the next header is read whole. */
     private static String readString(InputStream in, long size) throws IOException {
+        return new String(readBytes(in, size), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] readBytes(InputStream in, long size) throws IOException {
         byte[] buf = new byte[(int) Math.min(size, 1 << 20)];
-        readFully(in, buf, 0, buf.length);
+        if (readFully(in, buf, 0, buf.length) < buf.length) throw new IOException("tar archive is cut short");
         if (size > buf.length) in.skipNBytes(size - buf.length);
-        return new String(buf, StandardCharsets.UTF_8);
+        return buf;
+    }
+
+    /**
+     * A PAX header's records, {@code <length> <key>=<value>\n} each: read by their length, which counts
+     * the whole record in bytes, since a value may hold a newline.
+     */
+    private static Map<String, String> paxRecords(byte[] pax) {
+        Map<String, String> out = new HashMap<>();
+        int at = 0;
+        while (at < pax.length) {
+            int space = at;
+            int length = 0;
+            while (space < pax.length && pax[space] >= '0' && pax[space] <= '9' && length <= pax.length) {
+                length = length * 10 + pax[space++] - '0';
+            }
+            // Not a record, or one past the cap: what was read before it stands.
+            if (space == at || space >= pax.length || pax[space] != ' ' || length > pax.length - at) break;
+            int end = at + length;
+            if (end - 1 <= space) break;
+            String record = new String(pax, space + 1, end - space - 2, StandardCharsets.UTF_8);
+            int eq = record.indexOf('=');
+            if (eq > 0) out.put(record.substring(0, eq), record.substring(eq + 1));
+            at = end;
+        }
+        return out;
+    }
+
+    /** The header's checksum: its bytes summed, the checksum's own as spaces; some writers summed them signed. */
+    private static void requireChecksum(byte[] header) throws IOException {
+        int unsigned = 0;
+        int signed = 0;
+        for (int i = 0; i < header.length; i++) {
+            byte b = i >= 148 && i < 156 ? (byte) ' ' : header[i];
+            unsigned += b & 0xFF;
+            signed += b;
+        }
+        int said = octalInt(header, 148, 8);
+        if (said != unsigned && said != signed) throw new IOException("tar header is damaged (its checksum differs)");
     }
 
     /** A GNU long name or link ends in NULs; spaces are part of the name. */

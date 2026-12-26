@@ -55,7 +55,7 @@
 // # Indexing and refresh
 //
 // Every Graph call refreshes first, one refresh at a time per workspace: walk the root
-// (skipping hidden directories, the root's [OutputDir], the directory names a member's packs
+// (skipping hidden directories, the root's [srctree.OutputDir], the directory names a member's packs
 // list as holding none of its sources (Workspace.SkipDirs, from the descriptor's graph.skipDirs),
 // files over [MaxFileBytes], symbolic links, and what the project's ignore files name: every
 // .gitignore, each relative to its own directory, and .git/info/exclude, read as git reads them,

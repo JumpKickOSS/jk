@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/trust"
@@ -82,7 +83,7 @@ const keptDecl = `{"files":[{"path":"jk.toml"},{"path":"jk-lock.toml","base":"wo
 // workspace's, damaged, cut short or of another kind: then it is ignored, the plan asks the host
 // without an error, and the file is written again whole.
 func TestPlanCacheKeptAcrossDaemons(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	cases := []struct {
 		name string
 		// between runs while no daemon runs; reused is whether the next plan comes from the file
@@ -233,7 +234,7 @@ func TestPlanCacheKeepsNoSecret(t *testing.T) {
 
 func planKeepsNoSecret(t *testing.T, ctx context.Context, name, value string) {
 	t.Helper()
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	w, calls := keptWS(t, keptDecl, withEnv("JK_TOY_PLANENV="+name))
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n", "jk.toml": "[toy]\n"})
 	req := PlanRequest{Verb: "build", Members: []Member{lib}, Env: map[string]string{name: value}}
@@ -351,8 +352,7 @@ func TestKeptStampsRoundTrip(t *testing.T) {
 
 // forgetDigestMemo is a daemon's start: nothing remembered, no digest file read.
 func forgetDigestMemo() {
-	digests.Clear()
-	remembered.Store(0)
+	filesum.Reset()
 	digestKeep.mu.Lock()
 	digestKeep.shards = nil
 	digestKeep.mu.Unlock()
@@ -363,7 +363,7 @@ func forgetDigestMemo() {
 // The digest memo outlives the daemon: a digest remembered by one is answered by the next by
 // stat, unless the file's stamp moved (then it is read again), and a damaged file is ignored.
 func TestDigestMemoKeptAcrossDaemons(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	cases := []struct {
 		name    string
 		between func(t *testing.T, w *ws, file string)
@@ -411,32 +411,33 @@ func TestDigestMemoKeptAcrossDaemons(t *testing.T) {
 			fi, _ := os.Stat(file)
 			restore := func() {}
 			if c.racy {
-				restore = setRacyWindow(time.Hour) // the settle pass's timer: an hour away
+				restore = filesum.SetRacyWindow(time.Hour) // the settle pass's timer: an hour away
 			}
-			want, err := sumFileIn(file, fi, c.settled)
-			if !c.settled {
-				restore()
-			}
+			defer func() { restore() }()
+			want, err := filesum.Sum(file, fi)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := digests.Load(file); ok == c.racy {
+			if _, ok := filesum.Load(file); ok == c.racy {
 				t.Fatalf("remembered: %v (racy %v)", ok, c.racy)
 			}
 			if c.settled {
 				restore() // the window has passed by the shutdown
+				restore = func() {}
 			}
 			w.restart(func() { // the shutdown writes the digest files
 				forgetDigestMemo()
 				c.between(t, w, file)
 			})
+			restore()
+			restore = func() {}
 			w.plan(lib)
-			v, ok := digests.Load(file)
+			v, ok := filesum.Load(file)
 			if ok != c.kept {
 				t.Fatalf("remembered after the restart: %v, want %v", ok, c.kept)
 			}
-			if ok && v.(stampedDigest).digest != want {
-				t.Fatalf("kept digest %s, want %s", v.(stampedDigest).digest, want)
+			if ok && v.Digest != want {
+				t.Fatalf("kept digest %s, want %s", v.Digest, want)
 			}
 			body, _ := os.ReadFile(file)
 			fi, _ = os.Stat(file)
@@ -447,7 +448,7 @@ func TestDigestMemoKeptAcrossDaemons(t *testing.T) {
 				}
 				defer os.Chmod(file, 0o644)
 			}
-			got, err := sumFile(file, fi)
+			got, err := filesum.Sum(file, fi)
 			if err != nil {
 				t.Fatalf("the digest was read again: %v", err)
 			}
@@ -567,7 +568,7 @@ func TestDigestFileChunks(t *testing.T) {
 	for _, c := range cases {
 		for i := range c.n {
 			p := filepath.Join(c.root, fmt.Sprint(i))
-			digests.Store(p, stampedDigest{stamp: fstamp.Stamp{Size: int64(i)}, digest: "d" + p})
+			filesum.Add(p, filesum.Entry{Stamp: fstamp.Stamp{Size: int64(i)}, Digest: "d" + p})
 		}
 	}
 	for _, s := range []*digestShard{shardFor(ws, h), shardFor(sh, shared)} {
@@ -584,13 +585,13 @@ func TestDigestFileChunks(t *testing.T) {
 	for _, c := range cases {
 		for i := range c.n {
 			p := filepath.Join(c.root, fmt.Sprint(i))
-			v, ok := digests.Load(p)
-			if !ok || v.(stampedDigest).digest != "d"+p || v.(stampedDigest).stamp.Size != int64(i) {
+			v, ok := filesum.Load(p)
+			if !ok || v.Digest != "d"+p || v.Stamp.Size != int64(i) {
 				t.Fatalf("%s: read back %v %v", p, v, ok)
 			}
 		}
 	}
-	if got, want := remembered.Load(), int64(keepChunk*3+10); got != want {
+	if got, want := filesum.Held(), int64(keepChunk*3+10); got != want {
 		t.Fatalf("remembered %d, want %d", got, want)
 	}
 }

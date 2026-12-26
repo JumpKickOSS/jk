@@ -90,7 +90,8 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 	jobs := newGateJobs()
 	j := journalOf{failed: map[int64]bool{}}
 	f := newFreshener(jobs, j, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
-	f.budget, f.longer = 300*time.Millisecond, 300*time.Millisecond
+	wait := func(d time.Duration) { f.budget, f.longer = d, d }
+	wait(hungAfter) // each compile below ends when the test opens it, never by the clock
 	asker := map[string]string{"GOFLAGS": "-tags=a"}
 	f.envOf = func(r string) map[string]string {
 		if r == root {
@@ -138,12 +139,14 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 
 	// Past the budget: a new edit.
 	write(t, filepath.Join(root, "a/A.x"), "hex() // edited\n")
+	wait(20 * time.Millisecond)
 	v, line = ask(hex, map[string][]string{"a": {"a/A.x"}})
 	if v.Tier != "mixed" || line != "" || !strings.HasPrefix(v.Lead, "jkd is compiling member a for exact facts (job 2, ") ||
 		!strings.Contains(v.Lead, "the changed files match by name only: ask again in a few seconds, or build(jid=2) waits for it.") {
 		t.Errorf("past the budget: tier %s, line %q, lead %q (said before the answer, not after it)", v.Tier, line, v.Lead)
 	}
-	go func() { time.Sleep(50 * time.Millisecond); jobs.open(2) }()
+	wait(hungAfter)
+	go jobs.open(2)
 	v, line = ask(hex, map[string][]string{"a": {"a/A.x"}})
 	if n := len(jobs.submits()); n != 2 || v.Tier != "exact" || !strings.Contains(line, "build #42") {
 		t.Errorf("asked again: %d submits, tier %s, %q", n, v.Tier, line)

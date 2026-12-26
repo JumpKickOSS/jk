@@ -7,7 +7,9 @@ import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.StringReader;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -51,7 +53,7 @@ public final class JdkCatalogClient {
     /**
      * Where the "feed unreachable, using cached" degradation notice goes. No-op by default — only the
      * CLI view layer owns the streams, so callers there install {@code System.err::println} via
-     * {@link #onWarning}, and in-step callers route it to {@code TaskContext::warn}.
+     * {@link #onWarning}.
      */
     private Consumer<String> warn = s -> {};
 
@@ -132,14 +134,19 @@ public final class JdkCatalogClient {
             }
             if (status == 200) {
                 byte[] payload = response.body();
+                // A proxy's or a login page's 200 is no feed: it replaces no catalog that was one.
+                if (parse(payload, false).entries().isEmpty())
+                    throw new IOException("JDK feed " + feedUri + " answered with no JDK in it");
                 writeCache(payload);
                 return payload;
             }
             throw new IOException("JDK feed " + feedUri + " returned HTTP " + status);
-        } catch (IOException | InterruptedException e) {
-            if (Files.isRegularFile(cacheFile)) {
-                warn.accept(
-                        "jk: warning — JDK feed unreachable, using cached " + cacheFile + " (" + e.getMessage() + ")");
+        } catch (IOException e) {
+            // A cancelled job ends here; only a feed that does not answer has the cached copy stand in.
+            boolean cancelled = Thread.currentThread().isInterrupted()
+                    || (e instanceof InterruptedIOException && !(e instanceof SocketTimeoutException));
+            if (!cancelled && Files.isRegularFile(cacheFile)) {
+                warn.accept("jk: warning — JDK feed not read, using cached " + cacheFile + " (" + e.getMessage() + ")");
                 return Files.readAllBytes(cacheFile);
             }
             throw e;

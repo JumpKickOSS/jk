@@ -167,13 +167,12 @@ public final class ManifestBuild {
 
     /** The keys {@code [java.native]} may carry. */
     public static final List<String> NATIVE_KEYS =
-            List.of("enabled", "main", "name", "args", "graal", "graal-vendor", "graal-version", "metadata-repository");
+            List.of("enabled", "main", "name", "args", "graal", "metadata-repository");
 
     /**
      * Optional {@code [java.native]}: empty when the table is absent. Presence defaults to {@link
      * JkBuild.NativeMode#SUPPORTED} ({@code enabled = true}). {@code enabled = false} keeps the
-     * table but disables native builds; {@code enabled = "always"} auto-runs native-image on {@code jk build}. Default {@code graal} is {@code
-     * "graalvm"}.
+     * table but disables native builds; {@code enabled = "always"} auto-runs native-image on {@code jk build}.
      */
     static Optional<JkBuild.NativeConfig> parseNativeConfig(TomlTable java) {
         TomlTable native_ = optionalTable(java, "native", "`java.native`");
@@ -191,11 +190,7 @@ public final class ManifestBuild {
                 args.add(s);
             }
         }
-        ToolchainSpec graalSpec = ManifestProject.parseGraalToolchain(native_);
-        // A bare [java.native] contrives its Graal from the project's own major (jdk, else java); the
-        // vendor is left open, so whichever GraalVM distribution resolves is the one recorded.
-        String graal = graalSpec.resolverSpec();
-        if (graal.isEmpty()) graal = "graalvm";
+        ToolchainSpec graal = ManifestProject.parseGraalToolchain(native_);
         JkBuild.NativeMode enabled = parseNativeEnabled(native_);
         VersionSelector metadata = parseMetadataRepository(native_);
         return Optional.of(new JkBuild.NativeConfig(
@@ -204,8 +199,7 @@ public final class ManifestBuild {
                 args,
                 graal,
                 enabled,
-                metadata == null ? JkBuild.NativeConfig.METADATA_REPOSITORY_DEFAULT : metadata,
-                graalSpec));
+                metadata == null ? JkBuild.NativeConfig.METADATA_REPOSITORY_DEFAULT : metadata));
     }
 
     /**

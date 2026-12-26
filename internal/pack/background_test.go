@@ -85,9 +85,9 @@ func TestShutdownWaitsForItsTrims(t *testing.T) {
 // answerTrims is an in-process worker that answers worker/trim.
 func answerTrims(ctx context.Context, rwc io.ReadWriteCloser) error {
 	mux := rpc.NewMux()
-	mux.RegisterFunc("worker/trim", func(context.Context, *rpc.Request) (any, error) {
+	mux.Register("worker/trim", rpc.HandlerFunc(func(context.Context, *rpc.Request) (any, error) {
 		return protocol.WorkerReport{RSSBytes: 64 << 20}, nil
-	})
+	}))
 	conn := rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
 	select {
 	case <-ctx.Done():

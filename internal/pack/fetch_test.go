@@ -112,7 +112,7 @@ func TestOfflineAndFetchReachTheResolvingPack(t *testing.T) {
 	var offlineErr error
 	for _, offline := range []bool{false, true} {
 		if _, err := w.m.Plan(context.Background(), PlanRequest{Verb: "build", Members: []Member{m}, ResolveMode: protocol.ResolveLock,
-			Request: &protocol.BuildRequest{Offline: offline}}); err != nil {
+			Request: &protocol.BuildRequest{Offline: offline, Force: !offline}}); err != nil {
 			t.Fatal(err)
 		}
 		h.mu.Lock()
@@ -132,6 +132,10 @@ func TestOfflineAndFetchReachTheResolvingPack(t *testing.T) {
 	defer h.mu.Unlock()
 	if len(h.resolves) != 2 || h.resolves[0].Offline || !h.resolves[1].Offline {
 		t.Fatalf("deps/resolve offline: %+v, want false then true", h.resolves)
+	}
+	// jk -F reaches the resolve the same way: no list the pack kept is believed.
+	if !h.resolves[0].Force || h.resolves[1].Force {
+		t.Errorf("deps/resolve force: %+v, want true then false", h.resolves)
 	}
 	// member/read too: a pack fetching what reading a manifest needs (a library registry) is told.
 	if !slices.Equal(h.reads, []bool{false, true}) {
@@ -264,5 +268,80 @@ func TestSilentPlanSaysWhatItWaitsOn(t *testing.T) {
 				t.Errorf("jkd's log lacks the note %q: %q", note, logged)
 			}
 		})
+	}
+}
+
+// Every request to a host carries a token, so what the pack asks jkd while it answers one that
+// streams nothing (a tool's, a dependency question's) is answered with that caller's environment,
+// where a login may be, and an offline one's is refused. A token the caller made up is not used.
+func TestEveryRequestIsAnsweredForItsCaller(t *testing.T) {
+	var logins []string
+	w := newWS(t, nil, func(_ *ws, c *Config) {
+		c.PackCaches = t.TempDir()
+		c.Fetch = func(ctx context.Context, _ string, _ protocol.FetchParams) (protocol.FetchResult, error) {
+			logins = append(logins, JobEnvOf(ctx)["REPO_TOKEN"])
+			return protocol.FetchResult{NotFound: true}, nil
+		}
+	})
+	serve := func(ctx context.Context, rwc ioRWC) error {
+		mux := rpc.NewMux()
+		var conn *rpc.Conn
+		ready := make(chan struct{})
+		mux.Register("pack/describe", rpc.Typed(func(context.Context, protocol.DescribeParams) (protocol.Descriptor, error) {
+			return protocol.Descriptor{Contract: protocol.ContractVersion, Pack: "reg", Version: "1", Depth: protocol.DepthOwn, Resolution: "own"}, nil
+		}))
+		for _, method := range []string{"tool/resolve", "deps/tree", "toolchain/catalog"} {
+			mux.Register(method, rpc.Typed(func(ctx context.Context, p struct {
+				Token string `json:"token"`
+				Root  string `json:"root"`
+			}) (struct{}, error) {
+				<-ready
+				var r protocol.FetchResult
+				return struct{}{}, conn.Call(ctx, "fetch/get", protocol.FetchParams{URL: "https://r.example/a", Token: p.Token, Root: p.Root}, &r)
+			}))
+		}
+		conn = rpc.NewConn(rwc, rwc, rpc.Options{Handler: mux})
+		close(ready)
+		select {
+		case <-conn.Done():
+		case <-ctx.Done():
+		}
+		return nil
+	}
+	if err := w.m.RegisterInProcess(InProcess{Pack: "reg", Host: serve}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := w.m.Host("reg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithJobEnv(context.Background(), map[string]string{"REPO_TOKEN": "made-up"})
+	call, release, err := h.Ready(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	for _, c := range []struct {
+		method  string
+		params  any
+		by      func(context.Context, string, any, any) error
+		offline bool
+	}{
+		{"tool/resolve", protocol.ToolResolveParams{Spec: "x"}, h.Call, false},
+		{"deps/tree", protocol.DepsParams{Token: "r999"}, h.Call, false},
+		{"toolchain/catalog", protocol.CatalogParams{Kind: "x"}, call, false},
+		{"tool/resolve", protocol.ToolResolveParams{Spec: "x", Offline: true}, h.Call, true},
+	} {
+		logins = nil
+		err := c.by(ctx, c.method, c.params, nil)
+		if c.offline {
+			if err == nil || !strings.Contains(err.Error(), "offline") || len(logins) > 0 {
+				t.Errorf("offline %s: %v, sent %d", c.method, err, len(logins))
+			}
+			continue
+		}
+		if err != nil || len(logins) != 1 || logins[0] != "made-up" {
+			t.Errorf("%s: %v, answered with the logins %q, want the caller's", c.method, err, logins)
+		}
 	}
 }

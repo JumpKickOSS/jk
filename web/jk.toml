@@ -1,0 +1,7 @@
+# The dashboard: a Vite and Solid 2 application (AGENTS.md here), whose dist/ the Go module beside it
+# embeds (embed.go).
+name = "web"
+
+# One exact Node, so every build of a commit is made by the same one.
+[node]
+version = "=26.15.1"

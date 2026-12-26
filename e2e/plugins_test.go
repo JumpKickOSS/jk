@@ -256,35 +256,6 @@ func TestJavaPluginProtobuf(t *testing.T) {
 	}
 }
 
-// bootPackages are what testdata/javaboot resolves on Spring Boot 4.1.2 (with the JUnit its BOM
-// pins), its packager's tools, and devtools, which a test adds. packs/java/test-seed.sh seeds them.
-var bootPackages = []string{
-	"commons-logging/commons-logging/1.3.6",
-	"io/micrometer/micrometer-commons/1.17.2",
-	"io/micrometer/micrometer-observation/1.17.2",
-	"org/apiguardian/apiguardian-api/1.1.2",
-	"org/jspecify/jspecify/1.0.1",
-	"org/junit/jupiter/junit-jupiter/6.0.3",
-	"org/junit/jupiter/junit-jupiter-api/6.0.3",
-	"org/junit/jupiter/junit-jupiter-engine/6.0.3",
-	"org/junit/jupiter/junit-jupiter-params/6.0.3",
-	"org/junit/platform/junit-platform-commons/6.0.3",
-	"org/junit/platform/junit-platform-engine/6.0.3",
-	"org/junit/platform/junit-platform-launcher/6.0.3",
-	"org/opentest4j/opentest4j/1.3.0",
-	"org/springframework/spring-aop/7.0.10",
-	"org/springframework/spring-beans/7.0.10",
-	"org/springframework/spring-context/7.0.10",
-	"org/springframework/spring-core/7.0.10",
-	"org/springframework/spring-expression/7.0.10",
-	"org/springframework/boot/spring-boot/4.1.2",
-	"org/springframework/boot/spring-boot-autoconfigure/4.1.2",
-	"org/springframework/boot/spring-boot-dependencies/4.1.2",
-	"org/springframework/boot/spring-boot-devtools/4.1.2",
-	"org/springframework/boot/spring-boot-jarmode-tools/4.1.2",
-	"org/springframework/boot/spring-boot-loader/4.1.2",
-}
-
 // springBootEnv is an environment whose stores hold what testdata/javaboot builds from.
 func springBootEnv(t *testing.T) *env {
 	t.Helper()
@@ -296,7 +267,7 @@ func springBootEnv(t *testing.T) *env {
 		t.Skip("the Java pack was assembled without jk's spring-boot plugin")
 	}
 	return javaEnvWith(t, func(dir string) javatest.Stores {
-		s := javatest.Seed(t, dir, bootPackages)
+		s := javatest.Seed(t, dir, javatest.BootPackages)
 		seedComposeStandIn(t, s)
 		seedListings(t, s, nil)
 		return s
@@ -371,6 +342,21 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 		t.Fatalf("jk run with Docker Compose support: %s", r)
 	}
 	write(t, table, plain)
+
+	// Devtools as a development dependency is beside the program jk run starts, and not in the jar.
+	write(t, table, strings.Replace(plain, "[java.application]\n", "[java.application]\njvm-args = [\"-Dspring.devtools.restart.enabled=false\"]\n", 1)+
+		"\n[java.dev-dependencies]\ndevtools = { group = \"org.springframework.boot\", name = \"spring-boot-devtools\" }\n")
+	write(t, app, strings.Replace(source, `" param=" + param`, `" devtools=" + (App.class.getResource("/org/springframework/boot/devtools/restart/Restarter.class") != null)`, 1))
+	if r = e.jk(dir, "run", "--", "ada"); r.code != 0 || !strings.Contains(r.stdout, "hello ada devtools=true") {
+		t.Fatalf("jk run with devtools as a development dependency: %s", r)
+	}
+	if r = e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("jk build with devtools as a development dependency: %s", r)
+	}
+	if b, err := os.ReadFile(jar); err != nil || strings.Contains(string(b), "BOOT-INF/lib/spring-boot-devtools") {
+		t.Errorf("the boot jar ships the development dependency (%v)", err)
+	}
+	write(t, table, plain)
 	write(t, app, source)
 
 	// The image starts the main class from a class path, where a boot jar shows none of its
@@ -386,7 +372,7 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 	}
 	const mainTable = "[java.application]\nmain = \"sb.App\"\n"
 	shipped := withCompose(string(declared)) + "devtools = { group = \"org.springframework.boot\", name = \"spring-boot-devtools\" }\n" +
-		"\n[java.manifest]\nImplementation-Version = \"1.0.0-e2e\"\n\n[java.image]\nbase = \"" + reg.host() + "/e2e/base:25-jre\"\n"
+		"\n[java.manifest]\nImplementation-Version = \"1.0.0-e2e\"\n\n[image]\nbase = \"" + reg.host() + "/e2e/base:25-jre\"\n"
 	for _, c := range []struct{ name, toml string }{
 		{"with a declared main", shipped},
 		{"with the main class found", strings.Replace(shipped, mainTable, "", 1)},
@@ -398,9 +384,9 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 		}
 		files := layerFiles(t, archive)
 		names := slices.Sorted(maps.Keys(files))
-		app := files["app/classpath/sb_1.0.0-SNAPSHOT.jar"]
+		app := files["app/sb.jar"]
 		if app == nil {
-			t.Fatalf("the image %s has no app/classpath/sb_1.0.0-SNAPSHOT.jar: %v", c.name, names)
+			t.Fatalf("the image %s has no app/sb.jar: %v", c.name, names)
 		}
 		if m := zipEntries(t, app); m["sb/App.class"] == "" || !strings.Contains(m["META-INF/MANIFEST.MF"], "Implementation-Version: 1.0.0-e2e") {
 			t.Errorf("the image's jar %s: %v", c.name, m["META-INF/MANIFEST.MF"])

@@ -7,7 +7,9 @@ import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.GitCommand;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.host.PathUtil;
@@ -72,6 +74,37 @@ public final class OfficialTemplatesFreshen {
         } catch (Throwable t) {
             log.accept(skipped(t));
         }
+    }
+
+    /**
+     * The clones of the catalogues {@code [templates]} names now, in its order; one not cloned yet is
+     * left out. The store may hold others: a catalogue configured before, or at another revision.
+     */
+    public static List<Path> clones() {
+        List<Path> clones = new ArrayList<>();
+        for (Path dest : destinations()) {
+            if (isRepositoryRoot(dest)) clones.add(dest);
+        }
+        return clones;
+    }
+
+    /** {@link #refreshQuiet} when a catalogue {@code [templates]} names has no clone; true when it ran. */
+    public static boolean cloneMissingQuiet(Consumer<String> log, GitProxy proxy) {
+        if (destinations().stream().allMatch(OfficialTemplatesFreshen::isRepositoryRoot)) return false;
+        refreshQuiet(log, proxy);
+        return true;
+    }
+
+    private static List<Path> destinations() {
+        List<Path> out = new ArrayList<>();
+        for (String ref : refs(JkTemplatesConfig.resolve())) {
+            try {
+                out.add(destination(JkDirs.templates(), parse(ref).cacheKey()));
+            } catch (IOException | IllegalArgumentException unusable) {
+                Log.debug("templates source names no cache directory", unusable); // refresh says so
+            }
+        }
+        return out;
     }
 
     /** A full git commit id, SHA-1 or SHA-256. */
@@ -339,7 +372,7 @@ public final class OfficialTemplatesFreshen {
         // Both streams are handled at the OS level — stdout discarded, stderr into a file — because
         // reading a pipe inline would block past the timeout on a stalled fetch, and the single
         // maintenance thread must never hang. The file is what lets a failure say why.
-        Path stderr = Files.createTempFile("jk-git-", ".err");
+        Path stderr = HostTemp.file("git", ".err");
         ProcessBuilder pb = new ProcessBuilder(args)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(stderr.toFile());
@@ -414,7 +447,7 @@ public final class OfficialTemplatesFreshen {
 
     private static Optional<GitVersion> probeVersion(String exe) {
         try {
-            Path out = Files.createTempFile("jk-git-version-", ".txt");
+            Path out = HostTemp.file("git-version", ".txt");
             try {
                 Process proc = ChildEnv.start(new ProcessBuilder(exe, "--version")
                         .redirectErrorStream(true)

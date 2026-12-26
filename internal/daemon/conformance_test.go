@@ -75,8 +75,7 @@ func (r scriptRunner) Run(ctx context.Context, j *Job, emit func(protocol.JobEve
 		if raw == nil {
 			if r.waitResume {
 				select {
-				case <-resumed:
-					time.Sleep(50 * time.Millisecond) // let the resume's answer go first, as recorded
+				case <-resumed: // its answer and the events after it are matched in any order
 				case <-ctx.Done():
 				}
 			} else {
@@ -387,5 +386,20 @@ func TestReplayerRejectsMismatch(t *testing.T) {
 	}
 	if equalJobs(map[string]any{"job": float64(8)}, map[string]any{"job": float64(1)}, "", ids) {
 		t.Fatal("two recorded ids mapped to one live id")
+	}
+}
+
+// pingSessions pings every client that said hello: the request a client answers.
+func (d *Daemon) pingSessions(ctx context.Context) {
+	d.mu.Lock()
+	ss := make([]*session, 0, len(d.sessions))
+	for s := range d.sessions {
+		ss = append(ss, s)
+	}
+	d.mu.Unlock()
+	for _, s := range ss {
+		if s.helloed() {
+			_ = s.conn.Call(ctx, "ping", protocol.PingParams{}, nil)
+		}
 	}
 }

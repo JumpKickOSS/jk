@@ -208,7 +208,7 @@ func (r Reader) GraphFind(ctx context.Context, p protocol.GraphFindParams) (prot
 	}
 	f := query.Find(v.Graph, p.Pattern, kinds...)
 	out := protocol.GraphFindResult{Pattern: p.Pattern, Decls: syms(f.Decls), Anchors: syms(f.Anchors), Coverage: coverage(f.Coverage),
-		Complete: f.Complete, Text: v.lead(f.Text(p.Budget))}
+		Complete: f.Complete, Completeness: f.Completeness(), Text: v.lead(f.Text(p.Budget))}
 	out.Note, out.GraphAnswerTier = v.answer(f.Coverage)
 	return out, nil
 }
@@ -222,7 +222,7 @@ func (r Reader) GraphOutline(ctx context.Context, p protocol.GraphOutlineParams)
 	f := rel(v.Root, p.File)
 	o := query.FileOutline(v.Graph, f)
 	a := query.FileAnchors(v.Graph, f)
-	out := protocol.GraphOutlineResult{File: f, Found: o.Found, Coverage: coverage(o.Coverage), Complete: o.Complete, Text: v.lead(o.Text(p.Budget))}
+	out := protocol.GraphOutlineResult{File: f, Found: o.Found, Coverage: coverage(o.Coverage), Complete: o.Complete, Completeness: o.Completeness(), Text: v.lead(o.Text(p.Budget))}
 	out.Note, out.GraphAnswerTier = v.answer(o.Coverage)
 	for _, row := range o.Rows {
 		out.Rows = append(out.Rows, protocol.GraphOutlineRow{Symbol: Sym(row.Node), Depth: row.Depth})
@@ -264,7 +264,7 @@ func (r Reader) GraphImpact(ctx context.Context, p protocol.GraphImpactParams) (
 	}
 	im := query.Impact(v.Graph, p.MaxHops, qs...)
 	out := protocol.GraphImpactResult{Seeds: syms(im.Seeds), Cut: im.Cut, Tally: tally(im.Tally), Coverage: coverage(im.Coverage),
-		Complete: im.Complete, Text: v.lead(im.Text(p.Budget))}
+		Complete: im.Complete, Completeness: im.Completeness(), Text: v.lead(im.Text(p.Budget))}
 	out.Note, out.GraphAnswerTier = v.answer(im.Coverage)
 	for _, d := range im.Dependents {
 		out.Dependents = append(out.Dependents, protocol.GraphDependent{Symbol: Sym(d.Node), Hops: d.Hops, Grade: d.Grade.String(), Via: d.Via})

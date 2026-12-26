@@ -170,7 +170,7 @@ func TestFormCheck(t *testing.T) {
 			if strings.Contains(all, "rewrote") {
 				t.Errorf("a notice without a regeneration:\n%s", all)
 			}
-			if tc.wantCode == tui.ExitConfig && (!strings.Contains(all, release.FormCode) && !strings.Contains(all, "Core:form") || strings.Contains(all, "Form >")) {
+			if tc.wantCode == tui.ExitConfig && (!strings.Contains(all, release.FormCode) && !strings.Contains(all, "error: Form: ") || strings.Contains(all, "Form >")) {
 				t.Errorf("the refusal is not the job's diagnostic (%s):\n%s", release.FormCode, all)
 			}
 		})

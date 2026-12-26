@@ -13,8 +13,9 @@ import (
 )
 
 // devRenderer shows a dev session (jk dev) on a terminal or in a log: the application's lines as
-// its own, every sidecar's line behind its name in a colour chosen from the name ("web │ …"), the
-// session's notes and each build's errors on stderr. A build's progress is not drawn: the
+// its own, every sidecar's line behind its name in a colour chosen from the name ("web │ …"), and on
+// stderr what the human gate lets through (audience.go): the session's notes, each build's errors
+// and warnings. A build's progress is not drawn: the
 // session's notes say when one starts and how it ended.
 type devRenderer struct {
 	mu   sync.Mutex
@@ -22,6 +23,7 @@ type devRenderer struct {
 	done bool
 	// failed is the last build's failed steps, so a failure is said once per step.
 	failed map[string]bool
+	held   heldNotes
 }
 
 func newDev(o Options) *devRenderer { return &devRenderer{o: o, failed: map[string]bool{}} }
@@ -50,11 +52,13 @@ func (r *devRenderer) Event(e protocol.JobEvent) {
 	case *protocol.SidecarOutput:
 		con.Out(out.Paint(ev.Name, out.fg(devColour(ev.Name))) + out.Dim(" │ ") + ev.Line)
 	case *protocol.Note:
-		con.Err(errT.Dim(ev.Text))
+		for _, l := range r.held.note(ev, r.o.Verbose) {
+			con.Err(errT.Dim(l))
+		}
 	case *protocol.Plan:
 		r.failed = map[string]bool{}
 	case *protocol.DiagnosticEvent:
-		if ev.Diagnostic.Severity == protocol.SeverityError || ev.Diagnostic.Severity == protocol.SeverityWarning {
+		if humanSees(ev.Diagnostic.Severity, r.o.Verbose) {
 			con.Err(RenderDiagnostic(errT, ev.Member, ev.Step, ev.Diagnostic)...)
 		}
 	case *protocol.StepFinished:
@@ -83,6 +87,9 @@ func (r *devRenderer) Finish(outcome *protocol.JobOutcome, err error) int {
 	defer r.mu.Unlock()
 	r.done = true
 	con := r.o.Console
+	for _, l := range r.held.settle(outcome) {
+		con.Err(con.ErrTheme().Dim(l))
+	}
 	byUser := r.o.Interrupted != nil && r.o.Interrupted()
 	switch {
 	case err != nil && (byUser || errors.Is(err, context.Canceled)):

@@ -219,6 +219,7 @@ type tsHost struct {
 	t      *testing.T
 	cmd    *exec.Cmd
 	conn   *rpc.Conn
+	in     *os.File // its stdin
 	stderr *lockedBuf
 	n      int
 	mu     sync.Mutex
@@ -305,7 +306,7 @@ func startTSHost(t *testing.T, heapMiB int, env ...string) *tsHost {
 		h.mu.Unlock()
 	}))
 	mux.Register("worker/report", rpc.Notification(func(context.Context, protocol.WorkerReport) {}))
-	h.conn = rpc.NewConn(out, in, rpc.Options{Handler: mux})
+	h.conn, h.in = rpc.NewConn(out, in, rpc.Options{Handler: mux}), in
 	t.Cleanup(func() { h.stop(in) })
 	var hello protocol.WorkerHelloResult
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -329,10 +330,26 @@ const tsHostStopWait = 30 * time.Second
 // stdout's read end waits for the read pending on it, and when the cancel that is to end that
 // read misses (the read starts just after it) the close waits for a host that, its stdin still
 // open, never exits (JK-KKGTF). A step that does not end fails the test, saying what it waited
-// on, with the end of the host's stderr.
+// on, with the end of the host's stderr. A failed test says how its host ended.
 func (h *tsHost) stop(in *os.File) {
 	t := h.t
-	var stuck []string
+	how, stuck := h.end(in)
+	if len(stuck) > 0 {
+		t.Errorf("stopping the TypeScript host: %s; the end of its stderr:\n%s", strings.Join(stuck, "; "), tail(h.stderr.String(), 40))
+	} else if t.Failed() {
+		t.Logf("%s; its stderr:\n%s", how, h.stderr.String())
+	}
+}
+
+// end is stop's steps: how the host ended (its exit status or signal, and whether it went before it
+// was asked to), and the steps that did not end.
+func (h *tsHost) end(in *os.File) (how string, stuck []string) {
+	when := "the host ended when it was stopped"
+	select {
+	case <-h.conn.Done():
+		when = "the host was gone before it was stopped"
+	default:
+	}
 	go func() { _ = in.Close() }()
 	waited := make(chan error, 1)
 	go func() { waited <- h.cmd.Wait() }()
@@ -354,9 +371,29 @@ func (h *tsHost) stop(in *os.File) {
 	}
 	go func() { _ = h.conn.Close() }()
 	if len(stuck) > 0 {
-		t.Errorf("stopping the TypeScript host: %s; the end of its stderr:\n%s", strings.Join(stuck, "; "), tail(h.stderr.String(), 40))
-	} else if t.Failed() {
-		t.Logf("host stderr:\n%s", h.stderr.String())
+		return when, stuck // Wait may still be writing the state
+	}
+	return fmt.Sprintf("%s (pid %d: %s)", when, h.cmd.Process.Pid, h.cmd.ProcessState), nil
+}
+
+// A host that dies in the middle of a request leaves its exit status for the failure to name: its
+// stderr is empty when something else killed it.
+func TestTSHostSaysHowItEnded(t *testing.T) {
+	t.Parallel()
+	h := startTSHost(t, 128)
+	if err := h.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.conn.Call(context.Background(), "worker/trim", nil, &protocol.WorkerReport{}); err == nil {
+		t.Fatal("a killed host answered")
+	}
+	want := "signal: killed"
+	if runtime.GOOS == "windows" {
+		want = "exit status 1"
+	}
+	how, stuck := h.end(h.in)
+	if len(stuck) > 0 || !strings.Contains(how, "gone before it was stopped") || !strings.Contains(how, want) {
+		t.Errorf("a killed host ended: %q %q, want %q", how, stuck, want)
 	}
 }
 

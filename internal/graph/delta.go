@@ -99,14 +99,6 @@ func MapDeltaFile(path string, base *Graph) (*Graph, error) {
 	return g, nil
 }
 
-// ReadDelta is [MapDeltaFile] over bytes in memory.
-func ReadDelta(data []byte, base *Graph) (*Graph, error) {
-	if base == nil || base.ov != nil || !base.hasSum {
-		return nil, fmt.Errorf("%w: a delta lies over a plain snapshot", ErrSnapshot)
-	}
-	return readDelta(data, base)
-}
-
 func readDelta(data []byte, base *Graph) (*Graph, error) {
 	if len(data) < deltaHeader || !bytes.Equal(data[:4], []byte(deltaMagic)) {
 		return nil, fmt.Errorf("%w: not a delta", ErrSnapshot)

@@ -24,7 +24,8 @@ import java.util.TreeSet;
  * Groovy one in a JVM of its own ({@link BuildLogicGroovyHost}), the Kotlin one in jk's shared
  * script host ({@link BuildLogicKtsHost}), with the bindings {@code projectDir} and {@code outDir}.
  * A script declares no inputs, so it is keyed, as under jk, on everything it could read: the
- * module's source and resource roots, its manifest and lock, and its own bytes. What it writes to
+ * module's source and resource roots, its manifest and lock, its environment ({@link ScriptEnv}) and
+ * its own bytes. What it writes to
  * {@code outDir} joins the compile: a {@code before-compile} script's as generated sources, an
  * {@code after-resources}, {@code after-compile} or {@code before-package} script's as files laid
  * below the classes (jk merged them into the classes before the jar). A script with the {@code jk:
@@ -69,6 +70,7 @@ final class BuildLogic {
             List<Object> compileInputs,
             List<Object> out)
             throws IOException {
+        ScriptEnv env = null;
         for (Path dir : BuildLogicToml.dirs(m.dir())) {
             String rel = m.dir()
                     .toAbsolutePath()
@@ -95,6 +97,16 @@ final class BuildLogic {
                     }
                 }
                 reads(m, picked, ins);
+                if (env == null) env = ScriptEnv.of(m.build(), m.dir());
+                Map<String, Object> spec = J.obj(
+                        "op",
+                        OP,
+                        "script",
+                        s.file().toAbsolutePath().toString(),
+                        "kind",
+                        s.kind().name(),
+                        "moduleDir",
+                        m.dir().toString());
                 Map<String, Object> a = J.obj(
                         "id",
                         id,
@@ -113,32 +125,24 @@ final class BuildLogic {
                         "toolchain",
                         toolchain,
                         "key",
-                        Planner.key(
-                                code,
-                                "script",
-                                s.kind().name(),
-                                "groovy",
-                                s.kind() == BuildLogicScripts.ScriptKind.GROOVY
-                                        ? BuildLogicGroovyHost.GROOVY_VER
-                                        : null),
+                        Planner.tookEnv(
+                                Planner.key(
+                                        code,
+                                        "script",
+                                        s.kind().name(),
+                                        "groovy",
+                                        s.kind() == BuildLogicScripts.ScriptKind.GROOVY
+                                                ? BuildLogicGroovyHost.GROOVY_VER
+                                                : null,
+                                        "env",
+                                        env.token()),
+                                "env",
+                                env.taken()),
                         "cost",
                         J.obj("childBytes", CHILD_BYTES),
                         "run",
-                        J.obj(
-                                "worker",
-                                J.obj(
-                                        "pool",
-                                        PackWorkerMain.POOL_JAVAC,
-                                        "spec",
-                                        J.obj(
-                                                "op",
-                                                OP,
-                                                "script",
-                                                s.file().toAbsolutePath().toString(),
-                                                "kind",
-                                                s.kind().name(),
-                                                "moduleDir",
-                                                m.dir().toString()))));
+                        J.obj("worker", J.obj("pool", PackWorkerMain.POOL_JAVAC, "spec", spec)));
+                env.apply(a, ins, spec);
                 if (s.always()) a.put("cacheable", false);
                 out.add(a);
                 compileInputs.add(J.obj(
@@ -188,12 +192,21 @@ final class BuildLogic {
         Files.createDirectories(outDir);
         Path script = Path.of(J.str(spec, "script", ""));
         Path moduleDir = Path.of(J.str(spec, "moduleDir", J.str(x.params, "cwd", ".")));
+        Map<String, String> env = ScriptEnv.of(x, spec);
         String log;
         try {
             log = BuildLogicScripts.ScriptKind.KTS.name().equals(J.str(spec, "kind", ""))
-                    ? BuildLogicKtsHost.evaluate(script, moduleDir, outDir, () -> false)
-                    : BuildLogicGroovyHost.evaluate(script, moduleDir, outDir, () -> false, groovyJars(x));
+                    ? BuildLogicKtsHost.evaluate(
+                            script,
+                            moduleDir,
+                            outDir,
+                            env,
+                            x::cancelled,
+                            waits -> x.event("label", J.obj("text", waits)))
+                    : BuildLogicGroovyHost.evaluate(script, moduleDir, outDir, env, x::cancelled, groovyJars(x));
         } catch (Exception e) {
+            // The job's cancel ended the script: that is no failure of the script's to report.
+            if (x.cancelled()) return new PackWorkerMain.Outcome("cancelled", 130, List.of(), 0);
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             x.event(
                     "diagnostic",

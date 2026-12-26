@@ -114,8 +114,11 @@ func TestTwoJobsFitTheThirdQueuesAndIsAdmittedWhenOneFinishes(t *testing.T) {
 	if v := verdict(t, third); v != Admitted {
 		t.Fatal(v)
 	}
-	if a.AdmittedCount() != 2 || a.Counts().Waits != 1 {
-		t.Fatalf("admitted %d counts %+v", a.AdmittedCount(), a.Counts())
+	a.mu.Lock()
+	admitted := len(a.admitted)
+	a.mu.Unlock()
+	if admitted != 2 || a.Counts().Waits != 1 {
+		t.Fatalf("admitted %d counts %+v", admitted, a.Counts())
 	}
 }
 

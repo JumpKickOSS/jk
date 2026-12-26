@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/srctree"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -79,7 +80,7 @@ type sourceRoot struct {
 
 type sourceRule struct {
 	ext              []string
-	include, exclude [][]pathSeg
+	include, exclude []srctree.Glob
 }
 
 // sourceRoots is every source root the members named, by its path: what holds a file is found by
@@ -88,9 +89,9 @@ func (st *wsState) sourceRoots() map[string][]sourceRoot {
 	if st.rootIdx != nil {
 		return st.rootIdx
 	}
-	globs := func(gs []string) (out [][]pathSeg) {
+	globs := func(gs []string) (out []srctree.Glob) {
 		for _, g := range gs {
-			out = append(out, compileGlob(g))
+			out = append(out, srctree.CompileGlob(g))
 		}
 		return out
 	}
@@ -120,7 +121,7 @@ func (sr sourceRoot) takes(r, p string) bool {
 		rel = strings.TrimPrefix(p, r+"/")
 	}
 	segs := strings.Split(rel, "/")
-	hit := func(g []pathSeg) bool { return segsMatch(g, segs) }
+	hit := func(g srctree.Glob) bool { return g.Match(segs) }
 	governed := false
 	for _, f := range sr.rules {
 		if len(f.ext) > 0 && !slices.ContainsFunc(f.ext, func(x string) bool { return strings.HasSuffix(p, x) }) {

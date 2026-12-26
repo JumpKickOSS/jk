@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.KspProcessors;
 import cc.jumpkick.host.ChildEnv;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.jdk.JdkFingerprint;
@@ -39,7 +40,7 @@ final class KspRound {
         Path resourcesOut = x.output("resources");
         List<Path> processorPath = x.inputs("processorpath");
         KspProcessors.Split split = KspProcessors.split(processorPath);
-        Path work = Files.createTempDirectory("jk-ksp-");
+        Path work = HostTemp.directory("ksp");
         try {
             for (Path d : List.of(kotlinOut, javaOut, classesOut, resourcesOut)) {
                 PathUtil.deleteRecursively(d);

@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/pack"
@@ -237,6 +236,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		p.log.Warn("cannot mark the output tree", "workspace", loc.Root, "err", err)
 	}
 	w, mgr := e.current()
+	for _, f := range w.Foreign {
+		emit(&protocol.DiagnosticEvent{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: CodeForeignManifest, Message: f.String()}})
+	}
 	env := newJobEnv(maps.Clone(job.Request.Env), p.cfg.Env())
 	// What is held secret grows with what the job knows of its workspace, before a pack is asked
 	// about it: the masks, the planning answers and the runs, the early ones too, share the set.
@@ -408,11 +410,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if ls.lock != nil {
 		bind.pins = ls.lock.Toolchains
 	}
-	ctx = bind.warmCatalogs(ctx, mgr, members)
 	procs := newProcGroup()
 	job.SetControl(procs.control)
 	defer job.SetControl(nil)
-	fetcher := &packageFetcher{p: p, offline: req.Offline, creds: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: newCredsAsker(mgr)}
+	fetcher := &packageFetcher{p: p, offline: req.Offline, logins: p.loginsOf(mgr)}
 	// A member's compiles may run while the rest of the resolve downloads (pack.Early): on this
 	// job's scheduler, leases and context; the plan's own schedule takes them over.
 	var early *pack.Early
@@ -444,16 +445,55 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	releases := v.Checkout != "" && effect != takesBack
 	var plan *pack.Plan
+	var imgs *images // a jk image job's
+	if verb == "image" {
+		imgs = p.newImages(ctx, w, mgr, req, picked, env.vars)
+		more, err := imgs.takes() // what goes into an image is built with it
+		if err != nil {
+			return configFailure(emit, err), nil
+		}
+		if ids = w.Graph().Closure(append(slices.Clone(ids), more...)); len(more) > 0 {
+			if members, bind.requests, err = packMembers(w, ids, func(protocol.JobEvent) {}); err != nil {
+				return configFailure(emit, err), nil
+			}
+		}
+	}
 	for round := 0; ; round++ {
 		// jk lock -F asks every pack again: no resolution is answered from the plan cache.
-		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
+		var planner pack.ImagePlanner
+		if imgs != nil {
+			imgs.w = w
+			planner = imgs
+		}
+		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Images: planner, Members: members, Request: &req, Bind: bind,
 			Locks: locks, ResolveModes: modes, Update: req.Update, Moving: moving, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
 			Repair:  wholeLock,
 			NoCache: verb == "lock" && req.Force, Early: early, Want: wanted()})
+		if err == nil && round <= 8 && bind.takeNeeds(plan) {
+			continue
+		}
 		if err == nil && round <= 8 && bind.fetchStaged(plan) {
 			// The plan runs a stage whose toolchain role nothing installed satisfied (the
 			// tests' own JDK): plan again with it downloaded and bound.
 			continue
+		}
+		if err == nil && round <= 8 {
+			// A planned action takes in what a member nobody selected builds: plan again with it, for
+			// that output alone (its tests and checks are not what was asked for).
+			more, err2 := builtOutside(ctx, mgr, w, plan)
+			if err2 != nil {
+				return protocol.JobOutcome{}, err2
+			}
+			if len(more) > 0 {
+				if want = wanted(); len(want) == 0 {
+					want = ids
+				}
+				ids = w.Graph().Closure(append(slices.Clone(ids), more...))
+				if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
+					return configFailure(emit, err2), nil
+				}
+				continue
+			}
 		}
 		if err == nil {
 			// A release is made only from the lock its commit holds (lockState.held). A verb that
@@ -476,7 +516,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			// A member builds a project outside the workspace from source: include it, and plan
 			// again with its members, the lock read for the workspace that holds them.
 			srcs := &sourceFetch{lock: ls.lock, update: freshen, names: req.Update, held: pe.HeldIncludes,
-				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources}
+				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources,
+				warn: func(s string) {
+					r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:submodules", Message: s})
+				}}
 			w2, err2 := p.include(ctx, e, w, pe.Includes, srcs)
 			if err2 == nil && w2 == w {
 				// Included already, yet asked for again: the pack found none of its members.
@@ -500,6 +543,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			if ls.lock != nil {
 				bind.pins = ls.lock.Toolchains
 			}
+			continue
+		}
+		if err != nil && round <= 8 && errors.As(err, &pe) && pe.Planned != nil && bind.takeNeeds(pe.Planned) {
+			// A pack's plan needs a toolchain only this verb does, and says as an error what is
+			// wrong without it: bound, the error goes.
 			continue
 		}
 		if err != nil && round <= 8 && errors.As(err, &pe) && pe.Planned != nil && bind.fetchStaged(pe.Planned) {
@@ -622,6 +670,14 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		}
 		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
 	}
+	if imgs != nil {
+		for _, l := range imgs.rode {
+			emit(&protocol.Note{Text: l})
+		}
+	}
+	for _, d := range p.unbuiltEmbeds(ctx, mgr, w, plan) {
+		r.diagnostic("", "", d)
+	}
 	plan.TracePackages()
 	phases.Mark("plan", planStart, "actions", len(plan.Actions), "reused", plan.Reused, "asked", plan.Asked, "planCacheEntries", mgr.PlanCacheStats().Entries)
 	label := fmt.Sprintf("%s in %d ms", plural(len(plan.Actions), "action"), since(planStart))
@@ -641,7 +697,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Note{Text: "finishing what started while the dependencies downloaded: " + strings.Join(left, ", ") + more})
 	}
 	early.Wait()
-	p.prefetchPackages(ctx, plan, fetcher)
+	p.prefetchPackages(pack.WithJobEnv(ctx, env.vars), plan, fetcher)
 	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Secrets: held, Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
 		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root), ContainerTimes: p.containerTimes(w.Root),
@@ -679,8 +735,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	out = r.outcome(ctx, res)
 	if out.Status == protocol.JobSucceeded && asked != nil && !r.ranTests() {
-		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked), Code: "core:test-selection"})
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked, r.skippedFor()), Code: "core:test-selection"})
 		out.Status, out.ExitCode, out.Errors, out.Noop = protocol.JobFailed, protocol.ExitConfig, r.errorCount(), ""
+	}
+	if imgs != nil && out.Status == protocol.JobSucceeded {
+		imgs.say(x.Outputs, r)
 	}
 	if verb == "run" && out.Status == protocol.JobSucceeded {
 		cmd, err := program(plan, restrict, x.Outputs, func(token string) string {
@@ -819,6 +878,10 @@ func packMembers(w *workspace.Workspace, ids []string, emit func(protocol.JobEve
 }
 
 // configFailure is a job refused for its project input: the error as a located diagnostic, exit 2.
+// CodeForeignManifest is the warning that a workspace file above the project belongs to another user
+// and was left aside.
+const CodeForeignManifest = "core:foreign-manifest"
+
 func configFailure(emit func(protocol.JobEvent), err error) protocol.JobOutcome {
 	d := protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:config"}
 	var fe formRefusal

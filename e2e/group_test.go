@@ -79,6 +79,10 @@ include = ["gamma"]
 			t.Errorf("build at the group root: no %q in\n%s", want, r)
 		}
 	}
+	// A verb with no -p names the option it has.
+	if r := e.jk(root, "clean"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "gamma: does not compile yet (jk clean --members gamma runs there)") {
+		t.Errorf("clean at the group root: %s", r)
+	}
 	if a, b := strings.Index(out, "libs/alpha"), strings.LastIndex(out, "libs/beta"); a < 0 || b < a {
 		t.Errorf("members not run in the root's order:\n%s", r)
 	}

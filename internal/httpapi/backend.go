@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+
+	"jumpkick.build/jk/internal/srctree"
 )
 
 // The daemon satisfies these interfaces; the server holds whichever it is given and answers 501
@@ -76,6 +78,14 @@ type IdeModels interface {
 	IdeModel(ctx context.Context, params json.RawMessage) (json.RawMessage, error)
 }
 
+// Files opens the source files of a workspace this daemon knows, for the file viewer.
+type Files interface {
+	// Files opens the tree at dir, a workspace's root as its history names it. A directory the
+	// daemon ran nothing in, or one that is gone, is code -32009, whatever is on disk there: a
+	// request does not choose what is served.
+	Files(ctx context.Context, dir string) (*srctree.Tree, error)
+}
+
 // HistoryQuery selects build records, newest first.
 type HistoryQuery struct {
 	Dir    string // only runs in this checkout (absolute path); empty for all
@@ -84,35 +94,28 @@ type HistoryQuery struct {
 	Limit  int    // at most this many (the server clamps it to 1..500, default 200)
 }
 
+// DetailsQuery selects a page of a run's transcript, counted from its newest event.
+type DetailsQuery struct {
+	Types    []string // event types; empty for the journal's own default, "*" for every one
+	Tail     int      // at most this many events; 0 for the journal's own default and limit
+	Next     int      // how many of the newest matching events to pass over
+	MaxBytes int      // budget for the events answered; 0 for the journal's own default
+}
+
 // History reads the journal: build records and their details transcripts.
 type History interface {
 	// History returns a JSON array of build records, newest first.
 	History(ctx context.Context, q HistoryQuery) (json.RawMessage, error)
 	// Record returns one build record by id (or build number as text). Unknown is code -32009.
 	Record(ctx context.Context, id string) (json.RawMessage, error)
-	// Details returns a record's details transcript and its media type (JSON lines, text).
-	Details(ctx context.Context, id string) (contentType string, body []byte, err error)
+	// Details returns a page of a record's details transcript (HistoryDetailsResult).
+	Details(ctx context.Context, id string, q DetailsQuery) (json.RawMessage, error)
 }
 
 // Config returns the effective machine configuration for the dashboard's Configuration panel:
 // `{path, parseError?, rows: [{key, default, value, overridden}]}`.
 type Config interface {
 	Config(ctx context.Context) (json.RawMessage, error)
-}
-
-// Toolchains lists the toolchain store: installed and pinned toolchains (`toolchain:<kind>:<identity>`).
-type Toolchains interface {
-	Toolchains(ctx context.Context) (json.RawMessage, error)
-}
-
-// Presence hears about dashboard tabs: each `/api/events` stream is one tab, named by the
-// `stream` of the `presence` frame it receives first; the tab posts how it stands (visible,
-// focused, last input, notification permission) to `/api/events/{stream}`. The daemon uses it to
-// pick where a decision is shown, and answers through [Server.DeliverTo].
-type Presence interface {
-	StreamOpened(stream string)
-	StreamReport(stream string, report json.RawMessage)
-	StreamClosed(stream string)
 }
 
 // Snapshotter stands in for missed history on a dashboard stream that cannot be replayed from the

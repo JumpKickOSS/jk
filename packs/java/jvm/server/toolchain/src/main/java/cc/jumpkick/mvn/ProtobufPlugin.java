@@ -30,8 +30,8 @@ import org.jspecify.annotations.Nullable;
  * protoc), {@code <protoSourceRoot>} or the {@code <sourceDirectories>} are {@code src}, the
  * {@code <excludes>} of the plugin and of its {@code compile} executions are {@code exclude}, a
  * {@code test-compile} execution's protos ({@code <protoTestSourceRoot>}, else {@code
- * src/test/proto}) are {@code test-src} (with {@code src = []} when the module has test protos
- * alone), and the
+ * src/test/proto}) are {@code test-src}, its {@code <excludes>} {@code test-exclude} (with {@code
+ * src = []} when the module has test protos alone), and the
  * protoc plugin the {@code compile-custom} goal runs (gRPC's) is the {@code [java.protobuf.<pluginId>]}
  * entry — {@code <pluginArtifact>}'s {@code group:artifact:version} as {@code plugin},
  * {@code <pluginParameter>}'s comma-separated items as {@code options} — and each of ascopes'
@@ -101,7 +101,7 @@ final class ProtobufPlugin {
                 : model.getProjectDirectory().toPath();
         List<Xpp3Dom> configs = PluginFacts.configurations(plugin);
         List<String> srcs = sourceRoots(configs, baseDir);
-        List<String> excludes = excludes(plugin);
+        List<String> excludes = excludes(plugin, GOALS);
         List<Path> protos = new ArrayList<>();
         if (baseDir != null) {
             for (String src : srcs) protos.addAll(protos(baseDir.resolve(src), excludes));
@@ -111,7 +111,8 @@ final class ProtobufPlugin {
         outputRoots.put(DEFAULT_OUTPUT, row);
         String output = value(configs, "outputDirectory");
         if (output != null) outputRoots.put(SourceTreePlugins.moduleRelative(output, baseDir), row);
-        List<String> testSrcs = testSourceRoots(plugin, baseDir);
+        List<String> testExcludes = excludes(plugin, TEST_GOALS);
+        List<String> testSrcs = testSourceRoots(plugin, baseDir, testExcludes);
         if (protos.isEmpty() && testSrcs.isEmpty()) return new Mapped(null, outputRoots, Set.of());
 
         Map<String, Object> values = new LinkedHashMap<>();
@@ -126,6 +127,7 @@ final class ProtobufPlugin {
         }
         if (!testSrcs.isEmpty()) values.put("test-src", testSrcs.size() == 1 ? testSrcs.getFirst() : testSrcs);
         if (!excludes.isEmpty()) values.put("exclude", excludes);
+        if (!testSrcs.isEmpty() && !testExcludes.isEmpty()) values.put("test-exclude", testExcludes);
         ReplacerPlugin.Mapped replacer = ReplacerPlugin.map(model, mainOutputRoots(plugin, baseDir), baseDir, report);
         if (!replacer.replace().isEmpty()) values.put("replace", replacer.replace());
         Map<String, Map<String, Object>> plugins = new LinkedHashMap<>(protocPlugins(plugin, configs, report));
@@ -279,10 +281,10 @@ final class ProtobufPlugin {
     /**
      * The module-relative roots of the test protos a {@code test-compile} (xolstice) or {@code
      * generate-test} (ascopes) execution compiles: its {@code <protoTestSourceRoot>}, else Maven's
-     * {@code src/test/proto}; only roots holding a {@code .proto} file, so a test goal over nothing
-     * writes no {@code test-src}.
+     * {@code src/test/proto}; only roots holding a {@code .proto} file no exclude names, so a test
+     * goal over nothing writes no {@code test-src}.
      */
-    private static List<String> testSourceRoots(Plugin plugin, @Nullable Path baseDir) {
+    private static List<String> testSourceRoots(Plugin plugin, @Nullable Path baseDir, List<String> excludes) {
         Set<String> roots = new LinkedHashSet<>();
         for (PluginExecution execution : plugin.getExecutions()) {
             if (execution.getGoals().stream().noneMatch(TEST_GOALS::contains)) continue;
@@ -294,7 +296,7 @@ final class ProtobufPlugin {
         }
         List<String> out = new ArrayList<>();
         for (String root : roots) {
-            if (baseDir != null && !protos(baseDir.resolve(root), List.of()).isEmpty()) out.add(root);
+            if (baseDir != null && !protos(baseDir.resolve(root), excludes).isEmpty()) out.add(root);
         }
         return out;
     }
@@ -333,17 +335,17 @@ final class ProtobufPlugin {
     }
 
     /**
-     * The {@code <excludes>} the main protos compile under: the plugin's own configuration and
-     * that of every execution running the {@code compile} or {@code compile-custom} goal, in
-     * declaration order without repeats. Each is a root-relative glob as {@code [java.protobuf] exclude}
-     * reads it.
+     * The {@code <excludes>} the main protos ({@link #GOALS}) or the test protos ({@link
+     * #TEST_GOALS}) compile under: the plugin's own configuration and that of every execution running
+     * one of {@code goals}, in declaration order without repeats. Each is a root-relative glob as
+     * {@code [java.protobuf] exclude} and {@code test-exclude} read it.
      */
-    private static List<String> excludes(Plugin plugin) {
+    private static List<String> excludes(Plugin plugin, Set<String> goals) {
         List<Xpp3Dom> configs = new ArrayList<>();
         if (plugin.getConfiguration() instanceof Xpp3Dom dom) configs.add(dom);
         for (PluginExecution execution : plugin.getExecutions()) {
-            boolean main = execution.getGoals().stream().anyMatch(GOALS::contains);
-            if (main && execution.getConfiguration() instanceof Xpp3Dom dom) configs.add(dom);
+            boolean runs = execution.getGoals().stream().anyMatch(goals::contains);
+            if (runs && execution.getConfiguration() instanceof Xpp3Dom dom) configs.add(dom);
         }
         Set<String> excludes = new LinkedHashSet<>();
         for (Xpp3Dom config : configs) {

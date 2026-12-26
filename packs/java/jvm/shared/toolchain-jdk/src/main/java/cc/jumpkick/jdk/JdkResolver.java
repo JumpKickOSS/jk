@@ -4,7 +4,6 @@ package cc.jumpkick.jdk;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -19,12 +18,6 @@ import java.util.Optional;
  * <vendor>-<major>} pointer, so a patch pin would fight its aggressive point-release upgrades.
  */
 public final class JdkResolver {
-
-    private final JdkRegistry registry;
-
-    public JdkResolver(JdkRegistry registry) {
-        this.registry = Objects.requireNonNull(registry, "registry");
-    }
 
     /**
      * Enforce the {@code <vendor>-<major>} pin format. Returns the trimmed spec; throws {@link

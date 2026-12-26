@@ -76,7 +76,7 @@ kept="${JK_RELEASE_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/jk-release}/served"
 bucket="${JK_RELEASE_BUCKET:-jumpkick}"
 base="${JK_RELEASES_URL:-https://jumpkick.build/releases}"
 base="${base%/}"
-keys="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
+keys=$(scripts/release/keys.sh)
 [ -n "$keys" ] || { echo "upload-site.sh: no trusted key (install.sh's BUILTIN_KEYS is empty)" >&2; exit 1; }
 export JK_RELEASE_KEYS="$keys"
 die() { echo "upload-site.sh: $*" >&2; exit 1; }

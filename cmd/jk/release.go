@@ -289,17 +289,17 @@ func (g gitRunner) exec(args ...string) (string, string, error) {
 	}
 	cmd := proc.CommandContext(ctx, "git", append([]string{"-C", g.dir}, args...)...)
 	cmd.Env = g.env
-	if g.apart {
-		proc.OwnGroup(cmd)
-	} else {
-		cmd.Cancel = func() error {
-			return cmd.Process.Signal(syscall.SIGTERM) // never on Windows (interruptHold.waits)
-		}
-	}
 	// A hook or a filter may leave a process behind that keeps git's output open.
 	cmd.WaitDelay = 2 * time.Second
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	if g.apart {
+		err := proc.RunGroup(cmd)
+		return out.String(), errb.String(), err
+	}
+	cmd.Cancel = func() error {
+		return cmd.Process.Signal(syscall.SIGTERM) // never on Windows (interruptHold.waits)
+	}
 	err := cmd.Run()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil
@@ -621,13 +621,11 @@ func (c *client) publishTag(ctx context.Context, inv *args.Invocation, git gitRu
 	safe := regexp.MustCompile(`[^A-Za-z0-9._-]`).ReplaceAllString(tag, "_")
 	checkout := filepath.Join(c.jkHome(), "cache", "release-checkouts", filepath.Base(top)+"-"+safe)
 	if err := os.MkdirAll(filepath.Dir(checkout), 0o755); err != nil {
-		fmt.Fprintln(c.stderr, "jk release: "+err.Error())
-		return tui.ExitFailure
+		return c.failAlone(inv, "Release", err.Error(), tui.ExitFailure)
 	}
 	_ = git.run("worktree", "remove", "--force", checkout)
 	if err := git.run("worktree", "add", "--detach", checkout, tag); err != nil {
-		fmt.Fprintln(c.stderr, "jk release: could not check out "+tag+" to publish it: "+err.Error())
-		return tui.ExitConfig
+		return c.failAlone(inv, "Release", "could not check out "+tag+" to publish it: "+err.Error(), tui.ExitConfig)
 	}
 	defer func() { _ = git.run("worktree", "remove", "--force", checkout) }()
 	rel, err := filepath.Rel(top, dir)

@@ -3,6 +3,10 @@ package cc.jumpkick.guard.eval;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.config.IoLedger;
+import cc.jumpkick.config.Request;
+import cc.jumpkick.guard.facts.FactsIndex;
+import cc.jumpkick.guard.schema.Lane;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -80,5 +84,30 @@ class TextFilesTest {
         assertThat(TextFiles.read(invalid)).as("not UTF-8 either").isNull();
         assertThat(TextFiles.sniff(Arrays.copyOf(bytes, TextFiles.SNIFF_BYTES))).isFalse();
         assertThat(TextFiles.sniff("plain".getBytes(StandardCharsets.UTF_8))).isTrue();
+    }
+
+    /** Within a request the lanes read one walk: a module's corpus is its part of the root's. */
+    @Test
+    void a_module_s_corpus_is_read_from_the_root_s(@TempDir Path dir) throws Exception {
+        Path root = dir.toAbsolutePath().normalize();
+        Path app = Files.createDirectories(root.resolve("app/src/main/java/p"));
+        Files.writeString(app.resolve("A.java"), "class A {}");
+        Files.writeString(root.resolve("app/jk.toml"), "name = \"app\"");
+        Files.writeString(root.resolve("README.md"), "x");
+        Path module = root.resolve("app");
+        EvalContext ctx = new EvalContext(
+                Lane.TREE, root, "", null, List.of(module), () -> FactsIndex.EMPTY, () -> null, List::of);
+        List<TextFiles.Entry> own = TextFiles.corpus(module);
+        Request.of(1, new IoLedger()).call(() -> {
+            TreeCorpus.scan(root);
+            assertThat(TextFiles.corpus(ctx, module)).isEqualTo(own).isNotEmpty();
+            assertThat(TextFiles.corpus(ctx, root)).isEqualTo(TextFiles.corpus(root));
+            // Another lane of the request walks nothing: a file written since is not of this run.
+            Files.writeString(app.resolve("Late.java"), "class Late {}");
+            EvalContext next = new EvalContext(
+                    Lane.TREE, root, "", null, List.of(module), () -> FactsIndex.EMPTY, () -> null, List::of);
+            assertThat(TextFiles.corpus(next, module)).isEqualTo(own);
+            return "";
+        });
     }
 }

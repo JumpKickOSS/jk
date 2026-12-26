@@ -82,6 +82,7 @@ func TestNodeTSAndJSAcceptance(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := acceptProject(t, seed, c.name, `"typecheck": "tsc --noEmit -p `+c.config+`", "test": "node --test"`, c.config, c.options, c.files)
 			r := e.jk(dir, "test", "-O", "jsonl")
 			if got := casesIn(t, r.stdout); r.code != 0 || !slices.Equal(got, []string{c.name + " " + c.test}) {
@@ -134,7 +135,7 @@ func TestNodeTSAndJSAcceptance(t *testing.T) {
 	}
 }
 
-// A TypeScript 7.0 package (the seed's ts fixture, 7.0.2) answers at the exact tier from its own
+// A TypeScript 7.0 package (the seed's ts fixture, 7.1.2) answers at the exact tier from its own
 // compiler's API (typescript/unstable/sync): every site bound, in the text and in -O jsonl, and
 // nothing in the answer says its facts stayed syntactic.
 func TestNodeTS7AnswersExact(t *testing.T) {

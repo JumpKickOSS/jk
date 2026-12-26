@@ -16,7 +16,6 @@ import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.TestJvm;
-import cc.jumpkick.util.KeychainSandbox;
 import cc.jumpkick.util.TestHomes;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -37,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * instead of the shell that ran {@code jk}. The sandbox redirects the product layout per module
  * for exactly that reason; the machine seed is the matching answer for tools on {@code PATH}.
  *
- * <p>So {@code JK_HOME}, {@code JK_JDKS_DIR}, {@code JK_M2_LOCAL} and {@code JK_KEYCHAIN_SANDBOX} point
+ * <p>So {@code JK_HOME}, {@code JK_JDKS_DIR} and {@code JK_M2_LOCAL} point
  * at the module's throwaway sandbox ({@link TestHomes}) and the temp root at that sandbox's slot, unless the module says
  * otherwise. The three roots with their own override — {@code JK_STATE_DIR}, {@code JK_STORE_DIR},
  * {@code JK_CACHE_DIR} — are pinned under that home too: {@link WorkerEnv} lets the engine's own
@@ -153,24 +152,11 @@ public final class TestEnv {
      * that needs the value keyed declares the name in {@code [test] env}.
      *
      * <p>A module that sets {@code JK_HOME} itself wins — the sandbox is a default, not an override.
+     *
+     * <p>Nothing is created: a plan asks what the environment is of every suite, most of which no
+     * run follows. {@link #launch} makes the sandbox.
      */
     public static WorkerEnv forModule(JkBuild project, Path moduleDir, BuildLayout layout) throws IOException {
-        return forModule(project, moduleDir, layout, true);
-    }
-
-    /**
-     * {@link #forModule} without seeding the sandbox store: the same environment for a caller that
-     * launches no suite into it and only asks what it is.
-     */
-    public static WorkerEnv forModuleUnseeded(JkBuild project, Path moduleDir, BuildLayout layout) throws IOException {
-        return forModule(project, moduleDir, layout, false);
-    }
-
-    /** The {@code TERM} every test JVM gets unless the module declares its own. */
-    static final String TERM = "dumb";
-
-    private static WorkerEnv forModule(JkBuild project, Path moduleDir, BuildLayout layout, boolean seed)
-            throws IOException {
         Path target = layout.moduleTargetDir();
         Map<String, String> out = new LinkedHashMap<>();
         // Caller's PATH/HOME/… first so a declared [test] env entry can still replace them.
@@ -185,15 +171,10 @@ public final class TestEnv {
         // shell runs the same. A module that needs the caller's declares TERM in [env].
         out.put("TERM", TERM);
         // Sandbox next so a declared value replaces it. The home and the temp root are outside the
-        // project (TestHomes). Prepared here — created and stamped as in use — so anything the
-        // build stages into it before the suite launches survives the reaper another module's
-        // preparation may run meanwhile.
-        Path sandboxHome = TestHomes.prepare(moduleDir);
-        Path m2 = sandboxM2(sandboxHome);
-        if (seed) warmStore(sandboxHome, m2);
-        // Created and emptied at launch, not here. The slot already exists,
-        // so its real spelling can be had now.
-        out.putAll(sandbox(sandboxHome, m2, TestHomes.tmpFor(moduleDir).toString()));
+        // project (TestHomes).
+        Path sandboxHome = TestHomes.pathFor(moduleDir);
+        out.putAll(sandbox(
+                sandboxHome, sandboxM2(sandboxHome), TestHomes.tmpFor(moduleDir).toString()));
         EnvConfig policy = project.build().env();
         out.putAll(WorkerEnv.declared(policy, moduleDir, target));
         Map<String, String> testEnv = TestEnvValues.resolve(
@@ -203,10 +184,34 @@ public final class TestEnv {
         return WorkerEnv.policy(policy).with(out);
     }
 
+    /** The {@code TERM} every test JVM gets unless the module declares its own. */
+    static final String TERM = "dumb";
+
+    /**
+     * The sandbox of the suite about to run in {@code moduleDir} under {@code env} ({@link
+     * #forModule}'s values): held first, so no reaper takes it, then created, stamped and warmed. To
+     * be closed when the suite's last JVM ended. A suite whose module names a home and a temp root
+     * of its own uses none.
+     */
+    public static TestHomes.Hold launch(Path moduleDir, Map<String, ?> env) throws IOException {
+        Path home = TestHomes.pathFor(moduleDir);
+        boolean homed = home.toString().equals(env.get(JK_HOME));
+        if (!homed && !TestHomes.tmpFor(moduleDir).toString().equals(env.get(TMPDIR))) return TestHomes.hold();
+        TestHomes.Hold hold = TestHomes.hold(TestHomes.slotFor(moduleDir));
+        try {
+            if (homed) warmStore(TestHomes.prepare(moduleDir), sandboxM2(home));
+            else TestHomes.prepareSlot(moduleDir);
+            return hold;
+        } catch (IOException | RuntimeException e) {
+            hold.close();
+            throw e;
+        }
+    }
+
     /**
      * The variables of the sandbox under {@code home}, whose local repository is {@code m2} and
      * whose temp root is {@code tmp}: the product layout, the temp root, the nested engine's
-     * listeners, the update policy, git's configuration and the keychain. Pure.
+     * listeners, the update policy and git's configuration. Pure.
      */
     static Map<String, String> sandbox(Path home, Path m2, String tmp) {
         Map<String, String> out = new LinkedHashMap<>();
@@ -232,10 +237,6 @@ public final class TestEnv {
         // makes lands in the sandbox.
         out.put(GIT_CONFIG_NOSYSTEM, "1");
         out.put(GIT_CONFIG_GLOBAL, home.resolve(GIT_CONFIG_FILE).toString());
-        // The OS keychain is the sandbox's: a login's secret goes to a file under the sandbox home,
-        // and a backend over the real Secret Service, macOS Keychain or Windows Credential Manager
-        // refuses, so no test reads, writes or deletes the credentials of whoever runs it.
-        out.put(KeychainSandbox.ENV, home.resolve(KeychainSandbox.DIR).toString());
         return out;
     }
 

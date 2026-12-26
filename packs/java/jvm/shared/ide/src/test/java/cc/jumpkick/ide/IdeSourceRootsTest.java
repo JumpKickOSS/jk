@@ -36,6 +36,30 @@ class IdeSourceRootsTest {
         assertThat(IdeSourceRoots.suites(tmp)).containsExactly("test", "integration");
     }
 
+    /** A fixtures root the member declares is a test root of the IDE too, with its resources. */
+    @Test
+    void a_declared_fixtures_root_is_a_test_root(@TempDir Path tmp) throws Exception {
+        Files.writeString(tmp.resolve("jk.toml"), """
+                name = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "t"
+                version = 25
+
+                [java.test]
+                fixtures = "src/testFixtures/java"
+                """);
+        for (String dir : List.of("src/main/java", "src/testFixtures/java", "src/testFixtures/resources")) {
+            Files.createDirectories(tmp.resolve(dir));
+            Files.writeString(tmp.resolve(dir).resolve("x"), "x");
+        }
+        assertThat(IdeSourceRoots.of(tmp).stream()
+                        .filter(IdeSourceRoots.Root::test)
+                        .map(IdeSourceRoots.Root::relative))
+                .contains("src/testFixtures/java", "src/testFixtures/resources");
+    }
+
     /** A class-pattern suite has no directory of its own, and is still a suite the IDE runs by name. */
     @Test
     void suites_include_class_pattern_suites(@TempDir Path tmp) throws Exception {

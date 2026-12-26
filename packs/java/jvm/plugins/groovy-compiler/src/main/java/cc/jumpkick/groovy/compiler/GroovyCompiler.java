@@ -2,6 +2,7 @@
 package cc.jumpkick.groovy.compiler;
 
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.Plugin;
@@ -14,7 +15,6 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.reflect.Field;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -256,6 +256,6 @@ public final class GroovyCompiler implements Plugin {
             spec.workDir.mkdirs();
             return spec.workDir;
         }
-        return Files.createTempDirectory("jk-groovyc-").toFile();
+        return HostTemp.directory("groovyc").toFile();
     }
 }

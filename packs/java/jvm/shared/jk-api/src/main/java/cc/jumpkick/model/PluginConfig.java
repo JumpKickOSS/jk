@@ -17,10 +17,9 @@ import java.util.Set;
  * plugins (JDK 17). This type is the front-end/engine model so {@code :jk-api} does not
  * depend on {@code :plugin-sdk}.
  *
- * @param secrets the resolved values of the schema's {@code secret = true} keys, by key ({@code
- *     signing.store-password} for one in a named group): never in {@link #values}, so never in a
- *     describe request, a config token or {@link #toString}; a step or packager of this plugin alone
- *     receives them
+ * @param secrets the environment variable each {@code secret = true} key of the schema names, by key
+ *     ({@code signing.store-password} for one in a named group). The value itself is in no model: a
+ *     step of this plugin reads it as it runs
  * @param env the caller's variables whose values stand in {@link #values} ({@code env:NAME} in a
  *     key that is no secret): a key made of the values says so
  */
@@ -47,7 +46,7 @@ public record PluginConfig(String id, Map<String, Object> values, Map<String, St
         return new PluginConfig(id, changed, secrets, env);
     }
 
-    /** The id and values; a secret shows by its key alone. */
+    /** The id and values, and which keys are secret. */
     @Override
     public String toString() {
         return "PluginConfig[id=" + id + ", values=" + values + ", secrets=" + secrets.keySet() + "]";
@@ -90,10 +89,6 @@ public record PluginConfig(String id, Map<String, Object> values, Map<String, St
         Object v = values.get(key);
         if (!(v instanceof Map<?, ?> m)) return Map.of();
         return (Map<String, Map<String, Object>>) m;
-    }
-
-    public long intValue(String key, long fallback) {
-        return values.get(key) instanceof Long l ? l : fallback;
     }
 
     /** A {@code string-map} key ({@code options = { a = "1" }}); empty when absent. */

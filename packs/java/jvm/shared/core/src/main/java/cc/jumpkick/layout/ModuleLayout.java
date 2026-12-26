@@ -158,6 +158,10 @@ public final class ModuleLayout {
             addIfDir(out, seen, moduleDir, "src/main/scala", Kind.SOURCE);
             addIfDir(out, seen, moduleDir, "src/main/resources", Kind.RESOURCE);
             addIfDir(out, seen, moduleDir, BuildBlock.DEFAULT_FIXTURES, Kind.TEST);
+            addIfDir(out, seen, moduleDir, "src/fixtures/kotlin", Kind.TEST);
+            addIfDir(out, seen, moduleDir, "src/fixtures/groovy", Kind.TEST);
+            addIfDir(out, seen, moduleDir, "src/fixtures/scala", Kind.TEST);
+            addIfDir(out, seen, moduleDir, "src/fixtures/resources", Kind.TEST_RESOURCE);
         }
         appendSuiteRoots(moduleDir, compact, seen, out);
         return List.copyOf(out);

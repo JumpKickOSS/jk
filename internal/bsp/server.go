@@ -96,13 +96,11 @@ func (a *Answers) Merge(b Answers) error {
 }
 
 // Job is a compile or test the server asks for: the members' directories, and for a test the
-// suite a suite target names.
+// suites to run in every one of them (none: each member's default tests).
 type Job struct {
-	Verb  string // "build" (compile, tests skipped) or "test"
-	Dirs  []string
-	Suite string
-	// Args are the client's arguments for a test (BSP TestParams.arguments).
-	Args []string
+	Verb   string // "build" (compile, tests skipped) or "test"
+	Dirs   []string
+	Suites []string
 }
 
 // Backend is what the server needs of jkd.
@@ -171,8 +169,9 @@ var errNull = errors.New("null")
 // gives build/exit (0 after build/shutdown, 1 without).
 func (s *Server) Serve(ctx context.Context) int {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer s.wg.Wait()
+	// The client is gone or done: its builds end with it, and their answers are not waited for by
+	// anyone.
+	defer func() { cancel(); s.wg.Wait() }()
 	for {
 		body, err := readFrame(s.in)
 		if err != nil {
@@ -323,6 +322,8 @@ type targetsParams struct {
 	} `json:"targets"`
 	OriginID  string   `json:"originId,omitempty"`
 	Arguments []string `json:"arguments,omitempty"`
+	// DataKind is the kind of a test request's data: a choice of test classes in a framework's words.
+	DataKind string `json:"dataKind,omitempty"`
 }
 
 func (p targetsParams) uris() []string {
@@ -470,26 +471,59 @@ func fileURI(path string) string {
 const suiteSep = "::"
 
 func (s *Server) run(ctx context.Context, a *Answers, method string, p targetsParams) (any, error) {
-	job := Job{Verb: "build", Args: p.Arguments}
+	verb := "build"
 	if method == "buildTarget/test" {
-		job.Verb = "test"
+		verb = "test"
+		// A choice of tests this server cannot make is refused: every test run in its place would
+		// answer another question.
+		if len(p.Arguments) > 0 || p.DataKind != "" {
+			return nil, &rpcError{Code: codeInvalidParams, Message: "jk bsp runs a test target whole: it takes no test arguments and no choice of classes. Ask for a suite's target, or run jk test --select <tests>"}
+		}
+	} else if len(p.Arguments) > 0 {
+		s.notify("build/logMessage", map[string]any{"type": 2, "originId": p.OriginID,
+			"message": "jk bsp compiles with the options of jk.toml; the arguments " + strings.Join(p.Arguments, " ") + " were not used"})
 	}
 	var targets []string
+	var plain []string              // the directories asked for whole, in the order asked
+	var suiteDirs []string          // those asked for by suite
+	suites := map[string][]string{} // a directory's suites
+	add := func(to []string, s string) []string {
+		if slices.Contains(to, s) {
+			return to
+		}
+		return append(to, s)
+	}
 	for _, t := range p.uris() {
 		dir, ok := a.Modules[t]
 		if !ok {
 			return nil, &rpcError{Code: codeInvalidParams, Message: "no target " + t}
 		}
 		if i := strings.LastIndex(t, suiteSep); i > 0 && strings.Contains(t[:i], "#") {
-			if job.Verb != "test" {
+			if verb != "test" {
 				return nil, &rpcError{Code: codeInvalidParams, Message: "a suite's target only tests: " + t}
 			}
-			job.Suite = t[i+len(suiteSep):]
-		}
-		if !slices.Contains(job.Dirs, dir) {
-			job.Dirs = append(job.Dirs, dir)
+			suiteDirs = add(suiteDirs, dir)
+			suites[dir] = add(suites[dir], t[i+len(suiteSep):])
+		} else {
+			plain = add(plain, dir)
 		}
 		targets = append(targets, t)
+	}
+	// A job runs the same suites in all its members: one for each different choice of them.
+	var jobs []Job
+	if len(plain) > 0 || len(suiteDirs) == 0 {
+		jobs = append(jobs, Job{Verb: verb, Dirs: plain})
+	}
+	bySuites := map[string]int{}
+	for _, dir := range suiteDirs {
+		slices.Sort(suites[dir])
+		key := strings.Join(suites[dir], "\x00")
+		if i, ok := bySuites[key]; ok {
+			jobs[i].Dirs = append(jobs[i].Dirs, dir)
+			continue
+		}
+		bySuites[key] = len(jobs)
+		jobs = append(jobs, Job{Verb: verb, Dirs: []string{dir}, Suites: suites[dir]})
 	}
 	byDir := map[string]string{}
 	for t, d := range a.Modules {
@@ -501,7 +535,7 @@ func (s *Server) run(ctx context.Context, a *Answers, method string, p targetsPa
 	found := map[key][]map[string]any{}
 	var order []key
 	var mu sync.Mutex
-	code, err := s.b.Run(ctx, job, func(ev protocol.DiagnosticEvent) {
+	on := func(ev protocol.DiagnosticEvent) {
 		d := ev.Diagnostic
 		if d.Location == nil || d.Location.File == "" {
 			return
@@ -514,15 +548,20 @@ func (s *Server) run(ctx context.Context, a *Answers, method string, p targetsPa
 			order = append(order, k)
 		}
 		found[k] = append(found[k], lspDiagnostic(d))
-	})
-	status := 1
-	switch {
-	case ctx.Err() != nil:
-		status = 3
-	case err != nil:
-		return nil, &rpcError{Code: codeInternal, Message: err.Error()}
-	case code != 0:
-		status = 2
+	}
+	status := 1 // the worst of the jobs'
+	for _, job := range jobs {
+		code, err := s.b.Run(ctx, job, on)
+		if ctx.Err() != nil {
+			status = 3
+			break
+		}
+		if err != nil {
+			return nil, &rpcError{Code: codeInternal, Message: err.Error()}
+		}
+		if code != 0 {
+			status = 2
+		}
 	}
 	// Publish what this run found, and clear what the last one reported and this one did not.
 	now := map[string][]string{}
@@ -579,7 +618,7 @@ func lspDiagnostic(d protocol.Diagnostic) map[string]any {
 	switch d.Severity {
 	case protocol.SeverityError:
 		sev = 1
-	case protocol.SeverityInfo:
+	case protocol.SeverityNotice, protocol.SeverityInfo:
 		sev = 3
 	}
 	out := map[string]any{

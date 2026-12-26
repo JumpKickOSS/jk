@@ -31,6 +31,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
@@ -77,8 +78,10 @@ class FactsExtractorTest {
 
     @Test
     void constants_are_the_owner_vocabulary_and_non_constants_are_not() throws IOException {
-        FactsIndex idx = new FactsIndex(Map.of(sample().name(), sample()), Map.of(), "");
-        assertThat(idx.constants(Sample.class.getName()))
+        Map<String, String> constants = new TreeMap<>();
+        for (FieldFacts f : sample().fields())
+            if (f.constantValue() != null) constants.put(f.name(), f.constantValue());
+        assertThat(constants)
                 .containsEntry("STEP", "compile-main")
                 .containsEntry("LIMIT", "3")
                 .containsEntry("NOT_PUBLIC", "hidden")
@@ -367,7 +370,6 @@ class FactsExtractorTest {
         // Stamps are local bookkeeping; the digest is about the classes only.
         assertThat(FactsFormat.digestOf(idx.withStamps(Map.of("y.class", "9:9"), "")))
                 .isEqualTo(digest);
-        assertThat(back.packageEdges()).containsKey("cc.jumpkick.guard.extract.fixture");
     }
 
     @Test

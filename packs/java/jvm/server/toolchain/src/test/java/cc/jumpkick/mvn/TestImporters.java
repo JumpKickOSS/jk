@@ -6,6 +6,7 @@ import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.repo.RepoMirrors;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -36,7 +37,16 @@ public final class TestImporters {
     /** {@link #over(Path, URI)} with {@code remote} answering the URLs a generator plugin's spec names. */
     public static PomImporter over(Path tempDir, URI repo, PomImporter.RemoteFile remote) {
         Cas cas = new Cas(tempDir.resolve("cache"));
-        return new PomImporter(RepoGroup.of(new MavenRepo("fixture", repo, new Http(), cas)), cas, remote);
+        return new PomImporter(over(RepoGroup.of(new MavenRepo("fixture", repo, new Http(), cas)), cas), remote);
+    }
+
+    /** {@code base} as the lock's repositories, a declared one asked ahead of it unless it is one of them. */
+    public static LockRepositories over(RepoGroup base, Cas cas) {
+        return declared -> base.withDeclaredAhead(declared.stream()
+                .filter(spec -> base.repos().stream().noneMatch(r -> r.baseUrl().equals(spec.url())))
+                .map(spec -> RepoMirrors.apply(new MavenRepo(spec.name(), spec.url(), new Http(), cas)
+                        .withPolicy(spec.releases(), spec.snapshots())))
+                .toList());
     }
 
     /** Maven-layout path of a POM under a repository root. */

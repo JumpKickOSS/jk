@@ -34,7 +34,7 @@ class JdkEnsureRequestEnvTest {
         Path root = Files.createDirectories(tmp.resolve("jdks"));
         Path project = Files.createDirectories(tmp.resolve("app"));
         Path javaHome = fakeJdk(tmp.resolve("elsewhere/temurin-21.0.5"));
-        SessionContext.install(SessionContext.current().withVariant(null, Map.of("JK_JDKS_DIR", root.toString())));
+        SessionContext.install(SessionContext.current().withClientEnv(Map.of("JK_JDKS_DIR", root.toString())));
 
         List<Path> withoutJavaHome = homes(Map.of("PATH", tmp.toString()), project);
         List<Path> withJavaHome = homes(Map.of("PATH", tmp.toString(), "JAVA_HOME", javaHome.toString()), project);

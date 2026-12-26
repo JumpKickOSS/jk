@@ -8,6 +8,10 @@
       "description": "member/read (jkd → pack, request).",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "root": {
           "type": "string",
           "minLength": 1,
@@ -37,7 +41,7 @@
         },
         "tables": {
           "type": "object",
-          "description": "The member's jk.toml subtrees for this pack, parsed by jkd, keyed by dotted name: the pack's own table and its subtrees under core tables (java, workspace.java, profiles.ci.java), and the neutral halves of what packs run (test, publish)."
+          "description": "The member's jk.toml subtrees for this pack, parsed by jkd, keyed by dotted name: the pack's own table and its subtrees under core tables (java, workspace.java, profiles.ci.java), and the neutral halves of what packs run (test, publish, format, image)."
         },
         "rootTables": {
           "type": "object",
@@ -56,6 +60,10 @@
             "$ref": "#/$defs/WorkspaceMember"
           },
           "description": "Every member of the workspace, this one included, so the pack can turn a manifest's reference to a sibling into a member id (dependsOn)."
+        },
+        "round": {
+          "type": "string",
+          "description": "The pass over the workspace's members this read is one of: the reads of one pass name the same, so a pack may keep under it what it reads of the other members. Absent: a read of its own."
         },
         "offline": {
           "type": "boolean",
@@ -100,6 +108,27 @@
       "required": [
         "member",
         "dir"
+      ],
+      "additionalProperties": false
+    },
+    "BuiltDir": {
+      "description": "A directory a member's build writes in the member's own tree.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative to the member's directory, slash-separated."
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What makes it, in the project's words, to follow \"made by\"."
+        }
+      },
+      "required": [
+        "dir",
+        "by"
       ],
       "additionalProperties": false
     },
@@ -198,6 +227,10 @@
       "description": "tool/resolve (client → jkd, and jkd → pack, request): a tool by what the user wrote (jkx <spec>, jk tool run <spec>), resolved to a program; jkd asks each pack that serves the method until one claims the spec.",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "spec": {
           "type": "string",
           "minLength": 1,
@@ -324,6 +357,13 @@
           },
           "description": "Filters narrowing sourceRoots: a file of the member under a root whose filters leave it out (and that no other root takes) no build compiles, as one under no root (a build's declared source excludes). Read only beside sourceRoots."
         },
+        "builds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuiltDir"
+          },
+          "description": "The directories of its own tree the member's build writes, when it has a build: how jkd tells that a file another member reads there is one that build makes."
+        },
         "includes": {
           "type": "array",
           "items": {
@@ -398,6 +438,14 @@
           "type": "string",
           "description": "The language level the member targets."
         },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The kind's features the install must have."
+        },
         "role": {
           "type": "string",
           "minLength": 1,
@@ -468,6 +516,10 @@
         },
         "offline": {
           "type": "boolean"
+        },
+        "force": {
+          "type": "boolean",
+          "description": "No list of versions the pack kept from before the request is believed (jk -F)."
         },
         "early": {
           "type": "boolean",
@@ -583,6 +635,11 @@
             "minLength": 1
           },
           "description": "Other http(s) URLs serving the same bytes, asked first in order (a public registry's mirror): the digest vouches for what they answer, the realm's login is not sent to them, and url is asked when none answers."
+        },
+        "unavailable": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why a file with no url has none, for a person (the registry it is locked to is blocked here). Absent, the pack plans offline."
         }
       },
       "required": [
@@ -652,6 +709,20 @@
         "contentType": {
           "type": "string",
           "description": "POST: the body's media type."
+        },
+        "ifNoneMatch": {
+          "type": "string",
+          "description": "GET: the ETag of the copy the pack holds; notModified answers that it is current."
+        },
+        "signed": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^([Aa]uthorization|[Xx]-[A-Za-z0-9-]+)$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "GET: the headers of a request the pack signed itself (an object store's): sent as they are, with no login of jkd's, past no redirect, and said in no error and no log."
         }
       },
       "required": [
@@ -672,6 +743,14 @@
         },
         "notFound": {
           "type": "boolean"
+        },
+        "notModified": {
+          "type": "boolean",
+          "description": "The copy ifNoneMatch names is still the document (HTTP 304): there is no file."
+        },
+        "etag": {
+          "type": "string",
+          "description": "The document's ETag, when the registry sends one."
         }
       },
       "additionalProperties": false
@@ -687,6 +766,10 @@
         "realm": {
           "type": "string",
           "description": "The credentials the upload needs, as PackageFile.realm (a repository id)."
+        },
+        "token": {
+          "type": "string",
+          "description": "The request or worker execution the upload serves, as FetchParams.token: jkd looks the login up with its job's environment, and refuses the upload when it is offline."
         },
         "path": {
           "type": "string",
@@ -708,6 +791,14 @@
             "bearer"
           ],
           "description": "Send the login as a bearer token: a token as stored, a username and password as the base64 of user:password."
+        },
+        "token": {
+          "type": "string",
+          "description": "The request or execution the upload serves, as FetchParams.token."
+        },
+        "root": {
+          "type": "string",
+          "description": "The root of the workspace the upload is for, as FetchParams.root."
         }
       },
       "required": [
@@ -765,9 +856,13 @@
       "additionalProperties": false
     },
     "CredsLookupParams": {
-      "description": "creds/lookup (jkd → pack, request; optional: the descriptor lists it): the login a request to url under realm needs, when jkd's own store holds none, from what the pack's ecosystem keeps logins in (its tool's settings, environment variables by its naming, an OS keychain record). The pack answers only for an origin it may send that login to.",
+      "description": "creds/lookup (jkd → pack, request; optional: the descriptor lists it): the login a request to url under realm needs, when jkd's own store holds none, from what the pack's ecosystem keeps logins in (its tool's settings, environment variables by its naming). The pack answers only for an origin it may send that login to.",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in a creds/forge the pack sends to answer it."
+        },
         "root": {
           "type": "string",
           "minLength": 1,
@@ -786,6 +881,10 @@
             "type": "string"
           },
           "description": "The job's environment when jkd knows the job (the caller's shell), for logins named by variables."
+        },
+        "refused": {
+          "type": "boolean",
+          "description": "The registry refused (401, 403) the login the pack last answered: one a helper command prints is printed anew."
         }
       },
       "required": [
@@ -808,6 +907,102 @@
           "type": "string"
         }
       },
+      "additionalProperties": false
+    },
+    "CredsLoginParams": {
+      "description": "creds/login (pack → jkd, request): the login a request to url under realm is sent with (jkd's store, then the pack's own creds/lookup), for a client of the pack's that opens the registry itself while the pack plans. A stored login that may not be used is an error naming its file.",
+      "type": "object",
+      "properties": {
+        "realm": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    },
+    "CredsForgeParams": {
+      "description": "creds/forge (pack → jkd, request): the token jkd holds for a git forge at host, for a package registry the forge runs: from the job's environment, the forge's own command, then jk auth login's store.",
+      "type": "object",
+      "properties": {
+        "forge": {
+          "type": "string",
+          "minLength": 1
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": ["forge", "host"],
+      "additionalProperties": false
+    },
+    "JobEnvParams": {
+      "description": "job/env (pack → jkd, request): variables of the environment of the job or request token names, by name.",
+      "type": "object",
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "token": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": ["names"],
+      "additionalProperties": false
+    },
+    "JobEnvResult": {
+      "description": "The names that are set. unknown: jkd holds no environment for the call.",
+      "type": "object",
+      "properties": {
+        "vars": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "unknown": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "FetchErrorData": {
+      "description": "error.data of a fetch/get or fetch/put the registry refused: the HTTP status it answered. An error without it is one no registry answered.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "login": {
+          "type": "string",
+          "description": "For a 401 or 403: which login jkd sent, or why it sent none. Never the login itself."
+        }
+      },
+      "required": ["status"],
       "additionalProperties": false
     }
   }

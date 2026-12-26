@@ -46,7 +46,6 @@ var (
 	modeQuiet = outMode{name: "plain -q", args: []string{"--no-ansi", "-q"}}
 	modeJSONL = outMode{name: "jsonl", args: []string{"-O", "jsonl"}}
 	modePipe  = outMode{name: "pipe"} // no flag: a pipe is plain
-	allModes  = []outMode{modeANSI, modePlain, modeJSONL}
 	// humanModes are the modes a golden pins: a person's, at a terminal and in plain output.
 	humanModes = []outMode{modeANSI, modePlain}
 )
@@ -78,11 +77,20 @@ func newGolden(t *testing.T, e *env, name string, paths ...string) *golden {
 		k, v, _ := strings.Cut(p, "=")
 		g.sub(v, "<"+k+">")
 	}
+	quietDisk(t, e)
 	g.sub(e.home, "<JK_HOME>")
 	g.sub(e.user, "<USER>")
 	g.sub(filepath.Dir(e.home), "<TMP>")
 	g.sub(os.TempDir(), "<TMP>")
 	return g
+}
+
+// quietDisk keeps the low-disk warning out of e's runs, however little room this machine has: its
+// home remembers a warning given with a byte free, and another comes only when free space falls
+// under the last one's (pipeline's spaceCheck, whose tests hold the warning itself).
+func quietDisk(t *testing.T, e *env) {
+	t.Helper()
+	writeFile(t, filepath.Join(e.home, "cache", ".disk-low"), `{"since":"2026-01-01T00:00:00Z","warnedFree":1}`+"\n")
 }
 
 func (g *golden) sub(path, placeholder string) {

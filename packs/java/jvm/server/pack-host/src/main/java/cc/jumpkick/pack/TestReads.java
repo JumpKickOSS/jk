@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -219,11 +220,13 @@ final class TestReads {
         }
         List<Object> paths = new ArrayList<>();
         Set<Path> dirs = new TreeSet<>();
+        Path root = workspace.toAbsolutePath().normalize();
+        Map<Path, Boolean> outputs = new HashMap<>();
         for (Path f : new TreeSet<>(files)) {
             Path abs = f.toAbsolutePath().normalize();
             paths.add(abs.toString());
             Path parent = abs.getParent();
-            if (parent != null && SuiteReads.keysListing(parent, workspace)) dirs.add(parent);
+            if (parent != null && SuiteReads.keysListing(parent, root, outputs)) dirs.add(parent);
         }
         List<Object> listings = new ArrayList<>();
         for (Path d : dirs) {

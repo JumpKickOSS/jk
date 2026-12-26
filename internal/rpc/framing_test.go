@@ -97,9 +97,6 @@ func TestLineWriterValuesAreOneLineEach(t *testing.T) {
 	if !strings.Contains(out, "<c>&") {
 		t.Errorf("HTML escaping should be off: %q", out)
 	}
-	if err := lw.WriteLine([]byte("{\n}")); err == nil {
-		t.Error("WriteLine accepted a newline")
-	}
 }
 
 func rawPretty() any {
@@ -171,11 +168,11 @@ func TestAHugeLinesBufferIsLetGo(t *testing.T) {
 	<-next
 
 	lw := NewLineWriter(io.Discard)
-	if err := lw.WriteLine([]byte(strings.Repeat("x", huge))); err != nil {
+	if err := lw.WriteValue(strings.Repeat("x", huge)); err != nil {
 		t.Fatal(err)
 	}
 	if n := lw.buf.Cap(); n > keepBuffer {
-		t.Errorf("a writer holds %d bytes after a raw line", n)
+		t.Errorf("a writer holds %d bytes after a huge value", n)
 	}
 }
 

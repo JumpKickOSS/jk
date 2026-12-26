@@ -448,11 +448,12 @@ func sameRepository(ctx context.Context, root, ws, since string, env []string) s
 	top := func(dir string) string {
 		cmd := proc.CommandContext(ctx, "git", "rev-parse", "--show-toplevel")
 		cmd.Dir, cmd.Env = dir, env
-		out, err := cmd.Output()
-		if err != nil {
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		if proc.RunGroup(cmd) != nil {
 			return ""
 		}
-		return filepath.Clean(strings.TrimSpace(string(out)))
+		return filepath.Clean(strings.TrimSpace(out.String()))
 	}
 	if t := top(root); t != "" && t == top(ws) {
 		return since
@@ -509,7 +510,10 @@ func changedFiles(ctx context.Context, root, since string, env []string) ([]stri
 		cmd.Dir, cmd.Env = root, env
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
-		if err := cmd.Run(); err != nil {
+		if err := proc.RunGroup(cmd); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err() // cancelled: git said nothing about the repository
+			}
 			// git's first line says what went wrong; a usage screen may follow it.
 			msg, _, _ := strings.Cut(strings.TrimSpace(errb.String()), "\n")
 			if msg == "" {
@@ -520,6 +524,9 @@ func changedFiles(ctx context.Context, root, since string, env []string) ([]stri
 		return nonBlankLines(out.String()), nil
 	}
 	if _, err := git("rev-parse", "--git-dir"); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, notARepository(root, err)
 	}
 	var out []string

@@ -1,0 +1,172 @@
+/* Class names are read from src/ alone. */
+@import 'tailwindcss' source('.');
+/* The one typeface. Its other alphabets are fetched by nobody, so they are not built in. */
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+@import '@fontsource/jetbrains-mono/latin-600.css';
+@import '@fontsource/jetbrains-mono/latin-700.css';
+@import '@fontsource/jetbrains-mono/latin-ext-400.css';
+@import '@fontsource/jetbrains-mono/latin-ext-500.css';
+@import '@fontsource/jetbrains-mono/latin-ext-600.css';
+@import '@fontsource/jetbrains-mono/latin-ext-700.css';
+
+/*
+ * The look of the terminal's Jk Dark theme, as the only colours, sizes and corners there are: the
+ * scales Tailwind brings are off. A colour says how something stands (ok, error, run, warn), or is
+ * the neon of what can be acted on; it is never decoration. A shade between two is an alpha
+ * (`bg-neon/12`), not another name.
+ *
+ * It is a dark theme alone, as the terminal's is. A light one would give these names other values
+ * under a selector, and nothing else would change.
+ */
+@theme {
+  --color-*: initial;
+  /* Surfaces, from the page up. */
+  --color-black: #000;
+  --color-white: #fff;
+  --color-canvas: #090c11;
+  --color-bar: #0a0d11;
+  --color-console: #0b1116;
+  --color-tip: #0b0f13;
+  --color-panel: #161d25;
+  --color-raised: #1c2630;
+  --color-strong: #232f3a;
+  /* Lines, on a panel and between its rows. */
+  --color-line: #2a3742;
+  --color-line-soft: #1e2830;
+  /* Text, from the head of a page down to what may be overlooked. */
+  --color-bright: #eceff1;
+  --color-text: #cfd8dc;
+  --color-muted: #90a4ae;
+  --color-dim: #5c6d78;
+  /* States. A deep one fills a badge or a node. */
+  --color-ok: #00ff87;
+  --color-ok-deep: #00b368;
+  --color-error: #ff3366;
+  --color-run: #3d9bff;
+  --color-run-deep: #124a8c;
+  --color-run-line: #5ab0ff;
+  --color-run-text: #d6ecff;
+  --color-warn: #ffb800;
+  /* What can be acted on, and code in prose. */
+  --color-neon: #00f0ff;
+  --color-code: #00d4e0;
+  --color-path: #969dd4;
+  /* What a step says it is doing, and a type's name in a failure. */
+  --color-detail: #a0a0a0;
+  --color-type: #ffa657;
+  /* The two ends of a running build's bar. */
+  --color-bar-from: #4d8bff;
+  --color-bar-to: #c04dff;
+
+  --font-*: initial;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-*: initial;
+  --text-2xs: 10.5px;
+  --text-xs: 11.5px;
+  --text-sm: 12.5px;
+  --text-base: 13.5px;
+  --text-lg: 15px;
+  --text-xl: 17px;
+
+  --radius-*: initial;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  --shadow-*: initial;
+  --shadow-tip: 0 10px 28px -8px rgb(0 0 0 / 0.55);
+  --shadow-dialog: 0 30px 80px -20px rgb(0 0 0 / 0.7);
+  --shadow-glow: 0 0 14px --alpha(var(--color-neon) / 22%);
+
+  --animate-rise: rise 0.2s ease-out backwards;
+
+  /* The bar at the top, and the one at the foot, which pages keep clear of. */
+  --spacing-header: 64px;
+  --spacing-footer: 34px;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    scrollbar-color: var(--color-strong) var(--color-panel);
+    scrollbar-width: thin;
+  }
+
+  body {
+    /* A faint grid behind the page: texture, which the panels cover. */
+    background: var(--color-canvas);
+    background-image:
+      linear-gradient(--alpha(var(--color-neon) / 3%) 1px, transparent 1px),
+      linear-gradient(90deg, --alpha(var(--color-neon) / 3%) 1px, transparent 1px);
+    background-size: 44px 44px;
+    color: var(--color-text);
+    font: 13.5px/1.5 var(--font-mono);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: --alpha(var(--color-bright) / 20%);
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* Where the keyboard is: a soft halo, on nothing that the pointer pressed. */
+  :focus-visible {
+    border-radius: var(--radius-sm);
+    outline: none;
+    box-shadow: 0 0 0 3px --alpha(var(--color-neon) / 35%);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* A light that passes once over a control under the pointer. */
+@utility sweep {
+  position: relative;
+  overflow: hidden;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.14), transparent);
+    transform: translateX(-100%);
+    transition: transform 0.5s ease-out;
+    pointer-events: none;
+  }
+
+  &:hover::before {
+    transform: translateX(100%);
+  }
+}
+
+/* The hairline of light along the top of a dialog. */
+@utility framed {
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, --alpha(var(--color-code) / 50%), transparent);
+  }
+}

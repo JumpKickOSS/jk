@@ -112,6 +112,15 @@ func (c chanWatch) Wait(ctx context.Context) ([]string, error) {
 	}
 }
 
+func (c chanWatch) Changed() ([]string, error) {
+	select {
+	case v := <-c:
+		return v, nil
+	default:
+		return nil, nil
+	}
+}
+
 func (h *harness) config(spec Spec) Config {
 	return Config{
 		Spec: spec, Env: []string{"PATH=/bin", "JK_GITHUB_TOKEN=sekrit", "KEEP=1"}, Dir: "/w", AppName: "api",
@@ -159,8 +168,15 @@ func (h *harness) noted(sub string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, e := range h.events {
-		if n, ok := e.(*protocol.Note); ok && strings.Contains(n.Text, sub) {
-			return true
+		switch n := e.(type) {
+		case *protocol.Note:
+			if strings.Contains(n.Text, sub) {
+				return true
+			}
+		case *protocol.DiagnosticEvent:
+			if strings.Contains(n.Diagnostic.Message, sub) {
+				return true
+			}
 		}
 	}
 	return false
@@ -248,6 +264,48 @@ func TestSessionStartsInOrderAndStopsInReverse(t *testing.T) {
 	}
 	if h.count(protocol.EvSidecarExited) != 0 {
 		t.Fatal("a sidecar the session stopped was reported as exited")
+	}
+}
+
+// A session holds a lease for each process it runs and none once it has ended: stopped while a
+// sidecar is still being probed, or ended by a sidecar that never was ready.
+func TestSessionReleasesEveryLease(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"stopped during the probe", "a failed probe", "stopped while it runs"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			car := patternCar("db", "listening", false)
+			if how == "a failed probe" {
+				car.Probe.Timeout = 30 * time.Millisecond
+			}
+			c := h.config(Spec{Sidecars: []Sidecar{car}})
+			var held, taken atomic.Int64
+			c.Lease = func(context.Context, string) (func(int), func(), error) {
+				held.Add(1)
+				taken.Add(1)
+				return func(int) {}, func() { held.Add(-1) }, nil
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := run(h, ctx, c)
+			<-h.built
+			switch how {
+			case "stopped during the probe":
+				h.waitFor("the sidecar", func() bool { return h.proc("sidecar db", 0) != nil })
+				cancel()
+			case "stopped while it runs":
+				h.builds <- BuildResult{Program: program()}
+				h.waitFor("the app", func() bool { return h.count(protocol.EvAppStarted) == 1 })
+				h.proc("sidecar db", 0).say("listening")
+				h.waitFor("dev-ready", func() bool { return h.count(protocol.EvDevReady) == 1 })
+				cancel()
+			}
+			<-done
+			if taken.Load() == 0 || held.Load() != 0 {
+				t.Fatalf("%d leases taken, %d still held after the session", taken.Load(), held.Load())
+			}
+		})
 	}
 }
 

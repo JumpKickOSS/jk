@@ -11,8 +11,10 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
@@ -67,9 +69,9 @@ final class SourceTreePlugins {
         PluginFacts.plugin(model, "build-helper-maven-plugin")
                 .ifPresent(helper -> addSourceRoots(helper, baseDir, generatorOutputs, extraSrc, testExtraSrc, report));
         BuildBlock.Resources resources = ResourcePlugins.map(model, report);
-        SourcesMode sources = PluginFacts.plugin(model, "maven-source-plugin").isPresent()
-                ? SourcesMode.ALWAYS
-                : SourcesMode.DISABLED;
+        Optional<Plugin> sourcesJar = PluginFacts.plugin(model, "maven-source-plugin");
+        sourcesJar.ifPresent(plugin -> reportSourcesFilter(plugin, report));
+        SourcesMode sources = sourcesJar.isPresent() ? SourcesMode.ALWAYS : SourcesMode.DISABLED;
         JavadocMode javadoc = PluginFacts.plugin(model, "maven-javadoc-plugin")
                 .filter(SourceTreePlugins::documentsEveryBuild)
                 .map(p -> failsOnDoclint(p) ? strictUnlessItNeedsMore(p, report) : JavadocMode.LENIENT)
@@ -81,6 +83,24 @@ final class SourceTreePlugins {
         consumed.addAll(templates.consumed());
         reportUnmappedPlugins(em, consumed, report, inherited, isRoot);
         return new SourceTree(extraSrc, testExtraSrc, sources, javadoc, resources);
+    }
+
+    /** The files maven-source-plugin is told to put in the sources jar or leave out: jk's holds every one. */
+    private static void reportSourcesFilter(Plugin plugin, ImportReport.Builder report) {
+        for (String filter : List.of("includes", "excludes")) {
+            Set<String> patterns = new LinkedHashSet<>();
+            for (Xpp3Dom config : PluginFacts.configurations(plugin)) {
+                Xpp3Dom declared = config.getChild(filter);
+                if (declared == null) continue;
+                for (Xpp3Dom pattern : declared.getChildren()) {
+                    if (pattern.getValue() != null && !pattern.getValue().isBlank())
+                        patterns.add(pattern.getValue().trim());
+                }
+            }
+            if (patterns.isEmpty()) continue;
+            report.warning("maven-source-plugin <" + filter + "> " + String.join(", ", patterns)
+                    + ": not imported; the sources jar jk makes holds every source file");
+        }
     }
 
     /** The javadoc plugin's goals that write docs when an execution binds them to the build. */

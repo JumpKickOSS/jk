@@ -2,8 +2,11 @@
 package cc.jumpkick.host;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One reentrant lock per key, kept only while someone holds or waits for it: the entry is created
@@ -52,6 +55,23 @@ public final class KeyedLocks<K> {
             throw interrupted;
         }
         return held(key, e);
+    }
+
+    /** How often {@link #holdUnless} asks whether to give up. */
+    private static final long GIVE_UP_POLL_MILLIS = 50;
+
+    /** As {@link #hold}, null when {@code giveUp} says so before the lock is free: a cancelled wait. */
+    public @Nullable Held holdUnless(K key, BooleanSupplier giveUp) throws InterruptedException {
+        Entry e = join(key);
+        boolean locked = false;
+        try {
+            while (!(locked = e.lock.tryLock(GIVE_UP_POLL_MILLIS, TimeUnit.MILLISECONDS))) {
+                if (giveUp.getAsBoolean()) return null;
+            }
+            return held(key, e);
+        } finally {
+            if (!locked) leave(key);
+        }
     }
 
     /** Whether this thread holds {@code key}'s lock: a reentrant caller already inside it. */

@@ -24,7 +24,7 @@ final class Redirects {
     static final int MAX_HOPS = 5;
 
     /** Headers that authenticate the caller to one origin and must not travel to another. */
-    private static final Set<String> CREDENTIAL_HEADERS = Set.of("authorization", "cookie");
+    private static final Set<String> CREDENTIAL_HEADERS = Set.of("authorization", "cookie", "x-amz-security-token");
 
     private Redirects() {}
 

@@ -6,51 +6,6 @@ import (
 	"testing"
 )
 
-func yes() bool { return true }
-func no() bool  { return false }
-
-func TestControllingIsTTY(t *testing.T) {
-	tests := []struct {
-		name                  string
-		windows               bool
-		live, stdin, attended func() bool
-		want                  bool
-	}{
-		// Windows: a console nearly always exists, so stdin must be it and someone must be at it.
-		{"windows, an ssh session or < NUL: the console is live, stdin is not it", true, yes, no, yes, false},
-		{"windows, a console stdin someone is at", true, yes, yes, yes, true},
-		{"windows, no console", true, no, yes, yes, false},
-		{"windows, WMI or a scheduled task: nobody sees the console", true, yes, yes, no, false},
-		// POSIX: the controlling terminal answers whatever stdin is.
-		{"posix, stdin redirected", false, yes, no, no, true},
-		{"posix, no terminal", false, no, yes, yes, false},
-	}
-	for _, tt := range tests {
-		if got := controllingIsTTY(tt.windows, tt.live, tt.stdin, tt.attended); got != tt.want {
-			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
-		}
-	}
-}
-
-func TestConsoleAttended(t *testing.T) {
-	tests := []struct {
-		name               string
-		class              string
-		hasWindow, visible bool
-		want               bool
-	}{
-		{"Windows Terminal, ssh -t, an IDE: a pseudoconsole is never visible", pseudoConsoleWindow, true, false, true},
-		{"a classic conhost window on the desktop", "ConsoleWindowClass", true, true, true},
-		{"the same window on WMI's invisible window station", "ConsoleWindowClass", true, false, false},
-		{"CREATE_NO_WINDOW: no window at all", "", false, false, false},
-	}
-	for _, tt := range tests {
-		if got := consoleAttended(tt.class, tt.hasWindow, tt.visible); got != tt.want {
-			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
-		}
-	}
-}
-
 func TestConsoleInputMode(t *testing.T) {
 	const typicalCooked = consoleProcessedInput | consoleLineInput | consoleEchoInput | consoleMouseInput |
 		consoleWindowInput | consoleQuickEditMode | consoleExtendedFlags | 0x20 // insert mode
@@ -126,7 +81,6 @@ func TestParseInputRecord(t *testing.T) {
 func TestShutdownWithNothingOpenIsSafe(t *testing.T) {
 	Shutdown()
 	Shutdown()
-	RestoreForChild()
 	SuspendForStop()
 	ResumeAfterStop()
 }

@@ -4,21 +4,15 @@ package cc.jumpkick.runtime;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
-import cc.jumpkick.run.TaskForecast;
 import java.nio.file.Path;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Plugin task wiring, packager invocation, and application SBOM.
+ * What a plugin says while a lock resolves its tools: notices and diagnostics.
  */
 public final class PlannerPlugin {
 
     private PlannerPlugin() {}
-
-    static TaskForecast.Task cachedForecast(TaskDecl step) {
-        String note = step.keyProbe() != null ? step.name() + " · its live input is probed when the step runs" : "";
-        return new TaskForecast.Task("plugin-" + step.name(), TaskForecast.Status.CACHED, note, null);
-    }
 
     /**
      * Say {@code line} as a run notice when it is a {@link PluginProtocol#SEVERITY_NOTICE notice}:

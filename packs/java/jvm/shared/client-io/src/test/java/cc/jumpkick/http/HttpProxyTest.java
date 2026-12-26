@@ -173,12 +173,10 @@ class HttpProxyTest {
         System.setProperty("jk.env.JK_HOME", home.toString());
         try {
             Session request = Session.defaults()
-                    .withVariant(
-                            null,
-                            Map.of(
-                                    "http_proxy",
-                                    "http://alice:s3cr3t@127.0.0.1:"
-                                            + authProxy.getAddress().getPort()));
+                    .withClientEnv(Map.of(
+                            "http_proxy",
+                            "http://alice:s3cr3t@127.0.0.1:"
+                                    + authProxy.getAddress().getPort()));
 
             int status = SessionContext.where(request, () -> {
                 try (HttpClient client = Http.proxiedClientBuilder()

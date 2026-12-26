@@ -64,13 +64,13 @@ public final class CachedModules {
         }
     }
 
-    /** The real directories under {@code dir}, not the ledger: a link to a directory is not entered. */
+    /** The real directories under {@code dir}: a link to a directory is not entered. */
     private static List<Path> subdirectories(Path dir, ModuleFilter filter) {
         filter.listing(dir);
         List<Path> out = new ArrayList<>();
         try {
             PathUtil.forEachChild(dir, (child, attrs) -> {
-                if (attrs.isDirectory() && !RepoArtifactStore.isAccessDir(child)) out.add(child);
+                if (attrs.isDirectory()) out.add(child);
                 return true;
             });
         } catch (IOException e) {

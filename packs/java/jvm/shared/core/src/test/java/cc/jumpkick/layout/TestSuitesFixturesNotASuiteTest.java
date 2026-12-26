@@ -43,9 +43,6 @@ class TestSuitesFixturesNotASuiteTest {
         assertThat(TestSuites.discover(module, false))
                 .as("fixtures are a source set with their own compile step, not a test suite")
                 .containsExactly(TestSuites.DEFAULT);
-        assertThat(TestSuites.collectJavaSources(module, false, TestSuites.discover(module, false)))
-                .as("and so their sources must not reach a suite-based collection")
-                .noneSatisfy(p -> assertThat(p.toString()).contains("fixtures"));
     }
 
     @Test

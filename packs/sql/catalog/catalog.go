@@ -339,9 +339,6 @@ type QualifiedTable struct {
 	Table            *Table
 }
 
-// Name is schema.table.
-func (q QualifiedTable) Name() string { return q.Schema + "." + q.Table.Name }
-
 // Summary is a one-line account of the catalog: its source, parser, files, tables and what it
 // could not follow ("static, libpg_query 18.1 (wasm): 3 files, 4 tables, 21 columns; 1
 // statement not followed").

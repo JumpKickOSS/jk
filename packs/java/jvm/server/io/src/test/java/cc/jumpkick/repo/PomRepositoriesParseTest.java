@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class PomRepositoriesParseTest {
 
     @Test
-    void top_level_and_default_active_profile_repositories_are_read_with_their_policy_and_central_is_not() {
+    void top_level_and_active_profile_repositories_are_read_with_their_policy_and_central_is_not() {
         Pom pom = PomParser.parse("""
                 <project>
                   <groupId>io.apicurio</groupId>
@@ -100,11 +100,21 @@ class PomRepositoriesParseTest {
                                 false,
                                 true),
                         new Pom.Repository(
-                                "jitpack.io", "https://jitpack.io", "io.apicurio:apicurio-registry:2.6.13.Final"),
-                        new Pom.Repository(
-                                "https://maven.example.org/unnamed/",
-                                "https://maven.example.org/unnamed/",
-                                "io.apicurio:apicurio-registry:2.6.13.Final"));
+                                "jitpack.io", "https://jitpack.io", "io.apicurio:apicurio-registry:2.6.13.Final"));
+    }
+
+    @Test
+    void a_default_profiles_repository_without_an_id_goes_by_its_url() {
+        Pom pom = PomParser.parse("""
+                <project><groupId>g</groupId><artifactId>a</artifactId><version>1</version>
+                  <profiles><profile><activation><activeByDefault>true</activeByDefault></activation>
+                    <repositories><repository><url>https://maven.example.org/unnamed/</url></repository></repositories>
+                  </profile></profiles>
+                </project>
+                """);
+        assertThat(pom.repositories())
+                .containsExactly(new Pom.Repository(
+                        "https://maven.example.org/unnamed/", "https://maven.example.org/unnamed/", "g:a:1"));
     }
 
     @Test

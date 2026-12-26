@@ -789,7 +789,7 @@
     },
     {
       "name": "move",
-      "description": "Move Type.method or static Type.field to the type `to`; an instance method through a field or parameter of `to`. Edits every use and import, proves it, or writes nothing and lists the routes or hazards. A file moves by rename.",
+      "description": "Move a static Type.method or Type.field to the type `to`. Edits every use and import, proves it, or writes nothing and lists the hazards. A file moves by rename.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -798,10 +798,6 @@
           },
           "to": {
             "type": "string"
-          },
-          "via": {
-            "type": "string",
-            "description": "An instance method's route, as the last move listed: f1, p1"
           },
           "base_sha": {
             "type": "string",

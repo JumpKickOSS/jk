@@ -189,11 +189,6 @@ func parseEd25519Sig(blob []byte) ([]byte, error) {
 	return raw, nil
 }
 
-// openSSHPublic is the one-line public key ssh-keygen -Y verify's allowed_signers file takes.
-func openSSHPublic(pub ed25519.PublicKey) string {
-	return sshEd25519 + " " + base64.StdEncoding.EncodeToString(ed25519Wire(pub))
-}
-
 func armor(blob []byte) []byte {
 	b64 := base64.StdEncoding.EncodeToString(blob)
 	var b strings.Builder

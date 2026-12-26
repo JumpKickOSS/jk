@@ -71,16 +71,6 @@ class StatIdentityTest {
     }
 
     @Test
-    void an_identity_survives_its_encoding(@TempDir Path tmp) throws Exception {
-        Path f = tmp.resolve("x");
-        Files.writeString(f, "x");
-        StatIdentity id = StatIdentity.of(f);
-
-        assertThat(StatIdentity.decode(id.encode())).isEqualTo(id);
-        assertThat(StatIdentity.decode("not an identity")).isNull();
-    }
-
-    @Test
     void on_windows_the_by_name_identity_is_the_handle_identity(@TempDir Path tmp) throws Exception {
         assumeTrue(Os.isWindows(), "the by-name call is Windows'");
         WindowsFileIds ids = new WindowsFileIds();

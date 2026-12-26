@@ -467,10 +467,9 @@ func truncate(b []byte) string {
 // bodyReader decodes the base64 JSON string that follows a put: a '"', base64 (the standard
 // alphabet, which needs no JSON escapes), a closing '"' and a newline.
 type bodyReader struct {
-	src  *bufio.Reader
-	q    *quoted
-	dec  io.Reader
-	done bool
+	src *bufio.Reader
+	q   *quoted
+	dec io.Reader
 }
 
 func newBodyReader(br *bufio.Reader) (*bodyReader, error) {

@@ -451,6 +451,10 @@ func (r *kindReader) texts(e ast.Expr, above []ast.Node, depth int) []string {
 		if text, ok := r.consts[e.Name]; ok {
 			return []string{text}
 		}
+	case *ast.SelectorExpr:
+		if protocolType(e) == "RoleEmbed" { // the one role the contract names
+			return []string{protocol.RoleEmbed}
+		}
 	}
 	return unknown
 }
@@ -498,7 +502,7 @@ func calledName(call *ast.CallExpr) string {
 	return ""
 }
 
-// protocolType is the name of a type of package protocol, "" for any other.
+// protocolType is the name of what e names in package protocol, "" for anything else.
 func protocolType(e ast.Expr) string {
 	if s, ok := e.(*ast.SelectorExpr); ok {
 		if p, ok := s.X.(*ast.Ident); ok && p.Name == "protocol" {

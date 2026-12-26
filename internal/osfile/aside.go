@@ -1,7 +1,9 @@
 package osfile
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
@@ -11,7 +13,7 @@ import (
 // opens a new file for a moment; a process that keeps one open is named instead.
 const HeldWait = 5 * time.Second
 
-// heldPoll is how often MoveAside tries again.
+// heldPoll is how often a move tries again.
 const heldPoll = 50 * time.Millisecond
 
 // MoveAside renames dir to aside (beside it, on the same volume), trying again for at most wait
@@ -19,10 +21,32 @@ const heldPoll = 50 * time.Millisecond
 // rename a directory then. When it is still refused, the error is a *HeldError naming the
 // processes the system says hold files under dir. Any other failure returns at once.
 func MoveAside(dir, aside string, wait time.Duration) error {
+	return move(dir, aside, wait, os.Rename, refusedAsHeld)
+}
+
+// MoveNew renames dir, a tree just written, to the name target, which nothing holds yet: MoveAside,
+// whose wait also ends when target exists. Windows refuses a rename onto a directory as it refuses
+// one of a directory in use, and a scanner opens the files of a new tree: only the target tells
+// another process that made it first from a holder that lets go in a moment.
+func MoveNew(dir, target string, wait time.Duration) error {
+	return moveNew(dir, target, wait, os.Rename, refusedAsHeld)
+}
+
+func moveNew(dir, target string, wait time.Duration, rename func(from, to string) error, held func(error) bool) error {
+	return move(dir, target, wait, rename, func(err error) bool {
+		if !held(err) {
+			return false
+		}
+		_, serr := os.Lstat(target)
+		return errors.Is(serr, fs.ErrNotExist)
+	})
+}
+
+func move(dir, aside string, wait time.Duration, rename func(from, to string) error, held func(error) bool) error {
 	deadline := time.Now().Add(wait)
 	for {
-		err := os.Rename(dir, aside)
-		if err == nil || !refusedAsHeld(err) {
+		err := rename(dir, aside)
+		if err == nil || !held(err) {
 			return err
 		}
 		if !time.Now().Before(deadline) {

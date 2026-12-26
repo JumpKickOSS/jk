@@ -33,7 +33,7 @@ func TestConsoleAudiences(t *testing.T) {
 		want, absent   []string
 	}{
 		{name: "plain", want: []string{"the answer\n", "  note: a hint\n", "  note: a hint on stderr\n", "jk: ! Verb > act on this\n",
-			"warning: ", "a key is ignored", "jk: ! Verb > it failed\n"}, absent: []string{"a lock was written"}},
+			"warning: ", "a key is ignored", "jk: x Verb > it failed\n"}, absent: []string{"a lock was written"}},
 		{name: "verbose", verbose: true, want: []string{"a lock was written", "  note: a hint\n"}},
 		{name: "quiet", quiet: true, want: []string{"the answer\n", "act on this", "a key is ignored", "it failed"},
 			absent: []string{"note:", "a lock was written"}},

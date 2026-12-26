@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -108,14 +109,15 @@ func insecureURL(raw string) bool {
 // noPlainRedirect is the default client's redirect rule: Go's limit of ten, and never from https
 // to a plain-http host that is not loopback. The plain-http rules above judge the URLs a catalog
 // names; a redirect must not take a checksum file, an index or an archive asked for over https
-// onto plain http behind their back.
+// onto plain http behind their back. A package's login stays at the origin it was given for.
 func noPlainRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
 	if len(via) > 0 && strings.EqualFold(via[0].URL.Scheme, "https") && insecureURL(req.URL.String()) {
-		return fmt.Errorf("%w: %s redirected to plain http (%s)", ErrInsecure, via[0].URL.Redacted(), req.URL.Redacted())
+		return fmt.Errorf("%w: %s redirected to plain http (%s)", ErrInsecure, webreq.Redact(via[0].URL.String()), webreq.Redact(req.URL.String()))
 	}
+	webreq.DropLogin(req, via)
 	return nil
 }
 
@@ -378,19 +380,6 @@ func (s *Service) loadPackCatalog(ctx context.Context, d Descriptor, offline boo
 		return nil, fmt.Errorf("toolchain: %s catalog from its pack: %w", d.Kind, err)
 	}
 	return answer(cached, have), nil
-}
-
-// WarmPackCatalog asks kind's pack catalog now when the copy on disk is missing or stale, so the
-// job's bind, which waits for this ask rather than making its own, finds it on disk: a job starts
-// it beside its plan (a fresh home's first build asked JetBrains' JDK feed, about half a second,
-// after its resolve). Nothing for a kind whose catalog is not the pack's.
-func (s *Service) WarmPackCatalog(ctx context.Context, kind string, index PackIndex) error {
-	d, ok := s.Descriptor(kind)
-	if !ok || !d.Catalog.FromPack || index == nil {
-		return nil
-	}
-	_, err := s.loadPackCatalog(ctx, d, false, index)
-	return err
 }
 
 // packIndexURL marks a cached catalog as the pack's answer.

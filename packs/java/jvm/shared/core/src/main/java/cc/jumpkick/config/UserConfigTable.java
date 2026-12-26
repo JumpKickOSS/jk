@@ -3,7 +3,6 @@ package cc.jumpkick.config;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlTable;
 
@@ -19,19 +18,6 @@ public final class UserConfigTable {
         /** The key as {@link TomlFile} and TOML's dotted form spell it: {@code cache.remote}. */
         public String dotted() {
             return table.isEmpty() ? name : String.join(".", table) + "." + name;
-        }
-
-        /** This key's non-blank string in the document {@code root}; empty when absent, blank or not a string. */
-        public Optional<String> string(@Nullable TomlTable root) {
-            if (root == null) return Optional.empty();
-            return root.get(path()) instanceof String s && !s.isBlank() ? Optional.of(s) : Optional.empty();
-        }
-
-        /** Bare keys, outermost first. */
-        public List<String> path() {
-            List<String> out = new ArrayList<>(table);
-            out.add(name);
-            return List.copyOf(out);
         }
     }
 

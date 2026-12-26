@@ -156,6 +156,10 @@ func jobParams(spec tools.JobSpec) (protocol.SubmitParams, error) {
 	if spec.Publish != nil {
 		req.Publish = &protocol.PublishRequest{DryRun: !spec.Publish.Upload}
 	}
+	if spec.Kind == "image" {
+		// Written to a file, whatever registry the manifest names: sending one is a person's command.
+		req.Image = &protocol.ImageRequest{Archive: true}
+	}
 	trigger := "mcp"
 	if spec.Own {
 		trigger = protocol.TriggerJkd

@@ -32,6 +32,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"jumpkick.build/jk/internal/buildstamp"
 	"jumpkick.build/jk/protocol"
 	"log/slog"
 	"os"
@@ -158,7 +159,7 @@ func run(args []string, version string, stderr io.Writer) int {
 	var pl *pipeline.Pipeline
 	var up *updates
 	err = daemon.Main(context.Background(), daemon.Options{
-		Home: h, Version: version, BuildID: buildID(), IdleTimeout: *idle, MaintainAfter: maintainAfter,
+		Home: h, Version: version, BuildID: buildstamp.Commit(), IdleTimeout: *idle, MaintainAfter: maintainAfter,
 		Services: func(log *slog.Logger) (daemon.Services, error) {
 			var err error
 			startDiagnostics(log, h)
@@ -221,7 +222,7 @@ func run(args []string, version string, stderr io.Writer) int {
 							"records", a.DeletedRecords, "blobs", a.DeletedBlobs+a.SweptBlobs,
 							"freedMiB", rep.FreedBytes>>20, "cacheMiB", rep.CacheBytes>>20,
 							"limitMiB", rep.Limit.Bytes>>20, "targetMiB", rep.Target>>20, "limitFrom", rep.Limit.From,
-							"goEntries", rep.GoTrimmed, "packages", rep.Packages, "gitSources", rep.GitSources, "toolchains", rep.Toolchains,
+							"goEntries", rep.GoTrimmed, "packages", rep.Packages, "images", rep.Images, "gitSources", rep.GitSources, "toolchains", rep.Toolchains,
 							"temps", a.SweptTemps, "tiers", rep.Tiers, "unmanaged", rep.Unmanaged)
 					}
 					returnFreed(ctx, log)
@@ -298,30 +299,6 @@ func settleHome(named string) (string, error) {
 		}
 	}
 	return h, nil
-}
-
-// buildID is the VCS revision the binary was built from, when recorded.
-func buildID() string {
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return ""
-	}
-	rev, dirty := "", false
-	for _, s := range bi.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			rev = s.Value
-		case "vcs.modified":
-			dirty = s.Value == "true"
-		}
-	}
-	if len(rev) > 12 {
-		rev = rev[:12]
-	}
-	if rev != "" && dirty {
-		rev += "+dirty"
-	}
-	return rev
 }
 
 // maintainAfterEnv is the quiet after the last job before the daemon's idle pass (cache

@@ -13,6 +13,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # Its PATH has Node 22 alone, older than the fixtures ask for, so every test would download one.
+    - name: The runner's own Node 24 on Windows
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        node=$(ls -d "$(cygpath -u "$RUNNER_TOOL_CACHE")"/node/24.*/x64 | sort -V | tail -n 1)
+        "$node/node.exe" --version
+        cygpath -w "$node" >>"$GITHUB_PATH"
     - name: Where the seed lives
       shell: bash
       run: echo "JK_E2E_NODE_SEED=${RUNNER_TEMP//\\//}/node-seed" >>"$GITHUB_ENV"

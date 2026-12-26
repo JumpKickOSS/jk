@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.util;
 
-import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.OwnerOnlyFiles;
-import cc.jumpkick.run.JkThreads;
 import java.io.Closeable;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.FileLockInterruptionException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -20,10 +16,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
 
@@ -38,14 +30,11 @@ import org.jspecify.annotations.Nullable;
  * {@link #ENTRIES_KEPT} spellings that bookkeeping drops the files nobody holds. A
  * filesystem that refuses the lock file or the lock degrades to the JVM lock rather than failing
  * the caller; an interrupt while waiting propagates, since a fold that ran unlocked would lose
- * rows. An interrupt inside a channel's I/O closes the channel and with it the lock, so the I/O on
- * a channel that may hold a lock runs on a thread nothing interrupts. The 0-byte lock file stays
+ * rows. The 0-byte lock file stays
  * on disk: unlinking it while another process holds the lock would let a third process lock a
  * fresh inode at the same path.
  *
- * <p>The locked region is one byte at the far end of the file, never the description a holder
- * writes at offset 0, so a refused process can read the description under Windows' mandatory
- * locking as well.
+ * <p>The locked region is one byte at the far end of the file.
  */
 public final class FileLocks {
 
@@ -58,9 +47,6 @@ public final class FileLocks {
     static final int ENTRIES_KEPT = 1024;
 
     private static final long LOCK_POSITION = Long.MAX_VALUE - 1;
-
-    /** How often {@link #describeHolder} looks for a channel while another thread holds the JVM lock. */
-    private static final long DESCRIBE_POLL_MILLIS = 10;
 
     private FileLocks() {}
 
@@ -153,98 +139,6 @@ public final class FileLocks {
     }
 
     /**
-     * The holder's description written by {@link Hold#write}, or empty when there is none.
-     *
-     * <p>Never opens a second descriptor while this JVM may hold the lock: on POSIX its close would
-     * drop every lock this process holds on the file. While another thread of this JVM is inside
-     * the lock (a body, possibly one waiting on another process, or a hold being written), the
-     * bytes are read through that thread's channel without waiting for it. The file is opened only
-     * under the JVM lock with no channel of this JVM on it, so no hold can start meanwhile.
-     */
-    public static String describeHolder(Path lockFile) {
-        if (!Files.exists(lockFile)) return "";
-        Entry e;
-        try {
-            while (true) {
-                e = entry(lockFile);
-                while (!e.jvm.tryLock(DESCRIBE_POLL_MILLIS, TimeUnit.MILLISECONDS)) {
-                    FileChannel busy = e.channel;
-                    if (busy == null) continue; // being opened or closed, or a body runs without an OS lock
-                    try {
-                        return uninterruptibly(() -> readDescription(busy));
-                    } catch (ClosedChannelException released) {
-                        // the hold ended under the read; ask again
-                    } catch (IOException unreadable) {
-                        return "";
-                    }
-                }
-                if (!e.retired) break;
-                e.jvm.unlock();
-            }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            return "";
-        }
-        try {
-            FileChannel open = e.channel;
-            return open != null
-                    ? uninterruptibly(() -> readDescription(open))
-                    : Files.readString(lockFile, StandardCharsets.UTF_8);
-        } catch (IOException unreadable) {
-            return "";
-        } finally {
-            e.jvm.unlock();
-        }
-    }
-
-    /**
-     * Description bytes at offset 0, read positionally so a thread holding the channel is not
-     * disturbed. The lock itself sits past the end of the file.
-     */
-    private static String readDescription(FileChannel channel) throws IOException {
-        long size = channel.size();
-        if (size <= 0) return "";
-        ByteBuffer buf = ByteBuffer.allocate((int) Math.min(size, 64 * 1024));
-        while (buf.hasRemaining() && channel.read(buf, buf.position()) > 0) {
-            // until the buffer is full or the file ends
-        }
-        return new String(buf.array(), 0, buf.position(), StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Run {@code io} on a pool thread nothing interrupts and wait for it, keeping an interrupt of the
-     * caller for after: an interrupt inside a {@link FileChannel}'s I/O closes the channel, and the
-     * close releases every lock on it. For short calls only, since the wait cannot be interrupted.
-     * Once the pool has shut down with the JVM, {@code io} runs on the caller.
-     */
-    private static <T> T uninterruptibly(Body<T> io) throws IOException {
-        Future<T> done;
-        try {
-            done = JkThreads.platform().submit(io::run);
-        } catch (RejectedExecutionException exiting) {
-            return io.run();
-        }
-        boolean interrupted = false;
-        try {
-            while (true) {
-                try {
-                    return done.get();
-                } catch (InterruptedException later) {
-                    interrupted = true;
-                } catch (ExecutionException failed) {
-                    Throwable cause = failed.getCause();
-                    if (cause instanceof IOException e) throw e;
-                    if (cause instanceof RuntimeException e) throw e;
-                    if (cause instanceof Error e) throw e;
-                    throw new IOException(cause);
-                }
-            }
-        } finally {
-            if (interrupted) Thread.currentThread().interrupt();
-        }
-    }
-
-    /**
      * The JVM's entry for {@code lockFile}, keyed by real path once the file exists so two
      * spellings of one inode share one channel. A spelling seen before answers from the map, with no
      * filesystem work: the lock file is never deleted, and the channel recreates it if it was.
@@ -323,10 +217,10 @@ public final class FileLocks {
         final Path file;
 
         /**
-         * The open channel while a hold or a body is in progress. Written under {@link #jvm};
-         * {@link #describeHolder} reads it without the lock, only to read through it.
+         * The open channel while a hold or a body is in progress. Guarded by {@link #jvm}.
          */
-        volatile @Nullable FileChannel channel;
+        @Nullable
+        FileChannel channel;
 
         @Nullable
         FileLock os;
@@ -404,7 +298,7 @@ public final class FileLocks {
         }
     }
 
-    /** A lock taken by {@link #tryHold}; closing empties the description and releases it. */
+    /** A lock taken by {@link #tryHold}; closing releases it. */
     public static final class Hold implements Closeable, Probe {
         private final Entry entry;
         private boolean open = true;
@@ -413,38 +307,12 @@ public final class FileLocks {
             this.entry = entry;
         }
 
-        /** Replace the lock file's content with {@code description} of this holder. */
-        public void write(String description) throws IOException {
-            entry.jvm.lock();
-            try {
-                FileChannel c = entry.channel;
-                if (!open || c == null) throw new IOException("lock released: " + entry.file);
-                ByteBuffer bytes = ByteBuffer.wrap(description.getBytes(StandardCharsets.UTF_8));
-                uninterruptibly(() -> {
-                    c.truncate(0);
-                    AtomicWrites.writeFully(c, bytes, 0);
-                    c.force(false);
-                    return Boolean.TRUE;
-                });
-            } finally {
-                entry.jvm.unlock();
-            }
-        }
-
         @Override
         public void close() throws IOException {
             entry.jvm.lock();
             try {
                 if (!open) return;
                 open = false;
-                FileChannel c = entry.channel;
-                if (c != null) {
-                    try {
-                        uninterruptibly(() -> c.truncate(0));
-                    } catch (IOException ignored) {
-                        // a stale description misleads nobody once the lock is gone
-                    }
-                }
                 entry.holders = 0;
                 entry.release();
             } finally {

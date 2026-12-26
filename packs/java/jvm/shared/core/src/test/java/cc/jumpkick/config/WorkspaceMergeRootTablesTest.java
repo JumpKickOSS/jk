@@ -34,7 +34,7 @@ class WorkspaceMergeRootTablesTest {
                 [java.publish]
                 url = "https://example.com/root"
 
-                [java.image]
+                [image]
                 registry = "ghcr.io/acme"
                 ports = [8080]
 

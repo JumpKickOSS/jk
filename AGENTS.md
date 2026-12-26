@@ -36,7 +36,14 @@ reaches) now lives here, in `packs/java/jvm`, and changes here.
    flags of your own (`TestEveryLaunchIsHere` refuses it; `internal/proc/console.go` says why).
 6. **Tests.** Every package has table-driven tests. Behaviour ported from Java carries the cases
    its Java tests cover. Tests use `t.TempDir()`, never a real home directory, and no network.
-7. **Scratch space** is `/var/tmp`, never `/tmp`.
+7. **Scratch space** is `/var/tmp`, never `/tmp`: one folder a task, `/var/tmp/jk/<who>-<what>/`,
+   removed when the task ends. **The three-day rule**: a home, cache, seed or build folder there goes
+   three days after its last use, unless renewed on that host. What you still need, renew
+   (`scripts/dev/scratch.sh keep <path> --why "..."`, three days at most; only the owner writes a
+   longer date); never renew what you are done with. `scripts/dev/scratch.sh` lists what a sweep
+   would delete and why. An agent never runs `sweep` and never installs a timer for it: the owner does.
+   Go's build cache has no size limit of its own: `scratch.sh gocache` holds it to 40 GiB, the gate
+   runs it, and anyone may.
 8. **Git.** Never add agent attribution to commits. Stage explicit paths.
 9. **Homes and credentials.** Every `jk`, `jkd`, pack host, worker or JVM you start runs with
    `JK_HOME` (and `HOME`, `user.home`, `GRADLE_USER_HOME`, the store and Maven repository) set to a
@@ -91,6 +98,13 @@ What this does not forbid, because it is the product and not compatibility with 
 importing another tool's project (Maven, Gradle), reading the ecosystem's formats (POMs, Maven
 repositories, `package.json`), and the installer and `jk self update` fetching, verifying and
 swapping in a release.
+
+One exception, the owner's: two jk versions may share a home (CI runs the release a project's form
+chooses beside the installed one). Neither reads the other's records and neither deletes them while
+they are in use. The code it covers, and no more: the record format in an action's key
+(`internal/action/key.go`, `Build`), the prune that leaves another version's record and the blobs it
+spells until it is unused (`internal/action/prune.go`, `otherFormat` and `spelledDigests`), and a
+kept file's name (`internal/pack/keep.go`, `keepName`).
 
 ## Output: three audiences
 
@@ -153,7 +167,7 @@ macOS have no performance limits yet.
 | `internal/front` | What jkd serves beside its socket: the HTTP API and dashboard (`internal/httpapi`, `web/`), MCP at `/mcp` (`internal/mcp`), their backends over daemon, pipeline, journal and graph; the graph service and the anchors push |
 | `internal/httpapi` | REST routes, SSE streams, security gates, static serving (`ROUTES.md`) |
 | `internal/mcp`, `internal/mcp/tools` | The MCP server (protocol, sessions, HTTP and stdio transports) and the one neutral tool list |
-| `web/` | The dashboard's files (embedded), with their `node --test` suites |
+| `web/` | The dashboard: a Solid 2 application (`src/`), a jk workspace member built into `dist/`, which the executable embeds; its tests in a real browser (`e2e/`); its rules: `web/AGENTS.md` |
 | `internal/pipeline` | The build pipeline: workspace → members → plan through the packs → one scheduler → events, journal, outcome; project/info; status figures; toolchain listing; the graph service's Source |
 | `internal/pack` | The daemon's side of the pack and worker contracts: hosts, plan to action graph, execution through the cache |
 | `internal/gopack` | The Go pack (intercept depth); `gograph` its exact graph extractor on `go/packages` |
@@ -163,13 +177,16 @@ macOS have no performance limits yet.
 | `internal/toolchain` | Toolchain store: discover, pin, download, verify, install |
 | `internal/workspace` | `jk.toml` (format: `docs/manifest.md`), workspace and member discovery, configuration layers |
 | `internal/graph` | Code graph: ids, spans, nodes, edges, grades, fragments, linker, snapshot; `query` (usages, find, outline, impact), `extract/syntactic` (tree-sitter), `extract/envconfig` (env and config anchors), `extract/outline` (the outline tier: the file formats' scanners), `extract/templates` (template expressions' member names) |
+| `internal/srctree` | A project's files as jk shows them: the ignore files' rules, and the read-only, root-confined tree the file routes serve |
 | `internal/graphsvc` | The graph per workspace in jkd: walk, CAS-cached fragments, exact passes through the packs, snapshot, incremental refresh |
 | `internal/graphapi` | The `graph/*` client methods over a graph (query results in wire form) |
+| `internal/image` | Container images: layers, configuration, archives, the registry client and its logins, held bases (`docs/design/images.md`); knows no language and no manifest |
 | `internal/anchors` | What a hand edit left under an old name: the stale record and the lines a passing verdict ends with |
 | `internal/term`, `internal/tui`, `internal/cli/args`, `internal/cli/output` | Terminal layer; rendering of job events; argument parsing and dispatch; output-mode selection |
 | `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests) |
 | `packs/node` | The node pack, hosted in jkd as the Go pack is: npm's install, build and test scripts as keyed actions on a Node from discovery or jk's store (catalog from nodejs.org's index), JUnit reports, `jk run` of Node servers; the first slice of the TypeScript/JavaScript harness (`docs/design/typescript.md`) |
-| `packs/java/jvm` | The Java pack's JVM source: the 46 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the released jk `packs/java/build-jk.sha256` pins, no `.go` file in it |
+| `packs/java/jvm` | The Java pack's JVM source: the 45 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the released jk `packs/java/build-jk.sha256` pins, no `.go` file in it |
+| `scripts/dev` | Tools for whoever works on jk: `scratch.sh`, the three-day rule for `/var/tmp` (rule 7) |
 | `e2e` | Go tests driving the real `jk` binary, client and daemon (fixtures, this repository; `BENCH.md`) |
 | `docs/spikes/` | Measured answers to the open questions in the plan |
 
@@ -184,7 +201,9 @@ GOOS=windows go vet ./... && GOOS=darwin go vet ./...
 
 Also in `go.mod`: `github.com/pelletier/go-toml/v2`, `golang.org/x/tools` (`go/packages` for the
 Go pack's exact facts), `github.com/odvcencio/gotreesitter` (import grammar packages one by one; see
-`docs/spikes/tree-sitter.md`), `github.com/ulikunitz/xz` (`.tar.xz` toolchain archives, registered
+`docs/spikes/tree-sitter.md`), `github.com/google/go-containerregistry` (image references, manifests and configurations for
+`internal/image`: `name`, `v1` and `v1/types` only; its `remote` and `authn` bring the Docker CLI's
+packages), `github.com/ulikunitz/xz` (`.tar.xz` toolchain archives, registered
 in `internal/toolchain`; the SQL harness's compressed WebAssembly module),
 `github.com/tetratelabs/wazero` (runs PostgreSQL's parser as WebAssembly in `packs/sql/pgwasm`).
 

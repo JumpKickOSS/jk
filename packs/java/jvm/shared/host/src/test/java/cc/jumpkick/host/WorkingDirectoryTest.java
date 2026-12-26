@@ -16,8 +16,6 @@ class WorkingDirectoryTest {
         try {
             assertThat(WorkingDirectory.current())
                     .isEqualTo(dir.toAbsolutePath().normalize());
-            assertThat(WorkingDirectory.resolve("demo/../app")).isEqualTo(dir.resolve("app"));
-            assertThat(WorkingDirectory.resolve(dir.resolve("x/./y"))).isEqualTo(dir.resolve("x/y"));
         } finally {
             WorkingDirectory.pin(previous);
         }

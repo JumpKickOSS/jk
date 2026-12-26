@@ -38,8 +38,8 @@
 #                              4 and Bun with it, so every Node test CI's Windows jobs run runs here.
 #                              Of any other only the npm cache and fixtures go (its tools are its
 #                              own machine's binaries), and the tests that need the tools skip. Its
-#                              npm cache is the TypeScript 7 tests' compiler, which is per OS: a seed
-#                              made elsewhere installs none for Windows. Unset, those tests skip
+#                              npm cache holds the TypeScript 7 tests' compiler, which is per OS: make
+#                              the seed with --also win32-x64. Unset, those tests skip
 #   JK_REMOTE_WINDOWS_PRIORITY belownormal or idle: every process of the run is held at that
 #                              priority class by a job object each lane's session joins before it
 #                              starts anything, for a machine someone else is using. Unset, the

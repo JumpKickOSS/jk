@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.host.JkDirs;
-import cc.jumpkick.host.Log;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.plugin.protocol.StepLogins;
 import java.io.IOException;
@@ -14,7 +13,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
@@ -105,8 +103,8 @@ final class RepositoryLogins {
 
     /**
      * The logins of the repositories a lock-closure spec routes its plugin to ({@code repository}
-     * lines, which carry none), looked up by {@code login} (the pack host's own lookup, {@link Resolutions#credsLookup}), for the plugin of
-     * jk's own that resolves the closure here: by {@code id + "\n" + url} as {@code {username or
+     * lines, which carry none), looked up by {@code login} (jkd's, {@link JkdFetch.Caller#login}), for
+     * the plugin of jk's own that resolves the closure here: by {@code id + "\n" + url} as {@code {username or
      * null, secret}}, handed to it in memory or on its standard input ({@link PluginFork#run}).
      */
     static Map<String, String[]> ofSpec(Path spec, BiFunction<String, URI, RepoCredential> login) throws IOException {
@@ -122,8 +120,16 @@ final class RepositoryLogins {
             } catch (IllegalArgumentException e) {
                 continue;
             }
-            RepoCredential found = login.apply(id, u);
-            if (found.isAnonymous()) found = hostLogin(JkDirs.creds(), u);
+            RepoCredential found;
+            try {
+                found = login.apply(id, u);
+            } catch (RuntimeException unresolved) {
+                // The repository is asked without it; its 401 alone would not say why.
+                RunNotices.warnOnce(
+                        "repo-credential-unread:" + id + " " + url,
+                        () -> "jk: warning: " + id + ": no login sent: " + unresolved.getMessage());
+                continue;
+            }
             switch (found) {
                 case RepoCredential.Basic b -> out.put(id + "\n" + url, new String[] {b.username(), b.password()});
                 case RepoCredential.Bearer b -> out.put(id + "\n" + url, new String[] {null, b.token()});
@@ -131,56 +137,5 @@ final class RepositoryLogins {
             }
         }
         return out;
-    }
-
-    /**
-     * The login jkd's store keeps for {@code url}'s host ({@code <creds>/host/<host>[_<port>]}, the
-     * file {@code internal/creds} reads: the scheme and the origins it is bound to, then the
-     * username and password, or the token), when it is bound to {@code url}'s origin and only its
-     * owner may read it: what jkd itself would send there, which the pack host's own lookup (keyed
-     * by repository id) does not find. Anonymous otherwise.
-     */
-    static RepoCredential hostLogin(Path creds, URI url) {
-        String host = url.getHost();
-        if (host == null) return RepoCredential.ANONYMOUS;
-        String name = (url.getPort() > 0 ? host + "_" + url.getPort() : host).toLowerCase(Locale.ROOT);
-        Path file = creds.resolve("host").resolve(name);
-        try {
-            if (!Files.isRegularFile(file) || !ownerOnly(file)) return RepoCredential.ANONYMOUS;
-            List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
-            if (lines.isEmpty()) return RepoCredential.ANONYMOUS;
-            String[] head = lines.getFirst().strip().split("\\s+");
-            List<String> origins = new ArrayList<>();
-            for (int i = 1; i < head.length; i++) origins.add(origin(URI.create(head[i])));
-            if (origins.contains("keychain")) return RepoCredential.ANONYMOUS;
-            if (origins.isEmpty()) origins.add(origin(URI.create("https://" + url.getRawAuthority())));
-            if (!origins.contains(origin(url))) return RepoCredential.ANONYMOUS;
-            String first = lines.size() > 1 ? lines.get(1).strip() : "";
-            if (head[0].equals("bearer") && !first.isEmpty()) return new RepoCredential.Bearer(first);
-            if (head[0].equals("basic") && !first.isEmpty()) {
-                return new RepoCredential.Basic(first, lines.size() > 2 ? lines.get(2) : "");
-            }
-        } catch (IOException | IllegalArgumentException unreadable) {
-            Log.warn("pack-host: the login file for " + name + " was not used: "
-                    + unreadable.getClass().getSimpleName());
-        }
-        return RepoCredential.ANONYMOUS;
-    }
-
-    /** {@code scheme://host[:port]}, lower-cased, the default port left out. */
-    private static String origin(URI u) {
-        if (u.getHost() == null) return String.valueOf(u);
-        String scheme = String.valueOf(u.getScheme()).toLowerCase(Locale.ROOT);
-        int port = u.getPort();
-        boolean dflt = port < 0 || (scheme.equals("https") && port == 443) || (scheme.equals("http") && port == 80);
-        return scheme + "://" + u.getHost().toLowerCase(Locale.ROOT) + (dflt ? "" : ":" + port);
-    }
-
-    /** Whether only its owner may read {@code file} (always, where the file system keeps no POSIX modes). */
-    private static boolean ownerOnly(Path file) throws IOException {
-        if (!file.getFileSystem().supportedFileAttributeViews().contains("posix")) return true;
-        var perms = Files.getPosixFilePermissions(file);
-        for (var p : perms) if (p.name().startsWith("GROUP") || p.name().startsWith("OTHERS")) return false;
-        return true;
     }
 }

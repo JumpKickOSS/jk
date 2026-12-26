@@ -51,6 +51,9 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		{name: "scala", key: `scala = "3.7.3"`, built: true},
 		{name: "groovy", key: `groovy = "5.0.2"`, built: true},
 		{name: "groovy sources", file: "src/test/groovy/demo/ThingSpec.groovy", built: true, plans: ":java:compile-test-groovy"},
+		// Test fixtures in them too (e2e TestJavaFixturesInOtherLanguages).
+		{name: "kotlin fixtures", file: "src/fixtures/kotlin/demo/Fix.kt", built: true, plans: ":java:compile-fixtures-kotlin"},
+		{name: "groovy fixtures", file: "src/fixtures/groovy/demo/Fix.groovy", built: true, plans: ":java:compile-fixtures-groovy"},
 		// Multi-release jars are built (TestJavaMultiReleaseJar).
 		{name: "multi-release", table: "[java.multi-release]\n17 = \"src/main/java17\"", built: true, plans: ":java:jar"},
 		// protobuf, antlr, openapi and the other source generators run through the plugin bridge
@@ -86,7 +89,7 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		{name: "native image", table: "[java.native]\nenabled = \"always\"\n\n[java.application]\nmain = \"com.example.Greeter\"", built: true},
 		{name: "javadoc", key: "javadoc = true", built: true, plans: ":java:javadoc"},
 		{name: "war", table: "[java.war]\nwebapp = \"src/main/webapp\"", built: true, plans: ":java:war"},
-		{name: "oci image", table: "[java.image]\nbase = \"eclipse-temurin:25-jre\"", built: true},
+		{name: "oci image", table: "[image]\nbase = \"eclipse-temurin:25-jre\"", built: true},
 		// What only the tests miss is said when they run (a build runs them), never by a verb
 		// that runs none.
 		{name: "node", key: "node = 24", built: true, says: "built without node"},
