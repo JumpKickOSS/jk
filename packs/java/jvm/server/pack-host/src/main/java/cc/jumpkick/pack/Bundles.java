@@ -32,9 +32,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The bundles a member ships beside its jar that the {@link Shipping} actions do not cover, each
  * with jk's own code: the minified jar (jk's {@code minified} plugin, R8 over the classes and the
- * runtime closure, forked as jk's engine forks it), the war ({@code WarPackager}) and the OCI image
- * (jk's {@code image-builder} plugin, Jib, over the spec jk's {@code ImagePlans} writes). And the
- * one-off bundle {@code jk assemble --fat|--minified} asks for, applied to the member's model as
+ * runtime closure, forked as jk's engine forks it) and the war ({@code WarPackager}). And the one-off bundle {@code jk assemble --fat|--minified} asks for, applied to the member's model as
  * jk's engine applied it ({@code JkBuildParser.withArtifactOverride}).
  */
 final class Bundles {
@@ -43,12 +41,6 @@ final class Bundles {
 
     /** The plugin the minified jar is jk's packager of. */
     static final String MINIFIED = "minified";
-
-    /** The plugin that builds OCI images. */
-    static final String IMAGE_BUILDER = "jk-image-builder";
-
-    /** What the image builder's fork may hold (Jib, the layers it hashes), leased by jkd. */
-    static final long IMAGE_CHILD_BYTES = 1L << 30;
 
     /** R8 over a fat closure: jk's engine gives the minified packager its default plugin heap. */
     static final long MINIFIED_CHILD_BYTES = Plugins.STEP_CHILD_BYTES;
@@ -93,15 +85,11 @@ final class Bundles {
         return b.build().war() != null || b.minified() || "image".equals(verb);
     }
 
-    /**
-     * The parts of the planner the bundles read beyond {@link Shipping.Context}; {@code image}:
-     * the request asks for this member's image ({@link Images#choose}).
-     */
-    record Seams(Members members, RepoGroup repos, Path workspaceRoot, boolean image) {}
+    /** The parts of the planner the bundles read beyond {@link Shipping.Context}. */
+    record Seams(Members members, RepoGroup repos, Path workspaceRoot) {}
 
-    /** The bundle actions of {@code c.m()} for {@code verb}. */
-    static List<Object> actions(
-            Shipping.Context c, Seams seams, String verb, Map<String, Object> request, List<Object> diags)
+    /** The bundle actions of {@code c.m()}. */
+    static List<Object> actions(Shipping.Context c, Seams seams, List<Object> diags)
             throws IOException, InterruptedException {
         List<Object> out = new ArrayList<>();
         Members.Member m = c.m();
@@ -109,7 +97,6 @@ final class Bundles {
         if (b.minified()) minified(c, seams, out, diags);
         BuildBlock.War war = b.build().war();
         if (war != null) war(c, seams, war, out);
-        if (seams.image()) Images.plan(c, seams, J.map(request, "image"), out, diags);
         return out;
     }
 

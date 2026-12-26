@@ -1,8 +1,11 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -20,12 +23,37 @@ type Image struct {
 	// Files are what else goes into the image, by where it goes: each names a member, whose build
 	// makes it, or a path below the member's directory.
 	Files []ImageFile
+	// Referrers false keeps jk from attaching documents to a pushed image: what it holds, where the
+	// pack says it, and how it was built.
+	Referrers *bool
 }
 
 // ImageFile is one entry of [image.files].
 type ImageFile struct{ From, To string }
 
 var imagePlatform = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^linux/[a-z0-9]+$`) })
+
+// UserImage is the [image] table of a person's own config.toml, which lies under every project's; none
+// when there is no such file or table.
+func UserImage(file string) (Image, error) {
+	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Image{}, nil
+	}
+	if err != nil {
+		return Image{}, err
+	}
+	doc, err := parseDocument(file, data)
+	if err != nil {
+		return Image{}, err
+	}
+	v, ok := doc.root["image"]
+	if !ok {
+		return Image{}, nil
+	}
+	out, _, err := (&Manifest{File: file, doc: doc, Lanes: []Table{{Name: "image", Value: v}}}).Image()
+	return out, err
+}
 
 // Image is the manifest's [image] table, and whether it has one.
 func (m *Manifest) Image() (Image, bool, error) {
@@ -60,6 +88,13 @@ func (m *Manifest) Image() (Image, bool, error) {
 			return out, true, bad(f.key, "want a string")
 		}
 		*f.to = s
+	}
+	if v, ok := vals["referrers"]; ok {
+		b, ok := v.(bool)
+		if !ok {
+			return out, true, bad("referrers", "want true or false")
+		}
+		out.Referrers = &b
 	}
 	if v, ok := vals["ports"]; ok {
 		list, ok := v.([]any)
@@ -152,6 +187,9 @@ func (i Image) Over(root Image, withBase bool) Image {
 	}
 	if len(i.Platforms) == 0 {
 		i.Platforms = root.Platforms
+	}
+	if i.Referrers == nil {
+		i.Referrers = root.Referrers
 	}
 	merge := func(v, d map[string]string) map[string]string {
 		if len(d) == 0 {

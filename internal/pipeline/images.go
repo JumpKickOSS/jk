@@ -30,6 +30,7 @@ import (
 // The kinds of step that make an image (docs/design/images.md).
 const (
 	kindImageBase  = "core:image-base"
+	kindImageFiles = "core:image-files"
 	kindImageLayer = "core:image-layer"
 	kindImage      = "core:image"
 	// ImageCode is the diagnostic code of what the image steps say.
@@ -49,10 +50,14 @@ type images struct {
 	named  bool
 	// release: the job is of the release its version names.
 	release bool
+	version string // jk's
 	bases   *image.Bases
 	env     map[string]string
 	engine  func(name string) string // a program on the job's PATH, or ""
 	suffix  func(pack string) string // what a pack's snapshots end in
+	// user is the person's own [image], under every project's. Its base and user name no language,
+	// and are not taken.
+	user func() (workspace.Image, error)
 
 	made []madeImage
 	rode []string // front ends that ship in another member's program, as said
@@ -89,8 +94,16 @@ func (r imageResult) line(root string) string {
 	return r.Image + " pushed"
 }
 
-// settings is the member's [image] table over its root's.
+// settings is the member's [image] table over its root's, and both over the person's own.
 func (g *images) settings(id string) (set workspace.Image, asked bool, err error) {
+	if set, asked, err = g.project(id); err != nil {
+		return set, asked, err
+	}
+	u, err := g.user()
+	return set.Over(u, false), asked, err
+}
+
+func (g *images) project(id string) (set workspace.Image, asked bool, err error) {
 	m := g.w.Member(id)
 	if m == nil {
 		return set, false, nil
@@ -187,6 +200,7 @@ func (g *images) Actions(ctx context.Context, plan *pack.Plan) (acts []*pack.Pla
 	}
 	outputs := map[string]protocol.Input{} // by member, what another's image may take of it
 	programs := map[string]int{}
+	defer func() { plan.Prune(g.unmade(plan.Images, acts), acts) }()
 	for _, p := range plan.Images {
 		if p.Output != nil {
 			outputs[p.Member] = *p.Output
@@ -207,9 +221,6 @@ func (g *images) Actions(ctx context.Context, plan *pack.Plan) (acts []*pack.Pla
 			if g.w.Member(f.From) != nil {
 				taken[f.From] = append(taken[f.From], id)
 			}
-		}
-		if len(set.Files) > 0 && programs[id] == 0 && delivered(plan, id) {
-			bad(id, "[image.files]: the %s pack makes this image itself and does not take other files yet", plan.Members[id].Pack)
 		}
 	}
 	repos := map[string]string{}
@@ -245,7 +256,7 @@ func (g *images) Actions(ctx context.Context, plan *pack.Plan) (acts []*pack.Pla
 		}
 		wanted++
 		if g.req.Sign {
-			bad(p.Member, "--sigstore: jk signs no image it builds itself yet")
+			bad(p.Member, "--sigstore: jk does not sign images yet")
 			continue
 		}
 		ref, err := g.reference(plan, p, set, programs[p.Member] > 1)
@@ -270,28 +281,41 @@ func (g *images) Actions(ctx context.Context, plan *pack.Plan) (acts []*pack.Pla
 	if wanted > 1 && g.req.Tarball != "" && !isDir(g.req.Tarball) {
 		refused = append(refused, fmt.Sprintf("--tarball names one file and %d images are made: name a directory, or one member with -m", wanted))
 	}
-	if g.req.Main != "" && wanted == 0 && len(refused) == 0 && !anyDelivers(plan) {
+	if g.req.Main != "" && wanted == 0 && len(refused) == 0 {
 		refused = append(refused, fmt.Sprintf("--main %s: no program of that name makes an image", g.req.Main))
 	}
 	return acts, refused
 }
 
-func delivered(plan *pack.Plan, member string) bool {
-	for _, a := range plan.Actions {
-		if a.Member == member && a.Delivers {
-			return true
+// unmade are the actions the packs planned for images none of acts makes, and for documents none
+// attaches: they go unless something else reads what they make.
+func (g *images) unmade(plans []protocol.ImagePlan, acts []*pack.PlannedAction) (ids []string) {
+	reads := func(id string) bool {
+		return slices.ContainsFunc(acts, func(a *pack.PlannedAction) bool {
+			return slices.ContainsFunc(a.Inputs, func(in protocol.Input) bool { return in.Action == id })
+		})
+	}
+	for _, p := range plans {
+		for _, d := range p.Attach {
+			if !reads(d.Input.Action) {
+				ids = append(ids, d.Input.Action)
+			}
+		}
+		if id := pack.ImageID(p); slices.ContainsFunc(g.made, func(m madeImage) bool { return m.id == id }) {
+			continue
+		}
+		for _, u := range p.OnBase {
+			ids = append(ids, u.Action)
+		}
+		for _, l := range p.Layers {
+			for _, e := range l.Entries {
+				if e.Input != nil && e.Input.Action != "" {
+					ids = append(ids, e.Input.Action)
+				}
+			}
 		}
 	}
-	return false
-}
-
-func anyDelivers(plan *pack.Plan) bool {
-	for _, a := range plan.Actions {
-		if a.Delivers {
-			return true
-		}
-	}
-	return false
+	return ids
 }
 
 func isDir(p string) bool {
@@ -458,6 +482,18 @@ func (g *images) steps(plan *pack.Plan, p protocol.ImagePlan, set workspace.Imag
 	}
 	acts = append(acts, ba)
 
+	for _, u := range p.OnBase {
+		if !slices.Contains(platforms, u.Platform) {
+			return nil, fmt.Errorf("the pack reads the base for %s, which its image is not for", u.Platform)
+		}
+		fid := id + ":base-files-" + strings.ReplaceAll(u.Platform, "/", "-")
+		if !slices.ContainsFunc(acts, func(a *pack.PlannedAction) bool { return a.ID == fid }) {
+			acts = append(acts, g.baseFiles(plan, p.Member, fid, ba.ID, u.Platform, dir))
+		}
+		pa := plan.Actions[u.Action]
+		pa.Inputs = append(slices.Clone(pa.Inputs), protocol.Input{Role: protocol.RoleImageBase, Name: protocol.RoleImageBase, Action: fid, Output: "files"})
+	}
+
 	final := protocol.Action{ID: id, Kind: kindImage, Stage: string(sched.StagePackage), Delivers: true,
 		Inputs:  []protocol.Input{{Role: "base", Name: "base", Action: ba.ID, Output: "base"}},
 		Outputs: []protocol.OutputDecl{{Name: "result", Path: dir + "/image.json", Kind: "file"}}}
@@ -492,7 +528,7 @@ func (g *images) steps(plan *pack.Plan, p protocol.ImagePlan, set workspace.Imag
 	if err != nil {
 		return nil, err
 	}
-	deliver, err := g.delivery(p.Member, ref, set, platforms, dir, &final)
+	deliver, err := g.delivery(plan, p, ref, set, platforms, dir, &final)
 	if err != nil {
 		return nil, err
 	}
@@ -500,11 +536,7 @@ func (g *images) steps(plan *pack.Plan, p protocol.ImagePlan, set workspace.Imag
 	fa := plan.CoreAction(p.Member, g.mgr, final)
 	rootSaid := s.User != ""
 	fa.Core = func(ctx context.Context, r *pack.CoreRun) error {
-		var bs []image.Base
-		b, err := os.ReadFile(r.Inputs("base")[0])
-		if err == nil {
-			err = json.Unmarshal(b, &bs)
-		}
+		bs, err := readBases(r)
 		if err != nil {
 			return err
 		}
@@ -525,16 +557,48 @@ func (g *images) steps(plan *pack.Plan, p protocol.ImagePlan, set workspace.Imag
 			r.Diagnostic(protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: ImageCode, ManifestKey: "image",
 				Message: fmt.Sprintf("the image runs as root, its base's user: set [image] user (%s)", base)})
 		}
-		res, err := deliver(ctx, r, img)
+		res, err := deliver(ctx, r, img, bs)
 		if err != nil {
 			return err
 		}
-		if b, err = json.Marshal(res); err != nil {
+		b, err := json.Marshal(res)
+		if err != nil {
 			return err
 		}
 		return os.WriteFile(r.Output("result"), append(b, '\n'), 0o644)
 	}
 	return append(acts, fa), nil
+}
+
+// baseFiles is the step that lays the base out for the pack's actions that read it. What it writes is
+// kept by its digest alone: the base's layers are in the store already.
+func (g *images) baseFiles(plan *pack.Plan, member, id, base, platform, dir string) *pack.PlannedAction {
+	here := "elsewhere"
+	if image.RunsHere(platform) {
+		here = "here"
+	}
+	a := plan.CoreAction(member, g.mgr, protocol.Action{ID: id, Kind: kindImageFiles, Label: "base files for " + platform, Stage: string(sched.StagePackage),
+		Inputs:  []protocol.Input{{Role: "base", Name: "base", Action: base, Output: "base"}},
+		Outputs: []protocol.OutputDecl{{Name: "files", Path: dir + "/base-" + strings.ReplaceAll(platform, "/", "-"), Kind: "dir", Store: protocol.StoreDigest}},
+		Key:     protocol.KeyMaterial{Version: image.Version, Material: []protocol.KeyItem{value("platform", platform), value("runs", here)}}})
+	a.Core = func(ctx context.Context, r *pack.CoreRun) error {
+		bs, err := readBases(r)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(bs, func(b image.Base) bool { return b.Platform == platform })
+		return g.bases.Lay(ctx, bs[i], r.Output("files"))
+	}
+	return a
+}
+
+// readBases are the bases a step's input holds, one for each platform.
+func readBases(r *pack.CoreRun) (bs []image.Base, err error) {
+	b, err := os.ReadFile(r.Inputs("base")[0])
+	if err == nil {
+		err = json.Unmarshal(b, &bs)
+	}
+	return bs, err
 }
 
 // layer is the step that packs one layer.
@@ -594,11 +658,11 @@ func (g *images) layer(plan *pack.Plan, member string, l protocol.ImageLayer, id
 	return la, nil
 }
 
-// deliverer sends a built image where it goes.
-type deliverer func(ctx context.Context, r *pack.CoreRun, img *image.Image) (imageResult, error)
+// deliverer sends an image built over bases where it goes.
+type deliverer func(ctx context.Context, r *pack.CoreRun, img *image.Image, bases []image.Base) (imageResult, error)
 
 // delivery is where the image goes, an archive, a registry or the local engine, written into its step.
-func (g *images) delivery(member string, ref name.Tag, set workspace.Image, platforms []string, dir string, a *protocol.Action) (deliverer, error) {
+func (g *images) delivery(plan *pack.Plan, p protocol.ImagePlan, ref name.Tag, set workspace.Image, platforms []string, dir string, a *protocol.Action) (deliverer, error) {
 	never := new(bool)
 	short := image.Familiar(ref)
 	switch {
@@ -609,13 +673,13 @@ func (g *images) delivery(member string, ref name.Tag, set workspace.Image, plat
 				out = filepath.Join(out, file)
 			}
 			a.Label, a.Cacheable = "image "+short+" to "+out, never // a file outside jk's outputs: always written
-			return func(ctx context.Context, _ *pack.CoreRun, img *image.Image) (imageResult, error) {
+			return func(ctx context.Context, _ *pack.CoreRun, img *image.Image, _ []image.Base) (imageResult, error) {
 				return imageResult{Image: short, Digest: img.Digest.String(), Did: "wrote", To: out}, img.WriteArchive(ctx, g.bases, ref, out)
 			}, nil
 		}
 		a.Label = "image " + short
 		a.Outputs = append(a.Outputs, protocol.OutputDecl{Name: "archive", Path: dir + "/" + file, Kind: "file"})
-		return func(ctx context.Context, r *pack.CoreRun, img *image.Image) (imageResult, error) {
+		return func(ctx context.Context, r *pack.CoreRun, img *image.Image, _ []image.Base) (imageResult, error) {
 			to := r.Output("archive")
 			return imageResult{Image: short, Digest: img.Digest.String(), Did: "wrote"}, img.WriteArchive(ctx, g.bases, ref, to)
 		}, nil
@@ -624,9 +688,32 @@ func (g *images) delivery(member string, ref name.Tag, set workspace.Image, plat
 			return nil, fmt.Errorf("pushing %s needs the network and this run is offline: --tarball writes the image to a file", short)
 		}
 		a.Label, a.Stage, a.Cacheable = "push "+ref.Name(), string(sched.StagePublish), never
-		return func(ctx context.Context, r *pack.CoreRun, img *image.Image) (imageResult, error) {
+		attach := set.Referrers == nil || *set.Referrers
+		if attach {
+			for i, d := range p.Attach {
+				in := d.Input
+				in.Role, in.Name = "document", fmt.Sprintf("document-%d", i)
+				a.Inputs = append(a.Inputs, in)
+			}
+		}
+		m := plan.Members[p.Member]
+		from := image.Origin{Member: g.label(p.Member), Version: firstOf(m.Version, m.Read.Version), Jk: g.version}
+		return func(ctx context.Context, r *pack.CoreRun, img *image.Image, bases []image.Base) (imageResult, error) {
 			sent, err := img.Push(ctx, g.bases, ref, r.Label)
-			return imageResult{Image: ref.Name(), Digest: img.Digest.String(), Did: "pushed", Sent: sent}, err
+			res := imageResult{Image: ref.Name(), Digest: img.Digest.String(), Did: "pushed", Sent: sent}
+			if err != nil || !attach {
+				return res, err
+			}
+			from.Bases = bases
+			if err := g.attach(ctx, r, img, ref, p.Attach, from); err != nil {
+				if ctx.Err() != nil {
+					return res, ctx.Err()
+				}
+				// The image is there, and is what was asked for.
+				r.Diagnostic(protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: ImageCode, ManifestKey: "image.referrers",
+					Message: fmt.Sprintf("%s is pushed, without the documents that say what it holds and how it was built: %v ([image] referrers = false pushes none)", ref.Name(), err)})
+			}
+			return res, nil
 		}, nil
 	}
 	engine := firstOf(g.req.Engine, set.Engine)
@@ -651,7 +738,7 @@ func (g *images) delivery(member string, ref name.Tag, set workspace.Image, plat
 	}
 	by := strings.TrimSuffix(filepath.Base(exe), ".exe")
 	a.Label, a.Cacheable = "load "+short+" into "+by, never
-	return func(ctx context.Context, r *pack.CoreRun, img *image.Image) (imageResult, error) {
+	return func(ctx context.Context, r *pack.CoreRun, img *image.Image, _ []image.Base) (imageResult, error) {
 		// An engine holds one platform's image under a name: this machine's, where the image has it.
 		if len(platforms) > 1 {
 			one, ok := img.For("linux/" + runtime.GOARCH)
@@ -663,6 +750,24 @@ func (g *images) delivery(member string, ref name.Tag, set workspace.Image, plat
 		return imageResult{Image: short, Digest: img.Digest.String(), Did: "loaded", To: by},
 			img.Load(ctx, g.bases, ref, exe, g.env, filepath.Dir(r.Output("result")))
 	}, nil
+}
+
+// attach puts what the pack says the pushed image holds, and jk's statement of how it was built,
+// beside it in its registry.
+func (g *images) attach(ctx context.Context, r *pack.CoreRun, img *image.Image, ref name.Tag, docs []protocol.ImageDocument, from image.Origin) error {
+	r.Label("saying what it holds")
+	for i, d := range docs {
+		b, err := os.ReadFile(r.Inputs(fmt.Sprintf("document-%d", i))[0])
+		if err != nil {
+			return err
+		}
+		from.Holds = append(from.Holds, image.Document{Type: d.Type, Content: b})
+	}
+	how, err := img.Provenance(ref, from)
+	if err != nil {
+		return err
+	}
+	return img.Attach(ctx, g.bases.Client, ref.Context(), append(slices.Clone(from.Holds), how))
 }
 
 // say tells what the job made, after it: the answer of the verb, a line an image for a person, and with
@@ -687,7 +792,10 @@ func (g *images) say(outputs func(id string) map[string]pack.OutputInfo, r *run)
 
 // newImages is the images of a jk image job over w, whose members picked were asked for.
 func (p *Pipeline) newImages(ctx context.Context, w *workspace.Workspace, mgr *pack.Manager, req protocol.BuildRequest, picked []string, env map[string]string) *images {
-	g := &images{w: w, mgr: mgr, picked: picked, named: len(req.Members) > 0, release: req.Release, env: env}
+	g := &images{w: w, mgr: mgr, picked: picked, named: len(req.Members) > 0, release: req.Release, version: p.cfg.Version, env: env}
+	g.user = sync.OnceValues(func() (workspace.Image, error) {
+		return workspace.UserImage(filepath.Join(p.cfg.Home, "config.toml"))
+	})
 	if req.Image != nil {
 		g.req = *req.Image
 	}

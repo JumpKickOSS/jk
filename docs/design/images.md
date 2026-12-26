@@ -4,17 +4,16 @@
 Docker, no Dockerfile. What a person writes is in [`docs/manifest.md`](../manifest.md) ("Images");
 this is why it is so, and the contract.
 
-Status: the contract, the builder, and the images of the Node and Go packs are in place. The Java
-pack still builds its own with Jib, reading the same `[image]` table; "What the Java pack needs"
-says how its features fit when it moves.
+Status: the contract, the builder, and the images of the Java, Go and Node packs are in place.
 
 ## Who does what
 
 - The **pack** knows the language: which programs a member has, the files each needs, how it starts,
   a base image that runs it. It answers that as data (`PlanResult.images`) and builds nothing.
 - The **core** (`internal/pipeline/images.go`) merges the manifest and the command line over the
-  pack's answer, decides which images are made, and plans three kinds of step after the pack's own:
-  `core:image-base` (the base, resolved to a digest), `core:image-layer` (one compressed layer) and
+  pack's answer, decides which images are made, and plans the steps around the pack's own:
+  `core:image-base` (the base, resolved to a digest), `core:image-files` (the base's files laid out,
+  for a pack that runs something on them), `core:image-layer` (one compressed layer) and
   `core:image` (the image: pushed, loaded or written).
 - The **builder** (`internal/image`) makes layers, the image's configuration and manifests, and
   speaks to registries. It knows no language and no manifest.
@@ -31,6 +30,8 @@ says how its features fit when it moves.
 | `layers` | in order (with none, and no `base`, the member only offers its `output`), what changes least first; each a name, entries and, when it is of one platform, that platform |
 | `entrypoint`, `workingDir`, `user`, `ports`, `env` | the configuration's defaults; no entrypoint keeps the base's |
 | `output` | what another image's `[image.files]` takes when it names this member |
+| `onBase` | the pack's own actions that run on the image's base, each for one platform: such an action takes an input of role `image-base`, a directory jkd fills with `base.json` (the base's digest and configuration) and `root/` (its files) |
+| `attach` | documents a pushed image carries: a media type and the input that holds it |
 | `rides` | the member may ship inside another program (a front end): see below |
 
 An entry of a layer is one source and where it goes. The source is an action input (a path, a glob,
@@ -48,22 +49,10 @@ program takes in (embedded in a binary, packed in a jar, named by its `[image.fi
 and gets none, unless its own `jk.toml` writes `[image]` or it is named by `-m`. The core decides it
 from the plan's edges, so no pack knows about another. A library gets none.
 
-### What the Java pack needs
-
-Its features map to the contract as it is, and moving it (JK-9APC7) changes no field:
-
-| Today | As a plan |
-|---|---|
-| `lib/` of runtime jars, then the application jar | a `libs` layer of package inputs, and an `app` layer |
-| a framework's runnable tree (Boot layers, Quarkus's fast-jar) | entries of the packaging action's output, one layer a `sub` |
-| `{java-major-version}` in `base` | `vars` |
-| `[java.image] main`, JVM options | the pack's own `entrypoint` and `env` |
-| the AOT cache, trained in the base image | an action of the pack that takes `core:image-base`'s output, its result a last layer; a layer's times are fixed, so the jar times the cache records hold |
-| SBOM and provenance attached to the pushed image, Sigstore | not in the contract: a field for attached documents, added with the move |
-
 ## Reproducible
 
-The same inputs give the same digest on any machine:
+The same inputs give the same digest on any machine. A Go release and a major version of Node are inputs:
+`toolchain` in `go.mod` holds every machine to one Go.
 
 - Entries are sorted; owner 0:0; mode 0755 for a directory, for a file that starts with `#!` or an
   ELF header, else 0644. The mode comes from the content because Windows has no executable bit.
@@ -114,6 +103,15 @@ Podman keep (`$REGISTRY_AUTH_FILE`, `$DOCKER_CONFIG/config.json` or `~/.docker/c
 - It is among the job's secrets from the moment it is read, so no line, record or report shows it. It
   is in no key. An error never holds a URL's query, where storage services put signatures.
 
+## What a push attaches
+
+Every pushed image carries a statement of how it was built (in-toto, SLSA provenance: the base's
+digest, the packages of its layers, the commit), and the documents its pack named in `attach`. They
+are attached by the referrers API, or by the index `sha256-<digest>` where the registry has none.
+The image is pushed first: when an answer about a document cannot be read or is refused, the push has
+still succeeded, and says in a warning that the documents are missing. `[image] referrers = false`
+attaches none.
+
 ## Node servers
 
 `node:image` lays the server out per platform (`node_modules` apart from the application, so a
@@ -127,6 +125,24 @@ change of the code moves a small layer):
 - Every `.node` file is checked: it must be ELF, of the image's architecture and C library. A package
   that ships per-platform builds as optional dependencies (sharp, `@img/sharp-linux-x64`) is swapped for
   the image's; any other is refused by name.
+
+## Java programs
+
+A program is its thin jar and its runtime jars, started with `java -jar <name>.jar` in `/app`. The
+jar's manifest names the class to start and lists `libs/` in the order the lock resolved, so two jars
+with one class answer as they do under `jk run`. A wildcard (`libs/*`) leaves that order to the
+directory. Layers, what changes least first: `libs` (released packages), `snapshots` (snapshots and
+the workspace's own libraries), `app` (the jar), `aot`. A Quarkus program is its fast-jar tree:
+`lib/` in one layer, the rest in another.
+
+`[java.image] aot-cache = true` trains a startup cache (Java 25 and later). The step runs the
+program once with the base's own JVM (`core:image-files`), on files with the times and the paths
+they have in the image: the JVM refuses a cache whose jars differ in either. It runs on the machine
+itself when that can run the base's files (Linux of the same architecture), else in a container of a
+local engine; with neither it fails and says so. It is skipped, with a warning, for an image of
+several platforms or a base below Java 25.
+
+A push attaches a CycloneDX bill of materials of the runtime packages.
 
 ## Go programs
 
@@ -152,6 +168,6 @@ block includes:
 ## Not here
 
 - No Dockerfile, no commands run inside the image: every layer is files.
-- `--sigstore` is refused for images the core builds.
+- `--sigstore` is refused: jk has no client that signs with it.
 - MCP's `build` tool with `kind: "image"` writes the image to a file and answers its path. It never
   pushes or loads: sending an image somewhere is a person's command.

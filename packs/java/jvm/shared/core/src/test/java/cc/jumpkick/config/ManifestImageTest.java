@@ -46,11 +46,11 @@ class ManifestImageTest {
                 engine = "podman"
                 user = 1000
                 env = { LANG = "C.UTF-8" }
+                referrers = false
 
                 [java.image]
                 main = "demo.Main"
                 aot-cache = true
-                referrers = false
                 sigstore = true
                 """);
         assertThat(data.base()).isEqualTo("eclipse-temurin:{java-major-version}-jre");

@@ -296,7 +296,7 @@ public final class BuildLayout {
         return Os.isWindows() ? name + ".exe" : name;
     }
 
-    /** {@code <artifactDir>/<artifact>.oci.tar} — default Jib OCI tarball. */
+    /** {@code <artifactDir>/<artifact>.oci.tar} — default image archive. */
     public Path ociImageTar() {
         return artifactDir().resolve(artifact + ".oci.tar");
     }

@@ -17,16 +17,6 @@ license = "BSD-3-Clause"
 source = "https://repo1.maven.org/maven2/org/antlr/antlr-master/3.5.3/antlr-master-3.5.3.pom"
 
 [[jar]]
-artifact = "animal-sniffer-annotations"
-license = "MIT"
-source = "https://repo1.maven.org/maven2/org/codehaus/mojo/animal-sniffer-parent/1.27/animal-sniffer-parent-1.27.pom"
-
-[[jar]]
-artifact = "auto-value-annotations"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/com/google/auto/value/auto-value-parent/1.9/auto-value-parent-1.9.pom"
-
-[[jar]]
 artifact = "compiler-interface"
 license = "Apache-2.0"
 source = "https://repo1.maven.org/maven2/org/scala-sbt/compiler-interface/2.0.4/compiler-interface-2.0.4.pom"
@@ -42,56 +32,6 @@ license = "MIT"
 source = "https://repo1.maven.org/maven2/com/swoval/file-tree-views/2.1.12/file-tree-views-2.1.12.pom"
 
 [[jar]]
-artifact = "google-auth-library-credentials"
-license = "BSD-3-Clause"
-source = "https://repo1.maven.org/maven2/com/google/auth/google-auth-library-parent/1.10.0/google-auth-library-parent-1.10.0.pom"
-
-[[jar]]
-artifact = "google-auth-library-oauth2-http"
-license = "BSD-3-Clause"
-source = "https://repo1.maven.org/maven2/com/google/auth/google-auth-library-parent/1.10.0/google-auth-library-parent-1.10.0.pom"
-
-[[jar]]
-artifact = "google-http-client-gson"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/com/google/http-client/google-http-client-parent/2.2.0/google-http-client-parent-2.2.0.pom"
-
-[[jar]]
-artifact = "grpc-api"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/grpc/grpc-api/1.83.1/grpc-api-1.83.1.pom"
-
-[[jar]]
-artifact = "grpc-context"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/grpc/grpc-context/1.83.1/grpc-context-1.83.1.pom"
-
-[[jar]]
-artifact = "grpc-core"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/grpc/grpc-core/1.83.1/grpc-core-1.83.1.pom"
-
-[[jar]]
-artifact = "grpc-protobuf"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/grpc/grpc-protobuf/1.83.1/grpc-protobuf-1.83.1.pom"
-
-[[jar]]
-artifact = "grpc-protobuf-lite"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/grpc/grpc-protobuf-lite/1.83.1/grpc-protobuf-lite-1.83.1.pom"
-
-[[jar]]
-artifact = "grpc-stub"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/grpc/grpc-stub/1.83.1/grpc-stub-1.83.1.pom"
-
-[[jar]]
-artifact = "grpc-util"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/grpc/grpc-util/1.83.1/grpc-util-1.83.1.pom"
-
-[[jar]]
 artifact = "io_3"
 license = "Apache-2.0"
 source = "https://repo1.maven.org/maven2/org/scala-sbt/io_3/1.12.2/io_3-1.12.2.pom"
@@ -105,26 +45,6 @@ source = "https://repo1.maven.org/maven2/javax/inject/javax.inject/1/javax.injec
 artifact = "launcher-interface"
 license = "Apache-2.0"
 source = "https://repo1.maven.org/maven2/org/scala-sbt/launcher-interface/1.6.0/launcher-interface-1.6.0.pom"
-
-[[jar]]
-artifact = "listenablefuture"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/com/google/guava/guava-parent/26.0-android/guava-parent-26.0-android.pom"
-
-[[jar]]
-artifact = "opencensus-api"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/opencensus/opencensus-api/0.31.1/opencensus-api-0.31.1.pom"
-
-[[jar]]
-artifact = "opencensus-contrib-http-util"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/opencensus/opencensus-contrib-http-util/0.31.1/opencensus-contrib-http-util-0.31.1.pom"
-
-[[jar]]
-artifact = "perfmark-api"
-license = "Apache-2.0"
-source = "https://repo1.maven.org/maven2/io/perfmark/perfmark-api/0.27.0/perfmark-api-0.27.0.pom"
 
 [[jar]]
 artifact = "sbinary_3"

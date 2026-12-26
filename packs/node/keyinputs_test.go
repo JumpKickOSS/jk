@@ -23,7 +23,7 @@ func TestNodeKeyKinds(t *testing.T) {
 		"ws/packages/app/public/x":  "1",
 		"ws/packages/ui/ui.ts":      "",
 		"ws/packages/ui/dist/ui.js": "",
-		"ws/packages/app/package.json": `{"name":"app","dependencies":{"ui":"*","ext":"*"},` +
+		"ws/packages/app/package.json": `{"name":"app","dependencies":{"ui":"*","ext":"file:../../../ext"},` +
 			`"scripts":{"build":"next build","typecheck":"tsc --noEmit","test":"vitest run"}}`,
 		"ws/packages/app/next.config.ts": `output: "standalone"`,
 		"ws/packages/app/tsconfig.json":  `{"extends":["../../tsconfig.base.json","../../../out/base.json"],"include":["../../../out/types"]}`,

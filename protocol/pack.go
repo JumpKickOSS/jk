@@ -1195,6 +1195,41 @@ type ImagePlan struct {
 	// Rides says what the member makes may ship inside another member's program (a front end): jkd
 	// makes no image of it when another member's action takes it in, unless Asked.
 	Rides bool `json:"rides,omitempty"`
+	// OnBase are the pack's actions, planned beside this image, that read its base image (one that
+	// records something of the very runtime the image has, say). jkd gives each an input of the role
+	// RoleImageBase, a directory, and leaves the action out of the plan when it makes no image of
+	// this.
+	OnBase []ImageBaseUse `json:"onBase,omitempty"`
+	// Attach are documents about what the image holds, which jkd attaches to it in the registry a
+	// push goes to, beside its own statement of how the image was built. An action only a document
+	// needs is left out of the plan when the image is not pushed.
+	Attach []ImageDocument `json:"attach,omitempty"`
+}
+
+// RoleImageBase is the role, and the name, of the input jkd adds to an action of ImagePlan.OnBase: a
+// directory with ImageBaseFile, and the base's files below ImageBaseRoot where this machine runs
+// programs of that platform.
+const (
+	RoleImageBase = "image-base"
+	// ImageBaseFile holds {"image": …, "platform": …}: the base named by its digest, host included,
+	// as any container engine takes it.
+	ImageBaseFile = "base.json"
+	ImageBaseRoot = "root"
+)
+
+// ImageBaseUse is an action that reads an image's base.
+type ImageBaseUse struct {
+	Action string `json:"action"`
+	// Platform is which of the image's ("os/arch").
+	Platform string `json:"platform"`
+}
+
+// ImageDocument is a document attached to a pushed image (an OCI referrer).
+type ImageDocument struct {
+	// Type is its media type ("application/vnd.cyclonedx+json"). The components of a CycloneDX bill
+	// of materials are also named in jkd's own statement, as what the image was built from.
+	Type  string `json:"type"`
+	Input Input  `json:"input"`
 }
 
 // ImageLayer is one layer of an image.

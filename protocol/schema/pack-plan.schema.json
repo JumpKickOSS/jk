@@ -206,10 +206,59 @@
         "rides": {
           "type": "boolean",
           "description": "What the member makes may ship inside another member's program: jkd makes no image of it when another member's action takes it in, unless asked."
+        },
+        "onBase": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImageBaseUse"
+          },
+          "description": "Actions planned beside this image that read its base image: jkd gives each an input of role image-base, a directory with base.json ({\"image\", \"platform\"}: the base by its digest) and, where this machine runs the platform's programs, the base's files below root. Left out of the plan when the image is not made."
+        },
+        "attach": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImageDocument"
+          },
+          "description": "Documents about what the image holds, attached to it in the registry it is pushed to, beside jkd's own statement of how it was built."
         }
       },
       "required": [
         "member"
+      ],
+      "additionalProperties": false
+    },
+    "ImageBaseUse": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "platform": {
+          "$ref": "#/$defs/ImagePlatform"
+        }
+      },
+      "required": [
+        "action",
+        "platform"
+      ],
+      "additionalProperties": false
+    },
+    "ImageDocument": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[^/ ]+/[^/ ]+$",
+          "description": "The document's media type."
+        },
+        "input": {
+          "$ref": "#/$defs/Input"
+        }
+      },
+      "required": [
+        "type",
+        "input"
       ],
       "additionalProperties": false
     },

@@ -462,7 +462,7 @@ func init() {
 		(*TrustPluginsParams)(nil), "TrustPluginsParams", (*TrustPluginsResult)(nil), "TrustPluginsResult",
 		(*ResolvedPackage)(nil), "ResolvedPackage", (*PackageFile)(nil), "PackageFile", (*LockChange)(nil), "LockChange")
 	register(sPlan, (*PlanParams)(nil), "PlanParams", (*PlanInput)(nil), "PlanMember", (*ImageSettings)(nil), "ImageSettings", (*ImagePlan)(nil), "ImagePlan",
-		(*ImageLayer)(nil), "ImageLayer", (*ImageEntry)(nil), "ImageEntry", (*BoundToolchain)(nil), "BoundToolchain",
+		(*ImageLayer)(nil), "ImageLayer", (*ImageEntry)(nil), "ImageEntry", (*ImageBaseUse)(nil), "ImageBaseUse", (*ImageDocument)(nil), "ImageDocument", (*BoundToolchain)(nil), "BoundToolchain",
 		(*UpstreamOutput)(nil), "UpstreamOutput", (*PlanResult)(nil), "PlanResult", (*Action)(nil), "Action", (*Program)(nil), "Program",
 		(*Input)(nil), "Input", (*OutputDecl)(nil), "OutputDecl", (*InterfaceDecl)(nil), "InterfaceDecl",
 		(*KeyMaterial)(nil), "KeyMaterial", (*KeyItem)(nil), "KeyItem", (*Run)(nil), "Run", (*Exec)(nil), "Exec", (*ProblemPattern)(nil), "ProblemPattern",

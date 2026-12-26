@@ -33,10 +33,17 @@ func TestImagePlansAreChecked(t *testing.T) {
 		{"a variable for a source", protocol.ImagePlan{Member: "m", Base: "b", Layers: layers(protocol.ImageEntry{Input: &protocol.Input{Role: "file", Env: "X"}, To: "/a"})}, "a source is a path"},
 		{"an action nobody planned", protocol.ImagePlan{Member: "m", Base: "b", Layers: layers(protocol.ImageEntry{Input: &protocol.Input{Role: "file", Action: "m:x", Output: "o"}, To: "/a"})}, "is not planned"},
 		{"an empty layer", protocol.ImagePlan{Member: "m", Base: "b", Layers: layers()}, "no entries"},
+		{"a base read by nobody's action", protocol.ImagePlan{Member: "m", Base: "b", Layers: layers(good), OnBase: []protocol.ImageBaseUse{{Action: "m:x", Platform: "linux/amd64"}}}, "is not one planned for the member"},
+		{"a base read for no image", protocol.ImagePlan{Member: "m", Output: file("dist"), OnBase: []protocol.ImageBaseUse{{Action: "m:made", Platform: "linux/amd64"}}}, "a base the image does not have"},
+		{"a document and a base's reader", protocol.ImagePlan{Member: "m", Base: "b", Layers: layers(good), OnBase: []protocol.ImageBaseUse{{Action: "m:made", Platform: "linux/amd64"}},
+			Attach: []protocol.ImageDocument{{Type: "a/b", Input: protocol.Input{Role: "document", Action: "m:made", Output: "o"}}}}, ""},
+		{"a document of a path", protocol.ImagePlan{Member: "m", Base: "b", Layers: layers(good), Attach: []protocol.ImageDocument{{Type: "a/b", Input: *file("a")}}}, "its source is an action's output"},
+		{"a document of no type", protocol.ImagePlan{Member: "m", Base: "b", Layers: layers(good), Attach: []protocol.ImageDocument{{Type: "sbom", Input: protocol.Input{Role: "document", Action: "m:made", Output: "o"}}}}, "want a media type"},
 		{"a layer's odd name", protocol.ImagePlan{Member: "m", Base: "b", Layers: []protocol.ImageLayer{{Name: "../x", Entries: []protocol.ImageEntry{good}}}}, "want a word"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			v := &validator{members: map[string]bool{"m": true}, known: map[string]*PlannedAction{}}
+			v := &validator{members: map[string]bool{"m": true}, known: map[string]*PlannedAction{
+				"m:made": {Action: protocol.Action{ID: "m:made", Member: "m", Outputs: []protocol.OutputDecl{{Name: "o", Path: "o", Kind: "file"}}}}}}
 			ok := v.images([]protocol.ImagePlan{c.plan})
 			said := ""
 			for _, p := range v.problems {
@@ -82,5 +89,24 @@ func TestImageSources(t *testing.T) {
 	}
 	if by := p.TakenBy("web", "web:build"); len(by) != 1 || by[0] != "app" {
 		t.Errorf("taken by %v", by)
+	}
+}
+
+// What was planned for an image nobody makes goes, down to what only it reads.
+func TestPrune(t *testing.T) {
+	reads := func(id string, from ...string) *PlannedAction {
+		pa := &PlannedAction{Action: protocol.Action{ID: id}}
+		for _, f := range from {
+			pa.Inputs = append(pa.Inputs, protocol.Input{Action: f, Output: "o"})
+		}
+		return pa
+	}
+	p := &Plan{Actions: map[string]*PlannedAction{}}
+	for _, pa := range []*PlannedAction{reads("classes"), reads("jar", "classes"), reads("libs"), reads("trained", "jar", "libs"), reads("test", "classes"), reads("bill")} {
+		p.Actions[pa.ID] = pa
+	}
+	p.Prune([]string{"libs", "jar", "trained", "bill", "classes", "gone"}, []*PlannedAction{reads("push", "bill")})
+	if got := strings.Join(sortedKeys(p.Actions), " "); got != "bill classes test" {
+		t.Errorf("left %s", got)
 	}
 }

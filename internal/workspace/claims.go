@@ -100,7 +100,7 @@ var laneKeys = map[string][]string{
 	"test":    {"suites", "guard-suites", "fast-method-budget", "cache", "idle-timeout", "network", "quarantine", "failures", "env", "workers", "serial-tags", "tools", "locale", "timezone", "coverage"},
 	"publish": {"sign", "key-file", "sbom", "provenance", "skip"},
 	"format":  {"style", "enforce", "ratchet-from", "exclude"},
-	"image":   {"base", "name", "registry", "tag", "user", "ports", "env", "labels", "platforms", "engine", "files"},
+	"image":   {"base", "name", "registry", "tag", "user", "ports", "env", "labels", "platforms", "engine", "files", "referrers"},
 }
 
 // suiteKeys are the keys of one [test.suites.<name>] table the core holds; a pack's keys for the

@@ -257,12 +257,12 @@ func (img *Image) Push(ctx context.Context, bases *Bases, to name.Tag, note func
 		if img.index != nil {
 			id = sum(o.manifest).String()
 		}
-		if err := c.putManifest(ctx, repo, id, types.OCIManifestSchema1, o.manifest); err != nil {
+		if _, err := c.putManifest(ctx, repo, id, types.OCIManifestSchema1, o.manifest); err != nil {
 			return fail(err)
 		}
 	}
 	if img.index != nil {
-		if err := c.putManifest(ctx, repo, to.TagStr(), types.OCIImageIndex, img.index); err != nil {
+		if _, err := c.putManifest(ctx, repo, to.TagStr(), types.OCIImageIndex, img.index); err != nil {
 			return fail(err)
 		}
 	}

@@ -171,7 +171,7 @@ macOS have no performance limits yet.
 | `internal/term`, `internal/tui`, `internal/cli/args`, `internal/cli/output` | Terminal layer; rendering of job events; argument parsing and dispatch; output-mode selection |
 | `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests) |
 | `packs/node` | The node pack, hosted in jkd as the Go pack is: npm's install, build and test scripts as keyed actions on a Node from discovery or jk's store (catalog from nodejs.org's index), JUnit reports, `jk run` of Node servers; the first slice of the TypeScript/JavaScript harness (`docs/design/typescript.md`) |
-| `packs/java/jvm` | The Java pack's JVM source: the 46 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the released jk `packs/java/build-jk.sha256` pins, no `.go` file in it |
+| `packs/java/jvm` | The Java pack's JVM source: the 45 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the released jk `packs/java/build-jk.sha256` pins, no `.go` file in it |
 | `e2e` | Go tests driving the real `jk` binary, client and daemon (fixtures, this repository; `BENCH.md`) |
 | `docs/spikes/` | Measured answers to the open questions in the plan |
 

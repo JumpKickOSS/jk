@@ -40,12 +40,14 @@ ports = [80, 443]
 platforms = ["linux/arm64", "linux/amd64", "linux/arm64"]
 env = { A = "1", B = 2, C = true }
 labels = { "org.x" = "y" }
+referrers = false
 [image.files]
 "conf/a.conf" = "/etc/a.conf"
 "web" = "/srv"
 `, want: Image{Base: "a/b:1", Name: "shop", Registry: "ghcr.io/acme", Tag: "v1", User: "1000", Engine: "podman", Ports: []int{80, 443},
 			Platforms: []string{"linux/arm64", "linux/amd64"}, Env: map[string]string{"A": "1", "B": "2", "C": "true"}, Labels: map[string]string{"org.x": "y"},
-			Files: []ImageFile{{"conf/a.conf", "/etc/a.conf"}, {"web", "/srv"}}}},
+			Files: []ImageFile{{"conf/a.conf", "/etc/a.conf"}, {"web", "/srv"}}, Referrers: new(bool)}},
+		{name: "referrers that are neither", table: "[image]\nreferrers = \"no\"\n", says: "[image] referrers: want true or false"},
 		{name: "no ports", table: "[image]\nports = []\n", want: Image{Ports: []int{}}},
 		{name: "a port that is none", table: "[image]\nports = [70000]\n", says: "[image] ports: 70000 is not a port number"},
 		{name: "another system", table: "[image]\nplatforms = [\"windows/amd64\"]\n", says: "is not a platform of an image"},
@@ -74,10 +76,11 @@ labels = { "org.x" = "y" }
 // variables by name; a base and a user only where the root's are of its language; never a name, ports
 // or files.
 func TestImageOverTheRoots(t *testing.T) {
-	root := Image{Base: "rb", Name: "rn", Registry: "rr", Tag: "rt", User: "ru", Engine: "re", Ports: []int{1}, Platforms: []string{"linux/arm64"},
+	off := new(bool)
+	root := Image{Referrers: off, Base: "rb", Name: "rn", Registry: "rr", Tag: "rt", User: "ru", Engine: "re", Ports: []int{1}, Platforms: []string{"linux/arm64"},
 		Env: map[string]string{"A": "root", "B": "root"}, Files: []ImageFile{{"x", "/x"}}}
 	m := Image{Tag: "mt", Env: map[string]string{"A": "member"}}
-	want := Image{Registry: "rr", Tag: "mt", Engine: "re", Platforms: []string{"linux/arm64"}, Env: map[string]string{"A": "member", "B": "root"}}
+	want := Image{Referrers: off, Registry: "rr", Tag: "mt", Engine: "re", Platforms: []string{"linux/arm64"}, Env: map[string]string{"A": "member", "B": "root"}}
 	if got := m.Over(root, false); !reflect.DeepEqual(got, want) {
 		t.Errorf("without the base: %+v", got)
 	}
@@ -87,5 +90,33 @@ func TestImageOverTheRoots(t *testing.T) {
 	}
 	if root.Env["A"] != "root" || len(m.Env) != 1 {
 		t.Error("merging changed its operands")
+	}
+}
+
+func TestUserImage(t *testing.T) {
+	for _, c := range []struct {
+		file string // "" for none
+		want Image
+		says string
+	}{
+		{"", Image{}, ""},
+		{"[cache]\nremote = \"x\"\n", Image{}, ""},
+		{"[image]\nregistry = \"ghcr.io/ann\"\nengine = \"podman\"\n", Image{Registry: "ghcr.io/ann", Engine: "podman"}, ""},
+		{"[image]\nengine = 1\n", Image{}, "[image] engine: want a string"},
+	} {
+		f := filepath.Join(t.TempDir(), "config.toml")
+		if c.file != "" {
+			if err := os.WriteFile(f, []byte(c.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := UserImage(f)
+		if c.says != "" {
+			if err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("%q: got %v, want %q", c.file, err, c.says)
+			}
+		} else if err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%q: got %+v, %v", c.file, got, err)
+		}
 	}
 }

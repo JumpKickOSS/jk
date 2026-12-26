@@ -616,7 +616,7 @@ public final class JkBuildRenderer {
         if (image.aotCache() != null)
             jvm.append("aot-cache = ").append(image.aotCache()).append('\n');
         if (image.referrers() != null)
-            jvm.append("referrers = ").append(image.referrers()).append('\n');
+            sb.append("referrers = ").append(image.referrers()).append('\n');
         if (image.sigstore() != null)
             jvm.append("sigstore = ").append(image.sigstore()).append('\n');
     }
