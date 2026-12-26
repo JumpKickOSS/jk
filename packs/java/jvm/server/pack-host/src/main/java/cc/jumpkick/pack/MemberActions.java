@@ -15,7 +15,6 @@ import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
 import cc.jumpkick.model.ReleaseSources;
-import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.run.TaskNames;
@@ -280,9 +279,6 @@ final class MemberActions {
         }
         Planner.addPackages(ins, r.compileMain(), "classpath");
         Planner.addPackages(ins, r.processors(), "processorpath");
-        for (Planner.SiblingOutput s : seams.graph().siblings(m, Set.of(Scope.PROCESSOR), false)) {
-            ins.add(J.obj("role", "processorpath", "action", s.action(), "output", s.output()));
-        }
         frontEnds(ins);
         Plugins.Packaging packaging = pluginSteps(args.plugged(), siblingClasspath, ins, out);
         ins.addAll(provided.compile().inputs());
