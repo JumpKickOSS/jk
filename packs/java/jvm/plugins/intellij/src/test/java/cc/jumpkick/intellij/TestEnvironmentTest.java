@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.plugin.testing.FakeBuildIo;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -57,6 +59,27 @@ class TestEnvironmentTest {
         // A result replayed in another home must not lead into this one's distribution.
         assertThat(Files.readString(out.resolve("jvm.args")) + Files.readString(out.resolve("classpath")))
                 .doesNotContain(tmp.toString());
+    }
+
+    /**
+     * The bundled plugins' jars join the test JVMs alone, as the manifest and the docs say: at a
+     * compile's scope every plain build would fetch and unpack the whole distribution.
+     */
+    @Test
+    void the_distributions_jars_are_the_test_jvms_alone() throws Exception {
+        String manifest;
+        try (var in = IntellijPlugin.class.getResourceAsStream("/jk-plugin.toml")) {
+            assertThat(in).isNotNull();
+            manifest = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String provided = Stream.of(manifest.split("\\[\\[contribute\\.provided-classpath]]"))
+                .skip(1)
+                .filter(entry -> entry.contains("dependency = \"" + IntellijPlugin.IDE + "\""))
+                .findFirst()
+                .orElseThrow();
+        assertThat(provided)
+                .contains("plugins/${config.plugins}/lib/*.jar")
+                .containsPattern("scope += \"test-runtime\"");
     }
 
     @Test

@@ -57,7 +57,7 @@ final class TestEnvironment {
         }
         List<String> classpath = new ArrayList<>();
         for (String id : closure) {
-            if (named.contains(id)) continue; // already provided, with the compile classpath
+            if (named.contains(id)) continue; // already provided: the manifest's test-runtime classpath
             for (Path jar : pluginJars(ide.resolve("plugins").resolve(String.valueOf(info.pluginDir(id))))) {
                 classpath.add(IntellijPlugin.IDE_HERE + "/"
                         + ide.relativize(jar).toString().replace('\\', '/'));
