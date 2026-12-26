@@ -40,7 +40,18 @@ type session struct {
 
 func (d *Daemon) openSession(c net.Conn) {
 	s := &session{d: d}
-	s.mu.Lock() // held until conn is set, so a fast first request sees it
+	s.mu.Lock() // held until conn is set, so a fast first request, or a reader of sessions, sees it
+	d.mu.Lock()
+	if d.Draining() {
+		d.mu.Unlock()
+		_ = c.Close() // it came as the daemon stopped (beginStop): its client dials the next one
+		return
+	}
+	// Among the sessions before its first request is read: what a client says at hello counts from
+	// the moment it is answered.
+	d.sessions[s] = struct{}{}
+	d.busyLocked()
+	d.mu.Unlock()
 	conn := rpc.NewConn(c, c, rpc.Options{
 		Handler: s,
 		Closer:  c,
@@ -50,15 +61,6 @@ func (d *Daemon) openSession(c net.Conn) {
 	})
 	s.conn = conn
 	s.mu.Unlock()
-	d.mu.Lock()
-	if d.Draining() {
-		d.mu.Unlock()
-		_ = conn.Close() // it came as the daemon stopped (beginStop): its client dials the next one
-		return
-	}
-	d.sessions[s] = struct{}{}
-	d.busyLocked()
-	d.mu.Unlock()
 	// A connection that never says hello would keep the daemon from its idle exit for as long as
 	// it stays open: it is closed after the deadline.
 	hello := time.AfterFunc(d.cfg.HelloTimeout, func() {
