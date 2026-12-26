@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"path"
 	"strconv"
 	"strings"
@@ -30,6 +31,8 @@ type row struct {
 	remainingTests int
 	// override is the plain status a label set ("running 80 tests", "compiling 12 sources").
 	override string
+	// restoring is the label of a restore, kept so its count can follow it.
+	restoring string
 	// output is the step's process output, a failed tool step's only evidence in plain mode.
 	output []string
 }
@@ -285,13 +288,16 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 		if w.kind == "" {
 			w.kind = ev.Kind
 		}
-		w.state, w.message, w.waiting, w.override = rowActive, "", "", ""
+		w.state, w.message, w.waiting, w.override, w.restoring = rowActive, "", "", "", ""
 		return changeStep
 	case *protocol.StepLabel:
 		w := r.row(ev.Member, ev.Step)
 		w.message = ev.Text
 		if ev.Phase != "" {
-			w.override = ev.Text
+			w.override, w.restoring = ev.Text, ""
+			if ev.Phase == protocol.PhaseRestore {
+				w.restoring = ev.Text
+			}
 			return changeStep
 		}
 		if n, ok := runningTestsCount(ev.Text); ok {
@@ -307,11 +313,14 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 		r.row(ev.Member, ev.Step).waiting = ev.For
 	case *protocol.StepProgress:
 		// The aggregate bar is the daemon's; a step's own count only keeps a plain "running N
-		// tests" fresh for the next line that prints it.
+		// tests" fresh for the next line that prints it, and a live restore's files moving.
 		w := r.row(ev.Member, ev.Step)
 		if w.remainingTests >= 0 && ev.Total > 0 {
 			w.remainingTests = int(max(0, ev.Total-ev.Done))
 			w.override = runningTests(w.remainingTests)
+		}
+		if w.restoring != "" {
+			w.message = fmt.Sprintf("%s, %d done", w.restoring, ev.Done)
 		}
 	case *protocol.StepFinished:
 		w := r.row(ev.Member, ev.Step)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/protocol"
@@ -41,6 +42,53 @@ func countFiles(files []treeFile) treeCount {
 		n.bytes += f.size
 	}
 	return n
+}
+
+// progressEvery is the least time between two counts of one restore's files. Tests change it.
+var progressEvery = 250 * time.Millisecond
+
+// layCount counts the files a restore has laid down out of what its index names, and says so as the
+// step's progress: at most one event per progressEvery, none for a restore shorter than that.
+type layCount struct {
+	x     *Executor
+	pa    *PlannedAction
+	every time.Duration
+
+	mu         sync.Mutex
+	last       time.Time
+	done, said int64
+	total      int64
+}
+
+func (l *layCount) expect(n int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.total += n
+}
+
+func (l *layCount) laid(n int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.done += int64(n)
+	// The last count waits for the markers (end): until they are in, the tree is not restored.
+	if now := time.Now(); l.done < l.total && now.Sub(l.last) >= l.every {
+		l.last = now
+		l.say()
+	}
+}
+
+// end says the last count, when any was said.
+func (l *layCount) end() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.said > 0 {
+		l.say()
+	}
+}
+
+func (l *layCount) say() {
+	l.said = l.done
+	l.x.opts.Sink.Event(&protocol.StepProgress{StepRef: protocol.StepRef{Member: l.pa.Member, Step: l.pa.ID}, Done: l.done, Total: l.total})
 }
 
 func hasMarked(pa *PlannedAction) bool {

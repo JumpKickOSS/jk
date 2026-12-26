@@ -132,3 +132,23 @@ func TestFailedRestoreRunsTheTool(t *testing.T) {
 		t.Errorf("the started step still says %+v", w)
 	}
 }
+
+// TestRestoreCountsLive: a restore's count follows its label in the live row; a tool's own progress
+// changes no label.
+func TestRestoreCountsLive(t *testing.T) {
+	run := NewRun("Build", newClock().Now)
+	docs, web := protocol.StepRef{Member: "docs", Step: "install"}, protocol.StepRef{Member: "web", Step: "install"}
+	run.Apply(installPlan)
+	run.Apply(&protocol.StepLabel{StepRef: web, Phase: protocol.PhaseRun, Text: "running npm ci"})
+	run.Apply(&protocol.StepProgress{StepRef: web, Done: 1, Total: 2})
+	if w := run.newestActive(); w.message != "running npm ci" {
+		t.Errorf("the tool's row says %q", w.message)
+	}
+	run.Apply(&protocol.StepLabel{StepRef: docs, Phase: protocol.PhaseRestore, Text: "restoring 42863 files from cache"})
+	for _, done := range []int64{900, 20000} {
+		run.Apply(&protocol.StepProgress{StepRef: docs, Done: done, Total: 42863})
+	}
+	if w := run.row("docs", "install"); w.message != "restoring 42863 files from cache, 20000 done" || w.override != "restoring 42863 files from cache" {
+		t.Errorf("the restore's row says %q, its plain line %q", w.message, w.override)
+	}
+}

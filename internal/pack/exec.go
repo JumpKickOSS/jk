@@ -136,7 +136,7 @@ type Executor struct {
 	mu       sync.Mutex
 	results  map[string]map[string]OutputInfo
 	prepared map[string]*prepared
-	restored map[string]bool
+	restored map[string]time.Duration
 	phases   map[string][]protocol.StepPhase // stepphases.go
 	workerID map[string]string               // "<kind>\x00<home>" -> token, for this run
 	reset    map[string]bool                 // actions whose state a forced run has reset
@@ -197,7 +197,7 @@ func (m *Manager) Executor(plan *Plan, opts RunOptions) *Executor {
 		}
 	}
 	return &Executor{m: m, plan: plan, opts: opts, results: map[string]map[string]OutputInfo{},
-		prepared: map[string]*prepared{}, restored: map[string]bool{}, phases: map[string][]protocol.StepPhase{}, workerID: map[string]string{}, reset: map[string]bool{},
+		prepared: map[string]*prepared{}, restored: map[string]time.Duration{}, phases: map[string][]protocol.StepPhase{}, workerID: map[string]string{}, reset: map[string]bool{},
 		left: left, process: process}
 }
 
@@ -283,12 +283,13 @@ func (x *Executor) Key(id string) string {
 	return ""
 }
 
-// Restored reports whether a cache hit laid the action's outputs down from the CAS (false: they
-// were already current on disk, or the action ran).
-func (x *Executor) Restored(id string) bool {
+// Restored reports whether a cache hit laid the action's outputs down from the CAS, and how long
+// that took (false: they were already current on disk, or the action ran).
+func (x *Executor) Restored(id string) (time.Duration, bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	return x.restored[id]
+	took, ok := x.restored[id]
+	return took, ok
 }
 
 func (x *Executor) setResults(id string, outs map[string]OutputInfo) {
@@ -414,6 +415,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 		}
 		outs[o.Name] = info
 	}
+	begun := time.Now()
 	restored, ok, err := x.restore(ctx, pa, r, outs)
 	tRestore = time.Now()
 	if err != nil || !ok {
@@ -421,9 +423,11 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	}
 	_ = c.PointAt(r)
 	x.setResults(pa.ID, outs)
-	x.mu.Lock()
-	x.restored[pa.ID] = restored
-	x.mu.Unlock()
+	if restored {
+		x.mu.Lock()
+		x.restored[pa.ID] = tRestore.Sub(begun)
+		x.mu.Unlock()
+	}
 	if len(pa.Reports) > 0 {
 		// The reports came back with the outputs: their diagnostics and results replay.
 		var from int64

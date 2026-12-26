@@ -218,8 +218,10 @@ func (x *Executor) restoreMarked(ctx context.Context, pa *PlannedAction, r *acti
 	}
 	c := x.m.cfg.Cache
 	var laid treeCount
+	count := &layCount{x: x, pa: pa, every: progressEvery, last: start}
 	begin := func(n treeCount) {
 		laid.add(n)
+		count.expect(n.files)
 		if n.said() {
 			x.beginPhase(pa, protocol.PhaseRestore, "restoring "+n.words()+" from cache")
 		}
@@ -247,7 +249,7 @@ func (x *Executor) restoreMarked(ctx context.Context, pa *PlannedAction, r *acti
 		if err := os.MkdirAll(info.Path, 0o755); err != nil {
 			return fail("output %s: %v", o.Name, err)
 		}
-		if err := layTree(ctx, c, r, o.Name, info.Path, at, begin); err != nil {
+		if err := layTree(ctx, c, r, o.Name, info.Path, at, begin, count.laid); err != nil {
 			return fail("output %s not restored: %v", o.Name, err)
 		}
 		if out, ok := r.Outputs[recLinks+o.Name]; ok {
@@ -268,6 +270,7 @@ func (x *Executor) restoreMarked(ctx context.Context, pa *PlannedAction, r *acti
 			return fail("marker %s: %v", p, err)
 		}
 	}
+	count.end()
 	x.endPhase(pa, protocol.PhaseRestore, start, laid)
 	return true, nil
 }

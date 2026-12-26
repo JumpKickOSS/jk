@@ -77,6 +77,10 @@ func TestNodeInstallPhases(t *testing.T) {
 		!slices.Equal(labels, []string{"restore: restoring 2401 files from cache"}) {
 		t.Errorf("restored: %v, phases %v, labels %v", end, phases, labels)
 	}
+	// The step's wall is the restore's, not zero with everything counted as waiting.
+	if took := jnum(jobj(jlist(end["phases"])[0])["durationMs"]); took == 0 || jnum(end["durationMs"]) < took || jnum(end["waitMs"]) != 0 {
+		t.Errorf("the restored step took %v ms and waited %v; its restore took %v", end["durationMs"], end["waitMs"], took)
+	}
 	for verb, want := range map[string]string{"results": "its tool did not run", "details": "restore "} {
 		if out := e.jk(dir, verb); out.code != 0 || !strings.Contains(out.stdout, want) || !strings.Contains(out.stdout, "2401 files") {
 			t.Errorf("jk %s does not say what the restore was: %s", verb, out)

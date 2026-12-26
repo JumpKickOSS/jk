@@ -146,8 +146,14 @@ func (r *run) schedEvent(e sched.Event) {
 		r.hits++
 		r.checked(ref)
 		r.mu.Unlock()
-		r.emit(&protocol.StepFinished{StepRef: sr, Status: "cached", Key: r.x.Key(e.Node.ID), Restored: r.x.Restored(e.Node.ID), Phases: r.x.Phases(e.Node.ID),
-			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds()})
+		fin := &protocol.StepFinished{StepRef: sr, Status: "cached", Key: r.x.Key(e.Node.ID), Phases: r.x.Phases(e.Node.ID),
+			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds()}
+		if took, ok := r.x.Restored(e.Node.ID); ok {
+			// The scheduler counts a hit's whole check as waiting; laying the outputs down is this
+			// step's work, and its wall, as a run's is.
+			fin.Restored, fin.DurationMs, fin.WaitMs = true, took.Milliseconds(), 0
+		}
+		r.emit(fin)
 		r.settled(ref.member, "")
 	case sched.Finished:
 		r.mu.Lock()

@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/sched"
@@ -124,5 +126,109 @@ func TestStepPhases(t *testing.T) {
 	check("cancelled", stopped, false, []string{running}, []string{"run"})
 	if failed.err == nil || stopped.err == nil {
 		t.Errorf("errors %v, %v", failed.err, stopped.err)
+	}
+}
+
+// TestRestoreCounts: a restore that lasts says how many files are in, out of what its index names:
+// never more than the total, never backwards, all of them only once the marker is in place, and
+// nothing at all for a restore shorter than the interval or for a tree that is current. The step's
+// wall is known.
+func TestRestoreCounts(t *testing.T) {
+	r := newMarkedRig(t)
+	const files = 3 * bundleFiles
+	write := func(_ context.Context, c *CoreRun) error {
+		nm := c.outs["modules"].Path
+		if err := os.MkdirAll(nm, 0o755); err != nil {
+			return err
+		}
+		for i := range files {
+			if err := os.WriteFile(filepath.Join(nm, fmt.Sprintf("f%04d.js", i)), fmt.Appendf(nil, "%d", i), 0o644); err != nil {
+				return err
+			}
+		}
+		return os.WriteFile(filepath.Join(nm, ".package-lock.json"), []byte("{}"), 0o644)
+	}
+	was := progressEvery
+	defer func() { progressEvery = was }()
+	run := func(checkout string) (said []*protocol.StepProgress, pa *PlannedAction, x *Executor) {
+		t.Helper()
+		pa = r.install(r.checkout(checkout), nil)
+		pa.Core = write
+		marker := filepath.Join(pa.Dir, "node_modules", ".package-lock.json")
+		var mu sync.Mutex
+		x = r.m.Executor(&Plan{}, RunOptions{Sink: EventSinkFunc(func(e protocol.JobEvent) {
+			if p, ok := e.(*protocol.StepProgress); ok {
+				mu.Lock()
+				defer mu.Unlock()
+				said = append(said, p)
+				if there := exists(marker); there != (p.Done == p.Total) {
+					t.Errorf("%d of %d said with the marker there: %v", p.Done, p.Total, there)
+				}
+			}
+		})})
+		n := &sched.Node{ID: pa.ID, Data: pa}
+		hit, err := x.Check(t.Context(), n)
+		if err == nil && !hit {
+			err = x.Run(t.Context(), n, nil)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return said, pa, x
+	}
+	progressEvery = 0
+	if said, _, _ := run("one"); len(said) != 0 {
+		t.Errorf("an install that ran counted %d times", len(said))
+	}
+	said, pa, x := run("two")
+	if len(said) < 2 || said[len(said)-1].Done != files+1 {
+		t.Fatalf("%d counts, want several, the last of %d files", len(said), files+1)
+	}
+	for i, p := range said {
+		if p.Total != files+1 || p.Done > p.Total || (i > 0 && p.Done < said[i-1].Done) {
+			t.Errorf("count %d: %d of %d", i, p.Done, p.Total)
+		}
+	}
+	if took, ok := x.Restored(pa.ID); !ok || took <= 0 || took.Milliseconds() < x.Phases(pa.ID)[0].DurationMs {
+		t.Errorf("the restored step took %v (%v), its phases %+v", took, ok, x.Phases(pa.ID))
+	}
+	said, pa, x = run("two")
+	if _, ok := x.Restored(pa.ID); ok || len(said) != 0 {
+		t.Errorf("a current tree: restored %v, counted %d times", ok, len(said))
+	}
+	progressEvery = time.Hour
+	if said, _, _ := run("three"); len(said) != 0 {
+		t.Errorf("a short restore counted %d times", len(said))
+	}
+}
+
+// TestMarkerHitOpensNothing: a tree whose marker is current is judged by the marker alone. Its
+// index and bundles are spoiled in the store, sizes kept: reading any of them would refuse it.
+func TestMarkerHitOpensNothing(t *testing.T) {
+	r := newMarkedRig(t)
+	ran := 0
+	pa := r.install(r.checkout("one"), nil)
+	pa.Core = func(_ context.Context, c *CoreRun) error {
+		ran++
+		nm := c.outs["modules"].Path
+		if err := os.MkdirAll(nm, 0o755); err != nil {
+			return err
+		}
+		return errors.Join(os.WriteFile(filepath.Join(nm, "a.js"), []byte("one"), 0o644),
+			os.WriteFile(filepath.Join(nm, ".package-lock.json"), []byte("{}"), 0o644))
+	}
+	if got := r.build(t.Context(), pa); got.err != nil || got.hit {
+		t.Fatalf("%+v", got)
+	}
+	spoiled := 0
+	if err := r.cas.Walk(func(b cas.Info) error {
+		p := r.cas.Path(b.Digest)
+		spoiled++
+		return errors.Join(os.Chmod(p, 0o644), os.WriteFile(p, make([]byte, b.Size), 0o644))
+	}); err != nil || spoiled < 2 {
+		t.Fatalf("%d blobs spoiled: %v", spoiled, err)
+	}
+	if got := r.build(t.Context(), pa); got.err != nil || !got.hit || ran != 1 || len(got.phases) != 0 {
+		t.Errorf("the current tree was not a hit: %+v, the tool ran %d times", got, ran)
 	}
 }
