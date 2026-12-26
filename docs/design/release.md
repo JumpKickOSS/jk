@@ -303,8 +303,12 @@ one part.
   `TestJavaGrails` and `TestJavaPlugin*`, chosen by that pattern);
 - the slow tests (`-tags slow`) in three parts, the long kill campaigns in a job of their own, one
   at a time, and the other network-gated tests in four parts;
-- the known vulnerabilities the source calls, on each platform (`scripts/ci/vuln.sh`: govulncheck at a
-  pinned version). Not on a push, which an advisory published since would fail for no change of its own;
+- what jk is made of (`scripts/ci/depwatch.sh`), as one report in the run's summary: the known
+  vulnerabilities the source calls on each platform (`scripts/ci/vuln.sh`: govulncheck at a pinned
+  version) and the last release's executable holds, the advisories on every locked Go, Java and npm
+  package, and each version behind the latest stable, the tools' defaults and the scripts' tools
+  included (`scripts/ci/depwatch/pins.toml` lists those). Only an advisory that reaches what jk ships
+  fails it. Not on a push, which an advisory published since would fail for no change of its own;
 - the self-host build of jk's tree with the performance gate (`scripts/ci/selfhost-perf.sh`, given
   the commit the newest earlier daily run whose self-host job passed measured, found in the
   workflow's own run history, so the run names the commits it covers). Its budgets are in
@@ -1194,7 +1198,8 @@ without being read.
    twice and compares them (`build.sh: reproducible`), refuses a dashboard that is empty or another
    commit's and an executable that does not hold its every file, and keeps three artifacts: `unsigned-site`,
    `repo` and `windows-unsigned`. Its vulnerabilities job, which the signing jobs wait for, refuses an
-   executable that another Go built or that has a known vulnerability (`scripts/ci/vuln.sh <dir>`). Verify: the build job's log names
+   executable that another Go built or that has a known vulnerability (`scripts/ci/vuln.sh <dir>`), or a package
+   of the Java pack or the dashboard with a published advisory. Verify: the build job's log names
    `jk-pack-java-$V.tar.gz` and `jk-repo-$V.sha256` among the files built; the authenticode
    job's summary says nothing was skipped. The run then waits for approval.
 9. **owner**: approve the `release` deployment (the run's page, "Review deployments"). The publish job

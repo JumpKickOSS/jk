@@ -2,12 +2,13 @@
 # Known vulnerabilities in jk (govulncheck, against vuln.go.dev's database): the source
 # for each platform a release is built for, or the executables of a built release. It needs the
 # network, and its answer changes when an advisory is published, not only when the tree does: the
-# daily run checks the source, and release.yml the executables before anything is signed.
+# daily run checks the source (depwatch.sh), and release.yml the executables before anything is signed.
 #
 #   scripts/ci/vuln.sh              the source: every package, on Linux, macOS and Windows
 #   scripts/ci/vuln.sh <dir>        the six platforms' executables in the archives of <dir>, a
 #                                   release's directory (jk-<v>-<os>-<arch>.tar.gz or .zip), each of
-#                                   which must also be built by the Go go.mod names
+#                                   which must also be built by the Go go.mod names, and then the
+#                                   packages of the other ecosystems jk ships (scripts/ci/depwatch)
 #
 # In the source only a vulnerable function that jk calls fails it. The executables are stripped, so
 # there any advisory against a version they were built from does, called or not.
@@ -53,6 +54,8 @@ else
     fi
     "$tmp/govulncheck" -mode=binary "$exe" || failed+=("$target")
   done
+  printf '== the Java pack and the dashboard\n'
+  go run ./scripts/ci/depwatch -advisories || failed+=("the packages above")
 fi
 
 if [ ${#failed[@]} -gt 0 ]; then

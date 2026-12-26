@@ -475,11 +475,13 @@ jobs:
         shell: bash
         run: scripts/ci/units.sh
 
-  # Known vulnerabilities the source calls (scripts/ci/vuln.sh), daily and not on a push: an advisory
-  # published since would fail a change that has nothing to do with it. release.yml checks the
+  # What jk is made of (scripts/ci/depwatch.sh): known vulnerabilities in the source, the last release
+  # and every locked package, and the versions behind the latest stable, in one report (the run's
+  # summary). Daily and not on a push: an advisory published since would fail a change that has nothing
+  # to do with it. Only an advisory that reaches what jk ships fails it. release.yml checks the
   # executables it built.
   vulnerabilities:
-    name: known vulnerabilities (ubuntu)
+    name: dependencies and known vulnerabilities (ubuntu)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -490,9 +492,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Known vulnerabilities in the source
+      - name: Dependencies and known vulnerabilities
         shell: bash
-        run: scripts/ci/vuln.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # GitHub's own limit on asking for releases
+        run: scripts/ci/depwatch.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
   # jk's plugins through jkd against their real frameworks (Quarkus, Spring Boot, Hibernate,
   # JavaFX, the lint tools, a third-party plugin, Grails, every TestJavaPlugin*), which come from
