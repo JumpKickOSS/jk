@@ -16999,3 +16999,23 @@ Trees npm made of the front shape after ten changes of one package each, in one 
 | the same, and an index of digests and offsets, only new bytes written | 236.4 | 3.1 | 24.0 | 21.3 | 53.0 |
 
 The two shapes share only 10 MiB; two real projects with more in common would favour the last row more.
+
+## With no exclusion at all
+
+`npm ci` of the front shape by a node the scanner covers, then that tree read, kept and laid again by a
+process it covers. Five rounds, seconds in the order they ran; Go tests of another project ran beside
+rounds 1, 2 and 5, so rounds 3 and 4 are the ones to read:
+
+| | rounds 1 to 5 | rounds 3 and 4 |
+|---|---|---|
+| `npm ci` from its own cache | 46.4, 43.5, 35.6, 32.5, 74.8 | 34.0 |
+| reading the tree, one lane | 2.7, 4.4, 2.9, 2.5, 4.5 | 2.7 |
+| writing it as bundles, one lane | 10.5, 9.7, 7.4, 8.6, 10.1 | 8.0 |
+| **four lanes** (what jk does) | 12.9, 14.3, 12.3, 11.9, 18.0 | 12.1 |
+| eight lanes | 14.3, 19.0, 11.9, 11.9, 19.1 | 11.9 |
+| writing it a blob per file (before) | 83.2, 123.5, 55.0, 56.0, 119.6 | 55.5 |
+| laying the tree at its place | 81.1, 77.6, 50.5, 51.1, 65.0 | 50.8 |
+
+Reading npm's files is cheap there: the scanner has seen them. What stays is its reading of 235 MiB of
+bundles as they are written. Laying the tree is slower than npm's own install, whatever jk does with
+lanes, folders or renames.
