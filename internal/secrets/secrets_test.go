@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
@@ -109,19 +108,6 @@ func TestDeclared(t *testing.T) {
 	// 8080 is declared but under the floor: New drops it.
 	if out := New(got...).String("8080 ci-exported-value file-default-value undeclared-token"); out != "8080 *** file-default-value undeclared-token" {
 		t.Errorf("masked %q", out)
-	}
-}
-
-func TestParseDotEnv(t *testing.T) {
-	got := ParseDotEnv(strings.NewReader("# c\nA=1\nexport B = \"x\\ny\\q\"\nC='lit\\n'\nD=v # note\n9X=bad\nE\n=none\nA=2\n"))
-	want := map[string]string{"A": "2", "B": "x\ny\\q", "C": "lit\\n", "D": "v"}
-	if len(got) != len(want) {
-		t.Errorf("parsed %q", got)
-	}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%s = %q, want %q", k, got[k], v)
-		}
 	}
 }
 

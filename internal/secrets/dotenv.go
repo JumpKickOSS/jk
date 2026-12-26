@@ -1,14 +1,14 @@
 package secrets
 
 import (
-	"bufio"
 	"io"
 	"os"
 	"strings"
 )
 
 // ReadDotEnv parses a .env file in jk's dialect: KEY=value lines, # comments, an optional leading
-// "export ", quotes removed, escapes only inside double quotes, no expansion. Missing or unreadable
+// "export ", quotes removed and a comment after them, escapes only inside double quotes, no
+// expansion. The Java pack reads the same dialect (its DotEnv; dotenv_test.go has the shared cases). Missing or unreadable
 // is empty.
 func ReadDotEnv(path string) map[string]string {
 	f, err := os.Open(path)
@@ -22,9 +22,9 @@ func ReadDotEnv(path string) map[string]string {
 // ParseDotEnv parses .env text (see ReadDotEnv); a later line for a name wins.
 func ParseDotEnv(r io.Reader) map[string]string {
 	out := map[string]string{}
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+	text, _ := io.ReadAll(r)
+	for line := range strings.Lines(string(text)) {
+		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -45,11 +45,9 @@ func ParseDotEnv(r io.Reader) map[string]string {
 }
 
 func dotEnvValue(raw string) string {
-	if len(raw) >= 2 && raw[0] == '\'' && raw[len(raw)-1] == '\'' {
-		return raw[1 : len(raw)-1]
-	}
-	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
-		s := raw[1 : len(raw)-1]
+	if s, quote := quotedValue(raw); quote == '\'' {
+		return s
+	} else if quote == '"' {
 		var b strings.Builder
 		for i := 0; i < len(s); i++ {
 			if s[i] != '\\' || i+1 >= len(s) {
@@ -77,6 +75,26 @@ func dotEnvValue(raw string) string {
 		return strings.TrimSpace(raw[:i])
 	}
 	return raw
+}
+
+// quotedValue is what stands between raw's leading quote and the one that closes it, which only
+// blanks and a # comment may follow; quote is 0 when raw is no quoted value.
+func quotedValue(raw string) (s string, quote byte) {
+	if len(raw) < 2 || raw[0] != '\'' && raw[0] != '"' {
+		return "", 0
+	}
+	quote = raw[0]
+	for i := 1; i < len(raw); i++ {
+		switch {
+		case raw[i] == '\\' && quote == '"':
+			i++
+		case raw[i] == quote:
+			if rest := strings.TrimSpace(raw[i+1:]); rest == "" || rest[0] == '#' {
+				return raw[1:i], quote
+			}
+		}
+	}
+	return "", 0
 }
 
 func validEnvKey(k string) bool {
