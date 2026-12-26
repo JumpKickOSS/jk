@@ -312,3 +312,49 @@ func TestImages(t *testing.T) {
 		t.Errorf("offline with a base not held: %s", r)
 	}
 }
+
+// TestImageLoad: a container engine runs with the environment of the shell that asked for the image,
+// not of the one jkd happened to be started from.
+func TestImageLoad(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node on PATH")
+	}
+	e := newEnv(t)
+	reg := newOCIRegistry(t)
+	reg.seedBase(t, "e2e/base", "1")
+	dir := imageShop(t, reg.host()+"/e2e/base:1")
+	path := ""
+	for _, kv := range e.vars {
+		if k, v, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") {
+			path = v
+		}
+	}
+	// An engine that writes down what it is started with.
+	shell := func(host string) (bin string, vars []string) {
+		bin = t.TempDir()
+		if runtime.GOOS == "windows" {
+			writeFile(t, filepath.Join(bin, "docker.cmd"), "@echo off\r\n(echo %DOCKER_HOST%& echo %1 %2)>\"%~dp0said\"\r\ncopy /b \"%~3\" \"%~dp0loaded.tar\" >nul\r\n")
+		} else {
+			p := filepath.Join(bin, "docker")
+			writeFile(t, p, "#!/bin/sh\nd=$(dirname \"$0\")\nprintf '%s\\n' \"$DOCKER_HOST\" \"$1 $2\" > \"$d/said\"\ncp \"$3\" \"$d/loaded.tar\"\n")
+			if err := os.Chmod(p, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return bin, []string{"PATH=" + bin + string(os.PathListSeparator) + path, "DOCKER_HOST=" + host}
+	}
+	for _, host := range []string{"tcp://first.example:2375", "tcp://second.example:2375"} { // the first starts jkd
+		bin, vars := shell(host)
+		r := e.runEnv(dir, vars, "-O", "jsonl", "image", "-m", "api")
+		if r.code != 0 || saidImages(t, r)["api"].Did != "loaded" {
+			t.Fatalf("jk image: %s", r)
+		}
+		said, _ := os.ReadFile(filepath.Join(bin, "said"))
+		if got := strings.Fields(string(said)); !slices.Equal(got, []string{host, "load", "-i"}) {
+			t.Errorf("the engine was started with %q, want DOCKER_HOST=%s", said, host)
+		}
+		if img := unpack(t, filepath.Join(bin, "loaded.tar")); !slices.Contains(img.files, "app/server/index.mjs") {
+			t.Errorf("the engine was given %v", img.files)
+		}
+	}
+}
