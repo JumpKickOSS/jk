@@ -373,7 +373,7 @@ public final class PackWorkerMain {
             for (String lib : J.strs(scala, "library"))
                 if (!classpath.contains(Path.of(lib))) classpath.add(Path.of(lib));
         }
-        List<String> args = J.strs(spec, "args");
+        List<String> args = GeneratedSources.unchecked(J.strs(spec, "args"), x.inputs(Plugins.ROLE_GENERATED_SOURCES));
         List<Path> processorPath = x.inputs("processorpath");
         if (processorPath.isEmpty() && J.bool(spec, "discoverProcessors")) {
             processorPath = ClasspathProcessors.discoveredPath(classpath);
