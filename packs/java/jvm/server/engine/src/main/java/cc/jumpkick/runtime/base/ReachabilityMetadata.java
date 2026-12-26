@@ -87,7 +87,12 @@ public final class ReachabilityMetadata {
 
     private static Path repositoryRoot(Path storeRoot, String version, @Nullable String digest) {
         String name = digest == null ? version : version + "-" + digest.toLowerCase(Locale.ROOT);
-        return storeRoot.resolve(STORE_ENTRY).resolve(REPOSITORY_DIR).resolve(name);
+        return releases(storeRoot).resolve(name);
+    }
+
+    /** The directory of the unpacked releases ({@link #repositoryRoot}). */
+    public static Path releases(Path storeRoot) {
+        return storeRoot.resolve(STORE_ENTRY).resolve(REPOSITORY_DIR);
     }
 
     /**

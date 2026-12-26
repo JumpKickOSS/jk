@@ -4,20 +4,26 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.GraalLauncher;
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.ActivePlugin;
 import cc.jumpkick.runtime.ActivePlugins;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
+import cc.jumpkick.runtime.base.ReachabilityMetadata;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -104,6 +110,38 @@ class NativesTest {
         read("plain", MAIN);
         assertThat(image("plain").get("inputs"))
                 .isEqualTo(List.of(J.obj("role", "jar", "action", "plain:java:jar", "output", "jar")));
+    }
+
+    /** Two releases of the metadata may differ in no name and no size: which one an image read is in its key. */
+    @Test
+    void anImageIsKeyedOnTheReachabilityMetadataItReads() throws Exception {
+        read("plain", MAIN);
+        assertThat(metadata("98.1", "[\"demo.A\"]")).isNotEqualTo(metadata("98.2", "[\"demo.B\"]"));
+    }
+
+    /** The key's word on the metadata of an image whose lock pins {@code release}, which says {@code config} of its one package. */
+    private Object metadata(String release, String config) throws Exception {
+        String sha = "a".repeat(64);
+        var pin = new Lockfile.NativeMetadata(
+                release, "sha256:" + Hashing.sha256Hex(config.getBytes(StandardCharsets.UTF_8)));
+        Path root = ReachabilityMetadata.repositoryRoot(JkStores.store(), pin);
+        Path lib = Files.createDirectories(root.resolve("demo").resolve("lib"));
+        Files.writeString(lib.resolve("index.json"), "[{\"latest\":true,\"metadata-version\":\"1\"}]");
+        Files.writeString(Files.createDirectories(lib.resolve("1")).resolve("reflect-config.json"), config);
+        Files.writeString(root.resolve(".complete"), release);
+        Lockfile lock =
+                LockRows.lock(LockRows.jar("demo:lib", "1.0", sha, Scope.MAIN)).withNativeMetadata(pin);
+        var pkg =
+                new Resolutions.Pkg("maven:demo:lib", "1.0", "central", "l.jar", null, null, "sha256:" + sha, 1, null);
+        Shipping.Context c = context("plain", List.of(), 25, lock, List.of(pkg));
+        List<Object> out = new ArrayList<>();
+        Natives.image(c, tool(c), "demo.Main", List.of(), J.obj("offline", true), new ArrayList<>(), out);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> key = J.map((Map<String, Object>) out.getLast(), "key");
+        for (Map<String, Object> item : J.maps(key, "material")) {
+            if ("metadata".equals(item.get("name"))) return Objects.requireNonNull(item.get("value"));
+        }
+        throw new AssertionError(key);
     }
 
     /** Spring's step as its plugin declares it. */
@@ -350,6 +388,12 @@ class NativesTest {
     }
 
     private Shipping.Context context(String id, List<Object> runtimeDeps, int java) throws Exception {
+        return context(id, runtimeDeps, java, Lockfile.EMPTY, List.of());
+    }
+
+    private Shipping.Context context(
+            String id, List<Object> runtimeDeps, int java, Lockfile lock, List<Resolutions.Pkg> runtime)
+            throws Exception {
         Path graal = dir.resolve("graal");
         Files.createDirectories(graal.resolve("bin"));
         Files.writeString(graal.resolve("bin").resolve(GraalLauncher.filenames().getFirst()), "");
@@ -360,17 +404,8 @@ class NativesTest {
                 new Resolutions(members),
                 m.build(),
                 new Resolutions.Resolved(
-                        Lockfile.EMPTY,
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        false,
-                        false),
+                        lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), runtime, List.of(),
+                        false, false),
                 "toolchain:jdk:x",
                 new Planner.Jdk("toolchain:jdk:x", graal.toString()),
                 "code",
