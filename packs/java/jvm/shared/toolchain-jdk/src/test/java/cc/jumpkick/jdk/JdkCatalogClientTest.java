@@ -2,6 +2,7 @@
 package cc.jumpkick.jdk;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.http.Http;
 import com.sun.net.httpserver.HttpServer;
@@ -12,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +27,8 @@ class JdkCatalogClientTest {
     private URI feed;
     private byte[] jsonBody;
     private AtomicInteger hits;
+    /** Whether the feed answers a conditional request with a 304. */
+    private volatile boolean revalidates = true;
 
     @BeforeEach
     void start() throws IOException {
@@ -33,7 +38,7 @@ class JdkCatalogClientTest {
         server.createContext("/feed/jdks.json", exchange -> {
             hits.incrementAndGet();
             String ifModSince = exchange.getRequestHeaders().getFirst("If-Modified-Since");
-            if (ifModSince != null) {
+            if (ifModSince != null && revalidates) {
                 exchange.sendResponseHeaders(304, -1);
             } else {
                 exchange.sendResponseHeaders(200, jsonBody.length);
@@ -134,6 +139,28 @@ class JdkCatalogClientTest {
                 .extracting(JdkCatalog.Entry::majorVersion)
                 .containsExactlyInAnyOrder(21, 26) // 26 kept as latest GA; 27 EA dropped
                 .doesNotContain(27);
+    }
+
+    /** A captive portal's page or an error object served with a 200 is no feed. */
+    @Test
+    void a_200_that_is_no_feed_replaces_no_catalog(@TempDir Path tempDir) throws Exception {
+        Path cache = tempDir.resolve("jdks.json");
+        JdkCatalogClient client = new JdkCatalogClient(new Http(), feed, cache, Duration.ZERO);
+        for (String page : new String[] {"<html><body>Sign in</body></html>", "{\"error\": \"denied\"}", ""}) {
+            jsonBody = page.getBytes(StandardCharsets.UTF_8);
+            assertThatThrownBy(client::fetch).hasMessageContaining("no JDK in it");
+            assertThat(cache).doesNotExist();
+        }
+
+        jsonBody = SAMPLE.getBytes(StandardCharsets.UTF_8);
+        JdkCatalog good = client.fetch();
+        String kept = Files.readString(cache);
+        jsonBody = "<html><body>Sign in</body></html>".getBytes(StandardCharsets.UTF_8);
+        revalidates = false;
+        List<String> warnings = new ArrayList<>();
+        assertThat(client.onWarning(warnings::add).fetch().entries()).isEqualTo(good.entries());
+        assertThat(cache).hasContent(kept);
+        assertThat(warnings).singleElement().asString().contains("no JDK in it");
     }
 
     @Test
