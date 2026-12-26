@@ -551,7 +551,7 @@ export interface RunCommand {
 export interface RunOwner {
   instance: string;
   pid: number;
-  startMs?: number;
+  start?: string;
 }
 
 export interface RunRecord {
