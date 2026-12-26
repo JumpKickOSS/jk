@@ -3,6 +3,7 @@ package front
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
@@ -23,6 +24,11 @@ import (
 // anchorWait bounds how long a verdict waits for the refresh its build's anchors need.
 const anchorWait = 10 * time.Second
 
+// anchorLimit bounds the check itself, which a verdict that stopped waiting leaves running: its
+// result goes to the run's anchors file. It is long enough for the refresh and exact passes of a
+// large workspace on a busy machine.
+const anchorLimit = 2 * time.Minute
+
 // buildVerbs are the verbs after which a passing run names the places an edit left stale.
 var buildVerbs = []string{"build", "test", "compile", "check", "vet", "lint", "package", "dist"}
 
@@ -35,6 +41,8 @@ var buildVerbs = []string{"build", "test", "compile", "check", "vet", "lint", "p
 type anchorPush struct {
 	svc    *anchors.Service
 	graphs *graphsvc.Service
+
+	wait, limit time.Duration // anchorWait and anchorLimit; tests shorten them
 
 	mu   sync.Mutex
 	runs map[string]*pushRun
@@ -184,7 +192,7 @@ type pushRun struct {
 }
 
 func newAnchorPush(svc *anchors.Service, g *graphsvc.Service) *anchorPush {
-	a := &anchorPush{svc: svc, graphs: g, runs: map[string]*pushRun{}}
+	a := &anchorPush{svc: svc, graphs: g, wait: anchorWait, limit: anchorLimit, runs: map[string]*pushRun{}}
 	svc.OnChange(a.recordChanged)
 	return a
 }
@@ -240,7 +248,8 @@ func (a *anchorPush) start(rec *journal.Record, env map[string]string) *pushRun 
 
 // forRun is the run's lines for its verdict, their calls in form ("" when there are none or the
 // run did not pass; notActive when the workspace is not graph-active), computed once and waited
-// for at most anchorWait.
+// for at most anchorWait. Past that the lines say that the check still runs and where its result
+// will be: a verdict without them reads as "nothing is stale".
 func (a *anchorPush) forRun(rec *journal.Record, env map[string]string, form callform.Form) string {
 	if !passing(rec) {
 		return ""
@@ -252,10 +261,39 @@ func (a *anchorPush) forRun(rec *journal.Record, env map[string]string, form cal
 			return r.cli
 		}
 		return r.text
-	case <-time.After(anchorWait):
-		return ""
+	case <-time.After(a.wait):
+		a.mu.Lock()
+		file := r.file()
+		a.mu.Unlock()
+		return stillChecking(rec, file)
 	}
 }
+
+// stillChecking is what a verdict says when the check outlasts its wait; file is the run's anchors
+// file ("" when its results went nowhere).
+func stillChecking(rec *journal.Record, file string) string {
+	text := "Stale anchors are still being checked"
+	if file != "" {
+		text += fmt.Sprintf(": read %s for build #%d's result", file, rec.BuildNumber)
+	}
+	return text + "\n"
+}
+
+// file is where the run's anchors file will be: beside the latest copy of its results when there is
+// one, else beside its own; "" before the run settled. The caller holds a.mu.
+func (r *pushRun) file() string {
+	switch {
+	case r.latest != "":
+		return filepath.Join(filepath.Dir(r.latest), anchorsFile)
+	case r.own != "":
+		return filepath.Join(filepath.Dir(r.own), anchorsFile)
+	}
+	return ""
+}
+
+// notFinished is what a passing build's verdict says when its check was given up.
+const notFinished = "Stale anchors not checked:\n" +
+	"the graph refresh after the build did not finish\n"
 
 // notActive is what a passing build's results say when its workspace is not graph-active: no
 // stale-anchor check ran, and why.
@@ -285,6 +323,7 @@ func (a *anchorPush) resultsTail(rec *journal.Record, own, latest string) string
 	a.mu.Lock()
 	r := a.runLocked(rec)
 	r.own, r.latest = own, latest
+	where := r.file()
 	a.mu.Unlock()
 	work := "none"
 	if r.active {
@@ -294,10 +333,6 @@ func (a *anchorPush) resultsTail(rec *journal.Record, own, latest string) string
 	phases.Mark("settle.anchors", time.Now(), "job", rec.Job, "work", work)
 	if !r.active {
 		return anchors.Markdown(notActive)
-	}
-	where := filepath.Join(filepath.Dir(own), anchorsFile)
-	if latest != "" {
-		where = filepath.Join(filepath.Dir(latest), anchorsFile)
 	}
 	return "## Stale anchors being checked\n\n" +
 		"- the graph refresh after this build runs once the workspace is quiet\n" +
@@ -313,13 +348,14 @@ func (a *anchorPush) compute(rec *journal.Record, r *pushRun, env map[string]str
 		return
 	}
 	ws := rec.Workspace
-	ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), anchorWait)
+	ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), a.limit)
 	defer cancel()
 	a.quietBefore(ctx, ws)
 	refreshStart := time.Now()
 	v, ran, err := a.graphs.Background(ctx, ws)
 	phases.Mark("afterJob.refresh", refreshStart, "job", rec.Job)
 	if err != nil || !ran {
+		r.text, r.cli = notFinished, notFinished
 		return
 	}
 	r.root, r.places = v.Root, a.svc.Places(v.Root)
@@ -393,12 +429,19 @@ func (f *Front) afterJob(job int64, env map[string]string) {
 	}
 	pushStart := time.Now()
 	r := f.push.start(rec, env)
-	<-r.done // compute is bounded (anchorWait)
+	<-r.done // compute is bounded (anchorLimit)
 	if !r.active || r.own == "" {
 		return
 	}
 	f.push.writeAnchors(rec, r)
 	phases.Mark("afterJob.anchors", pushStart, "job", job)
+}
+
+// forget drops the last run remembered of root, whose graph is gone.
+func (a *anchorPush) forget(root string) {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
+	delete(a.written, root)
 }
 
 // writeAnchors writes r's anchors file beside the run's own results file and, while rec is the

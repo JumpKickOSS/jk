@@ -246,3 +246,58 @@ func TestFreshDeadline(t *testing.T) {
 		}
 	}
 }
+
+// A question whose files changed while a build of ours ran for older content: once that build
+// ends, what it gave is read first. When it covered the question, the answer is from the refreshed
+// facts and nothing more is built; when it did not, the newer content is built inside the same
+// wait. Never the view from before the older build, unsaid.
+func TestFreshAfterAnOlderBuild(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		left   map[string][]string // still changed once the older build landed
+		builds int
+	}{
+		{"it covered the question", nil, 1},
+		{"it did not", map[string][]string{"a": {"a/A.x"}}, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "a"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(root, "a/A.x"), "hex()\n")
+			jobs := newGateJobs()
+			f := newFreshener(jobs, journalOf{failed: map[int64]bool{}}, nil, slog.New(slog.DiscardHandler))
+			f.budget, f.longer = 10*time.Millisecond, 10*time.Millisecond
+			changed := map[string][]string{"a": {"a/A.x"}}
+			stale := graphsvc.View{Root: root, Tier: "mixed", Changed: changed}
+			refreshes := 0
+			refresh := func() (graphsvc.View, error) {
+				if refreshes++; refreshes == tt.builds {
+					return graphsvc.View{Root: root, Tier: "exact"}, nil
+				}
+				return graphsvc.View{Root: root, Tier: "mixed", Changed: tt.left}, nil
+			}
+			ctx := graphask.With(context.Background(), graphask.Ask{Names: []string{"hex"}})
+			if v, _ := f.bring(ctx, stale, refresh); v.Lead == "" {
+				t.Fatal("the first question did not leave its build running")
+			}
+			f.budget, f.longer = hungAfter, hungAfter
+			write(t, filepath.Join(root, "a/A.x"), "hex() // edited since\n")
+			go func() {
+				time.Sleep(20 * time.Millisecond) // the question is waiting on the older build
+				jobs.open(1)
+				if tt.builds == 2 && waitUntilOrError(t, "the newer content's build", func() bool { return len(jobs.submits()) == 2 }) {
+					jobs.open(2)
+				}
+			}()
+			v, line := f.bring(ctx, stale, refresh)
+			if v.Tier != "exact" || v.Lead != "" {
+				t.Errorf("tier %s, lead %q, line %q: want the refreshed view", v.Tier, v.Lead, line)
+			}
+			if n := len(jobs.submits()); n != tt.builds {
+				t.Errorf("%d builds, want %d", n, tt.builds)
+			}
+		})
+	}
+}

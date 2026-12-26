@@ -99,6 +99,16 @@ func (s *Service) update(root string, before, after *graph.Graph, changed []stri
 	return true
 }
 
+// Forget drops root's record, its file too: the graph it was kept from is deleted (the graph
+// service's hook), so nothing would ever clear a place it names.
+func (s *Service) Forget(root string) {
+	s.Overlaps.Forget(root)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.recs, root)
+	_ = os.Remove(s.path(root))
+}
+
 // Places is root's stale places now.
 func (s *Service) Places(root string) []Place {
 	s.mu.Lock()

@@ -156,7 +156,7 @@ func definedBy(g *graph.Graph, p string) map[string]bool {
 
 func definedElsewhere(g *graph.Graph, id, except string) bool {
 	for _, e := range g.Incoming(id, graph.RelDefines) {
-		if e.File != "" && e.File != except && !generated(e.File) {
+		if e.File != "" && e.File != except {
 			return true
 		}
 	}
@@ -170,7 +170,7 @@ func carriers(g *graph.Graph, id, except string) []graph.Edge {
 	var out []graph.Edge
 	var h *graph.History
 	for _, e := range g.Incoming(id, graph.RelUses, graph.RelDefines) {
-		if e.File == "" || e.File == except || e.Grade == graph.Bound || generated(e.File) {
+		if e.File == "" || e.File == except || e.Grade == graph.Bound {
 			continue
 		}
 		if h == nil {
@@ -197,11 +197,6 @@ func carriersAcross(before, after *graph.Graph, id, except string, changed map[s
 		}
 	}
 	return out
-}
-
-// generated is a file under a build's output tree.
-func generated(p string) bool {
-	return strings.HasPrefix(p, "target/") || strings.Contains(p, "/target/")
 }
 
 var proseExt = map[string]bool{".md": true, ".markdown": true, ".txt": true, ".adoc": true, ".asciidoc": true, ".rst": true}
