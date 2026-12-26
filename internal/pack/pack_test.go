@@ -972,7 +972,7 @@ func TestChildrenRememberedPastTheRoomBesideTheirWorkerAreClamped(t *testing.T) 
 		budget := c.MemoryBudget
 		c.Leases = proc.NewLeases(proc.LeaseConfig{
 			Capacity: func() int64 { return budget }, Slots: func() int { return 4 },
-			WaitAtMost: 3 * time.Second,
+			WaitAtMost: 2 * quick,
 		})
 		logf := c.Logf
 		c.Logf = func(f string, a ...any) {
@@ -989,7 +989,7 @@ func TestChildrenRememberedPastTheRoomBesideTheirWorkerAreClamped(t *testing.T) 
 	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
 		t.Fatalf("run: %v", statuses(r))
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > quick {
 		t.Errorf("the run took %s: it waited for room its own worker holds", d)
 	}
 	if b, _ := os.ReadFile(scale); string(b) != "5" {

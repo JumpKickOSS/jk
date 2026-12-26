@@ -75,8 +75,7 @@ func (r scriptRunner) Run(ctx context.Context, j *Job, emit func(protocol.JobEve
 		if raw == nil {
 			if r.waitResume {
 				select {
-				case <-resumed:
-					time.Sleep(50 * time.Millisecond) // let the resume's answer go first, as recorded
+				case <-resumed: // its answer and the events after it are matched in any order
 				case <-ctx.Done():
 				}
 			} else {

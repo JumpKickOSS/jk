@@ -150,13 +150,17 @@ type Pending struct {
 	err  error
 }
 
-// Wait waits for the response (up to a minute).
+// hungAfter ends a wait whose event never came: a backstop for a hung server, never a bound on how
+// long an answer may take on a loaded machine.
+const hungAfter = 5 * time.Minute
+
+// Wait waits for the response.
 func (p *Pending) Wait(t testing.TB) Message {
 	t.Helper()
 	select {
 	case <-p.done:
-	case <-time.After(time.Minute):
-		t.Fatalf("no response to request %d", p.ID)
+	case <-time.After(hungAfter):
+		t.Fatalf("no response to request %d after %s: hung", p.ID, hungAfter)
 	}
 	if p.err != nil {
 		t.Fatalf("request %d: %v", p.ID, p.err)
@@ -540,7 +544,7 @@ func (s *Stdio) CloseInput() error {
 	case err := <-s.done:
 		s.done <- err
 		return err
-	case <-time.After(time.Minute):
+	case <-time.After(hungAfter):
 		return errors.New("server did not return after EOF")
 	}
 }

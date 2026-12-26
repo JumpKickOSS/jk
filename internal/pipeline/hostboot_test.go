@@ -131,9 +131,9 @@ func newBootFixture(t *testing.T, entries []protocol.ToolchainCatalogEntry, file
 	}
 	t.Cleanup(func() { p.Close(context.Background()) })
 	f.p = p
-	// The same store with quick retries and a short stall, so the failure cases end in
-	// milliseconds.
-	f.retool(t, 300*time.Millisecond)
+	// The same store with quick retries, so the failure cases end in milliseconds; the case of a
+	// stalled download sets its own short stall.
+	f.retool(t, hungAfter)
 	return f
 }
 
