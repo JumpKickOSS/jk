@@ -30,7 +30,9 @@ public record Pom(
         List<Repository> repositories,
         List<Dep> inheritableManaged,
         /** {@code <licenses>} as written, in order; empty when the POM declares none. */
-        List<License> licenses) {
+        List<License> licenses,
+        /** One sentence per profile left out because only some machines activate it; see {@link PomProfiles}. */
+        List<String> unreadProfiles) {
 
     /** One {@code <license>}: its {@code <name>} and {@code <url>}, either of which may be absent. */
     public record License(@Nullable String name, @Nullable String url) {}
@@ -46,12 +48,12 @@ public record Pom(
         repositories = List.copyOf(repositories);
         inheritableManaged = List.copyOf(inheritableManaged);
         licenses = List.copyOf(licenses);
+        unreadProfiles = List.copyOf(unreadProfiles);
     }
 
     /**
-     * A {@code <repository>} the POM declares for its own dependencies, at the top level or in a
-     * profile Maven activates without a command line ({@code activeByDefault}, or a {@code
-     * <property><name>!x</name>} activation). Maven Central is never listed: every group has it.
+     * A {@code <repository>} the POM declares for its own dependencies, at the top level or in an
+     * active profile. Maven Central is never listed: every group has it.
      * {@code declaredBy} is the {@code g:a:v} of the POM that wrote it, for the lock's note. {@code
      * releases} and {@code snapshots} are the {@code <releases><enabled>} and {@code
      * <snapshots><enabled>} policies, both on when the POM leaves them unsaid.
@@ -110,14 +112,15 @@ public record Pom(
 
     /**
      * A {@code <dependency>} entry. Maven's {@code system} scope is captured as a raw string here so
-     * the parser stays lossless; higher layers reject unsupported packaging.
+     * the parser stays lossless; higher layers reject unsupported packaging. {@code optionalText} is
+     * {@code <optional>} as written, which a property of the parent chain may value.
      */
     public record Dep(
             String groupId,
             String artifactId,
             @Nullable String version,
             @Nullable String scope,
-            boolean optional,
+            @Nullable String optionalText,
             @Nullable String classifier,
             @Nullable String type,
             List<Exclusion> exclusions) {
@@ -127,6 +130,22 @@ public record Pom(
             Objects.requireNonNull(artifactId, "artifactId");
             Objects.requireNonNull(exclusions, "exclusions");
             exclusions = List.copyOf(exclusions);
+        }
+
+        public Dep(
+                String groupId,
+                String artifactId,
+                @Nullable String version,
+                @Nullable String scope,
+                boolean optional,
+                @Nullable String classifier,
+                @Nullable String type,
+                List<Exclusion> exclusions) {
+            this(groupId, artifactId, version, scope, optional ? "true" : null, classifier, type, exclusions);
+        }
+
+        public boolean optional() {
+            return "true".equalsIgnoreCase(optionalText);
         }
 
         /** Maven coordinate without classifier or type. */

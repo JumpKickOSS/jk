@@ -380,9 +380,11 @@ public final class Diagnostics {
                         .append(' ')
                         .append(colorVersion(u.version(), palette))
                         .append(
-                                u.declaredOnly()
-                                        ? " is in no declared repository; skipped\n"
-                                        : " is listed but cannot be downloaded; skipped\n");
+                                u.unreadable()
+                                        ? " is skipped: " + u.reason() + "\n"
+                                        : u.declaredOnly()
+                                                ? " is in no declared repository; skipped\n"
+                                                : " is listed but cannot be downloaded; skipped\n");
             case Incompatibility.Cause.BudgetExceeded b ->
                 out.append(prefix)
                         .append(label)

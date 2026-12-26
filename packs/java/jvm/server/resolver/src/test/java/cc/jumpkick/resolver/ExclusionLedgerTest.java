@@ -79,7 +79,7 @@ class ExclusionLedgerTest {
                         "com.foo:leaf <- jk.toml:parent");
         assertThat(ledger.prunedEdges("com.foo:child:jar:", "2.0")).isEmpty();
         ledger.decided(Map.of("com.foo:child:jar:", "1.0"));
-        assertThat(ledger.anyExpansionStale()).isFalse();
+        assertThat(ledger.staleExpansions()).isEmpty();
     }
 
     @Test
@@ -91,10 +91,10 @@ class ExclusionLedgerTest {
         ledger.register("com.foo:child:jar:", "com.foo:clean:jar:@1.0", Map.of());
         ledger.decided(Map.of("com.foo:child:jar:", "1.0", "com.foo:clean:jar:", "1.0"));
 
-        assertThat(ledger.anyExpansionStale()).isTrue();
+        assertThat(ledger.staleExpansions()).isNotEmpty();
         assertThat(ledger.prunedEdges("com.foo:child:jar:", "1.0")).isEmpty();
         ledger.recordExpansion("com.foo:child:jar:", "1.0", Set.of("com.foo:leaf:jar:"), Set.of());
-        assertThat(ledger.anyExpansionStale()).isFalse();
+        assertThat(ledger.staleExpansions()).isEmpty();
     }
 
     @Test
@@ -106,9 +106,9 @@ class ExclusionLedgerTest {
         ledger.recordExpansion("com.foo:c:jar:", "1.0", Set.of("com.foo:x:jar:"), Set.of());
         ledger.decided(Map.of("com.foo:b:jar:", "1.0", "com.foo:c:jar:", "1.0"));
 
-        assertThat(ledger.anyExpansionStale()).isTrue();
+        assertThat(ledger.staleExpansions()).isNotEmpty();
         ledger.recordExpansion("com.foo:c:jar:", "1.0", Set.of(), Set.of("com.foo:x:jar:"));
-        assertThat(ledger.anyExpansionStale()).isFalse();
+        assertThat(ledger.staleExpansions()).isEmpty();
         assertThat(ledger.prunedEdges("com.foo:c:jar:", "1.0")).containsExactly("com.foo:x <- com.foo:b@1.0");
     }
 
@@ -130,6 +130,6 @@ class ExclusionLedgerTest {
         ledger.reset();
         assertThat(ledger.exclusionsFor("com.foo:child:jar:")).isEmpty();
         assertThat(ledger.prunedEdges("com.foo:child:jar:", "1.0")).isEmpty();
-        assertThat(ledger.anyExpansionStale()).isFalse();
+        assertThat(ledger.staleExpansions()).isEmpty();
     }
 }

@@ -20,6 +20,7 @@ import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -105,37 +106,32 @@ final class DeclaredRepositories {
 
     /**
      * Grant the repositories the POM of {@code pkg} makes available — those granted to {@code pkg}
-     * itself plus the POM's own — to every package in {@code children}. Returns the {@code
-     * group:artifact} keys whose grant grew, so the caller can drop what it cached for them.
+     * itself plus the POM's own — to every package in {@code children}.
      */
-    Set<String> propagate(String pkg, EffectivePom pom, List<String> children) {
+    void propagate(String pkg, EffectivePom pom, List<String> children) {
         if (ignored) {
-            if (children.isEmpty()) return Set.of();
+            if (children.isEmpty()) return;
             for (Pom.Repository repository : pom.repositories()) {
                 notes.add("repository `" + repository.id() + "` (" + display(repository.url()) + ") from the POM of "
                         + repository.declaredBy() + " not used: [java.resolve] pom-repositories = \"ignore\"");
             }
-            return Set.of();
+            return;
         }
         Set<Pom.Repository> inherited = granted.getOrDefault(ga(pkg), Set.of());
-        if (inherited.isEmpty() && pom.repositories().isEmpty()) return Set.of();
+        if (inherited.isEmpty() && pom.repositories().isEmpty()) return;
         LinkedHashSet<Pom.Repository> available = new LinkedHashSet<>(inherited);
         available.addAll(pom.repositories());
-        Set<String> grew = new LinkedHashSet<>();
         for (String child : children) {
-            String key = ga(child);
-            Set<Pom.Repository> before = granted.get(key);
-            Set<Pom.Repository> merged = granted.merge(key, Set.copyOf(available), (a, b) -> {
+            granted.merge(ga(child), Collections.unmodifiableSet(available), (a, b) -> {
+                if (a.containsAll(b)) return a;
                 LinkedHashSet<Pom.Repository> union = new LinkedHashSet<>(a);
                 union.addAll(b);
-                return Set.copyOf(union);
+                return Collections.unmodifiableSet(union);
             });
-            if (before == null || merged.size() != before.size()) grew.add(key);
         }
         if (!children.isEmpty()) {
             for (Pom.Repository repository : pom.repositories()) declared.putIfAbsent(repository.url(), repository);
         }
-        return grew;
     }
 
     /** Grant nothing from here on: the project resolves through its own repositories alone. */

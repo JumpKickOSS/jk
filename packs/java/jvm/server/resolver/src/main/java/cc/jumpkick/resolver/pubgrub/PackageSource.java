@@ -138,8 +138,26 @@ public interface PackageSource {
      * excludes exactly that version and picks again.
      */
     final class VersionUnavailableException extends IOException {
+        private final boolean unreadable;
+
         public VersionUnavailableException(@Nullable String message) {
             super(message);
+            this.unreadable = false;
+        }
+
+        private VersionUnavailableException(String message, Throwable cause) {
+            super(message, cause);
+            this.unreadable = true;
+        }
+
+        /** A version that is there and whose own description does not read as one; {@code why} says so. */
+        public static VersionUnavailableException unreadable(String why, Throwable cause) {
+            return new VersionUnavailableException(why, cause);
+        }
+
+        /** Whether the version is there, unread, and not absent. */
+        public boolean isUnreadable() {
+            return unreadable;
         }
     }
 }

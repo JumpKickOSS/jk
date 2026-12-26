@@ -28,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  * for its children and its parent's for its own dependencies. Empty for a jar POM, which nothing
  * inherits from; the same list as {@link #managedDependencies} when no entry spells a property.
  *
- * <p>{@code platformClassified} maps a dependency's {@code group:artifact} to its classifier as a
+ * <p>{@code platformClassified} maps a dependency's {@link #platformClassifier key} to its classifier as a
  * {@link HostClassifiers platform property} spells it, for every dependency whose classifier one
  * filled: the classifier in {@link #dependencies} is the host's, and a lock takes every platform's.
  *
@@ -55,7 +55,9 @@ public record EffectivePom(
          * child expands them again with its own properties, so its override of a BOM's version
          * property reaches the import.
          */
-        List<Pom.Dep> inheritedImports) {
+        List<Pom.Dep> inheritedImports,
+        /** One sentence per profile of this POM and its parents left out because only some machines activate it. */
+        List<String> unreadProfiles) {
 
     /** A POM whose managed entries are all its own, inherited as they are, and that declares no relocation. */
     public EffectivePom(
@@ -80,6 +82,7 @@ public record EffectivePom(
                 List.of(),
                 managedDependencies,
                 List.of(),
+                List.of(),
                 List.of());
     }
 
@@ -97,6 +100,16 @@ public record EffectivePom(
         inheritedManaged = List.copyOf(inheritedManaged);
         licenses = List.copyOf(licenses);
         inheritedImports = List.copyOf(inheritedImports);
+        unreadProfiles = List.copyOf(unreadProfiles);
+    }
+
+    /**
+     * How a platform property spells the classifier of {@code dep}, one of {@link #dependencies}, or
+     * null when none does: a module this POM names twice, plain and with a platform classifier, is
+     * spelled in the second alone.
+     */
+    public @Nullable PlatformClassifier platformClassifier(Pom.Dep dep) {
+        return platformClassified.isEmpty() ? null : platformClassified.get(EffectivePomBuilder.depKey(dep));
     }
 
     /**
