@@ -152,7 +152,7 @@ class FreezerTest {
         Path file = GuardsPresence.baselineFile(p);
         BaselineFile.write(file, Baseline.EMPTY.with("one-digest", RuleBaseline.of(Map.of("classes", 10L), List.of())));
         Freezer.Result plain = Freezer.freeze(p, "one-digest", "sites", false, false, ModuleContexts::of);
-        assertThat(plain.error()).contains("classes: 10 → ").contains("jk guard freeze one-digest -U");
+        assertThat(plain.error()).contains("classes: 10 → ").contains("jk guard freeze one-digest --accept-scope");
         assertThat(BaselineFile.read(file).of("one-digest").population())
                 .as("a refused freeze writes nothing")
                 .containsEntry("classes", 10L);
@@ -184,6 +184,38 @@ class FreezerTest {
         assertThat(r.error()).contains("has no baseline = true");
         assertThat(r.accepted()).isZero();
         assertThat(GuardsPresence.baselineFile(p)).doesNotExist();
+    }
+
+    /**
+     * The floor is every rule's: one that tolerates no site has its smaller corpus accepted too, and
+     * only that. While it finds a site, nothing is written.
+     */
+    @Test
+    void accept_scope_rebases_a_rule_that_tolerates_no_site(@TempDir Path dir) throws Exception {
+        Path p = project(dir);
+        Path file = GuardsPresence.baselineFile(p);
+        Path rules = p.resolve(GuardsPresence.RULES_FILE);
+        String intolerant = RULES.replace("baseline   = true\n", "");
+        RuleBaseline ten = RuleBaseline.of(Map.of("classes", 10L), List.of(new Entry.Site("x.X#m()V -> y", "old")));
+        BaselineFile.write(file, Baseline.EMPTY.with("one-digest", ten));
+        String was = Files.readString(file);
+
+        Files.writeString(rules, intolerant);
+        Freezer.Result red = Freezer.freeze(p, "one-digest", "fewer classes", false, true, ModuleContexts::of);
+        assertThat(red.error()).contains("tolerates no site").contains("finds 1");
+        assertThat(Files.readString(file)).isEqualTo(was);
+
+        Files.writeString(rules, intolerant.replace("getInstance(**)", "isEqual(**)"));
+        Freezer.Result plain = Freezer.freeze(p, "one-digest", "fewer classes", false, false, ModuleContexts::of);
+        assertThat(plain.error()).contains("has no baseline = true");
+        Freezer.Result accepted = Freezer.freeze(p, "one-digest", "fewer classes", false, true, ModuleContexts::of);
+        assertThat(accepted.error()).isNull();
+        assertThat(accepted.accepted()).isZero();
+        assertThat(accepted.rebased()).isEqualTo(1);
+        RuleBaseline after = BaselineFile.read(file).of("one-digest");
+        assertThat(after.population()).containsKey("classes").doesNotContainEntry("classes", 10L);
+        assertThat(after.scopeReason("")).isEqualTo("fewer classes");
+        assertThat(after.entries()).as("entries are not the scope's").hasSize(1);
     }
 
     /** A freeze waits for whoever holds the baseline lock, so it never writes over their write. */
