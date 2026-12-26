@@ -6,16 +6,20 @@
 # directory of the owner's home but the ones the run needs, bound where they are and read-only
 # (the checkout and its git directory, Go, its module cache, the JDK, Node, the Maven the Maven
 # tests drive and its seeded repository, the Gradle the Gradle tests drive and their seed, the Node
-# tests' seed of package managers and packages, the Java pack's build home), the Go build cache and the
-# run's temp directory writable, the system's /usr and /etc read-only, its own /tmp and
+# tests' seed of package managers and packages, the Java pack's build home, the directories of PATH), the
+# Go build cache writable, the system's /usr and /etc read-only, its own
 # XDG_RUNTIME_DIR (/run/user/<uid>, empty and private, as a runner's systemd session has), process and
 # IPC namespaces (whatever the command leaves running ends with it), and an environment of the
 # few variables named below. The network is the machine's.
 #
+# Its root file system is a directory of the run's, and HOME, the temp directory and /tmp lie on it,
+# as a runner's lie on its own disk: a home bound from the machine would make this a container that
+# shares one, which jk gives a daemon of its own (internal/transport/environment_linux.go).
+#
 #   scripts/ci/sandbox.sh <dir> [VAR=value...] <command...>
 #
-# <dir> is the run's own directory, writable (HOME is made empty in it); TMPDIR, unless a
-# VAR=value names it, is <dir>/tmp. A VAR=value sets the variable inside. Kept from the caller's
+# <dir> is the run's own directory, <dir>/root the sandbox's root (HOME is <dir>/home in it, empty);
+# TMPDIR, unless a VAR=value names it, is <dir>/tmp in it, and either way starts empty. A VAR=value sets the variable inside. Kept from the caller's
 # environment: PATH (narrowed by the caller), GOCACHE, GOMODCACHE (from `go env` when unset),
 # GOFLAGS, GOMAXPROCS, GORACE, JK_FORGE_CLI, JK_PACK_BUILD_HOME, and every JK_E2E_* variable.
 # JAVA_HOME is the JDK the `java` on PATH belongs to, as setup-java gives a runner one.
@@ -65,21 +69,29 @@ done
 for kv in "${vars[@]}"; do
   case "${kv%%=*}" in
   GOMODCACHE) ro "${kv#*=}" ;;
-  GOCACHE | TMPDIR) rw "${kv#*=}" ;;
+  GOCACHE) rw "${kv#*=}" ;;
+  TMPDIR) tmp=${kv#*=} ;;
+  PATH)
+    IFS=: read -ra onpath <<<"${kv#*=}"
+    for p in "${onpath[@]}"; do case "$p" in /usr/* | /bin | /sbin) ;; *) ro "$p" ;; esac; done
+    ;;
   esac
 done
-rw "$dir"
 
 if [ "${JK_SANDBOX:-1}" = 0 ] || ! command -v bwrap >/dev/null 2>&1; then
   echo "sandbox: no bwrap (or JK_SANDBOX=0): running in this session with the sandbox's environment only" >&2
   exec env -i "${vars[@]}" ${XDG_RUNTIME_DIR:+XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"} "$@"
 fi
+sandroot="$dir/root"
+rm -rf "$sandroot"
+mkdir -p "$sandroot/tmp" "$sandroot$sethome" "$sandroot$tmp" || exit 2
+chmod 1777 "$sandroot/tmp"
 # /etc/resolv.conf may point into /run (systemd-resolved): that one directory is kept.
 run=()
 [ -d /run/systemd/resolve ] && run=(--ro-bind /run/systemd/resolve /run/systemd/resolve)
 uid=$(id -u)
-exec bwrap --unshare-uts --hostname runner-x1 --unshare-pid --unshare-ipc --die-with-parent \
+exec bwrap --unshare-uts --hostname runner-x1 --unshare-pid --unshare-ipc --die-with-parent --bind "$sandroot" / \
   --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/sbin /sbin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
-  --ro-bind /etc /etc --ro-bind /sys /sys --proc /proc --dev /dev --tmpfs /tmp --tmpfs /run "${run[@]}" --perms 0700 --dir "/run/user/$uid" \
+  --ro-bind /etc /etc --ro-bind /sys /sys --proc /proc --dev /dev --tmpfs /run "${run[@]}" --perms 0700 --dir "/run/user/$uid" \
   "${binds[@]}" --chdir "$(pwd)" \
   env -i "${vars[@]}" XDG_RUNTIME_DIR="/run/user/$uid" "$@"

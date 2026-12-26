@@ -17,7 +17,7 @@ func TestJavaJooqLiveSchema(t *testing.T) {
 	write(t, schema, "CREATE TABLE book (id INT PRIMARY KEY, title VARCHAR(80));\n")
 	writeTree(t, dir, map[string]string{
 		"jk.toml": "name = \"db\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n" +
-			"[java.dependencies]\njooq = { group = \"org.jooq\", version = \"3.21.9\" }\n\n" +
+			"[java.dependencies]\njooq = { group = \"org.jooq\", version = \"3.21.10\" }\n\n" +
 			"[java.jooq]\npackage = \"db.jooq\"\njdbc-user = \"sa\"\n" +
 			"jdbc-url = \"jdbc:h2:mem:live;INIT=RUNSCRIPT FROM '" + filepath.ToSlash(schema) + "'\"\n",
 	})

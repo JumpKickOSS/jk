@@ -276,7 +276,7 @@ func TestMethodsOtherThanTools(t *testing.T) {
 			t.Errorf("resources/list: %s", m.Raw)
 		}
 		c.Tool("echo", map[string]any{"dir": at("w")})
-		if m := c.Request("resources/read", map[string]any{"uri": "jk://dir"}); !strings.Contains(string(m.Raw), "bound="+at("w")) {
+		if m := c.Request("resources/read", map[string]any{"uri": "jk://dir"}); !strings.Contains(string(m.Raw), "bound="+strings.ReplaceAll(at("w"), `\`, `\\`)) {
 			t.Errorf("resources/read: %s", m.Raw)
 		}
 		if m := c.Request("resources/read", map[string]any{"uri": "jk://nope"}); m.Error == nil || m.Error.Code != mcp.CodeInvalidParams {

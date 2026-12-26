@@ -52,6 +52,9 @@ func hostKeyKinds(t *testing.T) map[string]string {
 		if first, _, joined := strings.Cut(expr, `" + `); joined && strings.HasPrefix(first, `"`) {
 			return first[1:] + "*"
 		}
+		if first, _, joined := strings.Cut(expr, " + "); joined && consts[first] != "" {
+			return consts[first] + "*"
+		}
 		if v, ok := consts[expr]; ok {
 			return v
 		}

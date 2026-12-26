@@ -114,6 +114,7 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key policy", on: job{verb: "deny", table: "[java.deny.licenses]\nallow = [\"Apache-2.0\"]\n"}, edit: job{table: "[java.deny.licenses]\nallow = [\"MIT\"]\n"}},
 		{kind: "classes:* output", on: job{verb: "guard", files: map[string]string{"../jk-guards.toml": guards}}, edit: job{files: map[string]string{"src/main/java/com/example/Greeter.java": fixtureMain + "\n"}}},
 		{kind: "classpath:*", on: job{verb: "guard", files: map[string]string{"../jk-guards.toml": guards}}, edit: job{table: "[java.provided-dependencies]\nlombok = \"1.18.48\"\n"}},
+		{kind: "generated:*", on: job{verb: "guard", table: "[java.resources]\nsource-templates = [{ from = \"tpl\" }]\n", files: map[string]string{"../jk-guards.toml": guards, "tpl/a.java.in": "1"}}, edit: job{files: map[string]string{"tpl/a.java.in": "2"}}},
 		{kind: "source digest *", on: job{table: "[java.build]\nextra-src = [\"../shared\"]\n", files: map[string]string{"../shared/S.java": "class S {}\n"}}, edit: job{files: map[string]string{"../shared/S.java": "class S { }\n"}}},
 		{kind: "key plugin", edit: job{table: "[java.hibernate]\nenhance = true\n"}},
 		{kind: "key tools", edit: job{table: "[java.hibernate]\nenhance = true\n"}},
