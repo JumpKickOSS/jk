@@ -5,6 +5,7 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.FileBody;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.IOException;
@@ -227,8 +228,10 @@ public final class CentralPortal {
             text = new String(response.body(), StandardCharsets.UTF_8);
         }
         if (code / 100 != 2) {
-            throw new IOException("Central Portal status returned HTTP " + code + " for deployment " + deploymentId
-                    + (text.isBlank() ? "" : ": " + clip(text.trim())));
+            throw new HttpStatusException(
+                    code,
+                    "Central Portal status returned HTTP " + code + " for deployment " + deploymentId
+                            + (text.isBlank() ? "" : ": " + clip(text.trim())));
         }
         return parseStatus(text, deploymentId);
     }
@@ -236,24 +239,37 @@ public final class CentralPortal {
     /**
      * Poll {@link #status} until the deployment is {@linkplain Status#terminal terminal} for
      * {@code until}, backing off from half a second to five, and give up after {@code timeout} on
-     * {@code clock} naming the id and the last state seen.
+     * {@code clock} naming the id and the last state seen. A read that fails (a 5xx, a dropped
+     * connection) says nothing of the deployment and is asked again within the same timeout; a 401,
+     * 403 or 404 is the Portal's answer and ends the wait.
      */
     public Status awaitTerminal(String deploymentId, Until until, Duration timeout, Clock clock, Sleeper sleeper)
             throws IOException, InterruptedException {
         long started = clock.nanos();
         long wait = FIRST_POLL_MILLIS;
-        Status last = status(deploymentId);
-        while (!last.terminal(until)) {
+        String last = "not known";
+        while (true) {
+            IOException unread = null;
+            try {
+                Status status = status(deploymentId);
+                if (status.terminal(until)) return status;
+                last = status.state();
+            } catch (IOException e) {
+                if (e instanceof HttpStatusException s && (s.refusesAccess() || s.status() == 404)) throw e;
+                unread = e;
+            }
             // A difference of two readings: the ticker has no origin, so a sum can wrap.
             if (clock.nanos() - started >= timeout.toNanos()) {
-                throw new IOException("Central Portal deployment " + deploymentId + " is still " + last.state()
-                        + " after " + timeout.toMinutes() + " minutes; check it at " + base + "publishing/deployments");
+                throw new IOException(
+                        "Central Portal deployment " + deploymentId + " is still " + last + " after "
+                                + timeout.toMinutes() + " minutes"
+                                + (unread == null ? "" : " (the last status read failed: " + unread.getMessage() + ")")
+                                + "; check it at " + base + "publishing/deployments",
+                        unread);
             }
             sleeper.sleep(wait);
             wait = Math.min(wait * 2, MAX_POLL_MILLIS);
-            last = status(deploymentId);
         }
-        return last;
     }
 
     /** The status document's state and messages; a body that is not the Portal's shape is an error. */
