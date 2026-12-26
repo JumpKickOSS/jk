@@ -49,8 +49,9 @@ const (
 	MaxFiles = 1024
 	Alone    = 256 << 10 // a file of this size and over is a bundle of its own
 	// lanes is how many bundles are read, written or laid down at once; each holds at most one
-	// bundle's bytes.
-	lanes = 8
+	// bundle's bytes. Eight save a tree 0.2 s sooner on a quiet NTFS, lay it down no sooner, hold
+	// half as much again, and queue behind a scanner that reads what is written.
+	lanes = 4
 )
 
 // File is one regular file of a tree.
