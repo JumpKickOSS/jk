@@ -1000,7 +1000,9 @@ type PackageFile struct {
 // digest a lock records) instead of fetching it itself, so jkd's credentials (by Realm, as for
 // PackageFile.realm: the realm's login when it is bound to the URL's origin, else the host's),
 // its proxies and the job's offline setting apply, and no secret reaches the pack. Token is the
-// request (deps/resolve, deps/*) the fetch serves, when the pack has one.
+// request (deps/resolve, deps/*) the fetch serves, when the pack has one, or the execution (its
+// exec): a worker serves every workspace, so jkd answers for the one that execution runs for, and
+// refuses a fetch whose workspace it cannot tell.
 //
 // Method POST (with BodyPath, a file the sender owns, and ContentType) is a registry's query API
 // that takes a body, such as an advisory database's batch query; GET is the default.
@@ -1042,6 +1044,9 @@ type PutParams struct {
 	// Auth "bearer" sends the login as a bearer token: a token as stored, a username and
 	// password as the base64 of user:password (the form some registries' user tokens take).
 	Auth string `json:"auth,omitempty"`
+	// Token and Root say whose upload it is, as for fetch/get.
+	Token string `json:"token,omitempty"`
+	Root  string `json:"root,omitempty"`
 }
 
 // TrustPluginsParams: trust/plugins (pack or worker → jkd). Before a pack runs a third-party build

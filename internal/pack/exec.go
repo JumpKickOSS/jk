@@ -1695,7 +1695,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	if launch.Concurrency > 1 {
 		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow, x.loginGranter(pa))
 	} else {
-		res, err = w.execute(ctx, params, ev.worker, grow, x.loginGranter(pa))
+		res, err = w.execute(ctx, x.m, params, ev.worker, grow, x.loginGranter(pa))
 		if err != nil {
 			w.kill()
 			lease.Done(false)
@@ -1751,7 +1751,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 // cancelled one, or finishes it, on its own time; a pack whose executions share state across a
 // cancel guards it in the worker). Only a worker that went away is killed.
 func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lease[*worker], params protocol.ExecuteParams, ev *stepEvents, warm bool, grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
-	res, err := w.execute(ctx, params, ev.worker, grow, logins)
+	res, err := w.execute(ctx, x.m, params, ev.worker, grow, logins)
 	var we *WorkerError
 	switch {
 	case errors.As(err, &we):

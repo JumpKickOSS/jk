@@ -708,6 +708,14 @@
             "bearer"
           ],
           "description": "Send the login as a bearer token: a token as stored, a username and password as the base64 of user:password."
+        },
+        "token": {
+          "type": "string",
+          "description": "The request or execution the upload serves, as FetchParams.token."
+        },
+        "root": {
+          "type": "string",
+          "description": "The root of the workspace the upload is for, as FetchParams.root."
         }
       },
       "required": [

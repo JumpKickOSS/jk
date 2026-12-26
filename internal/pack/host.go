@@ -336,6 +336,7 @@ func (h *Host) tokenCall(ctx context.Context, method string, offline bool, param
 	}
 	defer c.p.off.begin(tok, offline)()
 	defer c.p.off.withEnv(tok, JobEnvOf(ctx))()
+	defer c.p.off.own(tok, h.m)()
 	w, end := c.p.watches.begin(tok)
 	defer end()
 	stop := make(chan struct{})
@@ -846,6 +847,19 @@ func (p *hostProc) detach(m *Manager) bool {
 	return p.gone
 }
 
+// answersFor is the manager a request the process sends is answered by: the one of the call or the
+// served pool's execution token names, else userFor its root. An error for a
+// token of nothing that runs and no root: whose request it was is not known.
+func (p *hostProc) answersFor(token, root string) (*Manager, error) {
+	if m := p.off.owner(token); m != nil {
+		return m, nil
+	}
+	if token != "" && root == "" {
+		return nil, fmt.Errorf("the request %s it names is not running, and it names no workspace", token)
+	}
+	return p.userFor(root), nil
+}
+
 // userFor is the manager a fetch/get of the process answers for: the workspace's whose root it
 // names, else the one of its last request's workspace, else the manager that started it.
 func (p *hostProc) userFor(root string) *Manager {
@@ -862,21 +876,21 @@ func (p *hostProc) userFor(root string) *Manager {
 
 // registryMethods registers what jkd serves a pack's host and workers to reach a package
 // registry under jkd's credentials: fetch/get (Config.Fetch, into the pack's cache directory) and
-// fetch/put (Config.Put), each answered by the manager route names for the request (the workspace
-// whose root a host's fetch/get names). Both are refused, sending nothing, when jkd is offline or
+// fetch/put (Config.Put), each answered by the manager route finds for the request's token and root (the
+// workspace it is for), and refused when route finds none. Both are refused, sending nothing, when jkd is offline or
 // the request they serve asked for no network (off: by its token, or while an offline call that
 // carries none is in flight on the connection); a fetch is recorded in watches (nil: nowhere) under
 // its token while it runs. With a Config.Home it also serves trust/plugins:
 // the plugin trust list under <Home>/state, checked and read by jkd.
-func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callWatches, route func(root string) *Manager) func(*rpc.Mux) {
-	if route == nil {
-		route = func(string) *Manager { return m }
-	}
+func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callWatches, route func(token, root string) (*Manager, error)) func(*rpc.Mux) {
 	return func(mux *rpc.Mux) {
 		if cache := m.packCache(pack); m.cfg.Fetch != nil && cache != nil {
 			dir := filepath.Join(cache.Dir, "fetch")
 			mux.Register("fetch/get", rpc.Typed(func(ctx context.Context, p protocol.FetchParams) (protocol.FetchResult, error) {
-				u := route(p.Root)
+				u, err := route(p.Token, p.Root)
+				if err != nil {
+					return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: %w; nothing is sent", redactURL(p.URL), err)
+				}
 				if u.cfg.Offline || off.refuses(p.Token) {
 					return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: offline: nothing is sent (the request asked for no network)", redactURL(p.URL))
 				}
@@ -908,9 +922,12 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 		}
 		if m.cfg.Put != nil {
 			mux.Register("fetch/put", rpc.Typed(func(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error) {
-				u := route("")
-				if u.cfg.Offline {
-					return protocol.PutResult{}, fmt.Errorf("fetch/put: jkd is offline; nothing is sent")
+				u, err := route(p.Token, p.Root)
+				if err != nil {
+					return protocol.PutResult{}, fmt.Errorf("fetch/put %s: %w; nothing is sent", redactURL(p.URL), err)
+				}
+				if u.cfg.Offline || off.refuses(p.Token) {
+					return protocol.PutResult{}, fmt.Errorf("fetch/put %s: offline; nothing is sent", redactURL(p.URL))
 				}
 				return u.cfg.Put(ctx, p)
 			}))
@@ -926,7 +943,7 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 			f.(func(protocol.PackEventParams))(ev)
 		}
 	}))
-	m.registryMethods(p.name, &p.off, &p.watches, p.userFor)(mux)
+	m.registryMethods(p.name, &p.off, &p.watches, p.answersFor)(mux)
 	// A pool the host serves itself: its executions' events, reports and lease requests arrive here.
 	mux.Register(protocol.MethodWorkerEvent, rpc.Notification(func(_ context.Context, ev protocol.WorkerEvent) {
 		if w := p.served.Load(); w != nil {
