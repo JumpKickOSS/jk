@@ -66,27 +66,24 @@ class SplitRerunTest {
         classFile(classes, "a/TwoTest.class", "two");
         Path memo = SplitRerun.memoFile(tmp.resolve("state/reads.json"));
         SplitRerun.write(memo, classes, Map.of("a.OneTest", false, "a.TwoTest", true));
-        List<String> discovered = List.of("a.OneTest", "a.TwoTest", "a.OtherTest");
-        assertThat(SplitRerun.read(memo, classes, discovered))
+        assertThat(SplitRerun.read(memo, classes))
                 .containsExactlyEntriesOf(new TreeMap<>(Map.of("a.OneTest", false, "a.TwoTest", true)));
-        // A selection that leaves a class out runs the rest apart and keeps the memo.
-        assertThat(SplitRerun.read(memo, classes, List.of("a.TwoTest"))).containsOnlyKeys("a.TwoTest");
         // A nested class of one changed: the memo is dropped, the classes split again.
         classFile(classes, "a/OneTest$Inner.class", "inner, edited");
-        assertThat(SplitRerun.read(memo, classes, discovered)).isEmpty();
+        assertThat(SplitRerun.read(memo, classes)).isEmpty();
         assertThat(memo).doesNotExist();
     }
 
     @Test
-    void aClassGoneDropsTheMemo(@TempDir Path tmp) throws IOException {
+    void aClassGoneIsForgottenAndTheOthersStay(@TempDir Path tmp) throws IOException {
         Path classes = tmp.resolve("classes");
         Path one = classFile(classes, "a/OneTest.class", "one");
         Path memo = SplitRerun.memoFile(tmp.resolve("reads.json"));
-        SplitRerun.write(memo, classes, Map.of("a.OneTest", false));
+        classFile(classes, "a/TwoTest.class", "two");
+        SplitRerun.write(memo, classes, Map.of("a.OneTest", false, "a.TwoTest", true));
         Files.delete(one);
-        assertThat(SplitRerun.read(memo, classes, List.of("a.OneTest"))).isEmpty();
-        assertThat(SplitRerun.read(tmp.resolve("none"), classes, List.of("a.OneTest")))
-                .isEmpty();
+        assertThat(SplitRerun.read(memo, classes)).containsExactlyEntriesOf(Map.of("a.TwoTest", true));
+        assertThat(SplitRerun.read(tmp.resolve("none"), classes)).isEmpty();
     }
 
     /**
@@ -199,7 +196,7 @@ class SplitRerunTest {
             });
             assertThat(exit).isZero();
             assertThat(said).last().asString().contains("run apart from now on", "a.RaceTest");
-            assertThat(SplitRerun.read(SplitRerun.memoFile(reads), classes, List.of("a.RaceTest")))
+            assertThat(SplitRerun.read(SplitRerun.memoFile(reads), classes))
                     .containsExactlyEntriesOf(Map.of("a.RaceTest", true));
 
             List<String> runs = new ArrayList<>();
@@ -249,5 +246,32 @@ class SplitRerunTest {
                     }))
                     .isEqualTo(1);
         }
+    }
+
+    /** A run of a few classes that finds a new one to keep apart does not forget the ones it left out. */
+    @Test
+    void aNarrowedRunKeepsWhatItLeftOut(@TempDir Path tmp) throws Exception {
+        Path classes = tmp.resolve("classes");
+        for (String c : List.of("Known", "Alone", "New", "Green")) classFile(classes, "a/" + c + "Test.class", c);
+        Path reads = tmp.resolve("reads.json");
+        Path memo = SplitRerun.memoFile(reads);
+        SplitRerun.write(memo, classes, Map.of("a.KnownTest", false, "a.AloneTest", true));
+        try (CaseSpool spool = new CaseSpool(tmp.resolve(".cases"))) {
+            SplitRerun narrowed = new SplitRerun(
+                    J.obj("readsFile", reads.toString()), spool, classes, s -> {}, s -> {}, new AtomicBoolean());
+            List<String> queue = List.of("a.GreenTest", "a.NewTest");
+            assertThat(narrowed.split(queue)).isEqualTo(queue);
+            int exit = narrowed.run(queue, 2, (cs, n, id) -> {
+                spool.add(J.obj("test", J.obj("container", List.of("a.NewTest"), "case", "r"), "outcome", "failed"));
+                return 1;
+            });
+            exit = narrowed.rerun(exit, 2, false, (cs, n, id) -> {
+                spool.add(J.obj("test", J.obj("container", List.of("a.NewTest"), "case", "r"), "outcome", "passed"));
+                return 0;
+            });
+            assertThat(exit).isZero();
+        }
+        assertThat(SplitRerun.read(memo, classes))
+                .isEqualTo(Map.of("a.KnownTest", false, "a.NewTest", false, "a.AloneTest", true));
     }
 }
