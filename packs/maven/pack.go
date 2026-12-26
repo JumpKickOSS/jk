@@ -7,11 +7,11 @@
 package mavenpack
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 
 	"jumpkick.build/jk/internal/rpc"
@@ -22,10 +22,6 @@ import (
 
 // PackName is the pack's name in descriptors and step kinds.
 const PackName = "maven"
-
-// JDKKind is the toolchain kind Maven runs on: the JDK kind the Java harness declares and jkd's
-// toolchain service serves (discovery, the store).
-const JDKKind = "jdk"
 
 // Step kinds.
 const (
@@ -56,7 +52,7 @@ type Pack struct {
 
 	mu       sync.Mutex
 	platform protocol.Platform
-	members  map[string]*member // by root + "\x00" + member id
+	members  packsdk.Members[*member]
 }
 
 // member is what member/read learned of a reactor, for plan/actions and test/collect.
@@ -72,7 +68,7 @@ func New(opts Options) *Pack {
 	if opts.Version == "" {
 		opts.Version = "0.0.0-dev"
 	}
-	return &Pack{opts: opts, members: map[string]*member{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
+	return &Pack{opts: opts, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
 // Serve speaks the pack contract on rwc.
@@ -100,7 +96,7 @@ func (p *Pack) Host() packsdk.Host {
 			if in.Format != ReportSurefire {
 				return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the maven pack's", in.Format)
 			}
-			m := p.collectMember(in)
+			m := p.members.Collected(in)
 			if m == nil {
 				return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: member %s of %s was not read", in.Member, in.Root)
 			}
@@ -111,6 +107,12 @@ func (p *Pack) Host() packsdk.Host {
 			return res, nil
 		},
 	}
+}
+
+func (p *Pack) described() protocol.Platform {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.platform
 }
 
 // Descriptor is what pack/describe answers.
@@ -141,38 +143,6 @@ func reactorMembers(_ context.Context, in protocol.WorkspaceMembersParams) (prot
 	return protocol.WorkspaceMembersResult{Members: []string{"."}}, nil
 }
 
-// collectMember is the member whose reports test/collect hands over: the one whose reactor
-// holds them (jkd names no root there).
-func (p *Pack) collectMember(in protocol.CollectParams) *member {
-	if in.Root != "" {
-		return p.member(in.Root, in.Member)
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	var best *member
-	for _, m := range p.members {
-		if m.id != in.Member || len(in.Reports) == 0 {
-			continue
-		}
-		rel, err := filepath.Rel(m.dir, in.Reports[0])
-		if err == nil && !strings.HasPrefix(rel, "..") && (best == nil || len(m.dir) > len(best.dir)) {
-			best = m
-		}
-	}
-	return best
-}
-
-func memberKey(root, id string) string { return filepath.Clean(root) + "\x00" + id }
-
-func (p *Pack) member(root, id string) *member {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if m := p.members[memberKey(root, id)]; m != nil {
-		return m
-	}
-	return nil
-}
-
 // memberRead reads the reactor: the root POM and its modules. A member with a jk.toml is never
 // the maven pack's (its pom.xml is what jk import read), so its tables are not read here.
 func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (protocol.MemberReadResult, error) {
@@ -182,15 +152,13 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 		return res, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}
 	root := r.Modules[0].POM
-	label := firstNonEmpty(in.Name, root.ArtifactID, filepath.Base(in.Dir))
+	label := cmp.Or(in.Name, root.ArtifactID, filepath.Base(in.Dir))
 	m := &member{id: in.Member, dir: in.Dir, label: label, reactor: r, offline: in.Offline, request: jdkRequest(in.Dir, r)}
 	res.Name = label
-	res.Version = firstNonEmpty(in.Version, root.Version, root.Parent.Version)
-	res.Toolchains = []protocol.ToolchainRequest{{Kind: JDKKind, Request: m.request}}
-	res.Section = mustJSON(map[string]any{"modules": len(r.Modules), "javaLevel": r.javaLevel()})
-	p.mu.Lock()
-	p.members[memberKey(in.Root, in.Member)] = m
-	p.mu.Unlock()
+	res.Version = cmp.Or(in.Version, root.Version, root.Parent.Version)
+	res.Toolchains = []protocol.ToolchainRequest{{Kind: jvmtool.JDKKind, Request: m.request}}
+	res.Section = packsdk.MustJSON(map[string]any{"modules": len(r.Modules), "javaLevel": r.javaLevel()})
+	p.members.Put(in.Root, in.Member, in.Dir, m)
 	return res, nil
 }
 

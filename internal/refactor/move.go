@@ -4,17 +4,15 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
@@ -39,6 +37,7 @@ type movePlan struct {
 	newIDs      map[string]string // old id → new id
 	uses        map[string]int    // old id → its exact sites before
 	contents    map[string][]byte // the new text of every touched file
+	was         map[string][]byte // the text of each the plan was made from
 	edited      map[string]int    // path → uses edited there
 	imports     map[string][]string
 	removed     map[string][]string
@@ -326,14 +325,12 @@ func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRu
 			p.removed[src.File] = append(p.removed[src.File], strings.ReplaceAll(mv.Import, "{name}", qualified(e.To)))
 		}
 	}
-	return p, p.render(fs, root, mv, edits)
+	return p, p.render(fs, mv, edits)
 }
 
 // render writes every touched file's new text into p.contents.
-func (p *movePlan) render(fs *files, root string, mv *protocol.RefactorMoves, edits map[string][]Edit) error {
-	read := func(path string) ([]byte, error) {
-		return os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
-	}
+func (p *movePlan) render(fs *files, mv *protocol.RefactorMoves, edits map[string][]Edit) error {
+	p.was = map[string][]byte{}
 	paths := []string{p.src.File, p.dest.File}
 	for f := range edits {
 		paths = append(paths, f)
@@ -347,12 +344,14 @@ func (p *movePlan) render(fs *files, root string, mv *protocol.RefactorMoves, ed
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
 	text := map[string][]string{}
+	var spliceSrc []byte       // the old file, its edits made
 	eol := map[string]string{} // how each file ends its lines: the lines written end so too
 	for _, f := range paths {
-		b, err := read(f)
+		b, err := fs.bytes(f)
 		if err != nil {
-			return err
+			return refuse("Nothing was moved: %s cannot be read (%s).", f, why(err))
 		}
+		p.was[f] = b
 		eol[f] = "\n"
 		if allCRLF(b) {
 			eol[f] = "\r\n"
@@ -362,18 +361,26 @@ func (p *movePlan) render(fs *files, root string, mv *protocol.RefactorMoves, ed
 			return refuse("Nothing was moved: %s changed since its facts were read (%v); build and ask again.", f, err)
 		}
 		text[f] = strings.SplitAfter(string(b), "\n")
+		if f == p.src.File {
+			spliceSrc = b
+		}
 	}
 	// Cut the block from the old file (its lines are edited in place, so their numbers hold).
 	srcLines := text[p.src.File]
 	if p.block[1] > len(srcLines) {
 		return refuse("Nothing was moved: %s is shorter than its facts say.", p.src.File)
 	}
-	block := slices.Clone(srcLines[p.block[0]-1 : p.block[1]])
-	for len(block) > 0 && strings.TrimSpace(block[len(block)-1]) == "" {
-		block = block[:len(block)-1]
+	first, last := p.block[0], p.block[1] // the block without the blank lines around it
+	for last >= first && strings.TrimSpace(srcLines[last-1]) == "" {
+		last--
 	}
-	for len(block) > 0 && strings.TrimSpace(block[0]) == "" {
-		block = block[1:]
+	for first <= last && strings.TrimSpace(srcLines[first-1]) == "" {
+		first++
+	}
+	block := srcLines[first-1 : last]
+	inside, err := stringLines(p.src.File, spliceSrc, first, last)
+	if err != nil {
+		return err
 	}
 	text[p.src.File] = slices.Delete(slices.Clone(srcLines), p.block[0]-1, p.block[1])
 	// Land it before the new type's closing line, indented as its members are.
@@ -388,12 +395,15 @@ func (p *movePlan) render(fs *files, root string, mv *protocol.RefactorMoves, ed
 	if prev := strings.TrimSpace(destLines[closing-2]); closing >= 2 && prev != "" && !strings.HasSuffix(prev, "{") {
 		landed = append(landed, eol[p.dest.File])
 	}
-	for _, l := range block {
-		if strings.TrimSpace(l) == "" {
+	for i, l := range block {
+		switch {
+		case inside[first+i]:
+			landed = append(landed, l) // a string's text, which the shift would change
+		case strings.TrimSpace(l) == "":
 			landed = append(landed, eol[p.dest.File])
-			continue
+		default:
+			landed = append(landed, to+strings.TrimRight(strings.TrimPrefix(l, from), "\r\n")+eol[p.dest.File])
 		}
-		landed = append(landed, to+strings.TrimPrefix(l, from))
 	}
 	text[p.dest.File] = slices.Insert(slices.Clone(destLines), closing-1, landed...)
 	for _, f := range paths {
@@ -405,6 +415,36 @@ func (p *movePlan) render(fs *files, root string, mv *protocol.RefactorMoves, ed
 		p.contents[f] = []byte(strings.Join(ls, ""))
 	}
 	return nil
+}
+
+// stringLines are the lines of first to last of file p (holding src) that begin inside a string: a
+// text block's, a raw string's, a template's. Where jk does not parse p for its strings a block that
+// holds a delimiter one may span lines with is refused.
+func stringLines(p string, src []byte, first, last int) (map[int]bool, error) {
+	starts := lineStarts(src)
+	end := len(src)
+	if last < len(starts) {
+		end = starts[last]
+	}
+	rs, known, err := syntactic.StringRanges(p, src)
+	if err != nil || !known {
+		block := string(src[starts[first-1]:end])
+		for _, d := range []string{`"""`, "'''", "`"} {
+			if strings.Contains(block, d) {
+				return nil, refuse("Nothing was moved: the text moved may hold a string over several lines (%s, %s:%d-%d), which the new indentation would change, and jk cannot read this file's strings; move it by hand.", d, p, first, last)
+			}
+		}
+		return nil, nil
+	}
+	in := map[int]bool{}
+	for _, r := range rs {
+		for l := first; l <= last; l++ {
+			if at := starts[l-1]; r.Start < at && at < r.End {
+				in[l] = true
+			}
+		}
+	}
+	return in, nil
 }
 
 // withImports is lines with each import line added in order among the file's imports (after the
@@ -598,46 +638,13 @@ func declaresType(g *graph.Graph, file, name string) bool {
 	return slices.ContainsFunc(g.FileDecls(file), func(n graph.Node) bool { return isTypeKind(n.Kind) && n.Name == name })
 }
 
-// write applies the plan with an undo record under state.
-func (p *movePlan) write(root, state string) (*undoRec, error) {
-	u := &undoRec{root: root, dir: filepath.Join(state, "undo-"+strconv.FormatInt(time.Now().UnixNano(), 36))}
-	if err := os.MkdirAll(u.dir, 0o700); err != nil {
-		return nil, err
+// changes is the plan as a write takes it.
+func (p *movePlan) changes() []fileChange {
+	var out []fileChange
+	for f, text := range p.contents {
+		out = append(out, fileChange{path: f, to: f, old: p.was[f], text: text})
 	}
-	var paths []string
-	for f := range p.contents {
-		paths = append(paths, f)
-	}
-	slices.Sort(paths)
-	for i, f := range paths {
-		fn := filepath.Join(root, filepath.FromSlash(f))
-		old, err := os.ReadFile(fn)
-		if err != nil {
-			os.RemoveAll(u.dir)
-			return nil, err
-		}
-		info, err := os.Stat(fn)
-		if err != nil {
-			os.RemoveAll(u.dir)
-			return nil, err
-		}
-		blob := "f" + strconv.Itoa(i)
-		if err := os.WriteFile(filepath.Join(u.dir, blob), old, 0o600); err != nil {
-			os.RemoveAll(u.dir)
-			return nil, err
-		}
-		u.Files = append(u.Files, undoFile{Path: f, Blob: blob, Mode: info.Mode().Perm()})
-	}
-	if err := u.save(); err != nil {
-		os.RemoveAll(u.dir)
-		return nil, err
-	}
-	for _, f := range u.Files {
-		if err := writeAtomic(filepath.Join(root, filepath.FromSlash(f.Path)), p.contents[f.Path], f.Mode); err != nil {
-			return nil, fmt.Errorf("%w (undo: %v)", err, u.undo())
-		}
-	}
-	return u, nil
+	return out
 }
 
 // prove checks the settled graph after the move: each member is declared under its new owner and
@@ -658,9 +665,15 @@ func (p *movePlan) prove(g *graph.Graph) (bool, string) {
 	return true, ""
 }
 
+// planned is prove with its reason as an answer says it.
+func (p *movePlan) planned(g *graph.Graph) (bool, string) {
+	ok, why := p.prove(g)
+	return ok, "the compiler's references are not the planned ones (" + why + ")"
+}
+
 // move is the move tool: build, plan from exact facts or refuse, write with an undo record,
 // build again, prove, or undo.
-func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, error) {
+func (e *call) move(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	start := time.Now()
 	if isFileAddress(r.Address) || strings.ContainsAny(r.Address, `/\`) && !strings.ContainsAny(r.Address, " #") {
 		// A file moves by rename, which fixes its imports: the call to make instead.
@@ -677,34 +690,10 @@ func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, err
 		}
 		return "", err
 	}
-	u, err := p.write(v.Root, e.stateDir(v.Root))
+	run, err := e.proven(ctx, r, v, p.changes(), "the move", false, p.planned)
 	if err != nil {
 		return "", err
 	}
-	e.keep(u)
-	run, err := e.build(ctx, r, nil)
-	if err != nil {
-		u.undo()
-		return "", err
-	}
-	if !run.Success() {
-		if uerr := u.undo(); uerr != nil {
-			return "", fmt.Errorf("refactor: the move did not compile, and undoing it failed: %w", uerr)
-		}
-		return "", e.notKept(ctx, run, "the move")
-	}
-	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
-	if err != nil {
-		u.undo()
-		return "", err
-	}
-	if ok, why := p.prove(after.Graph); !ok {
-		if uerr := u.undo(); uerr != nil {
-			return "", fmt.Errorf("refactor: the proof failed (%s), and undoing it failed: %w", why, uerr)
-		}
-		return "", refuse("Nothing was kept: the build passed, but the compiler's references are not the planned ones (%s), so every file was restored.", why)
-	}
-	u.forget()
 	var b strings.Builder
 	uses := 0
 	for _, n := range p.edited {

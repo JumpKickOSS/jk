@@ -282,7 +282,29 @@ func gitError(out, errOut string, err error) error {
 	return errors.New(msg)
 }
 
+// exec runs git. One run apart is started again when an interrupt ended it: a process is born in its
+// parent's group and leaves it a moment later, before it becomes git, so a Ctrl-C reaches it only
+// while nothing of git has run.
 func (g gitRunner) exec(args ...string) (string, string, error) {
+	for tries := 1; ; tries++ {
+		out, said, err := g.execOnce(args...)
+		if !g.apart || tries == 5 || !interrupted(err) {
+			return out, said, err
+		}
+	}
+}
+
+// interrupted reports whether err is a command's that SIGINT ended; never on Windows.
+func interrupted(err error) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+	st, ok := exit.Sys().(syscall.WaitStatus)
+	return ok && st.Signaled() && st.Signal() == syscall.SIGINT
+}
+
+func (g gitRunner) execOnce(args ...string) (string, string, error) {
 	ctx := g.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -543,7 +565,9 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	code, msg := cut.run(ctx, inv, req.Offline)
 	plan.Bumped = cut.bumped
 	if msg != "" {
-		return fail(code, msg)
+		code = fail(code, msg)
+		cut.release()
+		return code
 	}
 	if out := cut.outside(); len(out) > 0 {
 		plan.Outside = out

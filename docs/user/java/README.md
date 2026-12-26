@@ -7,8 +7,7 @@ Cargo is for Rust. It runs inside the same daemon as the workbench, so a Java bu
 graph share one process, one cache and one memory budget.
 
 In the code it is the Java *pack*: `packs/java` here (`pack.json`, `describe.json`, `lib/`), and a
-JVM host with worker pools whose Java code is the old jk's own compiler, test runner and packaging,
-in the old repository's module `server/pack-host` (branch `wip/pack-host`). See
+JVM host with worker pools, whose Java code is in `packs/java/jvm` (`server/pack-host`). See
 `packs/java/README.md` and `packs/java/DESIGN.md`.
 
 ## A project
@@ -34,7 +33,9 @@ There, `jk --help` adds a "JumpKick Java commands" section: install, publish, na
 assemble, image, release, audit, deny, deps, why, outdated, add, remove, update, lock, export,
 repo, ide, vscode, sync, bsp (`packs/java/pack.json` `verbs`; `cmd/jk/harness.go`).
 
-`jk new` (alias `create`) and `jk init` make a project from a template (`jk template list`).
+`jk new` (alias `create`) and `jk init` make a project from a template (`jk template list`). Your own
+templates are found in `JK_TEMPLATES` and in the jk home, never in a `templates/` folder above the
+project; one anywhere else is named by its path.
 **Moving a Maven or Gradle build to jk: run `jk import`, then ask a coding agent to finish.** The
 import carries over the common cases, which is most builds' most part (the aim is 80% and up). It
 cannot foresee every custom build script, plugin and quirk, and it does not pretend to: its report
@@ -124,8 +125,9 @@ checkstyle-includes = ["**"]   # every file but .git, .jk and target
 
 ## What `jk guard` does not judge
 
-A rule of kind `output`, `commit` or `test`, and one that reads test classes, is not judged yet:
-`jk guard` warns of each on every run. It warns too of a `signatures` entry whose type no module,
+A rule of kind `commit`, and one that reads test classes, is not judged yet: `jk guard` warns of each on
+every run. The kinds `output`, `tiers` and `test`, and a metric over a jar's size, coverage or a lint
+report, do not exist: a rule that names one is refused. `jk guard` warns too of a `signatures` entry whose type no module,
 dependency or JDK class has, which bans nothing. A rule that fires nowhere needs evidence that it
 can: an `owner`, or a `fixture`, a directory whose `Bad` files must break the rule and whose `Ok`
 files must not, which `jk guard` compiles and judges. `jk guard freeze` of a rule that examined
@@ -138,11 +140,10 @@ A member this release does not build is named by every verb that reaches it, wit
 | What | This release | Meanwhile |
 |---|---|---|
 | Android members (`[android]`) | refused: "not built: Android is not built by this release of JumpKick" | build them with Gradle and the Android Gradle Plugin; leave them out of `[workspace] members` (or `exclude` them) to build the rest |
-| `jk dev` and `[dev.sidecars]` | absent: `jk run` starts no sidecar | start the database yourself (`docker compose up`) |
 | Third-party build plugins pinned by coordinate | built once trusted: `jk trust plugin <jar or group:artifact>` | — |
 | `[native]`, `[image]` | built by `jk native` and `jk image` only, for every program, table or not; `jk build` says nothing of them | — |
-| `[dokka]`, `[train]`, `[lint]` without the lint plugin | built without them, with a warning naming each | — |
-| `[deny]` | checked by `jk deny`, not by `jk build`, `jk guard` or `jk publish` `jk add` does not refuse a dependency whose new lock breaks it | run `jk deny` after `jk add` and in CI |
+| `[dokka]`, `[lint]` without the lint plugin | built without them, with a warning naming each | — |
+| `[deny]` | checked by `jk deny`, not by `jk build`, `jk guard` or `jk publish`; `jk add` does not refuse a dependency whose new lock breaks it | run `jk deny` after `jk add` and in CI |
 
 `docs/parity.md` has the whole list.
 
@@ -171,12 +172,13 @@ manages installs; `jk jdk …` is the same with the kind filled in.
 ## Quarkus
 
 A member with a `[java.quarkus]` table is a Quarkus application (`jk import` of a
-Quarkus POM writes it):
+Quarkus POM writes it). Quarkus 4 and later are supported: an older `version` is refused as the
+manifest is read, and `jk import` of a POM on one writes no table and says so.
 
 ```toml
 [java.quarkus]
-version = "3.40.2.1"   # the platform BOM: io.quarkus extensions below are versionless
-# package = "uber-jar" # one runner jar instead of the fast-jar tree (untested)
+version = "4.0.2.1"    # the platform BOM: io.quarkus extensions below are versionless
+# package = "uber-jar" # one runner jar instead of the fast-jar tree
 ```
 
 `jk build` compiles, runs Quarkus's own augmentation (`quarkus-augment`, after the compile, cached
@@ -186,7 +188,8 @@ to decide; jk asks Quarkus's resolver for it when it locks and pins every file i
 offline build has it. `jk test` runs `@QuarkusTest` classes in one test JVM from the application
 model the `quarkus-test-model` step writes. `jk image` ships the `quarkus-app/` tree. Quarkus's
 build analytics are off in every step and test JVM. Not done: `jk native` (Quarkus computes its
-own native-image arguments; refused), dev mode.
+own native-image arguments; refused), and Quarkus's own dev mode (`jk dev` builds the application
+and restarts it on a change).
 
 ## Hibernate
 
@@ -334,13 +337,12 @@ resident memory.
   schema-registry, plugin commands, and what a declared plugin may not do yet
   ([plugins](plugins.md#what-is-missing)). Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
   others. Tested: antlr, protobuf, Spring Boot.
-- No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,
-  no Kotlin and Groovy in one member. Spock, Kotest and scalafmt are untested.
-- No exact graph facts for Kotlin, Groovy or Scala.
-- Guard tests (`src/guard`) do not run: `jk guard` warns of the members that have some. The guards'
-  output lane and a coverage rollup are not done. `jk dev` is absent.
+- No kapt (KSP runs), no Dokka, scaladoc or groovydoc, no Kotlin and Groovy in one member. Kotest and
+  scalafmt are untested.
+- No exact graph facts for Scala.
+- Guard tests (`src/guard`) do not run: `jk guard` warns of the members that have some. No guard
+  rule reads a jar, a POM, or a coverage or lint report. A coverage rollup is not done.
 - `format --check` offline fails with a raw worker error when the formatter's jars are not in the
   store.
-- No `jkx` / `jk tool`, `jk trust`, `jk auth`, `jshell`, `mvn`/`gradle` passthrough, git or path
-  dependencies.
+- No `jshell`.
 - Driving an unmodified Maven or Gradle build (the old "attach mode") is not done.

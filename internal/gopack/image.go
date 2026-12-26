@@ -97,7 +97,7 @@ func (p *Pack) image(ctx context.Context, base *planCtx, in protocol.PlanParams,
 	}
 	var out []protocol.ImagePlan
 	names := map[string]string{}
-	for _, rel := range sortedKeys(images) {
+	for _, rel := range slices.Sorted(maps.Keys(images)) {
 		img := images[rel]
 		if other, twice := names[img.Program]; twice {
 			return fail("go.image.programs", "%s and %s are both named %s, and so would their images be: [go.image] programs says which to ship", other, rel, img.Program)

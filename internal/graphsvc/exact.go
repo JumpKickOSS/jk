@@ -352,7 +352,7 @@ func (st *wsState) takePending() []exactJob {
 	builds := st.svc.buildsUnder(st.root)
 	byMember := map[string][]string{}
 	for p := range st.files {
-		d := exactMemberOf(st.ws, p)
+		d := st.ws.exactMemberOf(p)
 		if m := st.members[d]; m != nil && m.Pending {
 			byMember[d] = append(byMember[d], p)
 		}
@@ -495,10 +495,17 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 		st.passes[j.dir]++
 	}
 	st.ensureLinker()
+	changed, ahead := false, st.ahead
+	if len(st.reread) > 0 && st.untold == nil {
+		st.untold = map[string]bool{} // what moved since the last refresh is the next one's to tell
+	}
+	if err := st.readLost(st.svc.ctx, func(r result) { changed = st.applyRead(r, st.svc.cfg.Now(), false, st.untold) || changed }); err != nil {
+		st.ahead = true // the service closes: the graph published stands
+		return
+	}
 	var errs []string
 	transient := true // every failure in it did not reach its end
 	diags, first := 0, ""
-	changed := false
 	for _, pr := range res {
 		if !st.current(j, pr.pack) {
 			// An asker in another environment came meanwhile (syncEnv dropped these facts' kind
@@ -656,7 +663,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			}
 			puts = append(puts, &put{p: p, rec: rec, idx: idx, unit: unit, part: part})
 		}
-		forEachOnCores(len(puts), func(i int) { puts[i].blob, puts[i].err = encode(st.svc.blobs, puts[i].part) })
+		forEachOnCores(len(puts), func(i int) { puts[i].blob, puts[i].err = st.svc.store(puts[i].part) })
 		for _, u := range puts {
 			p, rec, idx, unit, part, blob := u.p, u.rec, u.idx, u.unit, u.part, u.blob
 			if u.err != nil {
@@ -702,7 +709,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 	}
 	if changed {
 		if g, err := st.linked(); err == nil {
-			st.graph = g
+			st.graph, st.ahead = g, ahead || len(st.untold) > 0
 			st.warmLater()
 		}
 	}

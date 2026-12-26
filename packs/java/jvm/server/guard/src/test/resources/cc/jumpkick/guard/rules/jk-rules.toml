@@ -36,8 +36,3 @@ template = { table = ["id", "kind", "why"] }
 into     = "docs/contributors/code-as-art.md"
 markers  = "guards"
 why      = "the registry drifted twice by hand; the third reconciliation is not by hand"
-
-[guards.published-poms]
-kind = "output"
-pom  = { no-unspecified = true, groups = ["cc.jumpkick"] }
-why  = "a POM with an unspecified coordinate is an artifact nobody can depend on"

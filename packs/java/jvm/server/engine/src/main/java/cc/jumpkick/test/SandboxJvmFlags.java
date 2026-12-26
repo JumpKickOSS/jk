@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.test;
 
-import cc.jumpkick.host.JkDirs;
-import cc.jumpkick.repo.M2Dirs;
-import cc.jumpkick.repo.PomRuntimeClasspath;
 import cc.jumpkick.runtime.base.TestStorePool;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -53,18 +50,6 @@ public final class SandboxJvmFlags {
             }
             // The host pool of verified downloads every sandbox shares (TestCaches.pooled).
             flags.add("-D" + TestStorePool.PROPERTY + "=" + TestStorePool.root());
-            // Sandbox JK_HOME hides the product store; first-party workers still resolve
-            // Zinc from the host engine's store.
-            flags.add("-D"
-                    + PomRuntimeClasspath.HOST_STORE_PROPERTY
-                    + "="
-                    + JkDirs.store().toAbsolutePath().normalize());
-            // The host store's Central artifacts live in the host's Maven local repository, not
-            // in the sandbox's.
-            flags.add("-D"
-                    + PomRuntimeClasspath.HOST_M2_PROPERTY
-                    + "="
-                    + M2Dirs.localRepository().toAbsolutePath().normalize());
         }
         return flags;
     }

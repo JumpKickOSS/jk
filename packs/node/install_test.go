@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -89,7 +90,7 @@ func TestInstallKeyedOnWhatDecidesTheTree(t *testing.T) {
 		var members []protocol.PlanInput
 		var tcs []protocol.BoundToolchain
 		for _, m := range ws {
-			if isFile(filepath.Join(m.Dir, "package.json")) {
+			if osfile.IsFile(filepath.Join(m.Dir, "package.json")) {
 				members = append(members, protocol.PlanInput{Member: m.Member, Dir: m.Dir})
 				tcs = append(tcs, protocol.BoundToolchain{Member: m.Member, Toolchain: w.tc, Home: "/n"})
 			}

@@ -248,14 +248,3 @@ func TestFrameLocation(t *testing.T) {
 		})
 	}
 }
-
-func TestDigest(t *testing.T) {
-	dir := t.TempDir()
-	write(t, dir, map[string]string{"a": "x"})
-	if got := Digest(filepath.Join(dir, "a")); got != "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881" {
-		t.Errorf("digest %q", got)
-	}
-	if got := Digest(filepath.Join(dir, "b")); got != "absent" {
-		t.Errorf("a missing file's digest %q", got)
-	}
-}

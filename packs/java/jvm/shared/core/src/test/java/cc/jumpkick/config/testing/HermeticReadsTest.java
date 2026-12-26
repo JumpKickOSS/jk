@@ -45,10 +45,15 @@ class HermeticReadsTest {
         assertThat(fence.denies(home.resolve("state/engine/0e14fb085585546e.endpoint")))
                 .isTrue();
         assertThat(fence.denies(home.resolve("store/repos/google/x.jk"))).isTrue();
-        assertThat(fence.deniesRead(home.resolve("store/repos/google/x.jk")))
-                .as("read on purpose, never written")
-                .isFalse();
-        assertThat(fence.deniesRead(home.resolve("state/engine/0e14fb085585546e.endpoint")))
+        assertThat(HermeticReads.offence(
+                        fence,
+                        "jdk.FileRead",
+                        name -> name.equals("path")
+                                ? home.resolve("store/repos/google/x.jar").toString()
+                                : null))
+                .as("what the suite's classpath does not name is not read from the real store")
+                .startsWith("read ");
+        assertThat(fence.denies(Path.of(System.getProperty("user.home"), ".m2", "repository", "a", "x.jar")))
                 .isTrue();
         assertThat(fence.denies(home.resolve("test-homes/0a1b2c/home/store/x.jar")))
                 .isFalse();
@@ -82,7 +87,7 @@ class HermeticReadsTest {
         Files.writeString(own.resolve("gitdir"), tree.resolve(".git") + "\n");
         Files.writeString(other.resolve("gitdir"), tmp.resolve("elsewhere/.git") + "\n");
         Path fixture = Files.createDirectories(tmp.resolve("fixture/.git"));
-        HermeticReads.Fence fence = new HermeticReads.Fence(List.of(), List.of(), List.of(), List.of(), tree);
+        HermeticReads.Fence fence = new HermeticReads.Fence(List.of(), List.of(), List.of(), tree);
 
         assertThat(fence.denies(own.resolve("HEAD"))).isTrue();
         assertThat(fence.denies(common.resolve("objects/pack/p.pack"))).isTrue();
@@ -92,7 +97,7 @@ class HermeticReadsTest {
         assertThat(fence.denies(tree.resolve("jk.toml"))).isFalse();
 
         HermeticReads.Fence another =
-                new HermeticReads.Fence(List.of(), List.of(), List.of(), List.of(), tmp.resolve("unrelated"));
+                new HermeticReads.Fence(List.of(), List.of(), List.of(), tmp.resolve("unrelated"));
         assertThat(another.denies(common.resolve("HEAD")))
                 .as("no worktree of that repository is this checkout")
                 .isFalse();
@@ -105,7 +110,7 @@ class HermeticReadsTest {
         Path tree = Files.createDirectories(tmp.resolve("wt"));
         Files.writeString(tree.resolve(".git"), "not read\n");
         Files.writeString(own.resolve("gitdir"), "../../../wt/.git\n");
-        HermeticReads.Fence fence = new HermeticReads.Fence(List.of(), List.of(), List.of(), List.of(), tree);
+        HermeticReads.Fence fence = new HermeticReads.Fence(List.of(), List.of(), List.of(), tree);
 
         assertThat(fence.denies(common.resolve("refs/heads/main"))).isTrue();
     }
@@ -113,7 +118,7 @@ class HermeticReadsTest {
     @Test
     void a_git_aimed_at_the_checkout_is_fenced_and_one_aimed_elsewhere_is_not(@TempDir Path tmp) {
         Path checkout = tmp.resolve("jk");
-        HermeticReads.Fence fence = new HermeticReads.Fence(List.of(), List.of(), List.of(), List.of(), checkout);
+        HermeticReads.Fence fence = new HermeticReads.Fence(List.of(), List.of(), List.of(), checkout);
 
         assertThat(fence.deniesGit(checkout.resolve("server/engine").toString(), "git rev-parse HEAD"))
                 .isTrue();

@@ -2,10 +2,9 @@ package refactor
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +21,7 @@ type deletion struct {
 	Symbols []graph.Node
 	cuts    map[string][][2]int // path → [first, last] lines, 1-based inclusive
 	remove  []string            // files removed whole
+	changes []fileChange        // the files as planned from, and as they will read
 }
 
 // planDelete computes the safe delete of address (every overload of a method; kind narrows the
@@ -122,6 +122,9 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 				}
 			}
 		}
+		if n.Partial {
+			hazards = append(hazards, "it may have uses its compiler left no trace of: search the sources for it, then delete it by hand")
+		}
 		for _, a := range frameworkAnnotations(g, n, r) {
 			hazards = append(hazards, fmt.Sprintf("it is annotated @%s, which may make a framework call it", a))
 		}
@@ -143,6 +146,8 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		if len(hazards) > 0 {
 			if len(uses) > 0 {
 				b.WriteString(", and")
+			} else {
+				b.WriteString(":")
 			}
 			b.WriteString(" " + strings.Join(hazards, "; "))
 		}
@@ -169,7 +174,40 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		}
 		d.cuts[n.File] = append(d.cuts[n.File], [2]int{first, last})
 	}
-	return d, nil
+	return d, d.render(fs)
+}
+
+// render is the deletion as the changes a write takes, from the content its lines were read in.
+func (d *deletion) render(fs *files) error {
+	add := func(c fileChange) error {
+		old, err := fs.bytes(c.path)
+		if err != nil {
+			return refuse("Nothing was deleted: %s cannot be read (%s).", c.path, why(err))
+		}
+		c.old = old
+		if c.to != "" {
+			var b strings.Builder
+			for i, l := range strings.SplitAfter(string(old), "\n") {
+				if !slices.ContainsFunc(d.cuts[c.path], func(x [2]int) bool { return x[0] <= i+1 && i+1 <= x[1] }) {
+					b.WriteString(l)
+				}
+			}
+			c.text = []byte(b.String())
+		}
+		d.changes = append(d.changes, c)
+		return nil
+	}
+	for p := range d.cuts {
+		if err := add(fileChange{path: p, to: p}); err != nil {
+			return err
+		}
+	}
+	for _, p := range d.remove {
+		if err := add(fileChange{path: p}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func gradeMark(g graph.Grade) string {
@@ -232,76 +270,9 @@ func globMatch(pat, s string) bool {
 	return ok
 }
 
-// write applies the deletion under root with an undo record under state.
-func (d *deletion) write(root, state string) (*undoRec, error) {
-	u := &undoRec{root: root, dir: filepath.Join(state, fmt.Sprintf("undo-%d", time.Now().UnixNano()))}
-	if err := os.MkdirAll(u.dir, 0o700); err != nil {
-		return nil, err
-	}
-	next := map[string][]byte{}
-	var paths []string
-	for p := range d.cuts {
-		paths = append(paths, p)
-	}
-	paths = append(paths, d.remove...)
-	slices.Sort(paths)
-	for i, p := range paths {
-		fn := filepath.Join(root, filepath.FromSlash(p))
-		old, err := os.ReadFile(fn)
-		if err != nil {
-			os.RemoveAll(u.dir)
-			return nil, err
-		}
-		info, _ := os.Stat(fn)
-		blob := fmt.Sprintf("f%d", i)
-		if err := os.WriteFile(filepath.Join(u.dir, blob), old, 0o600); err != nil {
-			os.RemoveAll(u.dir)
-			return nil, err
-		}
-		u.Files = append(u.Files, undoFile{Path: p, Blob: blob, Mode: info.Mode().Perm()})
-		if cuts, ok := d.cuts[p]; ok {
-			lines := strings.SplitAfter(string(old), "\n")
-			keep := make([]bool, len(lines))
-			for i := range keep {
-				keep[i] = true
-			}
-			for _, c := range cuts {
-				for l := c[0]; l <= c[1] && l <= len(lines); l++ {
-					keep[l-1] = false
-				}
-			}
-			var b strings.Builder
-			for i, l := range lines {
-				if keep[i] {
-					b.WriteString(l)
-				}
-			}
-			next[p] = []byte(b.String())
-		}
-	}
-	if err := u.save(); err != nil {
-		os.RemoveAll(u.dir)
-		return nil, err
-	}
-	for _, f := range u.Files {
-		fn := filepath.Join(root, filepath.FromSlash(f.Path))
-		var err error
-		if b, ok := next[f.Path]; ok {
-			err = writeAtomic(fn, b, f.Mode)
-		} else {
-			err = os.Remove(fn)
-		}
-		if err != nil {
-			u.undo()
-			return nil, err
-		}
-	}
-	return u, nil
-}
-
 // safeDelete is the delete tool: build, refuse with every use or hazard, else cut the
 // declaration (and its documentation), build again, check the symbol is gone, or undo.
-func (e *Engine) safeDelete(ctx context.Context, r tools.RefactorRequest) (string, error) {
+func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	start := time.Now()
 	v, _, err := e.exactView(ctx, r, "")
 	if err != nil {
@@ -311,32 +282,18 @@ func (e *Engine) safeDelete(ctx context.Context, r tools.RefactorRequest) (strin
 	if err != nil {
 		return "", err
 	}
-	u, err := d.write(v.Root, e.stateDir(v.Root))
-	if err != nil {
-		return "", err
-	}
-	e.keep(u)
-	run, err := e.build(ctx, r, nil)
-	if err != nil {
-		u.undo()
-		return "", err
-	}
-	if !run.Success() {
-		if uerr := u.undo(); uerr != nil {
-			return "", fmt.Errorf("refactor: the delete did not compile, and undoing it failed: %w", uerr)
-		}
-		return "", e.notKept(ctx, run, "the delete")
-	}
-	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
-	if err == nil {
+	var unchecked *graphUnread
+	run, err := e.proven(ctx, r, v, d.changes, "the delete", true, func(g *graph.Graph) (bool, string) {
 		for _, n := range d.Symbols {
-			if m, ok := after.Graph.Node(n.ID); ok && m.Declared() {
-				u.undo()
-				return "", refuse("Nothing was kept: %s is still declared after the delete, so every file was restored.", n.Label())
+			if m, ok := g.Node(n.ID); ok && m.Declared() {
+				return false, n.Label() + " is still declared after the delete"
 			}
 		}
+		return true, ""
+	})
+	if err != nil && !errors.As(err, &unchecked) {
+		return "", err
 	}
-	u.forget()
 	var b strings.Builder
 	fmt.Fprintf(&b, "Deleted %s (%d declaration%s):", d.Address, len(d.Symbols), plural(len(d.Symbols)))
 	var paths []string
@@ -355,6 +312,10 @@ func (e *Engine) safeDelete(ctx context.Context, r tools.RefactorRequest) (strin
 		fmt.Fprintf(&b, "\n  %s removed", p)
 	}
 	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and %s without it (%s). Strings that name it (reflection, configuration) were not searched.", e.buildPassed(ctx, r, run, ""), since(start))
+	if unchecked != nil {
+		// The build passed without the declaration, so the delete stands.
+		fmt.Fprintf(&b, "\nNot checked: whether the graph still finds %s declared, as reading it after the delete failed (%s).", d.Address, why(unchecked.err))
+	}
 	return b.String(), nil
 }
 

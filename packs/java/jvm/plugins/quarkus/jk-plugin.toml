@@ -27,11 +27,23 @@ exec-mode      = "jar"
 self-contained = true
 classes-run    = false
 main-scan      = true
+own-entry-point = true
+
+# One runner jar: nothing beside it to run or to ship.
+[[packaging.variant]]
+when           = { config = "package", equals = "uber-jar" }
+packager       = "quarkus-fast-jar"
+native-image-sources = "native-sources"
+exec-mode      = "jar"
+self-contained = true
+classes-run    = false
+main-scan      = true
+own-entry-point = true
 
 [schema]
-version = { type = "string", required = true, example = "3.38.0", hint = "io.quarkus.platform:quarkus-bom version, 2.0 or later — a release such as 3.38.0 (exact), ^3 for the newest 3.x, or latest" }
+version = { type = "string", required = true, min-version = "4", example = "4.0.2.1", hint = "io.quarkus.platform:quarkus-bom version, 4 or later — a release such as 4.0.2.1 (exact), ^4 for the newest 4.x, or latest" }
 # fast-jar (default): quarkus-run.jar + lib/ layout. uber-jar: single fat runner jar.
-package = { type = "string", example = "fast-jar", hint = "fast-jar (default) or uber-jar" }
+package = { type = "string", one-of = ["fast-jar", "uber-jar"], default = "fast-jar", example = "uber-jar", hint = "fast-jar (default) or uber-jar" }
 
 # Platform BOM so starters are versionless under [java.dependencies].
 [[contribute.platform-dependency]]

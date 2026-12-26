@@ -14,7 +14,12 @@ public final class ReleasePlatform {
 
     /** This host's {@code <os>-<arch>}. */
     public static String current() {
-        return os(Os.name()) + "-" + arch(System.getProperty("os.arch", ""));
+        return os(Os.name()) + "-" + arch();
+    }
+
+    /** This host's architecture, as {@link #arch(String)} names it. */
+    public static String arch() {
+        return arch(System.getProperty("os.arch", ""));
     }
 
     /** {@code linux}, {@code macos}, {@code windows}, else the OS name lower-cased ({@code freebsd}, {@code sunos}). */

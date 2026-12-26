@@ -157,6 +157,7 @@ var listingsRead atomic.Int64
 // listingToken is a directory's names, less except, as one digest; absent when it is not there.
 func listingToken(abs string, except []string) string {
 	key := abs + "\x00" + strings.Join(except, "\x00")
+	taken := time.Now() // before the stat: a slow listing is no reason to trust its stamp
 	st, fi, err := fstamp.Stat(abs)
 	if err == nil && fi.IsDir() {
 		if v, ok := listings.Load(key); ok && v.(filesum.Entry).Stamp == st {
@@ -164,7 +165,7 @@ func listingToken(abs string, except []string) string {
 		}
 	}
 	tok := readListing(abs, except)
-	if err == nil && fi.IsDir() && !st.Racy(time.Now(), filesum.WindowOf(st)) {
+	if err == nil && fi.IsDir() && !st.Racy(taken, filesum.WindowOf(st)) {
 		if after, _, err := fstamp.Stat(abs); err == nil && after == st {
 			listings.Store(key, filesum.Entry{Stamp: st, Digest: tok})
 		}

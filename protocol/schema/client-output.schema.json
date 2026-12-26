@@ -2032,6 +2032,9 @@
         "state": {
           "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/state"
         },
+        "stoppedFiles": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/stoppedFiles"
+        },
         "syntacticFiles": {
           "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/syntacticFiles"
         },

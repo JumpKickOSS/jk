@@ -212,6 +212,34 @@
       ],
       "additionalProperties": false
     },
+    "GraphStringUse": {
+      "description": "A place in a string literal that names a symbol.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "col": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "target": {
+          "type": "string",
+          "description": "The id of the symbol named."
+        }
+      },
+      "required": [
+        "file",
+        "line",
+        "col",
+        "target"
+      ],
+      "additionalProperties": false
+    },
     "GraphUsagesResult": {
       "description": "The answer to graph/usages.",
       "type": "object",
@@ -231,6 +259,14 @@
             "$ref": "#/$defs/GraphSite"
           },
           "description": "Every use, by file and position."
+        },
+        "strings": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "$ref": "#/$defs/GraphStringUse"
+          },
+          "description": "For types no code uses, the strings of the code that name one: reflection, configuration or a message, which nothing checks."
         },
         "closest": {
           "type": "array",
@@ -812,6 +848,13 @@
         "partialFiles": {
           "type": "integer",
           "minimum": 0
+        },
+        "stoppedFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Those of partialFiles whose parse a limit stopped, in path order: what they hold is missing from answers until a later parse reads them whole."
         },
         "nodes": {
           "type": "integer",

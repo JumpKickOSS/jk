@@ -66,7 +66,6 @@ public final class Evaluators {
      */
     public static @Nullable String unjudged(Rule rule) {
         return switch (laneOf(rule)) {
-            case OUTPUT -> "jk guard does not read jars, POMs, coverage or lint reports yet";
             case HOOK -> "jk has no commit-message hook";
             default -> readsTestClasses(rule) ? "jk guard compiles no tests, and the rule reads their classes" : null;
         };
@@ -90,16 +89,12 @@ public final class Evaluators {
     }
 
     /**
-     * Whether the rule judges the module's test classes ({@code tiers}, or {@code annotate} on a
-     * test class): a run that does not compile them leaves it out, so its population is only ever
+     * Whether the rule judges the module's test classes ({@code annotate} on a test
+     * class): a run that does not compile them leaves it out, so its population is only ever
      * measured over test classes the run built.
      */
     public static boolean readsTestClasses(Rule rule) {
-        return switch (rule.kind()) {
-            case TIERS -> true;
-            case ANNOTATE -> "test-class".equals(rule.table().getString("on"));
-            default -> false;
-        };
+        return rule.kind() == Kind.ANNOTATE && "test-class".equals(rule.table().getString("on"));
     }
 
     public static boolean acceptsBaseline(Rule rule) {
@@ -134,12 +129,6 @@ public final class Evaluators {
             }
             case METRIC -> {
                 String measure = String.valueOf(rule.table().getString("measure"));
-                if (measure.startsWith("coverage.")
-                        || measure.startsWith("lint.")
-                        || measure.equals("jar-size")
-                        || measure.equals("native-size")) {
-                    yield Lane.OUTPUT;
-                }
                 if (measure.equals("methods")
                         || measure.equals("params")
                         || measure.equals("public-members")

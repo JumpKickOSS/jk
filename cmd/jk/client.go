@@ -3,13 +3,14 @@ package main
 import (
 	"context"
 	"io"
-	"jumpkick.build/jk/internal/release"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/release"
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/cmd/jk/internal/nerdfont"
@@ -451,6 +452,15 @@ func (h *interruptHold) pressed() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.presses > 0
+}
+
+// settle is pressed when the verb is about to say how it ended: an interrupt from then on, until
+// release, changes nothing and says nothing.
+func (h *interruptHold) settle() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.presses++
+	return h.presses > 1
 }
 
 // step is the context of a step that may take long (a hook, a signature); done ends it.

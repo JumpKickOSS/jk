@@ -1,7 +1,6 @@
 package mavenpack
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/packs/jvmtool"
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -21,10 +21,7 @@ const keyVersion = "maven-1"
 
 // neverInput are what no Maven build reads as a source: every module's target (the build's own
 // output), version control, IDE state, jk's own files and directories.
-var neverInput = []string{
-	"**/target/**", ".git/**", ".hg/**", ".svn/**", ".idea/**", ".vscode/**", ".jk/**", "**/node_modules/**",
-	".claude/**", "**/.DS_Store", "jk-results.md", "AGENTS.md", "CLAUDE.md", ".mcp.json",
-}
+var neverInput = append([]string{"**/target/**"}, jvmtool.NeverInput...)
 
 // problems are where Maven's compilers locate their errors: javac through the compiler plugin
 // ("[ERROR] /abs/Foo.java:[12,5] cannot find symbol", the Groovy and Scala plugins alike) and
@@ -45,43 +42,7 @@ type selection struct {
 
 // plan answers plan/actions: per reactor, one invocation of Maven as one action.
 func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
-	var out protocol.PlanResult
-	tokens := map[string]string{}
-	for _, b := range in.Toolchains {
-		if strings.HasPrefix(b.Toolchain, "toolchain:"+JDKKind+":") {
-			tokens[b.Member] = b.Toolchain
-		}
-	}
-	plat := in.Platform
-	if plat.OS == "" {
-		p.mu.Lock()
-		plat = p.platform
-		p.mu.Unlock()
-	}
-	for _, pi := range in.Members {
-		m := p.member(in.Root, pi.Member)
-		if m == nil {
-			out.Diagnostics = append(out.Diagnostics, errDiag("", "member %s was not read", pi.Member))
-			continue
-		}
-		a, diags, applied := memberAction(m, tokens[pi.Member], plat, in.Verb, in.Request, in.Env)
-		out.Diagnostics = append(out.Diagnostics, diags...)
-		if a != nil {
-			out.Actions = append(out.Actions, *a)
-			if a.Tests != nil {
-				out.AppliedTests = applied
-			}
-		}
-	}
-	return out, nil
-}
-
-func errDiag(file, format string, args ...any) protocol.Diagnostic {
-	d := protocol.Diagnostic{Severity: protocol.SeverityError, Message: fmt.Sprintf(format, args...), Code: "maven:plan"}
-	if file != "" {
-		d.Location = &protocol.Location{File: file}
-	}
-	return d
+	return jvmtool.Plan(in, p.described(), PackName, &p.members, memberAction), nil
 }
 
 // memberAction is the reactor's one action for the verb: mvn package for build and test (the
@@ -91,7 +52,7 @@ func errDiag(file, format string, args ...any) protocol.Diagnostic {
 func memberAction(m *member, tok string, plat protocol.Platform, verb string, req *protocol.BuildRequest, env map[string]string) (*protocol.Action, []protocol.Diagnostic, []string) {
 	pom := filepath.Join(m.dir, "pom.xml")
 	fail := func(format string, args ...any) (*protocol.Action, []protocol.Diagnostic, []string) {
-		return nil, []protocol.Diagnostic{errDiag(pom, format, args...)}, nil
+		return nil, []protocol.Diagnostic{packsdk.ErrDiag("maven:plan", pom, format, args...)}, nil
 	}
 	if f := m.reactor.android(); f != "" {
 		return fail("%s: an Android build (%s) is refused: jk does not build Android projects", m.label, f)
@@ -164,7 +125,7 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		Toolchain: tok,
 		Inputs:    []protocol.Input{{Role: "source", Glob: "**", Exclude: neverInput}},
 		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
-			value("command", strings.Join(args, " ")), value("maven", tool.Identity()), value("platform", plat.OS+"/"+plat.Arch)}},
+			packsdk.Value("command", strings.Join(args, " ")), packsdk.Value("maven", tool.Identity()), packsdk.Value("platform", plat.OS+"/"+plat.Arch)}},
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: argv, Problems: problems}},
 		Cost: &protocol.Cost{Locks: []string{PackName + ":reactor:" + filepath.Clean(m.dir)}},
 	}
@@ -384,28 +345,11 @@ func testClasses(r *Reactor, mod Module) ([]string, error) {
 func settingsItems(t jvmtool.Tool, env map[string]string, plat protocol.Platform) []protocol.KeyItem {
 	var items []protocol.KeyItem
 	if home := jvmtool.UserHome(env, plat); home != "" {
-		items = append(items, personal("user-settings", jvmtool.Digest(filepath.Join(home, ".m2", "settings.xml"))),
-			personal("user-toolchains", jvmtool.Digest(filepath.Join(home, ".m2", "toolchains.xml"))))
+		items = append(items, packsdk.Personal("user-settings", packsdk.FileDigest(filepath.Join(home, ".m2", "settings.xml"))),
+			packsdk.Personal("user-toolchains", packsdk.FileDigest(filepath.Join(home, ".m2", "toolchains.xml"))))
 	}
 	if t.Home != "" {
-		items = append(items, value("global-settings", jvmtool.Digest(filepath.Join(t.Home, "conf", "settings.xml"))))
+		items = append(items, packsdk.Value("global-settings", packsdk.FileDigest(filepath.Join(t.Home, "conf", "settings.xml"))))
 	}
 	return items
-}
-
-func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
-
-// personal is value for a file of the person's own: when it is there it may hold a login.
-func personal(name, digest string) protocol.KeyItem {
-	item := value(name, digest)
-	item.Personal = digest != "absent"
-	return item
-}
-
-func mustJSON(v any) json.RawMessage {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(fmt.Sprintf("mavenpack: %v", err))
-	}
-	return b
 }

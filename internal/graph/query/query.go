@@ -26,6 +26,7 @@ import (
 	"unsafe"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/outline"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -49,6 +50,9 @@ type gaps struct {
 	// anchors: the answer is about anchors, which are matched by their literal names in the
 	// files an extractor reads; scripts, computed names and unread kinds of files never are.
 	anchors bool
+	// hidden are the symbols the answer is about whose uses a compiler may leave no trace of
+	// ([graph.Decl.Partial]).
+	hidden []string
 	// dispatch: the answer is about a method, and calls through an interface or supertype reach
 	// it only in type-checked facts.
 	dispatch bool
@@ -71,6 +75,15 @@ type gaps struct {
 	// exts counts the files searched by extension; otherLangs the code files of other
 	// languages, which cannot name a symbol of the answer's, by extension.
 	exts, otherLangs map[string]int
+}
+
+// hide notes the symbols among ns whose uses may be missing ([graph.Node.Partial]).
+func (gp *gaps) hide(ns []graph.Node) {
+	for _, n := range ns {
+		if n.Type == graph.SymbolNode && n.Partial && !slices.Contains(gp.hidden, n.Label()) {
+			gp.hidden = append(gp.hidden, n.Label())
+		}
+	}
 }
 
 // fileGaps are one file's gaps.
@@ -514,6 +527,39 @@ func Warm(g *graph.Graph) bool {
 	return computed
 }
 
+// Unchecked is g's code files that lack the exact facts a type checker here gives their language,
+// in id order: one that names a symbol of a language some exact file names a symbol of, or, naming
+// none, has such a file's extension, as an answer about those symbols counts them
+// ([graph.Coverage.Syntactic]); and one silent reports, of a member whose checker gave no file any
+// facts. Files no build compiles are not among them, nor are those of a language no checker here
+// reads (a source fixture of another language): what their parser read is all there is to have.
+func Unchecked(g *graph.Graph, silent func(path string) bool) []string {
+	files := codeFilesOf(g)
+	langs, exts := map[string]bool{}, map[string]bool{}
+	for _, f := range files {
+		if f.tier != graph.Exact {
+			continue
+		}
+		for _, s := range f.schemes {
+			langs[s] = true
+		}
+		exts[path.Ext(f.path)] = true
+	}
+	delete(langs, "local") // no language's: any file may have these two
+	delete(langs, outline.Scheme)
+	var out []string
+	for _, f := range files {
+		if f.tier == graph.Exact || g.NoBuild(f.path) {
+			continue
+		}
+		if silent(f.path) || slices.ContainsFunc(f.schemes, func(s string) bool { return langs[s] }) ||
+			exts[path.Ext(f.path)] && !slices.ContainsFunc(f.schemes, func(s string) bool { return s != "local" && s != outline.Scheme }) {
+			out = append(out, f.path)
+		}
+	}
+	return out
+}
+
 // codeFile is a code file node with its schemes, the packages of its declarations (own) and of
 // the symbols it refers to (uses; packageOf).
 type codeFile struct {
@@ -658,7 +704,7 @@ func compact(s []string) []string {
 
 // completeness is the answer's second line.
 func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string {
-	if t.CompleteOver(c) && !gp.anchors {
+	if t.CompleteOver(c) && !gp.anchors && len(gp.hidden) == 0 {
 		s := protocol.GraphCompleteLine + "a type checker read every file a build compiles that could " + what + ", and every edge counted is bound or declared."
 		if c.NoBuild == 0 {
 			s = protocol.GraphCompleteLine + "a type checker read every file that could " + what + ", and every edge counted is bound or declared."
@@ -673,6 +719,10 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 	var why []string
 	if gp.anchors {
 		why = append(why, "anchors match by literal name; scripts and computed names are not searched")
+	}
+	if n := len(gp.hidden); n > 0 {
+		why = append(why, fmt.Sprintf("the compiler may leave no trace of a use of %s in what it writes (it copies the code into the caller, or the source spells no name): search the sources too",
+			strings.Join(gp.hidden[:min(n, sample)], ", ")))
 	}
 	if c.Unread > 0 {
 		s := fmt.Sprintf("%s that could %s %s not read at all", count(c.Unread, "file"), what, map[bool]string{true: "was", false: "were"}[c.Unread == 1])
@@ -1013,6 +1063,17 @@ type UsagesResult struct {
 	// implementations are the declarations that override a target, as "Label file:line", by
 	// file.
 	implementations []string
+	// Strings are, for types no code uses, the strings of the code that name one (textuse.Usages
+	// finds them: a query reads no file); MoreStrings says there were more than it lists.
+	Strings     []StringUse
+	MoreStrings bool
+}
+
+// StringUse is a place in a string literal that names a declaration: reflection, configuration or
+// a message, which nothing checks.
+type StringUse struct {
+	Target, File string
+	Span         graph.Span
 }
 
 // anchorHist is an anchor's history as an answer shows it ([graph.Graph.AnchorHistory]).
@@ -1178,7 +1239,8 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 	}
 	r.gaps.countMarked(g, r.Sites)
 	// Anchors are matched by literal names: no answer about one is complete.
-	r.Complete = len(r.Targets) > 0 && !anchor && r.Tally.CompleteOver(r.Coverage)
+	r.gaps.hide(r.Targets)
+	r.Complete = len(r.Targets) > 0 && !anchor && len(r.gaps.hidden) == 0 && r.Tally.CompleteOver(r.Coverage)
 	return r
 }
 
@@ -1316,7 +1378,13 @@ func (r UsagesResult) Text(budget int) string {
 		lines = append(lines, l)
 	}
 	if len(r.Sites) == 0 {
-		lines = append(lines, "Nothing uses it.")
+		if len(r.Strings) > 0 {
+			lines = append(lines, r.stringLines()...)
+		} else if len(r.gaps.hidden) > 0 {
+			lines = append(lines, "No use found.")
+		} else {
+			lines = append(lines, "Nothing uses it.")
+		}
 		return strings.Join(append(append(lines, r.wireLines()...), r.gaps.searchedLine(r.Coverage)), "\n")
 	}
 	var rows []string
@@ -1498,6 +1566,28 @@ func (r UsagesResult) declaredLine() string {
 		s += fmt.Sprintf("; implemented by %d: %s", n, strings.Join(impl, ", "))
 	}
 	return s + "."
+}
+
+// stringLines are the answer's lines for types no code uses that strings name, by file.
+func (r UsagesResult) stringLines() []string {
+	n := count(len(r.Strings), "string")
+	if r.MoreStrings {
+		n = "more than " + n
+	}
+	verb := map[bool]string{true: "names", false: "name"}[len(r.Strings) == 1 && !r.MoreStrings]
+	lines := []string{"No code uses it, but " + n + " " + verb + " it (reflection, configuration or a message; nothing checks these):"}
+	for i := 0; i < len(r.Strings); {
+		f := r.Strings[i].File
+		var at []int
+		for ; i < len(r.Strings) && r.Strings[i].File == f; i++ {
+			if l := r.Strings[i].Span.Line(); !slices.Contains(at, l) {
+				at = append(at, l)
+			}
+		}
+		slices.Sort(at)
+		lines = append(lines, "  "+f+":"+joinLines(at))
+	}
+	return lines
 }
 
 // wireLines are the answer's lines about the targets' JSON names: each mirror with its
@@ -1792,9 +1882,11 @@ type FindResult struct {
 	// Name and Filters are the asking call's name ("" for none) and its filters besides name and
 	// kind (visibility, extends, implements, annotated): a listing past its budget names each
 	// kind's call with them, in Form.
-	Name     string
-	Filters  []callform.Arg
-	Form     callform.Form
+	Name    string
+	Filters []callform.Arg
+	Form    callform.Form
+	// Instead is the line after "0 matches" that names a call which has some ("" for none).
+	Instead  string
 	defs     map[string][2]int // anchor id -> definitions, uses
 	firstDef map[string]string
 	gaps     gaps
@@ -1822,20 +1914,9 @@ func FindAmong(g *graph.Graph, pattern string, cands []graph.Node, kinds ...grap
 // declarations such a filter keeps, found from the targets' incoming edges instead of a scan of
 // every node; the caller applies its filter to them.
 func Referrers(g *graph.Graph, set map[string]bool, rels ...string) []graph.Node {
-	targets := map[string]bool{}
-	for k := range set {
-		if name, ok := strings.CutPrefix(k, "name:"); ok {
-			ns, _ := g.Find(name, 0)
-			for _, n := range ns {
-				targets[n.ID] = true
-			}
-			continue
-		}
-		targets[k] = true
-	}
 	seen := map[string]bool{}
 	var out []graph.Node
-	for id := range targets {
+	for id := range named(g, set) {
 		for _, e := range g.Incoming(id, rels...) {
 			if seen[e.From] {
 				continue
@@ -1843,6 +1924,75 @@ func Referrers(g *graph.Graph, set map[string]bool, rels ...string) []graph.Node
 			seen[e.From] = true
 			if n, ok := g.Node(e.From); ok {
 				out = append(out, n)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b graph.Node) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
+
+// named is set with its "name:" keys resolved to the nodes of that name.
+func named(g *graph.Graph, set map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for k := range set {
+		name, ok := strings.CutPrefix(k, "name:")
+		if !ok {
+			out[k] = true
+			continue
+		}
+		ns, _ := g.Find(name, 0)
+		for _, n := range ns {
+			out[n.ID] = true
+		}
+	}
+	return out
+}
+
+// Subtypes is every type below a type of set (as [Referrers] takes it), at any depth, by how it
+// comes to be one: extending is by supertype clauses alone (a class of a class, an interface of
+// an interface), implementing through some interface it or a type between them implements.
+func Subtypes(g *graph.Graph, set map[string]bool) (extending, implementing map[string]bool) {
+	extending, implementing = map[string]bool{}, map[string]bool{}
+	type step struct {
+		id   string
+		impl bool
+	}
+	var todo []step
+	for id := range named(g, set) {
+		todo = append(todo, step{id, false})
+	}
+	for len(todo) > 0 {
+		at := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, e := range g.Incoming(at.id, graph.RelInherits, graph.RelImplements) {
+			next, in := step{e.From, at.impl || e.Rel == graph.RelImplements}, extending
+			if next.impl {
+				in = implementing
+			}
+			if !in[next.id] {
+				in[next.id] = true
+				todo = append(todo, next)
+			}
+		}
+	}
+	return extending, implementing
+}
+
+// Below is the types of subs and, with members, the methods and fields each declares: the
+// candidates of a question about subtypes ([FindAmong]).
+func Below(g *graph.Graph, subs map[string]bool, members bool) []graph.Node {
+	var out []graph.Node
+	for id := range subs {
+		n, ok := g.Node(id)
+		if !ok {
+			continue
+		}
+		out = append(out, n)
+		if members {
+			for _, m := range g.Members(id) {
+				if !m.Kind.IsTypeLike() { // a nested type is no subtype for being in one
+					out = append(out, m)
+				}
 			}
 		}
 	}
@@ -2099,6 +2249,9 @@ func (r FindResult) Text(budget int) string {
 	}
 	// With no match, "0 matches" is as sure as the coverage: say how far it reaches.
 	lines := []string{head, r.Completeness()}
+	if r.Instead != "" {
+		lines = append(lines, r.Instead)
+	}
 	for _, a := range r.Anchors {
 		du := r.defs[a.ID]
 		row := graph.AnchorKindOf(a.ID) + "  " + a.ID
@@ -2594,7 +2747,11 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 	if !r.gaps.anchors {
 		r.gaps.addOutlineUnsearched(&r.Coverage, g)
 	}
-	r.Complete = len(r.Seeds) > 0 && !r.Cut && !r.gaps.anchors && r.Tally.CompleteOver(r.Coverage)
+	r.gaps.hide(r.Seeds)
+	for _, d := range r.Dependents {
+		r.gaps.hide([]graph.Node{d.Node})
+	}
+	r.Complete = len(r.Seeds) > 0 && !r.Cut && !r.gaps.anchors && len(r.gaps.hidden) == 0 && r.Tally.CompleteOver(r.Coverage)
 	return r
 }
 
@@ -2714,7 +2871,7 @@ func (r ImpactResult) Text(budget int) string {
 	}
 	need := (size+2)/graph.CharsPerToken + 1
 	part := fmt.Sprintf("Shown in part: the %d in main sources", len(mains))
-	if !r.Complete && !r.cutMain && !r.gaps.anchors && r.mainTally.CompleteOver(r.Coverage) {
+	if !r.Complete && !r.cutMain && !r.gaps.anchors && len(r.gaps.hidden) == 0 && r.mainTally.CompleteOver(r.Coverage) {
 		// What keeps the whole from complete is in the tests: the main sources' part is.
 		part += fmt.Sprintf(", every one (each edge to them bound or declared, the chain ends after %s)", count(mains[len(mains)-1].Hops, "hop"))
 	}

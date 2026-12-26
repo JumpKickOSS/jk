@@ -54,7 +54,7 @@ func TestIgnoreSegsMatchReference(t *testing.T) {
 		ref := refRule(strings.TrimPrefix(line, `\`))
 		for _, p := range paths {
 			parts := strings.Split(p, "/")
-			if got, want := segsMatch(g[0].segs, parts), refMatch(ref, parts); got != want {
+			if got, want := g[0].segs.Match(parts), refMatch(ref, parts); got != want {
 				t.Errorf("rule %q, path %q: %v, want %v", line, p, got, want)
 			}
 		}

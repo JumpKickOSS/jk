@@ -92,8 +92,8 @@ class GeneratorStepTest {
 
         GeneratorStep.run(
                 io,
-                eachInput(entry(
-                        null, List.of("api/*.yaml"), List.of("-i", "${in}", "-o", "${out}", "-p", "acme.${in.name}"))));
+                eachInput(
+                        null, List.of("api/*.yaml"), List.of("-i", "${in}", "-o", "${out}", "-p", "acme.${in.name}")));
 
         Path out = tmp.resolve("scratch/generated/api");
         assertThat(Files.readAllLines(out.resolve("orders/argv.txt")))
@@ -128,7 +128,7 @@ class GeneratorStepTest {
         io.extra("api", stubJar(tmp.resolve("tools/stub-gen-1.0.jar"), StubTool.class.getName()));
 
         assertThatThrownBy(() -> GeneratorStep.run(
-                        io, eachInput(entry(null, List.of("api/*"), List.of("-i", "${in}", "-o", "${out}")))))
+                        io, eachInput(null, List.of("api/*"), List.of("-i", "${in}", "-o", "${out}"))))
                 .hasMessage("[java.generate.api] " + yaml + " and " + yml
                         + " both generate into \"orders\"; rename one of them");
         assertThat(tmp.resolve("scratch/generated/api/orders")).doesNotExist();
@@ -169,19 +169,12 @@ class GeneratorStepTest {
     void an_entry_with_a_key_probe_runs_the_tool_without_matching_inputs(@TempDir Path tmp) throws Exception {
         FakeBuildIo io = new FakeBuildIo(tmp, "generate");
         io.extra("api", stubJar(tmp.resolve("tools/stub-gen-1.0.jar"), StubTool.class.getName()));
-        GeneratorEntry probed = new GeneratorEntry(
-                "api",
-                "api",
-                "com.example:stub-gen:1.0",
-                null,
-                List.of("api/*.yaml"),
-                null,
-                List.of("-o", "${out}"),
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/api",
-                List.of(),
-                List.of(),
-                new KeyProbe("com.example.Digest", List.of("api"), List.of("--url", "jdbc:x")));
+        GeneratorEntry probed = GeneratorEntry.named("api")
+                .tool("api", "com.example:stub-gen:1.0")
+                .inputs(List.of("api/*.yaml"))
+                .args(List.of("-o", "${out}"))
+                .keyProbe(new KeyProbe("com.example.Digest", List.of("api"), List.of("--url", "jdbc:x")))
+                .build();
 
         GeneratorStep.run(io, probed);
 
@@ -223,22 +216,12 @@ class GeneratorStepTest {
         FakeBuildIo.write(tmp.resolve("api/a.yaml"), "a");
         io.extra("api", stubJar(tmp.resolve("tools/stub-gen-1.0.jar"), StubTool.class.getName()));
         io.secret("db-password", "s3cret");
-        GeneratorEntry entry = new GeneratorEntry(
-                "api",
-                "api",
-                "com.example:stub-gen:1.0",
-                null,
-                List.of("api/a.yaml"),
-                null,
-                List.of("-i", "${in}", "-o", "${out}", "--env", "DB_PASSWORD"),
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/api",
-                List.of(),
-                List.of(),
-                null,
-                List.of(),
-                Map.of(),
-                Map.of("DB_PASSWORD", "db-password"));
+        GeneratorEntry entry = GeneratorEntry.named("api")
+                .tool("api", "com.example:stub-gen:1.0")
+                .inputs(List.of("api/a.yaml"))
+                .args(List.of("-i", "${in}", "-o", "${out}", "--env", "DB_PASSWORD"))
+                .secretEnv(Map.of("DB_PASSWORD", "db-password"))
+                .build();
 
         GeneratorStep.run(io, entry);
 
@@ -290,19 +273,12 @@ class GeneratorStepTest {
         io.extra("api", stubJar(tmp.resolve("tools/stub-gen-1.0.jar"), StubTool.class.getName()));
         io.extra("api-unpack", io.jar("protos-1.0.jar", "zipkin.proto"));
 
-        GeneratorEntry entry = new GeneratorEntry(
-                "api",
-                "api",
-                "com.example:stub-gen:1.0",
-                null,
-                List.of(),
-                "io.zipkin.proto3:zipkin-proto3:1.0.0",
-                List.of("--proto_path=${unpacked}", "-o", "${out}"),
-                GeneratorEntry.Contribution.TEST_SOURCES,
-                "generated/api",
-                List.of(),
-                List.of(),
-                null);
+        GeneratorEntry entry = GeneratorEntry.named("api")
+                .tool("api", "com.example:stub-gen:1.0")
+                .unpack("io.zipkin.proto3:zipkin-proto3:1.0.0")
+                .args(List.of("--proto_path=${unpacked}", "-o", "${out}"))
+                .contributes(GeneratorEntry.Contribution.TEST_SOURCES)
+                .build();
         GeneratorStep.run(io, entry);
 
         Path unpacked = tmp.resolve("scratch/unpacked");
@@ -321,19 +297,13 @@ class GeneratorStepTest {
         FakeBuildIo.write(tmp.resolve("api/a.yaml"), "a");
         io.extra("api", io.jar("lib-1.0.jar", "not/a/Main.class"));
 
-        GeneratorEntry entry = new GeneratorEntry(
-                "api",
-                "api",
-                "com.example:lib:1.0",
-                StubTool.class.getName(),
-                List.of("api/a.yaml"),
-                null,
-                List.of("-o", "${out}"),
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/api",
-                List.of(stubJar(tmp.resolve("shim/shim.jar"), null)),
-                List.of(),
-                null);
+        GeneratorEntry entry = GeneratorEntry.named("api")
+                .tool("api", "com.example:lib:1.0")
+                .main(StubTool.class.getName())
+                .inputs(List.of("api/a.yaml"))
+                .args(List.of("-o", "${out}"))
+                .classpath(List.of(stubJar(tmp.resolve("shim/shim.jar"), null)))
+                .build();
         GeneratorStep.run(io, entry);
 
         assertThat(tmp.resolve("scratch/generated/api/Hello.java")).isRegularFile();
@@ -344,35 +314,17 @@ class GeneratorStepTest {
         FakeBuildIo io = new FakeBuildIo(tmp, "generate");
         FakeBuildIo.write(tmp.resolve("src/main/resources/lib/a.jelly"), "<a/>");
 
-        GeneratorEntry entry = new GeneratorEntry(
-                "taglib",
-                null,
-                null,
-                StubTool.class.getName(),
-                List.of("src/main/resources/**/*.jelly"),
-                null,
-                List.of("-i", "${in}", "-o", "${out}"),
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/taglib",
-                List.of(stubJar(tmp.resolve("shim/shim.jar"), null)),
-                List.of(),
-                null);
+        GeneratorEntry entry = GeneratorEntry.named("taglib")
+                .main(StubTool.class.getName())
+                .inputs(List.of("src/main/resources/**/*.jelly"))
+                .args(List.of("-i", "${in}", "-o", "${out}"))
+                .classpath(List.of(stubJar(tmp.resolve("shim/shim.jar"), null)))
+                .build();
         GeneratorStep.run(io, entry);
 
         assertThat(tmp.resolve("scratch/generated/taglib/Hello.java")).isRegularFile();
-        assertThatThrownBy(() -> new GeneratorEntry(
-                        "bare",
-                        null,
-                        null,
-                        null,
-                        List.of("a.txt"),
-                        null,
-                        List.of(),
-                        GeneratorEntry.Contribution.SOURCES,
-                        "generated/bare",
-                        List.of(),
-                        List.of(),
-                        null))
+        assertThatThrownBy(() ->
+                        GeneratorEntry.named("bare").inputs(List.of("a.txt")).build())
                 .hasMessageContaining("names no tool", List.of());
     }
 
@@ -382,19 +334,12 @@ class GeneratorStepTest {
         FakeBuildIo.write(tmp.resolve("api/a.yaml"), "a");
         io.extra("api", stubJar(tmp.resolve("tools/stub-gen-1.0.jar"), StubTool.class.getName()));
 
-        GeneratorEntry entry = new GeneratorEntry(
-                "api",
-                "api",
-                "com.example:stub-gen:1.0",
-                null,
-                List.of("api/a.yaml"),
-                null,
-                List.of("-i", "${in}", "-o", "${out}", "--example-dir"),
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/api",
-                List.of(),
-                List.of("generated-examples", "**/*.txt"),
-                null);
+        GeneratorEntry entry = GeneratorEntry.named("api")
+                .tool("api", "com.example:stub-gen:1.0")
+                .inputs(List.of("api/a.yaml"))
+                .args(List.of("-i", "${in}", "-o", "${out}", "--example-dir"))
+                .discard(List.of("generated-examples", "**/*.txt"))
+                .build();
         GeneratorStep.run(io, entry);
 
         Path out = tmp.resolve("scratch/generated/api");
@@ -466,19 +411,13 @@ class GeneratorStepTest {
         for (String out : List.of("..", tmp.toString())) {
             assertThatThrownBy(() -> GeneratorStep.run(
                             io,
-                            new GeneratorEntry(
-                                    "api",
-                                    "api",
-                                    "com.example:stub-gen:1.0",
-                                    null,
-                                    List.of("api/a.yaml"),
-                                    null,
-                                    List.of("-i", "${in}", "-o", "${out}"),
-                                    GeneratorEntry.Contribution.SOURCES,
-                                    out,
-                                    List.of(),
-                                    List.of("src"),
-                                    null)))
+                            GeneratorEntry.named("api")
+                                    .tool("api", "com.example:stub-gen:1.0")
+                                    .inputs(List.of("api/a.yaml"))
+                                    .args(List.of("-i", "${in}", "-o", "${out}"))
+                                    .out(out)
+                                    .discard(List.of("src"))
+                                    .build()))
                     .as(out)
                     .isInstanceOf(IllegalArgumentException.class);
             assertThat(src).as(out).hasContent("class Keep {}");
@@ -523,39 +462,19 @@ class GeneratorStepTest {
     }
 
     private static GeneratorEntry entry(@Nullable String main, List<String> inputs, List<String> args) {
-        return new GeneratorEntry(
-                "api",
-                "api",
-                "com.example:stub-gen:1.0",
-                main,
-                inputs,
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/api",
-                List.of(),
-                List.of(),
-                null);
+        return stub(main, inputs, args).build();
     }
 
-    private static GeneratorEntry eachInput(GeneratorEntry entry) {
-        return new GeneratorEntry(
-                entry.name(),
-                entry.toolArtifact(),
-                entry.toolCoordinate(),
-                entry.main(),
-                entry.inputs(),
-                entry.unpack(),
-                entry.args(),
-                entry.contributes(),
-                entry.out(),
-                entry.classpath(),
-                entry.discard(),
-                entry.keyProbe(),
-                entry.reads(),
-                entry.env(),
-                entry.secretEnv(),
-                true);
+    private static GeneratorEntry eachInput(@Nullable String main, List<String> inputs, List<String> args) {
+        return stub(main, inputs, args).eachInput(true).build();
+    }
+
+    private static GeneratorEntry.Builder stub(@Nullable String main, List<String> inputs, List<String> args) {
+        return GeneratorEntry.named("api")
+                .tool("api", "com.example:stub-gen:1.0")
+                .main(main)
+                .inputs(inputs)
+                .args(args);
     }
 
     /** {@link StubTool}'s class file in a jar, with the given {@code Main-Class} (none when null). */
@@ -597,20 +516,12 @@ class GeneratorStepTest {
     /** What the tool also reads is keyed with the inputs' bases, and never reaches its command line. */
     @Test
     void reads_join_the_key_but_not_the_arguments() {
-        GeneratorEntry entry = new GeneratorEntry(
-                "api",
-                "api",
-                "com.example:stub-gen:1.0",
-                null,
-                List.of("api/openapi.yaml"),
-                null,
-                List.of("-o", "${out}", "${inputs}"),
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/api",
-                List.of(),
-                List.of(),
-                null,
-                List.of("api"));
+        GeneratorEntry entry = GeneratorEntry.named("api")
+                .tool("api", "com.example:stub-gen:1.0")
+                .inputs(List.of("api/openapi.yaml"))
+                .args(List.of("-o", "${out}", "${inputs}"))
+                .reads(List.of("api"))
+                .build();
 
         assertThat(entry.inputBases()).containsExactly("api/openapi.yaml", "api");
         assertThat(entry.inputs()).containsExactly("api/openapi.yaml");

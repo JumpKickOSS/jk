@@ -35,7 +35,8 @@ type Node struct {
 	// fragment covers it, Outline when only outline-tier fragments do, else
 	// Syntactic.
 	Tier Tier
-	// Partial marks a file whose extractor stopped before reading all of it.
+	// Partial marks a file whose extractor stopped before reading all of it, and a symbol whose
+	// uses may be missing from the facts ([Decl.Partial]).
 	Partial bool
 }
 

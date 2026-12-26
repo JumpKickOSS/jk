@@ -5,7 +5,8 @@
 # but the end-to-end one), the third-party notices up to date, the release scripts' fixture tests,
 # the merge gate's path map (scripts/ci/affected-test.sh) and its temporary directories
 # (scripts/ci/run-tmp-test.sh), the tests that stand beside the scripts they test (step_scripts), the
-# performance budgets' limit moves (perfgate -moves), shellcheck over every shell script, actionlint
+# performance budgets' limit moves (perfgate -moves), Go code no executable reaches
+# (scripts/ci/deadcode), shellcheck over every shell script, actionlint
 # over the workflows where it is installed, and the installers' syntax.
 # The race tests run in the foreground; the other steps run beside them, and each one's output is
 # printed whole, in a fixed order, once the tests are done. The script fails when any step failed
@@ -90,6 +91,15 @@ step_budgets() {
   go run ./e2e/perfgate -moves "$base"
 }
 
+# Go functions no executable reaches on any of the three systems, against the allow list, which only
+# shrinks: against the merge base as the budgets are. On Linux only: it analyzes for all three.
+step_deadcode() {
+  [ "$(go env GOOS)" = linux ] || return 0
+  local base=${JK_GATE_BASE:-origin/main}
+  git merge-base "$base" HEAD >/dev/null 2>&1 || base=
+  go run ./scripts/ci/deadcode -base "$base"
+}
+
 # Every shell script but the Java tree's, the records of finished experiments, and the files a test
 # reads as data.
 step_shellcheck() {
@@ -124,7 +134,7 @@ step_installers() {
 }
 
 # Every step but the tests, in the order their output is printed.
-steps=(gofmt vet notices release_scripts affected run_tmp scripts budgets shellcheck workflows installers)
+steps=(gofmt vet notices release_scripts affected run_tmp scripts budgets deadcode shellcheck workflows installers)
 pids=()
 for s in "${steps[@]}"; do
   "step_$s" >"$out/$s.log" 2>&1 </dev/null &

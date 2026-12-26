@@ -29,10 +29,10 @@ func TestNotKeptSaysWhyTheBuildDidNotPass(t *testing.T) {
 		err       error
 		want, not []string
 	}{
-		{"failed check", e.notKept(ctx, tools.Run{Status: "failed"}, "the edits"),
+		{"failed check", e.notKept(ctx, tools.Run{Status: "failed"}, "the edits", restored{}),
 			[]string{"Nothing was kept: after the edits the build failed, so every file was restored.", "E Square.java:22:12 hashCode()"},
 			[]string{"cancelled"}},
-		{"cancelled check", e.notKept(ctx, tools.Run{Status: "cancelled"}, "the move"),
+		{"cancelled check", e.notKept(ctx, tools.Run{Status: "cancelled"}, "the move", restored{}),
 			[]string{"the build after the move was cancelled before it finished, so every file was restored", "nothing says the move did not compile", "— the daemon was stopped"},
 			[]string{"build failed"}},
 		{"failed facts build", e.notExact(ctx, tools.Run{Status: "failed"}),

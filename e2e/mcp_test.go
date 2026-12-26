@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -368,6 +369,7 @@ func TestAnchorsAfterAnEdit(t *testing.T) {
 	// The rename.
 	write(t, filepath.Join(dir, ".env"), "# the port\nSERVER_PORT=9090\nDB_URL=postgres://localhost/app\n")
 	text, _ = c.tool("build", map[string]any{"kind": "build"})
+	text = anchorsSaid(t, e, dir, text)
 	t.Logf("verdict after the rename:\n%s", text)
 	want := "Your edit changed these names; these places still use the old one:\n" +
 		"  env:APP_PORT, now SERVER_PORT: "
@@ -404,8 +406,30 @@ func TestAnchorsAfterAnEdit(t *testing.T) {
 	write(t, filepath.Join(dir, "scripts", "run.sh"), "#!/bin/sh\necho \"starting on ${SERVER_PORT}\"\nexec app --db \"$DB_URL\" --port \"$SERVER_PORT\"\n")
 	write(t, filepath.Join(dir, "cmd", "app", "main.go"), "// Command app serves on SERVER_PORT.\npackage main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() { fmt.Println(os.Getenv(\"SERVER_PORT\")) }\n")
 	text, _ = c.tool("build", map[string]any{"kind": "build"})
-	if strings.Contains(text, "Your edit changed") {
+	if text = anchorsSaid(t, e, dir, text); strings.Contains(text, "Your edit changed") {
 		t.Errorf("after fixing every use: %q", text)
+	}
+}
+
+// anchorsSaid is a verdict with what its anchor check found: when the check outlasted the verdict's
+// wait, the verdict says which file will have it for this build, and that file is read as told.
+func anchorsSaid(t *testing.T, e *env, dir, text string) string {
+	t.Helper()
+	m := regexp.MustCompile(`Stale anchors are still being checked: read (\S+) for build #(\d+)`).FindStringSubmatch(text)
+	if m == nil {
+		return text
+	}
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(100 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(dir, m[1]))
+		if filepath.IsAbs(m[1]) {
+			b, _ = os.ReadFile(m[1])
+		}
+		if strings.HasPrefix(string(b), "# Stale anchors after build "+m[2]+"\n") {
+			return text + "\n" + string(b)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never had the result of build #%s:\n%s", m[1], m[2], b)
+		}
 	}
 }
 
@@ -437,6 +461,7 @@ func TestOverlapsAcrossSessions(t *testing.T) {
 	}
 	write(t, filepath.Join(dir, "Dockerfile"), "FROM alpine\nCMD [\"sh\", \"-c\", \"app --port  $APP_PORT\"]\n")
 	text, _ = b.tool("build", map[string]any{"kind": "build"})
+	text = anchorsSaid(t, e, dir, text)
 	t.Logf("b's verdict:\n%s", text)
 	if !strings.Contains(text, "W claude-code") || !strings.Contains(text, "is also editing") || !strings.Contains(text, "APP_PORT") {
 		t.Errorf("b's verdict lacks the overlap at APP_PORT: %q", text)
@@ -447,13 +472,14 @@ func TestOverlapsAcrossSessions(t *testing.T) {
 	}
 	write(t, filepath.Join(dir, ".env"), "# the port\nAPP_PORT=9092\nDB_URL=postgres://localhost/app\n")
 	text, _ = a.tool("build", map[string]any{"kind": "build"})
+	text = anchorsSaid(t, e, dir, text)
 	t.Logf("a's verdict:\n%s", text)
 	if !strings.Contains(text, "W codex") || !strings.Contains(text, "APP_PORT") {
 		t.Errorf("a's verdict lacks the overlap: %q", text)
 	}
 	write(t, filepath.Join(dir, ".env"), "# the port\nAPP_PORT=9093\nDB_URL=postgres://localhost/app\n")
 	text, _ = b.tool("build", map[string]any{"kind": "build"})
-	if !strings.Contains(text, "W claude-code") || !strings.Contains(text, "also editing .env") {
+	if text = anchorsSaid(t, e, dir, text); !strings.Contains(text, "W claude-code") || !strings.Contains(text, "also editing .env") {
 		t.Errorf("b after editing .env too (a shared file): %q", text)
 	}
 }

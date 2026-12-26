@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/cas"
 )
 
 // HostLeaseFile is the shared file's name under its directory.
@@ -125,7 +127,7 @@ type HostLeasesConfig struct {
 	Log func(string)
 	// fresh, for tests: how long Recent reuses a reading (default hostFresh).
 	fresh time.Duration
-	// replace, for tests: how the file is written (default replaceFile).
+	// replace, for tests: how the file is written (default writeLeases).
 	replace func(path, text string) error
 }
 
@@ -146,7 +148,7 @@ func NewHostLeases(cfg HostLeasesConfig) *HostLeases {
 		h.fresh = hostFresh
 	}
 	if h.replace == nil {
-		h.replace = replaceFile
+		h.replace = writeLeases
 	}
 	if h.self.PID == 0 {
 		h.self = CurrentOwner()
@@ -490,26 +492,7 @@ func parseHostLine(text string) (Owner, HostLine, bool) {
 	return owner, line, true
 }
 
-// replaceFile writes text to path through a sibling temporary file and a rename, so a reader never
-// sees half a file.
-func replaceFile(path, text string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.WriteString(text); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+// writeLeases replaces the leases at path, whose directory is there.
+func writeLeases(path, text string) error {
+	return cas.WriteFileAtomicExisting(path, []byte(text), 0o600)
 }

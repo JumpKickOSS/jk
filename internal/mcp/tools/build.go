@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -440,7 +441,7 @@ func (s *Set) statusPayload(ctx context.Context, c *mcp.Call) statusEnvelope {
 		if err != nil {
 			fields = fields.With("error", err.Error())
 		}
-		for _, k := range sortedKeys(v) {
+		for _, k := range slices.Sorted(maps.Keys(v)) {
 			fields = fields.With(k, v[k])
 		}
 	}
@@ -524,13 +525,4 @@ func (s *Set) runTool() mcp.Tool {
 		}
 		return mcp.Result{Text: mcp.WithNewline(text), IsError: isErr}, nil
 	}}
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }

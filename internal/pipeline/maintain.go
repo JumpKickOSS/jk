@@ -165,6 +165,7 @@ func (p *Pipeline) Maintain(ctx context.Context, force bool) (MaintainReport, er
 	p.maint.mu.Lock()
 	defer p.maint.mu.Unlock()
 	p.scratch.Sweep(ctx, time.Now())
+	p.forgetGone(time.Now())
 	last := readLastPass(p.lastPassPath())
 	vol, verr := p.volume()
 	limit, lerr := ReadCacheLimit(p.cfg.Home, p.getenv, vol, verr)
@@ -347,7 +348,8 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 				// takes nothing for the target; the holders' entries are those the first walk
 				// listed; the grace holds as in every pass.
 				sweep := pol
-				sweep.Target, sweep.ActionWindow, sweep.MemoWindow, sweep.MemoMaxEntries, sweep.Heavy = 0, 0, 0, 0, nil
+				sweep.Target, sweep.Heavy = 0, nil
+				sweep.ActionWindow, sweep.MemoWindow, sweep.MemoMaxEntries, sweep.ForeignWindow = 0, 0, 0, 0
 				sweep.Holders = []action.Holder{
 					{Name: TierGo, Entries: func(context.Context) ([]action.HeldEntry, error) { return goHeld, nil }},
 					{Name: TierPackages, Entries: func(context.Context) ([]action.HeldEntry, error) { return pkgHeld, nil }},
@@ -577,7 +579,7 @@ func (p *Pipeline) letGo(root string) {
 	p.holdMu.Lock()
 	defer p.holdMu.Unlock()
 	for h, release := range p.holds {
-		if h == root || strings.HasPrefix(h, root+string(filepath.Separator)) {
+		if osfile.Holds(root, h) {
 			release()
 			delete(p.holds, h)
 		}

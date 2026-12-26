@@ -9,8 +9,8 @@ import (
 // stopped is the files whose last parse a limit stopped, in path order. Caller holds st.mu.
 func (st *wsState) stopped() []string {
 	var out []string
-	for p, pp := range st.partial {
-		if pp.stopped {
+	for p, rec := range st.files {
+		if rec.Stopped {
 			out = append(out, p)
 		}
 	}

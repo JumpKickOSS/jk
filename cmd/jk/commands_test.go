@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"jumpkick.build/jk/internal/cli/args"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/cli/args"
 
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/osfile"

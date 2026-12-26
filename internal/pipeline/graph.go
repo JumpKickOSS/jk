@@ -41,7 +41,7 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	roots, filters := maps.Clone(e.sourceRoots), maps.Clone(e.sourceFilters)
 	e.mu.Unlock()
 	out := graphsvc.Workspace{Root: loc.Root, Reports: e.graphReports(), OpenReport: g.p.openReport,
-		ReportKey: func(id, output string) string { return g.p.reportKey(e, id, output) }}
+		ReportKey: func(id, output, build string) string { return g.p.reportKey(e, id, output, build) }}
 	envNames := map[string][]string{}
 	identities := map[string]bool{} // the packs that answer their facts' identity for an environment
 	workers := map[string]bool{}    // the packs a worker pool answers the exact tier of
@@ -91,6 +91,9 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 			env = newJobEnv(nil, g.p.cfg.Env()).vars
 		}
 		return pack.SelectEnv(envNames[name], env)
+	}
+	if mgr != nil {
+		out.ExtractorBuild = mgr.PackBuild
 	}
 	// A pass reads the member as its builds do: the pack gets its manifest tables, as member/read
 	// does, whether or not a plan has read the member.
@@ -314,10 +317,11 @@ func (e *wsEntry) graphReports() []graphsvc.Report {
 	return out
 }
 
-// reportKey names the record holding output of action's last build (graphsvc.Workspace.ReportKey):
+// reportKey names the record holding output of action's last build as build of its pack writes it
+// (graphsvc.Workspace.ReportKey):
 // under the key this process last settled the action under, else the one its task's pointer names
 // (a build of an earlier daemon: the pointer moves on a run and on a restore).
-func (p *Pipeline) reportKey(e *wsEntry, id, output string) string {
+func (p *Pipeline) reportKey(e *wsEntry, id, output, build string) string {
 	e.mu.Lock()
 	k, ok := e.reportKeys[id]
 	e.mu.Unlock()
@@ -327,7 +331,7 @@ func (p *Pipeline) reportKey(e *wsEntry, id, output string) string {
 			return ""
 		}
 	}
-	key := pack.ReportKey(k, output).String()
+	key := pack.ReportKey(k, output, build).String()
 	// The report's key is made of the action's: it may be asked of a remote cache when that may.
 	if r, err := p.cache.Lookup(context.Background(), k, action.Want{LocalOnly: true}); err != nil || r == nil || r.HostOnly {
 		return homeKey + key

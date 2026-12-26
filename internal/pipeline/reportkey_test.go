@@ -50,7 +50,7 @@ func TestAReportOfAKeyThatStaysHomeIsNotAskedOfTheRemote(t *testing.T) {
 		}
 		e := &wsEntry{reportKeys: map[string]action.Key{tc.task: spec.Key}}
 		before := srv.Count("records/lookup")
-		if _, _, err := p.openReport(ctx, p.reportKey(e, tc.task, "graph")); err == nil {
+		if _, _, err := p.openReport(ctx, p.reportKey(e, tc.task, "graph", "1")); err == nil {
 			t.Errorf("%s: a report nobody stored was opened", tc.task)
 		}
 		if n := srv.Count("records/lookup") - before; n != tc.asks {

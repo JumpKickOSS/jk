@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.jooq;
 
+import cc.jumpkick.generate.ToolMain;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -117,24 +117,24 @@ public final class JooqMain {
         boolean digest = false;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--out" -> out = value(args, ++i);
-                case "--package" -> pkg = value(args, ++i);
-                case "--schema" -> schema = value(args, ++i);
-                case "--name-case" -> nameCase = value(args, ++i);
-                case "--includes" -> includes = value(args, ++i);
-                case "--excludes" -> excludes = value(args, ++i);
+                case "--out" -> out = ToolMain.value(args, ++i);
+                case "--package" -> pkg = ToolMain.value(args, ++i);
+                case "--schema" -> schema = ToolMain.value(args, ++i);
+                case "--name-case" -> nameCase = ToolMain.value(args, ++i);
+                case "--includes" -> includes = ToolMain.value(args, ++i);
+                case "--excludes" -> excludes = ToolMain.value(args, ++i);
                 case "--no-records" -> records = false;
                 case "--pojos" -> pojos = true;
                 case "--daos" -> daos = true;
                 case "--fluent-setters" -> fluent = true;
                 case "--property" -> {
-                    String pair = value(args, ++i);
+                    String pair = ToolMain.value(args, ++i);
                     int eq = pair.indexOf('=');
                     if (eq <= 0) throw new IllegalArgumentException("--property needs key=value, not " + pair);
                     properties.put(pair.substring(0, eq), pair.substring(eq + 1));
                 }
-                case "--jdbc-url" -> url = value(args, ++i);
-                case "--jdbc-user" -> user = value(args, ++i);
+                case "--jdbc-url" -> url = ToolMain.value(args, ++i);
+                case "--jdbc-user" -> user = ToolMain.value(args, ++i);
                 case "--schema-digest" -> digest = true;
                 default -> {
                     if (args[i].startsWith("--")) throw new IllegalArgumentException("unknown option " + args[i]);
@@ -183,24 +183,22 @@ public final class JooqMain {
         Class<?> metaType = Class.forName("org.jooq.Meta", true, loader);
         Method nameOf = Class.forName("org.jooq.Named", true, loader).getMethod("getName");
         try (Connection connection = connect(options)) {
-            Object meta = context.getMethod("meta")
-                    .invoke(dsl.getMethod("using", Connection.class).invoke(null, connection));
+            Object using = ToolMain.invoke(dsl.getMethod("using", Connection.class), null, connection);
+            Object meta = ToolMain.invoke(context.getMethod("meta"), using);
             Predicate<Object> wanted = schema -> options.schema().equals(name(nameOf, schema));
-            Object filtered =
-                    metaType.getMethod("filterSchemas", Predicate.class).invoke(meta, wanted);
-            if (((List<?>) metaType.getMethod("getSchemas").invoke(filtered)).isEmpty()) {
+            Object filtered = ToolMain.invoke(metaType.getMethod("filterSchemas", Predicate.class), meta, wanted);
+            if (schemas(metaType, filtered).isEmpty()) {
                 List<String> present = new ArrayList<>();
-                for (Object schema : (List<?>) metaType.getMethod("getSchemas").invoke(meta))
-                    present.add(name(nameOf, schema));
+                for (Object schema : schemas(metaType, meta)) present.add(name(nameOf, schema));
                 throw new IllegalArgumentException(
                         "schema " + options.schema() + " is not in " + redactUrl(url) + "; it has " + present);
             }
-            String ddl = String.valueOf(metaType.getMethod("ddl").invoke(filtered));
-            return Hashing.sha256Hex(ddl);
-        } catch (InvocationTargetException e) {
-            if (e.getCause() instanceof Exception cause) throw cause;
-            throw e;
+            return Hashing.sha256Hex(String.valueOf(ToolMain.invoke(metaType.getMethod("ddl"), filtered)));
         }
+    }
+
+    private static List<?> schemas(Class<?> metaType, @Nullable Object meta) throws Exception {
+        return (List<?>) Objects.requireNonNull(ToolMain.invoke(metaType.getMethod("getSchemas"), meta), "schemas");
     }
 
     /**
@@ -326,20 +324,10 @@ public final class JooqMain {
     /** {@code GenerationTool.generate(xml)}, the tool's own exception unwrapped. */
     private static void generate(String xml) throws Exception {
         Class<?> tool = Class.forName(GENERATION_TOOL, true, JooqMain.class.getClassLoader());
-        try {
-            tool.getMethod("generate", String.class).invoke(null, xml);
-        } catch (InvocationTargetException e) {
-            if (e.getCause() instanceof Exception cause) throw cause;
-            throw e;
-        }
+        ToolMain.invoke(tool.getMethod("generate", String.class), null, xml);
     }
 
     private static String escape(String text) {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
-    private static String value(String[] args, int at) {
-        if (at >= args.length) throw new IllegalArgumentException(args[at - 1] + " needs a value");
-        return args[at];
     }
 }

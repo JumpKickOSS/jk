@@ -376,12 +376,13 @@ func touches(a, b string) bool {
 	return false
 }
 
+// holds is osfile.Holds with the case folded where a file system may: what it protects is kept from a
+// deletion, so a doubt counts as held.
 func holds(dir, p string) bool {
 	if runtime.GOOS != "linux" {
 		dir, p = strings.ToLower(dir), strings.ToLower(p)
 	}
-	rel, err := filepath.Rel(dir, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return osfile.Holds(dir, p)
 }
 
 // look walks p without following a link: the disk space it takes, its newest use, and the git

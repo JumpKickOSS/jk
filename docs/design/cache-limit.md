@@ -10,7 +10,7 @@ shared store is `action.Prune` (`internal/action/prune.go`).
 | Store | What | Rebuildable | Bound before | Bound now | Counted |
 |---|---|---|---|---|---|
 | `cache/cas` | blobs: outputs, downloads, graph fragments | yes | swept once no user names it | the same, and through its users below | yes, a blob once however many users name it |
-| `cache/actions` | action records, pointers, read sets, suite records | yes | 30 days unused; memos 90 days or 20,000; heavy outputs (≥ 32 MiB) 12 h or 2 GiB; 4 GiB over records and their blobs | the same windows, then the limit | yes |
+| `cache/actions` | action records, pointers, read sets, suite records | yes | 30 days unused; memos 90 days or 20,000; another jk version's records 3 days unused; heavy outputs (≥ 32 MiB) 12 h or 2 GiB; 4 GiB over records and their blobs | the same windows, then the limit | yes |
 | `cache/go` | the go command's index (`GOCACHEPROG`, opt-in) | yes | 5 days unused | the same, then the limit | yes |
 | `cache/packages` | laid-down package files | yes | 30 days unused | the same, then the limit | yes; a file that is a hard link to its blob is counted once |
 | `cache/plan`, `cache/digests` | planning and digest files | yes | 30 days unwritten, 256 MiB each | the same, then the limit (`plan` tier) | yes |

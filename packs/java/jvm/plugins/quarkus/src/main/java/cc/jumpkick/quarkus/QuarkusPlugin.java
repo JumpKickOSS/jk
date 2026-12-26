@@ -33,7 +33,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
@@ -53,6 +52,9 @@ import org.jspecify.annotations.Nullable;
  * forked test JVM receives the path as {@code -Dquarkus-internal-test.serialized-app-model.path}.
  */
 public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExtension, TestExtension, LockExtension {
+
+    /** The oldest Quarkus this plugin drives: {@code min-version} of the table's version. */
+    static final int OLDEST_QUARKUS = 4;
 
     static final String AUGMENT_STEP = "quarkus-augment";
 
@@ -156,8 +158,8 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
         exec.label("quarkus augment (" + baseName + ")");
 
         String quarkusVersion = quarkusVersion(exec);
-        String packageType =
-                normalizePackageType(exec.config().stringOpt("package").orElse("fast-jar"));
+        // The schema admits its two values and defaults to fast-jar (jk-plugin.toml).
+        String packageType = exec.config().stringOpt("package").orElseThrow();
         // The routes file carries credentials: written inside the try, so the finally removes it.
         Path notices = HostTemp.file("quarkus-notices", ".txt");
         Path routes = null;
@@ -171,7 +173,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
                     .arg(NO_ANALYTICS)
                     .args(FORK_JVM_FLAGS)
                     .arg("-Djava.util.logging.manager=org.jboss.logmanager.LogManager")
-                    .arg("-Djk.quarkus.package.type=" + packageType)
+                    .arg("-D" + QuarkusAugmentMain.PACKAGE_TYPE + "=" + packageType)
                     .arg("-Djk.quarkus.native.sources=" + exec.project().nativeDeclared())
                     .arg("-Djk.quarkus.native.sources.out=" + nativeSourcesOut)
                     .mainClass(QuarkusAugmentMain.class.getName())
@@ -412,13 +414,24 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
     }
 
     /**
-     * [java.quarkus] version is a major-line floor ("3"); the forks hand it to Maven as a real version
+     * [java.quarkus] version may be a selector ("^4"); the forks hand it to Maven as a real version
      * when they resolve the platform BOM and its properties artifact. Take the version the lock
      * actually chose, which is what quarkus-core resolved to.
      */
-    private static String quarkusVersion(TaskExec exec) {
-        return resolvedQuarkusVersion(exec.runtimeEntries())
-                .orElseGet(() -> exec.config().string("version"));
+    private static String quarkusVersion(TaskExec exec) throws IOException {
+        return supported(resolvedQuarkusVersion(exec.runtimeEntries())
+                .orElseGet(() -> exec.config().string("version")));
+    }
+
+    /**
+     * {@code version}, when it is of the line this plugin drives. The table refuses an older one it
+     * names; a selector such as {@code latest}, or another BOM, can still have locked one.
+     */
+    static String supported(String version) throws IOException {
+        String major = version.split("[.-]", 2)[0];
+        if (!major.matches("\\d+") || Integer.parseInt(major) >= OLDEST_QUARKUS) return version;
+        throw new IOException("jk-lock.toml holds Quarkus " + version + ", and JumpKick supports Quarkus "
+                + OLDEST_QUARKUS + " and later: set [java.quarkus] version to one, then run jk update");
     }
 
     /**
@@ -483,17 +496,6 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
             dirs.add(held.get());
         }
         return Classpaths.join(dirs);
-    }
-
-    /** {@code fast-jar} (default) or {@code uber-jar}; unknown values fail early. */
-    static String normalizePackageType(@Nullable String raw) throws IOException {
-        if (raw == null || raw.isBlank()) return "fast-jar";
-        String t = raw.trim().toLowerCase(Locale.ROOT);
-        if ("fast-jar".equals(t) || "fastjar".equals(t) || "fast".equals(t)) return "fast-jar";
-        if ("uber-jar".equals(t) || "uberjar".equals(t) || "uber".equals(t) || "fat-jar".equals(t)) {
-            return "uber-jar";
-        }
-        throw new IOException("[java.quarkus] package must be \"fast-jar\" or \"uber-jar\" (got \"" + raw + "\")");
     }
 
     /** What a fast-jar package lays beside its jar. */
@@ -576,12 +578,12 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
     }
 
     /**
-     * The uber-jar augment staged as {@code quarkus-uber.jar}. A fast-jar tree has other
+     * The uber jar the augment staged in its output, {@code quarkus-app/}. A fast-jar tree has other
      * {@code *-runner.jar} files (the {@code native-sources/} input, {@code lib/boot}'s
      * bootstrap runner), so only the staged name counts.
      */
     private static @Nullable Path findUberJar(Path root) {
-        Path staged = root.resolve("quarkus-uber.jar");
+        Path staged = root.resolve("quarkus-app").resolve(QuarkusAugmentMain.UBER_JAR_FILE);
         return Files.isRegularFile(staged) ? staged : null;
     }
 

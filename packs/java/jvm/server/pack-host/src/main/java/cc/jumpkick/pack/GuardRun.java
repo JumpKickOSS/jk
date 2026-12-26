@@ -68,10 +68,9 @@ import org.jspecify.annotations.Nullable;
  * per-lane files under {@code target/jk-guards/} are written as jk's are. The spec
  * holds the digest of every manifest, which are read from the tree.
  *
- * <p>Not done here: the output lane (packaged artefacts and coverage reports in jk's layout), commit
- * rules and rules over test classes, each a warning per run ({@link Evaluators#unjudged}), a module's
- * {@code src/guard} suite (the plan warns of one: {@link Quality#warnSuites}), baseline tightening,
- * and the engine validations.
+ * <p>Not done here: commit rules and rules over test classes, each a warning per run ({@link
+ * Evaluators#unjudged}), a module's {@code src/guard} suite (the plan warns of one: {@link
+ * Quality#warnSuites}), and baseline tightening.
  */
 final class GuardRun {
 
@@ -400,7 +399,7 @@ final class GuardRun {
             Lane lane = bare.lane();
             List<Rule> rules = new ArrayList<>(LaneRun.rulesFor(lane, load.rules(), bare.module()));
             rules.removeIf(r -> Evaluators.unjudged(r) != null);
-            if (!LaneRun.judges(lane, rules)) return new Judged(0, 0);
+            if (!LaneRun.judges(rules)) return new Judged(0, 0);
             ran.add(taskId);
             String key = keys.of(bare);
             GuardVerdicts.Green kept = verdicts.green(taskId, key, rules);

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,10 @@ import (
 // the run wrote is removed from the output tree. A stateful action finds its last run's report at
 // the output's path when it runs again (an incremental compile keeps the facts of what it does
 // not compile again).
+//
+// A report is what one build of the pack read (Manager.PackBuild): its record's key and producer say
+// which. Another build may read the same source otherwise, so what one wrote is neither found for,
+// nor handed to the compile of, another.
 
 // reportTaskMark separates an action's id from a detached report's output name in its task.
 const reportTaskMark = "#report:"
@@ -33,10 +38,24 @@ func ReportTask(id, name string) string { return id + reportTaskMark + name }
 // IsReportTask reports whether task is a ReportTask.
 func IsReportTask(task string) bool { return strings.Contains(task, reportTaskMark) }
 
-// ReportKey is the key of the record holding output name, a graph report, of the action run (or
-// restored) under key k.
-func ReportKey(k action.Key, name string) action.Key {
-	return action.Key(sha256.Sum256([]byte("jk detached report\x00" + k.String() + "\x00" + name)))
+// ReportKey is the key of the record holding output name, a graph report, that build of the pack
+// (Manager.PackBuild) wrote for the action run (or restored) under key k.
+func ReportKey(k action.Key, name, build string) action.Key {
+	return action.Key(sha256.Sum256([]byte("jk detached report\x00" + k.String() + "\x00" + name + "\x00" + build)))
+}
+
+// lacksReports reports whether a graph report pa declares, of its run under key k by the pack's
+// build of now, is in no cache a restore could take it from.
+func (x *Executor) lacksReports(ctx context.Context, pa *PlannedAction, k action.Key, want action.Want) bool {
+	names := pa.GraphReports()
+	if len(names) == 0 {
+		return false
+	}
+	build := x.m.PackBuild(pa.Pack)
+	return slices.ContainsFunc(names, func(name string) bool {
+		_, ok := x.m.cfg.Cache.Fetch(ctx, ReportKey(k, name, build), action.Want{LocalOnly: want.LocalOnly})
+		return !ok
+	})
 }
 
 // detached reports whether pa's output name is a graph report.
@@ -92,9 +111,10 @@ func (x *Executor) keepReports(ctx context.Context, pa *PlannedAction, kept map[
 	if c == nil || spec.Key.IsZero() || ctx.Err() != nil {
 		return
 	}
+	build := x.m.PackBuild(pa.Pack)
 	for name, d := range kept {
-		rs := action.Spec{Key: ReportKey(spec.Key, name), Task: ReportTask(pa.ID, name), Kind: spec.Kind,
-			Producer: spec.Producer, Toolchains: spec.Toolchains, Target: spec.Target, HostOnly: spec.HostOnly}
+		rs := action.Spec{Key: ReportKey(spec.Key, name, build), Task: ReportTask(pa.ID, name), Kind: spec.Kind,
+			Producer: build, Toolchains: spec.Toolchains, Target: spec.Target, HostOnly: spec.HostOnly}
 		if _, err := c.StoreOutputs(ctx, rs, map[string]cas.Digest{name: d}, nil); err != nil {
 			x.m.logf("action %s: report %s not cached: %v", pa.ID, name, err)
 		}
@@ -104,7 +124,7 @@ func (x *Executor) keepReports(ctx context.Context, pa *PlannedAction, kept map[
 // layPrevious lays at abs, before a run of stateful action pa, the graph report output o its last
 // run stored, when o is one and this disk holds it: an incremental compile keeps from it the facts
 // of the sources it does not compile again, and compiles in full without it. A forced run, which
-// starts from no state, gets none.
+// starts from no state, gets none, nor does one by another build of the pack than wrote it.
 func (x *Executor) layPrevious(ctx context.Context, pa *PlannedAction, o protocol.OutputDecl, abs string) {
 	c := x.m.cfg.Cache
 	if c == nil || !pa.State || x.opts.Force || o.Kind != "file" || !pa.detached(o.Name) {
@@ -115,7 +135,7 @@ func (x *Executor) layPrevious(ctx context.Context, pa *PlannedAction, o protoco
 		return
 	}
 	r, ok := c.Fetch(ctx, k, action.Want{LocalOnly: true})
-	if !ok || len(r.Outputs) != 1 {
+	if !ok || len(r.Outputs) != 1 || r.Producer != x.m.PackBuild(pa.Pack) {
 		return
 	}
 	for _, out := range r.Outputs {

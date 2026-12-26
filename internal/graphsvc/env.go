@@ -133,14 +133,51 @@ func (st *wsState) syncEnv(w Workspace) bool {
 				continue
 			}
 			delete(m.Env, pack)
-			if st.dropExact(w, dir, pack) {
-				changed = true
-				if st.envDropped == nil {
-					st.envDropped = map[string]bool{}
-				}
-				st.envDropped[dir] = true
+			changed = st.readAnew(w, m, pack) || changed
+		}
+	}
+	return changed
+}
+
+// readAnew drops the exact facts pack gave member m and queues its pass; it reports whether facts
+// changed. Caller holds st.mu.
+func (st *wsState) readAnew(w Workspace, m *memberRec, pack string) bool {
+	m.Pending = true
+	if !st.dropExact(w, m.Dir, pack) {
+		return false
+	}
+	if st.envDropped == nil {
+		st.envDropped = map[string]bool{}
+	}
+	st.envDropped[m.Dir] = true
+	return true
+}
+
+// syncExtractors drops, for every member, the exact facts another build of a pack's extractor made
+// (an update of jk, a rebuilt one: the state outlives the daemon) and queues the pass. They are not
+// offered to the pack as held either: what it would read of the same files under the same basis may
+// differ from them. It reports whether facts changed. Caller holds st.mu.
+func (st *wsState) syncExtractors(w Workspace) bool {
+	if w.ExtractorBuild == nil {
+		return false
+	}
+	changed := false
+	builds := map[string]string{}
+	for _, m := range st.members {
+		for _, pack := range m.Packs {
+			build, asked := builds[pack]
+			if !asked {
+				build = w.ExtractorBuild(pack)
+				builds[pack] = build
 			}
-			m.Pending = true
+			if build == "" || m.By[pack] == build {
+				continue
+			}
+			if m.By == nil {
+				m.By = map[string]string{}
+			}
+			m.By[pack] = build
+			changed = st.readAnew(w, m, pack) || changed
 		}
 	}
 	return changed
@@ -149,7 +186,7 @@ func (st *wsState) syncEnv(w Workspace) bool {
 // hasExact reports whether some file of member dir has exact facts from pack. Caller holds st.mu.
 func (st *wsState) hasExact(w Workspace, dir, pack string) bool {
 	for p, rec := range st.files {
-		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack }) && exactMemberOf(w, p) == dir {
+		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack }) && w.exactMemberOf(p) == dir {
 			return true
 		}
 	}
@@ -160,14 +197,19 @@ func (st *wsState) hasExact(w Workspace, dir, pack string) bool {
 func (st *wsState) dropExact(w Workspace, dir, pack string) bool {
 	changed := false
 	for p, rec := range st.files {
-		if len(rec.Exact) == 0 || exactMemberOf(w, p) != dir {
+		if len(rec.Exact) == 0 || w.exactMemberOf(p) != dir {
 			continue
 		}
-		i := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pack })
+		of := func(r fragRef) bool { return r.Pack == pack }
+		if !slices.ContainsFunc(rec.Exact, of) {
+			continue
+		}
+		st.ensureLinker() // which may drop refs whose fragments are lost
+		i := slices.IndexFunc(rec.Exact, of)
 		if i < 0 {
+			changed = true
 			continue
 		}
-		st.ensureLinker()
 		st.linker.Remove(rec.Exact[i].Unit, graph.Exact)
 		delete(st.units, rec.Exact[i].Unit)
 		rec.Exact = slices.Delete(rec.Exact, i, i+1)

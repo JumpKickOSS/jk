@@ -93,7 +93,8 @@
         "parent": { "$ref": "#/$defs/Index" },
         "sig": { "type": "string" },
         "doc": { "type": "string" },
-        "tags": { "type": "array", "items": { "type": "string" } }
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "partial": { "type": "boolean", "description": "Uses of it may be missing from these facts and from any other: the compiler they are read after leaves no trace of them (a function copied into its callers). No answer about it is complete." }
       },
       "required": ["sym", "kind", "name"],
       "additionalProperties": false
@@ -128,6 +129,7 @@
         "dis": { "type": "string", "description": "member: the overload's disambiguator." },
         "suffixes": { "type": "array", "items": { "type": "string" }, "description": "module: suffixes tried after the bare path." },
         "unique": { "type": "boolean", "description": "name: link only a unique match." },
+        "hidden": { "type": "boolean", "description": "name: it may name a declaration its own visibility hides from the file (a call a language resolves at run time)." },
         "literal": { "type": "boolean", "description": "anchor route: a request naming a route's own method and template is declared." }
       },
       "required": ["kind", "text"],

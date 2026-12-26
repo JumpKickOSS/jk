@@ -85,16 +85,7 @@ public final class WorkspaceResolve {
                 return new Resolved(module);
             }
             if (!root.isWorkspaceRoot()) return new Resolved(module, Set.of());
-            // loadModules already rewrites project.*.workspace / omitted-field inherits.
-            module = WorkspaceLoader.inheritFromRoot(module, root);
-            module = WorkspaceLoader.inheritProfiles(module, root);
-            module = WorkspaceLoader.inheritSuites(module, root);
-            module = WorkspaceLoader.inheritPublish(module, root);
-            module = WorkspaceLoader.inheritTestEnvPolicy(module, root);
-            module = WorkspaceLoader.inheritImage(module, root, moduleDir);
-            // Conditioned plugin contributions (kotlin-project, …) were folded pre-inheritance;
-            // re-evaluate them now that the project is concrete (idempotent).
-            module = JkBuildParser.reapplyPlatformContributions(moduleDir, module);
+            module = WorkspaceLoader.inheritAll(module, root, moduleDir);
             // Only workspace:<name> placeholders need the sibling list, and only a member naming one
             // is entitled to fail for a sibling's error; a member naming none is done.
             if (!WorkspaceMerge.hasWorkspaceDeps(module)) return new Resolved(module);

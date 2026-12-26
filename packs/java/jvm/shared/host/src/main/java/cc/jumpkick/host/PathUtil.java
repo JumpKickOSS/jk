@@ -1076,7 +1076,7 @@ public final class PathUtil {
             // undeletable. Clear the bit and retry once; on POSIX (no DOS view) the denial stands.
             return clearReadOnlyAndRetry(p, attrs, tally, denied);
         } catch (IOException e) {
-            return Os.isWindows() && e.getClass() == FileSystemException.class
+            return Os.isWindows() && AtomicWrites.isTransientWindowsLock(e)
                     ? retrySharingViolation(p, attrs, tally, e)
                     : e;
         }

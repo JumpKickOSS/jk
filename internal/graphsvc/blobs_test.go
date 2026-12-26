@@ -47,12 +47,12 @@ func TestFragmentWritesAreBounded(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			blobs := &countingBlobs{dirBlobs: dirBlobs{dir: t.TempDir()}}
-			keys := keyIndex{dir: t.TempDir()}
+			keys, svc := keyIndex{dir: t.TempDir()}, &Service{blobs: blobs}
 			var wg sync.WaitGroup
 			errs := make([]error, tc.writers)
 			for i := range tc.writers {
 				wg.Go(func() {
-					blob, err := encode(blobs, frag)
+					blob, err := svc.store(frag)
 					if err == nil {
 						err = keys.put(testKey(i), blob)
 					}

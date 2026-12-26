@@ -35,7 +35,7 @@ record Unshipped(Set<String> developmentOnly, Set<String> runOnly, Map<String, L
     static Unshipped of(JkBuild b, Path dir) {
         Plugins.bundled();
         ActivePlugin a = ActivePlugins.packager(b, dir).orElse(null);
-        var shape = a == null ? null : a.manifest().packaging();
+        var shape = a == null ? null : a.packaging();
         return shape == null
                 ? NONE
                 : new Unshipped(

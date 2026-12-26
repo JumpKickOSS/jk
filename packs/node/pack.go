@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
@@ -86,8 +87,8 @@ type Pack struct {
 	mu       sync.Mutex
 	platform protocol.Platform
 	offline  bool
-	cacheDir string             // the pack's own directory under jkd's caches; "" when none
-	members  map[string]*member // by root and member id (memberKey)
+	cacheDir string // the pack's own directory under jkd's caches; "" when none
+	members  packsdk.Members[*member]
 	// pending are the source snapshots of test actions planned and not yet collected, by root
 	// and action id: a run that passes records its snapshot as the member's last pass.
 	pending  map[string]*pendingPass
@@ -107,8 +108,6 @@ type roundNames struct {
 	round string
 	ids   map[string]protocol.WorkspaceMember
 }
-
-func memberKey(root, id string) string { return root + "\x00" + id }
 
 // member is what member/read learned of a member, for plan/actions.
 type member struct {
@@ -145,7 +144,7 @@ func New(opts Options) *Pack {
 	if opts.Index == nil {
 		opts.Index = HTTPIndex{}
 	}
-	return &Pack{opts: opts, members: map[string]*member{}, names: map[string]roundNames{}, pending: map[string]*pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
+	return &Pack{opts: opts, names: map[string]roundNames{}, pending: map[string]*pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
 // Serve speaks the pack contract on rwc (the daemon's in-process host registration).
@@ -297,7 +296,7 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	m := &member{id: in.Member, dir: in.Dir, pj: pj, cfg: cfg, warn: warn,
 		guardTier: !guardSet || len(guardSuites) == 0 || slices.Contains(guardSuites, "default")}
 	for _, w := range in.Workspace {
-		if rel, err := filepath.Rel(in.Dir, w.Dir); err == nil && w.Member != in.Member && rel != "." && !strings.HasPrefix(rel, "..") {
+		if rel, ok := osfile.Below(in.Dir, w.Dir); ok && w.Member != in.Member && rel != "." {
 			m.nested = append(m.nested, filepath.ToSlash(rel))
 		}
 	}
@@ -342,10 +341,8 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	for _, w := range warn {
 		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: w, Code: "node:unsupported", ManifestKey: PackName})
 	}
-	res.Section = mustJSON(map[string]any{"manager": m.manager.Name, "lock": m.manager.Lock, "framework": m.out.Framework, "out": m.out.Dir, "installer": m.installer})
-	p.mu.Lock()
-	p.members[memberKey(in.Root, in.Member)] = m
-	p.mu.Unlock()
+	res.Section = packsdk.MustJSON(map[string]any{"manager": m.manager.Name, "lock": m.manager.Lock, "framework": m.out.Framework, "out": m.out.Dir, "installer": m.installer})
+	p.members.Put(in.Root, in.Member, in.Dir, m)
 	return res, nil
 }
 
@@ -367,12 +364,4 @@ func merge(base, over Config) Config {
 		base.PackageManager = over.PackageManager
 	}
 	return base
-}
-
-func mustJSON(v any) json.RawMessage {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(fmt.Sprintf("nodepack: %v", err))
-	}
-	return b
 }

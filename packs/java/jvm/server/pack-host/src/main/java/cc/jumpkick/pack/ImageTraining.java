@@ -248,14 +248,15 @@ final class ImageTraining {
                     ChildEnv.replace(new ProcessBuilder(command).redirectErrorStream(true), own), timeout);
         }
 
-        AotTraining.Launcher launcher(Base base, Program p, @Nullable Path envFile) {
+        AotTraining.Launcher launcher(Base base, Program p, @Nullable Path envFile) throws IOException {
             Map<String, String> env = ChildEnv.copyOf(own);
             ChildEnv.putAll(env, ContainerEnv.unfit(p.env()));
             String user = rootfulDocker() ? owner(p.app()) : null;
+            List<String> mount = mount(p.app().toAbsolutePath(), Files.isDirectory(Path.of("/sys/fs/selinux")));
             return new AotTraining.Launcher() {
                 @Override
                 public List<String> java(String runName) {
-                    return command(base, p, runName, user, envFile);
+                    return command(base, p, runName, user, envFile, mount);
                 }
 
                 @Override
@@ -286,17 +287,39 @@ final class ImageTraining {
          * Everything up to and including {@code java}. The variables' values never appear here
          * ({@link ContainerEnv}): every user of the host can read a command line.
          */
-        List<String> command(Base base, Program p, String name, @Nullable String user, @Nullable Path envFile) {
+        List<String> command(
+                Base base, Program p, String name, @Nullable String user, @Nullable Path envFile, List<String> mount) {
             List<String> cmd =
                     new ArrayList<>(List.of(engine, "run", "--rm", "--platform", base.platform(), "--name", name));
             if (user != null) cmd.addAll(List.of("--user", user));
-            // :z relabels for SELinux, and is refused elsewhere.
-            boolean selinux = Files.isDirectory(Path.of("/sys/fs/selinux"));
-            cmd.addAll(List.of("-v", p.app().toAbsolutePath() + ":" + Images.APP_DIR + (selinux ? ":z" : "")));
+            cmd.addAll(mount);
             cmd.addAll(List.of("-w", Images.APP_DIR));
             cmd.addAll(ContainerEnv.args(p.env(), envFile));
             cmd.addAll(List.of(base.image(), "java"));
             return cmd;
+        }
+
+        /**
+         * The program's directory at {@link Images#APP_DIR}. {@code --mount} and not {@code -v}, which
+         * splits a path that holds a colon. Its value is one CSV record: a field with a comma or a quote
+         * is quoted. With SELinux the directory is relabelled, which docker's {@code --mount} cannot do.
+         */
+        List<String> mount(Path app, boolean selinux) throws IOException {
+            boolean docker = name().startsWith("docker");
+            if (selinux && docker) {
+                if (app.toString().indexOf(':') >= 0) {
+                    throw new IOException("[java.image] aot-cache: docker with SELinux cannot mount " + app
+                            + ": its path holds a colon; build in a directory without one, or with podman");
+                }
+                return List.of("-v", app + ":" + Images.APP_DIR + ":z");
+            }
+            String source = "source=" + app;
+            if (source.indexOf(',') >= 0 || source.indexOf('"') >= 0) {
+                source = '"' + source.replace("\"", "\"\"") + '"';
+            }
+            return List.of(
+                    "--mount",
+                    "type=bind," + source + ",target=" + Images.APP_DIR + (selinux ? ",relabel=shared" : ""));
         }
 
         private boolean ask(Duration timeout, String... args) {

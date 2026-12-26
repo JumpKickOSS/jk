@@ -396,7 +396,7 @@ func encodeFacts(ff *fileFacts, buf []byte) []byte {
 		e.id(d.parent)
 		e.id(d.sig)
 		e.id(d.doc)
-		e.id(d.fold)
+		e.id(d.look)
 		e.id(d.leaf)
 		e.u(d.qual)
 		e.span(d.span)
@@ -404,6 +404,9 @@ func encodeFacts(ff *fileFacts, buf []byte) []byte {
 		flags := byte(d.tier) << 1
 		if d.local {
 			flags |= 1
+		}
+		if d.partial {
+			flags |= 0x80
 		}
 		e.byte1(flags)
 	}
@@ -433,6 +436,9 @@ func encodeFacts(ff *fileFacts, buf []byte) []byte {
 		e.id(m.leaf)
 		e.span(m.span)
 		flags := byte(m.kind) | byte(m.tier)<<4
+		if m.hidden {
+			flags |= 1 << 3
+		}
 		if m.unique {
 			flags |= 1 << 6
 		}
@@ -482,12 +488,12 @@ func decodeFacts(b []byte) (*fileFacts, error) {
 		for i := range ff.decls {
 			c := &ff.decls[i]
 			c.sym, c.name, c.kind, c.sub, c.vis, c.parent, c.sig, c.doc = d.id(), d.id(), d.id(), d.id(), d.id(), d.id(), d.id(), d.id()
-			c.fold, c.leaf = d.id(), d.id()
+			c.look, c.leaf = d.id(), d.id()
 			c.qual = d.u()
 			c.span = d.span()
 			c.extent = d.span()
 			f := d.byte1()
-			c.local, c.tier = f&1 != 0, Tier(f>>1)
+			c.local, c.partial, c.tier = f&1 != 0, f&0x80 != 0, Tier(f>>1&3)
 		}
 	}
 	if n := d.count(); n > 0 {
@@ -508,8 +514,8 @@ func decodeFacts(b []byte) (*fileFacts, error) {
 			m.dis, m.anchor, m.kinds, m.suffixes, m.leaf = d.id(), d.id(), d.id(), d.id(), d.id()
 			m.span = d.span()
 			f := d.byte1()
-			m.kind, m.tier = mentionKind(f&0x0f), Tier(f>>4&3)
-			m.unique, m.literal = f&(1<<6) != 0, f&(1<<7) != 0
+			m.kind, m.tier = mentionKind(f&7), Tier(f>>4&3)
+			m.unique, m.literal, m.hidden = f&(1<<6) != 0, f&(1<<7) != 0, f&(1<<3) != 0
 		}
 	}
 	if n := d.count(); n > 0 {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -131,4 +132,32 @@ func TestParseTreesGolden(t *testing.T) {
 		}
 	}
 	golden(t, "trees", b.String())
+}
+
+// T-SQL's names and batches: each part of a name in brackets of its own ([dbo].[orders]) is one
+// name, and a GO line ends the statement before it (which needs no semicolon) and is no part of
+// the one after it.
+func TestExtractTSQL(t *testing.T) {
+	x := &Extractor{parser: testParser}
+	src := "CREATE TABLE [dbo].[orders] (\n  [id] INT IDENTITY(1,1),\n  [status] NVARCHAR(20)\n)\nGO\n" +
+		"CREATE TABLE [sales].[Order Lines] ([order_id] INT)\r\ngo 2\r\n" +
+		"ALTER TABLE dbo.[orders] ADD [note] NVARCHAR(MAX)\n  GO -- the end\nDROP TABLE [dbo].\"old\"\n"
+	f, err := x.Extract("db/V1__x.sql", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range anchorLines(f) {
+		got = append(got, l[:strings.LastIndexByte(l, ':')]) // no column
+	}
+	want := []string{
+		"defines column:orders.id inferred 2", "defines column:orders.note inferred 8", "defines column:orders.status inferred 3",
+		"defines column:sales.Order Lines.order_id inferred 6", "defines table:orders inferred 1",
+		"defines table:sales.Order Lines inferred 6", "drops table:old inferred 10", RelAlters + " table:orders inferred 8",
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
 }

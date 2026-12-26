@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // A store install in use is held on disk, so that no process sharing the store (another jkd on
@@ -46,8 +48,8 @@ func (st *store) holdPath(kind, id string) (string, error) {
 // A path outside the store, or not in an install's place in it, is ErrNotManaged (a discovered
 // toolchain); one in an install's place with no complete install there is ErrInstallGone.
 func (s *Service) InstallAt(path string) (Installed, error) {
-	rel, err := filepath.Rel(s.store.root, filepath.Clean(path))
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+	rel, ok := osfile.Below(s.store.root, path)
+	if !ok || rel == "." {
 		return Installed{}, ErrNotManaged
 	}
 	parts := strings.Split(filepath.ToSlash(rel), "/")
@@ -137,8 +139,8 @@ func (st *store) claimForRemoval(kind, id string) (release func(), ok bool) {
 func TouchHomes(root string, homes []string, now time.Time) {
 	st := &store{root: root, now: func() time.Time { return now }}
 	for _, h := range homes {
-		rel, err := filepath.Rel(root, filepath.Clean(h))
-		if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		rel, ok := osfile.Below(root, h)
+		if !ok {
 			continue
 		}
 		parts := strings.Split(filepath.ToSlash(rel), "/")

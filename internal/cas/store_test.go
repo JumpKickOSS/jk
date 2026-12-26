@@ -787,3 +787,43 @@ func TestPutFileSmallStagesInItsFolder(t *testing.T) {
 		t.Errorf("%+v, %v", info, err)
 	}
 }
+
+// A staged file has the name asked for and its mode before it is in place, never writes over a file
+// in its way, and once committed replaces the target whole; the target is untouched until then.
+func TestStageThenCommit(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tmp := StagingPath(p)
+	if filepath.Dir(tmp) != dir || !IsStagingName(filepath.Base(tmp)) || StagingPath(p) == tmp {
+		t.Fatalf("staging path %s", tmp)
+	}
+	if err := StageFile(tmp, []byte("new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := StageFile(tmp, []byte("other"), 0o755); err == nil {
+		t.Error("staged over a file")
+	}
+	if err := SyncFiles(dir, []string{tmp}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "old" {
+		t.Errorf("before the commit: %q", b)
+	}
+	if err := CommitStaged(tmp, p); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	fi, err := os.Stat(p)
+	if err != nil || string(b) != "new" || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755 {
+		t.Errorf("after it: %q %v %v", b, fi.Mode(), err)
+	}
+	if left := stagingFiles(t, dir); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	if err := SyncFiles(dir, []string{filepath.Join(dir, "none")}); err == nil {
+		t.Error("synced a file that is not there")
+	}
+}

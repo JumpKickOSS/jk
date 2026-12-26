@@ -3,7 +3,6 @@ package refactor
 import (
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -12,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/protocol"
@@ -128,26 +128,31 @@ type Rename struct {
 }
 
 // refusal is a plan's refusal: nothing is written and the answer says why.
-type refusal struct{ msg string }
+type refusal struct {
+	msg    string
+	undone restored // what undoing its write left; msg says it
+}
 
 func (r *refusal) Error() string { return r.msg }
 
-func refuse(format string, a ...any) error { return &refusal{fmt.Sprintf(format, a...)} }
+func refuse(format string, a ...any) error { return &refusal{msg: fmt.Sprintf(format, a...)} }
 
 // files reads workspace files, once each.
 type files struct {
 	root  string
+	read  map[string][]byte // each file read, as read: what a plan's write compares with
 	lines map[string][]string
 	puns  map[string]*readPuns
 }
 
-func newFiles(root string) *files { return &files{root: root, lines: map[string][]string{}} }
+func newFiles(root string) *files {
+	return &files{root: root, read: map[string][]byte{}, lines: map[string][]string{}}
+}
 
 func (f *files) line(p string, n int) (string, bool) {
 	ls, ok := f.lines[p]
 	if !ok {
-		b, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(p)))
-		if err == nil {
+		if b, err := f.bytes(p); err == nil {
 			ls = strings.Split(string(b), "\n")
 		}
 		f.lines[p] = ls
@@ -156,6 +161,18 @@ func (f *files) line(p string, n int) (string, bool) {
 		return "", false
 	}
 	return ls[n-1], true
+}
+
+// bytes is file p's content, the one every line of it a plan looks at comes from.
+func (f *files) bytes(p string) ([]byte, error) {
+	if b, ok := f.read[p]; ok {
+		return b, nil
+	}
+	b, err := cas.ReadFile(filepath.Join(f.root, filepath.FromSlash(p)))
+	if err == nil {
+		f.read[p] = b
+	}
+	return b, err
 }
 
 // text is what span s covers in file p, when it is on one line with byte columns.
@@ -398,7 +415,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		base := path.Base(n.File)
 		if ext := path.Ext(base); outermost && strings.TrimSuffix(base, ext) == name {
 			dst := path.Join(path.Dir(n.File), to+ext)
-			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(dst))); err == nil {
+			if taken(root, n.File, dst) {
 				return nil, refuse("Nothing was edited: %s already exists.", dst)
 			}
 			p.Moves = append(p.Moves, Move{From: n.File, To: dst})
@@ -632,17 +649,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 	}
 	numberCandidates(p.Candidates)
 	for path := range p.Edits {
-		es := p.Edits[path]
-		slices.SortFunc(es, func(a, b Edit) int {
-			if a.Span.Start.Less(b.Span.Start) {
-				return -1
-			}
-			if b.Span.Start.Less(a.Span.Start) {
-				return 1
-			}
-			return 0
-		})
-		p.Edits[path] = es
+		sortEdits(p.Edits[path])
 	}
 	return nil
 }

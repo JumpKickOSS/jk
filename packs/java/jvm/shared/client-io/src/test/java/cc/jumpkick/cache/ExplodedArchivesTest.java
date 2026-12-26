@@ -37,7 +37,7 @@ class ExplodedArchivesTest {
 
         assertThatThrownBy(() -> ExplodedArchives.explodeFile(cas, aar))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("zip-slip");
+                .hasMessageContaining("escapes");
 
         Path shards = cas.root().resolve("exploded");
         try (Stream<Path> all = Files.walk(shards)) {

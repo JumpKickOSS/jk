@@ -26,11 +26,7 @@ func Within(root, p string) bool {
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		root, p = strings.ToLower(root), strings.ToLower(p)
 	}
-	rel, err := filepath.Rel(root, p)
-	if err != nil || filepath.IsAbs(rel) {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return Holds(root, p)
 }
 
 // LongPath is clean absolute p with Windows' 8.3 short names (C:\Users\RUNNER~1) spelled out

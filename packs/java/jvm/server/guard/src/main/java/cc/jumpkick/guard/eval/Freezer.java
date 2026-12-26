@@ -28,7 +28,8 @@ import org.jspecify.annotations.Nullable;
  * <p>A rule examining far less than its baseline recorded is {@code scope-shrunk}: a plain freeze
  * refuses it, because a shrink is a question, and {@code acceptScope} is the answer that the
  * corpus legitimately shrank — the observed population becomes the floor, with the reason beside
- * it.
+ * it. The floor is every rule's, so {@code acceptScope} answers for one that tolerates no site too:
+ * where such a rule finds one, nothing is written.
  */
 public final class Freezer {
 
@@ -97,7 +98,7 @@ public final class Freezer {
                     0,
                     0,
                     0);
-        if (rule.locked())
+        if (rule.locked() && !acceptScope)
             return new Result(
                     "`" + ruleId + "` is a locked pack rule: its sites are fixed, never accepted",
                     0,
@@ -110,7 +111,8 @@ public final class Freezer {
                     0,
                     baseline.entryCount(),
                     0);
-        if (!Evaluators.toleratesEntries(rule))
+        boolean tolerates = !rule.locked() && Evaluators.toleratesEntries(rule);
+        if (!tolerates && !acceptScope)
             return new Result(
                     "`" + ruleId + "` has no baseline = true, so it tolerates no site; add it to accept today's",
                     0,
@@ -153,10 +155,33 @@ public final class Freezer {
                 return new Result(
                         "`" + ruleId + "` examines less than its baseline recorded (" + shrunk
                                 + (slice.isEmpty() ? "" : " in " + slice)
-                                + "); if that is right, run jk guard freeze " + ruleId + " -U -W \"…\"",
+                                + "); if that is right, run jk guard freeze " + ruleId
+                                + " --accept-scope -W \"…\"",
                         0,
                         baseline.entryCount(),
                         0);
+            if (!tolerates) {
+                if (shrunk == null) continue;
+                // Judged as the lane judges it: entries recorded for it are no answer to a site.
+                int sites = Reconciliation.of(
+                                ruleId,
+                                current.withoutEntries(),
+                                e.observations(),
+                                e.population(),
+                                slice,
+                                Evaluators.toleranceOf(rule))
+                        .fresh()
+                        .size();
+                if (sites > 0)
+                    return new Result(
+                            "`" + ruleId + "` tolerates no site"
+                                    + (rule.locked() ? " (a locked pack rule)" : " (it has no baseline = true)")
+                                    + " and finds " + sites + (slice.isEmpty() ? "" : " in " + slice)
+                                    + "; fix that first, then accept its scope",
+                            0,
+                            baseline.entryCount(),
+                            0);
+            }
             if (rec.fresh().isEmpty() && shrunk == null) continue;
             accepted += rec.fresh().size();
             String why = reason == null ? "" : reason;

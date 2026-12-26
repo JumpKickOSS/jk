@@ -84,8 +84,8 @@ type TSRoot struct {
 // is go/ast's, the others' tree-sitter's) and TypeScript's and JavaScript's, each its own.
 const (
 	codeVersion   = "9"
-	goCodeVersion = "11"
-	tsCodeVersion = "11"
+	goCodeVersion = "12"
+	tsCodeVersion = "12"
 )
 
 // deadlines is the effective base, per-KiB step and cap.

@@ -38,10 +38,10 @@ func TestExactMemberOf(t *testing.T) {
 				ms = members[1:2]
 			}
 			w := Workspace{Members: ms, Suffixes: tc.suffixes}
-			if got := exactMemberOf(w, tc.path); got != tc.member {
+			if got := w.exactMemberOf(tc.path); got != tc.member {
 				t.Errorf("exactMemberOf(%s) = %q, want %q", tc.path, got, tc.member)
 			}
-			if got := untaken(w, tc.path); got != tc.untaken {
+			if got := w.untaken(tc.path); got != tc.untaken {
 				t.Errorf("untaken(%s) = %v, want %v", tc.path, got, tc.untaken)
 			}
 		})

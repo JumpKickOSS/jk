@@ -70,17 +70,25 @@ import org.objectweb.asm.tree.MethodNode;
  * grades. Both carry the context {@code dynamic Groovy}, which answers name. A {@code
  * @CompileStatic} call is bound, as Kotlin's are.
  *
- * <p>Not read: calls of inline functions (kotlinc copies their bodies; the call leaves only a
- * marker), Kotlin's operator conventions ({@code a[i]}, {@code a + b}) and delegated properties,
- * Groovy's legacy call-site arrays (pre-indy), dynamic property access. Those uses are missing
- * from answers, as they were from the Java-only jk's.
+ * <p>What kotlinc leaves no exact trace of is said. An inline function's body is copied into its
+ * callers and a {@code const val}'s value into its readers, so their declarations are marked {@code
+ * partial}: no answer about one is complete, nor about a {@code @JvmName} function, which another
+ * member's Kotlin calls by a name its classes do not hold. The marker variable kotlinc leaves beside a copied
+ * body names the function, and each spelling of that name in the method is a name mention the
+ * linker grades. A call Kotlin writes by a convention that spells no name ({@code a[i]}, {@code a +
+ * b}, a delegated property's {@code getValue}) is a lead on its whole line, inferred.
+ *
+ * <p>A constant of another class (Java's {@code static final}) that either language copies is found by
+ * the source's names ({@link LangConstants}).
+ *
+ * <p>Not read: Groovy's legacy call-site arrays (pre-indy), dynamic property access.
  */
 final class LangFacts {
 
     private LangFacts() {}
 
     /** Changes whenever the facts written for some source change. */
-    static final String VERSION = "1";
+    static final String VERSION = "4";
 
     static final String EXTRACTOR = "jvm-classes";
 
@@ -100,6 +108,31 @@ final class LangFacts {
 
     private static final Set<String> KOTLIN_TYPE_WORDS =
             Set.of("class", "interface", "object", "trait", "enum", "record");
+
+    /** In {@link Reader#decl}'s access flags, above ASM's own: the declaration is marked partial. */
+    private static final int PARTIAL = 1 << 30;
+
+    private static final Set<String> KOTLIN_MEMBER_WORDS = Set.of("fun", "val", "var");
+
+    private static final Set<String> KOTLIN_MODIFIERS = Set.of(
+            "public",
+            "private",
+            "protected",
+            "internal",
+            "open",
+            "final",
+            "abstract",
+            "override",
+            "inline",
+            "infix",
+            "operator",
+            "suspend",
+            "tailrec",
+            "external",
+            "const",
+            "lateinit",
+            "actual",
+            "expect");
 
     private static final Pattern IMPORT =
             Pattern.compile("(?m)^[ \\t]*import\\s+(static\\s+)?([\\w.]+)(?:\\.\\*)?(?:\\s+as\\s+\\w+)?\\s*;?");
@@ -215,10 +248,12 @@ final class LangFacts {
             if (src != null) src.classes.add(cn);
         }
         GroovyTypes types = new GroovyTypes(classes, nodes);
+        Map<String, String> renamed = new HashMap<>();
+        for (LangSource src : byRel.values()) src.renamed.forEach((jvm, t) -> renamed.put(jvm, t.text()));
         Map<String, String> out = new LinkedHashMap<>();
         for (LangSource src : byRel.values()) {
             try {
-                new Reader(src, classes, types).read();
+                new Reader(src, classes, types, renamed).read();
                 out.put(src.rel, src.fragment());
             } catch (RuntimeException e) {
                 Log.warn("pack-host: no graph facts for " + src.rel, e);
@@ -272,10 +307,10 @@ final class LangFacts {
         private final LangCodeRefs codeRefs;
         private final String pkgSym;
 
-        Reader(LangSource src, LangClasses cls, GroovyTypes types) {
+        Reader(LangSource src, LangClasses cls, GroovyTypes types, Map<String, String> renamed) {
             this.src = src;
             this.cls = cls;
-            this.codeRefs = new LangCodeRefs(src, cls, types);
+            this.codeRefs = new LangCodeRefs(src, cls, types, renamed);
             this.pkgSym = "java . . . " + GraphFacts.namespaces(src.pkg);
         }
 
@@ -294,6 +329,7 @@ final class LangFacts {
             for (ClassNode cn : named) members(cn);
             for (ClassNode cn : named) codeRefs.code(cn, null);
             for (ClassNode cn : local) codeRefs.code(cn, holderOfLocal(cn));
+            new LangConstants(src, cls).read(codeRefs.holders);
         }
 
         private int depth(String name) {
@@ -542,7 +578,7 @@ final class LangFacts {
                         owner == null ? parent : owner,
                         f.visibleAnnotations,
                         f.invisibleAnnotations,
-                        f.access);
+                        f.access | (modified(t, "const") ? PARTIAL : 0));
                 annotationRefs(sym, t, f.visibleAnnotations, f.invisibleAnnotations);
                 typeRefs(sym, t, f.signature != null ? f.signature : f.desc);
             }
@@ -564,7 +600,10 @@ final class LangFacts {
                 Set<String> generated,
                 Map<String, Tok> props,
                 Map<String, Integer> firstLines) {
-            if (m.name.equals("<clinit>") || (m.access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) != 0) return;
+            // An inline function with a reified type is synthetic: its marker says the author wrote it.
+            boolean reified = src.kotlin && LangCodeRefs.marks(m, m.name);
+            if (m.name.equals("<clinit>") || (m.access & Opcodes.ACC_BRIDGE) != 0) return;
+            if ((m.access & Opcodes.ACC_SYNTHETIC) != 0 && !reified) return;
             if (m.name.contains("$") && !m.name.startsWith("<")) return;
             String sym = cls.methodId(cn.name, m.name, m.desc);
             if (sym == null) return;
@@ -572,6 +611,7 @@ final class LangFacts {
             if (ctor && facade) return;
             String prop = propertyOf(m.name);
             Tok t;
+            Tok jvmNamed = null; // another member's Kotlin calls it by a name its classes do not hold
             String kind = ctor ? "constructor" : "method";
             String sub = null;
             boolean implicit = false;
@@ -583,6 +623,7 @@ final class LangFacts {
                 }
             } else {
                 t = functionToken(m.name, within, firstLines.getOrDefault(m.name + m.desc, -1));
+                if (t == null) t = jvmNamed = src.renamed.get(m.name);
                 if (t == null && prop != null) {
                     t = props.get(prop);
                     if (t == null) t = propertyToken(prop, within, false);
@@ -613,7 +654,9 @@ final class LangFacts {
             }
             if (t == null) return;
             if (!implicit && sub == null) src.claimed.add(t);
-            String name = ctor ? cls.simpleName(cn.name) : m.name;
+            String name = ctor
+                    ? cls.simpleName(cn.name)
+                    : jvmNamed != null ? jvmNamed.text() : src.kotlin ? LangCodeRefs.spelled(m.name) : m.name;
             int[] ext = implicit || sub != null ? lineExtent(t) : extentFrom(t);
             decl(
                     sym,
@@ -626,7 +669,9 @@ final class LangFacts {
                     parent,
                     m.visibleAnnotations,
                     m.invisibleAnnotations,
-                    m.access | (implicit ? 0x10000 : 0));
+                    m.access
+                            | (implicit ? 0x10000 : 0)
+                            | (jvmNamed != null || !ctor && modified(t, "inline") ? PARTIAL : 0));
             annotationRefs(sym, t, m.visibleAnnotations, m.invisibleAnnotations);
             if (!implicit && sub == null) typeRefs(sym, t, m.signature != null ? m.signature : m.desc);
             if (!ctor && (m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) == 0) overrides(cn, m, sym, t);
@@ -677,6 +722,22 @@ final class LangFacts {
             return out;
         }
 
+        /** Whether Kotlin modifier {@code word} stands before the {@code fun}, {@code val} or {@code var} naming {@code name}. */
+        private boolean modified(Tok name, String word) {
+            if (!src.kotlin) return false;
+            Tok p = src.prev(name);
+            while (p != null && !KOTLIN_MEMBER_WORDS.contains(p.text())) {
+                if (p.line() < name.line() - 2) return false;
+                p = src.prev(p);
+            }
+            for (p = p == null ? null : src.prev(p);
+                    p != null && KOTLIN_MODIFIERS.contains(p.text());
+                    p = src.prev(p)) {
+                if (p.text().equals(word)) return true;
+            }
+            return false;
+        }
+
         private static int firstLine(MethodNode m) {
             int min = Integer.MAX_VALUE;
             for (AbstractInsnNode in : m.instructions) {
@@ -714,7 +775,7 @@ final class LangFacts {
 
         /** A function's name: Kotlin's after {@code fun} on its line, Groovy's followed by {@code (}, nearest before its first line. */
         private @Nullable Tok functionToken(String name, int @Nullable [] within, int firstLine) {
-            String spelled = name.contains("$") ? name.substring(0, name.indexOf('$')) : name;
+            String spelled = LangCodeRefs.spelled(name);
             Tok best = null;
             for (Tok t : src.toks) {
                 if (!t.text().equals(spelled) || src.claimed.contains(t)) continue;
@@ -818,7 +879,9 @@ final class LangFacts {
             }
             if ((access & 0x10000) != 0) tags.add("implicit");
             tags.sort(null);
-            src.decls.add(d.optionalArray("tags", tags).finish());
+            d.optionalArray("tags", tags);
+            if ((access & PARTIAL) != 0) d.bool("partial", true);
+            src.decls.add(d.finish());
         }
 
         /** The declaration's header on one line: its line from the first keyword to the body. */
@@ -963,6 +1026,7 @@ final class LangFacts {
                 for (MethodNode sm : s.methods()) {
                     if (!sm.name.equals(name) || !sm.desc.equals(desc)) continue;
                     if ((sm.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) != 0) continue;
+                    if (s.forwards().containsKey(sm.name + sm.desc)) continue; // no source writes it
                     String to = cls.methodId(s.name(), sm.name, sm.desc);
                     if (to != null && !to.equals(sym))
                         src.ref(sym, to, "overrides", src.span(t.start(), t.end()), null, null);

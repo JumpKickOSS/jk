@@ -3,8 +3,6 @@ package cc.jumpkick.format;
 
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.CacheTree;
-import cc.jumpkick.host.HostLoad;
-import cc.jumpkick.host.HostProcessors;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.Plugin;
@@ -28,9 +26,13 @@ import com.diffplug.spotless.scala.ScalaFmtStep;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -61,7 +63,7 @@ import org.jspecify.annotations.Nullable;
  * / AOSP. Kotlin is ktfmt. Groovy is semicolon removal. Scala is scalafmt. FQCN shortening is a
  * first-party index pass (no compiler) that runs before Spotless, on Java files only.
  *
- * <p>Every file runs under a wall bound ({@link FormatWatchdog}): one pathological source cannot
+ * <p>Every file runs under a bound ({@link FormatWatchdog}): one pathological source cannot
  * dominate the run, and a file that is merely slow is named while it is still in flight.
  */
 public final class CodeFormatter implements Plugin {
@@ -160,7 +162,7 @@ public final class CodeFormatter implements Plugin {
     record Tally(int changed, int clean, int errors) {}
 
     /**
-     * One file's work as the run's pool sees it. The seam is the wall bound: open a
+     * One file's work as the run's pool sees it. The seam is the bound: open a
      * {@link FormatWatchdog#watch window} around the part that formats, and do any per-thread setup
      * before it.
      */
@@ -172,7 +174,7 @@ public final class CodeFormatter implements Plugin {
      * Format every file in the spec in parallel, emitting per-file results in spec order.
      *
      * <p>Spec order is what keeps the stream — and every tally the host derives from it —
-     * independent of thread timing. It is also why the wall bound matters here rather than in the
+     * independent of thread timing. It is also why the bound matters here rather than in the
      * work: a file that never returns stalls the emission of every file behind it, so
      * {@link FormatWatchdog} has to be able to settle one on the run's behalf.
      *
@@ -193,8 +195,9 @@ public final class CodeFormatter implements Plugin {
         AtomicInteger abandoned = new AtomicInteger();
         FormatWatchdog dog = new FormatWatchdog(
                 spec.fileWarnMs,
-                new FormatTimeout(spec.fileTimeoutMs, spec.fileTimeoutWhy),
+                spec.fileTimeoutMs,
                 Clock.SYSTEM,
+                FormatWatchdog.ThreadCpu.system(),
                 (file, elapsedMs) ->
                         emitFile(out, file, "slow", "still formatting after " + FormatWatchdog.human(elapsedMs)),
                 () -> replaceSlot(pool, slots, abandoned));
@@ -301,12 +304,8 @@ public final class CodeFormatter implements Plugin {
         if (r.bytes() != null) {
             Path file = r.file().toPath();
             try {
-                // An editor save since the read is the newer text: formatting the old one over it
-                // would lose the edit.
-                if (r.original() != null && !Arrays.equals(Files.readAllBytes(file), r.original())) {
-                    return new FileResult(r.file(), "error", "changed while it was formatted; left as it is");
-                }
-                writeAtomically(file, r.bytes());
+                String refused = writeAtomically(file, r.original(), r.bytes());
+                if (refused != null) return new FileResult(r.file(), "error", refused + "; left as it is");
             } catch (IOException e) {
                 return new FileResult(r.file(), "error", e.getMessage());
             }
@@ -317,11 +316,31 @@ public final class CodeFormatter implements Plugin {
 
     /**
      * {@code bytes} into {@code file} through a sibling temporary file moved over it, so a run
-     * killed mid-write leaves the file whole, old or new, never truncated.
+     * killed mid-write leaves the file whole, old or new, never truncated. The new bytes are on disk
+     * before the move, and the file is compared with {@code original}, what they were formatted from,
+     * right before it: an editor save since the read is the newer text. Answers why it wrote nothing,
+     * or null when it wrote.
      */
-    static void writeAtomically(Path link, byte[] bytes) throws IOException {
+    static @Nullable String writeAtomically(Path link, byte @Nullable [] original, byte[] bytes) throws IOException {
         // A symlinked source stays a link: its target is what is rewritten, keeping its mode.
-        AtomicWrites.replace(link.toRealPath(), bytes);
+        Path target = link.toRealPath();
+        if (!Files.isWritable(target)) return "read-only";
+        Path staged = AtomicWrites.staging(target);
+        boolean moved = false;
+        try {
+            try (FileChannel ch = FileChannel.open(staged, StandardOpenOption.WRITE)) {
+                AtomicWrites.writeFully(ch, ByteBuffer.wrap(bytes), 0);
+                ch.force(true);
+            }
+            if (original != null && !Arrays.equals(Files.readAllBytes(target), original)) {
+                return "changed while it was formatted";
+            }
+            AtomicWrites.moveInto(staged, target);
+            moved = true;
+            return null;
+        } finally {
+            if (!moved) Files.deleteIfExists(staged);
+        }
     }
 
     /**
@@ -355,7 +374,7 @@ public final class CodeFormatter implements Plugin {
      * the only one who can tell a genuinely enormous source from a host that was busy. Both are
      * answered by the same knob, and a bare "timed out" answers neither.
      */
-    private static final String UNEXPLAINED = "; raise jk.format.file-timeout-ms for a large file or slow host";
+    private static final String UNEXPLAINED = "; raise jk.format.file-timeout-ms for a large file";
 
     /**
      * Whether a remembered timeout still answers for this run.
@@ -387,6 +406,23 @@ public final class CodeFormatter implements Plugin {
         }
     }
 
+    /**
+     * The source {@code bytes} hold, or null when they are not UTF-8: decoding them anyway replaces
+     * each byte that is not with U+FFFD, which written back is the author's text lost.
+     */
+    private static @Nullable String decoded(byte[] bytes) {
+        try {
+            // A new decoder reports what it cannot read; new String(bytes, UTF_8) does not.
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            return null;
+        }
+    }
+
+    /** {@code bytes} for reading only, never to be written back: see {@link #decoded}. */
     private static String text(byte[] bytes) {
         return new String(bytes, StandardCharsets.UTF_8);
     }
@@ -608,7 +644,7 @@ public final class CodeFormatter implements Plugin {
 
     /**
      * One file, start to finish: stamp lookup (skipped under {@link Spec#redo}), the FQCN pass, then Spotless, all in memory off one
-     * read. Runs on a pool thread under the run's wall bound. It writes nothing and stamps nothing:
+     * read. Runs on a pool thread under the run's bound. It writes nothing and stamps nothing:
      * the verdict, the bytes and the key come back in the result for {@link #formatAll} to emit in
      * spec order and {@linkplain #commit apply}. {@code index} is asked for the type index only by
      * a Java file the stamps did not settle.
@@ -649,8 +685,13 @@ public final class CodeFormatter implements Plugin {
             // be noticed downstream rather than written and stamped. Widening this needs a real lexer
             // per language, not a wider regex.
             byte[] input = original;
+            String source = decoded(original);
+            if (source == null) {
+                return new FileResult(
+                        ref.file(), "error", "not UTF-8; left as it is: convert it to UTF-8 to have it formatted");
+            }
             if (index != null && ref.kind() == Kind.JAVA) {
-                FqcnShortener.Result r = FqcnShortener.shorten(text(original), index.get(), syntax(ref.kind()));
+                FqcnShortener.Result r = FqcnShortener.shorten(source, index.get(), syntax(ref.kind()));
                 if (r.changed()) input = r.source().getBytes(StandardCharsets.UTF_8);
             }
 
@@ -729,11 +770,11 @@ public final class CodeFormatter implements Plugin {
             Files.createDirectories(dir);
             Path conf = dir.resolve("jk-scalafmt.conf");
             AtomicWrites.replaceIfChanged(conf, """
-                    version = "%s"
-                    runner.dialect = scala3
-                    maxColumn = 120
-                    indent.main = 4
-                    """.formatted(spec.scalaVersion));
+                version = "%s"
+                runner.dialect = scala3
+                maxColumn = 120
+                indent.main = 4
+                """.formatted(spec.scalaVersion));
             return conf.toFile();
         } catch (IOException e) {
             return null;
@@ -821,11 +862,8 @@ public final class CodeFormatter implements Plugin {
         /** How long one file may be in flight before the run names it. 0 or less disables the notice. */
         long fileWarnMs = FormatWatchdog.DEFAULT_WARN_MS;
 
-        /** How long one file may be in flight before the run gives up on it. 0 or less disables the bound. */
+        /** The processor time one file may take before the run gives up on it. 0 or less disables the bound. */
         long fileTimeoutMs = FormatWatchdog.DEFAULT_TIMEOUT_MS;
-
-        /** Why {@link #fileTimeoutMs} differs from the default — the host's load — or {@code ""}; see {@link FormatTimeout}. */
-        String fileTimeoutWhy = "";
 
         /**
          * {@code -r} / {@code -F}: format every file even when its bytes carry a settled stamp. A
@@ -857,11 +895,7 @@ public final class CodeFormatter implements Plugin {
             s.removeUnusedImports = c.bool("removeUnusedImports", true);
             s.redo = c.bool("redo", false);
             s.fileWarnMs = longProperty("jk.format.file-warn-ms", s.fileWarnMs);
-            FormatTimeout timeout = hasProperty("jk.format.file-timeout-ms")
-                    ? FormatTimeout.explicit(longProperty("jk.format.file-timeout-ms", s.fileTimeoutMs))
-                    : FormatTimeout.forHost(HostLoad.loadAverage(), HostProcessors.count());
-            s.fileTimeoutMs = timeout.ms();
-            s.fileTimeoutWhy = timeout.why();
+            s.fileTimeoutMs = longProperty("jk.format.file-timeout-ms", s.fileTimeoutMs);
             s.threads = (int) longProperty("jk.format.threads", s.threads);
             c.stringOpt("cacheDir").ifPresent(p -> s.cacheDir = Path.of(p));
             c.stringOpt("configKey").ifPresent(k -> s.configKey = k);

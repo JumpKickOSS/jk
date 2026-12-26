@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/textuse"
 	"jumpkick.build/jk/internal/mcp/tools"
 )
 
@@ -161,14 +162,11 @@ func planAnchorRename(g *graph.Graph, root string, files []string, address, id, 
 	return p, nil
 }
 
-// maxScan is the largest file whose text an anchor rename scans for its name.
-const maxScan = 4 << 20
-
 // wordSpans is every whole-word spelling of word in workspace file p (not binary, at most
-// maxScan bytes): bounded by what cannot be in a name.
+// textuse.MaxFile bytes): bounded by what cannot be in a name.
 func wordSpans(root, p, word string) []graph.Span {
 	path := filepath.Join(root, filepath.FromSlash(p))
-	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() || st.Size() > maxScan {
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() || st.Size() > textuse.MaxFile {
 		return nil
 	}
 	b, err := os.ReadFile(path)
@@ -183,17 +181,13 @@ func wordSpans(root, p, word string) []graph.Span {
 				break
 			}
 			s, e := off+j, off+j+len(word)
-			if (s == 0 || !nameByte(l[s-1])) && (e == len(l) || !nameByte(l[e])) {
+			if (s == 0 || !textuse.NameByte(l[s-1])) && (e == len(l) || !textuse.NameByte(l[e])) {
 				out = append(out, graph.SpanOn(i+1, s+1, e+1))
 			}
 			off = e
 		}
 	}
 	return out
-}
-
-func nameByte(c byte) bool {
-	return c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
 }
 
 func sortEdits(es []Edit) {
@@ -264,7 +258,7 @@ func (p *anchorPlan) lines(edited []string) []string {
 // write with an undo record, prove from the graph after the edits, and run the edited members'
 // tests when asked or while uses matched by name only remain. A failed proof undoes every file. No
 // build runs before or after: the facts are the extractors', not a compiler's.
-func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id string) (string, error) {
+func (e *call) renameAnchor(ctx context.Context, r tools.RefactorRequest, id string) (string, error) {
 	start := time.Now()
 	v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
 	if err != nil {

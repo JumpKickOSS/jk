@@ -280,6 +280,31 @@ func TestJavaNonASCIINamesInAnyLocale(t *testing.T) {
 	}
 }
 
+// TestJavaProjectInANonASCIIDirectory: a project below a directory whose name the locale cannot
+// spell, or spells otherwise, builds and is tested as any other: the pack's JVMs read the paths they
+// are given in UTF-8, whatever the person's locale. (`jk run` starts the program in the person's own
+// environment, where a JVM with no locale opens no such path, jk or no jk.)
+func TestJavaProjectInANonASCIIDirectory(t *testing.T) {
+	parallel(t, jvmSlots)
+	for name, locale := range narrowLocales {
+		t.Run(name, func(t *testing.T) {
+			skipWithoutLatin1(t, locale)
+			e := javaEnv(t)
+			e.vars = append(e.vars, locale...)
+			lib := filepath.Join(t.TempDir(), "projets-été", "javaapp")
+			copyTree(t, filepath.Join("testdata", "javaapp"), lib)
+			if r := firstJavaBuild(t, e, lib, "build"); r.code != 0 {
+				t.Fatalf("jk build: %s", r)
+			}
+			src := filepath.Join(lib, "src/main/java/com/example/Greeter.java")
+			write(t, src, read(t, src)+"\n// edited\n")
+			if r := e.jk(lib, "build"); r.code != 0 {
+				t.Errorf("after an edit: %s", r)
+			}
+		})
+	}
+}
+
 // TestJavaRootsThroughThePlanCache: a directory a manifest names that is not there yet is in what
 // is shipped, and in what a build script is keyed on, once it is.
 func TestJavaRootsThroughThePlanCache(t *testing.T) {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -288,6 +289,10 @@ type InstallOptions struct {
 	Fetching func()
 	// Mirror, when set, says where the entry's URL is downloaded from.
 	Mirror func(url string) string
+	// Login, when set, is the Authorization a download of url needs under an entry's realm ("" for
+	// none); err is why one that may exist cannot be used, said when the host then refuses. It is sent
+	// to url's origin alone (webreq.DropLogin), and never logged or kept.
+	Login func(ctx context.Context, realm, url string) (authorization string, err error)
 }
 
 func (s *Service) report(p Progress) {
@@ -313,7 +318,9 @@ func defaultTransport() http.RoundTripper {
 // unpacked.
 func (s *Service) Install(ctx context.Context, kind string, e Entry, opts InstallOptions) (Installed, error) {
 	if opts.Mirror != nil {
-		e.URL = opts.Mirror(e.URL)
+		if from := opts.Mirror(e.URL); from != e.URL {
+			e.URL, e.Realm = from, "" // the realm was the other address's
+		}
 	}
 	report := s.report
 	if opts.Progress != nil {
@@ -384,7 +391,7 @@ func (s *Service) Install(ctx context.Context, kind string, e Entry, opts Instal
 		name = "url-" + hexDigest(h)
 	}
 	part := filepath.Join(dl, name+".part")
-	got, err := s.fetchVerified(ctx, kind, id, e, part, want, report)
+	got, err := s.fetchVerified(ctx, kind, id, e, part, want, opts.Login, report)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -431,7 +438,7 @@ func (s *Service) Install(ctx context.Context, kind string, e Entry, opts Instal
 		}
 	}
 	m := Marker{Kind: kind, Identity: id, Vendor: e.Vendor, Version: e.Version, Platform: e.Platform,
-		HomeSubdir: e.HomeSubdir, URL: e.URL, SHA256: got, Unverified: unverified,
+		HomeSubdir: e.HomeSubdir, URL: webreq.Redact(e.URL), SHA256: got, Unverified: unverified,
 		Channels: e.Channels, Features: features, InstalledMs: s.now().UnixMilli()}
 	mf, err := os.OpenFile(filepath.Join(tree, markerName), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -474,13 +481,25 @@ func (s *Service) platformOf(e Entry) Platform {
 
 // fetchVerified downloads (resuming) and checks the digest; a mismatch discards the partial and
 // downloads once more from scratch before failing.
-func (s *Service) fetchVerified(ctx context.Context, kind, id string, e Entry, part, want string, report func(Progress)) (string, error) {
+func (s *Service) fetchVerified(ctx context.Context, kind, id string, e Entry, part, want string, login func(context.Context, string, string) (string, error), report func(Progress)) (string, error) {
+	var header http.Header
+	var unused error
+	if e.Realm != "" && login != nil {
+		var auth string
+		if auth, unused = login(ctx, e.Realm, e.URL); auth != "" {
+			header = http.Header{"Authorization": {auth}}
+		}
+	}
+	named := webreq.Redact(e.URL)
 	for attempt := 0; ; attempt++ {
-		_, err := s.download(ctx, e.URL, part, e.SizeBytes, func(done, total int64) {
+		_, err := s.downloadWith(ctx, e.URL, part, e.SizeBytes, func(done, total int64) {
 			report(Progress{Kind: kind, Identity: id, Phase: "download", Done: done, Total: total})
-		})
+		}, header, nil)
 		if err != nil {
-			return "", fmt.Errorf("toolchain: download %s: %w", e.URL, err)
+			if unused != nil {
+				err = fmt.Errorf("%w (its login was not used: %w)", err, unused)
+			}
+			return "", fmt.Errorf("toolchain: download %s: %w", named, err)
 		}
 		report(Progress{Kind: kind, Identity: id, Phase: "verify"})
 		sum, _, err := cas.SumFile(part)
@@ -494,7 +513,7 @@ func (s *Service) fetchVerified(ctx context.Context, kind, id string, e Entry, p
 		_ = os.Remove(part)
 		_ = os.Remove(part + ".meta")
 		if attempt > 0 {
-			return "", fmt.Errorf("toolchain: %s: sha256 %s, want %s: %w", e.URL, got, want, ErrDigestMismatch)
+			return "", fmt.Errorf("toolchain: %s: sha256 %s, want %s: %w", named, got, want, ErrDigestMismatch)
 		}
 	}
 }

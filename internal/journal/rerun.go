@@ -1,10 +1,11 @@
 package journal
 
 import (
-	"jumpkick.build/jk/internal/callform"
 	"slices"
 	"strconv"
 	"strings"
+
+	"jumpkick.build/jk/internal/callform"
 
 	"jumpkick.build/jk/protocol"
 )

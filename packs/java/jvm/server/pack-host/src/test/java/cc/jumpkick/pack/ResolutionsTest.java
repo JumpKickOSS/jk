@@ -13,6 +13,7 @@ import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PomRepositoriesPolicy;
 import cc.jumpkick.model.RepositorySpec;
@@ -119,11 +120,7 @@ class ResolutionsTest {
         Lockfile lock = new Lockfile(List.of(
                 locked("com.google.guava:guava", "33.0.0-jre", List.of()),
                 locked("com.google.truth:truth", "1.4.5", List.of("com.google.guava:guava:jar:@33.0.0-jre"))));
-        Resolutions.Resolved base = new Resolutions.Resolved(
-                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
-                false);
-
-        Resolutions.Resolved rows = new Resolutions(members).selected(members.get("app"), base);
+        Resolutions.Resolved rows = new Resolutions(members).selected(members.get("app"), locked(lock));
 
         for (List<Resolutions.Pkg> path :
                 List.of(rows.compileMain(), rows.compileTest(), rows.testRuntime(), rows.runtime())) {
@@ -165,12 +162,12 @@ class ResolutionsTest {
         Files.writeString(dir.resolve("jk.toml"), "name = \"ws\"\n[java]\n[workspace]\nmembers = [\"app\"]\n");
         Path app = Files.createDirectories(dir.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                name = "app"
-                [java.dependencies]
-                nowhere.workspace = true
-                [java.repositories.corp]
-                url = "https://corp.example/m2"
-                """);
+            name = "app"
+            [java.dependencies]
+            nowhere.workspace = true
+            [java.repositories.corp]
+            url = "https://corp.example/m2"
+            """);
         Members members = new Members(() -> "s");
         assertThat(J.maps(
                         members.read(J.obj("member", "app", "dir", app.toString(), "workspace", List.of(ws("app")))),
@@ -223,8 +220,10 @@ class ResolutionsTest {
                 .extracting(d -> String.valueOf(d.get("message")))
                 .containsExactly(
                         "member missing was not read",
-                        "jk-lock.toml does not cover b's jk.toml: it has no entries for the member; run `jk lock` to complete it",
-                        "jk-lock.toml does not cover d's jk.toml: it has no entries for the member; run `jk lock` to complete it");
+                        "jk-lock.toml does not cover b's jk.toml: it has no entries for the member; run `jk lock` to"
+                                + " complete it",
+                        "jk-lock.toml does not cover d's jk.toml: it has no entries for the member; run `jk lock` to"
+                                + " complete it");
         assertThat(said)
                 .containsExactly("label resolving 7 members", "progress 1", "progress 2", "progress 3", "progress 4");
         assertThat(answer.get("lock"))
@@ -397,7 +396,7 @@ class ResolutionsTest {
     void a_members_solve_follows_its_active_plugins_conditional_dependencies(@TempDir Path dir) throws Exception {
         Members members = new Members(() -> "s");
         List<Object> workspace = List.of(ws("app"), ws("lib"));
-        read(members, dir, workspace, "app", "[java.quarkus]\nversion = \"3.40.1\"\n");
+        read(members, dir, workspace, "app", "[java.quarkus]\nversion = \"4.0.2\"\n");
         read(members, dir, workspace, "lib", "");
 
         Members.Member app = members.get("app");
@@ -442,6 +441,108 @@ class ResolutionsTest {
                 said::add);
         assertThat(lock.tools()).isNotEmpty();
         assertThat(said).contains("lock closer/runtime: an extension is left out");
+    }
+
+    /**
+     * A Java member that depends on a Groovy one compiles against its classes, whose supertypes are
+     * Groovy's: the runtime reaches the consumer's compile path as the sibling's own dependencies do,
+     * at the version the sibling pins, over a member between them, and into the tests alone where only
+     * they depend on it. A member whose tests alone are Groovy hands out none.
+     */
+    @Test
+    void a_consumer_reads_a_siblings_classes_with_its_languages_runtime(@TempDir Path dir) throws Exception {
+        Path repo = dir.resolve("repo");
+        fixtures(repo, dir.resolve("side"), "https://side.example/maven/");
+        for (String v : List.of("4.0.28", "5.0.4", "5.0.6")) {
+            put(repo, "org.apache.groovy", "groovy", v, List.of(), List.of(), "jar", null);
+        }
+        put(repo, "org.demo", "groovy-bom", "1.0", List.of(), List.of("org.apache.groovy:groovy:5.0.4"), "pom", null);
+        put(
+                repo,
+                "org.demo",
+                "old-bom",
+                "1.0",
+                List.of(),
+                List.of("org.apache.groovy:groovy:4.0.28", "org.jetbrains.kotlin:kotlin-stdlib:2.2.21"),
+                "pom",
+                null);
+        put(repo, "org.jetbrains.kotlin", "kotlin-stdlib", "2.2.21", List.of(), List.of(), "jar", null);
+        put(repo, "org.jetbrains.kotlin", "kotlin-stdlib", "2.4.10", List.of(), List.of(), "jar", null);
+        Members members = new Members(() -> "s");
+        List<Object> ws = new ArrayList<>();
+        for (String n : List.of("greet", "spock", "kt", "newer", "mid", "app", "check", "managed", "old", "own"))
+            ws.add(ws(n));
+        source(dir, "greet/src/main/groovy/Greeter.groovy");
+        source(dir, "spock/src/test/groovy/ASpec.groovy");
+        source(dir, "kt/src/main/kotlin/K.kt");
+        source(dir, "newer/src/main/kotlin/K.kt");
+        source(dir, "own/src/main/groovy/Own.groovy");
+        read(members, dir, ws, "greet", "");
+        read(members, dir, ws, "spock", "");
+        read(members, dir, ws, "kt", "kotlin = \"2.3.0\"\n");
+        read(members, dir, ws, "newer", "kotlin = \"^2.4.0\"\n");
+        read(members, dir, ws, "mid", "[java.dependencies]\ngreet.workspace = true\n");
+        String uses = "[java.dependencies]\nmid.workspace = true\nspock.workspace = true\nkt.workspace = true\n";
+        read(members, dir, ws, "app", uses);
+        read(members, dir, ws, "check", "[java.test-dependencies]\ngreet.workspace = true\n");
+        String bom = "[java.platform-dependencies]\nbom = \"org.demo:groovy-bom:1.0\"\n";
+        read(members, dir, ws, "managed", bom + "[java.dependencies]\ngreet.workspace = true\n");
+        // A platform on another line: the sibling that names no Groovy follows it, the Kotlin one keeps its own.
+        String old = "[java.platform-dependencies]\nbom = \"org.demo:old-bom:1.0\"\n";
+        read(members, dir, ws, "old", old + "[java.dependencies]\ngreet.workspace = true\nnewer.workspace = true\n");
+        read(members, dir, ws, "own", "groovy = \"5.0.4\"\n[java.dependencies]\ngreet.workspace = true\n");
+        Resolutions resolutions = new Resolutions(members);
+
+        assertThat(modules(resolutions, members, "app", Scope.MAIN))
+                .containsExactlyInAnyOrder("org.apache.groovy:groovy", "org.jetbrains.kotlin:kotlin-stdlib");
+        assertThat(modules(resolutions, members, "check", Scope.MAIN)).isEmpty();
+        assertThat(modules(resolutions, members, "check", Scope.TEST)).containsExactly("org.apache.groovy:groovy");
+        assertThat(modules(resolutions, members, "own", Scope.MAIN)).isEmpty();
+
+        RepoGroup repos = fixtureRepos(repo.toUri(), dir.resolve("cas"));
+        Lockfile app = solveApplied(repos, resolutions, members.get("app"));
+        assertThat(version(app, "org.apache.groovy:groovy")).isEqualTo("5.0.6");
+        // The version jk drives for a Kotlin below its floor, which is what wrote the classes.
+        assertThat(version(app, "org.jetbrains.kotlin:kotlin-stdlib")).isEqualTo("2.4.10");
+        assertThat(resolutions.selected(members.get("app"), locked(app)).compileMain())
+                .extracting(Resolutions.Pkg::id)
+                .containsExactlyInAnyOrder(
+                        "maven:org.apache.groovy:groovy", "maven:org.jetbrains.kotlin:kotlin-stdlib");
+        assertThat(version(solveApplied(repos, resolutions, members.get("managed")), "org.apache.groovy:groovy"))
+                .isEqualTo("5.0.4");
+        Lockfile old4 = solveApplied(repos, resolutions, members.get("old"));
+        assertThat(version(old4, "org.apache.groovy:groovy")).isEqualTo("4.0.28");
+        assertThat(version(old4, "org.jetbrains.kotlin:kotlin-stdlib")).isEqualTo("2.4.10");
+    }
+
+    private static void source(Path dir, String file) throws Exception {
+        Path f = dir.resolve(file);
+        Files.createDirectories(f.getParent());
+        Files.writeString(f, "class A {}\n");
+    }
+
+    private static List<String> modules(Resolutions resolutions, Members members, String id, Scope scope) {
+        return resolutions.effective(members.get(id)).dependencies().of(scope).stream()
+                .map(Dependency::module)
+                .toList();
+    }
+
+    private static Lockfile solveApplied(RepoGroup repos, Resolutions resolutions, Members.Member m) throws Exception {
+        WorkspaceMerge.Applied applied = resolutions.applied(m);
+        return MemberSolve.orchestrator(
+                        repos,
+                        m,
+                        applied,
+                        resolutions.siblingModules(m),
+                        MemberSolve.settings(applied.manifest(), m.dir()),
+                        LanguageRuntimeInject.ToolVersions.NONE)
+                .lock(applied.manifest());
+    }
+
+    private static Resolutions.Resolved locked(Lockfile lock) {
+        return new Resolutions.Resolved(
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
+                false);
     }
 
     private static Map<String, Object> ws(String name) {
@@ -564,19 +665,19 @@ class ResolutionsTest {
         Members members = new Members(() -> "s");
         List<Object> workspace = List.of(ws("app"), ws("lib"));
         Files.writeString(dir.resolve("jk.toml"), """
-                name = "root"
+            name = "root"
 
-                [java.repositories]
-                extra = { url = "https://extra.example/maven" }
+            [java.repositories]
+            extra = { url = "https://extra.example/maven" }
 
-                [java.resolve]
-                platform = "floor"
-                unmapped = "mediate"
-                lock-platforms = ["linux-amd64", "darwin-arm64"]
+            [java.resolve]
+            platform = "floor"
+            unmapped = "mediate"
+            lock-platforms = ["linux-amd64", "darwin-arm64"]
 
-                [workspace]
-                members = ["app", "lib"]
-                """);
+            [workspace]
+            members = ["app", "lib"]
+            """);
         Map<String, Object> app =
                 J.obj("resolve", J.obj("unmapped", "strict"), "repositories", J.obj("fx", "https://fx.example/maven"));
         Map<String, Object> lib = J.obj("repositories", J.obj("libs", "https://libs.example/maven"));
@@ -601,10 +702,10 @@ class ResolutionsTest {
     @Test
     void a_group_the_root_claims_is_asked_of_the_roots_repository_alone(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                members = ["app", "lib"]
-                [java.repositories]
-                corp = { url = "https://corp.example/m2", groups = ["com.acme", "com.acme.*"] }
-                """);
+            members = ["app", "lib"]
+            [java.repositories]
+            corp = { url = "https://corp.example/m2", groups = ["com.acme", "com.acme.*"] }
+            """);
         Members members = new Members(() -> "s");
         List<Object> workspace = List.of(ws("app"), ws("lib"));
         Files.createDirectories(dir.resolve("app"));

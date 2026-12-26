@@ -45,6 +45,10 @@ final class PackagingPlugins {
     private static final String ASSEMBLY = "maven-assembly-plugin";
     private static final String SPRING_BOOT = "spring-boot-maven-plugin";
     private static final String QUARKUS = "quarkus-maven-plugin";
+
+    /** The oldest Quarkus the {@code [java.quarkus]} table takes ({@code min-version} in its manifest). */
+    static final int OLDEST_QUARKUS = 4;
+
     private static final String NATIVE = "native-maven-plugin";
     /** Shade transformers whose effect is jk's default fat-jar merge, so they need no row. */
     private static final Set<String> COVERED_TRANSFORMERS =
@@ -378,9 +382,9 @@ final class PackagingPlugins {
      * platform plugin shares the BOM's version), else the managed {@code quarkus-bom}, else the
      * {@code quarkus.platform.version} / {@code quarkus.version} property. Without one the table is
      * a row, since the key is required. The table is what activates the Quarkus plugin: the
-     * augment, the fast-jar and the test model {@code @QuarkusTest} boots from. A 1.x version is a
-     * row too: its BOM is {@code io.quarkus:quarkus-bom}, and the plugin drives the bootstrap API
-     * Quarkus 2.0 introduced.
+     * augment, the fast-jar and the test model {@code @QuarkusTest} boots from. A version
+     * older than {@value #OLDEST_QUARKUS} is a row too: the plugin drives that line's bootstrap, and
+     * its table refuses any other.
      */
     private static @Nullable PluginConfig mapQuarkus(Plugin plugin, Model model, ImportReport.Builder report) {
         String version = PluginFacts.usable(plugin.getVersion());
@@ -394,9 +398,10 @@ final class PackagingPlugins {
             report.warning("quarkus-maven-plugin: no platform version found; add [java.quarkus] version by hand");
             return null;
         }
-        if (majorOf(version) < 2) {
+        if (majorOf(version) < OLDEST_QUARKUS) {
             report.warning("quarkus-maven-plugin at Quarkus " + version
-                    + ": JumpKick needs 2.0+; no [java.quarkus] table. Upgrade, then add [java.quarkus] version");
+                    + ": JumpKick supports Quarkus " + OLDEST_QUARKUS
+                    + " and later; no [java.quarkus] table. Upgrade, then add [java.quarkus] version");
             return null;
         }
         return new PluginConfig("quarkus", Map.of("version", version));

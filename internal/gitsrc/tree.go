@@ -23,6 +23,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
@@ -517,8 +518,7 @@ func verifyLinks(root string, links []string) error {
 			}
 			continue
 		}
-		rel, err := filepath.Rel(real, got)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		if !osfile.Holds(real, got) {
 			return fmt.Errorf("%s: a link that leads outside the tree when followed; jk lays down no such link", p)
 		}
 	}
@@ -573,11 +573,7 @@ func (m *manifest) write(dir string) error {
 	if err != nil {
 		return err
 	}
-	tmp := recordPath(dir) + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, recordPath(dir))
+	return cas.WriteFileAtomicExisting(recordPath(dir), b, 0o644)
 }
 
 // verify checks dir against m: every file and link there, nothing missing, nothing added; a file

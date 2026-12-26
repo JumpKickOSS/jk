@@ -93,55 +93,9 @@ func (ig Ignores) Emptied(rel string) bool {
 type gitignore []ignoreRule
 
 type ignoreRule struct {
-	segs    []ignoreSeg
+	segs    Glob
 	dirOnly bool
 	neg     bool
-}
-
-// ignoreSeg is one slash-separated part of a rule, compiled: most are a literal name, "**", or
-// "*" followed by a literal (a suffix), which need no glob matcher (path.Match was most of a
-// refresh's walk on jk's tree, which runs before every graph question).
-type ignoreSeg struct {
-	kind segKind
-	s    string // the literal, the suffix, or the glob
-}
-
-type segKind uint8
-
-const (
-	segGlob segKind = iota
-	segLit
-	segAny    // **
-	segSuffix // *<literal>
-	segStar   // *
-)
-
-func compileSeg(s string) ignoreSeg {
-	const meta = `*?[\`
-	switch {
-	case s == "**":
-		return ignoreSeg{kind: segAny}
-	case s == "*":
-		return ignoreSeg{kind: segStar}
-	case !strings.ContainsAny(s, meta):
-		return ignoreSeg{kind: segLit, s: s}
-	case s[0] == '*' && !strings.ContainsAny(s[1:], meta):
-		return ignoreSeg{kind: segSuffix, s: s[1:]}
-	}
-	return ignoreSeg{kind: segGlob, s: strings.ReplaceAll(s, "[!", "[^")}
-}
-
-func (g ignoreSeg) match(name string) bool {
-	switch g.kind {
-	case segLit:
-		return g.s == name
-	case segStar:
-		return true
-	case segSuffix:
-		return strings.HasSuffix(name, g.s)
-	}
-	ok, _ := path.Match(g.s, name)
-	return ok
 }
 
 func parseGitignore(text string) gitignore {
@@ -183,7 +137,7 @@ func parseGitignore(text string) gitignore {
 			continue
 		}
 		if !anchored {
-			r.segs = append(r.segs, ignoreSeg{kind: segAny})
+			r.segs = append(r.segs, pathSeg{kind: segAny})
 		}
 		for _, s := range parts {
 			c := compileSeg(s)
@@ -191,6 +145,10 @@ func parseGitignore(text string) gitignore {
 				continue // a/**/**/b is a/**/b
 			}
 			r.segs = append(r.segs, c)
+		}
+		if n := len(r.segs); r.segs[n-1].kind == segAny {
+			// At the end it is one or more: "dir/**" is what is inside dir, not dir.
+			r.segs = append(r.segs[:n-1], pathSeg{kind: segStar}, pathSeg{kind: segAny})
 		}
 		out = append(out, r)
 	}
@@ -211,41 +169,11 @@ func (g gitignore) decide(rel string, dir bool) (matched, neg bool) {
 		if r.dirOnly && !dir {
 			continue
 		}
-		if segsMatch(r.segs, parts) {
+		if r.segs.Match(parts) {
 			matched, neg = true, r.neg
 		}
 	}
 	return matched, neg
-}
-
-func segsMatch(pat []ignoreSeg, p []string) bool {
-	for len(pat) > 0 && pat[0].kind != segAny {
-		if len(p) == 0 || !pat[0].match(p[0]) {
-			return false
-		}
-		pat, p = pat[1:], p[1:]
-	}
-	if len(pat) == 0 {
-		return len(p) == 0
-	}
-	// pat[0] is **.
-	rest := pat[1:]
-	if len(rest) == 0 {
-		return len(p) > 0 // at the end, one or more
-	}
-	if !slices.ContainsFunc(rest, func(s ignoreSeg) bool { return s.kind == segAny }) {
-		// No ** after this one: the rest matches the path's last len(rest) parts or nothing.
-		if len(p) < len(rest) {
-			return false
-		}
-		return segsMatch(rest, p[len(p)-len(rest):])
-	}
-	for i := 0; i <= len(p); i++ {
-		if segsMatch(rest, p[i:]) {
-			return true
-		}
-	}
-	return false
 }
 
 // IgnoresAt reads the ignore files that decide about what is in the directory dir: those from the

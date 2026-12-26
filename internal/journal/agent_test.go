@@ -1,12 +1,13 @@
 package journal
 
 import (
-	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/callform"
 
 	"jumpkick.build/jk/protocol"
 )

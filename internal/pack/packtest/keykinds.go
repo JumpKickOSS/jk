@@ -29,7 +29,8 @@ import (
 // A kind is spelled by what it is: "source files" (a protocol.Input of that role with a glob),
 // "module file" (a path), "env variable", "modules output" (another action's),
 // "source digest vendor:*" (a digest, by its name; * where the source does not write it out),
-// "tree tree", "x names", "dependency package"; "key command" (a protocol.KeyItem, by its name);
+// "tree tree", "x names", "dependency package"; "key command" (a protocol.KeyItem or
+// packsdk's Value or Personal, by its name);
 // "toolchain" and "target".
 type KeyKinds struct {
 	at      map[string]string // kind -> where the source writes it
@@ -310,7 +311,22 @@ func (r *kindReader) read() {
 			}
 		}
 	}
+	item := func(n ast.Node, name ast.Expr, above []ast.Node) {
+		for _, name := range r.texts(name, above, 0) {
+			if name == "*" {
+				r.problem(n, "a KeyItem whose name the source does not say")
+			} else {
+				r.add(n, "key "+name)
+			}
+		}
+	}
 	r.walk(func(n ast.Node, above []ast.Node) {
+		if call, ok := n.(*ast.CallExpr); ok {
+			switch selected("packsdk", call.Fun) {
+			case "Value", "Personal":
+				item(call, call.Args[0], above)
+			}
+		}
 		lit, ok := n.(*ast.CompositeLit)
 		if !ok {
 			return
@@ -331,17 +347,11 @@ func (r *kindReader) read() {
 				}
 			}
 		}
-		switch protocolType(typ) {
+		switch selected("protocol", typ) {
 		case "Input":
 			r.input(lit, fields, above)
 		case "KeyItem":
-			for _, name := range r.texts(fields["Name"], above, 0) {
-				if name == "*" {
-					r.problem(lit, "a KeyItem whose name the source does not say")
-				} else {
-					r.add(lit, "key "+name)
-				}
-			}
+			item(lit, fields["Name"], above)
 		case "Action":
 			if fields["Toolchain"] != nil {
 				r.add(lit, "toolchain")
@@ -452,7 +462,7 @@ func (r *kindReader) texts(e ast.Expr, above []ast.Node, depth int) []string {
 			return []string{text}
 		}
 	case *ast.SelectorExpr:
-		if protocolType(e) == "RoleEmbed" { // the one role the contract names
+		if selected("protocol", e) == "RoleEmbed" { // the one role the contract names
 			return []string{protocol.RoleEmbed}
 		}
 	}
@@ -502,10 +512,10 @@ func calledName(call *ast.CallExpr) string {
 	return ""
 }
 
-// protocolType is the name of what e names in package protocol, "" for anything else.
-func protocolType(e ast.Expr) string {
+// selected is the name of what e names in package pkg, "" for anything else.
+func selected(pkg string, e ast.Expr) string {
 	if s, ok := e.(*ast.SelectorExpr); ok {
-		if p, ok := s.X.(*ast.Ident); ok && p.Name == "protocol" {
+		if p, ok := s.X.(*ast.Ident); ok && p.Name == pkg {
 			return s.Sel.Name
 		}
 	}

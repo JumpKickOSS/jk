@@ -63,20 +63,14 @@ public final class AntlrPreset implements Plugin, BuildExtension {
         }
         for (String argument : config.stringList("arguments")) args.addAll(List.of("--arg", argument));
         args.add("${inputs}");
-        return new GeneratorEntry(
-                "antlr",
-                TOOL,
-                TOOL_COORDINATE,
-                AntlrMain.class.getName(),
-                List.of(src + "/**/*.g4"),
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/antlr",
-                classpath,
-                List.of(),
-                null,
+        return GeneratorEntry.named("antlr")
+                .tool(TOOL, TOOL_COORDINATE)
+                .main(AntlrMain.class.getName())
+                .inputs(List.of(src + "/**/*.g4"))
+                .args(args)
+                .classpath(classpath)
                 // Imported grammars are read from lib; one outside src is no input's base.
-                Path.of(lib).normalize().startsWith(Path.of(src).normalize()) ? List.of() : List.of(lib));
+                .reads(Path.of(lib).normalize().startsWith(Path.of(src).normalize()) ? List.of() : List.of(lib))
+                .build();
     }
 }

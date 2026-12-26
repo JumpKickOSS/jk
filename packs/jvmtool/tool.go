@@ -7,8 +7,6 @@
 package jvmtool
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -94,10 +92,10 @@ func (s Spec) Version(home string) string {
 func (s Spec) Find(root string, env map[string]string, plat protocol.Platform) (Tool, bool) {
 	win := plat.OS == "windows"
 	if win {
-		if w := filepath.Join(root, s.Wrapper+s.WinExt); IsFile(w) {
+		if w := filepath.Join(root, s.Wrapper+s.WinExt); osfile.IsFile(w) {
 			return Tool{Name: s.Name, Exe: w, Wrapper: true}, true
 		}
-	} else if w := filepath.Join(root, s.Wrapper); IsFile(w) {
+	} else if w := filepath.Join(root, s.Wrapper); osfile.IsFile(w) {
 		fi, _ := os.Stat(w)
 		return Tool{Name: s.Name, Exe: w, Wrapper: true, Shell: fi.Mode()&0o111 == 0}, true
 	}
@@ -107,7 +105,7 @@ func (s Spec) Find(root string, env map[string]string, plat protocol.Platform) (
 			if win {
 				exe += s.WinExt
 			}
-			if IsFile(exe) {
+			if osfile.IsFile(exe) {
 				return Tool{Name: s.Name, Exe: exe, Home: home, Version: v}, true
 			}
 		}
@@ -129,7 +127,7 @@ func (s Spec) Homes(env map[string]string, plat protocol.Platform) []string {
 	}
 	for _, d := range filepath.SplitList(env["PATH"]) {
 		p := filepath.Join(d, exe)
-		if !IsFile(p) {
+		if !osfile.IsFile(p) {
 			continue
 		}
 		if r, err := osfile.EvalLinks(p); err == nil {
@@ -236,20 +234,4 @@ func leadingInt(s string) int {
 		n = n*10 + int(r-'0')
 	}
 	return n
-}
-
-// IsFile reports whether p is a regular file.
-func IsFile(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.Mode().IsRegular()
-}
-
-// Digest is a file's content as a key value: "sha256:<hex>", or "absent".
-func Digest(path string) string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "absent"
-	}
-	sum := sha256.Sum256(b)
-	return "sha256:" + hex.EncodeToString(sum[:])
 }

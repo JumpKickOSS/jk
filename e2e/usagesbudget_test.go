@@ -47,9 +47,10 @@ func TestUsagesTransitiveMainSourcesFirst(t *testing.T) {
 	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	c.notify("notifications/initialized")
-	// The first answer may come before the type-checked pass: ask until it has landed.
+	// The first answer may come before the type-checked pass, which on a loaded machine has taken over
+	// a minute with nothing of the standard library compiled: ask until it has landed.
 	var text string
-	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(200 * time.Millisecond) {
 		text, _ = c.tool("usages", map[string]any{"address": "Set.Wrap", "transitive": true, "token_budget": 400})
 		if strings.Contains(text, "tier exact") || time.Now().After(deadline) {
 			break

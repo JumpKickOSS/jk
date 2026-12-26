@@ -10,7 +10,6 @@ import cc.jumpkick.guard.schema.Kind;
 import cc.jumpkick.guard.schema.Kind.InsteadRule;
 import cc.jumpkick.guard.schema.Kind.KeyGroup;
 import cc.jumpkick.guard.schema.SchemaText;
-import cc.jumpkick.guard.validate.EngineValidations;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.model.GuardsConfig;
 import cc.jumpkick.model.JkVersion;
@@ -173,40 +172,8 @@ public final class GuardRules {
         } catch (IOException e) {
             problems.add(new LoadError(Severity.ERROR, file, 1, null, "module rule files: " + e.getMessage()));
         }
-        checkTagVocabulary(root, file, merged, problems);
         checkGeneratedMarkers(root, file, merged, problems);
         return new LoadResult(new RuleSet(merged, digests, config), problems);
-    }
-
-    /**
-     * A {@code tiers} rule's {@code tag}/{@code tagged} must be tags the manifests declare (in {@code
-     * [test]} or a profile): a tag no tier owns is a test no build runs, so naming one is a load error.
-     */
-    private static void checkTagVocabulary(Path root, Path file, Map<String, Rule> rules, List<LoadError> problems) {
-        Set<String> vocabulary = null;
-        for (Rule r : rules.values()) {
-            if (r.kind() != Kind.TIERS) continue;
-            List<String> named = new ArrayList<>();
-            String tag = r.table().getString("tag");
-            if (tag != null) named.add(tag);
-            TomlArray tagged = r.table().getArray("tagged");
-            if (tagged != null) for (int i = 0; i < tagged.size(); i++) named.add(String.valueOf(tagged.get(i)));
-            if (named.isEmpty()) continue;
-            if (vocabulary == null) vocabulary = TestTags.vocabulary(root);
-            for (String n : named) {
-                if (vocabulary.contains(n)) continue;
-                problems.add(new LoadError(
-                        Severity.ERROR,
-                        file,
-                        r.source().line(),
-                        r.id(),
-                        "tag `" + n + "` is not in the test-tag vocabulary "
-                                + (vocabulary.isEmpty()
-                                        ? "(no root [test.suites.<name>] table claims tests by tag)"
-                                        : vocabulary)
-                                + "; a tag no tier owns is a test no build runs"));
-            }
-        }
     }
 
     /**
@@ -310,16 +277,6 @@ public final class GuardRules {
                         line,
                         key,
                         "rule id must be lower-case letters, digits and hyphens (it is the diagnostic code)"));
-                continue;
-            }
-            if (EngineValidations.CODES.contains(key)) {
-                problems.add(new LoadError(
-                        Severity.ERROR,
-                        file,
-                        line,
-                        key,
-                        "`" + key + "` is an engine validation's code (jk guard explain " + key
-                                + "); a rule cannot take it"));
                 continue;
             }
             if (rules.containsKey(key)) {
@@ -496,6 +453,10 @@ public final class GuardRules {
                 if (p != null) problems.add(err(file, lineOf(doc, List.of("guards", id, side)), id, p));
             }
         }
+        if (kind == Kind.METRIC && t.isString("measure")) {
+            String p = Kind.measureProblem(Objects.requireNonNull(t.getString("measure")));
+            if (p != null) problems.add(err(file, lineOf(doc, List.of("guards", id, "measure")), id, p));
+        }
         if (kind == Kind.GENERATED) {
             String p = ExtractorVocabulary.extractorProblem("source", t.getTable("source"));
             if (p != null) problems.add(err(file, lineOf(doc, List.of("guards", id, "source")), id, p));
@@ -567,13 +528,6 @@ public final class GuardRules {
 
     /** The sanctioned alternative a kind can spell out itself when the author left it implicit. */
     static @Nullable String derivedInstead(Kind kind, TomlTable t) {
-        if (kind == Kind.TIERS) {
-            String suite = t.getString("suite");
-            String tag = t.getString("tag");
-            if (suite != null) return "move the class to src/" + suite + "/java";
-            if (tag != null) return "add @Tag(\"" + tag + "\") to the class";
-            return null;
-        }
         if (kind == Kind.CLASSES) {
             TomlTable should = t.getTable("should");
             if (should == null) return null;

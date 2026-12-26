@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -61,7 +62,9 @@ class FileLocksTest {
 
     /**
      * Four threads take one file in turn while this thread drops idle entries as fast as it can, so
-     * the file's entry is retired and made again between takes. No two bodies ever overlap.
+     * the file's entry is retired and made again between takes. No two bodies ever overlap. The
+     * takers pause after each take: an entry someone waits for is not idle, and four that only take
+     * leave none.
      */
     @Test
     void a_file_stays_exclusive_while_entries_are_dropped_around_it(@TempDir Path dir) throws Exception {
@@ -70,6 +73,7 @@ class FileLocksTest {
         AtomicInteger most = new AtomicInteger();
         Queue<Throwable> failures = new ConcurrentLinkedQueue<>();
         List<Thread> takers = new ArrayList<>();
+        AtomicInteger retired = new AtomicInteger();
         for (int t = 0; t < 4; t++) {
             takers.add(Thread.ofPlatform().start(() -> {
                 try {
@@ -79,18 +83,18 @@ class FileLocksTest {
                             Thread.yield();
                             inside.decrementAndGet();
                         });
+                        LockSupport.parkNanos(Duration.ofMillis(1).toNanos());
                     }
                 } catch (IOException | RuntimeException e) {
                     failures.add(e);
                 }
             }));
         }
-        int retired = 0;
         while (takers.stream().anyMatch(Thread::isAlive)) {
-            retired += FileLocks.dropIdle();
+            retired.addAndGet(FileLocks.dropIdle());
             Thread.yield();
         }
-        assertThat(retired).as("entries retired while the takers ran").isPositive();
+        assertThat(retired.get()).as("entries retired while the takers ran").isPositive();
         for (Thread t : takers) assertThat(t.join(Duration.ofSeconds(10))).isTrue();
 
         assertThat(failures).as("takers that failed").isEmpty();

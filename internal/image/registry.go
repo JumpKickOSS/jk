@@ -20,6 +20,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/webreq"
 )
 
 // Client speaks the OCI distribution protocol to registries: over HTTPS, or plain HTTP to this
@@ -91,16 +92,10 @@ func host(r name.Repository) string { return r.RegistryStr() }
 
 // loopback says whether a host[:port] is this machine.
 func loopback(hostport string) bool {
-	h := hostport
-	if s, _, err := net.SplitHostPort(hostport); err == nil {
-		h = s
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		return webreq.Loopback(h)
 	}
-	h = strings.Trim(h, "[]")
-	if h == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
+	return webreq.Loopback(hostport)
 }
 
 func scheme(hostport string) string {

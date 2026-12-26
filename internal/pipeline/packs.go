@@ -14,10 +14,10 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/toolchain"
@@ -99,7 +99,7 @@ func (p *Pipeline) absentPack(id string) string {
 		}
 	}
 	for _, dir := range p.cfg.Packs {
-		if at := filepath.Join(dir, id); isFile(filepath.Join(at, "pack.json")) {
+		if at := filepath.Join(dir, id); osfile.IsFile(filepath.Join(at, "pack.json")) {
 			return fmt.Sprintf("the %s pack in %s came after this daemon started; `jk daemon restart` loads it", id, at)
 		}
 	}
@@ -259,9 +259,7 @@ func (f *packageFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage
 	}
 	// One download per file at a time across every fetcher of the pipeline (a job's, a background
 	// prefetch's, a sync's): they share the file's partial download path.
-	mu, _ := f.p.fetchLocks.LoadOrStore(want.Key(), &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
+	defer f.p.fetchLocks.lock(want.Key())()
 	store := f.p.store
 	d, known := want.SHA256, want.Alg == "sha256"
 	if !known {

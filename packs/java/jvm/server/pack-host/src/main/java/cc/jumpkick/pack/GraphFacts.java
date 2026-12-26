@@ -22,8 +22,10 @@ import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -70,7 +72,7 @@ import org.jspecify.annotations.Nullable;
 final class GraphFacts implements References.NamesFactory {
 
     /** Changes whenever the facts written for some source change. */
-    static final String VERSION = "1";
+    static final String VERSION = "2";
 
     static final String EXTRACTOR = "javac";
 
@@ -269,7 +271,8 @@ final class GraphFacts implements References.NamesFactory {
      * each only while it describes the source as it is. Returns how many sources have facts. The
      * worker writes them to the report's {@link #part} and publishes it whole ({@link #publish}).
      */
-    static int write(Collected c, List<Path> sources, @Nullable Path previous, Path to) throws IOException {
+    static int write(Collected c, List<Path> sources, @Nullable Path previous, Path to, OpenOption... how)
+            throws IOException {
         // Streamed in source order, a fragment at a time: one report held whole (a builder inflated
         // to UTF-16 by any non-Latin-1 character, its string, its bytes) was most of what the facts
         // allocated, and a peak of several hundred MiB in the compiler when large members ended
@@ -294,7 +297,7 @@ final class GraphFacts implements References.NamesFactory {
         if (to.getParent() != null) Files.createDirectories(to.getParent());
         int written = 0;
         try (Writer out = new BufferedWriter(
-                new OutputStreamWriter(Files.newOutputStream(to), StandardCharsets.UTF_8), 1 << 16)) {
+                new OutputStreamWriter(Files.newOutputStream(to, how), StandardCharsets.UTF_8), 1 << 16)) {
             for (Map.Entry<String, Path> e : byRel.entrySet()) {
                 String rel = e.getKey();
                 Path abs = e.getValue();
@@ -448,8 +451,10 @@ final class GraphFacts implements References.NamesFactory {
         private final Collected collected;
         private final @Nullable Path previous;
         private final Path output;
+        private final OpenOption[] how;
 
-        private Session(Path work, Collected collected, @Nullable Path previous, Path output) {
+        private Session(Path work, Collected collected, @Nullable Path previous, Path output, OpenOption... how) {
+            this.how = how;
             this.work = work;
             this.collected = collected;
             this.previous = previous;
@@ -482,6 +487,18 @@ final class GraphFacts implements References.NamesFactory {
         }
 
         /**
+         * As {@link #open}, for a compile whose facts join those its action's report already has: a
+         * {@code [java.multi-release]} entry's, always whole.
+         */
+        static @Nullable Session beside(PackWorkerMain.Exec x, Path work) throws IOException {
+            Session s = open(x, work, null, null);
+            return s == null
+                    ? null
+                    : new Session(
+                            work, s.collected, null, s.output, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        }
+
+        /**
          * The compile passed: writes the facts of {@code sources} to the report's {@link #part},
          * which the worker publishes once the other languages' facts are in it. A failure loses
          * the facts, not the compile.
@@ -489,7 +506,7 @@ final class GraphFacts implements References.NamesFactory {
         void passed(List<Path> sources) {
             Path part = part(output);
             try {
-                write(collected, sources, previous, part);
+                write(collected, sources, previous, part, how);
             } catch (IOException | RuntimeException e) {
                 Log.warn("pack-host: the graph facts were not written: " + e);
                 try {

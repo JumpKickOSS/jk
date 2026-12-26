@@ -15,6 +15,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/graph/textuse"
 	"jumpkick.build/jk/internal/graphask"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
@@ -180,7 +181,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 	if id, ok := graph.ParseAnchor(q); ok && g.Has(id) {
 		q = id
 	}
-	u := query.Usages(g, q)
+	u := textuse.Usages(g, v.Root, q)
 	u.Form = callform.CLI // graph/usages is jk code usages': a cut answer names its command line
 	out := protocol.GraphUsagesResult{Query: p.Query, Targets: syms(u.Targets), Closest: syms(u.Closest), Tally: tally(u.Tally),
 		Verified: u.Verified, Unverified: u.Unverified,
@@ -188,6 +189,9 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 	out.Note, out.GraphAnswerTier = v.answer(u.Coverage)
 	for _, e := range u.Sites {
 		out.Sites = append(out.Sites, site(e))
+	}
+	for _, s := range u.Strings {
+		out.Strings = append(out.Strings, protocol.GraphStringUse{File: s.File, Line: s.Span.Start.Line, Col: s.Span.Start.Col, Target: s.Target})
 	}
 	return out, nil
 }
@@ -289,20 +293,9 @@ func off(fresh *bool) bool { return fresh != nil && !*fresh }
 // too (osfile.RealPath).
 func rel(root, p string) string {
 	if filepath.IsAbs(p) && root != "" {
-		if r, ok := under(root, p); ok {
-			return r
-		}
-		if r, ok := under(root, osfile.RealPath(p)); ok {
-			return r
+		if r, ok := osfile.BelowReal(root, p); ok {
+			return filepath.ToSlash(r)
 		}
 	}
 	return filepath.ToSlash(strings.TrimPrefix(p, "./"))
-}
-
-func under(root, p string) (string, bool) {
-	r, err := filepath.Rel(root, p)
-	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return filepath.ToSlash(r), true
 }

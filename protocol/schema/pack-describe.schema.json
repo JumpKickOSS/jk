@@ -642,6 +642,11 @@
           "type": "string",
           "minLength": 1
         },
+        "realm": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Names the login url's download needs (a mirror's id): jkd's store, then the pack's creds/lookup. Sent to url's origin only."
+        },
         "sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"

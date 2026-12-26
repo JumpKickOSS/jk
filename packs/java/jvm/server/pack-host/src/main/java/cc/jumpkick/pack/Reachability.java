@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  * keyed by their content. Where the repository's entry replaces what a jar carries itself, the
  * jar's is left out, as GraalVM's Gradle and Maven plugins leave it ({@link #excluded}). A lock pins
  * a release for a member with a {@code [java.native]} table; without a pin the newest one is read,
- * and said. A repository out of reach (offline) builds without it and says so. Not carried: the trained metadata of {@code jk train} (the pack does not train).
+ * and said. A repository out of reach (offline) builds without it and says so.
  */
 final class Reachability {
 
@@ -90,10 +90,14 @@ final class Reachability {
                             .resolve(".complete")
                             .toString());
         }
+        Path releases = ReachabilityMetadata.releases(JkStores.store());
         for (Path d : ReachabilityMetadata.dirs(configs)) {
             if (joined.length() > 0) joined.append(',');
             joined.append(d.toAbsolutePath());
-            digest.append(c.picked().readTool(d)).append(';');
+            c.picked().readToolDirectory(d);
+            // By its place below the releases, each of which is named by its digest: the directory's
+            // own name and its files' sizes may be another release's too.
+            digest.append(releases.relativize(d)).append(';');
         }
         List<String> out = new ArrayList<>();
         if (joined.length() > 0) {

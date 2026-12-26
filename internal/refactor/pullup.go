@@ -192,12 +192,12 @@ func planPullUp(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 			p.removed[src.File] = append(p.removed[src.File], strings.ReplaceAll(mv.Import, "{name}", qualified(e.To)))
 		}
 	}
-	return p, p.render(fs, root, mv, nil)
+	return p, p.render(fs, mv, nil)
 }
 
 // pullUp is the pull_up tool: build, plan from exact facts or refuse, write with an undo record,
 // build again, prove, or undo.
-func (e *Engine) pullUp(ctx context.Context, r tools.RefactorRequest) (string, error) {
+func (e *call) pullUp(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	start := time.Now()
 	v, _, err := e.exactView(ctx, r, "")
 	if err != nil {
@@ -207,34 +207,10 @@ func (e *Engine) pullUp(ctx context.Context, r tools.RefactorRequest) (string, e
 	if err != nil {
 		return "", err
 	}
-	u, err := p.write(v.Root, e.stateDir(v.Root))
+	run, err := e.proven(ctx, r, v, p.changes(), "the pull up", false, p.planned)
 	if err != nil {
 		return "", err
 	}
-	e.keep(u)
-	run, err := e.build(ctx, r, nil)
-	if err != nil {
-		u.undo()
-		return "", err
-	}
-	if !run.Success() {
-		if uerr := u.undo(); uerr != nil {
-			return "", fmt.Errorf("refactor: the pull up did not compile, and undoing it failed: %w", uerr)
-		}
-		return "", e.notKept(ctx, run, "the pull up")
-	}
-	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
-	if err != nil {
-		u.undo()
-		return "", err
-	}
-	if ok, why := p.prove(after.Graph); !ok {
-		if uerr := u.undo(); uerr != nil {
-			return "", fmt.Errorf("refactor: the proof failed (%s), and undoing it failed: %w", why, uerr)
-		}
-		return "", refuse("Nothing was kept: the build passed, but the compiler's references are not the planned ones (%s), so every file was restored.", why)
-	}
-	u.forget()
 	var b strings.Builder
 	fmt.Fprintf(&b, "Pulled %s up to %s (%d declaration%s):", p.Address, p.dest.Label(), len(p.moved), plural(len(p.moved)))
 	fmt.Fprintf(&b, "\n  %s: lines %d-%d removed", p.src.File, p.block[0], p.block[1])

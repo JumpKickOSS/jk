@@ -4,6 +4,7 @@ package cc.jumpkick.runtime.base;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.Unzip;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -21,8 +22,6 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -88,7 +87,12 @@ public final class ReachabilityMetadata {
 
     private static Path repositoryRoot(Path storeRoot, String version, @Nullable String digest) {
         String name = digest == null ? version : version + "-" + digest.toLowerCase(Locale.ROOT);
-        return storeRoot.resolve(STORE_ENTRY).resolve(REPOSITORY_DIR).resolve(name);
+        return releases(storeRoot).resolve(name);
+    }
+
+    /** The directory of the unpacked releases ({@link #repositoryRoot}). */
+    public static Path releases(Path storeRoot) {
+        return storeRoot.resolve(STORE_ENTRY).resolve(REPOSITORY_DIR);
     }
 
     /**
@@ -228,7 +232,7 @@ public final class ReachabilityMetadata {
 
         Path tmp = Files.createTempDirectory(Files.createDirectories(root.getParent()), version + ".extract-");
         try {
-            unpack(zip, tmp);
+            Unzip.into(zip, tmp);
             Files.writeString(tmp.resolve(".complete"), version);
             AtomicWrites.publish(tmp, root);
         } catch (IOException e) {
@@ -240,25 +244,5 @@ public final class ReachabilityMetadata {
             PathUtil.deleteRecursively(tmp);
         }
         return root;
-    }
-
-    private static void unpack(Path zip, Path into) throws IOException {
-        try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
-            ZipEntry entry;
-            while ((entry = in.getNextEntry()) != null) {
-                Path target = into.resolve(entry.getName()).normalize();
-                if (!target.startsWith(into)) continue; // zip-slip guard
-                if (entry.isDirectory()) {
-                    Files.createDirectories(target);
-                } else {
-                    Files.createDirectories(target.getParent());
-                    // transferTo, NOT a try-with-resources copy — closing the entry stream
-                    // would close the whole ZipInputStream after the first file.
-                    try (var out = Files.newOutputStream(target)) {
-                        in.transferTo(out);
-                    }
-                }
-            }
-        }
     }
 }

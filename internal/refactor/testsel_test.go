@@ -117,7 +117,7 @@ func TestCheckRunsTheChosenTests(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			jobs := &scriptedJobs{script: c.script}
-			e := New(Config{Jobs: jobs, Journal: timedJournal{scriptedJournal{jobs: jobs}}})
+			e := New(Config{Jobs: jobs, Journal: timedJournal{scriptedJournal{jobs: jobs}}}).newCall()
 			tr := trial{r: tools.RefactorRequest{Address: "Sq.side", Dir: "/w", Check: true}, members: ms, graph: g, seeds: c.seeds}
 			ts, err := e.testEdited(context.Background(), tr, []string{"p/Sq.x"})
 			if err != nil {

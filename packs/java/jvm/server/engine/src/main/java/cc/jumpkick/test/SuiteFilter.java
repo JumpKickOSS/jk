@@ -148,7 +148,7 @@ public final class SuiteFilter {
         for (String suite : selected) {
             DeclaredSuite spec = declared.get(suite);
             if (spec != null && !spec.settings().isEmpty()) own.add(new Launch(Set.of(suite), spec.settings()));
-            else if (spec != null && !spec.tags().isEmpty()) tagged.add(suite);
+            else if (spec != null && spec.claimsTags()) tagged.add(suite);
             else untagged.add(suite);
         }
         List<Launch> out = new ArrayList<>();
@@ -219,11 +219,11 @@ public final class SuiteFilter {
             if (selected.contains(name)) {
                 List<String> runs = new ArrayList<>();
                 if (!spec.classes().isEmpty()) runs.add("test classes matching " + String.join(", ", spec.classes()));
-                if (!spec.tags().isEmpty()) runs.add("tests tagged " + String.join(", ", spec.tags()));
+                if (spec.claimsTags()) runs.add("tests tagged " + String.join(", ", spec.tags()));
                 ran.add(name + " runs " + String.join(" and ", runs));
             } else {
                 List<String> claims = new ArrayList<>(spec.classes());
-                if (!spec.tags().isEmpty()) claims.add("tagged " + String.join(", ", spec.tags()));
+                if (spec.claimsTags()) claims.add("tagged " + String.join(", ", spec.tags()));
                 left.add(name + " (" + String.join(", ", claims) + ")");
             }
         }
@@ -241,7 +241,7 @@ public final class SuiteFilter {
      */
     private boolean readsTags() {
         for (DeclaredSuite suite : declared.values()) {
-            if (!suite.tags().isEmpty() || !suite.excludeTags().isEmpty()) return true;
+            if (suite.claimsTags() || !suite.excludeTags().isEmpty()) return true;
         }
         return false;
     }
@@ -275,7 +275,7 @@ public final class SuiteFilter {
             Set<String> none = new TreeSet<>(spec.excludeTags());
             Cls byClass = or(directory(suite), and(defaultSources(), rx(JUnitClassFilter.excludeBody(spec.classes()))));
             add(out, and(within, kept, byClass), Set.of(), none);
-            if (!spec.tags().isEmpty()) add(out, and(within, kept), new TreeSet<>(spec.tags()), none);
+            if (spec.claimsTags()) add(out, and(within, kept), new TreeSet<>(spec.tags()), none);
         }
         return out;
     }
@@ -291,7 +291,7 @@ public final class SuiteFilter {
         if (suite.equals(group)) return true;
         if (spec == null) return false;
         // Tags claim from every source; class patterns from the default suite's.
-        return !spec.tags().isEmpty()
+        return spec.claimsTags()
                 || (TestSuites.DEFAULT.equals(group) && !spec.classes().isEmpty());
     }
 

@@ -73,7 +73,7 @@ type Linker struct {
 	anchorCount  dense[int32]
 	anchorLabels map[uint32]memberSet // anchor id -> display labels
 
-	byName   idIndex // fold(name) id -> symbols
+	byName   idIndex // nameKey(name, reach) -> symbols
 	byQual   idIndex // hash(qualified) -> symbols
 	children idIndex // parent<<32|leaf name -> symbols
 	supers   idIndex // symbol -> supertypes (refs and resolved mentions)
@@ -90,6 +90,11 @@ type Linker struct {
 
 	epoch     uint64
 	changedAt map[uint32]uint64 // path id -> epoch of its last change
+	// orphans are the ids a declaration named as its parent last, by the epoch it went: nothing
+	// else may lead an overlay to one. The graph keeps the parent of a symbol's winning declaration
+	// alone, so another file's declaration of that symbol under another parent goes without a trace
+	// of the parent in the graph's own edges.
+	orphans   map[uint32]uint64
 	base      *Graph
 	baseEpoch uint64
 	ovc       *ovCache
@@ -171,7 +176,7 @@ type pendKey struct {
 
 // Lookup key kinds; a key is kind<<56 | value.
 const (
-	depName       = iota + 1 // fold(name) id
+	depName       = iota + 1 // name id
 	depQual                  // hash(qualified)
 	depMember                // the member lookups (any change to children or supers)
 	depFile                  // path id
@@ -187,6 +192,30 @@ func dep(kind uint64, v uint64) uint64 { return kind<<56 | v&(1<<56-1) }
 func qualHash(q string) uint64 { return fnv(q) & (1<<56 - 1) }
 
 func pair(a, b uint32) uint64 { return uint64(a)<<32 | uint64(b) }
+
+// A declaration's reach is who may write its name, by its visibility: any file, a file of its own
+// namespace (package), or its own file (private). A name mention finds a declaration by its exact
+// name within its reach ([Linker.named]); a protected or internal one is taken as any file's.
+type reach uint32
+
+const (
+	reachAny reach = iota
+	reachNamespace
+	reachFile
+)
+
+func reachOf(vis string) reach {
+	switch vis {
+	case VisPrivate:
+		return reachFile
+	case VisPackage:
+		return reachNamespace
+	}
+	return reachAny
+}
+
+// nameKey is byName's key of the declarations of one name and reach.
+func nameKey(name uint32, r reach) uint64 { return pair(uint32(r), name) }
 
 // fileState is the effective facts of one file. It is never changed once the
 // linker publishes it in files: a change makes a new one, so a background
@@ -223,11 +252,12 @@ type pspan [4]uint32
 
 type cdecl struct {
 	sym, name, kind, sub, vis, parent, sig, doc uint32
-	fold, leaf                                  uint32 // fold(name) and the symbol's last descriptor name
+	look, leaf                                  uint32 // the name it is found by, and the symbol's last descriptor name
 	qual                                        uint64 // hash(Qualified)
 	span, extent                                pspan
 	tier                                        Tier
 	local                                       bool
+	partial                                     bool // Decl.Partial
 }
 
 type cref struct {
@@ -238,13 +268,14 @@ type cref struct {
 }
 
 type cmention struct {
-	key                                                        uint64 // name: fold id; qualified: hash; member: hash(owner)
+	key                                                        uint64 // name: its id; qualified: hash; member: hash(owner)
 	from, text, rel, ctx, scheme, dis, anchor, kinds, suffixes uint32
 	leaf                                                       uint32 // member: the member name; file: the path
 	span                                                       pspan
 	kind                                                       mentionKind
 	tier                                                       Tier
 	unique, literal                                            bool
+	hidden                                                     bool // Mention.Hidden
 }
 
 // mentionKind is a MentionKind as a byte.
@@ -310,6 +341,7 @@ func NewLinker(key string) *Linker {
 		kindCheck:    map[uint32]struct{}{},
 		lists:        map[uint32][]string{},
 		changedAt:    map[uint32]uint64{},
+		orphans:      map[uint32]uint64{},
 		tune:         defaultTuning,
 		blobs:        newHeapGen(defaultTuning.blobChunk),
 	}
@@ -904,7 +936,7 @@ func (c *compactor) decl(d Decl, tier Tier) {
 	t := c.l.strs
 	cd := cdecl{sym: c.sym(d.Symbol), name: t.id(d.Name), kind: t.id(string(d.Kind)), sub: t.id(d.Subkind),
 		vis: t.id(d.Visibility), parent: c.sym(d.Parent), sig: c.ff.addText(d.Signature), doc: c.ff.addText(d.Doc),
-		span: packSpan(d.Span), extent: packSpan(d.Extent), tier: tier}
+		span: packSpan(d.Span), extent: packSpan(d.Extent), tier: tier, partial: d.Partial}
 	if strings.HasPrefix(d.Symbol, "local ") {
 		cd.local = true
 	} else if s, err := ParseSymbol(d.Symbol); err == nil {
@@ -912,7 +944,7 @@ func (c *compactor) decl(d Decl, tier Tier) {
 		if name == "" {
 			name = s.Name()
 		}
-		cd.fold = t.id(Fold(name))
+		cd.look = t.id(name)
 		cd.leaf = t.id(s.Name())
 		cd.qual = qualHash(s.Qualified())
 	}
@@ -934,10 +966,10 @@ func (c *compactor) mention(m Mention, tier Tier) {
 	cm := cmention{from: c.sym(m.From), text: t.id(m.Text), rel: t.id(m.rel()), ctx: t.id(m.Context),
 		scheme: t.id(m.Scheme), dis: t.id(m.Disambiguator), anchor: t.id(m.AnchorKind), kinds: c.l.list(kinds),
 		suffixes: c.l.list(m.Suffixes), span: packSpan(m.Span), kind: mentionKindOf(m.Kind), tier: tier,
-		unique: m.Unique, literal: m.Literal}
+		unique: m.Unique, literal: m.Literal, hidden: m.Hidden}
 	switch m.Kind {
 	case MentionName:
-		cm.key = uint64(t.id(Fold(m.Text)))
+		cm.key = uint64(t.id(m.Text))
 	case MentionQualified:
 		cm.key = qualHash(m.Text)
 	case MentionMember:
@@ -1026,7 +1058,7 @@ func (l *Linker) rebuild(fs *fileState, k unitKey) *Fragment {
 	for _, d := range ff.decls {
 		f.Decls = append(f.Decls, Decl{Symbol: s(d.sym), Kind: DeclKind(t.str(d.kind)), Subkind: t.str(d.sub),
 			Name: t.str(d.name), Visibility: t.str(d.vis), Span: unpackSpan(d.span), Extent: unpackSpan(d.extent),
-			Parent: s(d.parent), Signature: ff.txt(d.sig), Doc: ff.txt(d.doc)})
+			Parent: s(d.parent), Signature: ff.txt(d.sig), Doc: ff.txt(d.doc), Partial: d.partial})
 	}
 	for _, r := range ff.refs {
 		f.Refs = append(f.Refs, Ref{From: s(r.from), To: s(r.to), Rel: t.str(r.rel), Span: unpackSpan(r.span),
@@ -1044,7 +1076,7 @@ func (l *Linker) rebuild(fs *fileState, k unitKey) *Fragment {
 		f.Mentions = append(f.Mentions, Mention{From: s(m.from), Kind: m.kind.kind(), Text: t.str(m.text), Rel: rel,
 			Span: unpackSpan(m.span), Context: t.str(m.ctx), Scheme: t.str(m.scheme), DeclKinds: kinds,
 			Disambiguator: t.str(m.dis), AnchorKind: t.str(m.anchor), Suffixes: l.lists[m.suffixes],
-			Unique: m.unique, Literal: m.literal})
+			Unique: m.unique, Literal: m.literal, Hidden: m.hidden})
 	}
 	for _, a := range ff.anchors {
 		f.Anchors = append(f.Anchors, AnchorFact{From: s(a.from), Kind: t.str(a.kind), Name: t.str(a.name),
@@ -1092,7 +1124,7 @@ func (l *Linker) settle() {
 		if d, _ := l.winner(&l.rd, s); d != nil {
 			after = d.kind
 			if before != 0 && before != after {
-				l.changed[dep(depName, uint64(d.fold))] = struct{}{}
+				l.changed[dep(depName, uint64(d.look))] = struct{}{}
 				l.changed[dep(depQual, d.qual)] = struct{}{}
 			}
 		}
@@ -1190,14 +1222,19 @@ func (l *Linker) contribute(fs *fileState, ff *fileFacts, d int32) {
 		if (before > 0) != (after > 0) {
 			l.flip(dep(depDeclared, uint64(dc.sym)), 0, 0, sign(d))
 		}
-		if dc.parent != 0 {
-			l.toRefs.add(dc.parent, d)
+		if dc.parent != 0 && l.toRefs.add(dc.parent, d) <= 0 {
+			l.orphans[dc.parent] = l.epoch
 		}
 		if dc.local {
 			continue
 		}
-		if l.byName.bump(uint64(dc.fold), dc.sym, d) {
-			l.flip(dep(depName, uint64(dc.fold)), dc.sym, dc.kind, sign(d))
+		reach := reachOf(l.strs.str(dc.vis))
+		if l.byName.bump(nameKey(dc.look, reach), dc.sym, d) {
+			l.flip(dep(depName, uint64(dc.look)), dc.sym, dc.kind^uint32(reach)<<30, sign(d))
+		}
+		if reach == reachFile {
+			// Which file declares it says who may name it: its move is a change of the name.
+			l.flip(dep(depName, uint64(dc.look)), fs.path, 0, sign(d))
 		}
 		if l.byQual.bump(dc.qual, dc.sym, d) {
 			l.flip(dep(depQual, dc.qual), dc.sym, dc.kind, sign(d))

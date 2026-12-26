@@ -74,7 +74,7 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 			args.Value("<TAG>", "Tag the image so over the manifest's", "-W", "--tag"),
 			args.Value("<PATH>", "Write the image as an archive instead of pushing it (here, else beside the member's outputs)", "-Z", "--tarball").WithFallback(""),
 			args.Value("<EXE>", "Load into this local container engine (when neither --registry nor --tarball)", "-X", "--engine"),
-			args.Flag("Sign the pushed image", "--sigstore"))
+			args.Flag("Refused: jk does not sign images yet", "--sigstore"))
 	}
 	if verb == "format" {
 		cmd.Options = append(cmd.Options, args.Flag("Report the sources that are not formatted, and fail; rewrite nothing", "--check"),

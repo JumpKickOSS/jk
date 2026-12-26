@@ -69,7 +69,9 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 	for _, f := range files {
 		rel := f
 		if filepath.IsAbs(f) {
-			if r, err := filepath.Rel(loc.Root, f); err == nil {
+			if r, ok := osfile.BelowReal(loc.Root, f); ok {
+				rel = r
+			} else if r, err := filepath.Rel(loc.Root, f); err == nil {
 				rel = r
 			}
 		}
@@ -84,7 +86,7 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, cod
 				abs = filepath.FromSlash(rel)
 			}
 			m := w.Member(w.MemberAt(filepath.Dir(abs)))
-			if m == nil || m.From == nil || within(filepath.Join(m.Dir, "target"), abs) {
+			if m == nil || m.From == nil || osfile.Holds(filepath.Join(m.Dir, "target"), abs) {
 				continue
 			}
 		} else {
@@ -431,7 +433,7 @@ func (p *Pipeline) includedRoots(w *workspace.Workspace) []string {
 	store := p.gitStore().Dir
 	var out []string
 	for _, m := range w.Members() {
-		if m.From == nil || within(store, m.From.Root) || slices.Contains(out, m.From.Root) {
+		if m.From == nil || osfile.Holds(store, m.From.Root) || slices.Contains(out, m.From.Root) {
 			continue
 		}
 		out = append(out, m.From.Root)

@@ -72,6 +72,7 @@ final class JavacGraphNames implements References.Names {
     private final Set<CompilationUnitTree> staticImportsRead = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<Element, String> globals = new HashMap<>();
     private final Map<Tree, Element> holders = new IdentityHashMap<>();
+    private final JavacForwards forwarded;
     private final Map<TypeElement, String[]> origins = new HashMap<>();
 
     JavacGraphNames(JavacTask task, Collected out) {
@@ -79,6 +80,7 @@ final class JavacGraphNames implements References.Names {
         this.trees = Trees.instance(task);
         this.elements = task.getElements();
         this.types = task.getTypes();
+        this.forwarded = new JavacForwards(elements, types);
         this.positions = trees.getSourcePositions();
         // Every unit javac enters has facts, if only its package: a package-info.java names
         // nothing, and without a fragment it stayed syntactic (231 files on jk's tree, every
@@ -598,6 +600,8 @@ final class JavacGraphNames implements References.Names {
         }
         switch (k) {
             case METHOD, CONSTRUCTOR -> {
+                ExecutableElement written = forwarded.written((ExecutableElement) el);
+                if (written != el) return symbol(ff, written);
                 Element owner = el.getEnclosingElement();
                 String head = owner == null ? null : symbol(ff, owner);
                 if (head == null) return null;
@@ -681,9 +685,9 @@ final class JavacGraphNames implements References.Names {
     }
 
     private String[] origin(TypeElement t) {
-        URI uri = classfile(t);
-        if (uri == null) return new String[] {"", "", ""};
-        String s = uri.toString();
+        FileObject file = classfile(t);
+        if (file == null) return new String[] {"", "", ""};
+        String s = file.toUri().toString();
         // The platform's classes: from jrt:/, or from ct.sym under --release; named by module.
         if (s.startsWith("jrt:/") || s.contains("ct.sym") || s.contains("/lib/modules")) {
             var module = elements.getModuleOf(t);
@@ -713,7 +717,7 @@ final class JavacGraphNames implements References.Names {
     private static @Nullable Field classfileField;
 
     /** Where javac read the class from (javac's ClassSymbol.classfile): a source, a class file, a jar entry. */
-    private static @Nullable URI classfile(TypeElement t) {
+    static @Nullable FileObject classfile(TypeElement t) {
         try {
             Field f = classfileField;
             if (f == null) {
@@ -721,7 +725,7 @@ final class JavacGraphNames implements References.Names {
                 classfileField = f;
             }
             Object fo = f.get(t);
-            return fo instanceof FileObject file ? file.toUri() : null;
+            return fo instanceof FileObject file ? file : null;
         } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }

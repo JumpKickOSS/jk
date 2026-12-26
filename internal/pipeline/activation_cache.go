@@ -509,7 +509,7 @@ func writeActivationCache(home string, c *ActivationCache, dir string) {
 			}
 		}
 	}
-	for d := dir; d != c.Root && within(c.Root, d); d = filepath.Dir(d) {
+	for d := dir; d != c.Root && osfile.Holds(c.Root, d); d = filepath.Dir(d) {
 		_ = os.Remove(activationCachePath(home, d))
 	}
 	if data, err := json.Marshal(c); err == nil {

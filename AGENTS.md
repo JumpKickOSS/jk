@@ -36,6 +36,8 @@ reaches) now lives here, in `packs/java/jvm`, and changes here.
    flags of your own (`TestEveryLaunchIsHere` refuses it; `internal/proc/console.go` says why).
 6. **Tests.** Every package has table-driven tests. Behaviour ported from Java carries the cases
    its Java tests cover. Tests use `t.TempDir()`, never a real home directory, and no network.
+   Nothing exists for a test alone: `scripts/ci/deadcode` refuses a new Go function no executable
+   reaches, and its allow list only shrinks.
 7. **Scratch space** is `/var/tmp`, never `/tmp`: one folder a task, `/var/tmp/jk/<who>-<what>/`,
    removed when the task ends. **The three-day rule**: a home, cache, seed or build folder there goes
    three days after its last use, unless renewed on that host. What you still need, renew
@@ -60,6 +62,12 @@ reaches) now lives here, in `packs/java/jvm`, and changes here.
     quota. Copy `packs/java/lib`, `plugins/` and `describe.json` (git-ignored) into a new
     worktree, or the Java tests skip. A full-tree build or self-host test takes
     `flock /var/tmp/jkd-selfhost.lock` around `go test`, never around a daemon left running.
+
+11. **An error is not "not there".** Only the error that says so (`fs.ErrNotExist`,
+    `NoSuchFileException`) means a thing is absent; any other is returned or said. Example:
+    `b, err := os.ReadFile(lock); if err != nil { return nil }` takes a lock it may not read for no
+    lock and resolves anew; write `if errors.Is(err, fs.ErrNotExist) { return nil, nil }`, then
+    `if err != nil { return nil, err }`.
 
 ## Before 1.0: no backwards compatibility
 
@@ -103,8 +111,8 @@ One exception, the owner's: two jk versions may share a home (CI runs the releas
 chooses beside the installed one). Neither reads the other's records and neither deletes them while
 they are in use. The code it covers, and no more: the record format in an action's key
 (`internal/action/key.go`, `Build`), the prune that leaves another version's record and the blobs it
-spells until it is unused (`internal/action/prune.go`, `otherFormat` and `spelledDigests`), and a
-kept file's name (`internal/pack/keep.go`, `keepName`).
+spells until it is unused for three days (`internal/action/prune.go`, `otherFormat` and
+`spelledDigests`), and a kept file's name (`internal/pack/keep.go`, `keepName`).
 
 ## Output: three audiences
 
@@ -177,7 +185,7 @@ macOS have no performance limits yet.
 | `internal/sched`, `internal/proc` | Action DAG scheduler; process launch, leases, containment, admission |
 | `internal/toolchain` | Toolchain store: discover, pin, download, verify, install |
 | `internal/workspace` | `jk.toml` (format: `docs/manifest.md`), workspace and member discovery, configuration layers |
-| `internal/graph` | Code graph: ids, spans, nodes, edges, grades, fragments, linker, snapshot; `query` (usages, find, outline, impact), `extract/syntactic` (tree-sitter), `extract/envconfig` (env and config anchors), `extract/outline` (the outline tier: the file formats' scanners), `extract/templates` (template expressions' member names) |
+| `internal/graph` | Code graph: ids, spans, nodes, edges, grades, fragments, linker, snapshot; `query` (usages, find, outline, impact), `textuse` (names in strings), `extract/syntactic` (tree-sitter), `extract/envconfig` (env and config anchors), `extract/outline` (the outline tier: the file formats' scanners), `extract/templates` (template expressions' member names) |
 | `internal/srctree` | A project's files as jk shows them: the ignore files' rules, and the read-only, root-confined tree the file routes serve |
 | `internal/graphsvc` | The graph per workspace in jkd: walk, CAS-cached fragments, exact passes through the packs, snapshot, incremental refresh |
 | `internal/graphapi` | The `graph/*` client methods over a graph (query results in wire form) |
@@ -186,7 +194,7 @@ macOS have no performance limits yet.
 | `internal/term`, `internal/tui`, `internal/cli/args`, `internal/cli/output` | Terminal layer; rendering of job events; argument parsing and dispatch; output-mode selection |
 | `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests) |
 | `packs/node` | The node pack, hosted in jkd as the Go pack is: npm's install, build and test scripts as keyed actions on a Node from discovery or jk's store (catalog from nodejs.org's index), JUnit reports, `jk run` of Node servers; the first slice of the TypeScript/JavaScript harness (`docs/design/typescript.md`) |
-| `packs/java/jvm` | The Java pack's JVM source: the 45 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the released jk `packs/java/build-jk.sha256` pins, no `.go` file in it |
+| `packs/java/jvm` | The Java pack's JVM source: the 44 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the released jk `packs/java/build-jk.sha256` pins, no `.go` file in it |
 | `scripts/dev` | Tools for whoever works on jk: `scratch.sh`, the three-day rule for `/var/tmp` (rule 7) |
 | `e2e` | Go tests driving the real `jk` binary, client and daemon (fixtures, this repository; `BENCH.md`) |
 | `docs/spikes/` | Measured answers to the open questions in the plan |

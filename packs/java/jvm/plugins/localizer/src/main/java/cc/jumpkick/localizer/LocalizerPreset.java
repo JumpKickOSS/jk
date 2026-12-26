@@ -62,18 +62,12 @@ public final class LocalizerPreset implements Plugin, BuildExtension {
             inputs.add(dir + "/**/" + mask);
             args.add("${module.dir}/" + dir);
         }
-        return new GeneratorEntry(
-                "localizer",
-                TOOL,
-                TOOL_COORDINATE,
-                LocalizerMain.class.getName(),
-                inputs,
-                null,
-                args,
-                GeneratorEntry.Contribution.SOURCES,
-                "generated/localizer",
-                classpath,
-                List.of(),
-                null);
+        return GeneratorEntry.named("localizer")
+                .tool(TOOL, TOOL_COORDINATE)
+                .main(LocalizerMain.class.getName())
+                .inputs(inputs)
+                .args(args)
+                .classpath(classpath)
+                .build();
     }
 }

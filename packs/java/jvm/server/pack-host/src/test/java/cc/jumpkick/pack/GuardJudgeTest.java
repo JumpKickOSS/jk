@@ -257,8 +257,9 @@ class GuardJudgeTest {
 
     @Test
     void aFreezeOfARuleNoLaneJudgesIsAnError() throws Exception {
-        rules("[guards.jar-cap]\nkind = \"output\"\nmetric = \"jar-size\"\nmax = 10\nwhy = \"w\"\nbaseline = true\n");
-        Ran frozen = freeze("jar-cap");
+        rules("[guards.no-trailers]\nkind = \"commit\"\npattern = \"X-By\"\ninstead = \"none\"\nwhy = \"w\"\n"
+                + "baseline = true\n");
+        Ran frozen = freeze("no-trailers");
         assertThat(frozen.outcome().status()).isEqualTo("failed");
         assertThat(GuardsPresence.baselineFile(root)).doesNotExist();
     }

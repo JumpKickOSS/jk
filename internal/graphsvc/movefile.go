@@ -31,9 +31,9 @@ func (s *Service) OwnerOf(ctx context.Context, dir, p string) (FileOwner, error)
 		return FileOwner{}, err
 	}
 	out := FileOwner{Root: w.Root, Members: w.Members}
-	d, taken := takerOf(w, p)
+	d, taken := w.takerOf(p)
 	if !taken {
-		d = memberOf(w.Members, p)
+		d = w.memberOf(p)
 	}
 	out.Member = d
 	i := slices.IndexFunc(w.Members, func(m Member) bool { return cleanDir(m.Dir) == d })

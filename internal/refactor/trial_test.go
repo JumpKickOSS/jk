@@ -147,7 +147,7 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 				t.Fatal(err)
 			}
 			jobs := &scriptedJobs{script: c.tests}
-			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
 			var takes [][]Candidate
 			tr := trial{r: tools.RefactorRequest{Address: "Col.read", To: "value", Check: c.check}, root: root,
 				members: []graphsvc.Member{{Dir: "."}}, edits: planned, cands: c.cands,
@@ -237,7 +237,7 @@ func TestAttemptRunsTestsOnlyWhereTheProofIsShort(t *testing.T) {
 				t.Fatal(err)
 			}
 			jobs := &scriptedJobs{}
-			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
 			r := tools.RefactorRequest{Op: c.op, Address: "Col.read", To: "value", Check: c.check}
 			move := c.op == "rename:move"
 			if move {
@@ -286,8 +286,7 @@ func TestWideChangeRecordNamesEveryFile(t *testing.T) {
 				edits[p] = []Edit{{Path: p, Span: graph.SpanOn(1, 1, 5), Old: "read", New: "value"}}
 			}
 			jobs := &scriptedJobs{}
-			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
-			e.rec = &record{}
+			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
 			out, err := e.attempt(context.Background(), trial{r: tools.RefactorRequest{Address: "Col.read", To: "value"}, root: root,
 				members: []graphsvc.Member{{Dir: "."}}, edits: edits,
 				prove: func(context.Context, map[string][]Edit, []Candidate) (proof, error) {
@@ -353,8 +352,7 @@ func TestAnswerRecord(t *testing.T) {
 		}, "/w", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := New(Config{StateDir: tc.state(t)})
-			e.rec = &record{}
+			e := New(Config{StateDir: tc.state(t)}).newCall()
 			e.rec.add(cut[0], cut[1:])
 			res := tools.RefactorResult{Text: "Renamed Col.read to value.\n", Root: tc.root}
 			e.attachRecord(&res, req, at)
@@ -379,10 +377,9 @@ func TestAnswerRecord(t *testing.T) {
 		})
 	}
 	t.Run("one file per answer, the newest 20 kept", func(t *testing.T) {
-		e := New(Config{StateDir: t.TempDir()})
+		e := New(Config{StateDir: t.TempDir()}).newCall()
 		var paths []string
 		for i := range 25 {
-			e.rec = &record{}
 			e.rec.add(cut[0], []string{fmt.Sprintf("src/f%d.ts:1", i)})
 			res := tools.RefactorResult{Text: "x", Root: "/w"}
 			e.attachRecord(&res, req, at.Add(time.Duration(i)*time.Second))
@@ -404,9 +401,8 @@ func TestAnswerRecord(t *testing.T) {
 		}
 	})
 	t.Run("the clock set back: the file just named is kept", func(t *testing.T) {
-		e := New(Config{StateDir: t.TempDir()})
+		e := New(Config{StateDir: t.TempDir()}).newCall()
 		write := func(when time.Time) string {
-			e.rec = &record{}
 			e.rec.add(cut[0], cut[1:])
 			res := tools.RefactorResult{Text: "x", Root: "/w"}
 			e.attachRecord(&res, req, when)
@@ -425,8 +421,7 @@ func TestAnswerRecord(t *testing.T) {
 		}
 	})
 	t.Run("a change of parameters: its parameters in the first line", func(t *testing.T) {
-		e := New(Config{StateDir: t.TempDir()})
-		e.rec = &record{}
+		e := New(Config{StateDir: t.TempDir()}).newCall()
 		e.rec.add(cut[0], cut[1:])
 		res := tools.RefactorResult{Text: "x", Root: "/w"}
 		e.attachRecord(&res, tools.RefactorRequest{Op: "signature", Address: "inv.Inv.Reserve", Params: []string{"...", `reason string <- "auto"`}}, at)
@@ -484,7 +479,7 @@ func TestNotChecked(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			jobs := &checkJobs{t: t, run: tc.job}
-			e := New(Config{CheckSteps: tc.steps, CheckKinds: kinds, Jobs: jobs, Journal: checkJournal{run: tc.job, diags: tc.diags}})
+			e := New(Config{CheckSteps: tc.steps, CheckKinds: kinds, Jobs: jobs, Journal: checkJournal{run: tc.job, diags: tc.diags}}).newCall()
 			e.proved = map[int64][]string{3: {"app"}}
 			r := tools.RefactorRequest{Dir: "/w", Check: tc.check}
 			// Every proof words its build so (buildPassed): rename, move, a file's and a type's.
@@ -559,12 +554,80 @@ func TestFindingsSaidByRealPath(t *testing.T) {
 		{"edited under the real path, found under the link", real, filepath.Join(link, "a.go")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := New(Config{})
-			e.wrote = []*undoRec{{root: tc.root, Files: []undoFile{{Path: "a.go"}}}}
+			e := New(Config{}).newCall()
+			e.wrote = []*undoRec{{Root: tc.root, Files: []undoFile{{Path: "a.go", To: "a.go"}}}}
 			run := tools.Run{Findings: []tools.Finding{{File: tc.file, Line: 3, Message: "unreachable code"}, {File: filepath.Join(real, "b.go"), Line: 1, Message: "x"}}}
 			if got, want := e.findingsSaid(run), "1 finding in a file this change edited, a.go:3 unreachable code; 1 in a file this change did not edit"; got != want {
 				t.Errorf("got %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// A file someone saves while a proven change's tests run is never undone to try the candidates: the
+// planned edits stay, and the answer says the candidates were not tried. Saved while the proof
+// runs, and the proof failing, it is left, no second attempt is made, and the answer names it and
+// where its text before is.
+func TestAttemptKeepsWhatIsSavedMeanwhile(t *testing.T) {
+	planned := map[string][]Edit{"a.ts": {{Path: "a.ts", Span: graph.SpanOn(1, 1, 5), Old: "read", New: "value"}}}
+	cands := []Candidate{{ID: "c1", Path: "a.ts", Span: graph.SpanOn(1, 12, 16), Grade: graph.Inferred, Old: "read", New: "value"}}
+	for _, tc := range []struct {
+		name   string
+		proof  proof
+		want   string
+		refuse bool
+	}{
+		{"the tests fail", proof{ok: true, checked: "build #9 passed"}, "Not tried with the 1 use matched by name only too, as a.ts changed while the tests ran.", false},
+		{"the proof fails", proof{fail: failure{why: "after the edits the build failed"}}, "so every file was restored but a.ts (it changed since), left as it was found; the text of each file before the edits is in ", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{"a.ts": "read(); x[\"read\"]\n"})
+			save := func() { writeFiles(t, root, map[string]string{"a.ts": "my new work\n"}) }
+			jobs := &scriptedJobs{script: []testRun{{status: "failed", failed: []string{"svc#TestLoad"}, total: 3}}}
+			e := New(Config{Jobs: &savingJobs{jobs, save}, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
+			proofs := 0
+			out, err := e.attempt(context.Background(), trial{r: tools.RefactorRequest{Address: "Col.read", To: "value", Check: true}, root: root,
+				members: []graphsvc.Member{{Dir: "."}}, edits: planned, cands: cands,
+				prove: func(context.Context, map[string][]Edit, []Candidate) (proof, error) {
+					proofs++
+					if !tc.proof.ok {
+						save()
+					}
+					return tc.proof, nil
+				}})
+			text := out.dropped
+			var r *refusal
+			if errors.As(err, &r) {
+				text = r.msg
+			}
+			if (err != nil) != tc.refuse || !strings.Contains(text, tc.want) {
+				t.Errorf("answered %v %q, want %q", err, text, tc.want)
+			}
+			if got := readTree(t, root, "a.ts"); got != "my new work\n" || proofs != 1 {
+				t.Errorf("a.ts %q after %d proofs", got, proofs)
+			}
+		})
+	}
+}
+
+// A refactoring jkd was killed in is put back by the next one asked in its workspace, whose answer
+// starts by saying so, a refusal's too.
+func TestRefactorRecoversFirst(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"a.ts": "read()\n"})
+	e := New(Config{Graphs: &moveGraphs{root: root}, Jobs: &scriptedJobs{}, Journal: verdictJournal{}, StateDir: t.TempDir()})
+	if _, err := (writer{}).write(root, e.stateDir(root), []fileChange{{path: "a.ts", to: "a.ts", old: []byte("read()\n"), text: []byte("value()\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: "file:none.ts", To: "x.ts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(res.Text, "An earlier refactoring, started ") || !strings.Contains(res.Text, "its 1 file was put back as before it: a.ts.") || !strings.Contains(res.Text, "\nNothing was moved: ") {
+		t.Errorf("answered %s", res.Text)
+	}
+	if got := readTree(t, root, "a.ts"); got != "read()\n" {
+		t.Errorf("a.ts %q", got)
 	}
 }

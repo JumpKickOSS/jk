@@ -8,7 +8,7 @@ jkd keeps a graph of the workspace: declarations, references between them, files
 | Shell | MCP | Answers |
 |---|---|---|
 | `jk code usages X` (`-t` transitive, `-L` max hops) | `usages(address=X)` | Every use of a symbol or anchor, and whether that list is complete |
-| `jk code find 'Glob*'` (`-t` kind, `-p` visibility, `-E` extends, `-I` implements, `-A` annotated) | `find`\* | Declarations whose name matches a glob |
+| `jk code find 'Glob*'` (`-t` kind, `-p` visibility, `-E` extends, `-I` implements, `-A` annotated) | `find`\* | Declarations whose name matches a glob. `-E` and `-I` take every type below the one named, at any depth, and with a member's name or `-t method` the members of those types; a class is extended, an interface implemented |
 | `jk code read X` (`--view content\|structure\|headline`, `--budget`) | `read`\* | A symbol's source instead of the whole file, ending with the file's `sha` |
 | `jk code query "…"` (`--budget`) | `query`\* | A question answered from the graph in a token budget |
 | `jk code outline <file>` | | A file's declarations and the anchors it names |
@@ -16,6 +16,10 @@ jkd keeps a graph of the workspace: declarations, references between them, files
 | `jk code status` (`--refresh`) | | The graph: files, tiers, last index and refresh |
 
 \* off the default MCP tool list; `skill(tool=…)` is its card and says how to run it.
+
+A type no code uses may still be named in a string (`Class.forName("shop.Inventory")`, a message):
+its usages list those places in the workspace's code, which nothing checks. Configuration files are
+not searched for them.
 
 A usages answer past its budget (2,000 tokens unless `--budget` / `token_budget` says) lists every
 file first, each with its count of sites and their lines while they fit, main sources before tests,
@@ -104,6 +108,13 @@ question about; a question there indexes it, and later CI builds keep it fresh.
 
 ## Refactoring
 
+A refactoring writes all its files or none (`internal/refactor/writer.go`). A file that changed
+since the graph read it, a read-only one or a symbolic link refuses it, by name, with nothing
+written. A file you save while the check build runs is never written over: when the build fails, the
+others are restored, and the answer names yours and the directory that keeps the text of each before
+the edits. If jk is killed on the way, the next refactoring in the workspace first puts the files
+back and says so.
+
 Edits proven by a rebuild, or undone: `jk code rename`, `delete`, `move` (a static member),
 `pull-up`. MCP `rename`, `delete`\*, `move`\*, `pull_up`\*. A file moves by `rename` of
 `file:<path>` to its new path, a directory, or (Go, Java) a package's name (`example.com/shop/stock`,
@@ -187,7 +198,9 @@ A declaration is the file's language's. One written in another language's form (
 says how it was read (`Read "ctx: context.Context" as "ctx context.Context"`); one that reads two
 ways (`Count n` in TypeScript) is refused with both, and the call to make.
 
-An old parameter no item names is removed, with its argument at every call. The function's
+An old parameter no item names is removed, with its argument at every call; an argument that may do
+something when evaluated (a call, an increment) and is now evaluated no more, or more than once, is
+named in the answer. The function's
 overrides and implementations (an interface method and the methods that implement or satisfy it)
 change with it, and every call of any of them. A use that is no call it can rewrite is not edited
 and is listed as not done: the function passed or assigned as a value, a call through `call`,
@@ -218,11 +231,24 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   wrote, and an edited file is unread until the next build; Scala has none. A Groovy field another
   member's compile does not write is still graded `inferred` unless it is `final`: the other
   compiles' facts are not checked for writes of it.
+- **Kotlin** compiles some uses away, and the answer says so. A call of an `inline` function is
+  copied into its caller, a `const val`'s value into its reader, and a `@JvmName` function has another
+  name in its classes: no answer about one says complete, a call that left a marker is listed by
+  name, and `jk code delete` refuses one. An operator (`a[i]`, `a + b`) and a delegated property's
+  `getValue` are listed on their line as `inferred`. Calls with default arguments, of extension
+  functions, with value-class parameters and of accessors are exact. A Java constant that Kotlin
+  reads is copied too: its readers are found by the name the source writes and listed as
+  `inferred`, so an answer about a constant Kotlin may read is not complete.
+- **An inherited member** used through a subclass, in Kotlin, Groovy or Java, is a use of the class
+  or interface that declares it, the nearest one up the supertypes, as the JVM resolves it; a method
+  the compiler wrote only to pass a call on (`by`, `@Delegate`, a trait's, an interface's default)
+  is read as what it passes the call to.
 - **Anchors**: routes come from OpenAPI documents and from the calls in code that register or
-  request them, but one registered or requested through a helper function can be missed; tables and
-  columns come only from SQL files (`packs/sql`), ports only from manifests, compose files and
-  container build files. JSON and bean properties are not extracted (`docs/plan.md`, Phase 4). A
-  field's or type's anchors are not shown in its usages.
+  request them, helper functions followed: a Go route helper in the file that calls it, a client's
+  wrapper across files. A Go helper another file declares, and one held in an object or passed as a
+  value, can be missed; tables and columns come only from SQL files (`packs/sql`), ports only from
+  manifests, compose files and container build files. JSON and bean properties are not extracted
+  (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown in its usages.
 - Affected tests for Java from exact facts and test-read records are not done; `build/affected`
   answers from the graph's impact.
 - Coverage is not by module: one Go file with type errors anywhere makes every Go answer not
@@ -230,6 +256,5 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
 - Interface calls more than one level up are not followed for Go.
 - After a one-file body edit, the edited file is syntactic until the next build, and exact uses in
   other files can drop out of the answer (`e2e/BENCH.md`, "Graph creation": 43 of 881 sites).
-- On jk's own tree no answer ever says complete (606 files no build compiles).
 - No ranked text search, no SCIP import or export, no LSP served outward (phase 2).
 - jkd holds 143–530 MiB with a graph loaded, against a 200 MiB target.

@@ -43,6 +43,15 @@ final class LangSource {
     final Set<Tok> claimed = new HashSet<>();
     final Map<String, Integer> cursor = new HashMap<>();
 
+    /** The targets bound by the compiler, each with the span it is bound at. */
+    private final Set<String> bound = new HashSet<>();
+
+    /** A Kotlin function's {@code @JvmName}: the name its classes have, and what stands before it. */
+    private static final Pattern JVM_NAME = Pattern.compile("@JvmName\\s*\\(\\s*\"([^\"$]+)\"\\s*\\)");
+
+    /** The functions compiled under another name ({@code @JvmName}), by that name: the token each is declared by. */
+    final Map<String, Tok> renamed = new HashMap<>();
+
     LangSource(String rel, String text, String digest) {
         this.rel = rel;
         this.text = text;
@@ -56,6 +65,18 @@ final class LangSource {
         for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '\n') starts.add(i + 1);
         lineStarts = starts.stream().mapToInt(Integer::intValue).toArray();
         tokenize();
+        if (kotlin) renamed();
+    }
+
+    private void renamed() {
+        Matcher m = JVM_NAME.matcher(text);
+        while (m.find()) {
+            if (code.charAt(m.start()) != '@') continue; // in a comment
+            Tok t = toks.stream().filter(x -> x.start > m.end()).findFirst().orElse(null);
+            while (t != null && !t.text.equals("fun") && t.index + 1 < toks.size()) t = toks.get(t.index + 1);
+            while (t != null && after(t.end) != '(') t = t.index + 1 < toks.size() ? toks.get(t.index + 1) : null;
+            if (t != null) renamed.putIfAbsent(m.group(1), t);
+        }
     }
 
     int lines() {
@@ -160,6 +181,7 @@ final class LangSource {
 
     /** A reference from {@code from} (null: the file) to {@code to}, at {@code span}. */
     void ref(@Nullable String from, String to, String rel, String span, @Nullable String ctx, @Nullable String grade) {
+        if (grade == null) bound.add(to + "\0" + span);
         JsonFields r = JsonFields.object();
         if (from != null) r.number("from", sym(from));
         refs.add(r.number("to", sym(to))
@@ -170,17 +192,41 @@ final class LangSource {
                 .finish());
     }
 
-    /** A dynamic call of a method named {@code name} with no receiver the compiler knew: the linker grades it. */
-    void dynamicCall(@Nullable String from, String name, String span) {
+    /** Whether the compiled code refers to {@code to} at {@code span}. */
+    boolean bound(String to, String span) {
+        return bound.contains(to + "\0" + span);
+    }
+
+    /** A read of some constant named {@code name}, its class unknown ({@code ctx} says why): every one is a lead. */
+    void namedConstant(@Nullable String from, String name, String span, String ctx) {
+        JsonFields m = JsonFields.object();
+        if (from != null) m.number("from", sym(from));
+        mentions.add(m.string("kind", "name")
+                .string("text", name)
+                .string("rel", "read")
+                .token("span", span)
+                .string("ctx", ctx)
+                .string("scheme", "java")
+                .array("kinds", List.of("constant"))
+                .finish());
+    }
+
+    /**
+     * A call of a method named {@code name} whose declaration the compiled code does not show ({@code
+     * ctx} says why): the linker finds it by name and grades it. {@code hidden}: whatever its
+     * visibility, since nothing checked it.
+     */
+    void namedCall(@Nullable String from, String name, String span, String ctx, boolean hidden) {
         JsonFields m = JsonFields.object();
         if (from != null) m.number("from", sym(from));
         mentions.add(m.string("kind", "name")
                 .string("text", name)
                 .string("rel", "call")
                 .token("span", span)
-                .string("ctx", LangCodeRefs.DYNAMIC)
+                .string("ctx", ctx)
                 .string("scheme", "java")
                 .bool("unique", true)
+                .token("hidden", Boolean.toString(hidden))
                 .finish());
     }
 

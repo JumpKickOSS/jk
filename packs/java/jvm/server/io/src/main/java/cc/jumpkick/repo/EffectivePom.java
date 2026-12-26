@@ -56,8 +56,8 @@ public record EffectivePom(
          * property reaches the import.
          */
         List<Pom.Dep> inheritedImports,
-        /** One sentence per profile of this POM and its parents left out because only some machines activate it. */
-        List<String> unreadProfiles) {
+        /** The profiles of this POM and its parents left out because only some machines activate them. */
+        List<Pom.UnreadProfile> unreadProfiles) {
 
     /** A POM whose managed entries are all its own, inherited as they are, and that declares no relocation. */
     public EffectivePom(

@@ -23,7 +23,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -48,6 +48,15 @@ public final class QuarkusAugmentMain {
 
     /** The prefix of every line this fork writes about itself; the plugin keeps those lines when it fails. */
     static final String LOG_PREFIX = "jk-quarkus-augment";
+
+    /** The property that carries {@code [java.quarkus] package}, a value the plugin's schema admits, to this fork. */
+    static final String PACKAGE_TYPE = "jk.quarkus.package.type";
+
+    /** The {@code package} of one self-contained runner jar; the other is Quarkus's fast-jar tree. */
+    private static final String UBER_JAR = "uber-jar";
+
+    /** The runner of an uber-jar package, in the directory this fork is given to write. */
+    static final String UBER_JAR_FILE = "quarkus-uber.jar";
 
     public static void main(String[] args) throws Exception {
 
@@ -111,7 +120,7 @@ public final class QuarkusAugmentMain {
         // Platform properties + descriptor (required for config expansion + alignment checks).
         injectPlatform(model, quarkusVersion, platformProps, offline);
 
-        String packageType = normalizePackageType(System.getProperty("jk.quarkus.package.type", "fast-jar"));
+        String packageType = Objects.requireNonNull(System.getProperty(PACKAGE_TYPE), PACKAGE_TYPE);
         // Native: ask Quarkus to augment for the closed world and write the source jar plus the
         // native-image argument list it computed, without invoking native-image. jk owns that
         // invocation — its own GraalVM toolchain, progress and action cache — and Quarkus owns
@@ -125,12 +134,12 @@ public final class QuarkusAugmentMain {
             publishNativeSources(augmentOut, Path.of(nativeSourcesOut));
         }
 
-        if ("uber-jar".equals(packageType)) {
+        if (UBER_JAR.equals(packageType)) {
             Path uber = findProducedUberJar(augmentOut, producedJar);
             if (uber == null || !Files.isRegularFile(uber)) {
                 throw new IllegalStateException("uber-jar not produced under " + augmentOut);
             }
-            Path dest = targetDir.resolve("quarkus-uber.jar");
+            Path dest = targetDir.resolve(UBER_JAR_FILE);
             Files.copy(uber, dest, StandardCopyOption.REPLACE_EXISTING);
             System.out.println(LOG_PREFIX + ": " + dest);
             PathUtil.deleteRecursively(scratch);
@@ -216,7 +225,7 @@ public final class QuarkusAugmentMain {
 
         System.err.println(logPrefix + ": resolving ApplicationModel (direct=" + direct.size() + " workspaceDeps="
                 + workspaceDeps + ")…");
-        // Bootstrap 3.38+: (app, directDeps, excludedArtifacts, managingProject, reloadableModules).
+        // (app, directDeps, excludedArtifacts, managingProject, reloadableModules).
         // Quarkus decides the deployment closure (build-time only); the lock pins its files and
         // owns what ships.
         var model = LockedAppModel.enforce(
@@ -330,15 +339,6 @@ public final class QuarkusAugmentMain {
         copyTree(layoutRoot, destApp);
         Files.copy(runJar, targetDir.resolve("quarkus-run.jar"), StandardCopyOption.REPLACE_EXISTING);
         System.out.println(LOG_PREFIX + ": " + targetDir.resolve("quarkus-run.jar"));
-    }
-
-    private static String normalizePackageType(String raw) {
-        if (raw == null || raw.isBlank()) return "fast-jar";
-        String t = raw.trim().toLowerCase(Locale.ROOT);
-        if ("uber-jar".equals(t) || "uberjar".equals(t) || "uber".equals(t) || "fat-jar".equals(t)) {
-            return "uber-jar";
-        }
-        return "fast-jar";
     }
 
     private static @Nullable Path findProducedUberJar(Path augmentOut, @Nullable Path producedJar) throws IOException {

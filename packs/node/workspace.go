@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -140,7 +141,7 @@ func expandWorkspaces(root string, patterns []string) []string {
 // that hold a package.json.
 func walkPackages(root, rel string, segs []string, found *[]string) {
 	if len(segs) == 0 {
-		if rel != "" && isFile(filepath.Join(root, filepath.FromSlash(rel), filePackageJSON)) {
+		if rel != "" && osfile.IsFile(filepath.Join(root, filepath.FromSlash(rel), filePackageJSON)) {
 			*found = append(*found, rel)
 		}
 		return
@@ -205,7 +206,7 @@ func matchSegments(pat, p []string) bool {
 // declaresWorkspace reports whether dir is a workspace root: a pnpm-workspace.yaml, or a
 // package.json naming workspaces.
 func declaresWorkspace(dir string) bool {
-	if isFile(filepath.Join(dir, fileWorkspacePnpm)) {
+	if osfile.IsFile(filepath.Join(dir, fileWorkspacePnpm)) {
 		return true
 	}
 	pj, err := readPackageJSON(dir)
@@ -218,23 +219,17 @@ func declaresWorkspace(dir string) bool {
 func installRootDir(dir, root string) string {
 	for d := dir; ; d = filepath.Dir(d) {
 		for _, l := range lockFiles {
-			if isFile(filepath.Join(d, l.file)) {
+			if osfile.IsFile(filepath.Join(d, l.file)) {
 				return d
 			}
 		}
 		if declaresWorkspace(d) {
 			return d
 		}
-		if root == "" || d == root || !within(d, root) || filepath.Dir(d) == d {
+		if root == "" || d == root || !osfile.Holds(root, d) || filepath.Dir(d) == d {
 			return ""
 		}
 	}
-}
-
-// within reports whether dir is base or below it.
-func within(dir, base string) bool {
-	rel, err := filepath.Rel(base, dir)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 // placeInWorkspace sets where m's packages are installed and the workspace members it builds
@@ -264,7 +259,7 @@ func (p *Pack) placeInWorkspace(m *member, in protocol.MemberReadParams) (depend
 		if w.Member == in.Member {
 			continue
 		}
-		if m.installer == m.id && within(w.Dir, in.Dir) && isFile(filepath.Join(w.Dir, filePackageJSON)) && filepath.Clean(installRootDir(w.Dir, in.Root)) == filepath.Clean(in.Dir) {
+		if m.installer == m.id && osfile.Holds(in.Dir, w.Dir) && osfile.IsFile(filepath.Join(w.Dir, filePackageJSON)) && filepath.Clean(installRootDir(w.Dir, in.Root)) == filepath.Clean(in.Dir) {
 			rel, _ := filepath.Rel(in.Dir, w.Dir)
 			m.installs = append(m.installs, filepath.ToSlash(rel))
 		}

@@ -3,7 +3,6 @@ package cc.jumpkick.format;
 
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.PathUtil;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -79,7 +78,6 @@ final class FormatStampCache {
         this.timeoutIndex = root.resolve(configKey + TIMEOUT_SUFFIX);
         load();
         loadTimeouts();
-        sweepResidue(root);
     }
 
     /**
@@ -221,30 +219,6 @@ final class FormatStampCache {
             }
         } catch (IOException | RuntimeException ignored) {
             // No index yet, or an unreadable one: start empty and refill.
-        }
-    }
-
-    /**
-     * Remove anything in the tier that is not an index file.
-     *
-     * <p>Residue includes a sharded {@code <aa>/<bb>/<60-hex>} tree nothing reads; retention ranks
-     * the tier by mtime, so leftover entries would sit for a week and stay invisible to every byte
-     * report. One {@code list} of a directory that normally holds a handful of index files.
-     *
-     * <p>Other configurations' indexes are kept — several coexist here, one per configuration a
-     * workspace formats with, so two workers sweeping concurrently cannot delete each other's, nor what one is writing.
-     */
-    private static void sweepResidue(Path root) {
-        try {
-            List<Path> residue = new ArrayList<>();
-            PathUtil.forEachChild(root, (p, attrs) -> {
-                String name = p.getFileName().toString();
-                boolean index = name.endsWith(INDEX_SUFFIX) || name.endsWith(TIMEOUT_SUFFIX);
-                return attrs.isRegularFile() && index || AtomicWrites.inFlightTarget(p) != null || residue.add(p);
-            });
-            residue.forEach(PathUtil::deleteRecursively);
-        } catch (IOException | RuntimeException ignored) {
-            // Housekeeping, never load-bearing.
         }
     }
 

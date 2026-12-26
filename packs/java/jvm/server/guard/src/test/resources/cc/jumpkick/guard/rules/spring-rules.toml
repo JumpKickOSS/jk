@@ -64,12 +64,6 @@ java         = ">=21"
 repositories = { only = ["central", "corp-nexus"] }
 why          = "one JDK floor; no artifact from an unvetted repository"
 
-[guards.containers-are-integration]
-kind  = "tiers"
-uses  = ["org.testcontainers.**", "org.springframework.boot.test.context.SpringBootTest"]
-suite = "integration"
-why   = "a Docker daemon is not a unit-test dependency"
-
 [guards.file-size]
 kind     = "metric"
 measure  = "lines"
@@ -77,13 +71,13 @@ cap      = { java = 800, kt = 600 }
 baseline = true
 why      = "a file that no longer fits a context window no longer fits a reviewer"
 
-[guards.coverage-floor]
+[guards.module-floor]
 kind    = "metric"
-measure = "coverage.line"
+measure = "lines"
 per     = "module"
-min     = 0.80
+min     = 10
 allow   = [{ in = "generated-*", reason = "codegen modules" }]
-why     = "a module under 80 % has untested branches nobody can name"
+why     = "a module this small belongs in its neighbour"
 
 [guards.no-todo-without-owner]
 kind    = "text"

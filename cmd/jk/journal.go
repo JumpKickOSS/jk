@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -301,7 +302,7 @@ func (c *client) cmdHistoryShow(ctx context.Context, inv *args.Invocation) int {
 	if o := origin(rec.Trigger, rec.Session); o != "" {
 		lines = append(lines, "  trigger:  "+o)
 	}
-	lines = append(lines, "  project:  "+runLabel(rec.Dir, rec.Workspace), "  dir:      "+firstNonEmpty(rec.Dir, rec.Workspace))
+	lines = append(lines, "  project:  "+runLabel(rec.Dir, rec.Workspace), "  dir:      "+cmp.Or(rec.Dir, rec.Workspace))
 	if rec.Commit != "" {
 		lines = append(lines, "  commit:   "+rec.Commit)
 	}
@@ -326,7 +327,7 @@ func (c *client) cmdHistoryShow(ctx context.Context, inv *args.Invocation) int {
 	if len(rec.Members) > 0 {
 		lines = append(lines, "Members:")
 		for _, m := range rec.Members {
-			lines = append(lines, "  "+memberGlyph(t, m.Status)+" "+firstNonEmpty(m.Name, m.Member)+"  "+historyDuration(m.DurationMs))
+			lines = append(lines, "  "+memberGlyph(t, m.Status)+" "+cmp.Or(m.Name, m.Member)+"  "+historyDuration(m.DurationMs))
 		}
 		lines = append(lines, "Steps:")
 		for _, m := range rec.Members {
@@ -335,7 +336,7 @@ func (c *client) cmdHistoryShow(ctx context.Context, inv *args.Invocation) int {
 				if s.CacheHit {
 					note = "  · cached"
 				}
-				lines = append(lines, "  "+firstNonEmpty(s.Status, "-")+"  "+firstNonEmpty(m.Name, m.Member)+" "+s.Step+"  "+historyDuration(s.DurationMs)+note)
+				lines = append(lines, "  "+cmp.Or(s.Status, "-")+"  "+cmp.Or(m.Name, m.Member)+" "+s.Step+"  "+historyDuration(s.DurationMs)+note)
 			}
 		}
 	}
@@ -355,7 +356,7 @@ func (c *client) cmdHistoryShow(ctx context.Context, inv *args.Invocation) int {
 // diagLine is one diagnostic as history show prints it: "  [error] step: file:line:col: message".
 func diagLine(d protocol.DiagRecord) string {
 	var b strings.Builder
-	b.WriteString("  [" + firstNonEmpty(string(d.Diagnostic.Severity), "info") + "] ")
+	b.WriteString("  [" + cmp.Or(string(d.Diagnostic.Severity), "info") + "] ")
 	if d.Step != "" {
 		b.WriteString(d.Step + ": ")
 	}
@@ -388,15 +389,6 @@ func firstLineOf(s string) string {
 		return s[:i]
 	}
 	return s
-}
-
-func firstNonEmpty(v ...string) string {
-	for _, s := range v {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
 }
 
 func runGlyph(_ tui.Theme, status protocol.JobStatus, state string) string {
@@ -439,7 +431,7 @@ func outcomeWord(status protocol.JobStatus, state string) string {
 
 // runLabel is the run's project: the base name of its directory.
 func runLabel(dir, workspace string) string {
-	d := strings.TrimRight(strings.ReplaceAll(firstNonEmpty(dir, workspace), "\\", "/"), "/")
+	d := strings.TrimRight(strings.ReplaceAll(cmp.Or(dir, workspace), "\\", "/"), "/")
 	if d == "" {
 		return "?"
 	}
@@ -717,7 +709,7 @@ func detailLines(t tui.Theme, raw json.RawMessage) []string {
 	case *protocol.DiagnosticEvent:
 		return tui.RenderDiagnostic(t, ev.Member, ev.Step, ev.Diagnostic)
 	case *protocol.StepFinished:
-		s := ev.Status + "  " + firstNonEmpty(ev.Member, ".") + " " + ev.Step + "  " + historyDuration(ev.DurationMs)
+		s := ev.Status + "  " + cmp.Or(ev.Member, ".") + " " + ev.Step + "  " + historyDuration(ev.DurationMs)
 		if ev.Label != "" {
 			s += "  " + t.Dim(ev.Label)
 		}
@@ -822,7 +814,7 @@ func (c *client) slowestSteps(ctx context.Context, d output.Decision, con *tui.C
 		tb.Columns[i].Align = tui.AlignRight
 	}
 	for _, s := range res.Steps {
-		tb.Row(s.Step, firstNonEmpty(s.Member, "."), s.Kind, tui.SlowDuration(s.MedianMs), tui.SlowDuration(s.LastMs), strconv.Itoa(s.Samples))
+		tb.Row(s.Step, cmp.Or(s.Member, "."), s.Kind, tui.SlowDuration(s.MedianMs), tui.SlowDuration(s.LastMs), strconv.Itoa(s.Samples))
 	}
 	con.Out(tb.Lines(t)...)
 	return tui.ExitOK

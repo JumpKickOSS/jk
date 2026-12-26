@@ -17,6 +17,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol/graphwire"
 )
 
@@ -42,6 +43,12 @@ import (
 // refresh parses it. A report that cannot be opened (a failed compile wrote none, the record was
 // evicted) leaves the facts read before in place:
 // each still applies only while its file holds the content it was read from.
+//
+// Facts are of the build of the pack whose compile read them (Workspace.ExtractorBuild): after an
+// update of the pack those another build made are dropped, and its report, found under its own build
+// alone, is not read again. The members they were of are as those no build compiled: named, not
+// complete, and compiled by the background build a question starts, which takes no cached compile
+// without the facts (pack.RunOptions.GraphReports).
 //
 // What no report covers is said, never waited for in silence. A member no plan declared a report
 // for, whose pack reports for a sibling (left out of every build's selection), is unplanned
@@ -71,6 +78,11 @@ type reportRec struct {
 	Output string `json:"output"`
 	// Key is the record the facts were read from ("" reads the report again).
 	Key string `json:"key,omitempty"`
+	// Build is the build of Pack that wrote the record read (Workspace.ExtractorBuild).
+	Build string `json:"build,omitempty"`
+	// Outdated: the facts read from it were another build's of the pack and went; no report of this
+	// one was read since.
+	Outdated bool `json:"outdated,omitempty"`
 	// Written is when the record read was made (its compile ran).
 	Written time.Time `json:"written,omitempty"`
 	// Lines are the workspace paths its fragments cover, each with the digest of its line.
@@ -96,6 +108,7 @@ type reportLine struct {
 type pendingReport struct {
 	rec     *reportRec
 	key     string // the record read
+	build   string // the build of the pack that wrote it
 	written time.Time
 	open    func() (io.ReadCloser, error)
 	lines   []reportLine // every line, by index
@@ -122,6 +135,9 @@ func (st *wsState) scanReports(ctx context.Context, w Workspace) (pending []pend
 			rec = &reportRec{Action: r.Action, Output: r.Output}
 			st.reports[key] = rec
 		}
+		if rec.Pack != r.Pack {
+			st.covered = nil
+		}
 		rec.Pack, rec.Dir = r.Pack, dir
 	}
 	exactFor = map[string]string{}
@@ -130,12 +146,23 @@ func (st *wsState) scanReports(ctx context.Context, w Workspace) (pending []pend
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
+	builds, outdated := map[string]string{}, map[string]int{}
 	for _, k := range keys {
 		rec := st.reports[k]
+		build, asked := builds[rec.Pack]
+		if !asked && w.ExtractorBuild != nil {
+			build = w.ExtractorBuild(rec.Pack)
+			builds[rec.Pack] = build
+		}
+		if build != "" && build != rec.Build && (rec.read() || len(rec.Lines) > 0) {
+			st.dropReport(rec)
+			st.outdated = st.svc.cfg.Now()
+			outdated[rec.Pack]++
+		}
 		if w.ReportKey == nil || w.OpenReport == nil {
 			continue
 		}
-		want := w.ReportKey(rec.Action, rec.Output)
+		want := w.ReportKey(rec.Action, rec.Output, build)
 		if want == "" || want == rec.Key {
 			continue
 		}
@@ -153,7 +180,7 @@ func (st *wsState) scanReports(ctx context.Context, w Workspace) (pending []pend
 			continue
 		}
 		covered := map[string]bool{}
-		pr := pendingReport{rec: rec, key: want, written: written, open: open, lines: lines, apply: make([]bool, len(lines))}
+		pr := pendingReport{rec: rec, key: want, build: build, written: written, open: open, lines: lines, apply: make([]bool, len(lines))}
 		any := false
 		for i, l := range lines {
 			covered[l.path] = true
@@ -164,34 +191,51 @@ func (st *wsState) scanReports(ctx context.Context, w Workspace) (pending []pend
 			}
 		}
 		var gone []string
-		for p := range rec.Lines {
-			if !covered[p] {
+		still := make(map[string]string, len(rec.Lines))
+		for p, sum := range rec.Lines {
+			if covered[p] {
+				still[p] = sum
+			} else {
 				st.dropReportFacts(rec, p)
 				gone = append(gone, p)
 			}
 		}
 		if len(gone) > 0 {
+			st.setLines(rec, still)
 			// A source left the member's compile (JK-KYAHT).
 			slices.Sort(gone)
 			st.svc.log.Info("graph: a fact report no longer covers files", "action", rec.Action, "files", len(gone), "first", gone[0], "lines", len(lines))
 		}
 		if !any {
-			rec.Key, rec.Written = want, written // the same facts (an action that ran again and wrote the same)
+			rec.Key, rec.Written, rec.Build, rec.Outdated = want, written, build, false // the same facts (an action that ran again and wrote the same)
 			continue
 		}
 		pending = append(pending, pr)
 	}
+	for p, n := range outdated {
+		st.svc.log.Info("graph: another build of the pack made these facts: dropped", "root", st.root, "pack", p, "reports", n)
+	}
 	return pending, exactFor
+}
+
+// dropReport drops every fact rec gave: another build of its pack made them. Its files are as those
+// no build compiled. Caller holds st.mu.
+func (st *wsState) dropReport(rec *reportRec) {
+	for p := range rec.Lines {
+		st.dropReportFacts(rec, p)
+		if f := st.files[p]; f != nil {
+			f.Reported = false
+		}
+	}
+	st.setLines(rec, nil)
+	rec.Key, rec.Build, rec.Written, rec.Unasked, rec.Outdated = "", "", time.Time{}, nil, true
 }
 
 // relDir is the member directory dir (absolute) relative to the workspace root, slash-separated;
 // false when it is outside the root.
 func (st *wsState) relDir(dir string) (string, bool) {
-	rel, err := filepath.Rel(st.root, dir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return filepath.ToSlash(rel), true
+	rel, ok := osfile.Below(st.root, dir)
+	return filepath.ToSlash(rel), ok
 }
 
 // joinMember is the workspace path of a report's member-relative path p; false when it leaves the
@@ -433,7 +477,8 @@ func (st *wsState) applyReports(pending []pendingReport) bool {
 			continue
 		}
 		slices.Sort(unasked)
-		rec.Lines, rec.Key, rec.Written, rec.Unasked = next, pr.key, pr.written, unasked
+		st.setLines(rec, next)
+		rec.Key, rec.Build, rec.Written, rec.Unasked, rec.Outdated = pr.key, pr.build, pr.written, unasked, false
 		if stale {
 			rec.Key = ""
 		}
@@ -453,7 +498,7 @@ func (st *wsState) decodeReportLine(pack string, l reportLine, line []byte) (*gr
 	}
 	frag.Unit = exactUnit(pack, l.path)
 	frag.Files[0].Path = l.path
-	blob, err := encode(st.svc.blobs, frag)
+	blob, err := st.svc.store(frag)
 	if err != nil {
 		return nil, "", fmt.Errorf("storing an exact fragment: %w", err)
 	}
@@ -488,10 +533,9 @@ func (st *wsState) putReportFrag(rec *reportRec, f *fileRec, l reportLine, frag 
 	return true
 }
 
-// dropReportFacts removes the exact facts rec gave file p, and marks p to be parsed again when its
+// dropReportFacts removes the exact facts rec gave file p (its caller, the line), and marks p to be parsed again when its
 // syntactic extractors skipped it for them. Caller holds st.mu.
 func (st *wsState) dropReportFacts(rec *reportRec, p string) {
-	delete(rec.Lines, p)
 	f := st.files[p]
 	if f == nil {
 		return
@@ -544,18 +588,35 @@ func (st *wsState) reportMembers() map[string]bool {
 	return out
 }
 
-// fromReport reports whether file p's exact facts from pack came from a build report. Caller
-// holds st.mu.
-func (st *wsState) fromReport(pack, p string) bool {
-	for _, r := range st.reports {
-		if r.Pack == pack {
-			if _, ok := r.Lines[p]; ok {
-				return true
+// coveredBy are the packs whose build reports cover file p (with whatever content), from an index
+// of every report's lines kept until one changes. Caller holds st.mu.
+func (st *wsState) coveredBy(p string) []string {
+	if st.covered == nil {
+		n := 0
+		for _, r := range st.reports {
+			n += len(r.Lines)
+		}
+		st.covered = make(map[string][]string, n)
+		one := map[string][]string{} // the lone pack of most files, one slice for all of them
+		for _, r := range st.reports {
+			if one[r.Pack] == nil {
+				one[r.Pack] = []string{r.Pack}
+			}
+			for q := range r.Lines {
+				if have := st.covered[q]; have == nil {
+					st.covered[q] = one[r.Pack]
+				} else if !slices.Contains(have, r.Pack) {
+					st.covered[q] = append(slices.Clip(have), r.Pack)
+				}
 			}
 		}
 	}
-	return false
+	return st.covered[p]
 }
+
+// setLines replaces the lines of report r. A report's lines are never changed in place: the table
+// being written shares them (persistLater). Caller holds st.mu.
+func (st *wsState) setLines(r *reportRec, lines map[string]string) { r.Lines, st.covered = lines, nil }
 
 // reportState is the members with exact facts from build reports, and, per member, the code
 // files of those members with no exact facts for their content (changed since the build read
@@ -576,16 +637,17 @@ func (st *wsState) reportState() (built map[string]bool, stale, never map[string
 	if len(built) == 0 && !slices.Contains(slices.Collect(maps.Values(empty)), true) {
 		return built, nil, nil
 	}
+	noBuild := st.noBuildSet()
 	for p, rec := range st.files {
-		d := memberOf(st.ws.Members, p)
-		if !built[d] && !empty[d] || st.reg == nil || st.noBuild(p) {
+		d := st.ws.memberOf(p)
+		if !built[d] && !empty[d] || st.reg == nil || noBuild[p] {
 			continue // no build compiles a file outside its member's source roots
 		}
 		code := slices.ContainsFunc(st.reg.For(p), readsCode)
 		// A source only a compile reads (compiledonly.go) counts once a build gave it facts: then
 		// an edit leaves it stale, and the fresh-facts step compiles it like any code file. One no
 		// build ever reported (Scala's today) stays out: it is unread, not stale.
-		if !code && !(slices.ContainsFunc(st.reg.For(p), isCompiledOnly) && (len(rec.Exact) > 0 || rec.Reported || st.fromAnyReport(p))) {
+		if !code && !(slices.ContainsFunc(st.reg.For(p), isCompiledOnly) && (len(rec.Exact) > 0 || rec.Reported || len(st.coveredBy(p)) > 0)) {
 			continue
 		}
 		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Digest == rec.Digest }) {
@@ -595,7 +657,7 @@ func (st *wsState) reportState() (built map[string]bool, stale, never map[string
 			stale = map[string][]string{}
 		}
 		stale[d] = append(stale[d], p)
-		if len(rec.Exact) == 0 && !rec.Reported && !st.fromAnyReport(p) {
+		if len(rec.Exact) == 0 && !rec.Reported && len(st.coveredBy(p)) == 0 {
 			if never == nil {
 				never = map[string][]string{}
 			}
@@ -644,14 +706,14 @@ func (st *wsState) earlyUncompiled(all map[string]entry, covered map[string]stri
 		}
 	}
 	for p := range covered {
-		read[memberOf(st.ws.Members, p)] = true
+		read[st.ws.memberOf(p)] = true
 	}
 	out := map[string]bool{}
 	for p := range all {
 		if _, ok := covered[p]; ok {
 			continue
 		}
-		d := memberOf(st.ws.Members, p)
+		d := st.ws.memberOf(p)
 		if !read[d] || out[d] || !slices.ContainsFunc(st.reg.For(p), readsCode) || st.noBuild(p) {
 			continue
 		}
@@ -663,7 +725,8 @@ func (st *wsState) earlyUncompiled(all map[string]entry, covered map[string]stri
 // unplanned is, by member, the code files of members no plan of this workspace declared a report
 // for, though a pack of theirs reports exact facts for a sibling: members a build would give exact
 // facts that none built yet (left out of every build's selection, as `jk build -m a,b` leaves the
-// rest). Files no build compiles and files with exact facts for their content are not listed.
+// rest), and those of members whose every fact another build of their pack made (reportRec.Outdated).
+// Files no build compiles and files with exact facts for their content are not listed.
 // Caller holds st.mu.
 func (st *wsState) unplanned() map[string][]string {
 	if st.reg == nil || len(st.reports) == 0 {
@@ -677,6 +740,12 @@ func (st *wsState) unplanned() map[string][]string {
 		}
 	}
 	candidates := map[string]bool{}
+	built := st.reportMembers()
+	for _, r := range st.reports {
+		if r.Outdated && !built[r.Dir] {
+			candidates[r.Dir] = true
+		}
+	}
 	for _, m := range st.ws.Members {
 		d := cleanDir(m.Dir)
 		if !planned[d] && slices.ContainsFunc(m.Packs, func(p string) bool { return reporting[p] }) {
@@ -687,9 +756,10 @@ func (st *wsState) unplanned() map[string][]string {
 		return nil
 	}
 	var out map[string][]string
+	noBuild := st.noBuildSet()
 	for p, rec := range st.files {
-		d := memberOf(st.ws.Members, p)
-		if !candidates[d] || st.noBuild(p) {
+		d := st.ws.memberOf(p)
+		if !candidates[d] || noBuild[p] {
 			continue
 		}
 		xs := st.reg.For(p)
@@ -721,14 +791,15 @@ func (st *wsState) unwritten() map[string][]string {
 	declared := map[string]bool{}
 	for _, r := range st.reports {
 		declared[r.Dir] = true
-		if r.read() || len(r.Lines) > 0 {
-			written[r.Dir] = true
+		if r.read() || len(r.Lines) > 0 || r.Outdated {
+			written[r.Dir] = true // an outdated one is the unplanned's
 		}
 	}
 	var out map[string][]string
+	noBuild := st.noBuildSet()
 	for p, rec := range st.files {
-		d := memberOf(st.ws.Members, p)
-		if !declared[d] || written[d] || st.noBuild(p) {
+		d := st.ws.memberOf(p)
+		if !declared[d] || written[d] || noBuild[p] {
 			continue
 		}
 		xs := st.reg.For(p)
@@ -775,19 +846,8 @@ func unplannedNote(unplanned map[string][]string) string {
 	if len(dirs) > 3 {
 		list = strings.Join(dirs[:3], ", ") + fmt.Sprintf(", … (%d members)", len(dirs))
 	}
-	return fmt.Sprintf("%d file%s of member%s %s, which no build here compiled yet, answer%s from syntactic facts until a build of %s",
+	return fmt.Sprintf("%d file%s of member%s %s, which this jk has not compiled yet, answer%s from syntactic facts until a build of %s",
 		n, plural(n), plural(len(dirs)), list, map[bool]string{true: "s", false: ""}[n == 1], map[bool]string{true: "it", false: "them"}[len(dirs) == 1])
-}
-
-// fromAnyReport reports whether some build report covers file p (with whatever content). Caller
-// holds st.mu.
-func (st *wsState) fromAnyReport(p string) bool {
-	for _, r := range st.reports {
-		if _, ok := r.Lines[p]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 // staleNote says which built members have code files answering from syntactic facts.

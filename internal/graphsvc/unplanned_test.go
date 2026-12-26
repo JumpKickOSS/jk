@@ -44,7 +44,7 @@ func TestUnplannedMembers(t *testing.T) {
 	if got := v.Unplanned; len(got) != 1 || !slices.Equal(got["n"], []string{"n/src/p/E.java"}) {
 		t.Fatalf("Unplanned %v, want n: [n/src/p/E.java]", got)
 	}
-	if !strings.Contains(v.Note, "member n, which no build here compiled yet") {
+	if !strings.Contains(v.Note, "member n, which this jk has not compiled yet") {
 		t.Errorf("the note does not name the unplanned member: %s", v.Note)
 	}
 	if r := query.Usages(v.Graph, "A.run()"); r.Complete {

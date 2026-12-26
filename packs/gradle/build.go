@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/packs/jvmtool"
 )
 
@@ -53,7 +54,7 @@ var (
 
 func firstFile(dir string, names []string) string {
 	for _, n := range names {
-		if jvmtool.IsFile(filepath.Join(dir, n)) {
+		if osfile.IsFile(filepath.Join(dir, n)) {
 			return n
 		}
 	}
@@ -121,7 +122,7 @@ func readBuild(dir string) (*Build, error) {
 		}
 	}
 	for _, extra := range []string{"buildSrc/build.gradle.kts", "buildSrc/build.gradle", "buildSrc/settings.gradle.kts", "buildSrc/settings.gradle", "gradle/libs.versions.toml"} {
-		if jvmtool.IsFile(filepath.Join(b.Root, filepath.FromSlash(extra))) {
+		if osfile.IsFile(filepath.Join(b.Root, filepath.FromSlash(extra))) {
 			if _, err := b.read(extra); err != nil {
 				return nil, err
 			}
@@ -247,7 +248,7 @@ func rootName(text string) string {
 	return ""
 }
 
-// scriptFacts searches every script read, in reading order, for the first match of re; it returns
+// find searches every script read, in reading order, for the first match of re; it returns
 // the script's Root-relative path and the match.
 func (b *Build) find(re *regexp.Regexp) (string, []string) {
 	for _, p := range b.order {

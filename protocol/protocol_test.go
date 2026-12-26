@@ -421,7 +421,7 @@ func init() {
 		(*TestsFlakyParams)(nil), "TestsFlakyParams", (*FlakyTest)(nil), "FlakyTest", (*TestsFlakyResult)(nil), "TestsFlakyResult", (*QuarantinedTest)(nil), "QuarantinedTest", (*QuarantinePolicy)(nil), "QuarantinePolicy", (*TestsQuarantineParams)(nil), "TestsQuarantineParams", (*TestsQuarantineResult)(nil), "TestsQuarantineResult",
 		(*TestsSlowestParams)(nil), "TestsSlowestParams", (*SlowTest)(nil), "SlowTest", (*TestsSlowestResult)(nil), "TestsSlowestResult",
 		(*StepsSlowestParams)(nil), "StepsSlowestParams", (*SlowStep)(nil), "SlowStep", (*StepsSlowestResult)(nil), "StepsSlowestResult")
-	register(sCode, (*GraphSymbol)(nil), "GraphSymbol", (*GraphSite)(nil), "GraphSite", (*GraphCoverage)(nil), "GraphCoverage",
+	register(sCode, (*GraphSymbol)(nil), "GraphSymbol", (*GraphSite)(nil), "GraphSite", (*GraphStringUse)(nil), "GraphStringUse", (*GraphCoverage)(nil), "GraphCoverage",
 		(*GraphTally)(nil), "GraphTally", (*GraphPass)(nil), "GraphPass", (*GraphUsagesParams)(nil), "GraphUsagesParams", (*GraphUsagesResult)(nil), "GraphUsagesResult",
 		(*GraphFindParams)(nil), "GraphFindParams", (*GraphFindResult)(nil), "GraphFindResult",
 		(*GraphOutlineParams)(nil), "GraphOutlineParams", (*GraphOutlineRow)(nil), "GraphOutlineRow", (*GraphOutlineResult)(nil), "GraphOutlineResult",

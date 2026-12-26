@@ -101,3 +101,39 @@ func TestTrimmerStopsWithNoMapping(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// A mapped delta's segment starts inside its mapping, past the header: its pages leave the
+// resident set all the same.
+func TestDropResidentInsideAMapping(t *testing.T) {
+	if !residentReadable() {
+		t.Skip("the file-backed resident set is read on Linux only")
+	}
+	const size = 16 << 20 // under MappedBudget, so the trimmer leaves it alone
+	if size > MappedBudget {
+		t.Fatal("the trimmer would let the mapping go by itself")
+	}
+	p := filepath.Join(t.TempDir(), "delta.bin")
+	if err := os.WriteFile(p, make([]byte, size), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data, release, err := mapFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	dropResident(data)
+	before, _ := fileResident()
+	sum := 0
+	for i := 0; i < len(data); i += 4096 {
+		sum += int(data[i])
+	}
+	read, _ := fileResident()
+	dropResident(data[deltaHeader:])
+	after, _ := fileResident()
+	if sum != 0 || read-before < size/2 {
+		t.Fatalf("reading %d MiB made %d MiB resident", size>>20, (read-before)>>20)
+	}
+	if left := after - before; left > size/4 {
+		t.Errorf("%d of %d MiB stayed resident after the segment was let go", left>>20, size>>20)
+	}
+}

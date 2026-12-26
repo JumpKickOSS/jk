@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -270,7 +271,7 @@ func (s *Set) slowestTool() mcp.Tool {
 // objectOf is a map as an Object with sorted keys.
 func objectOf(m map[string]any) mcp.Object {
 	o := mcp.Object{}
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		o = o.With(k, m[k])
 	}
 	return o

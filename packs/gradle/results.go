@@ -1,6 +1,7 @@
 package gradlepack
 
 import (
+	"cmp"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -57,7 +58,7 @@ func collectResults(m *member, dirs []string) (protocol.CollectResult, error) {
 			}
 			for _, s := range suites {
 				junit.Add(&out, []string{name}, s, junit.Options{CaseName: caseName, Locate: func(c junit.Case, _ []string, stack string) *protocol.Location {
-					return jvmtool.FrameLocation(m.build.Dir, roots, firstNonEmpty(c.Classname, s.Name), stack)
+					return jvmtool.FrameLocation(m.build.Dir, roots, cmp.Or(c.Classname, s.Name), stack)
 				}})
 			}
 		}

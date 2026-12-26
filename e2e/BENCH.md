@@ -1723,6 +1723,34 @@ gs-multi-module: the Java-only jk answered its 4 definition questions (recall 1.
 comparison is **not made yet**; the command is ready for a machine where Central answers or the
 corpus' packages are in the store.
 
+**Graph retrieval on jkd, the Kotlin row with it** (2026-12-26, JK-9AS9N and JK-YE5BF; one run, load 8
+to 16; `JK_E2E_NETWORK=1 JK_GR_REPOS=commons-cli,gs-uploading-files,spring-petclinic,spring-petclinic-kotlin`,
+clones at the commits the earlier bench pins; of gs-uploading-files the folder `complete/` alone, as
+that bench sets it up). "Before" is the same day's run without the two tickets (JK-0QHYR).
+
+| repository | kind | questions | recall, before | recall | precision, before | precision | tokens (median) |
+|---|---|---|---|---|---|---|---|
+| commons-cli | callers | 20 | 1.00 | 1.00 | 0.44 | 0.44 | 735 |
+| commons-cli | implementers | 4 | 0.68 | 1.00 | 1.00 | 0.88 | 436 |
+| commons-cli | overrides | 3 | 0.00 | 0.67 | – | 0.22 | 607 |
+| commons-cli | definition | 10 | 1.00 | 1.00 | 0.93 | 0.93 | 175 |
+| gs-uploading-files | definition | 10 | 1.00 | 1.00 | 1.00 | 1.00 | 179 |
+| spring-petclinic | callers | 15 | 1.00 | 1.00 | 0.50 | 0.50 | 713 |
+| spring-petclinic | implementers | 3 | 0.79 | 1.00 | 1.00 | 1.00 | 366 |
+| spring-petclinic | definition | 10 | 1.00 | 1.00 | 0.97 | 0.97 | 181 |
+| spring-petclinic-kotlin | callers | 16 | 0.83 | 0.98 | 0.76 | 0.81 | 653 |
+| spring-petclinic-kotlin | implementers | 3 | 0.79 | 1.00 | 1.00 | 1.00 | 539 |
+| spring-petclinic-kotlin | definition | 10 | 0.90 | 0.90 | 0.90 | 0.90 | 63 |
+
+What is under 1.00 in recall, by question:
+
+- **Kotlin callers, a defect** (JK-JN663): `NamedEntity.getName` 6 of 8. The two missed are
+  `it.name` in a lambda handed to `compareBy`, whose code kotlinc puts in a class of its own.
+- **overrides**: "What overrides Parser.flatten?" is asked with `implements=Parser`, and `Parser` is a
+  class: the answer has none, and names the `extends=` call that has them. The bench does not follow it.
+- **Kotlin definition**: `Pet.getVisits` is answered with `Pet.kt:54`, where the source declares it;
+  the truth's lines (45 to 52) hold the property `visits`.
+
 **Tiers 1 and 2** call models and were not run. The commands, each on a private home (the base is
 `$JKD_AGENTBENCH_BASE/<system>`, default `/var/tmp/jkd-agentbench/<system>`; the corpus is the
 earlier bench's, set up once with its `bench/graph-retrieval/bench setup`):

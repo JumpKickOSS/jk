@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -360,7 +359,7 @@ func (s *session) cancel(p protocol.CancelParams) (any, error) {
 	case p.Dir != "":
 		var ids []int64
 		for _, j := range d.liveJobList() {
-			if under(j.Dir, osfile.RealPath(p.Dir)) {
+			if osfile.Holds(osfile.RealPath(p.Dir), j.Dir) {
 				j.Cancel(errJobCancel)
 				ids = append(ids, j.ID)
 			}
@@ -394,17 +393,6 @@ func (s *session) control(conn *rpc.Conn, p protocol.ControlParams, suspend bool
 		j.waitFlushed(conn, seq)
 	}
 	return protocol.ControlResult{Job: p.Job, Applied: applied, Note: note}
-}
-
-// under reports whether dir is root or inside it.
-func under(dir, root string) bool {
-	dir, root = filepath.Clean(dir), filepath.Clean(root)
-	if dir == root {
-		return true
-	}
-	sep := string(filepath.Separator)
-	return strings.HasPrefix(dir, strings.TrimSuffix(root, sep)+sep) ||
-		strings.HasPrefix(filepath.ToSlash(dir), strings.TrimSuffix(filepath.ToSlash(root), "/")+"/")
 }
 
 func truncate(b []byte, n int) string {

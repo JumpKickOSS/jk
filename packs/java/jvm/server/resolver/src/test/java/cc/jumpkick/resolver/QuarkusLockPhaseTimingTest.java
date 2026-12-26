@@ -46,14 +46,14 @@ class QuarkusLockPhaseTimingTest {
                 version = 25
 
                 [java.quarkus]
-                version = "3.38.0"
+                version = "4.0.2"
 
                 [java.dependencies]
                 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
                 quarkus-arc  = { group = "io.quarkus", name = "quarkus-arc" }
 
                 [java.test-dependencies]
-                quarkus-junit5 = { group = "io.quarkus", name = "quarkus-junit5" }
+                quarkus-junit = { group = "io.quarkus", name = "quarkus-junit" }
                 rest-assured   = { group = "io.rest-assured", name = "rest-assured" }
                 """);
 

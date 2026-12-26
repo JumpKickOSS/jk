@@ -41,7 +41,7 @@ type fileMover interface {
 func isFileAddress(a string) bool { return strings.HasPrefix(strings.TrimSpace(a), "file:") }
 
 // renameFile moves the file or directory address names to r.To.
-func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (string, error) {
+func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	start := time.Now()
 	fm, ok := e.cfg.Graphs.(fileMover)
 	if !ok {
@@ -144,7 +144,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 		}})
 	if err != nil {
 		var ref *refusal
-		if errors.As(err, &ref) && failed != nil && !failed.Cancelled() {
+		if errors.As(err, &ref) && ref.undone.whole() && failed != nil && !failed.Cancelled() {
 			// Restored: does the member build without the move? If not, the move is not why.
 			if run, berr := e.build(ctx, r, []string{own.Member}); berr == nil && !run.Success() {
 				return "", refuse("Nothing was moved: %s does not build without the move either, so every file was restored; fix this first:\n%s", orRoot(own.Member), e.failText(ctx, run))
@@ -356,7 +356,7 @@ func moveDest(root, from string, isDir bool, to string, ns *namespaces) (dest, i
 	if isDir && strings.HasPrefix(t+"/", from+"/") {
 		return "", "", refuse("Nothing was moved: %s cannot move into itself (%s).", from, t)
 	}
-	if exists(root, t) && !sameFile(root, from, t) {
+	if taken(root, from, t) {
 		return "", "", refuse("Nothing was moved: %s exists already; give another path, or move it away first.", t)
 	}
 	if !isDir && path.Ext(t) != ext {
@@ -676,7 +676,7 @@ func mentionsIn(p string, b []byte, sp [][2]string, isDir bool) []Candidate {
 				line = line[:k]
 			}
 			out = append(out, Candidate{Path: p, Span: graph.Span{Start: sp, End: tp}, Grade: graph.Inferred, Symbol: "file:" + x[0],
-				Line: strings.TrimSuffix(line, "\r"), Old: x[0], New: x[1], Text: true})
+				Line: line, Old: x[0], New: x[1], Text: true})
 		}
 	}
 	slices.SortFunc(out, func(a, b Candidate) int {

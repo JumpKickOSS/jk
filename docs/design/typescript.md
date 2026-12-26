@@ -778,7 +778,8 @@ blocks: `<template>`, `<script>`, `<script setup>`, styles and custom blocks.
   `vue-tsc` itself takes: the configuration is parsed with the extensions the tooling claims, so
   its file list holds the components, an import of `./X.vue` (or one through `paths`) resolves, and
   each component is the TypeScript the tooling generates from it, script and template, with a map
-  back. The facts walk the generated file; a name is kept only where a mapping a reference may
+  back (Volar 2.4's language holds both; 2.5, from vue-tsc 3.4.5, gives the scripts by file name).
+  The facts walk the generated file; a name is kept only where a mapping a reference may
   follow (the tools' own find-references test: `navigation`) carries it to the same text in the
   component, and a declaration only where its name, and the names of the declarations around it
   that its id names, map so (`__VLS_Props#id` is no declaration). A template's use of a script

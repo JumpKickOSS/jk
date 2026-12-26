@@ -356,6 +356,10 @@ type ToolchainCatalogEntry struct {
 	// user's to accept): nothing that leaves the vendor open downloads it.
 	Named bool   `json:"named,omitempty"`
 	URL   string `json:"url"`
+	// Realm names the login URL's download needs (a mirror's id), as PackageFile.realm does: jkd looks
+	// it up in its own store, then asks the pack (creds/lookup), and sends it to URL's origin only,
+	// never to ChecksumURL's or a redirect's.
+	Realm string `json:"realm,omitempty"`
 	// SHA256 is the archive's digest (lower-case hex). When empty, ChecksumURL names a file that
 	// holds it (a bare digest, or sha256sum lines).
 	SHA256          string     `json:"sha256,omitempty"`
@@ -672,10 +676,13 @@ type CatalogParams struct {
 }
 
 // CatalogResult is the kind's downloadable builds in jkd's catalog format: every platform the pack
-// knows, or only the asked one. TTLMs, when set, overrides the descriptor's for this answer.
+// knows, or only the asked one. TTLMs, when set, overrides the descriptor's for this answer. Reads
+// are the files, absolute paths, the answer was made from (the settings that name a mirror): jkd asks
+// again once one of them changed, appeared or went, however fresh its copy.
 type CatalogResult struct {
 	Entries []ToolchainCatalogEntry `json:"entries,omitempty"`
 	TTLMs   int64                   `json:"ttlMs,omitempty"`
+	Reads   []string                `json:"reads,omitempty"`
 }
 
 // InspectParams: toolchain/inspect.

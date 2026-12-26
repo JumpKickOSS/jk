@@ -115,12 +115,12 @@ func (s *sources) relative(abs string) string {
 // the directories below the module the file is in count (of own, the workspace's modules' ones): a
 // module of the workspace may itself be in .github/tools, or tools@v2.
 func under(root, dir string, own []string, abs string) (string, bool) {
-	r, err := filepath.Rel(root, abs)
-	if err != nil || !filepath.IsLocal(r) {
+	r, ok := osfile.Below(root, abs)
+	if !ok {
 		return "", false
 	}
 	for _, d := range own {
-		if in, err := filepath.Rel(d, abs); err == nil && filepath.IsLocal(in) && len(in) < len(r) {
+		if in, ok := osfile.Below(d, abs); ok && len(in) < len(r) {
 			r = in
 		}
 	}
@@ -130,7 +130,7 @@ func under(root, dir string, own []string, abs string) (string, bool) {
 	}) {
 		return "", false
 	}
-	r, err = filepath.Rel(dir, abs)
+	r, err := filepath.Rel(dir, abs)
 	return filepath.ToSlash(r), err == nil
 }
 

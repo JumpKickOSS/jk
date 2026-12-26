@@ -3,6 +3,7 @@ package cc.jumpkick.config;
 
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.util.FileLocks;
+import cc.jumpkick.util.MinimalToml;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -114,15 +115,12 @@ public final class UserConfigEditor {
             if (!toml.endsWith("\n")) sb.append('\n');
             sb.append('\n');
         }
-        sb.append("[repositories.").append(table.name()).append("]\n");
-        sb.append("url = ").append(quote(table.url().toString())).append('\n');
+        sb.append("[repositories.").append(MinimalToml.key(table.name())).append("]\n");
+        sb.append("url = ").append(MinimalToml.quote(table.url().toString())).append('\n');
         sb.append(RepositoryToml.CREDENTIAL_ONLY).append(" = true\n");
         table.credential()
-                .forEach((k, v) -> sb.append(k).append(" = ").append(quote(v)).append('\n'));
+                .forEach((k, v) ->
+                        sb.append(k).append(" = ").append(MinimalToml.quote(v)).append('\n'));
         return sb.toString();
-    }
-
-    private static String quote(String s) {
-        return '"' + s.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
     }
 }

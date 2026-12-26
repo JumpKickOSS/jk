@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
 )
 
@@ -95,5 +96,33 @@ func TestRacyDigestIsSettled(t *testing.T) {
 		if d, _ := Sum(moved, mustStat(t, moved)); v.Digest != d || string(want) != "two" {
 			t.Fatal("a file written again before the settle is remembered under its old digest")
 		}
+	}
+}
+
+// A read slow enough to carry the file out of its window is not trusted: the file was still in it
+// when the read began, and a write in the same tick, made while it was read, moves no stamp.
+func TestSlowReadOfAFreshFileIsNotRemembered(t *testing.T) {
+	defer SetRacyWindow(20 * time.Millisecond)()
+	defer func(f func(string) (cas.Digest, error)) { sumFile = f }(sumFile)
+	p := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(p, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Written a moment from now, so the test's own pace does not take it out of its window first.
+	at := time.Now().Add(200 * time.Millisecond)
+	if err := os.Chtimes(p, at, at); err != nil {
+		t.Fatal(err)
+	}
+	real := sumFile
+	sumFile = func(p string) (cas.Digest, error) {
+		d, err := real(p)
+		time.Sleep(time.Until(at) + 100*time.Millisecond)
+		return d, err
+	}
+	if _, err := sum(p, mustStat(t, p), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Load(p); ok {
+		t.Error("a digest read while the file could still change unseen was remembered")
 	}
 }

@@ -28,6 +28,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/proc"
 )
 
@@ -197,21 +198,10 @@ func (m *Manager) Install(ctx context.Context, s Spec) (Unit, error) {
 		return u, fmt.Errorf("service: %w", err)
 	}
 	// Owner-only: the environment it holds may carry a proxy's login.
-	if err := writeFile(u.File, m.b.encode(m.b.render(s, u.Name))); err != nil {
+	if err := cas.WriteFileAtomic(u.File, m.b.encode(m.b.render(s, u.Name)), 0o600); err != nil {
 		return u, fmt.Errorf("service: writing %s: %w", u.File, err)
 	}
 	return u, m.runAll(ctx, m.b.install(u))
-}
-
-func writeFile(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }
 
 // Uninstall stops and unloads the home's unit and removes its file. A unit not installed is not

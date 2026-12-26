@@ -71,7 +71,7 @@ final class NodeTomlRenderer {
 
         if (!t.exports().isEmpty()) {
             List<String> parts = new ArrayList<>();
-            t.exports().forEach((k, v) -> parts.add(JkBuildRenderer.safeKey(k) + " = " + quote(v)));
+            t.exports().forEach((k, v) -> parts.add(MinimalToml.key(k) + " = " + quote(v)));
             sb.append("exports = { ").append(String.join(", ", parts)).append(" }\n");
         }
         for (NodeTable.Step step : t.steps()) {
@@ -113,7 +113,7 @@ final class NodeTomlRenderer {
         if (!env.vars().isEmpty()) {
             List<String> parts = new ArrayList<>();
             for (EnvDecl.Set s : env.vars()) {
-                parts.add("{ " + JkBuildRenderer.safeKey(s.name()) + " = " + quote(s.value()) + " }");
+                parts.add("{ " + MinimalToml.key(s.name()) + " = " + quote(s.value()) + " }");
             }
             sb.append("vars = [").append(String.join(", ", parts)).append("]\n");
         }

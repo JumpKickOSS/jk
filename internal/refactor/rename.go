@@ -24,7 +24,7 @@ import (
 // when asked or while uses matched by name only remain (trial.tests); when that fails and such uses
 // remain, once more with them (attempt).
 // Any failure after the write undoes every file.
-func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, error) {
+func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	if isFileAddress(r.Address) {
 		return e.renameFile(ctx, r)
 	}
@@ -666,7 +666,7 @@ func firstDiff(want, got []site) string {
 
 // applyAlso applies candidates a rename listed, by id or class, where their line still reads as
 // it did; the build must pass, or they are undone.
-func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graphsvc.View, pend *pending) (string, error) {
+func (e *call) applyAlso(ctx context.Context, r tools.RefactorRequest, v graphsvc.View, pend *pending) (string, error) {
 	chosen, err := chooseAlso(pend.Candidates, r.Also)
 	if err != nil {
 		return "", err
@@ -691,28 +691,31 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 		return "", refuse("Nothing was edited: the lines of %s changed since the rename listed them.", strings.Join(changed, ","))
 	}
 	for path := range edits {
-		slices.SortFunc(edits[path], func(a, b Edit) int {
-			if a.Span.Start.Less(b.Span.Start) {
-				return -1
-			}
-			return 1
-		})
+		sortEdits(edits[path])
 	}
-	u, err := apply(v.Root, e.stateDir(v.Root), edits, nil)
+	// The candidates left on the lines about to be edited, where those read as listed.
+	var beside []string
+	for _, c := range pend.Candidates {
+		line, ok := fs.line(c.Path, c.Span.Start.Line)
+		if ok && line == c.Line && !slices.Contains(applied, c.ID) &&
+			slices.ContainsFunc(edits[c.Path], func(e Edit) bool { return e.Span.Start.Line == c.Span.Start.Line }) {
+			beside = append(beside, c.ID)
+		}
+	}
+	u, err := e.put(trial{root: v.Root}, edits)
 	if err != nil {
 		return "", err
 	}
-	e.keep(u)
 	checked := "no build: no compiler reads the name"
 	tests, lead := "", ""
 	if !pend.Anchor {
 		run, err := e.build(ctx, r, nil)
 		if err != nil || !run.Success() {
-			u.undo()
+			back := u.undo()
 			if err != nil {
-				return "", err
+				return "", undone(err, back)
 			}
-			return "", e.notKept(ctx, run, "applying "+strings.Join(applied, ","))
+			return "", e.notKept(ctx, run, "applying "+strings.Join(applied, ","), back)
 		}
 		checked = e.buildPassed(ctx, r, run, "")
 		if literals {
@@ -720,8 +723,7 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 			// say whether it holds, as after a rename that edited strings. They never undo it.
 			ts, err := e.testEdited(ctx, trial{r: r, root: v.Root, members: v.Members}, touchedPaths(edits, nil))
 			if err != nil {
-				u.undo()
-				return "", err
+				return "", undone(err, u.undo())
 			}
 			tests = stringsTested + e.testsSaid(ctx, ts)
 			lead = ts.lead
@@ -738,7 +740,14 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 	}
 	pend.Applied = append(pend.Applied, applied...)
 	pend.Candidates = slices.DeleteFunc(pend.Candidates, func(c Candidate) bool { return slices.Contains(applied, c.ID) })
-	_ = e.pend(e.stateDir(v.Root), pend)
+	for i, c := range pend.Candidates {
+		if slices.Contains(beside, c.ID) {
+			pend.Candidates[i] = settled(v.Root, []Candidate{c}, edits, nil)[0]
+		}
+	}
+	if err := e.pend(e.stateDir(v.Root), pend); err != nil {
+		e.log.Warn("refactor: keeping the candidates", "err", err)
+	}
 	out := fmt.Sprintf("Applied %s of the rename of %s to %s; %s.", strings.Join(applied, ","), pend.Address, pend.To, checked)
 	if len(changed) > 0 {
 		out += " Skipped " + strings.Join(changed, ",") + ": the line changed since."

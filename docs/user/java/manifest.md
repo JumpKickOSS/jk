@@ -25,17 +25,17 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 |---|---|
 | `[java] version = 25` | The language level (`--release`) and the toolchain request. `java = 25` at the top level is refused with what to write |
 | `group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `node` | Keys under `[java]` |
-| `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)) |
+| `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)). `[java.test-processor-dependencies]` run on the tests alone, beside the main processors; `inherit = false` there leaves the main ones out of the tests |
 | `[java.managed-dependencies]`, `[java.repositories]` | Managed versions, repositories |
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |
 | `[java.nullness]` | Null checks at compile time (JSpecify, Error Prone, NullAway). Sources a build step wrote are not checked, so a generator needs no `exclude` |
 | `[java.build]` | `extra-src` (more source roots), `include-src` and `exclude-src` (which main sources compile, below) |
 | `[java.jar]` | `exclude`: globs over entry names the jar leaves out (the jar plugin's `<excludes>`, Gradle's `jar { exclude(…) }`) |
-| `[java.application]` | `main` (what `jk run` starts), `jvm-args`, `assembly`, `lib-dir` |
+| `[java.application]` | `main` (what `jk run` starts), `jvm-args`, `assembly`, `lib-dir` (with it `lib-versions = false`, file names without versions, and `lib-exclude`) |
 | `[java.test]` | JVM half of testing: `jvm-args`, `system-properties`, `fixtures`, `jdk` (the tests' Java line, [tests.md](tests.md)), … |
 | `[java.publish]` | POM metadata, `repository`, `hold` |
 | `[java.format]` | Per-language style, import order |
-| `[java.<plugin-id>]` | A build plugin's table: `[java.antlr]`, `[java.protobuf]`, `[java.spring-boot]`, … |
+| `[java.<plugin-id>]` | A build plugin's table: `[java.antlr]`, `[java.protobuf]`, `[java.spring-boot]`, … A password there names a variable, `"env:DB_PASSWORD"`; one written out is refused. `[java.protobuf] test-exclude` leaves files out of the test protos |
 | `[workspace.java.dependencies]` | The workspace's version catalog |
 | `[profiles.<name>.java]` | A profile's Java settings |
 
@@ -84,10 +84,8 @@ group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versio
 ## What is missing
 
 - No `jk.toml` schema file for editors (the old jk shipped `jk.toml.schema.json`); not found here.
-- The core does not read `[release]`, `[run]` or `[dev]` yet, and of `[graph]` only `aliases`
+- The core does not read `[release]` or `[run]` yet (`[dev]` is `jk dev`'s), and of `[graph]` only `aliases`
   (`jk code query`); the Java harness reads
   `[guards]` and `[audit]`. The core reads one lane key itself, `[format] enforce`.
-- No harness applies `[profiles.<name>]` yet: `-p` is checked against the root and sent, nothing
-  more.
 - Error positions from the Java harness's model refer to its internal translated text, not your
   file (`docs/manifest.md`, "The Java pack's edge").

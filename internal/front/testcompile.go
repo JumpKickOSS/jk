@@ -100,6 +100,28 @@ func newTestCompiles(jobs tools.Jobs, journal tools.Journal, testKinds func() []
 	return &testCompiles{jobs: jobs, journal: journal, testKinds: testKinds, log: log, poll: 250 * time.Millisecond, idleFor: time.Second, runs: map[string]*testRun{}}
 }
 
+// forget drops what is remembered of root, whose graph is gone; a run still going ends by itself.
+func (t *testCompiles) forget(root string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r := t.runs[root]; r != nil && !r.ended.IsZero() {
+		delete(t.runs, root)
+	}
+}
+
+// outdated forgets how root's compile ended when it did before at, when facts another build of their
+// pack made were dropped (graphsvc.View.Outdated): what it compiled is to be compiled again.
+func (t *testCompiles) outdated(root string, at time.Time) {
+	if t == nil || at.IsZero() {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r := t.runs[root]; r != nil && !r.ended.IsZero() && r.ended.Before(at) {
+		delete(t.runs, root)
+	}
+}
+
 // noBuild reports whether file p of root is one a passing background compile of the tests left
 // without facts: no build compiles it.
 func (t *testCompiles) noBuild(root, p string) bool {
@@ -189,7 +211,7 @@ func (t *testCompiles) ensureFor(root string, uncompiled, unplanned map[string][
 	slices.Sort(members)
 	what := fmt.Sprintf("the tests of %d member%s", len(members), plural(len(members)))
 	if len(unplanned) > 0 {
-		what = fmt.Sprintf("%d member%s no build here compiled yet", len(unplanned), plural(len(unplanned)))
+		what = fmt.Sprintf("%d member%s this jk has not compiled yet", len(unplanned), plural(len(unplanned)))
 		if n := len(members) - len(unplanned); n > 0 {
 			what += fmt.Sprintf(" and the tests of %d more", n)
 		}
@@ -407,12 +429,14 @@ func (t *testCompiles) run(root string, r *testRun) {
 			end("dropped: nothing to compile")
 			return
 		}
+		// The question's members alone, of what they need only what they read: their prerequisites'
+		// tests come with the rest.
 		members, goal := slices.Clone(r.members), "compile the tests for exact graph facts"
 		if len(first) > 0 {
 			members, goal = first, "compile the tests a graph question touches, for exact facts"
 		}
 		t.mu.Unlock()
-		spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal, Own: true}
+		spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, MembersOnly: len(first) > 0, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal, Own: true}
 		if t.envOf != nil {
 			spec.Env = t.envOf(root)
 		}

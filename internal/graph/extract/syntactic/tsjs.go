@@ -2,6 +2,7 @@ package syntactic
 
 import (
 	"path"
+	"regexp"
 	"strings"
 
 	ts "github.com/odvcencio/gotreesitter"
@@ -77,8 +78,13 @@ type tsWalker struct {
 	class    *tsClass
 	pre      map[uint32]*binding // locals bound ahead of their declaration
 	exported map[string]bool     // names an export list exports
+	script   bool                // no module: its top-level names are every script's
 	an       tsAnchors           // what the anchor forms read (tsanchors.go)
 }
+
+// commonJS finds what makes a file with no import or export a CommonJS module, whose top-level
+// names are its own.
+var commonJS = regexp.MustCompile(`\bmodule\.exports\b|\bexports\.\w|\brequire\(`)
 
 func newTSWalker(b *base, o Options, p string, l language) *tsWalker {
 	b.scheme = ids.SchemeTS
@@ -212,7 +218,11 @@ func (g *tsWalker) run(root *ts.Node) {
 	var sc tsScan
 	g.scan(root, &sc)
 	stmts, units := sc.stmts, sc.units
+	g.script = !commonJS.Match(g.src)
 	for _, s := range stmts {
+		if t := g.typ(s); t == "import_statement" || t == "export_statement" {
+			g.script = false
+		}
 		g.collectExports(s)
 	}
 	g.wrapDefs(stmts)
@@ -385,6 +395,9 @@ func (g *tsWalker) hoistName(name, n *ts.Node, ctr *graph.Symbol, d graph.Descri
 	}
 	if bd := g.local(name, n, kind, sub, g.parent, ""); bd != nil {
 		g.pre[name.StartByte()] = bd
+		if kind == graph.KindFunction {
+			g.wrapInner(bd, bd.name)
+		}
 	}
 }
 
@@ -416,6 +429,9 @@ func (g *tsWalker) hoistVars(s *ts.Node, ctr *graph.Symbol) {
 			if bd := g.local(id, d, kind, "", g.parent, typ); bd != nil {
 				bd.module = module
 				g.pre[id.StartByte()] = bd
+				if value != nil && id == name && isFunctionValue(g.typ(value)) {
+					g.wrapInner(bd, bd.name)
+				}
 			}
 		})
 	}
@@ -613,7 +629,7 @@ func (g *tsWalker) requireModules(v *ts.Node) []string {
 }
 
 func (g *tsWalker) visibility(name string, exported bool, ctr *graph.Symbol) string {
-	if exported || ctr == &g.modRoot && g.exported[name] {
+	if exported || ctr == &g.modRoot && (g.script || g.exported[name]) {
 		return graph.VisPublic
 	}
 	return graph.VisPrivate
@@ -1567,6 +1583,7 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 		if name := g.name(n); name != nil {
 			if bd := g.pre[name.StartByte()]; bd != nil {
 				parent = bd.sym
+				g.an.wrap.next = g.an.wrap.inner[bd]
 			} else if bd := g.local(name, n, graph.KindFunction, "", g.parent, ""); bd != nil {
 				parent = bd.sym
 			}
@@ -1705,6 +1722,9 @@ func (g *tsWalker) localVars(n *ts.Node) {
 		ty := g.field(d, "type")
 		g.wrapVar(name, ty, value)
 		g.typeNode(ty, graph.RelTypeRef)
+		if value != nil && isFunctionValue(g.typ(value)) && g.typ(name) == "identifier" {
+			g.an.wrap.next = g.an.wrap.inner[g.pre[name.StartByte()]]
+		}
 		g.node(value, graph.RelRead)
 		g.patternDefaults(name)
 		typ := g.typeQual(ty)

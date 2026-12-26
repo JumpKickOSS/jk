@@ -52,7 +52,7 @@ class ActivePluginsTest {
                 version = "4.1.1"
 
                 [java.quarkus]
-                version = "3.38.0"
+                version = "4.0.2"
                 """);
 
         assertThatThrownBy(() -> ActivePlugins.of(build, dir))

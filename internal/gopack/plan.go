@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -463,7 +464,7 @@ func (pc *planCtx) moduleInputs() []protocol.Input {
 			byDir[filepath.Dir(f)] = append(byDir[filepath.Dir(f)], f)
 		}
 	}
-	for _, d := range sortedKeys(byDir) {
+	for _, d := range slices.Sorted(maps.Keys(byDir)) {
 		in = append(in, protocol.Input{Role: "module", Name: "modules:" + pc.relDir(d), Digest: treeDigest(d, byDir[d])})
 	}
 	return in
@@ -621,10 +622,10 @@ func (pc *planCtx) fileInputs(pkgs []*golist.Package, tests bool) []protocol.Inp
 		}
 	}
 	slices.SortFunc(out, func(a, b protocol.Input) int { return strings.Compare(a.Path, b.Path) })
-	for _, d := range sortedKeys(vendored) {
+	for _, d := range slices.Sorted(maps.Keys(vendored)) {
 		out = append(out, protocol.Input{Role: "source", Name: "vendor:" + pc.relDir(d), Digest: treeDigest(d, vendored[d])})
 	}
-	for _, d := range sortedKeys(outside) {
+	for _, d := range slices.Sorted(maps.Keys(outside)) {
 		out = append(out, protocol.Input{Role: "source", Name: "replace:" + pc.relDir(d), Digest: treeDigest(d, outside[d])})
 	}
 	return out
@@ -741,7 +742,7 @@ func (pc *planCtx) goEnvItems() []protocol.KeyItem {
 	// The keyed settings the job's environment gives, not a default or go env -w (an empty one is
 	// unset to go).
 	var set []string
-	for _, n := range sortedKeys(pc.jobEnv) {
+	for _, n := range slices.Sorted(maps.Keys(pc.jobEnv)) {
 		if _, ok := pc.goenv.keyed[n]; ok && pc.jobEnv[n] != "" {
 			set = append(set, n)
 		}
@@ -1235,7 +1236,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 // (testReplayIgnored).
 func (pc *planCtx) testEnvInputs() []protocol.Input {
 	var in []protocol.Input
-	for _, n := range sortedKeys(pc.jobEnv) {
+	for _, n := range slices.Sorted(maps.Keys(pc.jobEnv)) {
 		if !pc.testReplayIgnored(n) {
 			in = append(in, protocol.Input{Role: "env", Env: n})
 		}

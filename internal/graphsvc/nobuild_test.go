@@ -199,6 +199,66 @@ func TestLeftOutByTheCompileIsNoBuild(t *testing.T) {
 	}
 }
 
+// A file that came to its path after the compile, with the modification time it had before (mv, cp
+// -p, tar, rsync -a), is one no compile has seen: awaiting a compile, not left out by one, and the
+// facts are not fresh. The same when its directory was moved, which leaves the file's change time
+// alone too; and for a workspace indexed only after the move, by the file's change time.
+func TestMovedFileAwaitsACompile(t *testing.T) {
+	const srcC = "package p;\nclass C {\n  void c() { new A().run(); }\n}\n"
+	for _, tc := range []struct {
+		name     string
+		indexed  bool // before the move
+		from, to string
+		moved    string
+	}{
+		{"a file", true, "m/x/C.java", "m/src/C.java", "m/src/C.java"},
+		{"a directory", true, "m/x", "m/src/q", "m/src/q/C.java"},
+		{"a file, first indexed after", false, "m/x/C.java", "m/src/C.java", "m/src/C.java"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			writeFile(t, root, "m/src/A.java", srcA)
+			writeFile(t, root, "m/src/B.java", srcB)
+			writeFile(t, root, "m/x/C.java", srcC)
+			old := time.Now().Add(-time.Hour)
+			for _, p := range []string{"m/src/A.java", "m/src/B.java", "m/x/C.java"} {
+				if err := os.Chtimes(filepath.Join(root, p), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+			writeReport(t, report, map[string]string{"src/A.java": srcA, "src/B.java": srcB})
+			at := time.Now().Add(-time.Minute)
+			if err := os.Chtimes(report, at, at); err != nil {
+				t.Fatal(err)
+			}
+			s := newService(t, state, &reportSource{root: root, report: report, listed: true}, nil)
+			view := func() View {
+				t.Helper()
+				v, err := s.Graph(context.Background(), root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return v
+			}
+			if tc.indexed {
+				view()
+				time.Sleep(2 * clockTick) // the file's change time is before that walk for good
+			}
+			if err := os.Rename(filepath.Join(root, tc.from), filepath.Join(root, tc.to)); err != nil {
+				t.Fatal(err)
+			}
+			v := view()
+			if v.Graph.NoBuild(tc.moved) || v.FreshFor(nil, nil) || !slices.Contains(v.Uncompiled["m"], tc.moved) {
+				t.Errorf("NoBuild %v, fresh %v, awaiting a compile %v; want false, false and %s", v.Graph.NoBuild(tc.moved), v.FreshFor(nil, nil), v.Uncompiled, tc.moved)
+			}
+			if r := query.Usages(v.Graph, "A.run()"); r.Complete {
+				t.Errorf("complete, though no compile read %s:\n%s", tc.moved, r.Text(0))
+			}
+		})
+	}
+}
+
 // A package a passing compile left out whole (a manifest's exclude glob over a directory: no file
 // of it compiled, so no report covers its directory) is one no build compiles when its pack named
 // the source root it sits under and a report covers files under that root; a test root no report

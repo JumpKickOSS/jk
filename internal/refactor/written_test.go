@@ -29,15 +29,19 @@ func TestWrittenFiles(t *testing.T) {
 		"a/Old.x": {{Path: "a/Old.x", Span: at(1, 7, 10), Old: "Old", New: "New"}},
 		"b/Use.x": {{Path: "b/Use.x", Span: at(1, 1, 4), Old: "Old", New: "New"}},
 	}
-	u, err := apply(root, state, edits, []Move{{From: "a/Old.x", To: "a/New.x"}})
+	cs, err := changesOf(root, edits, []Move{{From: "a/Old.x", To: "a/New.x"}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := writer{}.write(root, state, cs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := u.written(); !slices.Equal(got, []string{"a/New.x", "b/Use.x"}) {
 		t.Errorf("written %v", got)
 	}
-	if err := u.undo(); err != nil {
-		t.Fatal(err)
+	if r := u.undo(); !r.whole() {
+		t.Fatal(r.said())
 	}
 	if got := u.written(); got != nil {
 		t.Errorf("undone, written %v", got)

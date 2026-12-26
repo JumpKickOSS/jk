@@ -632,6 +632,7 @@ func TestOffSwitchAsksTheSiteNothing(t *testing.T) {
 	}
 	time.Sleep(1500 * time.Millisecond)
 	h.config(t, "[config]\nauto-update = false\n")
+	time.Sleep(1500 * time.Millisecond) // a check that read the switch before it was turned off ends
 	h.rel.latest(t, h.site, "2.0.1", 0)
 	take()
 	time.Sleep(2500 * time.Millisecond)

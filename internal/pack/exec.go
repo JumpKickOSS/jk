@@ -75,6 +75,10 @@ type RunOptions struct {
 	// RerunTests runs every test action (one that reports tests) as Force does; the others keep
 	// their cache.
 	RerunTests bool
+	// GraphReports runs an action whose result is cached but not a graph report it declares, as this
+	// build of its pack writes it: a job that is there for the facts (protocol.TriggerJkd). Any
+	// other job takes the result, and the graph waits for the facts.
+	GraphReports bool
 	// ReplayCounts: a test action served from the cache sends its containers (which carry the
 	// counts), its diagnostics and any case that did not pass, not each passed or skipped case
 	// (a client that shows only failures, the job's submitter, asked for no more). The cases stay
@@ -399,6 +403,9 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 			p.spec = spec
 			x.mu.Unlock()
 		}
+	}
+	if x.opts.GraphReports && x.lacksReports(ctx, pa, r.Key, want) {
+		return false, nil
 	}
 	outs := map[string]OutputInfo{}
 	for _, o := range pa.Outputs {

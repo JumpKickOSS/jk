@@ -158,6 +158,22 @@ func TestUsagesCompleteness(t *testing.T) {
 	if r.Complete || !strings.Contains(r.Text(0), "1 file was not read whole") {
 		t.Errorf("a partial file: %v\n%s", r.Complete, r.Text(0))
 	}
+	// A declaration whose uses its compiler may leave no trace of: no answer about it is complete,
+	// nor one that goes through it.
+	frags = fixture(true)
+	frags[0].Decls[1].Partial, frags[0].Decls[2].Partial = true, true
+	hg := build(t, frags...)
+	for _, h := range []struct {
+		complete bool
+		text     string
+	}{
+		{Usages(hg, "Shop.total").Complete, Usages(hg, "Shop.total").Text(0)},
+		{Impact(hg, 5, "Shop.total").Complete, Impact(hg, 5, "Shop.total").Text(0)},
+	} {
+		if h.complete || !strings.Contains(h.text, "the compiler may leave no trace of a use of Shop.total") {
+			t.Errorf("uses that may be missing: %v\n%s", h.complete, h.text)
+		}
+	}
 	// The completeness line on its own (the jsonl summary's), as the text says it.
 	if c := r.Completeness(); !strings.HasPrefix(c, "Not complete: ") || !strings.Contains(r.Text(0), "\n"+c) {
 		t.Errorf("Completeness %q is not the text's line:\n%s", c, r.Text(0))
@@ -313,6 +329,49 @@ func TestUsagesCoverageBySchemes(t *testing.T) {
 		r := Usages(build(t, append(fixture(true), c.f)...), "Shop.total")
 		if r.Complete != c.complete || r.Coverage.Syntactic != c.syntactic {
 			t.Errorf("%s: complete %v, coverage %+v\n%s", c.name, r.Complete, r.Coverage, r.Text(0))
+		}
+	}
+}
+
+// The files a checker here should have read and did not are those an answer counts so: another
+// language's files are not among them, unless their member's own checker gave nothing, nor are files
+// no build compiles.
+func TestUnchecked(t *testing.T) {
+	js := func(p string) *graph.Fragment {
+		f := frag(p, graph.Syntactic, "code")
+		f.Decls = []graph.Decl{
+			{Symbol: "js npm web 1 app/main().", Kind: graph.KindFunction, Name: "main", Span: graph.SpanOn(1, 10, 14)},
+			{Symbol: "local 1", Kind: graph.KindVariable, Name: "x", Span: graph.SpanOn(2, 10, 11)},
+		}
+		return f
+	}
+	page := frag("README.md", graph.Outline, "text")
+	exact := fixture(true)
+	for _, f := range exact {
+		if f.Tier == graph.Exact {
+			f.Decls = append(f.Decls, graph.Decl{Symbol: "local 1", Kind: graph.KindVariable, Name: "y", Span: graph.SpanOn(90, 1, 2)})
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		files   []*graph.Fragment
+		silent  string // the directory of a member whose checker gave nothing
+		noBuild map[string]bool
+		want    []string
+	}{
+		{"all exact", nil, "", nil, nil},
+		{"another language's", []*graph.Fragment{js("web/app.js"), page}, "", nil, nil},
+		{"another language's, naming nothing", []*graph.Fragment{frag("web/vite.config.js", graph.Syntactic, "code")}, "", nil, nil},
+		{"the language's, naming nothing", []*graph.Fragment{frag("a/Empty.x", graph.Syntactic, "code")}, "", nil, []string{"a/Empty.x"}},
+		{"the same, not built", []*graph.Fragment{frag("a/Empty.x", graph.Syntactic, "code")}, "", map[string]bool{"a/Empty.x": true}, nil},
+		{"a member whose checker gave nothing", []*graph.Fragment{js("web/app.js"), page}, "web/", nil, []string{"web/app.js"}},
+		{"the same, not built", []*graph.Fragment{js("web/app.js")}, "web/", map[string]bool{"web/app.js": true}, nil},
+		{"a language exact elsewhere", []*graph.Fragment{func() *graph.Fragment { f := js("web/a.js"); f.Tier = graph.Exact; return f }(), js("web/b.js")}, "", nil, []string{"web/b.js"}},
+	} {
+		g := build(t, append(slices.Clone(exact), c.files...)...).WithNoBuild(c.noBuild)
+		got := Unchecked(g, func(p string) bool { return c.silent != "" && strings.HasPrefix(p, c.silent) })
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

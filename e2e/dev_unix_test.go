@@ -380,3 +380,29 @@ func TestDevRebuildsWhatTheProgramEmbeds(t *testing.T) {
 	_ = s.cmd.Process.Signal(os.Interrupt)
 	<-s.done
 }
+
+func init() {
+	// jk dev of a Quarkus application: it answers, and an edit of the endpoint is served after a
+	// restart.
+	quarkusDev = func(t *testing.T, e *env, dir string) {
+		port := freeTCPPort(t)
+		url := fmt.Sprintf("http://127.0.0.1:%d/hello", port)
+		s := startDev(t, e, dir, "QUARKUS_HTTP_PORT="+strconv.Itoa(port), "QUARKUS_HTTP_HOST=127.0.0.1")
+		s.waitFor("dev-ready", func() bool { return s.count("dev-ready") == 1 })
+		if got := get(url); got != "hello from jk" {
+			t.Fatalf("GET %s = %q:\n%s", url, got, s.text())
+		}
+		src := filepath.Join(dir, "src/main/java/demo/HelloResource.java")
+		write(t, src, strings.Replace(readFile(t, src), "hello from jk", "hello again", 1))
+		s.waitFor("the restart", func() bool { return s.count("dev-ready") == 2 })
+		if got := get(url); got != "hello again" {
+			t.Fatalf("after the edit GET %s = %q:\n%s", url, got, s.text())
+		}
+		pids, asked := s.pids(), time.Now()
+		if err := s.cmd.Process.Signal(os.Interrupt); err != nil {
+			t.Fatal(err)
+		}
+		<-s.done
+		assertGone(t, e, pids, asked, s.text())
+	}
+}

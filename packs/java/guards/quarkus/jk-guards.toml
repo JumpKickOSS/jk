@@ -13,21 +13,21 @@ fixture    = "guard-fixtures/no-system-out"
 kind       = "forbid"
 signatures = ["@jakarta-not-javax"]
 instead    = "the jakarta.* package of the same type"
-why        = "Quarkus 3 is Jakarta EE 10; a javax.* import names a classpath that is no longer there"
+why        = "Quarkus is on the jakarta packages; a javax.* import names a classpath that is no longer there"
 fixture    = "guard-fixtures/jakarta-not-javax"
 
 [guards.quarkus-test-types-stay-in-test]
 kind       = "forbid"
 signatures = ["io.quarkus.test.**"]
 instead    = "keep test support under src/test; production code never mocks itself"
-why        = "io.quarkus.test.* rides quarkus-junit5, which belongs in [java.test-dependencies] alone"
+why        = "io.quarkus.test.* rides quarkus-junit, which belongs in [java.test-dependencies] alone"
 fixture    = "guard-fixtures/quarkus-test-types-stay-in-test"
 
-[guards.quarkus-junit5-in-test]
+[guards.quarkus-junit-in-test]
 kind       = "depend"
-coordinate = "io.quarkus:quarkus-junit5"
+coordinate = "io.quarkus:quarkus-junit"
 only-in    = ["test-dependencies"]
-why        = "quarkus-junit5 in [java.dependencies] pulls the Maven embedder into MAIN"
+why        = "quarkus-junit in [java.dependencies] pulls the Maven embedder into MAIN"
 
 [guards.no-legacy-date]
 kind       = "forbid"

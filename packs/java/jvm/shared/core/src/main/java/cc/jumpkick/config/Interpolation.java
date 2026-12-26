@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
+import cc.jumpkick.util.MinimalToml;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -52,9 +53,6 @@ import org.tomlj.TomlTable;
  * "no such version" — or worse, quietly resolve to something that happens to exist.
  */
 public final class Interpolation {
-
-    /** A key TOML lets stand unquoted in a dotted path. */
-    private static final Pattern BARE_KEY = Pattern.compile("[A-Za-z0-9_-]+");
 
     /** A segment as {@link #indexed} spells it: the key, then the subscripts {@link #walkArray} added. */
     private static final Pattern SUBSCRIPTED = Pattern.compile("(.*?)((?:\\[\\d+])*)", Pattern.DOTALL);
@@ -220,14 +218,9 @@ public final class Interpolation {
             Matcher m = SUBSCRIPTED.matcher(segment);
             if (!m.matches()) throw new IllegalStateException("unreachable: " + segment);
             String key = m.group(1);
-            out.append(BARE_KEY.matcher(key).matches() ? key : quoted(key)).append(m.group(2));
+            out.append(MinimalToml.key(key)).append(m.group(2));
         }
         return out.toString();
-    }
-
-    /** {@code key} as a TOML basic string. */
-    private static String quoted(String key) {
-        return "\"" + key.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
     /**

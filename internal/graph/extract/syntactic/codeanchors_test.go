@@ -668,9 +668,9 @@ const timed = (url: string, init: RequestInit = {}) => resilientFetch(url, { ...
 export const upload = () => timed("/api/v1/uploads", { method: "PUT" });
 export const spread = (init: RequestInit) => fetch("/api/v1/spread", { ...init });
 export function user(id: string) { return fetch(` + "`/api/v1/users/${id}`" + `); }
-`, []string{"requests * /api/v1/orders 7:39", "requests * /api/v1/spread 12:52", "requests GET /api/v1/search 9:50",
+`, []string{"requests * /api/v1/spread 12:52", "requests GET /api/v1/orders 7:39", "requests GET /api/v1/search 9:50",
 			"requests GET /api/v1/users/{} 13:49", "requests POST /api/v1/orders/{}/cancel 8:49", "requests PUT /api/v1/uploads 11:35"},
-			[]string{"client ts:web/src/api#api#0 prefix=/api/v1 method=", "client ts:web/src/api#get#0 prefix=/api/v1 method=",
+			[]string{"client ts:web/src/api#api#0 prefix=/api/v1 method=", "client ts:web/src/api#get#0 prefix=/api/v1 method=GET",
 				"client ts:web/src/api#timed#0 prefix= method=", "client ts:web/src/api#user#0 prefix=/api/v1/users method=GET"}},
 		{"a client instance a module exports", "web/src/client.ts", `import axios from "axios";
 export const api = axios.create({ baseURL: "/api" });
@@ -736,6 +736,101 @@ export class Api {
 				t.Errorf("wrappers\ngot  %q\nwant %q", got, tt.wrappers)
 			}
 		})
+	}
+}
+
+// The routes a Go file registers through a function of its own are declared where the pattern is
+// written, by the call that writes it.
+func TestGoRouteHelpers(t *testing.T) {
+	const head = "package a\n\nimport \"net/http\"\n\ntype S struct{ mux *http.ServeMux }\n\n"
+	for _, tt := range []struct {
+		name, src string
+		want      []string
+	}{
+		{"a closure", head + `func (s *S) routes() {
+	m := s.mux
+	api := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.authed(h)) }
+	api("GET /api/history", s.history)
+	api("GET /api/history/{id}", s.record)
+	m.HandleFunc("GET /api/identity", s.identity)
+	{
+		api := func(p string, h http.HandlerFunc) { log(p) }
+		api("GET /api/none", s.history)
+	}
+}
+`, []string{"defines GET /api/history 10:7", "defines GET /api/history/{} 11:7", "defines GET /api/identity 12:16"}},
+		{"a method and a function, the method joined to the path", head + `func (s *S) get(path string, h http.HandlerFunc) { s.on("GET", path, h) }
+func (s *S) on(method, path string, h http.HandlerFunc) { s.mux.HandleFunc(method+" "+path, h) }
+func add(m *http.ServeMux, path string, h http.HandlerFunc) { m.HandleFunc("POST /api"+path, h) }
+func (s *S) routes() {
+	s.get("/api/a", s.a)
+	s.on("PUT", "/api/b", s.b)
+	add(s.mux, "/c", s.c)
+	other("/api/d", s.d)
+}
+`, []string{"defines GET /api/a 11:9", "defines POST /api/c 13:14", "defines PUT /api/b 12:15"}},
+		{"a pattern the caller computes, and a router the helper makes", head + `func (s *S) routes(p string) {
+	api := func(pattern string, h http.HandlerFunc) { s.mux.Handle(pattern, h) }
+	api("GET "+p, s.a)
+	own := func(pattern string, h http.HandlerFunc) { m := http.NewServeMux(); m.Handle(pattern, h) }
+	own("GET /lost", s.a)
+}
+`, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := extract(t, testOptions, "a/a.go", []byte(tt.src))
+			var got []string // what a "GET /x" text alone says is a request
+			for _, l := range anchorLines(f, graph.AnchorRoute) {
+				if strings.HasPrefix(l, "defines ") {
+					got = append(got, strings.TrimSuffix(l, " declared from=S#routes()."))
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("routes\ngot  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A client whose calls go through functions of its own function (web/src/core/api.ts): each is a
+// wrapper in its scope, over the one that calls fetch with the caller's options.
+func TestTSClientWrappersInsideAFunction(t *testing.T) {
+	f := extract(t, testOptions, "web/src/api.ts", []byte(`export function createApi(base: string) {
+  const get = async <T>(path: string): Promise<T> => (await send(path)).json() as Promise<T>;
+  const post = async <T>(path: string, body: object = {}): Promise<T> => {
+    return (await send(path, { method: 'POST', body: JSON.stringify(body) })).json() as Promise<T>;
+  };
+  async function send(path: string, init: RequestInit = {}): Promise<Response> {
+    const r = await fetch(path, { ...init, headers: {} });
+    if (r.status === 409) return send(path, init);
+    return r;
+  }
+  function item(id: string) {
+    const get = (key: string) => cache[key];
+    get('/not/a/request');
+    return other(id);
+  }
+  const under = (path: string) => fetch(`+"`/${base}/x`"+`);
+  return {
+    history: (query = {}) => get(`+"`/api/history${queryString({ ...query })}`"+`),
+    record: (id: string) => get(`+"`/api/history/${encodeURIComponent(id)}`"+`),
+    submit: (params: object) => post('/api/jobs', params),
+    events: (signal: AbortSignal) => send('/api/events', { signal }),
+    drop: (id: string) => send(`+"`/api/jobs/${id}`"+`, { method: 'DELETE' }),
+    any: (o: RequestInit) => send('/api/any', o),
+  };
+}
+export const viaOuter = (path: string) => {
+  const once = () => fetch('/api' + path);
+  return once();
+};
+viaOuter('/outer');
+`))
+	want := []string{"requests * /api/any 23:35", "requests DELETE /api/jobs/{} 22:32", "requests GET /api/events 21:43",
+		"requests GET /api/history 18:34", "requests GET /api/history/{} 19:33", "requests GET /api/outer 30:10",
+		"requests GET /{}/x 16:41", "requests POST /api/jobs 20:38"}
+	if got := anchorLines(f, graph.AnchorRoute); !slices.Equal(got, want) {
+		t.Errorf("requests\ngot  %q\nwant %q", got, want)
 	}
 }
 

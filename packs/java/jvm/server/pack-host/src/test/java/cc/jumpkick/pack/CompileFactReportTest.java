@@ -114,6 +114,52 @@ class CompileFactReportTest {
         assertThat(GraphFacts.part(report)).doesNotExist();
     }
 
+    /** A [java.multi-release] entry's sources have their facts in the main compile's report, after its own. */
+    @Test
+    void aVersionedCompilesFactsJoinTheReport(@TempDir Path dir) throws Exception {
+        Path member = dir.resolve("m");
+        Path main = member.resolve("src/p/A.java");
+        Path versioned = member.resolve("src11/p/A.java");
+        for (Path p : List.of(main, versioned)) {
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, "package p;\n\npublic class A {\n    int n() { return 1; }\n}\n");
+        }
+        Path out = dir.resolve("out");
+        Path report = out.resolve("compile-graph.jsonl");
+        Map<String, Object> params = J.obj(
+                "exec", "e1",
+                "cwd", member.toString(),
+                "inputs",
+                        J.list(
+                                J.obj("role", "source", "path", main.toString()),
+                                J.obj("role", MemberActions.versionsRole(11), "path", versioned.toString())),
+                "outputs",
+                        J.list(
+                                J.obj(
+                                        "name",
+                                        "classes",
+                                        "path",
+                                        out.resolve("classes").toString(),
+                                        "kind",
+                                        "dir"),
+                                GraphFacts.output(report.toString())));
+        Rpc rpc = new Rpc(
+                InputStream.nullInputStream(),
+                new ByteArrayOutputStream(),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+        PackWorkerMain worker = new PackWorkerMain(rpc, PackWorkerMain.POOL_JAVAC);
+        GraphFacts.install();
+        PackWorkerMain.Outcome o = worker.compile(
+                new PackWorkerMain.Exec(rpc, "e1", params),
+                J.obj("op", "compile", "versions", J.list(J.obj("release", 11, "compileRelease", 11))));
+        assertThat(o.status()).isEqualTo("succeeded");
+        assertThat(out.resolve("classes/META-INF/versions/11/p/A.class")).exists();
+        List<String> lines = Files.readAllLines(report, StandardCharsets.UTF_8);
+        assertThat(lines).hasSize(2);
+        assertThat(lines.get(0)).startsWith("{\"unit\":\"src/p/A.java\"");
+        assertThat(lines.get(1)).startsWith("{\"unit\":\"src11/p/A.java\"");
+    }
+
     /** {@code p.G}, as groovyc writes it from G.groovy: {@code static int g()}. */
     private static byte[] groovyClass() {
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);

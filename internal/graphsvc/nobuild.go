@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/srctree"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -63,7 +64,7 @@ func (st *wsState) noteRoots(w Workspace) {
 			}
 			st.filters[d] = filters
 		}
-		st.noBuildFiles = nil
+		st.noBuildFiles, st.rootIdx = nil, nil
 	}
 }
 
@@ -71,53 +72,67 @@ func sameFilter(a, b protocol.SourceFilter) bool {
 	return a.Root == b.Root && slices.Equal(a.Ext, b.Ext) && slices.Equal(a.Include, b.Include) && slices.Equal(a.Exclude, b.Exclude)
 }
 
-// takes reports whether root r (workspace-relative) of member d takes file p under it: no filter
-// of d over r governs p's extension, or one of them takes it (an include it matches, when there
-// is any, and no exclude). Caller holds st.mu.
-func (st *wsState) takes(d, r, p string) bool {
-	rel := strings.TrimPrefix(p, r+"/")
-	if r == "." {
-		rel = p
+// sourceRoot is a source root a member named, with the filters of that member over it, compiled.
+type sourceRoot struct {
+	member string
+	rules  []sourceRule
+}
+
+type sourceRule struct {
+	ext              []string
+	include, exclude []srctree.Glob
+}
+
+// sourceRoots is every source root the members named, by its path: what holds a file is found by
+// the file's own directories, whatever the number of members. Caller holds st.mu.
+func (st *wsState) sourceRoots() map[string][]sourceRoot {
+	if st.rootIdx != nil {
+		return st.rootIdx
 	}
+	globs := func(gs []string) (out []srctree.Glob) {
+		for _, g := range gs {
+			out = append(out, srctree.CompileGlob(g))
+		}
+		return out
+	}
+	st.rootIdx = map[string][]sourceRoot{}
+	for d, roots := range st.roots {
+		for _, r := range roots {
+			sr := sourceRoot{member: d}
+			for _, f := range st.filters[d] {
+				if f.Root == r {
+					sr.rules = append(sr.rules, sourceRule{ext: f.Ext, include: globs(f.Include), exclude: globs(f.Exclude)})
+				}
+			}
+			st.rootIdx[r] = append(st.rootIdx[r], sr)
+		}
+	}
+	return st.rootIdx
+}
+
+// takes reports whether the root, at path r, takes file p under it: no filter over it governs p's
+// extension, or one of them takes it (an include it matches, when there is any, and no exclude).
+func (sr sourceRoot) takes(r, p string) bool {
+	if len(sr.rules) == 0 {
+		return true
+	}
+	rel := p
+	if r != "." {
+		rel = strings.TrimPrefix(p, r+"/")
+	}
+	segs := strings.Split(rel, "/")
+	hit := func(g srctree.Glob) bool { return g.Match(segs) }
 	governed := false
-	for _, f := range st.filters[d] {
-		if f.Root != r || len(f.Ext) > 0 && !slices.ContainsFunc(f.Ext, func(x string) bool { return strings.HasSuffix(p, x) }) {
+	for _, f := range sr.rules {
+		if len(f.ext) > 0 && !slices.ContainsFunc(f.ext, func(x string) bool { return strings.HasSuffix(p, x) }) {
 			continue
 		}
 		governed = true
-		if (len(f.Include) == 0 || slices.ContainsFunc(f.Include, func(g string) bool { return globPath(g, rel) })) &&
-			!slices.ContainsFunc(f.Exclude, func(g string) bool { return globPath(g, rel) }) {
+		if (len(f.include) == 0 || slices.ContainsFunc(f.include, hit)) && !slices.ContainsFunc(f.exclude, hit) {
 			return true
 		}
 	}
 	return !governed
-}
-
-// globPath reports whether slash-separated path rel matches glob: "*" and "?" within a segment
-// (path.Match), a "**" segment any number of segments, none included.
-func globPath(glob, rel string) bool {
-	return globSegs(strings.Split(strings.TrimPrefix(glob, "/"), "/"), strings.Split(rel, "/"))
-}
-
-func globSegs(pat, name []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			for i := 0; i <= len(name); i++ {
-				if globSegs(pat[1:], name[i:]) {
-					return true
-				}
-			}
-			return false
-		}
-		if len(name) == 0 {
-			return false
-		}
-		if ok, err := path.Match(pat[0], name[0]); err != nil || !ok {
-			return false
-		}
-		pat, name = pat[1:], name[1:]
-	}
-	return len(name) == 0
 }
 
 // rootUnder is root r of member dir d as a workspace-relative path; false when it climbs out of
@@ -144,24 +159,23 @@ func (st *wsState) noBuild(p string) bool {
 	if rec := st.files[p]; rec != nil && slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.NoFacts && r.Digest == rec.Digest }) {
 		return true // its pack says no build compiles it
 	}
-	if st.leftOut(p) || untaken(st.ws, p) {
+	if st.leftOut(p) || st.ws.untaken(p) {
 		return true
 	}
 	if len(st.roots) == 0 {
 		return false
 	}
-	d := memberOf(st.ws.Members, p)
+	d := st.ws.memberOf(p)
 	if d == "" && len(st.ws.Members) > 0 {
 		return true // outside every member of a planned workspace
 	}
 	if _, ok := st.roots[d]; !ok {
 		return false
 	}
-	for md, roots := range st.roots {
-		for _, r := range roots {
-			if (r == "." || p == r || strings.HasPrefix(p, r+"/")) && st.takes(md, r, p) {
-				return false
-			}
+	idx := st.sourceRoots()
+	for r := range dirsUp(p) {
+		if slices.ContainsFunc(idx[r], func(sr sourceRoot) bool { return sr.takes(r, p) }) {
+			return false
 		}
 	}
 	return true // under no root, or left out by every root's filters it is under
@@ -189,7 +203,8 @@ const leftOutMargin = 2 * time.Second
 
 // leftOut reports whether code file p is one a passing compile read the tree of and left out: no
 // build report ever covered it, and a report of its member covers files in its directory or below
-// it, or files under the same source root its pack named, written after p last changed. That
+// it, or files under the same source root its pack named, written after p last changed and came to
+// its path (fileRec.Since: a move keeps the old modification time). That
 // compile saw the file and did not compile it (an exclude in the build, as guava's POM keeps
 // module-info.java out of its default compile, or a manifest's exclude glob that leaves a whole
 // package out; a descriptor another compile takes): no build gives it facts. A file under a tree
@@ -204,7 +219,7 @@ func (st *wsState) leftOut(p string) bool {
 	if !slices.ContainsFunc(xs, readsCode) && !slices.ContainsFunc(xs, isCompiledOnly) {
 		return false
 	}
-	d := memberOf(st.ws.Members, p)
+	d := st.ws.memberOf(p)
 	if d == "" {
 		return false
 	}
@@ -215,7 +230,7 @@ func (st *wsState) leftOut(p string) bool {
 			written, ok = idx[d+"\x01"+r]
 		}
 	}
-	if !ok || st.fromAnyReport(p) {
+	if !ok || time.Unix(0, rec.Since).After(written) || len(st.coveredBy(p)) > 0 {
 		return false
 	}
 	fi, err := os.Stat(filepath.Join(st.root, filepath.FromSlash(p)))
@@ -237,7 +252,7 @@ func (st *wsState) leftOutIndex() map[string]time.Time {
 		}
 		written := r.Written
 		for q := range r.Lines {
-			d := memberOf(st.ws.Members, q)
+			d := st.ws.memberOf(q)
 			if d == "" {
 				continue
 			}
@@ -266,11 +281,11 @@ func (st *wsState) leftOutIndex() map[string]time.Time {
 // none was named). A root "." (the whole workspace) is not one: it would join a member's main
 // and test trees. Caller holds st.mu.
 func (st *wsState) rootOf(d, p string) string {
-	best := ""
-	for _, r := range st.roots[d] {
-		if r != "." && strings.HasPrefix(p, r+"/") && len(r) > len(best) {
-			best = r
+	idx := st.sourceRoots()
+	for r := range dirsUp(path.Dir(p)) {
+		if r != "." && slices.ContainsFunc(idx[r], func(sr sourceRoot) bool { return sr.member == d }) {
+			return r
 		}
 	}
-	return best
+	return ""
 }

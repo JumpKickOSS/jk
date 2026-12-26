@@ -4,12 +4,12 @@ package cc.jumpkick.plugin.manifest;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.Platform;
+import cc.jumpkick.host.ReleasePlatform;
 import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.Project;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -189,11 +189,10 @@ public final class Interpolation {
 
     /** Host OS+arch classifier (protoc style: {@code linux-x86_64}, {@code osx-aarch_64}, …). */
     static String hostOsArch() {
-        String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
+        String arch = ReleasePlatform.arch();
         String normalized =
                 switch (arch) {
-                    case "amd64", "x86_64" -> "x86_64";
-                    case "aarch64", "arm64" -> "aarch_64";
+                    case "aarch64" -> "aarch_64";
                     case "ppc64le" -> "ppcle_64";
                     case "s390x" -> "s390_64";
                     default -> arch;

@@ -316,7 +316,7 @@ of it first, `https://maven-central.storage-download.googleapis.com/maven2/`:
   and a release short of a file is passed over by every coordinate floating with the root (its
   `with` and `managed-by`), so they land on one release together, never a mix. `jk lock` warns once
   for the family:
-  `` `io.quarkus:quarkus-bootstrap-core`, `io.quarkus:quarkus-bootstrap-maven-resolver`, `io.quarkus:quarkus-bootstrap-bom` `^3.40.1.1`: 3.40.2.1 is listed but no repository serves it yet; pinned 3.40.2 ``.
+  `` `io.quarkus:quarkus-bootstrap-core`, `io.quarkus:quarkus-bootstrap-maven-resolver`, `io.quarkus:quarkus-bootstrap-bom` `^4.0.1`: 4.0.2.1 is listed but no repository serves it yet; pinned 4.0.2 ``.
   The lock keeps that version until the tool is locked afresh. An exact version is never
   replaced; after three releases in a row that no repository serves whole, the lock fails naming
   the file.
@@ -350,7 +350,6 @@ resolution, and its id would land in every lock row's `source`.
 - A path or git dependency is a jk project; a Maven or Gradle build is not built from source
   (`jk import` it first). Git submodules are not fetched (a warning names
   each when the commit is pinned), signatures not verified (`verify-signed = true` is refused).
-- `jk repo login <id>` needs `--url` unless the id is a host. No `jk auth` (forge tokens), no
-  `repo search` or `repo refresh`.
+- `jk repo login <id>` needs `--url` unless the id is a host. No `repo search` or `repo refresh`.
 - An import's pins are not raised against a solve.
 - Library and `dep:` addresses are not graph addresses yet.

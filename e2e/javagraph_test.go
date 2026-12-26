@@ -243,8 +243,94 @@ func TestJavaGraphCompilesTestsInBackground(t *testing.T) {
 	t.Logf("a no-op build -S beside the background compile took %v", time.Since(start).Round(time.Millisecond))
 }
 
+// A member's fixtures are files its build compiles, used by another member's tests or not: after a
+// build that skips the tests an answer waits for them instead of calling them files no build
+// compiles, and the background compile gives them exact facts, for a member with fixtures and no
+// tests too: nothing waits for a build nobody asks for.
+func TestJavaGraphCompilesFixturesNobodyUses(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javagraph")
+	root := filepath.Join(dir, "jk.toml")
+	write(t, root, strings.Replace(readFile(t, root), `"empty"]`, `"empty", "kit"]`, 1))
+	main, kit := filepath.Join(dir, "kit/src/main/java/shapes/kit"), filepath.Join(dir, "kit/src/fixtures/java/shapes/kit")
+	for _, d := range []string{main, kit} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// With no main sources the fixtures would be the main compile's.
+	write(t, filepath.Join(main, "Kit.java"), "package shapes.kit;\n\npublic class Kit {}\n")
+	write(t, filepath.Join(dir, "kit/jk.toml"), "name = \"kit\"\n\n[java.dependencies]\nimpl.workspace = true\n\n[java.test]\nfixtures = true\n")
+	write(t, filepath.Join(kit, "Totals.java"), "package shapes.kit;\n\npublic class Totals {\n    public static double all() { return shapes.impl.Gallery.total(); }\n}\n")
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("build -S: %s", r)
+	}
+	var sum map[string]any
+	ask := func() string {
+		t.Helper()
+		r := e.jk(dir, "code", "usages", "Gallery.total", "-v")
+		sum = summaryOf(t, e.jk(dir, "-O", "jsonl", "code", "usages", "Gallery.total"), "graph-usages")
+		return r.stdout + r.stderr
+	}
+	out := ask()
+	t.Logf("the first answer:\n%s", out)
+	if sum["complete"] == true || !strings.Contains(out, "the tests of 2 members in the background") {
+		t.Errorf("the first answer does not wait for the fixtures of impl and kit")
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	for ; ; out = ask() {
+		if strings.Contains(out, "no build compiles") {
+			t.Fatalf("a fixture is said to be a file no build compiles:\n%s", out)
+		}
+		if sum["tier"] == "exact" && sum["complete"] == true {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the fixtures wait for a build nobody asks for: tier %v, complete %v:\n%s", sum["tier"], sum["complete"], out)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if !strings.Contains(out, "Totals.java:4") {
+		t.Errorf("the use in kit's fixtures is not listed:\n%s", out)
+	}
+}
+
+// A member whose tests do not compile costs the others nothing: the background compile goes on past
+// it, their tests get exact facts, and the answer says whose compile failed.
+func TestJavaGraphBackgroundCompileGoesPastAFailure(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javagraph")
+	broken := filepath.Join(dir, "api", "src", "test", "java", "shapes", "api", "BrokenTest.java")
+	if err := os.MkdirAll(filepath.Dir(broken), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, broken, "package shapes.api;\n\npublic class BrokenTest {\n    static double total = missing();\n}\n")
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("build -S: %s", r)
+	}
+	var out string
+	verified := func() bool {
+		r := e.jk(dir, "code", "usages", "Gallery.total")
+		out = r.stdout
+		for _, l := range strings.Split(out, "\n") {
+			if strings.Contains(l, "GalleryTest.java:5") {
+				return !strings.Contains(l, "(inferred)") && !strings.Contains(l, "(ambiguous)")
+			}
+		}
+		return false
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	for !(verified() && strings.Contains(out, "failed")) {
+		if time.Now().After(deadline) {
+			t.Fatalf("GalleryTest's use is not exact, or the failure is not said, beside a member that does not compile:\n%s", out)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Logf("%s", out)
+}
+
 // graphReport is the graph report (output "graph") of action id's last build, as the home's cache
-// keeps it: in the record pack.ReportKey names for the key the action's task points at.
+// keeps it: in the record its report task points at.
 func (e *env) graphReport(id string) ([]byte, error) {
 	e.t.Helper()
 	store, err := cas.Open(filepath.Join(e.home, "cache", "cas"))
@@ -255,11 +341,11 @@ func (e *env) graphReport(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	k, ok, err := c.PointerOf(id)
+	k, ok, err := c.PointerOf(pack.ReportTask(id, "graph"))
 	if err != nil || !ok {
 		return nil, fmt.Errorf("no record of %s: %v", id, err)
 	}
-	rc, _, err := pack.OpenReport(context.Background(), c, pack.ReportKey(k, "graph"), false)
+	rc, _, err := pack.OpenReport(context.Background(), c, k, false)
 	if err != nil {
 		return nil, err
 	}

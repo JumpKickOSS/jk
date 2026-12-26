@@ -45,6 +45,34 @@ func SyncWritten(path string) error {
 	return syncDir(filepath.Dir(path))
 }
 
+// StagingPath is a name beside path no other writer uses, for a file StageFile writes and
+// CommitStaged renames over path: a writer that must know the name before it exists (to record it,
+// so a crash leaves nothing unnamed) asks for it here. IsStagingName knows it.
+func StagingPath(path string) string { return stagingName(filepath.Dir(path), "w") }
+
+// StageFile writes data to tmp (StagingPath), which must not exist, with perm. A failure leaves no
+// file. It is not synced: SyncFiles does that for a set.
+func StageFile(tmp string, data []byte, perm os.FileMode) error {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = chmodCreated(tmp, perm)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
+}
+
+// CommitStaged renames the staged file tmp over path.
+func CommitStaged(tmp, path string) error { return replaceFile(tmp, path) }
+
 // ReadFile reads a file that WriteFileAtomic replaces: where a read can meet a replace in
 // progress (Windows refuses the open for that moment), it is retried for a bounded time, and the
 // read never blocks the next replace.

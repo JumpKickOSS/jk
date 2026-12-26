@@ -1561,7 +1561,7 @@ results are diagnostics whose `data` is the neutral `protocol.Finding` (advisory
 coverage), so the journal and MCP's build answers carry them unchanged. Two old-code fixes:
 `WorkspaceScan.modulesListed`'s memo answered a `ManifestOverlay` read with the disk's
 (`WorkspaceScanOverlayTest`), and google-java-format 1.28.0 is refused by Spotless on JDK 25
-(now 1.34.1). Not done: `src/guard` suites (`jk guard` warns of them) and the output lane, guard baseline tightening, a
+(now 1.34.1). Not done: `src/guard` suites (`jk guard` warns of them), guard rules over built artifacts and reports (the parser refuses them), guard baseline tightening, a
 coverage rollup, `-f affected`, lint (PMD, SpotBugs); the format lane's wall loss was not profiled
 (quarantine and the same-inputs half of the per-class test cache since branch `rest`; `verify`, the
 release flow, the OCI image, `war`, the minified jar, `assemble`, `javadoc`, reachability metadata
@@ -1750,6 +1750,17 @@ an import fact of each overload (up to 8). Tests: `TestUnplannedMembers`,
 `TestLeftOutPackageUnderACompiledRoot`, `TestJavaExcludedSourceIsNoBuild`, `TestUnwrittenMembers`,
 `TestTestCompilesUnplannedMembers`, `GraphFactsTest`, `TestJavaGraphUnplannedMember`,
 `TestJavaGraphStaticImportOverloads`. Figures: `e2e/BENCH.md` "Branch `graphdone`".
+
+**Facts after a pack update (ticket JK-15TPG, 2026-12-26).** The facts a build reports are of the
+pack's build that read them (`Manager.PackBuild`: the content of the pack's files, so the same files
+written anew are the same build). A report is found under its own build alone, an incremental compile
+is handed none of another build, and the graph drops the facts another build made: their members are
+as those not compiled yet, named and compiled by the background build a question starts. That build
+(`protocol.TriggerJkd`) runs a cached compile again when no report of the pack's present build is in
+the cache (`pack.RunOptions.GraphReports`); every other build takes the hit. On the Java pack's tree
+all 44 members (93 reports, 2,736 files) are compiled, about a minute at two actions at once, no
+tests run. Tests: `TestGraphReportOfAnotherBuildOfThePack`,
+`TestFactsOfAnotherBuildOfThePackAreDropped`, `TestJavaGraphAfterAPackUpdate`.
 
 **The last three red graph cells (branch `graph3`, tickets JK-GJY04, JK-9MPQK, JK-3NRXM,
 2026-12-01).** `member/read` carries `sourceFilters` (each source root's declared includes and
@@ -2884,7 +2895,7 @@ survives crashes"). Done, each with a test that failed before:
   The election is still released at the start of a drain, and a drain has no deadline.
 - *Retention.* At an idle boundary (10 s after the last job, and after start), jkd runs the
   cache's windows: action records by the reference policy (30 days, memos 90 days or 20,000,
-  heavy outputs 12 h and 2 GiB), the gocacheprog index after Go's own 5 days unused, laid-down
+  another jk version's 3 days, heavy outputs 12 h and 2 GiB), the gocacheprog index after Go's own 5 days unused, laid-down
   package files after 30 days, the plan cache and digest files (`cache/plan`, `cache/digests`)
   after 30 days unwritten and past 256 MiB each, graphs after 14 days not active, toolchains jk
   installed after 60 days unused. Then one limit over everything rebuildable in the home

@@ -421,7 +421,8 @@ func (r *ociRegistry) uploadOp(w http.ResponseWriter, q *http.Request, name, id 
 }
 
 // TestJavaMinified is jk assemble --minified: jk's minified plugin (R8 over the classes and the
-// runtime closure) writes -min.jar beside the fat jar, and it runs. R8 comes from Google's Maven
+// runtime closure) writes -min.jar beside the fat jar, and it runs; beside it lie the rules R8 ran
+// with and, when it renames, its map of names, the same after a restore from the cache. R8 comes from Google's Maven
 // repository, so this needs JK_E2E_NETWORK=1.
 func TestJavaMinified(t *testing.T) {
 	if os.Getenv("JK_E2E_NETWORK") != "1" {
@@ -448,5 +449,29 @@ google = "https://dl.google.com/dl/android/maven2/"
 	si, _ := os.Stat(small)
 	if si.Size() >= fi.Size() {
 		t.Errorf("the minified jar (%d bytes) is not smaller than the fat jar (%d)", si.Size(), fi.Size())
+	}
+	if rules, err := os.ReadFile(findOut(t, dir, "hello-1.2.0-SNAPSHOT-min-keep.pro")); err != nil || !strings.Contains(string(rules), "-keep class ") {
+		t.Errorf("the rules R8 ran with: %v %.200s", err, rules)
+	}
+	manifest := filepath.Join(dir, "jk.toml")
+	b, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renames := strings.Replace(string(b), "[java.application]\n", "[java.application]\nminified = true\n", 1) + "\n[java.minified]\nobfuscate = true\n"
+	if err := os.WriteFile(manifest, []byte(renames), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"succeeded", "cached"} {
+		if err := os.RemoveAll(filepath.Join(dir, "target")); err != nil {
+			t.Fatal(err)
+		}
+		r := e.jk(dir, "-O", "jsonl", "assemble", "--minified")
+		if st := stepStatuses(t, r.stdout); r.code != 0 || st[". hello:java:minified"] != want {
+			t.Fatalf("jk assemble --minified, renaming: %v, want the step %s\n%s", st, want, r)
+		}
+		for _, name := range []string{"-min.jar", "-min-keep.pro", "-min-mapping.txt"} {
+			findOut(t, dir, "hello-1.2.0-SNAPSHOT"+name)
+		}
 	}
 }

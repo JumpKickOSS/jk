@@ -338,7 +338,8 @@ type SubmitParams struct {
 }
 
 // TriggerJkd is the trigger of a job jkd starts by itself (a build a graph question needs): no
-// client asked for it, so it does nothing more than it must (it never uploads to a remote cache).
+// client asked for it, so it does nothing more than it must (it never uploads to a remote cache),
+// and it is there for the graph's facts, so a cached compile without them runs again.
 const TriggerJkd = "jkd"
 
 // BuildRequest holds the neutral settings of a build-shaped verb; a language's own go in Packs.

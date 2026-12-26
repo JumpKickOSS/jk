@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -420,6 +421,51 @@ func TestExtractHostFirst(t *testing.T) {
 	}
 }
 
+// What a member keeps from pass to pass (jkd keeps one per workspace, whether its graph is loaded or
+// not) holds none of the export data it was read from: a name cut out of a file's text would hold
+// all of it.
+func TestAMemberKeepsNoExportData(t *testing.T) {
+	goBin := needGo(t)
+	root := t.TempDir()
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/keeps\n\ngo 1.21\n")
+	write("a.go", "package keeps\n\nimport \"net/http\"\n\n// H answers.\ntype H struct{ http.ResponseWriter }\n\nfunc (H) ServeHTTP(http.ResponseWriter, *http.Request) {}\n")
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root, Platforms: []string{}}
+	if _, err := m.ExtractHost(context.Background(), []string{"a.go"}); err != nil {
+		t.Fatal(err)
+	}
+	m.cmu.Lock()
+	warming := slices.Collect(maps.Values(m.warming))
+	m.cmu.Unlock()
+	for _, w := range warming {
+		<-w
+	}
+	live := func() uint64 {
+		runtime.GC()
+		runtime.GC()
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		return ms.HeapAlloc
+	}
+	with := live()
+	n := len(m.cache)
+	m.cache = nil
+	without := live()
+	runtime.KeepAlive(m)
+	held := int64(with) - int64(without)
+	t.Logf("%d packages' summaries hold %d KiB", n, held>>10)
+	if n < 20 {
+		t.Fatalf("%d packages kept: net/http's dependencies are not among them", n)
+	}
+	if held > 512<<10 { // 68 KiB with copies, 1,456 without
+		t.Errorf("a member's summaries of %d packages hold %d KiB", n, held>>10)
+	}
+}
+
 // ExtractBuilt (a call no question asked for) reads the member's own module and leaves a nested
 // module out, partial, unless its last answer still holds; a later Extract reads it, and the
 // next ExtractBuilt reuses that answer (JK-6NK8C: the refresh after a build compiled sentry-go's
@@ -478,5 +524,43 @@ func TestExtractBuiltLeavesNestedModules(t *testing.T) {
 	}
 	if mods := modules(); slices.Contains(mods, "nested") {
 		t.Errorf("the nested module's held answer ran passes again: %v", mods)
+	}
+}
+
+// TestFileThatDoesNotParse: a declaration the parser left without an end (a parameter list never
+// closed) fails nothing: its package's facts, and the module's other packages', are answered.
+func TestFileThatDoesNotParse(t *testing.T) {
+	goBin := needGo(t)
+	root := t.TempDir()
+	tree := map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.24\n",
+		"a/a.go":      "package a\n\nfunc A() int { return 1 }\n",
+		"a/broken.go": "package a\n\nfunc Broken( {\n",
+		"b/b.go":      "package b\n\nfunc B() int { return 2 }\n",
+		"c/c.go":      "package c\n\nimport \"example.com/m/b\"\n\nfunc C() int { return b.B() }\n",
+	}
+	for p, body := range tree {
+		if err := writeTo(root, p, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root}
+	res, err := m.Extract(context.Background(), []string{"a/a.go", "a/broken.go", "b/b.go", "c/c.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Fragments {
+		if err := f.Validate(); err != nil {
+			t.Errorf("fragment %s: %v", f.Unit, err)
+		}
+	}
+	got := byFile(t, res.Fragments)
+	for _, p := range []string{"a/a.go", "b/b.go", "c/c.go"} {
+		if got[p] == nil {
+			t.Errorf("no facts of %s", p)
+		}
+	}
+	if len(res.Diagnostics) == 0 {
+		t.Error("the file that does not parse is not reported")
 	}
 }

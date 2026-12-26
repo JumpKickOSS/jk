@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -1000,6 +1002,30 @@ func TestInterruptHoldClosesWithNoGap(t *testing.T) {
 	hold.release()
 }
 
+// A second Ctrl-C that lands as a git of the taking back is started ends that process before it is
+// git (it is still in jk's process group): git is started again, and the release is taken back.
+func TestReleaseTakenBackOverASecondInterrupt(t *testing.T) {
+	for _, arg := range []string{"rev-parse -q --verify HEAD", "ls-files -s"} {
+		t.Run(arg, func(t *testing.T) {
+			b := newCutBench(t)
+			head := b.git(b.dir, "rev-parse", "HEAD")
+			b.on["lock"] = b.writes(relock)
+			b.hook("pre-commit", "touch .git/again; exit 1")
+			b.before(arg, "if [ -e .git/again ]; then rm .git/again; touch .git/hit; kill -INT $$; fi")
+			code, said := b.release("--no-push")
+			if code == 0 || strings.Contains(said, "not all of it") {
+				t.Errorf("exit %d: %s", code, said)
+			}
+			if _, err := os.Lstat(filepath.Join(b.dir, ".git", "hit")); err != nil {
+				t.Error("the taking back ran no such git")
+			}
+			if now := b.git(b.dir, "rev-parse", "HEAD"); now != head || b.git(b.dir, "status", "--porcelain") != "" || b.git(b.dir, "tag", "--list") != "" {
+				t.Errorf("not as it was: %s", b.git(b.dir, "status", "--porcelain"))
+			}
+		})
+	}
+}
+
 // failing has jk's git fail, as one that did not start does, at any command with an argument like
 // arg while the file .git/broken is there.
 func (b *cutBench) failing(arg string) {
@@ -1262,5 +1288,53 @@ func TestReleaseTellsAGitThatFailed(t *testing.T) {
 		if !strings.Contains(said, "no resources left") {
 			t.Errorf("%s: %q does not tell what git said", what, said)
 		}
+	}
+}
+
+// pressAt interrupts jk as it writes what holds text, before the write is made.
+type pressAt struct {
+	io.Writer
+	text  string
+	press func()
+	once  sync.Once
+}
+
+func (p *pressAt) Write(b []byte) (int, error) {
+	if strings.Contains(string(b), p.text) {
+		p.once.Do(p.press)
+	}
+	return p.Writer.Write(b)
+}
+
+// An interrupt after the release was taken back and before that is said ends nothing: the person
+// is told what became of it.
+func TestReleaseInterruptedAsItSaysWhatItTookBack(t *testing.T) {
+	b := newCutBench(t)
+	head := b.git(b.dir, "rev-parse", "HEAD")
+	b.on["lock"] = b.writes(relock)
+	b.hook("pre-commit", "exit 1")
+	pressed := false
+	b.c.stderr = &pressAt{Writer: b.err, text: "took back", press: func() {
+		pressed = true
+		b.c.mu.Lock()
+		on := b.c.onSignal
+		b.c.mu.Unlock()
+		if on == nil {
+			t.Error("the interrupt would end jk before it said what it took back")
+			return
+		}
+		on(os.Interrupt)
+	}}
+	code, said := b.release("--no-push")
+	if !pressed || code != tui.ExitConfig {
+		t.Errorf("pressed %v, exit %d", pressed, code)
+	}
+	b.says("a late interrupt", said, "took back", "the checkout is as it was")
+	if strings.Contains(said, "interrupted") {
+		t.Errorf("it says it is taking back what it took back:\n%s", said)
+	}
+	b.asBefore(head, "")
+	if b.c.held != nil {
+		t.Error("the hold outlives the release")
 	}
 }

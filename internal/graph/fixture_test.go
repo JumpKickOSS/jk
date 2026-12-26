@@ -64,7 +64,7 @@ func cartFragment() *Fragment {
 			{From: symCheckout, Kind: MentionMember, Text: "shop.Shop#total", Span: SpanOn(3, 10, 15)},
 			{From: symCheckout, Kind: MentionMember, Text: "shop.Shop#total", Disambiguator: "+2", Span: SpanOn(4, 10, 15)},
 			{From: symCheckout, Kind: MentionMember, Text: "shop.Shop#run", Span: SpanOn(5, 10, 13)},
-			{From: symCheckout, Kind: MentionName, Text: "shop", Span: SpanOn(6, 1, 5)},
+			{From: symCheckout, Kind: MentionName, Text: "Shop", Span: SpanOn(6, 1, 5)},
 			{From: symCheckout, Kind: MentionName, Text: "total", Span: SpanOn(7, 1, 6)},
 			{From: symCheckout, Kind: MentionName, Text: "total", Unique: true, Span: SpanOn(8, 1, 6)},
 			{From: symCheckout, Kind: MentionQualified, Text: "shop.Nope", Span: SpanOn(9, 1, 5)},

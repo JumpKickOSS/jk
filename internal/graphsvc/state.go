@@ -22,10 +22,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
-	"jumpkick.build/jk/internal/graph/extract/envconfig"
-	"jumpkick.build/jk/internal/graph/extract/outline"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
-	"jumpkick.build/jk/internal/graph/extract/templates"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/srctree"
 	"jumpkick.build/jk/protocol"
@@ -38,13 +35,19 @@ type fileRec struct {
 	// Mod is the file's stat stamp folded to one number (size, modification and change times,
 	// identity; fstamp) when recorded; 0 re-hashes on the next refresh (the file was recorded
 	// within racyWindow of being written).
-	Mod    int64     `json:"mod"`
-	Digest string    `json:"digest"`
-	Syn    []fragRef `json:"syn,omitempty"`
-	Exact  []fragRef `json:"exact,omitempty"`
-	// Partial: a syntactic parse stopped early (a deadline under load, say): its fragment is not
-	// in the key index, and a later refresh parses the file again (partialRetry).
-	Partial bool `json:"partial,omitempty"`
+	Mod    int64  `json:"mod"`
+	Digest string `json:"digest"`
+	// Since is when the file's content came to its path, Unix nanoseconds: a compile that ended
+	// before did not see it there, whatever its modification time says (mv, cp -p, tar and rsync
+	// keep that). See arrived.
+	Since int64     `json:"since"`
+	Syn   []fragRef `json:"syn,omitempty"`
+	Exact []fragRef `json:"exact,omitempty"`
+	// Stopped: a limit stopped a syntactic parse of it (graph.File.Stopped; its time under load,
+	// say): its fragment is not in the key index, a later refresh parses the file again (readRetry)
+	// and answers name it. A file partial for what it holds (a syntax error, a form its grammar
+	// lacks) is not one: its fragment is what any parse of that content gives.
+	Stopped bool `json:"stopped,omitempty"`
 	// Reported: a build report gave this file exact facts once, or covered it for content it no
 	// longer holds (an edit before the report was read). Kept when an edit drops the facts or a
 	// report rewritten in steps leaves the file out for a moment, so a source only a compile
@@ -60,20 +63,37 @@ type fileRec struct {
 	seen int64
 }
 
-// partialRetry is how long a refresh waits before parsing a partially read file again.
-const partialRetry = 30 * time.Second
+// clockTick is how far a file system's time stamp may lag the clock a walk's time is read from (the
+// kernel stamps files with its last tick).
+const clockTick = 20 * time.Millisecond
 
-// partialParse is the last parse of a partially read file.
-type partialParse struct {
-	at time.Time
-	// stopped: a limit its extractor was given stopped it (graph.File.Stopped): answers name it.
-	stopped bool
+// arrived is when the content a refresh finds new at a path came to it, given changed, the later of
+// the file's modification and change times (Unix nanoseconds), and the times of this refresh and
+// the one before (zero when this daemon made none). A change time older than the last walk, which
+// did not find the content there, is a file that came with its directory: it came by now.
+// index: no walk of the workspace came before this one, so the change time is all there is.
+func arrived(changed int64, now, last time.Time, index bool) int64 {
+	if index || !last.IsZero() && changed > last.Add(-clockTick).UnixNano() {
+		return changed
+	}
+	return now.UnixNano()
+}
+
+// readRetry is how long a refresh waits before reading again a file whose last reading did not end
+// as it should: a limit stopped its parse, or a fragment of it could not be stored.
+const readRetry = 30 * time.Second
+
+// unstored reports whether a fragment of rec could not be stored (a full disk): its facts are in
+// the linker that was given them and nowhere else.
+func (rec *fileRec) unstored() bool {
+	return slices.ContainsFunc(rec.Syn, func(r fragRef) bool { return r.Key == "" })
 }
 
 // fragRef is one fragment of a file: the linker unit and the blob holding it.
 type fragRef struct {
 	Unit string `json:"unit"`
-	// Key is a syntactic fragment's cache key (extractor, version, path, digest).
+	// Key is a syntactic fragment's cache key (extractor, version, path, digest); "" when the
+	// fragment could not be stored: the file is read again (fileRec.unstored).
 	Key string `json:"key,omitempty"`
 	// Pack and Digest: an exact fragment's pack and the content digest it was read from.
 	Pack   string `json:"pack,omitempty"`
@@ -151,6 +171,9 @@ type memberRec struct {
 	// Env is, per pack, the identity (envKey) of the environment its exact facts of this member
 	// were read in; a pack absent has none recorded (env.go).
 	Env map[string]string `json:"env,omitempty"`
+	// By is, per pack, the build of the extractor its exact facts of this member were made by
+	// (Workspace.ExtractorBuild).
+	By map[string]string `json:"by,omitempty"`
 	// Rest: the member's quick facts landed and the rest of its pass is pending (not persisted:
 	// a new daemon's first pass is a whole one).
 	Rest bool `json:"-"`
@@ -171,7 +194,7 @@ type table struct {
 	Delta     string        `json:"delta,omitempty"`
 	IndexedAt time.Time     `json:"indexedAt,omitzero"`
 	IndexWall time.Duration `json:"indexWall,omitempty"`
-	Files     []*fileRec    `json:"files"`
+	Files     []*fileRec    `json:"files"` // by path
 	Members   []*memberRec  `json:"members,omitempty"`
 	Reports   []*reportRec  `json:"reports,omitempty"`
 	// SourceRoots are, by member directory, the source roots its pack named (nobuild.go).
@@ -291,7 +314,9 @@ type wsState struct {
 	// noBuildFiles the files under none of them, nil until asked after a refresh.
 	roots map[string][]string
 	// filters narrow those roots, by member, each root workspace-relative (nobuild.go).
-	filters      map[string][]protocol.SourceFilter
+	filters map[string][]protocol.SourceFilter
+	// rootIdx is sourceRoots' index of the two, nil until asked after a change.
+	rootIdx      map[string][]sourceRoot
 	noBuildFiles map[string]bool
 	// leftDirs is leftOutIndex's map, nil until asked after a refresh.
 	leftDirs map[string]time.Time
@@ -328,6 +353,9 @@ type wsState struct {
 	// inUse counts the requests using the workspace now (never unloaded under them); loads the
 	// times this process loaded its graph from disk.
 	inUse, loads int
+	// gone: the workspace's state was deleted with this one (expel): a caller that resolved it
+	// before resolves again.
+	gone bool
 	// asked: the refresh running now is a question's (its heavy work goes first, heavy.go);
 	// memWait how long it waited for its turn under the memory budget (View.MemoryWait).
 	asked   bool
@@ -351,8 +379,8 @@ type wsState struct {
 	unasked map[string][]string
 	// sniffed: whether each walked file no extractor reads is binary, by its stat (noExtractorOf).
 	sniffed map[string]sniffed
-	// partial is each partially read file's last parse: when, and whether a limit stopped it.
-	partial map[string]partialParse
+	// tried is when each file due to be read again (fileRec.Stopped, fileRec.unstored) last was.
+	tried map[string]time.Time
 	// ahead: the linker holds changes the published graph does not (a refresh was cancelled
 	// after applying some files); untold are the files they touched, for the next OnRefresh.
 	ahead  bool
@@ -368,6 +396,10 @@ type wsState struct {
 	envDropped map[string]bool
 	// reports are the build reports of exact facts read so far, by action and path (reports.go).
 	reports map[string]*reportRec
+	// outdated is when facts another build of their pack made were last dropped (View.Outdated).
+	outdated time.Time
+	// covered is coveredBy's index of their lines, nil until asked after one changed.
+	covered map[string][]string
 	// coldLinker: the linker was built for a background refresh, not a question; it is dropped
 	// once the state is on disk unless a question came since (dropColdLinker).
 	coldLinker bool
@@ -376,8 +408,10 @@ type wsState struct {
 	// parsers are the parse helpers this workspace's refreshes started whose fragments may not all
 	// be stored yet: no table is written before they are (persistLater).
 	parsers []*parser
-	// reread are files whose fragments were lost before they were stored (lostStores): read
-	// again by the next refresh, and no table is written until they are.
+	// reread are files the linker lacks facts of: their fragments were lost before they were
+	// stored (lostStores), or a linker built from the cache did not find them (ensureLinker). They
+	// are read again before the next graph is published (readLost), and no table is written until
+	// they are.
 	reread map[string]bool
 
 	pmu        sync.Mutex // persistence, and the fields below
@@ -529,7 +563,7 @@ func (st *wsState) loadLocked() {
 	for _, r := range t.Reports {
 		st.reports[r.Action+"\x00"+r.Output] = r
 	}
-	st.roots, st.filters, st.noBuildFiles, st.leftDirs = t.SourceRoots, t.SourceFilters, nil, nil
+	st.roots, st.filters, st.rootIdx, st.noBuildFiles, st.leftDirs, st.covered = t.SourceRoots, t.SourceFilters, nil, nil, nil, nil
 	st.graph = g
 	st.gen = t.Gen
 	st.indexedAt, st.indexWall = t.IndexedAt, t.IndexWall
@@ -599,27 +633,10 @@ func (st *wsState) syncRegistry(w Workspace, all map[string]entry) error {
 			return os.ReadFile(filepath.Join(st.root, filepath.FromSlash(p)))
 		})
 	}
-	r := &graph.Registry{}
-	if err := syntactic.Register(r, o); err != nil {
-		return err
-	}
-	if err := envconfig.Register(r); err != nil {
-		return err
-	}
-	if err := outline.Register(r); err != nil {
-		return err
-	}
-	if err := templates.Register(r); err != nil {
-		return err
-	}
 	sfx := compiledOnlySuffixes(w)
-	if err := registerCompiledOnly(r, sfx); err != nil {
+	r, err := registerAll(o, sfx, st.svc.cfg.Extractors)
+	if err != nil {
 		return err
-	}
-	if st.svc.cfg.Extractors != nil {
-		if err := st.svc.cfg.Extractors(r); err != nil {
-			return err
-		}
 	}
 	if st.svc.register != nil {
 		if err := st.svc.register(r); err != nil {
@@ -632,13 +649,14 @@ func (st *wsState) syncRegistry(w Workspace, all map[string]entry) error {
 	return nil
 }
 
-// keysCurrent reports whether rec's syntactic fragments are those of extractors xs for digest.
+// keysCurrent reports whether rec's syntactic fragments are those of extractors xs for digest; one
+// that could not be stored is (due again after readRetry).
 func keysCurrent(rec *fileRec, xs []graph.Extractor, digest string) bool {
 	if rec == nil || len(rec.Syn) != len(xs) {
 		return false
 	}
 	for i, x := range xs {
-		if rec.Syn[i].Key != graph.CacheKey(x, rec.Path, digest) {
+		if k := rec.Syn[i].Key; k != "" && k != graph.CacheKey(x, rec.Path, digest) {
 			return false
 		}
 	}
@@ -654,7 +672,7 @@ type job struct {
 	path  string
 	e     entry
 	prev  *fileRec
-	force bool // extract even if the digest and keys are current (its blobs were lost)
+	force bool // extract even if the digest and keys are current (its blobs were lost, or its last reading fell short)
 }
 
 // snapshotRec is what a reader needs of rec: its path, digest and syntactic refs (nil for nil).
@@ -746,7 +764,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 			continue
 		}
 		rec := st.files[p]
-		retry := rec != nil && rec.Partial && now.Sub(st.partial[p].at) >= partialRetry
+		retry := rec != nil && (rec.Stopped || rec.unstored()) && now.Sub(st.tried[p]) >= readRetry
 		if retry || rec == nil || rec.Size != e.size || rec.Mod != e.mod || rec.Mod == 0 || !keysCurrent(rec, xs, rec.Digest) {
 			exact := exactFor[p]
 			if exact == "" && rec != nil {
@@ -787,14 +805,8 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	// a window of files rather than of every file. The linker is built from the cache (after a
 	// snapshot load) before the first change it must take.
 	changed := len(deleted) > 0 || st.graph == nil || st.ahead
-	var missing []string
-	needLinker := func() {
-		if st.linker == nil {
-			missing = append(missing, st.ensureLinker()...)
-		}
-	}
 	if changed {
-		needLinker()
+		st.ensureLinker()
 	}
 	touched := st.untold
 	if touched == nil {
@@ -807,57 +819,13 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 		st.ahead = true
 	}
 	apply := func(r result) {
-		delete(st.reread, r.path)
-		st.extracted += r.extracted
-		st.hits += r.hits
-		if r.gone || r.changed {
-			needLinker()
-			changed, st.ahead = true, true
-		}
-		if r.gone {
-			st.removeFile(r.path)
-			touched[r.path] = true
-			return
-		}
-		rec := st.files[r.path]
-		if rec == nil {
-			rec = &fileRec{Path: r.path}
-			st.files[r.path] = rec
-		}
-		rec.Size, rec.Mod, rec.seen = r.e.size, r.e.mod, r.e.mod
-		if now.Sub(time.Unix(0, r.e.write)) < racyWindow {
-			rec.Mod = 0
-		}
-		if !r.changed {
-			return
-		}
-		rec.Partial = slices.ContainsFunc(r.frags, func(f *graph.Fragment) bool { return f != nil && len(f.Files) > 0 && f.Files[0].Partial })
-		if rec.Partial {
-			if st.partial == nil {
-				st.partial = map[string]partialParse{}
-			}
-			stopped := slices.ContainsFunc(r.frags, func(f *graph.Fragment) bool { return f != nil && len(f.Files) > 0 && f.Files[0].Stopped })
-			st.partial[r.path] = partialParse{at: now, stopped: stopped}
-		} else {
-			delete(st.partial, r.path)
-		}
-		st.replaceSyntactic(rec, r)
-		// A partial parse read again (the same content) changes facts, not the file: no exact
-		// pass is queued for it and OnRefresh does not name it.
-		if !r.force || r.prev == nil || r.prev.Digest != r.digest {
-			touched[r.path] = true
+		if st.applyRead(r, now, first, touched) {
+			changed = true
 		}
 	}
 	err = st.stream(ctx, jobs, apply)
-	if err == nil && len(missing) > 0 {
-		// Blobs the cache lost: extract those files again now (unless this refresh already did).
-		redo := make([]job, 0, len(missing))
-		for _, p := range missing {
-			if e, ok := all[p]; ok && !touched[p] {
-				redo = append(redo, job{path: p, e: e, force: true})
-			}
-		}
-		err = st.stream(ctx, redo, apply)
+	if err == nil {
+		err = st.readLost(ctx, apply)
 	}
 	if bulk {
 		syntactic.ReleaseMemory()
@@ -870,7 +838,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 		for _, p := range pending {
 			reportLines += len(p.lines)
 		}
-		needLinker()
+		st.ensureLinker()
 		if st.applyReports(pending) {
 			changed, st.ahead = true, true
 		}
@@ -886,8 +854,15 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	if st.syncMembers(w, touched) {
 		changed = true
 	}
+	if st.syncExtractors(w) {
+		changed = true
+	}
 	if st.syncEnv(w) {
 		changed = true
+	}
+	// A linker built since the files were read (for the reports, or to drop facts) may lack some.
+	if err := st.readLost(ctx, apply); err != nil {
+		return err
 	}
 	if changed {
 		before := st.graph
@@ -937,6 +912,74 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 			"walk", walked, "files", len(jobs), "reports", len(pending), "reportLines", reportLines, "applyReports", reportsWall, "link", linkWall)
 	}
 	return nil
+}
+
+// applyRead lays what reading one file gave into its record and the linker, noting in touched a
+// path whose content moved; it reports whether the graph changed. now is the refresh's time, index
+// that no graph came before it. Caller holds st.mu.
+func (st *wsState) applyRead(r result, now time.Time, index bool, touched map[string]bool) bool {
+	st.extracted += r.extracted
+	st.hits += r.hits
+	if r.gone || r.changed {
+		st.ensureLinker()
+		// This reading replaces what the cache lacked. One that found the file unchanged does not:
+		// it was made before the linker was built and found its facts lost.
+		delete(st.reread, r.path)
+		st.ahead = true
+	}
+	if r.gone {
+		st.removeFile(r.path)
+		touched[r.path] = true
+		return true
+	}
+	rec := st.files[r.path]
+	if rec == nil {
+		rec = &fileRec{Path: r.path}
+		st.files[r.path] = rec
+	}
+	if r.changed && (rec.Since == 0 || rec.Digest != "" && rec.Digest != r.digest) { // no digest: its blobs were lost, not its content
+		rec.Since = arrived(r.e.write, now, st.refreshedAt, index)
+	}
+	rec.Size, rec.Mod, rec.seen = r.e.size, r.e.mod, r.e.mod
+	if now.Sub(time.Unix(0, r.e.write)) < racyWindow {
+		rec.Mod = 0
+	}
+	if !r.changed {
+		return false
+	}
+	rec.Stopped = slices.ContainsFunc(r.frags, func(f *graph.Fragment) bool { return f != nil && len(f.Files) > 0 && f.Files[0].Stopped })
+	st.replaceSyntactic(rec, r)
+	if rec.Stopped || rec.unstored() {
+		if st.tried == nil {
+			st.tried = map[string]time.Time{}
+		}
+		st.tried[r.path] = now
+	} else {
+		delete(st.tried, r.path)
+	}
+	// The same content read again changes facts, not the file: no exact pass is queued for it
+	// and OnRefresh does not name it.
+	if !r.force || r.prev == nil || r.prev.Digest != r.digest {
+		touched[r.path] = true
+	}
+	return true
+}
+
+// readLost reads again the files the linker lacks facts of (st.reread), handing each result to
+// apply: no graph is published without them. Caller holds st.mu.
+func (st *wsState) readLost(ctx context.Context, apply func(result)) error {
+	if len(st.reread) == 0 {
+		return nil
+	}
+	jobs := make([]job, 0, len(st.reread))
+	for _, p := range slices.Sorted(maps.Keys(st.reread)) {
+		j := job{path: p, prev: snapshotRec(st.files[p]), force: true}
+		if info, err := os.Lstat(filepath.Join(st.root, filepath.FromSlash(p))); err == nil {
+			j.e = entryOf(filepath.Join(st.root, filepath.FromSlash(p)), info)
+		}
+		jobs = append(jobs, j)
+	}
+	return st.stream(ctx, jobs, apply)
 }
 
 // slowRefresh is the refresh wall above which its phases are logged at info.
@@ -1058,13 +1101,11 @@ func (st *wsState) readOne(reg *graph.Registry, j job, spooled func(key string) 
 				continue
 			}
 		}
-		if blob, ok := st.svc.keys.get(key); ok {
-			if f, err := st.svc.decode(blob); err == nil {
-				ref.Blob = blob
-				r.refs, r.frags = append(r.refs, ref), append(r.frags, f)
-				r.hits++
-				continue
-			}
+		if blob, f, ok := st.svc.cached(key); ok {
+			ref.Blob = blob
+			r.refs, r.frags = append(r.refs, ref), append(r.frags, f)
+			r.hits++
+			continue
 		}
 		t0 := time.Now()
 		f, err := x.Extract(j.path, src)
@@ -1082,17 +1123,18 @@ func (st *wsState) readOne(reg *graph.Registry, j job, spooled func(key string) 
 			r.refs, r.frags = append(r.refs, ref), append(r.frags, nil)
 			continue
 		}
-		if blob, err := encode(st.svc.blobs, f); err == nil {
+		if blob, err := st.svc.store(f); err == nil {
 			ref.Blob = blob
-			// A parse that stopped early is not this content's answer for good: it stays out of
-			// the key index, so a later parse can read the file whole.
-			if len(f.Files) == 0 || !f.Files[0].Partial {
+			// A parse a limit stopped is not this content's answer for good: it stays out of the
+			// key index, so a later parse can read the file whole.
+			if len(f.Files) == 0 || !f.Files[0].Stopped {
 				if err := st.svc.keys.put(key, blob); err != nil {
 					st.svc.log.Warn("graph: fragment key index", "err", err)
 				}
 			}
 		} else {
 			st.svc.log.Warn("graph: storing a fragment", "path", j.path, "err", err)
+			ref.Key = "" // nothing holds it but the linker: read again (fileRec.unstored)
 		}
 		r.refs, r.frags = append(r.refs, ref), append(r.frags, f)
 	}
@@ -1154,7 +1196,7 @@ func (st *wsState) replaceSyntactic(rec *fileRec, r result) {
 func (st *wsState) failedFiles() []graph.UnreadFile {
 	var out []graph.UnreadFile
 	for p, rec := range st.files {
-		if len(rec.Syn) == 0 || slices.ContainsFunc(rec.Syn, func(r fragRef) bool { return r.Blob != "" }) {
+		if len(rec.Syn) == 0 || rec.unstored() || slices.ContainsFunc(rec.Syn, func(r fragRef) bool { return r.Blob != "" }) {
 			continue
 		}
 		if slices.ContainsFunc(rec.Exact, func(r fragRef) bool { return r.Digest == rec.Digest }) {
@@ -1182,16 +1224,16 @@ func (st *wsState) removeFile(p string) {
 		delete(st.units, r.Unit)
 	}
 	delete(st.files, p)
-	delete(st.partial, p)
+	delete(st.tried, p)
 }
 
 // ensureLinker builds the linker from the cached fragments of every tracked file when this
-// process has none yet (after a snapshot load). It returns the files whose syntactic blobs could
-// not be read (their refs are dropped, so they are extracted again); a lost exact blob drops
-// that ref and queues its member's exact pass.
-func (st *wsState) ensureLinker() []string {
+// process has none yet (after a snapshot load). The files whose syntactic fragments the cache does
+// not have (their blobs lost, or never stored) lose their refs and are to be read again
+// (st.reread); a lost exact blob drops that ref and queues its member's exact pass.
+func (st *wsState) ensureLinker() {
 	if st.linker != nil {
-		return nil
+		return
 	}
 	start := time.Now()
 	if len(st.files) >= bulkRead {
@@ -1199,14 +1241,13 @@ func (st *wsState) ensureLinker() []string {
 	}
 	if l := st.thaw(); l != nil {
 		st.linker = l
-		return nil
+		return
 	}
 	l := graph.NewLinker(st.root)
 	l.SetLoader(st.loadUnit)
 	st.spill(l)
 	st.linker = l
-	var missing []string
-	lostExact := false
+	lost := false
 	paths := make([]string, 0, len(st.files))
 	for p := range st.files {
 		paths = append(paths, p)
@@ -1227,9 +1268,12 @@ func (st *wsState) ensureLinker() []string {
 	for _, p := range paths {
 		rec := st.files[p]
 		for _, ref := range rec.Syn {
-			if ref.Blob != "" && !put(ref) {
-				rec.Syn = nil
-				missing = append(missing, p)
+			if ref.Key == "" || ref.Blob != "" && !put(ref) {
+				rec.Syn, lost = nil, true
+				if st.reread == nil {
+					st.reread = map[string]bool{}
+				}
+				st.reread[p] = true
 				break
 			}
 		}
@@ -1238,8 +1282,8 @@ func (st *wsState) ensureLinker() []string {
 			if put(ref) {
 				kept = append(kept, ref)
 			} else {
-				lostExact = true
-				if m := st.members[exactMemberOf(st.ws, p)]; m != nil {
+				lost = true
+				if m := st.members[st.ws.exactMemberOf(p)]; m != nil {
 					m.Pending = true
 				}
 			}
@@ -1248,9 +1292,8 @@ func (st *wsState) ensureLinker() []string {
 	}
 	// The graph in memory is the snapshot of exactly these fragments when nothing was lost and
 	// nothing applied since it was written: it is the linker's base, not built again.
-	assumed := len(missing) == 0 && !lostExact && !st.ahead && st.onDisk() && l.AssumeBase(st.graph)
+	assumed := !lost && !st.ahead && st.onDisk() && l.AssumeBase(st.graph)
 	st.svc.log.Debug("graph: linker rebuilt from the cache", "root", st.root, "files", len(paths), "base from the snapshot", assumed, "wall", time.Since(start))
-	return missing
 }
 
 // spill puts the linker's facts in a file under the workspace's state directory (the heap keeps
@@ -1355,6 +1398,11 @@ func (st *wsState) freeze(gen uint64) {
 func (st *wsState) thaw() *graph.Linker {
 	if st.ahead || !st.onDisk() || st.graph == nil {
 		return nil
+	}
+	for _, rec := range st.files {
+		if rec.unstored() {
+			return nil // the graph has its facts and no fragment does
+		}
 	}
 	frozen, _ := filepath.Glob(filepath.Join(st.dir, "linker-*.frozen"))
 	if len(frozen) != 1 {
@@ -1481,7 +1529,7 @@ func (st *wsState) syncMembers(w Workspace, touched map[string]bool) bool {
 		}
 	}
 	for p := range touched {
-		if m := st.members[exactMemberOf(w, p)]; m != nil {
+		if m := st.members[w.exactMemberOf(p)]; m != nil {
 			m.Pending = true
 		}
 	}
@@ -1498,16 +1546,22 @@ func (st *wsState) syncMembers(w Workspace, touched map[string]bool) bool {
 			continue
 		}
 		var packs []string
-		if m := st.members[exactMemberOf(w, p)]; m != nil {
+		if m := st.members[w.exactMemberOf(p)]; m != nil {
 			packs = m.Packs
 		}
+		stays := func(ref fragRef) bool {
+			return slices.Contains(packs, ref.Pack) || slices.Contains(st.coveredBy(p), ref.Pack)
+		}
+		if !slices.ContainsFunc(rec.Exact, func(ref fragRef) bool { return !stays(ref) }) {
+			continue
+		}
+		st.ensureLinker() // before its refs are filtered: it filters them too
 		kept := rec.Exact[:0]
 		for _, ref := range rec.Exact {
-			if slices.Contains(packs, ref.Pack) || st.fromReport(ref.Pack, p) {
+			if stays(ref) {
 				kept = append(kept, ref)
 				continue
 			}
-			st.ensureLinker()
 			st.linker.Remove(ref.Unit, graph.Exact)
 			delete(st.units, ref.Unit)
 			changed = true
@@ -1546,56 +1600,9 @@ func (st *wsState) persistLater() {
 	}
 	st.gen++
 	gen := st.gen
-	t := table{Root: st.root, Gen: gen, IndexedAt: st.indexedAt, IndexWall: st.indexWall, SourceRoots: maps.Clone(st.roots), SourceFilters: maps.Clone(st.filters)}
-	paths := make([]string, 0, len(st.files))
-	for p := range st.files {
-		paths = append(paths, p)
-	}
-	slices.Sort(paths)
-	for _, p := range paths {
-		t.Files = append(t.Files, st.files[p])
-	}
-	rkeys := make([]string, 0, len(st.reports))
-	for k := range st.reports {
-		rkeys = append(rkeys, k)
-	}
-	slices.Sort(rkeys)
-	for _, k := range rkeys {
-		r := *st.reports[k]
-		r.Lines = maps.Clone(r.Lines)
-		t.Reports = append(t.Reports, &r)
-	}
-	dirs := make([]string, 0, len(st.members))
-	for d := range st.members {
-		dirs = append(dirs, d)
-	}
-	slices.Sort(dirs)
-	for _, d := range dirs {
-		m := *st.members[d]
-		m.Pending = m.Pending || st.running[d]
-		m.Env = maps.Clone(m.Env)
-		t.Members = append(t.Members, &m)
-	}
-	// Marshalled now, under st.mu (the file records change with the next refresh); the names of
-	// the files it commits are put in front when it is written (commit).
-	data, err := json.Marshal(t)
-	if err != nil {
-		st.svc.log.Warn("graph: table", "err", err)
-		return
-	}
+	t := st.tableNow(gen)
 	g := st.graph
 	stores := slices.Clone(st.parsers)
-	var named map[string]bool // the blobs the table names, when a helper may not have stored them
-	if len(stores) > 0 {
-		named = map[string]bool{}
-		for _, rec := range t.Files {
-			for _, r := range rec.Syn {
-				if r.Blob != "" {
-					named[r.Blob] = true
-				}
-			}
-		}
-	}
 	st.inFlight.Add(1)
 	if !st.svc.goBackground(func() {
 		defer st.inFlight.Add(-1)
@@ -1603,7 +1610,16 @@ func (st *wsState) persistLater() {
 		for _, h := range stores {
 			<-h.stored
 		}
-		if len(stores) > 0 && st.settleStores(stores, named) {
+		if len(stores) > 0 && st.settleStores(stores, t.blobs()) {
+			return
+		}
+		// Off the workspace's lock: a one-file edit writes every file's record (jk's Java tree:
+		// 8,000), which no question waits for. The names of the files it commits are put in front
+		// when it is written (commit).
+		slices.SortFunc(t.Files, func(a, b *fileRec) int { return strings.Compare(a.Path, b.Path) })
+		data, err := json.Marshal(t)
+		if err != nil {
+			st.svc.log.Warn("graph: table", "err", err)
 			return
 		}
 		if hook := st.svc.storesDone.Load(); hook != nil {
@@ -1631,6 +1647,59 @@ func (st *wsState) persistLater() {
 	}) {
 		st.inFlight.Add(-1)
 	}
+}
+
+// tableNow is the state as the table of generation gen records it, sharing nothing a later refresh
+// changes: the records and their refs are copied (they are changed in place), a report's lines are
+// not (setLines). Caller holds st.mu.
+func (st *wsState) tableNow(gen uint64) *table {
+	t := &table{Root: st.root, Gen: gen, IndexedAt: st.indexedAt, IndexWall: st.indexWall, SourceRoots: maps.Clone(st.roots), SourceFilters: maps.Clone(st.filters)}
+	n := 0
+	for _, rec := range st.files {
+		n += len(rec.Syn) + len(rec.Exact)
+	}
+	recs, refs := make([]fileRec, 0, len(st.files)), make([]fragRef, 0, n)
+	copied := func(rs []fragRef) []fragRef {
+		if len(rs) == 0 {
+			return nil
+		}
+		at := len(refs)
+		refs = append(refs, rs...)
+		return refs[at:len(refs):len(refs)]
+	}
+	for _, rec := range st.files {
+		c := *rec
+		c.Syn, c.Exact = copied(rec.Syn), copied(rec.Exact)
+		recs = append(recs, c)
+	}
+	t.Files = make([]*fileRec, len(recs))
+	for i := range recs {
+		t.Files[i] = &recs[i]
+	}
+	for _, k := range slices.Sorted(maps.Keys(st.reports)) {
+		r := *st.reports[k]
+		t.Reports = append(t.Reports, &r)
+	}
+	for _, d := range slices.Sorted(maps.Keys(st.members)) {
+		m := *st.members[d]
+		m.Pending = m.Pending || st.running[d]
+		m.Env = maps.Clone(m.Env)
+		t.Members = append(t.Members, &m)
+	}
+	return t
+}
+
+// blobs are the syntactic fragments the table names.
+func (t *table) blobs() map[string]bool {
+	named := map[string]bool{}
+	for _, rec := range t.Files {
+		for _, r := range rec.Syn {
+			if r.Blob != "" {
+				named[r.Blob] = true
+			}
+		}
+	}
+	return named
 }
 
 // settleStores forgets parse helpers done storing and deals with what they could not store
@@ -1994,7 +2063,7 @@ func (st *wsState) view() View {
 	}) {
 		st.graph = st.graph.WithUnread(st.unread) // what the walk skipped changed, no file did
 	}
-	v := View{Graph: st.graph, Root: st.root, Members: st.ws.Members, Refactor: st.ws.Refactor, MemoryWait: st.memWait, st: st}
+	v := View{Graph: st.graph, Root: st.root, Members: st.ws.Members, Refactor: st.ws.Refactor, MemoryWait: st.memWait, st: st, gen: st.gen}
 	if v.Graph == nil {
 		v.Graph = graph.NewLinker(st.root).Graph().WithUnread(st.unread)
 	}
@@ -2032,6 +2101,16 @@ func (st *wsState) view() View {
 	}
 	built, stale, never := st.reportState()
 	v.Uncompiled = never
+	for _, ps := range never {
+		for _, p := range ps {
+			if rec := st.files[p]; rec != nil {
+				if v.since == nil {
+					v.since = map[string]time.Time{}
+				}
+				v.since[p] = time.Unix(0, rec.Since)
+			}
+		}
+	}
 	for d, ps := range stale {
 		if len(never[d]) == len(ps) {
 			continue // every one never compiled
@@ -2067,6 +2146,7 @@ func (st *wsState) view() View {
 	if len(stale) > 0 {
 		notes = append(notes, staleNote(stale))
 	}
+	v.Outdated = st.outdated
 	if v.Unplanned = st.unplanned(); len(v.Unplanned) > 0 {
 		notes = append(notes, unplannedNote(v.Unplanned))
 	}
@@ -2087,7 +2167,7 @@ func (st *wsState) view() View {
 	}
 	v.rest = v.rest && len(v.Pending) > 0 && len(stale) == 0
 	v.AskAgain = askAgain(v.Passes)
-	v.exactTier, v.notes = len(dirs) > 0 || len(built) > 0, notes
+	v.exactTier, v.notes = len(dirs) > 0 || len(built) > 0 || len(v.Unplanned) > 0, notes
 	v.Note = strings.Join(append([]string{tierLine(v, v.exactTier, false)}, notes...), "; ")
 	return v
 }
@@ -2186,7 +2266,7 @@ func plural(n int) string {
 func (st *wsState) status(w Workspace) Status {
 	s := Status{Root: st.root, Indexed: st.graph != nil || len(st.files) > 0, Files: len(st.files),
 		IndexedAt: st.indexedAt, IndexWall: st.indexWall, RefreshedAt: st.refreshedAt, RefreshWall: st.refreshWall,
-		Extracted: st.extracted, CacheHits: st.hits}
+		Extracted: st.extracted, CacheHits: st.hits, StoppedFiles: st.stopped()}
 	if fi, err := os.Stat(filepath.Join(st.dir, activeFile)); err == nil {
 		s.LastActive = fi.ModTime()
 		s.ActiveUntil = s.LastActive.Add(st.svc.activeWindow())
@@ -2232,18 +2312,29 @@ func (st *wsState) status(w Workspace) Status {
 		}
 		byDir[d] = ms
 	}
+	gave := map[[2]string]bool{} // the member and pack of every exact fact
 	for p, rec := range st.files {
-		ms := byDir[exactMemberOf(w, p)]
+		ms := byDir[w.exactMemberOf(p)]
 		if ms == nil {
 			continue
 		}
 		ms.Files++
+		exact := false
 		for _, ref := range rec.Exact {
 			if ref.Digest == rec.Digest {
-				ms.ExactFiles++
-				break
+				exact = true
+				gave[[2]string{ms.Dir, ref.Pack}] = true
 			}
 		}
+		if exact {
+			ms.ExactFiles++
+		}
+	}
+	if st.graph != nil {
+		s.UncheckedFiles = len(query.Unchecked(st.graph.WithNoBuild(st.noBuildSet()), func(p string) bool {
+			ms := byDir[w.exactMemberOf(p)]
+			return ms != nil && slices.ContainsFunc(ms.ExactPacks, func(pack string) bool { return !gave[[2]string{ms.Dir, pack}] })
+		}))
 	}
 	for _, ms := range byDir {
 		s.Members = append(s.Members, *ms)

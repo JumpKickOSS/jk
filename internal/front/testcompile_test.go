@@ -203,6 +203,10 @@ func TestTestCompilesQuestionMembersFirst(t *testing.T) {
 			if !slices.Equal(got.Members, want) || !slices.Equal(got.SkipKinds, []string{"x:test"}) {
 				t.Errorf("build %d: members %v skip %v, want %v", i+1, got.Members, got.SkipKinds, want)
 			}
+			// The first of two builds the question's members alone: not their prerequisites' tests.
+			if first := i+1 < len(c.want); got.MembersOnly != first {
+				t.Errorf("build %d of %d: MembersOnly %v", i+1, len(c.want), got.MembersOnly)
+			}
 			jobs.settle(int64(i + 1))
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -226,14 +230,14 @@ func TestTestCompilesUnplannedMembers(t *testing.T) {
 	uncompiled := map[string][]string{"impl": {"impl/src/test/A.x"}}
 	unplanned := map[string][]string{"ext": {"ext/src/main/E.x", "ext/src/test/T.x"}, "more": {"more/src/M.x"}}
 	line := tc.ensureFor("/ws", uncompiled, unplanned, nil)
-	if !strings.Contains(line, "started compiling 2 members no build here compiled yet and the tests of 1 more") || !strings.Contains(line, "4 files") {
+	if !strings.Contains(line, "started compiling 2 members this jk has not compiled yet and the tests of 1 more") || !strings.Contains(line, "4 files") {
 		t.Errorf("first line: %s", line)
 	}
 	waitUntil(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
 	if s := jobs.submitted[0]; !slices.Equal(s.Members, []string{"ext", "impl", "more"}) || !slices.Equal(s.SkipKinds, []string{"x:test"}) {
 		t.Errorf("its job: %+v", s)
 	}
-	if line := tc.ensureFor("/ws", uncompiled, unplanned, nil); !strings.Contains(line, "is compiling 2 members no build here compiled yet") {
+	if line := tc.ensureFor("/ws", uncompiled, unplanned, nil); !strings.Contains(line, "is compiling 2 members this jk has not compiled yet") {
 		t.Errorf("while it runs: %s", line)
 	}
 	jobs.settle(1)
@@ -247,6 +251,44 @@ func TestTestCompilesUnplannedMembers(t *testing.T) {
 	}
 	if n := len(jobs.submitted); n != 1 {
 		t.Errorf("tried again at once: %d submits", n)
+	}
+}
+
+// Facts dropped after an update of their pack (graphsvc.View.Outdated) are made anew by a compile of
+// their own: that a compile of the same files passed before the drop does not say no build compiles
+// them. One that ended after the drop does.
+func TestTestCompilesRunAgainAfterAPackUpdate(t *testing.T) {
+	jobs := &fakeJobs{live: map[int64]tools.JobSpec{}}
+	tc := newTestCompiles(jobs, passingJournal{}, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
+	tc.poll, tc.idleFor = time.Millisecond, 5*time.Millisecond
+	unplanned := map[string][]string{"m": {"m/src/A.x"}}
+	pass := func(n int) {
+		t.Helper()
+		waitUntil(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == n })
+		jobs.settle(int64(n))
+		waitUntil(t, "the end", func() bool {
+			tc.mu.Lock()
+			defer tc.mu.Unlock()
+			return !tc.runs["/ws"].ended.IsZero()
+		})
+	}
+	tc.ensureFor("/ws", nil, unplanned, nil)
+	pass(1)
+	if !tc.noBuild("/ws", "m/src/A.x") {
+		t.Error("a passing compile that left a file without facts does not count")
+	}
+	dropped := time.Now()
+	tc.outdated("/ws", dropped)
+	if tc.noBuild("/ws", "m/src/A.x") {
+		t.Error("the compile before the update still says no build compiles the file")
+	}
+	if line := tc.ensureFor("/ws", nil, unplanned, nil); !strings.Contains(line, "jkd started compiling 1 member") {
+		t.Errorf("after the update: %q", line)
+	}
+	pass(2)
+	tc.outdated("/ws", dropped) // the same drop, seen by a later question
+	if line := tc.ensureFor("/ws", nil, unplanned, nil); line != "" {
+		t.Errorf("after the compile that followed the update: %q", line)
 	}
 }
 

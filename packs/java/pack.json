@@ -151,7 +151,8 @@
       "cc.jumpkick.pack.PackHostMain"
     ],
     "env": {
-      "MALLOC_ARENA_MAX": "4"
+      "MALLOC_ARENA_MAX": "4",
+      "LC_ALL": "C.UTF-8"
     },
     "toolchain": "jdk",
     "toolchainRequest": "25",

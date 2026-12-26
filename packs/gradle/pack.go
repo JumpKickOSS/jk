@@ -8,8 +8,8 @@
 package gradlepack
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -26,10 +26,6 @@ import (
 
 // PackName is the pack's name in descriptors and step kinds.
 const PackName = "gradle"
-
-// JDKKind is the toolchain kind Gradle runs on: the JDK kind the Java harness declares and jkd's
-// toolchain service serves (discovery, the store).
-const JDKKind = "jdk"
 
 // Step kinds.
 const (
@@ -71,7 +67,7 @@ type Pack struct {
 
 	mu       sync.Mutex
 	platform protocol.Platform
-	members  map[string]*member // by root + "\x00" + member id
+	members  packsdk.Members[*member]
 }
 
 // member is what member/read learned of a build, for plan/actions and test/collect.
@@ -87,7 +83,7 @@ func New(opts Options) *Pack {
 	if opts.Version == "" {
 		opts.Version = "0.0.0-dev"
 	}
-	return &Pack{opts: opts, members: map[string]*member{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
+	return &Pack{opts: opts, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
 // Serve speaks the pack contract on rwc.
@@ -114,7 +110,7 @@ func (p *Pack) Host() packsdk.Host {
 			if in.Format != ReportJUnit {
 				return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the gradle pack's", in.Format)
 			}
-			m := p.collectMember(in)
+			m := p.members.Collected(in)
 			if m == nil {
 				return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: member %s of %s was not read", in.Member, in.Root)
 			}
@@ -125,6 +121,12 @@ func (p *Pack) Host() packsdk.Host {
 			return res, nil
 		},
 	}
+}
+
+func (p *Pack) described() protocol.Platform {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.platform
 }
 
 // Descriptor is what pack/describe answers.
@@ -148,35 +150,6 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 	}
 }
 
-// collectMember is the member whose reports test/collect hands over: the one whose build holds
-// them (jkd names no root there).
-func (p *Pack) collectMember(in protocol.CollectParams) *member {
-	if in.Root != "" {
-		return p.member(in.Root, in.Member)
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	var best *member
-	for _, m := range p.members {
-		if m.id != in.Member || len(in.Reports) == 0 {
-			continue
-		}
-		rel, err := filepath.Rel(m.dir, in.Reports[0])
-		if err == nil && !strings.HasPrefix(rel, "..") && (best == nil || len(m.dir) > len(best.dir)) {
-			best = m
-		}
-	}
-	return best
-}
-
-func memberKey(root, id string) string { return filepath.Clean(root) + "\x00" + id }
-
-func (p *Pack) member(root, id string) *member {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.members[memberKey(root, id)]
-}
-
 // memberRead reads the build: the settings script, its projects and their scripts.
 func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (protocol.MemberReadResult, error) {
 	var res protocol.MemberReadResult
@@ -188,15 +161,13 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	if b.Dir != b.Root {
 		name = filepath.Base(b.Dir) // one project of a larger build
 	}
-	label := firstNonEmpty(in.Name, name, filepath.Base(in.Dir))
+	label := cmp.Or(in.Name, name, filepath.Base(in.Dir))
 	m := &member{id: in.Member, dir: in.Dir, label: label, build: b, offline: in.Offline, request: jdkRequest(b)}
 	res.Name = label
 	res.Version = in.Version
-	res.Toolchains = []protocol.ToolchainRequest{{Kind: JDKKind, Request: m.request}}
-	res.Section = mustJSON(map[string]any{"projects": len(b.Projects), "javaLevel": b.javaLevel()})
-	p.mu.Lock()
-	p.members[memberKey(in.Root, in.Member)] = m
-	p.mu.Unlock()
+	res.Toolchains = []protocol.ToolchainRequest{{Kind: jvmtool.JDKKind, Request: m.request}}
+	res.Section = packsdk.MustJSON(map[string]any{"projects": len(b.Projects), "javaLevel": b.javaLevel()})
+	p.members.Put(in.Root, in.Member, in.Dir, m)
 	return res, nil
 }
 
@@ -224,21 +195,4 @@ func atoi(s string) int {
 		return 0
 	}
 	return n
-}
-
-func firstNonEmpty(xs ...string) string {
-	for _, x := range xs {
-		if x != "" {
-			return x
-		}
-	}
-	return ""
-}
-
-func mustJSON(v any) json.RawMessage {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(fmt.Sprintf("gradlepack: %v", err))
-	}
-	return b
 }

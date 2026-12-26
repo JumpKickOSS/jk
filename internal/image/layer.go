@@ -170,8 +170,8 @@ func (e Entry) collect(ctx context.Context, items map[string]item) error {
 	for _, p := range e.Paths {
 		rel := ""
 		if e.Root != "" {
-			r, err := filepath.Rel(e.Root, p)
-			if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+			r, ok := osfile.Below(e.Root, p)
+			if !ok {
 				return fmt.Errorf("%s is not below %s", p, e.Root)
 			}
 			rel = filepath.ToSlash(r)
@@ -278,8 +278,7 @@ func linkInside(root, f string) (string, error) {
 	if !filepath.IsAbs(abs) {
 		abs = filepath.Join(filepath.Dir(f), abs)
 	}
-	r, err := filepath.Rel(root, abs)
-	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+	if !osfile.Holds(root, abs) {
 		return "", fmt.Errorf("%s is a link to %s, outside what goes in the image", f, t)
 	}
 	rel, err := filepath.Rel(filepath.Dir(f), abs)

@@ -67,7 +67,7 @@ class QuarkusLockPerfTest {
                 version = 25
 
                 [java.quarkus]
-                version = "3.38.0"
+                version = "4.0.2"
 
                 [java.dependencies]
                 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }

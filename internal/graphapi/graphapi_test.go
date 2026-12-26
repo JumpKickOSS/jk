@@ -3,6 +3,7 @@ package graphapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,7 +26,9 @@ var files = map[string]string{
 	"run.sh":         "#!/bin/sh\nexec app --port \"$APP_PORT\"\n",
 }
 
-func testGraph(t *testing.T) *graph.Graph {
+func testGraph(t *testing.T) *graph.Graph { return graphOf(t, files) }
+
+func graphOf(t *testing.T, files map[string]string) *graph.Graph {
 	t.Helper()
 	var reg graph.Registry
 	if err := envconfig.Register(&reg); err != nil {
@@ -172,5 +175,69 @@ func TestViewLead(t *testing.T) {
 	}
 	if got := (View{Lead: "jkd is compiling member a"}).lead("Usages of X"); got != "jkd is compiling member a\nUsages of X" {
 		t.Errorf("a lead: %q", got)
+	}
+}
+
+// A type no code uses is not said unused when strings of the code name it (reflection): the answer
+// lists them, by its qualified name or a tail of it and by its name alone when no other type has
+// it. A comment, another type's qualified name and a longer name are none; a type code uses reads
+// no strings.
+func TestUsagesNamesStrings(t *testing.T) {
+	files := map[string]string{
+		"d/Named.java":  "package d;\npublic class Named {}\n",
+		"d/Shared.java": "package d;\npublic class Shared {}\n",
+		"e/Shared.java": "package e;\npublic class Shared {}\n",
+		"d/Alone.java":  "package d;\npublic class Alone {}\n",
+		"d/Outer.java":  "package d;\npublic class Outer { static class Inner {} }\n",
+		"d/Used.java":   "package d;\npublic class Used {}\n",
+		"d/Main.java": `package d;
+class Main {
+  Used used; // Alone, in a comment
+  void t() throws Exception {
+    Class.forName("d.Named"); Class.forName("x.Named");
+    Class.forName("d.Shared"); say("a Shared");
+    say("Named is made here, NamedToo is not");
+    Class.forName("d.Outer$Inner"); say("d.Used");
+  }
+}
+`,
+	}
+	root := t.TempDir()
+	for p, text := range files {
+		fn := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(fn), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fn, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := graphOf(t, files)
+	r := Reader{Graph: func(context.Context, string, map[string]string) (View, error) { return View{Graph: g, Root: root}, nil }}
+	for _, c := range []struct {
+		query, text string
+		at          []string
+	}{
+		{"d.Named", "No code uses it, but 2 strings name it (reflection, configuration or a message; nothing checks these):\n  d/Main.java:5,7", []string{"5:22", "7:10"}},
+		{"d.Shared", "No code uses it, but 1 string names it (reflection, configuration or a message; nothing checks these):\n  d/Main.java:6", []string{"6:22"}},
+		{"e.Shared", "Nothing uses it.", nil},
+		{"d.Alone", "Nothing uses it.", nil},
+		{"Outer.Inner", "\n  d/Main.java:8", []string{"8:28"}},
+		{"d.Used", "1 site", nil},
+	} {
+		u, err := r.GraphUsages(context.Background(), protocol.GraphUsagesParams{Dir: root, Query: c.query})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var at []string
+		for _, s := range u.Strings {
+			at = append(at, fmt.Sprintf("%d:%d", s.Line, s.Col))
+			if s.File != "d/Main.java" || len(u.Targets) != 1 || s.Target != u.Targets[0].ID {
+				t.Errorf("%s: %+v of %+v", c.query, s, u.Targets)
+			}
+		}
+		if !slices.Equal(at, c.at) || !strings.Contains(u.Text, c.text) {
+			t.Errorf("%s: strings at %v, want %v; text\n%s\nwants\n%s", c.query, at, c.at, u.Text, c.text)
+		}
 	}
 }

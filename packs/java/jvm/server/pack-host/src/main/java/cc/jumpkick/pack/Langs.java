@@ -10,6 +10,8 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.layout.FixtureRoots;
+import cc.jumpkick.layout.LanguageRuntimes;
+import cc.jumpkick.layout.Languages;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -127,6 +129,23 @@ final class Langs {
             }
         }
         return new Mix(seen[0], seen[1], seen[2]);
+    }
+
+    /**
+     * The language runtimes a member that depends on {@code m} reads its classes with: those of the
+     * languages of its main sources (its tests' are its own).
+     */
+    static LanguageRuntimes handedOut(Members.Member m) {
+        boolean groovy = false;
+        boolean kotlin = false;
+        boolean scala = false;
+        for (String r : roots(m, Part.MAIN)) {
+            Path root = m.dir().resolve(r);
+            groovy |= Languages.anySourceUnder(root, ".groovy");
+            kotlin |= Languages.anySourceUnder(root, ".kt");
+            scala |= Languages.anySourceUnder(root, ".scala");
+        }
+        return new LanguageRuntimes(groovy, kotlin, scala);
     }
 
     /** Source globs of {@code ext} under the compile's roots. */

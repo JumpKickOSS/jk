@@ -1,6 +1,7 @@
 package front
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,6 +60,7 @@ func (g *graphs) view(ctx context.Context, dir string, env map[string]string) (g
 	}
 	v, line := g.fresh.bring(ctx, v, func() (graphsvc.View, error) { return g.svc.Answer(graphsvc.WithEnv(ctx, env), dir) })
 	v.AddNote(line)
+	g.tests.outdated(v.Root, v.Outdated)
 	v.AddNote(g.tests.ensureFor(v.Root, v.Uncompiled, v.Unplanned, func() []string { return touchedMembers(ctx, v) }))
 	v.AddNote(g.tests.failedOver(v.Root, v.Unwritten))
 	return v, nil
@@ -180,6 +182,7 @@ func (g *graphs) status(ctx context.Context, dir string, env map[string]string, 
 	}
 	out.State = "ready"
 	out.Files, out.Nodes, out.Edges, out.PartialFiles, out.OutlineFiles = st.Files, st.Nodes, st.Edges, st.PartialFiles, st.OutlineFiles
+	out.StoppedFiles = st.StoppedFiles
 	out.IndexedAt, out.IndexMs = ms(st.IndexedAt), st.IndexWall.Milliseconds()
 	out.RefreshedAt, out.RefreshMs = ms(st.RefreshedAt), st.RefreshWall.Milliseconds()
 	out.SnapshotPath = st.Snapshot
@@ -209,18 +212,18 @@ func memberStatus(m graphsvc.MemberStatus) protocol.GraphMemberStatus {
 			ms.Note += "; " + m.Again
 		}
 		if m.Pending {
-			ms.Note += " (" + firstNonEmpty(m.Progress, "exact pass pending") + ")"
+			ms.Note += " (" + cmp.Or(m.Progress, "exact pass pending") + ")"
 			p := wirePass(m.Pass)
 			p.Member = m.Dir
 			ms.Pass = &p
 		}
 	case m.Pending:
-		ms.Note = firstNonEmpty(m.Progress, "exact pass pending")
+		ms.Note = cmp.Or(m.Progress, "exact pass pending")
 		p := wirePass(m.Pass)
 		p.Member = m.Dir
 		ms.Pass = &p
 	case m.Unplanned:
-		ms.Note = "not built here yet: a build of it gives its exact facts (a question that needs them compiles it in the background)"
+		ms.Note = "not built by this jk yet: a build of it gives its exact facts (a question that needs them compiles it in the background)"
 	case len(m.ExactPacks) == 0:
 		ms.Note = "no pack offers exact facts"
 	default:
@@ -245,40 +248,26 @@ func firstLineOf(s string) string {
 	return s
 }
 
-// statusTier is the tier a question would be answered from now: exact when every member with an
-// exact tier has exact facts for its current content, syntactic when no file has any (a pass
-// that landed with no facts, its compiler having failed, leaves every file syntactic), else
-// mixed.
+// statusTier is the tier of the code files' facts, counted as answers count them: exact when every
+// one a type checker here can read has its facts for its current content and no exact pass is
+// pending, failed or yet to land, syntactic when none has any, else mixed. A file that no build
+// compiles, or of a language no checker here reads, keeps no answer from being exact, and the
+// workspace neither; the files only the outline tier reads (a manifest, a page of prose) are no code.
 func statusTier(st graphsvc.Status) string {
-	exactTier, all := false, true
-	any := false
+	exact, all := 0, true
 	for _, m := range st.Members {
-		if len(m.ExactPacks) == 0 {
-			continue
-		}
-		exactTier = true
-		any = any || m.ExactFiles > 0
-		if m.Pending || m.ExactErr != "" || m.ExactAt.IsZero() {
+		exact += m.ExactFiles
+		if len(m.ExactPacks) > 0 && (m.Pending || m.ExactErr != "" || m.ExactAt.IsZero()) {
 			all = false
 		}
 	}
 	switch {
-	case exactTier && all && any:
-		return "exact"
-	case any:
-		return "mixed"
-	default:
+	case exact == 0:
 		return "syntactic"
+	case all && st.UncheckedFiles == 0:
+		return "exact"
 	}
-}
-
-func firstNonEmpty(s ...string) string {
-	for _, x := range s {
-		if x != "" {
-			return x
-		}
-	}
-	return ""
+	return "mixed"
 }
 
 // touchedMembers is the members of the never-compiled files the question asked with ctx touches

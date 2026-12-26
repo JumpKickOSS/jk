@@ -449,7 +449,12 @@ func (e *emitter) generated(obj types.Object) bool {
 	return !own && len(e.cp.cgo) > 0 && e.cp.cgo[tf.Name()]
 }
 
+// span is from..to within from's file. A node of a file that does not parse may have no end (a
+// parameter list never closed), or one past the file's, where the next file begins.
 func (e *emitter) span(from, to token.Pos) graph.Span {
+	if tf := e.rs.fset.File(from); tf != nil {
+		to = min(max(from, to), token.Pos(tf.Base()+tf.Size()))
+	}
 	a, b := e.rs.fset.Position(from), e.rs.fset.Position(to)
 	return graph.Span{Start: graph.Pos{Line: a.Line, Col: a.Column}, End: graph.Pos{Line: b.Line, Col: b.Column}}
 }
@@ -513,7 +518,7 @@ func (e *emitter) addDecl(file int, id *ast.Ident, node ast.Node, kind graph.Dec
 	e.fileAt[obj] = file
 	d := graph.Decl{
 		Symbol: sym.String(), Kind: kind, Subkind: subkind, Name: id.Name, Visibility: visibility(id.Name),
-		File: file, Span: sp, Extent: e.span(node.Pos(), node.End()), Parent: parent,
+		File: file, Span: sp, Extent: e.span(node.Pos(), max(node.End(), id.End())), Parent: parent,
 		Signature: signature(obj, e.qualifier()),
 	}
 	if doc != nil {

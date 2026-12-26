@@ -743,9 +743,9 @@ class PluginContributionsTest {
                 version = 25
 
                 [java.quarkus]
-                version = "^3.30.0"
+                version = "^4.0.0"
                 """);
-        Map<String, String> pins = Map.of("io.quarkus.platform:quarkus-bom", "3.30.4");
+        Map<String, String> pins = Map.of("io.quarkus.platform:quarkus-bom", "4.0.2");
 
         List<String> tools = new ArrayList<>();
         for (PluginContributions.StepDep d : PluginContributions.stepDependencies(build, null, pins)) {
@@ -755,10 +755,10 @@ class PluginContributionsTest {
         }
         assertThat(tools)
                 .containsExactlyInAnyOrder(
-                        "io.quarkus:quarkus-bootstrap-core:3.30.4",
-                        "io.quarkus:quarkus-bootstrap-maven-resolver:3.30.4",
-                        "io.quarkus:quarkus-bootstrap-bom:3.30.4",
-                        "io.quarkus.platform:quarkus-bom-quarkus-platform-properties:3.30.4!properties");
+                        "io.quarkus:quarkus-bootstrap-core:4.0.2",
+                        "io.quarkus:quarkus-bootstrap-maven-resolver:4.0.2",
+                        "io.quarkus:quarkus-bootstrap-bom:4.0.2",
+                        "io.quarkus.platform:quarkus-bom-quarkus-platform-properties:4.0.2!properties");
     }
 
     /** A key that does not select the platform line is interpolated as written. */

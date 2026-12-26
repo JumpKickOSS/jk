@@ -14,7 +14,7 @@ import org.tomlj.TomlTable;
  */
 final class ManifestGuards {
 
-    static final Set<String> KEYS = Set.of("on-build", "coverage-report");
+    static final Set<String> KEYS = Set.of("on-build");
 
     private ManifestGuards() {}
 
@@ -36,13 +36,6 @@ final class ManifestGuards {
             }
             onBuild = Boolean.TRUE.equals(guards.getBoolean("on-build"));
         }
-        String coverage = null;
-        if (guards.contains("coverage-report")) {
-            if (!guards.isString("coverage-report")) {
-                throw new JkBuildParseException("[guards] coverage-report must be a path string");
-            }
-            coverage = guards.getString("coverage-report");
-        }
-        return new GuardsConfig(onBuild, coverage, true);
+        return new GuardsConfig(onBuild, true);
     }
 }
