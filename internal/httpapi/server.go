@@ -152,7 +152,9 @@ func New(opt Options) (*Server, error) {
 	}
 	s.routes()
 	if opt.Web != nil {
-		s.mux.Handle("/", static.New(opt.Web))
+		web := static.New(opt.Web)
+		web.WriteTimeout = opt.WriteTimeout
+		s.mux.Handle("/", web)
 	} else {
 		s.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Frame-Options", "DENY")

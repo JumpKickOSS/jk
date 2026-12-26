@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/httpapi/static"
 )
 
 // EpochHeader carries the epoch a page latched. A request naming another epoch is a 409, so a tab
@@ -293,7 +295,7 @@ func (s *Server) details(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		s.writeBody(w, body)
+		static.Write(w, s.opt.WriteTimeout, body)
 	}
 }
 
@@ -329,9 +331,8 @@ func (s *Server) reply(w http.ResponseWriter, r *http.Request, status int, call 
 	writeRaw(w, status, out)
 }
 
-// readObject reads a JSON object body under the cap and the body deadline.
+// readObject reads a JSON object body, under ServeHTTP's cap and deadline.
 func (s *Server) readObject(w http.ResponseWriter, r *http.Request) (map[string]json.RawMessage, bool) {
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(s.opt.BodyTimeout))
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
 		var tooBig *http.MaxBytesError
@@ -509,17 +510,3 @@ func writeRaw(w http.ResponseWriter, status int, b []byte) {
 
 // writeLimit bounds a plain answer's write; streams use Options.WriteTimeout per frame.
 var writeLimit = 30 * time.Second
-
-// writeBody writes a large body in slices, each under its own write deadline, so a slow client
-// that keeps reading gets all of it and one that stopped is cut off.
-func (s *Server) writeBody(w http.ResponseWriter, b []byte) {
-	rc := http.NewResponseController(w)
-	for len(b) > 0 {
-		n := min(len(b), 64<<10)
-		_ = rc.SetWriteDeadline(time.Now().Add(s.opt.WriteTimeout))
-		if _, err := w.Write(b[:n]); err != nil {
-			return
-		}
-		b = b[n:]
-	}
-}

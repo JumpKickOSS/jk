@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The gates every request passes, in order (ServeHTTP, then the route's own):
@@ -23,9 +24,9 @@ import (
 //     passes. There is no CORS: no Access-Control-* header is ever sent, so no other origin can
 //     read an answer either.
 //  5. Admission: a bounded number of event streams and of other requests; past either, 503 with
-//     Retry-After.
+//     Retry-After. The body is capped and has BodyTimeout to arrive, whoever reads it.
 //  6. Per route: the bearer token (Authorization: Bearer; `?access_token=` only on the GET of an
-//     event stream, which EventSource cannot give a header), the epoch header, the body cap.
+//     event stream, which EventSource cannot give a header), the epoch header.
 
 // ServeHTTP implements [http.Handler].
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +68,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.opt.Activity()
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, s.opt.MaxBodyBytes)
+	if r.ContentLength != 0 {
+		// Whoever reads the body (the path check, a route, a mounted handler) reads it under this
+		// one deadline: a client that stops in the middle holds its slot no longer. The server
+		// clears it at the body's end.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(s.opt.BodyTimeout))
+	}
 	s.mux.ServeHTTP(w, r)
 }
 
