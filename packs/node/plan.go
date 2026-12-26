@@ -15,7 +15,7 @@ import (
 
 // keyVersion is the producer version of every action key: bump it when an action's command or
 // layout changes in a way its key material does not show.
-const keyVersion = "node-3"
+const keyVersion = "node-4"
 
 // neverInput are directories of a Node project that are never a build's input: installed
 // packages, tools' caches, other builds' outputs, jk's and git's own.
@@ -91,6 +91,8 @@ type planCtx struct {
 	// that name a test file or directory of one (PlanResult.UnmatchedTests).
 	tested  bool
 	matched map[string]bool
+	configs map[string][]string     // the shared configuration files of each directory looked in
+	outside map[string]outsideReads // what each member planned reads outside its directory
 }
 
 // unmatched are the selection's containers that name no test file or directory of a member the
@@ -114,7 +116,8 @@ func (pc *planCtx) unmatched() []string {
 func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 	var out protocol.PlanResult
 	pc := planCtx{root: in.Root, verb: in.Verb, env: in.Env, req: in.Request, want: wantFor(in.Verb, in.Request),
-		tokens: map[string]string{}, homes: map[string]string{}, installs: map[string]bool{}, failed: map[string]bool{}, matched: map[string]bool{}}
+		tokens: map[string]string{}, homes: map[string]string{}, installs: map[string]bool{}, failed: map[string]bool{}, matched: map[string]bool{},
+		configs: map[string][]string{}, outside: map[string]outsideReads{}}
 	for _, b := range in.Toolchains {
 		if strings.HasPrefix(b.Toolchain, "toolchain:"+Kind+":") && b.Role == "" {
 			pc.tokens[b.Member], pc.homes[b.Member] = b.Toolchain, b.Home
@@ -242,17 +245,9 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		}
 	}
 	inputs := append(append([]protocol.Input{}, sources...), modules)
-	// The workspace members the package uses: their build comes first and is the input of its
-	// build and its tests (their dist/ is what node_modules links to).
-	for _, u := range m.uses {
-		p.mu.Lock()
-		um := p.members[memberKey(pc.root, u)]
-		p.mu.Unlock()
-		if um == nil || !um.builds(w) {
-			continue
-		}
-		inputs = append(inputs, protocol.Input{Role: "upstream", Name: "upstream-" + u, Action: u + ":node:build", Output: um.out.Name()})
-	}
+	outside := p.outsideReads(m, pc, w)
+	pc.outside[m.id] = outside
+	inputs = append(inputs, outside.inputs...)
 	script := m.buildScript()
 	var compiled []string // the member's build, which its tests follow
 	if m.root && m.cfg.Build == "" {
@@ -568,24 +563,47 @@ func dirLock(m *member) *protocol.Cost {
 	return &protocol.Cost{Locks: []string{PackName + ":member-dir:" + filepath.Clean(m.dir)}}
 }
 
-// sourceInputs are the member's files every build and test reads: all of them but neverInput,
-// the build's output, jk's own files, what the framework's build writes beside its sources, and
-// nested members.
-func sourceInputs(m *member) []protocol.Input {
-	ex := []string{}
+// outputNames are directories that hold a build's output and nothing else, by their name.
+var outputNames = []string{"dist", "build", "out"}
+
+// outputTop is the directory a build whose output is dir writes in: dir, or a directory above it
+// that is an output by its name, since a build writes beside its output too (ng build's
+// dist/<app>/3rdpartylicenses.txt beside dist/<app>/browser). A directory above it of any other
+// name holds sources (web/dist, src/generated).
+func outputTop(dir string) string {
+	segs := strings.Split(dir, "/")
+	for i, s := range segs {
+		if slices.Contains(outputNames, s) {
+			return strings.Join(segs[:i+1], "/")
+		}
+	}
+	return dir
+}
+
+// neverSources are the exclude patterns of what is no source in any project's directory.
+func neverSources() []string {
+	var ex []string
 	for _, d := range neverInput {
 		ex = append(ex, d+"/**")
-	}
-	if m.out.Dir != "" {
-		// The output's top directory: a build writes beside its output too (ng build's
-		// dist/<app>/3rdpartylicenses.txt beside dist/<app>/browser).
-		top, _, _ := strings.Cut(m.out.Dir, "/")
-		ex = append(ex, top+"/**")
 	}
 	ex = append(ex, jkFiles...)
 	// tsc -b writes its build information beside the config: read by the next build, never a
 	// source (as one it made every build after the first run again).
-	ex = append(ex, "*.tsbuildinfo", "**/*.tsbuildinfo")
+	return append(ex, "*.tsbuildinfo", "**/*.tsbuildinfo")
+}
+
+// sourceInputs are the member's files every build and test reads: all of them but sourceExcludes.
+func sourceInputs(m *member) []protocol.Input {
+	return []protocol.Input{{Role: "source", Glob: "**", Exclude: sourceExcludes(m)}}
+}
+
+// sourceExcludes are the member's files that are no source: neverSources, the build's output, what
+// the framework's build writes beside its sources, and nested members.
+func sourceExcludes(m *member) []string {
+	ex := neverSources()
+	if m.out.Dir != "" {
+		ex = append(ex, outputTop(m.out.Dir)+"/**")
+	}
 	if m.out.Framework == "next" {
 		// next build writes next-env.d.ts into the project on every build: an input, it made the
 		// build after a first one run again.
@@ -595,7 +613,7 @@ func sourceInputs(m *member) []protocol.Input {
 		ex = append(ex, n+"/**")
 	}
 	sort.Strings(ex)
-	return []protocol.Input{{Role: "source", Glob: "**", Exclude: ex}}
+	return ex
 }
 
 func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }

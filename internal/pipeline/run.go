@@ -549,6 +549,18 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
+	if delivers(verb) {
+		why, left := undelivered(plan, verb, picked)
+		if why != "" {
+			early.Stop()
+			r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: why, Code: DeliverCode, Data: membersData(picked)})
+			emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: why})
+			return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
+		}
+		for _, d := range left {
+			r.diagnostic("", "", d)
+		}
+	}
 	// A job that makes a release (uninstalling makes none) never does so from a lock its commit does
 	// not hold, nor uploads on a CI from one that is not the file: it stops here, with nothing
 	// scheduled and nothing written.

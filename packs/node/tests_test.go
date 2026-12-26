@@ -157,6 +157,8 @@ func TestRelatedTests(t *testing.T) {
 			{edit: map[string]string{"src/math.ts": "3", "src/b.ts": "x"}, related: "src/b.ts src/math.ts", pass: false},
 			{related: "src/b.ts src/math.ts", pass: true}, // a failed run recorded nothing
 			{edit: map[string]string{"vite.config.ts": "x"}, why: "vite.config.ts changed, which no import reaches", pass: true},
+			{edit: map[string]string{"package-lock.json": `{"lockfileVersion":3}`}, why: "package-lock.json", pass: true},
+			{edit: map[string]string{"test/data.json": "{}"}, why: "test/data.json changed, which no import reaches", pass: true},
 			{remove: "src/b.ts", why: "src/b.ts was removed", pass: true},
 			{edit: map[string]string{"src/math.ts": "4"}, rerun: true, pass: true},
 		}},
@@ -206,7 +208,7 @@ func TestRelatedTests(t *testing.T) {
 							t.Fatalf("step %d: argv %s, want %s", i, argv, want)
 						}
 					case "jest":
-						if !strings.HasSuffix(argv, "run test -- --json --outputFile=${output:report} --findRelatedTests "+s.related) {
+						if !strings.HasSuffix(argv, "run test -- --json --outputFile=${output:report} --passWithNoTests --findRelatedTests "+s.related) {
 							t.Fatalf("step %d: argv %s", i, argv)
 						}
 					}
@@ -225,9 +227,7 @@ func TestRelatedTests(t *testing.T) {
 				if !s.pass {
 					outcome = `<testcase name="adds"><failure message="no"/></testcase>`
 				}
-				format := ReportJUnit
 				if c.name == "jest" {
-					format = ReportJest
 					outcome = `{"testResults":[{"name":"` + filepath.ToSlash(filepath.Join(dir, "test/math.test.ts")) + `","status":"passed","assertionResults":[{"title":"adds","status":"passed"}]}]}`
 				} else {
 					outcome = `<testsuite name="test/math.test.ts">` + outcome + `</testsuite>`
@@ -235,7 +235,7 @@ func TestRelatedTests(t *testing.T) {
 				if err := os.WriteFile(report, []byte(outcome), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: format, Reports: []string{report}}); err != nil {
+				if _, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{report}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -555,7 +555,7 @@ func TestRelatedRunCarriesTheOtherTests(t *testing.T) {
 		if err := os.WriteFile(report, []byte("<testsuites>"+xml+"</testsuites>"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ReportJUnit, Reports: []string{report}})
+		res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{report}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -580,5 +580,204 @@ func TestRelatedRunCarriesTheOtherTests(t *testing.T) {
 		if wantR := strings.Count(strings.Join(s.want, " "), "~"); replayed != wantR {
 			t.Fatalf("step %d: %d containers replayed, want %d: %+v", i, replayed, wantR, res.Containers)
 		}
+	}
+}
+
+// settle plans dir's tests under req, then collects a report of the files given (with the
+// extension of the runner's), each one passing case, and returns the argv and the result.
+func settle(t *testing.T, p *Pack, dir string, req *protocol.BuildRequest, ran ...string) (string, protocol.CollectResult) {
+	t.Helper()
+	ta := testOf(planTests(t, p, dir, req))
+	return strings.Join(ta.Run.Exec.Argv, " "), collectRan(t, p, dir, ta, ran...)
+}
+
+func collectRan(t *testing.T, p *Pack, dir string, ta *protocol.Action, ran ...string) protocol.CollectResult {
+	t.Helper()
+	var body string
+	if strings.HasPrefix(ta.Reports[0].Format, ReportJest) {
+		var files []string
+		for _, f := range ran {
+			files = append(files, `{"name":"`+f+`","status":"passed","assertionResults":[{"title":"t","status":"passed"}]}`)
+		}
+		body = `{"testResults":[` + strings.Join(files, ",") + `]}`
+	} else {
+		for _, f := range ran {
+			body += `<testsuite name="` + f + `"><testcase name="t"/></testsuite>`
+		}
+		body = "<testsuites>" + body + "</testsuites>"
+	}
+	report := filepath.Join(t.TempDir(), "r")
+	if err := os.WriteFile(report, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{report}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// caseFiles are a result's test files, a replayed one marked "~".
+func caseFiles(res protocol.CollectResult) string {
+	var out []string
+	for _, c := range res.Cases {
+		f := c.Test.Container[len(c.Test.Container)-1]
+		if c.ReplayedFrom != 0 {
+			f = "~" + f
+		}
+		out = append(out, f)
+	}
+	return strings.Join(out, " ")
+}
+
+func relatedMember(t *testing.T, script string) (string, *Pack) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"` + script + `"}}`, "package-lock.json": "{}",
+		"src/a.ts": "1", "src/c.ts": "1", "test/a.test.ts": "", "test/b.test.ts": ""})
+	p := New(Options{})
+	p.cacheDir = t.TempDir()
+	return dir, p
+}
+
+// A passing selection is no pass of the suite: what was edited before it is still related after
+// it, and its own result lists no test it did not run. Nor is it when the suite was planned
+// before the selection's run ended (another job of the workspace).
+func TestASelectionIsNoPassOfTheSuite(t *testing.T) {
+	for _, planned := range []bool{false, true} {
+		dir, p := relatedMember(t, "vitest run")
+		settle(t, p, dir, nil, "test/a.test.ts", "test/b.test.ts")
+		write(t, dir, map[string]string{"src/a.ts": "broken"})
+		one := testOf(planTests(t, p, dir, &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"test/b.test.ts"}}}))
+		if planned {
+			planTests(t, p, dir, nil)
+		}
+		if got := caseFiles(collectRan(t, p, dir, one, "test/b.test.ts")); got != "test/b.test.ts" {
+			t.Errorf("the selection's result lists %q", got)
+		}
+		write(t, dir, map[string]string{"src/c.ts": "2"})
+		if argv := strings.Join(testOf(planTests(t, p, dir, nil)).Run.Exec.Argv, " "); !strings.Contains(argv, "related src/a.ts src/c.ts --run") {
+			t.Errorf("after a selection (the suite planned beside it: %v) the edit before it is forgotten: %s", planned, argv)
+		}
+	}
+}
+
+// A run records the sources it was planned on, not those of a later plan made while it ran.
+func TestARunRecordsItsOwnSources(t *testing.T) {
+	dir, p := relatedMember(t, "vitest run")
+	settle(t, p, dir, nil, "test/a.test.ts", "test/b.test.ts")
+	write(t, dir, map[string]string{"src/c.ts": "2"})
+	first := testOf(planTests(t, p, dir, nil))
+	write(t, dir, map[string]string{"src/a.ts": "broken"})
+	planTests(t, p, dir, nil)
+	if res := collectRan(t, p, dir, first, "test/b.test.ts"); res.Uncacheable == "" {
+		t.Error("a related run whose plan was superseded is kept as the suite's")
+	}
+	if argv := strings.Join(testOf(planTests(t, p, dir, nil)).Run.Exec.Argv, " "); !strings.Contains(argv, "related src/a.ts src/c.ts --run") {
+		t.Errorf("the edit made while the tests ran is forgotten: %s", argv)
+	}
+}
+
+// A run asked for the tests related to a file none imports finds none: the last pass stands for
+// every test, the edit is settled, and the replay of that run says the same.
+func TestNoRelatedTestCarriesTheLastPass(t *testing.T) {
+	for _, script := range []string{"jest", "vitest run"} {
+		t.Run(script, func(t *testing.T) {
+			dir, p := relatedMember(t, script)
+			settle(t, p, dir, nil, "test/a.test.ts", "test/b.test.ts")
+			write(t, dir, map[string]string{"src/c.ts": "2"})
+			argv, res := settle(t, p, dir, nil)
+			if !strings.Contains(argv, "src/c.ts") || (script == "jest" && !strings.Contains(argv, "--passWithNoTests")) {
+				t.Fatalf("argv %s", argv)
+			}
+			for i := range 2 {
+				if got := caseFiles(res); got != "~test/a.test.ts ~test/b.test.ts" {
+					t.Fatalf("run %d: cases %q, want the last pass's", i, got)
+				}
+				argv, res = settle(t, p, dir, nil) // nothing changed: the replay of that run
+				if strings.Contains(argv, "src/c.ts") {
+					t.Fatalf("the edit is not settled: %s", argv)
+				}
+			}
+			write(t, dir, map[string]string{"src/a.ts": "2"})
+			ta := testOf(planTests(t, p, dir, nil))
+			none, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{filepath.Join(dir, "none")}})
+			if err != nil || none.Uncacheable == "" || len(none.Diagnostics) != 1 || none.Diagnostics[0].Severity != protocol.SeverityWarning {
+				t.Errorf("a related run that wrote no report: %+v %v", none, err)
+			}
+		})
+	}
+}
+
+// What the suite is keyed on beside its member's files moves the whole suite, even beside an edit
+// tests could be related to: the Node it runs on, the packages installed, the environment.
+func TestRelatedTestsNotForAChangeOfWhatTheyRunOn(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"package.json": `{"workspaces":["app"]}`, "package-lock.json": "{}",
+		"app/package.json": `{"name":"app","scripts":{"test":"vitest run"}}`, "app/src/a.ts": "0", "app/test/a.test.ts": "",
+	})
+	app := filepath.Join(root, "app")
+	p := New(Options{})
+	p.cacheDir = t.TempDir()
+	readWorkspace(t, p, root, []protocol.WorkspaceMember{{Member: ".", Dir: root}, {Member: "app", Dir: app}})
+	node, env := "toolchain:node:24.21.0", map[string]string{}
+	for i, c := range []struct {
+		name   string
+		change func()
+		why    string // "" for a related run
+	}{
+		{"the first run", func() {}, ""},
+		{"an edit alone", func() {}, ""},
+		{"Node", func() { node = "toolchain:node:26.1.0" }, "Node.js changed"},
+		{"the root's lock", func() { write(t, root, map[string]string{"package-lock.json": `{"a":1}`}) }, "package-lock.json, the manifests"},
+		{"NODE_ENV set", func() { env["NODE_ENV"] = "production" }, "NODE_ENV changed"},
+		{"NODE_ENV gone", func() { delete(env, "NODE_ENV") }, "NODE_ENV was removed"},
+		{"an edit alone again", func() {}, ""},
+	} {
+		write(t, root, map[string]string{"app/src/a.ts": strings.Repeat("x", i)})
+		c.change()
+		res, err := p.plan(protocol.PlanParams{Root: root, Verb: "test", Env: env, Platform: protocol.Platform{OS: "linux", Arch: "amd64"},
+			Members:    []protocol.PlanInput{{Member: ".", Dir: root}, {Member: "app", Dir: app}},
+			Toolchains: []protocol.BoundToolchain{{Member: ".", Toolchain: node, Home: "/n"}, {Member: "app", Toolchain: node, Home: "/n"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ta := action(res, "app:node:test")
+		if ta == nil {
+			t.Fatalf("%s: no tests: %+v", c.name, res.Diagnostics)
+		}
+		if related := slices.Contains(ta.Run.Exec.Argv, "related"); related != (i > 0 && c.why == "") {
+			t.Errorf("%s: related %v (%+v)", c.name, related, res.Diagnostics)
+		}
+		if c.why != "" && !slices.ContainsFunc(res.Diagnostics, func(d protocol.Diagnostic) bool { return strings.Contains(d.Message, c.why) }) {
+			t.Errorf("%s: the reason is not said: %+v", c.name, res.Diagnostics)
+		}
+		report := filepath.Join(t.TempDir(), "r.xml")
+		if err := os.WriteFile(report, []byte(`<testsuites><testsuite name="test/a.test.ts"><testcase name="t"/></testsuite></testsuites>`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.collect(context.Background(), protocol.CollectParams{Root: root, Action: ta.ID, Member: "app", Format: ta.Reports[0].Format, Reports: []string{report}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// node --test's reporters go after the job's own NODE_OPTIONS, which key the run.
+func TestNodeTestKeepsTheJobsNodeOptions(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"node --test"}}`, "package-lock.json": "{}"})
+	const ours = "--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${quotedOutput:report}"
+	for own, want := range map[string]string{"": ours, "--max-old-space-size=512": "--max-old-space-size=512 " + ours} {
+		ta := action(readAndPlan(t, dir, "", "test", nil, map[string]string{"NODE_OPTIONS": own}), "web:node:test")
+		if got := ta.Run.Exec.Env["NODE_OPTIONS"]; got != want {
+			t.Errorf("NODE_OPTIONS %q, want %q", got, want)
+		}
+		keyed := slices.ContainsFunc(ta.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "node-options" && *k.Value == own })
+		if keyed != (own != "") {
+			t.Errorf("own options %q keyed: %v", own, keyed)
+		}
+	}
+	if !slices.Contains(PlanEnv, "NODE_OPTIONS") {
+		t.Error("the plan does not receive NODE_OPTIONS")
 	}
 }

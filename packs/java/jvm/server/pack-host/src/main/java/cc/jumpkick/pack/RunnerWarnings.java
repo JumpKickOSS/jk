@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What jk's test runner warned of, said on the step under the warning's own code ({@code
+ * java:<code>}): never taken for the reason a test JVM failed for something else. {@link
+ * #NO_TESTS} is no warning to the run: its classes declare tests and no engine found one, so the
+ * run is held failed ({@link #refusal}) unless a test ran after all.
+ */
+final class RunnerWarnings {
+
+    /** The runner's code for classes that declare tests of which no engine on the path finds one. */
+    static final String NO_TESTS = "no-tests-discovered";
+
+    /** Its code for a test root none of whose classes declares a test: an empty run, green. */
+    static final String NO_TEST_CLASSES = "no-test-classes";
+
+    /** Where a diagnostic goes: severity, code and message. */
+    @FunctionalInterface
+    interface Sink {
+        void say(String severity, String code, String message);
+    }
+
+    private final Sink sink;
+    private final Set<String> said = new HashSet<>();
+    private @Nullable String noTests;
+
+    RunnerWarnings(Sink sink) {
+        this.sink = sink;
+    }
+
+    /** One {@code warning} event of a test JVM, said once however many JVMs list or run the suite. */
+    synchronized void event(Map<String, Object> e) {
+        String code = J.str(e, "code", "test-runner");
+        String message = J.str(e, "message", "test runner warning");
+        if (!said.add(code + "\n" + message)) return;
+        if (code.equals(NO_TESTS)) {
+            noTests = message;
+            return;
+        }
+        sink.say(code.equals(NO_TEST_CLASSES) ? "info" : "warning", "java:" + code, message);
+    }
+
+    /** Whether a run that reported no case fails for it, the reason said as an error. */
+    synchronized boolean refusal() {
+        if (noTests == null) return false;
+        sink.say("error", "java:" + NO_TESTS, noTests);
+        return true;
+    }
+}

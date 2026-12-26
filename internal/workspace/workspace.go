@@ -312,11 +312,11 @@ func (l *loader) load() (*Workspace, error) {
 		}
 		return nil, err
 	}
-	known := make([]fpEntry, 0, len(l.files))
+	known := l.lister.listed()
 	for _, e := range l.files {
 		known = append(known, e)
 	}
-	w.print, err = stamp(l.start, known, []string{filepath.Join(l.root, LockName)}, l.lister.listed())
+	w.print, err = stamp(l.start, known, []string{filepath.Join(l.root, LockName)}, nil)
 	if err != nil {
 		return nil, err
 	}

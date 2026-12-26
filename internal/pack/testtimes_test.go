@@ -116,3 +116,15 @@ func TestTestTimesNeedsTests(t *testing.T) {
 		t.Error("asksTestTimes")
 	}
 }
+
+// ${quotedOutput:<name>} is a path as one word for a reader that splits at spaces and reads
+// quotes and backslashes.
+func TestQuotedWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"/a b/r.xml": `"/a b/r.xml"`, `C:\My Projects\r.xml`: `"C:\\My Projects\\r.xml"`, `/a"b`: `"/a\"b"`,
+	} {
+		if got := quotedWord(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}

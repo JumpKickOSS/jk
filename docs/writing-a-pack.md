@@ -205,6 +205,10 @@ the value reaches the cache's records and a guessable digest of it a shared cach
 the person's that may hold a login says `personal`, for the same reason), and how it runs: `exec`
 (any argv) or `worker` (a pool of yours and an opaque spec).
 
+A plan for a verb that exists for one thing (`install`, `publish`, `native`, `docs`, `assemble`,
+`image`) sets `delivers` on the action that makes it, not on what leads up to it. A job of such a
+verb in which no member asked for has one fails before anything runs, naming the members.
+
 **Inputs** come from exactly one source. Paths and globs are member-relative by default; with
 `"base": "workspace"` they are relative to the workspace root: the root `pnpm-lock.yaml`,
 `tsconfig.base.json`, `Directory.Build.props`, `Directory.Packages.props`, `global.json`,

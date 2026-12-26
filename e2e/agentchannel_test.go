@@ -33,15 +33,15 @@ func TestAgentsAreNotHeld(t *testing.T) {
 
 	h := e.httpClient(e.status())
 	unopened := fixture(t, "tiny") // no jk has opened it
-	resp, body := h.do("POST", "/api/jobs", map[string]any{"verb": "install", "dir": unopened}, true)
+	resp, body := h.do("POST", "/api/jobs", map[string]any{"verb": "build", "dir": unopened}, true)
 	var out protocol.JobOutcome
 	if resp.StatusCode != 202 || json.Unmarshal(body, &out) != nil || out.Job == 0 {
-		t.Fatalf("install over HTTP: %d %s", resp.StatusCode, body)
+		t.Fatalf("build over HTTP: %d %s", resp.StatusCode, body)
 	}
 	deadline := time.Now().Add(60 * time.Second)
-	for !inHistory(t, h, unopened, "install") {
+	for !inHistory(t, h, unopened, "build") {
 		if time.Now().After(deadline) {
-			t.Fatal("no install in the history")
+			t.Fatal("no build in the history")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

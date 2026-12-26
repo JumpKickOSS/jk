@@ -142,20 +142,13 @@ exclude-tags = ["slow", "network", "release", "live", "bench"]
 timeout = "5m"
 env = { JK_HTTP_DENY_HOSTS = "jumpkick.build" }
 
-# The tests that scan the doc tree (every page under docs/, the root Markdown): what they read is
-# the doc tree itself. A test that reads a few named docs stays where it is.
-# Off guard-suites: a run of several suites records their reads as one, so it runs alone.
-[test.suites.docs]
-tags = ["docs"]
-exclude-tags = ["integration", "slow", "network", "release", "live", "bench"]
-
 # The tests that scan every module's production sources (a catalog no reader may bypass, a helper
 # with one owner): what they read is the whole tree, so in a module's default suite they would key
 # it on every source file, and an edit anywhere would re-run that module's whole fast tier. Here an
-# edit re-runs only them. A test with the docs tag as well runs with the docs suite.
+# edit re-runs only them.
 [test.suites.tree]
 tags = ["tree"]
-exclude-tags = ["docs", "integration", "slow", "network", "release", "live", "bench"]
+exclude-tags = ["integration", "slow", "network", "release", "live", "bench"]
 
 # Framework / language end-to-end: does an Android / Grails / Scala / KSP / Protobuf
 # project still build all the way through. Off the gate: what it asserts breaks when a

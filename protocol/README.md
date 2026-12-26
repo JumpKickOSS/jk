@@ -292,7 +292,8 @@ environment variable, or a literal digest. Paths and globs are relative to the m
 workspace-relative path, `//pnpm-lock.yaml`); a glob may `exclude` patterns, and never walks into
 an output of the plan that lies in the tree. A match that is a symbolic link is keyed by its
 target (and, for a link to a file, the file's digest); a link inside a directory input is a line
-of the tree's digest, never followed. Outputs are relative to the member's output directory, or,
+of the tree's digest, never followed; a directory input, or the directory a glob's fixed part
+names, that is itself a link is followed, and keyed by what is behind it. Outputs are relative to the member's output directory, or,
 for a pack at intercept, delegate or observe depth, with `base: member` or `workspace` to the
 source tree (`node_modules`, `dist`, `obj`: what an ecosystem insists on). jkd owns every declared
 output: it clears it before the action runs, restores it on a hit unless it is already current,
@@ -320,7 +321,7 @@ activation (PATH entries, variables) to the action's processes: an exec's enviro
 `worker/execute`'s `activate` for the processes a worker starts. A host or worker process gets
 its own toolchain's activation at launch. Execution is either `worker` (a pool of the pack plus an opaque `spec`) or `exec` (any argv,
 with `${toolchain}`, `${pack}`, `${memoryBytes}`, `${memoryMiB}`, `${output:<name>}`,
-`${input:<name>}`, the platform's `${exe}`, `${os}`, `${arch}` and `${pathListSep}` and, in an
+`${quotedOutput:<name>}`, `${input:<name>}`, the platform's `${exe}`, `${os}`, `${arch}` and `${pathListSep}` and, in an
 action that runs tests, `${testTimes}` substituted: see `Exec` in `pack-plan`).
 `${testTimes}` is the path of a file jkd writes for the run and removes after it (`TestTimes`):
 what each of the member's outermost test containers took in its remembered runs. The pack's

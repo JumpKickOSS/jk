@@ -17,8 +17,9 @@ import (
 // Fingerprint stamps the files and directories that defined a workspace's shape: every manifest
 // read (and every one looked for and absent), the lock, and every directory listed to expand a
 // glob or to find a member's native files (a directory's stamp moves when an entry is added or
-// removed). Stamps are fstamp's: size, modification and change times, identity. Changed answers with one stat per entry, re-hashing a file only when its stat moved or
-// is too close to the stamp to trust.
+// removed). Stamps are fstamp's: size, modification and change times, identity. Changed answers with
+// one stat per entry, re-hashing a file only when its stat moved or is too close to the stamp to
+// trust, and listing a directory again only when its stamp is that close.
 type Fingerprint struct {
 	entries []fpEntry
 	taken   time.Time
@@ -30,10 +31,10 @@ type fpEntry struct {
 	dir    bool
 	exists bool
 	stamp  fstamp.Stamp
-	digest cas.Digest
+	digest cas.Digest // a file's content, a directory's listing (listingDigest)
 }
 
-// Stamp fingerprints files (hashed) and dirs (by mtime) now.
+// Stamp fingerprints files (hashed) and dirs (by their stamps and names) now.
 func Stamp(files, dirs []string) (*Fingerprint, error) {
 	return stamp(time.Now(), nil, files, dirs)
 }
@@ -64,10 +65,7 @@ func stamp(taken time.Time, known []fpEntry, files, dirs []string) (*Fingerprint
 			continue
 		}
 		seen[p] = true
-		e := fpEntry{path: p, dir: true}
-		if st, _, err := fstamp.Stat(p); err == nil {
-			e.exists, e.stamp = true, st
-		}
+		_, e := readDirStamped(p)
 		f.entries = append(f.entries, e)
 	}
 	sort.Slice(f.entries, func(i, j int) bool { return f.entries[i].path < f.entries[j].path })
@@ -89,6 +87,29 @@ func stamp(taken time.Time, known []fpEntry, files, dirs []string) (*Fingerprint
 	}
 	f.sum = "sha256:" + hex.EncodeToString(h.Sum(nil))
 	return f, nil
+}
+
+// readDirStamped lists a directory, sorted by name, and stamps it; the stat comes first, as
+// readStamped's does, so an entry made while the directory is read moves the stamp. One that cannot
+// be read lists nothing.
+func readDirStamped(p string) ([]os.DirEntry, fpEntry) {
+	e := fpEntry{path: p, dir: true}
+	if st, _, err := fstamp.Stat(p); err == nil {
+		e.exists, e.stamp = true, st
+	}
+	es, _ := os.ReadDir(p)
+	e.digest = listingDigest(es)
+	return es, e
+}
+
+// listingDigest is a directory's entries by name and kind.
+func listingDigest(es []os.DirEntry) cas.Digest {
+	var b []byte
+	for _, e := range es {
+		b = append(append(b, e.Name()...), 0)
+		b = append(append(b, e.Type().String()...), '\n')
+	}
+	return cas.Sum(b)
 }
 
 // readStamped reads a file and stamps it from the bytes read; the stat comes first, so a write
@@ -168,6 +189,13 @@ func (f *Fingerprint) Changed() (bool, error) {
 		if e.dir {
 			if !st.Dir || st != e.stamp {
 				return true, nil
+			}
+			// An entry made in the same clock tick as the stamp leaves it as it was.
+			if st.RacyNow(f.taken) {
+				es, _ := os.ReadDir(e.path)
+				if listingDigest(es) != e.digest {
+					return true, nil
+				}
 			}
 			continue
 		}

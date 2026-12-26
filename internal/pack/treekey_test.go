@@ -5,12 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/protocol"
 )
 
 // TestTreeInputKey: a tree input is digested when the action is prepared, whole: a file's content
-// or modification time moves the key; an in-tree output of the plan under it (a web member's
+// moves the key, writing it again with the same bytes does not; an in-tree output of the plan under it (a web member's
 // bundle, keyed as that output) and .git do not; a tree too large to key keeps the action out of
 // the cache.
 func TestTreeInputKey(t *testing.T) {
@@ -58,15 +59,13 @@ func TestTreeInputKey(t *testing.T) {
 		t.Error("a file's content did not move the key")
 	}
 	golden := filepath.Join(dir, "testdata", "golden.txt")
-	fi, err := os.Stat(golden)
-	if err != nil {
+	put("testdata/golden.txt", "b\n")
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(golden, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(golden, fi.ModTime(), fi.ModTime().Add(-3600e9)); err != nil {
-		t.Fatal(err)
-	}
-	if key() == b {
-		t.Error("a modification time alone did not move the key")
+	if key() != b {
+		t.Error("a file written again with the same bytes moved the key")
 	}
 }
 

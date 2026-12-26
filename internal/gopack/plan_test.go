@@ -228,7 +228,7 @@ func TestPlanActions(t *testing.T) {
 	}
 	// go install into GOBIN: every package compiled, the executables written (not go build -o
 	// <dir>/, which compiles only the main packages' closure).
-	wantArgv := []string{"${toolchain}/bin/go", "install", "-json", "-tags=netgo", "./..."}
+	wantArgv := []string{"${toolchain}/bin/go", "install", "-json", "-buildvcs=false", "-tags=netgo", "./..."}
 	if build.Run.Exec.Env["GOBIN"] != "${output:bin}" {
 		t.Errorf("build env GOBIN %q", build.Run.Exec.Env["GOBIN"])
 	}

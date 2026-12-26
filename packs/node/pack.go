@@ -49,9 +49,13 @@ var toolEnv = []string{"PATH", "HOME", "USERPROFILE", "PNPM_HOME", "BUN_INSTALL"
 // the ones that change what it writes).
 var installEnv = []string{"npm_config_*", "NPM_CONFIG_*", "YARN_*"}
 
-// PlanEnv is what plan/actions receives of the job's environment: BakedEnv, toolEnv and
-// installEnv.
-var PlanEnv = append(append(append([]string{}, BakedEnv...), toolEnv...), installEnv...)
+// nodeOptions are Node's own options for every Node process of the job: what the pack adds for
+// node --test goes after the ones the job's environment sets.
+const nodeOptions = "NODE_OPTIONS"
+
+// PlanEnv is what plan/actions receives of the job's environment: BakedEnv, toolEnv, installEnv
+// and nodeOptions.
+var PlanEnv = slices.Concat(BakedEnv, toolEnv, installEnv, []string{nodeOptions})
 
 // baked reports whether the variable is one of BakedEnv.
 func baked(name string) bool {
@@ -84,7 +88,7 @@ type Pack struct {
 	members  map[string]*member // by root and member id (memberKey)
 	// pending are the source snapshots of test actions planned and not yet collected, by root
 	// and action id: a run that passes records its snapshot as the member's last pass.
-	pending  map[string]pendingPass
+	pending  map[string]*pendingPass
 	versions versionCache
 	// tsHost is the TypeScript host's program, written under cacheDir at describe ("" with no
 	// cache directory: type-checks then run as their scripts).
@@ -132,7 +136,7 @@ func New(opts Options) *Pack {
 	if opts.Index == nil {
 		opts.Index = HTTPIndex{}
 	}
-	return &Pack{opts: opts, members: map[string]*member{}, pending: map[string]pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
+	return &Pack{opts: opts, members: map[string]*member{}, pending: map[string]*pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
 // Serve speaks the pack contract on rwc (the daemon's in-process host registration).

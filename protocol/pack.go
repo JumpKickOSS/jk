@@ -1256,6 +1256,12 @@ type Action struct {
 	// verb run): jkd builds it, then hands the client the command, which runs it with the
 	// terminal attached and the user's arguments appended.
 	Program *Program `json:"program,omitempty"`
+	// Delivers marks an action that makes, or sends away, what the request's verb exists for: the
+	// image of image, the executable of native, the bundle of assemble, the documentation archive
+	// of docs, the install and the publish of those verbs. jkd refuses such a verb's job when no
+	// member it was asked for has one, rather than build what leads up to it and say it succeeded.
+	// It means nothing under any other verb.
+	Delivers bool `json:"delivers,omitempty"`
 }
 
 // LoginRef is one registry an action's execution may ask jkd for the login of: the realm jkd
@@ -1361,8 +1367,8 @@ type Input struct {
 	// never walks into a declared output that lies in the tree (base member or workspace).
 	Exclude []string `json:"exclude,omitempty"`
 	// Tree, with Path, keys the directory at Path whole, as a test runner's own result cache
-	// checks what a test read: every entry by path, type, mode, size, modification time and
-	// content (internal/treekey), .git directories left out. Each declared in-tree output of
+	// checks what a test read: every entry by path, type, mode, size and content
+	// (internal/treekey), .git directories left out. Each declared in-tree output of
 	// another action under it is keyed as that output instead (and orders this action after its
 	// writer). It is digested when the action is about to run, after the actions it follows, and
 	// neither handed to the run nor checked after it; a tree of more than 100,000 entries keeps
@@ -1488,8 +1494,9 @@ type WorkerRun struct {
 }
 
 // Exec runs an action as a plain process. argv and env take ${toolchain}, ${pack},
-// ${memoryBytes}, ${memoryMiB}, ${output:<name>}, ${input:<name>}, for an action that asks
-// for state, ${state}, and for an action that runs tests, ${testTimes}: the path of a TestTimes
+// ${memoryBytes}, ${memoryMiB}, ${output:<name>}, ${quotedOutput:<name>} (the path in double
+// quotes, its backslashes and quotes escaped with a backslash, for a variable or a file whose
+// reader splits it at spaces and reads quotes so), ${input:<name>}, for an action that asks for state, ${state}, and for an action that runs tests, ${testTimes}: the path of a TestTimes
 // file of what the member's test containers took before, written for the run and removed after
 // it, for the pack's runner to bound a hung test with (Go: jk gotest).
 type Exec struct {

@@ -18,12 +18,13 @@ import (
 	"jumpkick.build/jk/internal/gopack/testwatch"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/protocol"
 )
 
 // KeyVersion is the pack's key scheme; bump it to invalidate every Go action.
-const KeyVersion = "go-2"
+const KeyVersion = "go-3"
 
 // Plan granularity (why so few actions)
 //
@@ -133,6 +134,7 @@ type planCtx struct {
 	pkgs      []*golist.Package
 	byID      map[string]*golist.Package
 	hasGoSum  bool
+	modules   []string // moduleFiles
 	goenv     *goEnv
 	jobEnv    map[string]string // the job's environment (PlanParams.env: all of it)
 	sel       *selectionMatch   // what the plan call learns of the request's test containers
@@ -207,7 +209,8 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	phases.Mark("go.env", t0, "member", m.Member, "toolchain", pc.toolchain)
 	pc.goenv = ge
 	t0 = time.Now()
-	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, m.Dir, ge.listKey+"\x00"+strings.Join(golist.GoEnv(offline), "\x00"), env, pc.listsTests(in.Verb))
+	pc.modules = moduleFiles(m.Dir, ge.work)
+	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, m.Dir, ge.listKey+"\x00"+strings.Join(golist.GoEnv(offline), "\x00"), env, pc.modules, pc.listsTests(in.Verb))
 	phases.Mark("go.list", t0, "member", m.Member, "packages", len(pkgs))
 	if err != nil {
 		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:list", Message: err.Error()}}, nil
@@ -416,12 +419,60 @@ func (pc *planCtx) relDir(dir string) string {
 	return filepath.ToSlash(r)
 }
 
+// moduleInputs are the files that decide the module versions and language versions the member
+// builds with: its own go.mod and go.sum by path, and the other modules' (moduleFiles) by one
+// literal digest per directory ("modules:<dir relative to the member>"), since they lie outside it.
 func (pc *planCtx) moduleInputs() []protocol.Input {
 	in := []protocol.Input{{Role: "module", Path: "go.mod"}}
 	if pc.hasGoSum {
 		in = append(in, protocol.Input{Role: "lock", Path: "go.sum"})
 	}
+	byDir := map[string][]string{}
+	for _, f := range pc.modules {
+		if _, err := os.Stat(f); err == nil {
+			byDir[filepath.Dir(f)] = append(byDir[filepath.Dir(f)], f)
+		}
+	}
+	for _, d := range sortedKeys(byDir) {
+		in = append(in, protocol.Input{Role: "module", Name: "modules:" + pc.relDir(d), Digest: treeDigest(d, byDir[d])})
+	}
 	return in
+}
+
+// pgoInputs are the profiles the compiler optimises by: with -pgo=auto, go's default, the
+// default.pgo beside each of mains (go list does not name it); with a file named in GOFLAGS, that
+// file, by content.
+func (pc *planCtx) pgoInputs(mains ...*golist.Package) []protocol.Input {
+	var in []protocol.Input
+	switch pgo := pc.goFlag("pgo"); pgo {
+	case "off":
+	case "", "auto":
+		for _, pk := range mains {
+			f := filepath.Join(pk.Dir, "default.pgo")
+			if _, err := os.Stat(f); err == nil {
+				in = append(in, protocol.Input{Role: "pgo", Path: pc.relDir(f)})
+			}
+		}
+	default:
+		if !filepath.IsAbs(pgo) {
+			pgo = filepath.Join(pc.dir, pgo)
+		}
+		in = append(in, protocol.Input{Role: "pgo", Name: "profile", Digest: treeDigest(filepath.Dir(pgo), []string{pgo})})
+	}
+	return in
+}
+
+// vcsArgs is how a build that writes executables treats the version control stamp go puts in them
+// (vcs.revision, vcs.modified, the main module's version from its tag). It is left out: it changes
+// with every commit and every first edit though no input of the build did, so a replayed binary
+// named the commit before, and a key that held it would run git on every plan and link again on
+// every commit. A person whose GOFLAGS sets -buildvcs gets the stamp, and then stamped says so: the
+// step is never replayed, so what it stamps is true.
+func (pc *planCtx) vcsArgs() (args []string, stamped bool) {
+	if v := pc.goFlag("buildvcs"); v != "" && v != "false" {
+		return nil, true
+	}
+	return []string{"-buildvcs=false"}, false
 }
 
 // envInputs are the variables the go command's output depends on beyond the files and the
@@ -712,7 +763,9 @@ func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 	pkgs := pc.closure(base...)
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pkgs, false)...)
 	inputs = append(inputs, pc.envInputs(pc.host.Arch)...)
-	args := []string{"build", "-json"}
+	inputs = append(inputs, pc.pgoInputs(pc.mainPackages()...)...)
+	vcs, stamped := pc.vcsArgs()
+	args := append([]string{"build", "-json"}, vcs...)
 	outputs := []protocol.OutputDecl{{Name: "log", Path: "go/build.jsonl", Kind: "file"}}
 	soft := true
 	var target *protocol.Platform
@@ -733,18 +786,23 @@ func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 	}
 	argv := goArgv(append(append(args, pc.tags()...), "./...")...)
 	env := pc.env(target)
+	var cacheable *bool
 	if bins {
 		env["GOBIN"] = "${output:bin}"
+		if stamped {
+			cacheable = new(bool)
+		}
 	}
 	return protocol.Action{
 		ID: id, Member: pc.member, Kind: "go:build", Label: "build", Stage: "compile",
 		// Without executables its output is the compile log; the compiled packages live in the go
 		// cache, which keys the exact toolchain itself. A patch release need not re-run it.
 		Inputs: inputs, Toolchain: pc.toolchain, ToolchainSoft: soft, Target: target, Key: pc.keyMaterial(),
-		Outputs: outputs,
-		Reports: []protocol.Report{{Output: "log", Format: FormatBuildJSON}},
-		Run:     protocol.Run{Exec: pc.captured("log", argv, env)},
-		Cost:    &protocol.Cost{Weight: weight(inputs)},
+		Outputs:   outputs,
+		Reports:   []protocol.Report{{Output: "log", Format: FormatBuildJSON}},
+		Run:       protocol.Run{Exec: pc.captured("log", argv, env)},
+		Cacheable: cacheable,
+		Cost:      &protocol.Cost{Weight: weight(inputs)},
 	}
 }
 
@@ -801,7 +859,9 @@ func (pc *planCtx) linkAction(pk *golist.Package, t protocol.Platform, build str
 	}
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pc.closure(pk), false)...)
 	inputs = append(inputs, pc.envInputs(t.Arch)...)
-	args := append([]string{"build"}, pc.tags()...)
+	inputs = append(inputs, pc.pgoInputs(pk)...)
+	vcs, stamped := pc.vcsArgs()
+	args := append(append([]string{"build"}, vcs...), pc.tags()...)
 	args = append(args, "-o", "${output:bin}", "./"+strings.TrimPrefix(rel, "./"))
 	if rel == "." {
 		args[len(args)-1] = "."
@@ -818,6 +878,9 @@ func (pc *planCtx) linkAction(pk *golist.Package, t protocol.Platform, build str
 		Toolchain: pc.toolchain, Target: &target, Key: pc.keyMaterial(),
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: goArgv(args...), Env: env}},
 		Cost: &protocol.Cost{Weight: weight(inputs)},
+	}
+	if stamped {
+		a.Cacheable = new(bool)
 	}
 	if depBuild {
 		a.Deps = []string{build}
@@ -991,6 +1054,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pc.closure(variants...), true)...)
 	inputs = append(inputs, pc.envInputs(pc.host.Arch)...)
 	inputs = append(inputs, pc.testEnvInputs()...)
+	inputs = append(inputs, pc.pgoInputs()...) // a default.pgo is in the tree
 	// The module root, where go's test cache checks what a test read (a package's module root).
 	inputs = append(inputs, protocol.Input{Role: "tree", Path: ".", Tree: true})
 	args := append(slices.Clone(goTest), pc.tags()...)
@@ -1064,11 +1128,11 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 // s, helm 0.75-1.1 s, jk's own tree 4.5 s on a Mac), so jk keeps a passed step's result itself
 // and replays it without starting go while its key holds:
 //
-//   - The key holds a superset of what go's check reads: every variable of the job's environment,
-//     set or not as the plan saw it, but PWD (go sets it to the package directory for each test
-//     binary) (testEnvInputs), and every entry of the member's module root (nested modules
-//     included) by path, type, mode, size, modification time and content, a symbolic link by its
-//     target and what it leads to, a directory by its mode and listing (a tree input,
+//   - The key holds a superset of what go's check reads: every variable of the job's environment
+//     the test binaries are given, set or not as the plan saw it (testEnvInputs), and every entry
+//     of the member's module root (nested modules included) by path, type, mode, size and content
+//     (where go takes a modification time for the content it does not read: internal/treekey), a
+//     symbolic link by its target and what it leads to, a directory by its mode and listing (a tree input,
 //     protocol.Input.Tree). Left out of the tree: .git directories and jk's own output tree, which
 //     every build and git command writes; a test that opens a file under .git or jk's target is
 //     the one in-module read jk does not see change. Another action's output written into the
@@ -1094,11 +1158,15 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 // archive under cmd/helm/testdata) moves its own key on every run, so its next run goes through go
 // again. jk test --rerun runs it whatever the key says.
 
-// testEnvInputs are the job's environment variables as env inputs: a test may read any of them.
+// testEnvInputs are the job's environment variables as env inputs: a test may read any of them, and
+// go does not say which it read. So a variable that names the person or the machine (HOME, JK_HOME,
+// PATH, a terminal's own) is in the key, and a result passes only between places where they are
+// alike, as go's own cache has it for the ones a test read. What no test can read is left out
+// (testReplayIgnored).
 func (pc *planCtx) testEnvInputs() []protocol.Input {
 	var in []protocol.Input
 	for _, n := range sortedKeys(pc.jobEnv) {
-		if !testReplayIgnored(n) {
+		if !pc.testReplayIgnored(n) {
 			in = append(in, protocol.Input{Role: "env", Env: n})
 		}
 	}
@@ -1106,9 +1174,11 @@ func (pc *planCtx) testEnvInputs() []protocol.Input {
 }
 
 // testReplayIgnored are the variables a test cannot read as the job has them: PWD, which the go
-// command sets to the package's directory for each test binary.
-func testReplayIgnored(name string) bool {
-	return name == "PWD"
+// command sets to the package's directory for each test binary; jk's own secrets, which jkd takes
+// out of every process it starts; and how this one jk command answers, which jk gotest takes out of
+// the go test it runs (testwatch.Withheld).
+func (pc *planCtx) testReplayIgnored(name string) bool {
+	return name == "PWD" || secrets.Own(name) || pc.watch != "" && testwatch.Withheld(name)
 }
 
 // boundsTimeout reports whether go test flags (the request's, or GOFLAGS) set -timeout: the
@@ -1171,6 +1241,20 @@ func (pc *planCtx) goFlags() []string {
 		return nil
 	}
 	return strings.Fields(pc.goenv.keyed["GOFLAGS"])
+}
+
+// goFlag is the value GOFLAGS gives a flag, the last one's ("true" for one without a value), ""
+// when it does not name it.
+func (pc *planCtx) goFlag(name string) string {
+	out := ""
+	for _, f := range pc.goFlags() {
+		if n, v, hasValue := strings.Cut(strings.TrimLeft(f, "-"), "="); n == name {
+			if out = v; !hasValue {
+				out = "true"
+			}
+		}
+	}
+	return out
 }
 
 // testVariants are a package and its test variants (internal and external test packages).

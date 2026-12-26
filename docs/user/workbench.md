@@ -126,6 +126,13 @@ releases share the build and vet steps (their keys admit any Go, since the go co
 keys the exact compiler) but not links, tests or installed binaries, whose keys hold the exact
 version.
 
+**Version control stamps.** jk builds executables with `-buildvcs=false`: go's stamp
+(`vcs.revision`, `vcs.modified`, the main module's version from its tag) changes with every commit
+though nothing the program is built from did, so a binary answered from the cache named an older
+commit. To have the stamp, set `GOFLAGS=-buildvcs=true`: jk then links the executables on every
+build and keeps none of them, so what they say is true. A version passed with `-ldflags=-X` in
+`GOFLAGS` is keyed like any other flag.
+
 ### Go: when `jk test` answers without starting `go`
 
 `jk test` (and the test step of `jk build`) runs `go test -json`. The go command's own test cache
@@ -135,11 +142,16 @@ without starting `go`, only when all of these hold:
 - the last run of the step passed, and in it the go command answered **every** package from its
   own cache (`(cached)`) or the package has no test files;
 - since that run, no variable of the environment changed, appeared or went away (all of them
-  count, a shell's own such as `COLUMNS` or `SHLVL` too, except `PWD`);
+  count, a shell's own such as `COLUMNS` or `SHLVL` too, except `PWD`, jk's own secrets, and
+  `JK_AGENT`, `JK_CACHE_REMOTE` and `JK_CACHE_REMOTE_WRITE`, which jk does not pass to the tests);
+- no `go.work`, `go.mod` or `go.sum` that takes part in choosing versions changed: those of the
+  workspace's other modules and of a module replaced by a local directory count too;
 - no file, directory or symbolic link under the module's directory (the one with `go.mod`,
-  nested modules included) changed: path, mode, size, modification time or content. A symbolic
-  link counts with what it leads to. jk's own output tree (`target/` beside a `jk.toml`) and
-  `.git` do not count. This is where the go command checks what a test read;
+  nested modules included) changed: path, mode, size or content. A file written again with the
+  same bytes did not change (go looks at its modification time instead; a test that asserts on one
+  is what jk checks less than go). A symbolic link counts with what it leads to. jk's own output
+  tree (`target/` beside a `jk.toml`) and `.git` do not count. This is where the go command checks
+  what a test read;
 - the flags are the same, and none of them is `-count`, `-coverprofile`, `-coverpkg`,
   `-outputdir`, a benchmark, fuzzing or profile flag, `-exec` or `-args`.
 
@@ -151,8 +163,8 @@ tests read changed less than 2 s before, or a failure) is never replayed by jk.
 What neither jk nor go checks: a file outside the module that a test reads directly (elsewhere
 in the workspace, under `$HOME` or a temporary directory), the network, the clock, and anything a
 process the test starts reads. The go command answers `(cached)` when only those changed, and jk
-does the same (`TestGoTestReplayAgreesWithGo`). The one place jk checks less than go is a test
-that opens a file under `.git` or jk's `target/`. To run the tests whatever the caches hold, use
+does the same (`TestGoTestReplayAgreesWithGo`). jk also checks less than go for a test that opens a
+file under `.git` or jk's `target/`. To run the tests whatever the caches hold, use
 `jk test --rerun` or `-F`: the step then runs with `-count=1` first in `GOFLAGS`, so go's cache
 answers nothing either (`TestGoRerunRunsTheTests`). Such a run is the plain step's, under its key:
 a pass is kept for a replay, and a failure holds the key red, so the next `jk test` runs the tests

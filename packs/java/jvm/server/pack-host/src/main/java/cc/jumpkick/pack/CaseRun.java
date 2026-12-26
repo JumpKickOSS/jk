@@ -45,8 +45,8 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -79,6 +79,11 @@ final class CaseRun {
     private @Nullable ChildPeak childPeak;
 
     private final List<String> errors = new ArrayList<>();
+    /** What jk's test runner warned of. */
+    private final RunnerWarnings warnings = new RunnerWarnings(this::diagnostic);
+    /** Set once a test JVM's output was given up before its end ({@link OutputDrain}). */
+    private volatile boolean cut;
+
     private final ArrayDeque<String> tail = new ArrayDeque<>();
     /** The open nodes a reported case sits directly under. */
     private final CaseIds.Parents parentsOfCases = new CaseIds.Parents();
@@ -252,6 +257,9 @@ final class CaseRun {
             diagnostic("error", "no-tests-matched", noMatch);
             return new PackWorkerMain.Outcome("failed", 1, List.of(), 0);
         }
+        if (exit == 0 && spool().isEmpty() && x.leftOut.isEmpty() && warnings.refusal()) {
+            return new PackWorkerMain.Outcome("failed", 1, List.of(), 0);
+        }
         if (exit == 0 && failed == 0) return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0, uncacheable);
         if (failed == 0) {
             String why;
@@ -320,6 +328,7 @@ final class CaseRun {
                 envNames,
                 spec,
                 x);
+        if (cut) uncacheable = uncacheable == null ? OutputDrain.CUT : uncacheable + "; " + OutputDrain.CUT;
         if (uncacheable != null) {
             diagnostic("info", "java:test-not-cached", "test results not cached: " + uncacheable);
         }
@@ -393,8 +402,8 @@ final class CaseRun {
 
     /**
      * The suite's top-level test classes, as jk's launcher lists them before it splits a suite
-     * (one {@code --list-only} JVM, no recording); null when the listing failed, and the suite runs
-     * in one JVM.
+     * (one {@code --list-only} JVM, no recording); null when the listing failed, or its JVM ended
+     * before the runner returned (a class's initializer that exits), and the suite runs in one JVM.
      */
     private @Nullable List<String> discover(
             Set<String> cp,
@@ -408,6 +417,7 @@ final class CaseRun {
         Path argfile =
                 argfile(scratch, -1, cp, tmpRoot, List.of(), List.of("--list-only", "--scan-classpath=" + scan), tags);
         List<String> classes = new ArrayList<>();
+        boolean returned = false;
         ProcessBuilder pb = new ProcessBuilder(JdkFingerprint.java(javaHome).toString(), "@" + argfile)
                 .directory(x.cwd().toFile());
         ChildEnv.replace(pb, env);
@@ -422,11 +432,15 @@ final class CaseRun {
                 if (!line.startsWith(PREFIX)) continue;
                 try {
                     Map<String, Object> e = Rpc.asMap(MiniJson.parse(line.substring(PREFIX.length())));
-                    if ("discovered".equals(J.str(e, "event", ""))) {
-                        String c = J.str(e, "class");
-                        if (c != null && !c.isBlank()) classes.add(c);
-                    } else if ("peak".equals(J.str(e, "event", ""))) {
-                        reportPeak(proc.pid(), e);
+                    switch (J.str(e, "event", "")) {
+                        case "discovered" -> {
+                            String c = J.str(e, "class");
+                            if (c != null && !c.isBlank()) classes.add(c);
+                        }
+                        case "peak" -> reportPeak(proc.pid(), e);
+                        case "warning" -> warnings.event(e);
+                        case "returned" -> returned = true;
+                        default -> {}
                     }
                 } catch (RuntimeException skip) {
                     // not an event
@@ -434,8 +448,9 @@ final class CaseRun {
             }
         }
         int exit = waitFor(List.of(proc));
-        await(errPump);
-        return exit == 0 ? classes : null;
+        // What the listing prints on its stderr is not kept.
+        OutputDrain.toTheEnd(errPump, () -> true);
+        return exit == 0 && returned ? classes : null;
     }
 
     /** One test JVM from {@code argfile}, its output translated; its exit status. */
@@ -461,8 +476,10 @@ final class CaseRun {
                 JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch, pid, end));
         try {
             int exit = waitFor(proc, watch, javaHome);
-            await(outPump);
-            await(errPump);
+            BooleanSupplier last = () -> watch.hasReturned() || watch.acted() != TestWatch.Acted.NONE || call.cancelled;
+            boolean whole = OutputDrain.toTheEnd(outPump, last);
+            // Its results are all on stdout: nothing more is waited for on stderr than its tail.
+            if (!(OutputDrain.toTheEnd(errPump, () -> true) && whole)) cut = true;
             if (pull != null) pull.commands.close();
             return settleWatch(pid, watch, pull, exit);
         } finally {
@@ -833,11 +850,19 @@ final class CaseRun {
      * because it did not exit (or killed as its last result was still on its way), counts the
      * status its runner returned: its results stand, and a passed run stays green, with a warning
      * that it was ended. One that was cut before its runner returned is reported hung ({@link
-     * #hung}).
+     * #hung}). A suite's one JVM that exited 0 by itself before its runner returned ran a part of
+     * it and fails the run ({@link TestWatch#exitedEarly}); a pull JVM's class is failed by {@link
+     * #settleJvm}.
      */
     private int settleWatch(long pid, TestWatch watch, @Nullable Pull pull, int exit) {
         TestWatch.Acted acted = watch.acted();
-        if (acted == TestWatch.Acted.NONE) return exit;
+        if (acted == TestWatch.Acted.NONE) {
+            if (exit != 0 || pull != null || call.cancelled || watch.hasReturned()) return exit;
+            TestWatch.Report r = watch.exitedEarly(CaseRun::testId);
+            r.cases().forEach(spool()::add);
+            diagnostic("error", "java:test-exit", "test JVM " + pid + " " + r.why());
+            return 1;
+        }
         String dump = watch.dump == null ? "" : watch.dump;
         if (!watch.hasReturned()) {
             hung(pid, watch, dump, pull);
@@ -1023,9 +1048,7 @@ final class CaseRun {
         if (kind.equals("finished") && !type.contains("TEST"))
             recordWall(J.str(e, "uniqueId", ""), J.num(e, "duration_ms", 0));
         if (kind.equals("warning")) {
-            synchronized (errors) {
-                errors.add(J.str(e, "message", "test runner warning"));
-            }
+            warnings.event(e);
             return;
         }
         if (!kind.equals("finished") && !kind.equals("skipped")) return;
@@ -1133,13 +1156,5 @@ final class CaseRun {
     /** An argfile token: quoted, with backslashes and quotes escaped. */
     private static String quote(String s) {
         return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
-    }
-
-    private static void await(Future<?> pump) throws InterruptedException {
-        try {
-            pump.get(5, TimeUnit.SECONDS);
-        } catch (ExecutionException | TimeoutException e) {
-            pump.cancel(true);
-        }
     }
 }

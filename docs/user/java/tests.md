@@ -99,6 +99,15 @@ The window ends with the JVM's last result: a JVM silent in its shutdown after i
 is not hung. One that has not exited a minute after its last result is ended, its results stand (a
 passed run stays green), and a warning says so (`java:test-exit`), its threads in the step's output.
 
+A suite in one JVM that exits 0 before its runner is done is a failed run: something called
+`System.exit` or `Runtime.halt`, so the test that was running did not finish and no later one ran. The
+test fails by name (`java:test-exit`); run what exits in a process of its own.
+
+Test classes that declare tests of which none is found (no engine on the class path runs them: JUnit 4
+classes with Jupiter's engine alone) fail the run too (`java:no-tests-discovered`); add their framework's engine
+to `[java.test-dependencies]`. A test root with no test class in it, and one whose every test the tags
+leave to another suite, are an empty run and green.
+
 ## Caching
 
 A green suite replays while what it read holds. Its key covers the files the tests were found to

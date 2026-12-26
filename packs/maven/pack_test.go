@@ -202,6 +202,7 @@ func TestSelectTests(t *testing.T) {
 		{"a class and a case", protocol.TestSelection{Containers: []string{"com.acme.core.GreeterTest"}, Cases: []string{"greets", "other"}}, nil, []string{"com.acme.core.GreeterTest#greets+other"}, []string{"containers", "cases"}, false},
 		{"a case alone", protocol.TestSelection{Cases: []string{"greets"}}, nil, []string{"*#greets"}, []string{"cases"}, false},
 		{"a module: its test classes", protocol.TestSelection{Containers: []string{"core"}}, []string{"core"}, []string{"com.acme.core.GreeterTest", "com.acme.core.TestThing"}, []string{"containers"}, false},
+		{"a module twice", protocol.TestSelection{Containers: []string{"core", "core/"}}, []string{"core"}, []string{"com.acme.core.GreeterTest", "com.acme.core.TestThing"}, []string{"containers"}, false},
 		{"a test source file", protocol.TestSelection{Containers: []string{"app/src/test/java/com/acme/app/MainTests.java"}}, []string{"app"}, []string{"com.acme.app.MainTests"}, []string{"containers"}, false},
 		{"a tag is not Maven's", protocol.TestSelection{IncludeTags: []string{"slow"}}, nil, nil, nil, true},
 	}
@@ -412,5 +413,28 @@ func TestReactorMembers(t *testing.T) {
 				t.Errorf("reactorMembers(%s) = %v, %v; want %v, error %v", c.file, got.Members, err, c.want, c.err)
 			}
 		})
+	}
+}
+
+// A directory of test sources that cannot be read is said, and nothing is selected by what the
+// rest holds: the module's other classes alone would pass for it. A project without test sources is no such error.
+func TestSelectTestsUnreadable(t *testing.T) {
+	root := reactorTree(t, "")
+	b, err := readReactor(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "core/src/test/java/com/acme/core")
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("this user, or this system, reads a directory of mode 0")
+	}
+	m := &member{id: ".", dir: root, label: "acme", reactor: b}
+	s, d := selectTests(m, &protocol.TestSelection{Containers: []string{"core"}})
+	if d == nil || d.Severity != protocol.SeverityError || !strings.Contains(d.Message, dir) {
+		t.Errorf("selected %+v, said %+v", s, d)
 	}
 }
