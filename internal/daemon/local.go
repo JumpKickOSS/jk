@@ -112,40 +112,44 @@ type observerSet struct {
 }
 
 // Events returns the job's events with seq > afterSeq, at most max (0: all), and whether the job
-// has settled with the returned events reaching its last one.
+// has settled with the returned events reaching its last one. Transient events the job let go
+// (maxJobOutputBytes) are skipped and do not count against max, so a page can be empty while the
+// job runs although it has emitted past afterSeq; NextEvents waits then.
 func (j *Job) Events(afterSeq int64, max int) ([]json.RawMessage, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if afterSeq < 0 {
-		afterSeq = 0
-	}
-	// Transient events the job let go (maxJobOutputBytes) are skipped and do not count against
-	// max: a page is never empty while events remain.
-	var out []json.RawMessage
+	return j.eventsLocked(afterSeq, max)
+}
+
+func (j *Job) eventsLocked(afterSeq int64, max int) (out []json.RawMessage, done bool) {
 	i := j.log.after(afterSeq)
 	for ; i < len(j.log.events) && (max <= 0 || len(out) < max); i++ {
 		if raw := j.log.events[i].raw; raw != nil {
 			out = append(out, raw)
 		}
 	}
-	done := j.finished && i == len(j.log.events)
-	return out, done
+	return out, j.finished && i == len(j.log.events)
 }
 
-// WaitEvents blocks until the job has an event with seq > afterSeq, it settles, or ctx ends.
-func (j *Job) WaitEvents(ctx context.Context, afterSeq int64) error {
+// NextEvents is Events for a reader that follows the job: it blocks until there is an event to
+// return, the job has settled (done), or ctx ends. An event let go before the reader came to it
+// is not one: the reader waits for the next that is held.
+func (j *Job) NextEvents(ctx context.Context, afterSeq int64, max int) (events []json.RawMessage, done bool, err error) {
 	for {
 		j.mu.Lock()
-		ready := afterSeq < j.log.last || j.finished
-		ch := j.changedLocked()
-		j.mu.Unlock()
-		if ready {
-			return nil
+		events, done = j.eventsLocked(afterSeq, max)
+		if len(events) > 0 || done {
+			j.mu.Unlock()
+			return events, done, nil
 		}
+		// Nothing up to the newest event is held for this reader.
+		afterSeq = j.log.last
+		changed := j.changedLocked()
+		j.mu.Unlock()
 		select {
-		case <-ch:
+		case <-changed:
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, false, ctx.Err()
 		}
 	}
 }
