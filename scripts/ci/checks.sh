@@ -70,8 +70,8 @@ step_run_tmp() { scripts/ci/run-tmp-test.sh; }
 step_scripts() {
   local rc=0
   scripts/remote-check/name-test.sh || rc=1
-  scripts/ci/rerun-test.sh || rc=1
-  if [ "$(go env GOOS)" = linux ]; then
+  if [ "$(go env GOOS)" = linux ]; then # what runs on CI's Linux machines alone
+    scripts/ci/rerun-test.sh || rc=1
     scripts/ci/gate-test.sh || rc=1
   fi
   return "$rc"
