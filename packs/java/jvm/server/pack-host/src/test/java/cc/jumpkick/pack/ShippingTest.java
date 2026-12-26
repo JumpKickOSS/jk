@@ -9,12 +9,15 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
+import cc.jumpkick.model.PomMetadata;
 import cc.jumpkick.model.Project;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.wire.runtime.ModuleOutcome;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -244,6 +247,25 @@ class ShippingTest {
         Map<String, Object> r =
                 members.read(J.obj("member", name, "dir", d.toString(), "version", "1.2.0", "workspace", workspace));
         assertThat(J.maps(r, "diagnostics")).as("%s", r.get("diagnostics")).isEmpty();
+    }
+
+    /** An object store is refused when the publish is planned, not at the first upload. */
+    @Test
+    void aPublishTargetThatIsNotHttpIsRefused(@TempDir Path dir) throws Exception {
+        Members.Member core = workspaceMembers(dir).get("core");
+        List<RepositorySpec> repos = List.of(new RepositorySpec("bucket", URI.create("s3://corp/releases/")));
+        for (String repository : List.of("s3://corp/releases/", "gs://corp/releases/", "bucket")) {
+            for (boolean dryRun : List.of(true, false)) {
+                assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, repository, dryRun)
+                                .refusal())
+                        .as(repository)
+                        .startsWith("--repository `" + repository + "` publishes to ")
+                        .endsWith("jk publishes over http(s) only");
+            }
+        }
+        assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, "https://repo.example.com/releases", false)
+                        .refusal())
+                .isNull();
     }
 
     @Test

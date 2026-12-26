@@ -8,9 +8,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.plugin.publish.testkit.GpgTestFixture;
+import cc.jumpkick.repo.HttpTransport;
 import cc.jumpkick.repo.MavenMetadata;
 import cc.jumpkick.repo.RepoTransport;
 import cc.jumpkick.sigstore.Dsse;
@@ -129,7 +129,7 @@ class MavenPublisherTest {
     }
 
     private void publishVersion(String version) throws Exception {
-        publishVersion(version, new MavenPublisher(base, null, null));
+        publishVersion(version, publisher(base, RepoCredential.ANONYMOUS));
     }
 
     private void publishVersion(String version, MavenPublisher publisher) throws Exception {
@@ -141,6 +141,10 @@ class MavenPublisherTest {
     /** Each artifact's bytes, written to its own file as the publisher reads them. */
     @TempDir
     Path artifactFiles;
+
+    private static MavenPublisher publisher(URI base, RepoCredential credential) {
+        return MavenPublisher.over(base, credential, new HttpTransport(new Http()));
+    }
 
     private MavenPublisher.Artifact artifact(String suffix, byte[] body) throws IOException {
         Path file = Files.write(Files.createTempFile(artifactFiles, "artifact", suffix), body);
@@ -154,7 +158,7 @@ class MavenPublisherTest {
 
     @Test
     void publishes_jar_pom_and_four_checksums_each() throws Exception {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         byte[] jarBytes = "fake-jar".getBytes(StandardCharsets.UTF_8);
         byte[] pomBytes = "<project/>".getBytes(StandardCharsets.UTF_8);
@@ -244,7 +248,7 @@ class MavenPublisherTest {
 
     @Test
     void publishing_the_same_bytes_again_uploads_nothing() throws Exception {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         List<MavenPublisher.Artifact> artifacts = List.of(
                 artifact(".jar", "jar".getBytes(StandardCharsets.UTF_8)),
@@ -269,7 +273,7 @@ class MavenPublisherTest {
 
     @Test
     void a_version_published_with_other_bytes_is_refused_and_left_alone() throws Exception {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         publisher.publish(project, List.of(artifact(".jar", "first".getBytes(StandardCharsets.UTF_8))));
         putLog.clear();
@@ -286,7 +290,7 @@ class MavenPublisherTest {
 
     @Test
     void a_rerun_after_a_partial_publish_uploads_only_what_is_missing() throws Exception {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         byte[] jar = "jar".getBytes(StandardCharsets.UTF_8);
         byte[] pom = "<project/>".getBytes(StandardCharsets.UTF_8);
@@ -304,7 +308,7 @@ class MavenPublisherTest {
 
     @Test
     void a_rerun_after_a_publish_that_died_past_the_sha1_finishes_the_checksums_and_signatures() throws Exception {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         byte[] jar = "jar".getBytes(StandardCharsets.UTF_8);
         String at = "/repo/com/example/widget/1.0.0/widget-1.0.0.jar";
@@ -335,7 +339,7 @@ class MavenPublisherTest {
     void a_rerun_keeps_the_signed_provenance_already_published_over_the_same_statement(@TempDir Path tempDir)
             throws Exception {
         GpgSigner signer = signer(tempDir.resolve("first"));
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         byte[] jar = "jar".getBytes(StandardCharsets.UTF_8);
         byte[] statement = "{\"_type\":\"https://in-toto.io/Statement/v1\"}\n".getBytes(StandardCharsets.UTF_8);
@@ -360,7 +364,7 @@ class MavenPublisherTest {
 
     @Test
     void a_rerun_replaces_a_keyless_envelope_whose_bundle_never_went_up() throws Exception {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         byte[] statement = "{\"_type\":\"https://in-toto.io/Statement/v1\"}\n".getBytes(StandardCharsets.UTF_8);
         String at = "/repo/com/example/widget/1.0.0/widget-1.0.0.intoto.jsonl";
@@ -398,7 +402,7 @@ class MavenPublisherTest {
     @Test
     void signed_provenance_published_over_another_statement_is_refused(@TempDir Path tempDir) throws Exception {
         GpgSigner signer = signer(tempDir);
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         publisher.publish(project, List.of(envelope("{\"first\":1}".getBytes(StandardCharsets.UTF_8), signer)));
         putLog.clear();
@@ -425,7 +429,7 @@ class MavenPublisherTest {
     @Test
     void the_provenance_envelope_goes_up_as_json(@TempDir Path tempDir) throws Exception {
         GpgSigner signer = signer(tempDir);
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
 
         publisher.publish(project, List.of(envelope("{\"a\":1}".getBytes(StandardCharsets.UTF_8), signer)));
@@ -436,7 +440,7 @@ class MavenPublisherTest {
 
     @Test
     void a_bundle_made_with_a_file_goes_up_as_its_sigstore_in_place_of_a_signing() throws Exception {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         Path envelope = Files.write(Files.createTempFile(artifactFiles, "artifact", ".intoto.jsonl"), new byte[] {'{'});
         Path bundle =
@@ -456,7 +460,7 @@ class MavenPublisherTest {
 
     @Test
     void a_repository_that_will_not_answer_a_read_is_left_to_the_upload() {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         getFailureStatus = 403;
 
         // The version list cannot be read either, which stops the publish after the artifacts — so the
@@ -472,7 +476,7 @@ class MavenPublisherTest {
     /** Whether a release is there is not known: other bytes are not sent over it. */
     @Test
     void a_repository_whose_reads_fail_is_not_uploaded_to() {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         getFailureStatus = 502;
 
         assertThatThrownBy(() -> publisher.publish(
@@ -489,14 +493,14 @@ class MavenPublisherTest {
     void a_snapshot_publish_keeps_the_classifiers_it_does_not_carry() throws Exception {
         Project project = new Project("com.example", "widget", "1.0.1-SNAPSHOT", 21);
         Instant first = Instant.parse("2026-10-25T20:15:00Z");
-        new MavenPublisher(base, null, null)
+        publisher(base, RepoCredential.ANONYMOUS)
                 .withClock(Clock.fixed(first, ZoneOffset.UTC))
                 .publish(
                         project,
                         List.of(
                                 artifact(".jar", "jar".getBytes(StandardCharsets.UTF_8)),
                                 artifact("-sources.jar", "src".getBytes(StandardCharsets.UTF_8))));
-        new MavenPublisher(base, null, null)
+        publisher(base, RepoCredential.ANONYMOUS)
                 .withClock(Clock.fixed(first.plusSeconds(90), ZoneOffset.UTC))
                 .publish(project, List.of(artifact(".jar", "jar 2".getBytes(StandardCharsets.UTF_8))));
 
@@ -512,7 +516,7 @@ class MavenPublisherTest {
 
     @Test
     void a_409_says_the_repository_does_not_allow_replacing_a_file() {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         putStatus = 409;
 
         assertThatThrownBy(() -> publisher.publish(
@@ -532,10 +536,10 @@ class MavenPublisherTest {
                 artifact("-sources.jar", "src".getBytes(StandardCharsets.UTF_8)));
         Instant first = Instant.parse("2026-10-25T20:15:00Z");
 
-        new MavenPublisher(base, null, null)
+        publisher(base, RepoCredential.ANONYMOUS)
                 .withClock(Clock.fixed(first, ZoneOffset.UTC))
                 .publish(project, artifacts);
-        new MavenPublisher(base, null, null)
+        publisher(base, RepoCredential.ANONYMOUS)
                 .withClock(Clock.fixed(first.plusSeconds(90), ZoneOffset.UTC))
                 .publish(project, artifacts);
 
@@ -566,7 +570,7 @@ class MavenPublisherTest {
                 artifact(".intoto.json", "{}".getBytes(StandardCharsets.UTF_8)),
                 artifact("-cyclonedx.json", "{}".getBytes(StandardCharsets.UTF_8)));
 
-        new MavenPublisher(base, null, null)
+        publisher(base, RepoCredential.ANONYMOUS)
                 .withClock(Clock.fixed(Instant.parse("2026-10-25T20:15:00Z"), ZoneOffset.UTC))
                 .publish(project, artifacts);
 
@@ -582,7 +586,7 @@ class MavenPublisherTest {
     void snapshot_metadata_escapes_the_coordinates() throws Exception {
         Project project = new Project("com.example", "a&b", "1.0-SNAPSHOT", 21);
 
-        new MavenPublisher(base, null, null)
+        publisher(base, RepoCredential.ANONYMOUS)
                 .publish(project, List.of(artifact(".jar", "jar".getBytes(StandardCharsets.UTF_8))));
 
         byte[] metadata = requireNonNull(received.get("/repo/com/example/a&b/1.0-SNAPSHOT/maven-metadata.xml"));
@@ -603,7 +607,7 @@ class MavenPublisherTest {
 
     @Test
     void basic_auth_header_is_attached_when_credentials_provided() throws Exception {
-        MavenPublisher publisher = new MavenPublisher(base, "alice", "swordfish");
+        MavenPublisher publisher = publisher(base, new RepoCredential.Basic("alice", "swordfish"));
         publisher.publish(
                 new Project("com.example", "widget", "1.0.0", 21), List.of(artifact(".jar", new byte[] {1, 2, 3})));
 
@@ -614,7 +618,7 @@ class MavenPublisherTest {
 
     @Test
     void bearer_credential_attaches_bearer_header() throws Exception {
-        MavenPublisher publisher = new MavenPublisher(base, new RepoCredential.Bearer("tok-123"));
+        MavenPublisher publisher = publisher(base, new RepoCredential.Bearer("tok-123"));
         publisher.publish(
                 new Project("com.example", "widget", "1.0.0", 21), List.of(artifact(".jar", new byte[] {1, 2, 3})));
 
@@ -626,7 +630,7 @@ class MavenPublisherTest {
         var key = GpgTestFixture.generate(tempDir, "test-pass");
         GpgSigner signer = GpgSigner.fromKeyFile(key.secretKeyFile(), "test-pass".toCharArray());
 
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         byte[] jarBytes = "fake-jar".getBytes(StandardCharsets.UTF_8);
         publisher.publish(project, List.of(artifact(".jar", jarBytes)), SigningOptions.of(signer));
@@ -649,7 +653,7 @@ class MavenPublisherTest {
         SigstoreSigner fake =
                 file -> ("{\"fake-bundle-over-" + Files.readString(file) + "\"}").getBytes(StandardCharsets.UTF_8);
 
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         Project project = new Project("com.example", "widget", "1.0.0", 21);
         byte[] jarBytes = "fake-jar".getBytes(StandardCharsets.UTF_8);
         publisher.publish(project, List.of(artifact(".jar", jarBytes)), new SigningOptions(null, fake));
@@ -672,7 +676,7 @@ class MavenPublisherTest {
         GpgSigner gpg = GpgSigner.fromKeyFile(key.secretKeyFile(), "p".toCharArray());
         SigstoreSigner fake = file -> "{}".getBytes(StandardCharsets.UTF_8);
 
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         publisher.publish(
                 new Project("com.example", "widget", "1.0.0", 21),
                 List.of(artifact(".jar", new byte[] {1, 2, 3})),
@@ -743,8 +747,8 @@ class MavenPublisherTest {
 
         getFailureStatus = 503;
         getFailurePath = "/maven-metadata.xml";
-        MavenPublisher noRetries = MavenPublisher.withObjectStore(
-                base, RepoCredential.ANONYMOUS, ObjectStoreConfig.EMPTY, Http.failFast());
+        MavenPublisher noRetries =
+                MavenPublisher.over(base, RepoCredential.ANONYMOUS, new HttpTransport(Http.failFast()));
         assertThatThrownBy(() -> publishVersion("0.3.0", noRetries))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("maven-metadata.xml")
@@ -813,7 +817,7 @@ class MavenPublisherTest {
 
     @Test
     void server_error_aborts_with_io_exception() {
-        MavenPublisher publisher = new MavenPublisher(base, null, null);
+        MavenPublisher publisher = publisher(base, RepoCredential.ANONYMOUS);
         failNext = true;
         assertThatThrownBy(() -> publisher.publish(
                         new Project("com.example", "widget", "1.0.0", 21),

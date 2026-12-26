@@ -2,7 +2,7 @@
 form = 2
 
 [inputs]
-java = "sha256:b83dc6bef2eaf3ae1089065cd3f7ff8e0b1bd27a969bc7af7cd6e48c508372d4"
+java = "sha256:ffb1cd2ef7e7435bd2302ce8a06c6890c7d8af1dcd2ead3a763cc90e84b7572f"
 
 [pack.java]
 platforms = [
@@ -2741,7 +2741,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/kotlin-compiler" = ["test"]
 "plugins/lint" = ["test"]
 "plugins/localizer" = ["test"]
-"plugins/micronaut" = ["test"]
 "plugins/minified" = ["test"]
 "plugins/openapi" = ["test"]
 "plugins/protobuf" = ["test"]
@@ -3879,7 +3878,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/kotlin-compiler" = ["test"]
 "plugins/lint" = ["test"]
 "plugins/localizer" = ["test"]
-"plugins/micronaut" = ["test"]
 "plugins/minified" = ["test"]
 "plugins/openapi" = ["test"]
 "plugins/protobuf" = ["test"]
@@ -6411,7 +6409,7 @@ digest = "sha256:a76444ade7bc2d05bf2f88c1f87db61404b24363e1a4369278fcc6098646edd
 digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/micronaut"]
-digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
+digest = "sha256:2ee9e2b8614b0e862f642a5f40c5c294039ad10a3c407b0f3998e97d73fcf0b4"
 
 [pack.java.members."plugins/minified"]
 digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"

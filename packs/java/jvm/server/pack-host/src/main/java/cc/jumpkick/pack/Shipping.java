@@ -691,6 +691,10 @@ final class Shipping {
             return Target.refused("no repository to publish to; set [java.publish] repository in jk.toml"
                     + " or pass --repository <name|url>");
         }
+        if (url != null && !"https".equalsIgnoreCase(url.getScheme()) && !"http".equalsIgnoreCase(url.getScheme())) {
+            return Target.refused(
+                    source + " `" + repository + "` publishes to " + url + ", and jk publishes over http(s) only");
+        }
         Path keyFile = null;
         if (meta.sign() && meta.keyFile() != null && !meta.keyFile().isEmpty()) {
             String configured = meta.keyFile();

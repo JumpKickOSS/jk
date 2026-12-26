@@ -2,36 +2,24 @@
 package cc.jumpkick.repo.s3;
 
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.host.DomXml;
-import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
-import cc.jumpkick.http.FileBody;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.model.ObjectStoreConfig;
-import cc.jumpkick.pom.PomXml;
-import cc.jumpkick.repo.ObjectStoreTransport;
-import cc.jumpkick.run.JkThreads;
+import cc.jumpkick.repo.RepoTransport;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
-import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -39,17 +27,13 @@ import org.jspecify.annotations.Nullable;
 /**
  * Path-style S3 and Google Cloud Storage XML requests signed with {@link SigV4Signer}.
  */
-public final class S3Transport implements ObjectStoreTransport {
+public final class S3Transport implements RepoTransport {
 
     private static final DateTimeFormatter AMZ_DATE =
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
 
     private static final byte[] EMPTY = new byte[0];
     private static final String EMPTY_HASH = SigV4Signer.sha256Hex(EMPTY);
-    private static final long MULTIPART_THRESHOLD = 64L * 1024 * 1024;
-    private static final long PART_SIZE = 16L * 1024 * 1024;
-    private static final int MAX_PARTS = 10_000;
-    private static final int PARALLEL_PARTS = 4;
 
     private final Http http;
     private final URI endpoint; // e.g. https://s3.us-east-1.amazonaws.com  (no trailing slash)
@@ -173,181 +157,22 @@ public final class S3Transport implements ObjectStoreTransport {
         return Optional.of(new Body(resp.body(), Http.declaredLength(resp)));
     }
 
+    /** jk reads object stores; it publishes to repositories that speak HTTP. */
+    @Override
+    public int put(URI uri, byte[] body, String contentType, RepoCredential credential) {
+        throw new UnsupportedOperationException("PUT " + uri);
+    }
+
+    @Override
+    public int putFile(URI uri, Path file, String contentType, RepoCredential credential) {
+        throw new UnsupportedOperationException("PUT " + uri);
+    }
+
     /** Consume and discard a non-success body so the connection can be reused. */
     private static void drain(InputStream body) throws IOException {
         try (body) {
             body.transferTo(OutputStream.nullOutputStream());
         }
-    }
-
-    @Override
-    public Optional<Revision> readRevision(URI uri, RepoCredential ignored) throws IOException, InterruptedException {
-        URI object = objectUri(uri);
-        HttpResponse<byte[]> response = http.get(object, signedHeaders("GET", object, EMPTY_HASH, Map.of()));
-        if (response.statusCode() == 404) return Optional.empty();
-        requireSuccess("GET", object, response.statusCode());
-        String etag = requiredHeader(response, "ETag");
-        String validator = gcs ? requiredHeader(response, "x-goog-generation") : etag;
-        return Optional.of(new Revision(response.body(), validator, etag));
-    }
-
-    @Override
-    public int put(URI uri, byte[] body, String contentType, RepoCredential credential)
-            throws IOException, InterruptedException {
-        return putRevision(uri, body, contentType, credential, Optional.empty());
-    }
-
-    @Override
-    public int putRevision(
-            URI uri, byte[] body, String contentType, RepoCredential ignored, Optional<Revision> previous)
-            throws IOException, InterruptedException {
-        URI object = objectUri(uri);
-        Map<String, String> headers = conditions(previous);
-        headers.put("Content-Type", contentType);
-        return http.put(object, body, signedHeaders("PUT", object, SigV4Signer.sha256Hex(body), headers))
-                .statusCode();
-    }
-
-    @Override
-    public int putFile(URI uri, Path file, String contentType, RepoCredential ignored)
-            throws IOException, InterruptedException {
-        URI object = objectUri(uri);
-        long size = Files.size(file);
-        Map<String, String> conditions = conditions(Optional.empty());
-        // GCS XML multipart uploads reject write preconditions.
-        if (!gcs && size >= MULTIPART_THRESHOLD) {
-            return multipart(object, file, size, contentType, conditions);
-        }
-        conditions.put("Content-Type", contentType);
-        return http.putFile(object, file, signedHeaders("PUT", object, Hashing.sha256Hex(file), conditions))
-                .statusCode();
-    }
-
-    private Map<String, String> conditions(Optional<Revision> previous) {
-        Map<String, String> headers = new LinkedHashMap<>();
-        if (previous.isPresent()) {
-            headers.put("If-Match", previous.get().etag());
-        } else {
-            headers.put("If-None-Match", "*");
-        }
-        if (gcs)
-            headers.put(
-                    "x-goog-if-generation-match",
-                    previous.map(Revision::validator).orElse("0"));
-        return headers;
-    }
-
-    private int multipart(URI object, Path file, long size, String contentType, Map<String, String> conditions)
-            throws IOException, InterruptedException {
-        URI init = URI.create(object + "?uploads");
-        var started = http.postOnce(
-                init,
-                BodyPublishers.noBody(),
-                signedHeaders("POST", init, EMPTY_HASH, Map.of("Content-Type", contentType)));
-        requireSuccess("start multipart upload", object, started.statusCode());
-        String uploadId = DomXml.childText(DomXml.parse(started.body()).getDocumentElement(), "UploadId");
-        if (uploadId == null || uploadId.isEmpty()) throw new IOException(object + ": missing multipart upload ID");
-        URI upload = URI.create(object + "?uploadId=" + SigV4Signer.rfc3986(uploadId));
-
-        int status;
-        try {
-            byte[] manifest = uploadParts(upload, file, size);
-            conditions.put("Content-Type", "application/xml");
-            var completed = http.postOnce(
-                    upload,
-                    BodyPublishers.ofByteArray(manifest),
-                    signedHeaders("POST", upload, SigV4Signer.sha256Hex(manifest), conditions));
-            status = completionStatus(object, completed);
-            if (status != 412 && status != 409) return status;
-        } catch (IOException | InterruptedException | RuntimeException failure) {
-            try {
-                abort(upload);
-            } catch (IOException | InterruptedException cleanup) {
-                failure.addSuppressed(cleanup);
-                if (cleanup instanceof InterruptedException)
-                    Thread.currentThread().interrupt();
-            }
-            throw failure;
-        }
-        abort(upload);
-        return status;
-    }
-
-    /** S3 can send a successful HTTP status before it knows the completion result. */
-    private static int completionStatus(URI object, HttpResponse<byte[]> response) throws IOException {
-        int status = response.statusCode();
-        if (status == 412 || status == 409) return status;
-        requireSuccess("complete multipart upload", object, status);
-        var root = DomXml.parse(response.body()).getDocumentElement();
-        if ("CompleteMultipartUploadResult".equals(root.getNodeName())) return status;
-        String code = DomXml.childText(root, "Code");
-        if ("PreconditionFailed".equals(code)) return 412;
-        if ("ConditionalRequestConflict".equals(code)) return 409;
-        throw new IOException(object + ": multipart completion failed: " + code);
-    }
-
-    private void abort(URI upload) throws IOException, InterruptedException {
-        int status = http.delete(upload, signedHeaders("DELETE", upload, EMPTY_HASH, Map.of()))
-                .statusCode();
-        if (status != 404) requireSuccess("abort multipart upload", upload, status);
-    }
-
-    private byte[] uploadParts(URI upload, Path file, long size) throws IOException, InterruptedException {
-        long partSize = Math.max(PART_SIZE, Math.ceilDiv(size, MAX_PARTS));
-        StringBuilder manifest = new StringBuilder("<CompleteMultipartUpload>");
-        try {
-            List<Callable<String>> batch = new ArrayList<>(PARALLEL_PARTS);
-            int count = (int) Math.ceilDiv(size, partSize);
-            for (int number = 1; number <= count; number++) {
-                long offset = (number - 1L) * partSize;
-                long length = Math.min(partSize, size - offset);
-                int part = number;
-                batch.add(() -> uploadPart(upload, file, offset, length, part));
-                if (batch.size() == PARALLEL_PARTS || number == count) {
-                    for (var result : JkThreads.platform().invokeAll(batch)) manifest.append(result.get());
-                    batch.clear();
-                }
-            }
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof InterruptedException interrupted) throw interrupted;
-            if (e.getCause() instanceof IOException io) throw io;
-            throw new IOException(file + ": multipart upload failed", e.getCause());
-        }
-        return manifest.append("</CompleteMultipartUpload>").toString().getBytes(StandardCharsets.UTF_8);
-    }
-
-    private String uploadPart(URI upload, Path file, long offset, long length, int number)
-            throws IOException, InterruptedException {
-        URI part = URI.create(upload + "&partNumber=" + number);
-        var digest = Hashing.newSha256();
-        try (InputStream in = Files.newInputStream(file)) {
-            in.skipNBytes(offset);
-            byte[] buffer = new byte[64 * 1024];
-            for (long remaining = length; remaining > 0; ) {
-                int count = (int) Math.min(remaining, buffer.length);
-                if (in.readNBytes(buffer, 0, count) != count) throw new IOException(file + " shrank during upload");
-                digest.update(buffer, 0, count);
-                remaining -= count;
-            }
-        }
-        var response = http.put(
-                part,
-                FileBody.range(file, offset, length),
-                signedHeaders("PUT", part, Hashing.hex(digest.digest()), Map.of()));
-        requireSuccess("upload part " + number, upload, response.statusCode());
-        return "<Part><PartNumber>" + number + "</PartNumber><ETag>" + PomXml.escape(requiredHeader(response, "ETag"))
-                + "</ETag></Part>";
-    }
-
-    private static String requiredHeader(HttpResponse<?> response, String name) throws IOException {
-        return response.headers()
-                .firstValue(name)
-                .filter(value -> !value.isBlank())
-                .orElseThrow(() -> new IOException(response.uri() + ": missing " + name));
-    }
-
-    private static void requireSuccess(String operation, URI object, int status) throws IOException {
-        if (status < 200 || status >= 300) throw new IOException(object + ": " + operation + " returned " + status);
     }
 
     /** {@code s3://bucket/prefix...} → {@code <endpoint>/bucket/prefix...} (path-style). */
