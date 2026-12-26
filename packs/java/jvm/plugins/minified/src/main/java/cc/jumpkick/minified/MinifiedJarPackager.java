@@ -10,9 +10,7 @@ import cc.jumpkick.plugin.RuntimeEntry;
 import cc.jumpkick.plugin.build.PackageIo;
 import cc.jumpkick.plugin.build.TaskExec;
 import cc.jumpkick.surface.DynamicSurface;
-import cc.jumpkick.surface.DynamicSurfaceIo;
 import cc.jumpkick.surface.KeepRuleEmitter;
-import cc.jumpkick.surface.TrainLayout;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -98,26 +96,11 @@ final class MinifiedJarPackager {
             Set<String> derived = inputs.presentNamed();
             DynamicSurface composed = inputs.composed();
             DynamicSurface surface = ByNameIndex.surface(derived).merge(composed);
-            // Optional train observations from `jk train` (target/train/merged/dynamic-surface.json).
-            Path trainSurface = io.artifactPath()
-                    .resolveSibling(TrainLayout.ROOT)
-                    .resolve("merged")
-                    .resolve(TrainLayout.SURFACE_JSON);
-            DynamicSurface trained = DynamicSurface.empty();
-            if (Files.isRegularFile(trainSurface)) {
-                trained = DynamicSurfaceIo.readJson(trainSurface);
-                surface = surface.merge(trained);
-            }
             if (!surface.entries().isEmpty()) {
-                pro.append("\n# Derived from by-name indexes, library native-image metadata")
-                        .append(trained.entries().isEmpty() ? "" : ", and train observations")
-                        .append(".\n")
+                pro.append("\n# Derived from by-name indexes, library native-image metadata.\n")
                         .append(KeepRuleEmitter.emit(surface));
                 io.label("keep rules: " + derived.size() + " from by-name indexes, "
-                        + composed.entries().size() + " from library metadata"
-                        + (trained.entries().isEmpty()
-                                ? ""
-                                : ", " + trained.entries().size() + " from train"));
+                        + composed.entries().size() + " from library metadata");
             }
 
             for (String rule : io.config().stringList("keep")) {
