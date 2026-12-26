@@ -40,6 +40,7 @@ type Job struct {
 	rec     Recording    // the job's record, teed every event; nil when not recorded
 	secrets *secrets.Set // masked in every event; nil masks nothing
 
+	ctx       context.Context // the runner's; ended once the job is cancelled
 	cancel    context.CancelCauseFunc
 	controlMu sync.Mutex // serialises suspend and resume
 
@@ -58,6 +59,7 @@ type Job struct {
 	stalledAt   int64         // the streams\' lowest sent seq when an emitter last stopped waiting for them
 	settling    bool          // job-finished is being recorded: nothing more is appended but it
 	finished    bool          // job-finished is appended
+	waits       bool          // it waits its turn and has read nothing of its project (Waits)
 	outcome     protocol.JobOutcome
 	done        chan struct{}
 	lastEventAt time.Time
@@ -348,6 +350,28 @@ func (j *Job) finish(o protocol.JobOutcome) {
 	}
 	j.mu.Unlock()
 	close(j.done)
+}
+
+// Waits says that the job waits its turn and nothing it read of its project so far is in its
+// outcome; until Begin, the same job asked for again is this one (Daemon.SubmitOrJoin). A runner
+// that never says so has its jobs joined by nobody.
+func (j *Job) Waits() { j.setWaits(true) }
+
+// Begin says that the job's turn has come: it reads its project from here on.
+func (j *Job) Begin() { j.setWaits(false) }
+
+func (j *Job) setWaits(on bool) {
+	j.mu.Lock()
+	j.waits = on
+	j.mu.Unlock()
+}
+
+// joinable reports whether the job has still to begin. Asked under the lock Begin takes: whatever
+// was written before a yes is there when the job reads.
+func (j *Job) joinable() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.waits && !j.settling && j.ctx.Err() == nil
 }
 
 // Done is closed when the job has settled.

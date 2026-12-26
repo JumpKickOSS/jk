@@ -129,8 +129,9 @@ type JobRow struct {
 type Jobs interface {
 	// JobKinds are the job kinds Submit starts, the default (test) first.
 	JobKinds() []string
-	// Submit starts spec. When the same job is already running the answer is
-	// that job's id, so a second build waits on it: one number per job. An
+	// Submit starts spec. When the same job still waits its turn the answer
+	// is that job's id. One that has begun is not joined: it may have read a
+	// file before the caller's last edit; the new job runs after it. An
 	// argument the daemon refuses is an [InvalidError].
 	Submit(ctx context.Context, spec JobSpec) (int64, error)
 	// Wait blocks until the job has settled and its record is written (nil),

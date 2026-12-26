@@ -165,6 +165,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if err != nil {
 		return configFailure(emit, err), nil
 	}
+	// From here to its turn the job may be joined: what it read above it reads again then. Not a guard:
+	// whether it formats first is decided from the manifest already (formatsFirst).
+	if job.Verb != "guard" {
+		job.Waits()
+	}
 	if p.admit != nil {
 		// Waits only while jkd's own memory is near its limit (after a collection shows it is):
 		// a job started then would push the daemon past it.
@@ -189,6 +194,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		if err := e.run.Lock(ctx, func(s string) { emit(&protocol.Note{Text: s}) }); err != nil {
 			return protocol.JobOutcome{}, err
 		}
+		job.Begin()
 		// The workspace as it is now: a manifest may have been edited while the job waited.
 		again, l, err := p.workspace(job.Dir)
 		if err != nil {

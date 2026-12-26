@@ -38,6 +38,22 @@ func (d *Daemon) Submit(p protocol.SubmitParams) (*Job, error) {
 	return j, nil
 }
 
+// SubmitOrJoin is Submit, unless a job same accepts still waits its turn: that job then, and true.
+// One that has begun is not joined: it may have read a file before the caller's last edit of it. The
+// new job runs after it (the runner holds jobs of a workspace apart) and takes from the cache what
+// still holds.
+func (d *Daemon) SubmitOrJoin(p protocol.SubmitParams, same func(live protocol.SubmitParams) bool) (*Job, bool, error) {
+	d.joins.Lock()
+	defer d.joins.Unlock()
+	for _, j := range d.LiveJobs() {
+		if same(j.Request) && j.joinable() { // joinable last: it decides
+			return j, true, nil
+		}
+	}
+	j, err := d.Submit(p)
+	return j, false, err
+}
+
 // Job is a live or retained job; nil when unknown or forgotten.
 func (d *Daemon) Job(id int64) *Job { return d.job(id) }
 

@@ -48,7 +48,8 @@ test failed, not your change` (see [java/tests.md](java/tests.md)).
 ## Long builds
 
 A wait that runs out answers `TIMEOUT build jid=N`. Call `build(jid=N)` to wait on the same job.
-`cancel(jid=N)` stops it. Cancelling the MCP call that started a job cancels the job and still
+Without the id the same call is a new job, which runs after that one and sees every edit made before
+the call; only a job that has not begun is shared. `cancel(jid=N)` stops it. Cancelling the MCP call that started a job cancels the job and still
 answers with its verdict.
 
 ## Files

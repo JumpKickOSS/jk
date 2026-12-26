@@ -132,13 +132,7 @@ func (m *mcpBackends) Submit(_ context.Context, spec tools.JobSpec) (int64, erro
 	if err != nil {
 		return 0, err
 	}
-	// The same job already running, in the same environment: its id, so a second build waits on it.
-	for _, j := range m.d().LiveJobs() {
-		if sameJob(j.Request, p) {
-			return j.ID, nil
-		}
-	}
-	j, err := m.d().Submit(p)
+	j, joined, err := m.d().SubmitOrJoin(p, func(live protocol.SubmitParams) bool { return sameJob(live, p) })
 	if err != nil {
 		var re *rpc.Error
 		if errors.As(err, &re) && re.Code == rpc.CodeInvalidParams {
@@ -146,7 +140,9 @@ func (m *mcpBackends) Submit(_ context.Context, spec tools.JobSpec) (int64, erro
 		}
 		return 0, err
 	}
-	m.f.push.noteSession(j.ID, spec.Session)
+	if !joined {
+		m.f.push.noteSession(j.ID, spec.Session)
+	}
 	return j.ID, nil
 }
 

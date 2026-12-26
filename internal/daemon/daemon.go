@@ -136,7 +136,7 @@ func realAfterFunc(d time.Duration, f func()) stopper { return time.AfterFunc(d,
 
 // Daemon serves the client contract on one listener.
 //
-// Lock order: admit first; then mu, a Job's mu or a session's mu, one at a time and never one
+// Lock order: joins, then admit; then mu, a Job's mu or a session's mu, one at a time and never one
 // under another. ids is held alone. What needs a job's or a session's state takes the list under mu, lets mu go, and
 // asks each one: a job busy with its own lock then holds up whoever asks about that job, never
 // the daemon. Under a Job's mu only the observers' and the journal's own locks are taken.
@@ -167,6 +167,10 @@ type Daemon struct {
 
 	// admit is held for reading while a job registers and for writing while AtIdle runs.
 	admit sync.RWMutex
+
+	// joins is held while SubmitOrJoin looks for the job and submits it, so two callers of one job
+	// at once get one.
+	joins sync.Mutex
 
 	// ids is held while a job is numbered (jobID, which may write a file); lastID is under it.
 	ids    sync.Mutex
@@ -656,7 +660,7 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams, follower *rpc.Conn)
 	j := newJob(d, id, p, s, d.now())
 	j.Given = given
 	jctx, cancel := context.WithCancelCause(gctx)
-	j.cancel = cancel
+	j.ctx, j.cancel = jctx, cancel
 	if d.cfg.Secrets != nil {
 		j.secrets = d.cfg.Secrets(j)
 	}
