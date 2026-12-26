@@ -1,14 +1,17 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
@@ -150,6 +153,46 @@ func TestBinderFetchesAStagedRoleOnlyForItsStage(t *testing.T) {
 	}
 	if len(notes) != 1 || !strings.Contains(notes[0], ">=5 <6") {
 		t.Errorf("notes %q: the fetch is tried (and, with no catalog, noted)", notes)
+	}
+}
+
+// The background fetch of a request that an install answers by the time it runs (another request's
+// download made it) says nothing: only a download is a fetch.
+func TestPrefetchOfAnInstalledToolchainIsNoFetch(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	writeFiles(t, filepath.Join(runtimes, "acme-3.4.0"), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.4.0\n"})
+	d := staticDescriptor(t, runtimes)
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	var logs bytes.Buffer
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&binder{p: p}).prefetch(context.Background(), h, protocol.ToolchainRequest{Kind: "acmert", Request: ">=3 <3.5", Level: "3", Role: "test", Stage: "test"})
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		p.mu.Lock()
+		bound := len(p.bindings) > 0
+		p.mu.Unlock()
+		if bound {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the background bind did not run")
+		}
+	}
+	p.Close(context.Background()) // waits for the background work
+	if strings.Contains(logs.String(), "in the background") {
+		t.Errorf("an installed toolchain was logged as fetched:\n%s", logs.String())
 	}
 }
 
