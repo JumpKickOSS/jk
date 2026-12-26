@@ -125,6 +125,17 @@ final class TestJvmEnd {
         return false;
     }
 
+    /**
+     * What the JVM, taken for hung, had run out of before, as the end of a sentence; "" when it said
+     * nothing of memory. A test that catches the error and blocks hangs of it.
+     */
+    synchronized String before() {
+        Kind kind = kind(false);
+        if (kind == Kind.NONE) return "";
+        String named = named();
+        return "; it had run out of " + kind.what + (kind == Kind.OTHER && !named.isEmpty() ? ": " + named : "");
+    }
+
     /** The message the JVM named what ran out with: its death's, else HotSpot's report; "" for none. */
     synchronized String named() {
         if (died != null && !died.isEmpty()) return died;
