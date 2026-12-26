@@ -84,7 +84,7 @@ type Pack struct {
 	members  map[string]*member // by root and member id (memberKey)
 	// pending are the source snapshots of test actions planned and not yet collected, by root
 	// and action id: a run that passes records its snapshot as the member's last pass.
-	pending  map[string]pendingPass
+	pending  map[string]*pendingPass
 	versions versionCache
 	// tsHost is the TypeScript host's program, written under cacheDir at describe ("" with no
 	// cache directory: type-checks then run as their scripts).
@@ -132,7 +132,7 @@ func New(opts Options) *Pack {
 	if opts.Index == nil {
 		opts.Index = HTTPIndex{}
 	}
-	return &Pack{opts: opts, members: map[string]*member{}, pending: map[string]pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
+	return &Pack{opts: opts, members: map[string]*member{}, pending: map[string]*pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
 // Serve speaks the pack contract on rwc (the daemon's in-process host registration).

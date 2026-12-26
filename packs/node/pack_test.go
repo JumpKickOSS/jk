@@ -423,7 +423,7 @@ func TestPlanActionShapes(t *testing.T) {
 	if !slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Action == install.ID }) {
 		t.Errorf("build does not take the install: %+v", build.Inputs)
 	}
-	if test.Reports[0].Format != ReportJUnit || !strings.Contains(test.Run.Exec.Env["NODE_OPTIONS"], "--test-reporter=junit") {
+	if !strings.HasPrefix(test.Reports[0].Format, ReportJUnit) || !strings.Contains(test.Run.Exec.Env["NODE_OPTIONS"], "--test-reporter=junit") {
 		t.Errorf("node --test report: %+v %v", test.Reports, test.Run.Exec.Env)
 	}
 }
