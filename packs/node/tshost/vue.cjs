@@ -58,47 +58,60 @@ function tooling(cwd) {
 
 // project is what a tsconfig project needs to read its components: the extensions the tooling
 // claims (to parse the configuration with, so its file list holds the components) and the
-// compiler's createProgram through the tooling, whose last language (the components' generated
-// code and maps) maps() gives. One per project and compiler: the tooling keeps its state by the
-// configuration's path.
+// compiler's createProgram through the tooling, whose components' generated code and maps the last
+// program's `generated` gives. One per project and compiler: the tooling keeps its state by the
+// configuration's path. Volar 2.5 (vue-tsc 3.4.5) hands its setup the scripts by file name and
+// maps by getMapper; 2.4 a language that holds both.
 function project(ts, t, configPath) {
   const vueOptions = t.core.createParsedCommandLine(ts, ts.sys, configPath.split(path.sep).join('/')).vueOptions;
   const exts = t.core.getAllExtensions(vueOptions);
   const p = {
     tooling: t,
     extraFileExtensions: exts.map((e) => ({ extension: e.slice(1), isMixedContent: true, scriptKind: ts.ScriptKind.Deferred })),
-    language: undefined,
+    generated: undefined,
   };
+  const scripts = typeof t.core.getMapper === 'function'; // Volar 2.5
   p.createProgram = t.volar.proxyCreateProgram(ts, ts.createProgram, (ts, options) => ({
-    languagePlugins: [t.core.createVueLanguagePlugin(ts, options.options, vueOptions, (id) => id)],
-    setup: (language) => {
-      p.language = language;
-    },
+    languagePlugins: [t.core.createVueLanguagePlugin(ts, options.options, vueOptions, scripts ? undefined : (id) => id)],
+    setup: scripts
+      ? ({ getScript, getServiceScript }) => {
+        p.generated = (fileName) => {
+          const [service, target] = getServiceScript(fileName);
+          if (!service || target.fileName !== fileName) return null;
+          return { snapshot: target.snapshot, root: getScript(fileName).generated.root, service, map: t.core.getMapper(target, service.code) };
+        };
+      }
+      : (language) => {
+        p.generated = (fileName) => {
+          const script = language.scripts.get(fileName);
+          const gen = script && script.generated;
+          const service = gen && gen.languagePlugin.typescript && gen.languagePlugin.typescript.getServiceScript(gen.root);
+          return service ? { snapshot: script.snapshot, root: gen.root, service, map: language.maps.get(service.code, script) } : null;
+        };
+      },
   }));
   return p;
 }
 
 // Maps gives, for a source file of the program, the map from its text to the component it was
-// generated from (null for a file no tooling generated).
+// generated from (null for a file no tooling generated); generated is project's.
 class Maps {
-  constructor(ts, language) {
+  constructor(ts, generated) {
     this.ts = ts;
-    this.language = language;
+    this.generated = generated;
     this.bySf = new WeakMap();
   }
 
   of(sf) {
-    if (!this.language) return null;
+    if (!this.generated) return null;
     if (this.bySf.has(sf)) return this.bySf.get(sf);
     let m = null;
-    const script = this.language.scripts.get(sf.fileName);
-    const gen = script && script.generated;
-    const svc = gen && gen.languagePlugin.typescript && gen.languagePlugin.typescript.getServiceScript(gen.root);
-    if (svc) {
-      const src = script.snapshot.getText(0, script.snapshot.getLength());
+    const gen = this.generated(sf.fileName);
+    if (gen) {
+      const src = gen.snapshot.getText(0, gen.snapshot.getLength());
       const ir = gen.root.ir || gen.root.sfc || {};
       const scripts = [ir.script, ir.scriptSetup].filter((b) => b && typeof b.startTagEnd === 'number').map((b) => [b.startTagEnd, b.endTagStart]);
-      m = new ComponentMap(this.ts, sf, src, svc.preventLeadingOffset ? 0 : src.length, this.language.maps.get(svc.code, script), svc.scriptKind, scripts);
+      m = new ComponentMap(this.ts, sf, src, gen.service.preventLeadingOffset ? 0 : src.length, gen.map, gen.service.scriptKind, scripts);
       // The component's own place: its first block's tag name.
       const first = Math.min(...[ir.template, ir.script, ir.scriptSetup, ...(ir.styles || []), ...(ir.customBlocks || [])]
         .filter((b) => b && typeof b.start === 'number').map((b) => b.start));
