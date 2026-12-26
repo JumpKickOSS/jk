@@ -344,6 +344,11 @@ func (p *Parser) unloadLocked(ctx context.Context) {
 	if p.rt != nil && p.busy == 0 {
 		p.rt.Close(ctx)
 		p.rt, p.compiled = nil, nil
+		if p.cache != nil {
+			// The compiled code is the cache's, not the runtime's; its files stay for the next load.
+			p.cache.Close(ctx)
+			p.cache = nil
+		}
 	}
 	if p.timer != nil {
 		p.timer.Stop()
