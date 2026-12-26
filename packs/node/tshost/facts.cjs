@@ -927,6 +927,18 @@ class FileFacts {
       this.declName(n);
       return;
     }
+    if (ts.isJsxAttribute(p) && p.name === n) {
+      // <Badge kind={…}>: the property of the component's props that it sets.
+      let prop;
+      try {
+        const t = this.checker.getContextualType(p.parent);
+        prop = t && this.checker.getPropertyOfType(t, n.text);
+      } catch {
+        return;
+      }
+      for (const id of this.idsOf(prop)) this.ref(id, 'write', n);
+      return;
+    }
     let s;
     try {
       s = this.checker.getSymbolAtLocation(n);
