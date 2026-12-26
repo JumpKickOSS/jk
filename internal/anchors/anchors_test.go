@@ -60,9 +60,9 @@ var workspace = map[string]string{
 }
 
 func TestChanges(t *testing.T) {
-	before := link(t, workspace)
 	tests := []struct {
 		name    string
+		and     map[string]string // files beside workspace's, before the edit too
 		edits   map[string]string
 		changed []string
 		want    []string // "must|may kind:old now file:line"
@@ -79,12 +79,17 @@ func TestChanges(t *testing.T) {
 		{name: "removed here, still defined elsewhere: nothing",
 			edits:   map[string]string{".env": "APP_PORT=8080\n", "deploy/prod.env": "DB_URL=postgres://prod\n"},
 			changed: []string{".env", "deploy/prod.env"}},
+		{name: "a use in a source folder named target is listed",
+			and:   map[string]string{"src/target/run.sh": "#!/bin/sh\nexec serve --db \"$DB_URL\"\n"},
+			edits: map[string]string{".env": "APP_PORT=8080\n"}, changed: []string{".env"},
+			want: []string{"must env:DB_URL  scripts/run.sh:3", "must env:DB_URL  src/target/run.sh:2"}},
 		{name: "a file that is not the definition changed: nothing",
 			edits: map[string]string{"scripts/run.sh": "#!/bin/sh\nexec serve\n"}, changed: []string{"scripts/run.sh"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			after := link(t, with(workspace, tc.edits))
+			was := with(workspace, tc.and)
+			before, after := link(t, was), link(t, with(was, tc.edits))
 			var got []string
 			for _, p := range Changes(before, after, tc.changed) {
 				m := "may"
