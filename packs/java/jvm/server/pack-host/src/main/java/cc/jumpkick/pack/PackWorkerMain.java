@@ -423,7 +423,7 @@ public final class PackWorkerMain {
                                 workdir,
                                 generated,
                                 release,
-                                args,
+                                Versions.stamped(args, sources, spec),
                                 processorPath,
                                 ZINC_PHASES));
                 ZincJavaCompiler.Result r = scala.isEmpty()
@@ -519,6 +519,7 @@ public final class PackWorkerMain {
                     classes,
                     classpath,
                     args,
+                    spec,
                     processorPath,
                     scratch,
                     x);

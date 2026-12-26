@@ -225,6 +225,13 @@ final class MemberActions {
         return null;
     }
 
+    /** Where a module descriptor of the main classes may be: the main root and the versioned ones. */
+    private List<String> descriptorRoots() {
+        List<String> out = new ArrayList<>(List.of(mainRoot(l.mainSources())));
+        for (ReleaseSources e : b.build().multiRelease()) out.addAll(e.src());
+        return out;
+    }
+
     /** The main source root: the main sources' glob up to its first wildcard segment. */
     private static String mainRoot(String glob) {
         int star = glob.indexOf("/*");
@@ -287,6 +294,7 @@ final class MemberActions {
         // Kotlin, Groovy or Scala sources beside the Java (Langs): a compile ahead of javac, or a
         // joint Scala compile in its place.
         Langs.Tool scalaMain = langs(false, release, ins, null, out);
+        String moduleVersion = Versions.moduleVersion(m, descriptorRoots(), args.main(), seams.picked());
         Map<String, Object> compileAction = J.obj(
                 "id",
                 compile,
@@ -322,6 +330,8 @@ final class MemberActions {
                         Integer.toString(release),
                         "args",
                         MiniJson.write(args.main()),
+                        Versions.MODULE_VERSION,
+                        moduleVersion,
                         "resources",
                         mainRes.keyText(),
                         "versions",
@@ -340,6 +350,8 @@ final class MemberActions {
                                         release,
                                         "args",
                                         new ArrayList<Object>(args.main()),
+                                        Versions.MODULE_VERSION,
+                                        moduleVersion,
                                         "discoverProcessors",
                                         !r.declaredProcessors(),
                                         "extraSources",
@@ -572,6 +584,7 @@ final class MemberActions {
         ins.addAll(provided.testCompile().inputs());
         Planner.addPackages(ins, r.testProcessors(), "processorpath");
         Langs.Tool scalaTest = langs(true, testRelease, ins, compile, out);
+        String moduleVersion = Versions.moduleVersion(m, List.of(l.testRoot()), testArgs, seams.picked());
         Map<String, Object> compileTestAction = J.obj(
                 "id",
                 compileTest,
@@ -599,6 +612,8 @@ final class MemberActions {
                         Integer.toString(testRelease),
                         "args",
                         MiniJson.write(testArgs),
+                        Versions.MODULE_VERSION,
+                        moduleVersion,
                         "resources",
                         testRes.keyText()),
                 "run",
@@ -615,6 +630,8 @@ final class MemberActions {
                                         testRelease,
                                         "args",
                                         new ArrayList<Object>(testArgs),
+                                        Versions.MODULE_VERSION,
+                                        moduleVersion,
                                         "discoverProcessors",
                                         !r.declaredProcessors(),
                                         "extraSources",

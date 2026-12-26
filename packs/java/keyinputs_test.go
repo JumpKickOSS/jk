@@ -136,6 +136,8 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "lang-source files", edit: job{files: groovy}},
 		{kind: "key spec", on: job{table: main}, edit: job{verb: "image"}},
 		{kind: "key tarball", on: job{table: main}, edit: job{verb: "image", req: `{"image":{"archive":true,"tarball":"/x.tar"}}`}},
+		// The release is the member's "version" line and the project's is any: this edit takes the latter away.
+		{kind: "key moduleVersion", on: job{files: src("src/main/java/module-info.java")}, edit: job{key: "version = 25\n"}},
 		{kind: "toolchain", edit: job{jdk: "toolchain:jdk:other-25"}},
 	}
 	root, wsRoot := t.TempDir(), t.TempDir()
