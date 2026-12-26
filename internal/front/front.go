@@ -535,7 +535,7 @@ func graphsMemory(m graphsvc.Memory) *protocol.GraphsMemory {
 
 // Holds names what the front keeps that an idle daemon should not stop under: a request or
 // event stream being served (a dashboard, an agent's parked call), a graph in memory or being
-// built. Graphs unload by themselves once nobody asks (graphsvc.Config.IdleUnload).
+// built, an app the run tool started. Graphs unload by themselves once nobody asks (graphsvc.Config.IdleUnload).
 func (f *Front) Holds() []string {
 	var held []string
 	if f.srv != nil {
@@ -546,6 +546,11 @@ func (f *Front) Holds() []string {
 	if f.graphs != nil {
 		if n := f.graphs.svc.InMemory(); n > 0 {
 			held = append(held, fmt.Sprintf("%d graph(s) in memory", n))
+		}
+	}
+	if f.apps != nil {
+		for _, dir := range f.apps.running() {
+			held = append(held, "the app started for "+dir+" runs")
 		}
 	}
 	return held

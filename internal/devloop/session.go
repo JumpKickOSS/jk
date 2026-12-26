@@ -173,7 +173,7 @@ type running struct {
 	port  int       // the last port its output named (LoggedPort)
 	hit   bool
 	ready bool
-	held  *held // the app's port was another program's when it started
+	held  *Holder // the app's port was another program's when it started
 }
 
 func (r *running) line(l string) {
