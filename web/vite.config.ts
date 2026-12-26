@@ -1,11 +1,12 @@
 import solid from '@solidjs/vite-plugin';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
+import { shellWorker } from './scripts/shell-worker.ts';
 import { shipsDependenciesOnly } from './scripts/ships-dependencies.ts';
 
 export default defineConfig({
   // A static single page (never `start: true`): jkd serves the files as they are.
-  plugins: [tailwindcss(), solid(), shipsDependenciesOnly()],
+  plugins: [tailwindcss(), solid(), shellWorker(), shipsDependenciesOnly()],
   build: {
     // Files, never data: URLs: the page's policy (internal/httpapi/static) loads its own files alone.
     assetsInlineLimit: 0,

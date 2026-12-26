@@ -16,6 +16,8 @@ export class FakeDaemon {
   token = 'tok';
   startedAt = 100;
   version = '0.75.0';
+  /** What is in the head of the page it serves. */
+  page = '';
   history: HistoryRow[] = [];
   up = true;
   asked: Asked[] = [];
@@ -84,6 +86,7 @@ export class FakeDaemon {
     if (!this.up) return Promise.reject(new TypeError('Failed to fetch'));
     const json = (body: unknown, status = 200, headers = {}) =>
       Promise.resolve(new Response(JSON.stringify(body), { status, headers }));
+    if (path === '/') return Promise.resolve(new Response(`<!doctype html><head>${this.page}</head>`));
     if (path === '/api/identity') return json({ id: this.id, label: this.label });
     if (asked.headers.Authorization !== `Bearer ${this.token}`) return json({ error: 'unauthorized' }, 401);
     const epoch = asked.headers['X-Jk-Daemon-Epoch'];

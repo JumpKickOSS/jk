@@ -3,6 +3,7 @@ import { createApp } from './App';
 import { createDashboard } from './core/dashboard';
 import { fragmentHistory } from './core/routes';
 import { takeToken } from './core/token';
+import { installWorker } from './pwa/page';
 import { showProblem } from './ui/notices';
 import './styles.css';
 
@@ -17,6 +18,10 @@ window.addEventListener('hashchange', () => {
   const token = takeToken();
   if (token) dashboard.signIn(token);
 });
+// A part of the page that is loaded late is gone when jk was updated since.
+window.addEventListener('vite:preloadError', () => {
+  void dashboard.followUpdate();
+});
 // A page that leaves holds no connection, and can be kept for the way back.
 window.addEventListener('pagehide', () => {
   dashboard.suspend();
@@ -27,3 +32,4 @@ window.addEventListener('pageshow', () => {
 
 const App = createApp(dashboard, fragmentHistory());
 render(() => <App />, root);
+if (import.meta.env.PROD) installWorker();

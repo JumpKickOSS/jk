@@ -20,16 +20,16 @@ describe('the token in the address', () => {
   });
 
   it('leaves it at once, and is kept nowhere', () => {
-    window.history.replaceState(null, '', '/next/#project/ab?dir=%2Fw&t=secret');
+    window.history.replaceState(null, '', '/#project/ab?dir=%2Fw&t=secret');
     const length = window.history.length;
     expect(takeToken()).toBe('secret');
-    expect(window.location.href).toMatch(/\/next\/#project\/ab\?dir=%2Fw$/);
+    expect(window.location.href).toMatch(/\/#project\/ab\?dir=%2Fw$/);
     expect(window.history.length).toBe(length);
     expect([window.localStorage.length, window.sessionStorage.length, document.cookie]).toEqual([0, 0, '']);
     expect(takeToken()).toBe('');
   });
 
-  it.each(['/next/', '/next/#project/ab', '/next/#project/ab?dir=%2Fw'])('lives through a reload of %s', (address) => {
+  it.each(['/', '/#project/ab', '/#project/ab?dir=%2Fw'])('lives through a reload of %s', (address) => {
     window.history.replaceState(null, '', address);
     leaveToken('secret');
     expect(window.location.hash).toContain('t=secret');

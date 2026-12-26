@@ -5,6 +5,7 @@ import { isJobEvent, type Run } from '../jobs/run';
 import type { JobEvent, StatusResult } from '../protocol/wire';
 import { ApiError, createApi, type Api } from './api';
 import { createClock, type Clock } from './clock';
+import { isPageReplaced } from '../pwa/page';
 import { openStream, type Connection, type Frame } from './stream';
 import { leaveToken } from './token';
 
@@ -37,6 +38,8 @@ export interface Dashboard {
   showThisDaemon(): void;
   /** Loads the page anew, which keeps its token and its address. */
   reload(): void;
+  /** Loads the page anew if the daemon now serves another one: jk was updated under it. */
+  followUpdate(): Promise<void>;
   /** Lets go of the stream as the page leaves, and takes it up when it is brought back. */
   suspend(): void;
   resume(): void;
@@ -63,6 +66,8 @@ export interface DashboardOptions {
   onProblem?: (text: string) => void;
   /** Loads the page anew: the browser's own reload, but in a test. */
   reloadPage?: () => void;
+  /** Whether the daemon serves another page than this one. */
+  pageReplaced?: () => Promise<boolean>;
 }
 
 export function createDashboard(token: string, options: DashboardOptions = {}): Dashboard {
@@ -71,6 +76,7 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
     reloadPage = () => {
       window.location.reload();
     },
+    pageReplaced = isPageReplaced,
   } = options;
   const [state, setState] = createStore<DashboardState>({ runs: [], loaded: false });
   const [connection, setConnection] = createSignal<Connection>('connecting');
@@ -80,6 +86,8 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
   /** The daemon the page shows, once a status has named it. */
   let shown: StatusResult['identity'] | undefined;
   let startedAt = 0;
+  /** The process whose page was last held against this one. */
+  let compared = '';
   let stream: { stop(): void } | undefined;
   /** This stream has not yet said which daemon it is from. */
   let greeting = true;
@@ -136,6 +144,10 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
     shown = status.identity;
     startedAt = status.startedAt;
     api.noteEpoch(`${status.version}@${status.startedAt}`);
+    if (compared !== api.epoch()) {
+      compared = api.epoch();
+      void followUpdate();
+    }
     setState((s) => {
       if (s.status) reconcile(status, 'job')(s.status);
       else s.status = status;
@@ -147,15 +159,8 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
     return true;
   }
 
-  /**
-   * Another process of the daemon answers: job numbers begin again, and it may know of more runs. One
-   * of another version has another page, whose files alone it serves.
-   */
-  function newProcess(epoch: string, before: string) {
-    if (versionOf(epoch) !== versionOf(before)) {
-      reload();
-      return;
-    }
+  /** Another process of the daemon answers: job numbers begin again, and it may know of more runs. */
+  function newProcess() {
     complete = false;
     setState((s) => {
       forgetJobs(s.runs);
@@ -260,6 +265,10 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
     reloadPage();
   }
 
+  async function followUpdate() {
+    if (await pageReplaced()) reload();
+  }
+
   function failed(error: unknown): string | undefined {
     if (error instanceof ApiError && error.status === 401) {
       void refused();
@@ -303,6 +312,7 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
       if (!stream && access().kind === 'granted') connect();
     },
     reload,
+    followUpdate,
     failed,
     readTests,
     dispose: () => {
@@ -312,9 +322,6 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
     },
   };
 }
-
-/** The version in a process's name, `version@startedAt`. */
-const versionOf = (epoch: string): string => epoch.slice(0, epoch.lastIndexOf('@'));
 
 /** The page's daemon, for every component. */
 export const DashboardContext = createContext<Dashboard>();

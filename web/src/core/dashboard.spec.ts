@@ -1,5 +1,5 @@
 import { flush } from 'solid-js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import type { JobEvent } from '../protocol/wire';
 import { FakeDaemon } from '../testing/daemon';
 import { record } from '../testing/runs';
@@ -47,11 +47,11 @@ const see = (check: () => void) =>
   );
 
 describe('opening', () => {
-  it('asks for the stream and the history once each, and for no status', async () => {
+  it('asks for the stream, the history and the page it is of once each, and for no status', async () => {
     daemon.history = [record()];
     await open();
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(daemon.asked.map((a) => a.path)).toEqual(['/api/events', '/api/history']);
+    expect(daemon.asked.map((a) => a.path)).toEqual(['/api/events', '/', '/api/history']);
     expect(page.connection()).toBe('live');
     expect(page.state.status?.version).toBe('0.75.0');
     expect(page.state.runs.map((r) => r.record)).toEqual(['4@/w']);
@@ -141,13 +141,26 @@ describe('a daemon that restarts during a run', () => {
     });
   });
 
-  it('brings its own page when it is of another version, which the token lives through', async () => {
+  it('brings its own page when that is another one, which the token lives through', async () => {
+    const style = document.createElement('link');
+    style.setAttribute('href', '/assets/index-one.css');
+    document.head.append(style);
+    onTestFinished(() => {
+      style.remove();
+    });
+    daemon.page = style.outerHTML;
     const reloadPage = vi.fn();
     page = createDashboard('tok', { reloadPage });
     await see(() => {
       expect(page.state.loaded).toBe(true);
     });
-    daemon.version = '0.75.1';
+    daemon.restart();
+    await see(() => {
+      expect(daemon.requests('/')).toHaveLength(2);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reloadPage).not.toHaveBeenCalled();
+    daemon.page = '<link href="/assets/index-two.css">';
     daemon.restart();
     await see(() => {
       expect(reloadPage).toHaveBeenCalledOnce();

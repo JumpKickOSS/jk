@@ -92,6 +92,8 @@ export interface Api {
   /** The files of a workspace the history has a run of; `path` is relative to it, '' for its root. */
   tree(dir: string, path: string): Promise<TreeResult>;
   file(dir: string, path: string): Promise<FileResult>;
+  /** A file's bytes, an image's with its type: SVG alone comes without one. */
+  raw(dir: string, path: string): Promise<Blob>;
   config(): Promise<ConfigResult>;
   submit(params: Pick<SubmitParams, 'verb' | 'dir'> & Partial<SubmitParams>): Promise<JobOutcome>;
   cancel(job: number): Promise<CancelResult>;
@@ -104,7 +106,7 @@ export interface Api {
 export interface ApiOptions {
   token?: string;
   /** Called when another daemon process answers than the one before it. */
-  onEpoch?: (epoch: string, before: string) => void;
+  onEpoch?: () => void;
 }
 
 /** The daemon's HTTP API (internal/httpapi/ROUTES.md), on the origin that served the page. */
@@ -115,9 +117,9 @@ export function createApi({ token: first = '', onEpoch }: ApiOptions = {}): Api 
 
   function noteEpoch(next: string | null | undefined) {
     if (!next || next === epoch) return;
-    const before = epoch;
+    const first = epoch === '';
     epoch = next;
-    if (before) onEpoch?.(next, before);
+    if (!first) onEpoch?.();
   }
 
   async function send(path: string, init: RequestInit & { headers?: Record<string, string> } = {}): Promise<Response> {
@@ -169,6 +171,7 @@ export function createApi({ token: first = '', onEpoch }: ApiOptions = {}): Api 
     project: (dir) => get(`/api/project${queryString({ dir })}`),
     tree: (dir, path) => get(`/api/project/tree${queryString({ dir, path: path || undefined })}`),
     file: (dir, path) => get(`/api/project/file${queryString({ dir, path })}`),
+    raw: async (dir, path) => (await send(`/api/project/file/raw${queryString({ dir, path })}`)).blob(),
     config: () => get('/api/config'),
     submit: (params) => post('/api/jobs', params),
     cancel: (job) => post(`/api/jobs/${job}/cancel`),

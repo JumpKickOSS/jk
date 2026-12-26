@@ -72,7 +72,7 @@ describe('a daemon that restarted', () => {
     expect(onEpoch).not.toHaveBeenCalled();
     daemon.restart();
     await expect(api.history()).resolves.toEqual([]);
-    expect(onEpoch).toHaveBeenCalledExactlyOnceWith('0.75.0@1100', '0.75.0@100');
+    expect(onEpoch).toHaveBeenCalledOnce();
     expect(daemon.requests('/api/history')).toHaveLength(2);
   });
 
