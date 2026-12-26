@@ -118,7 +118,7 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
     private @Nullable Path fetched(String url) throws IOException, InterruptedException {
         JkdFetch.Caller through = jkd;
         if (through == null) throw new IOException("fetch/get " + url + ": jkd does not fetch for this pack");
-        Map<String, Object> r = through.fetch(url, null);
+        Map<String, Object> r = through.fetch(url, DownloadRealms.of(URI.create(url)));
         if (J.bool(r, "notFound")) return null;
         String p = J.str(r, "path");
         if (p == null) throw new IOException("fetch/get " + url + ": jkd answered no file");

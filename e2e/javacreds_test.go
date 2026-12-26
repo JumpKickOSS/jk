@@ -270,3 +270,41 @@ func TestJavaLockKeepsAVanishedDependency(t *testing.T) {
 		t.Errorf("jk lock that failed over secret-lib served nowhere rewrote jk-lock.toml:\n%s", got)
 	}
 }
+
+// TestJavaDownloadMirrorLogin: the login of a settings.xml <server> is sent to the <mirror> of its
+// id that a tool's download goes through (here the JDK catalog's, the one download that needs no
+// distribution), and is in no output, log or record; without the <server> nothing is sent.
+func TestJavaDownloadMirrorLogin(t *testing.T) {
+	javaPacks(t)
+	parallel(t, jvmSlots)
+	mirror := newCredsRepo(t)
+	for _, login := range []bool{true, false} {
+		e := javaEnvWith(t, func(dir string) javatest.Stores { return javatest.Seed(t, dir, nil) })
+		e.vars = slices.DeleteFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "JK_PACK_JAVA_OFFLINE=") })
+		e.vars = append(e.vars, "JK_PACK_JDK_FEED=https://feed.invalid/jdks.json")
+		server := ""
+		if login {
+			server = "<servers><server><id>nexus</id><username>" + credsUser + "</username><password>" + credsPass + "</password></server></servers>"
+		}
+		writeAll(t, filepath.Join(e.user, ".m2", "settings.xml"), "<settings>"+server+"<mirrors><mirror><id>nexus</id><mirrorOf>jdk</mirrorOf><url>"+mirror.srv.URL+"/jdk/</url></mirror></mirrors></settings>\n")
+		before := len(mirror.requests())
+		r := e.jk(t.TempDir(), "toolchain", "install", "jdk", "99")
+		asked := mirror.requests()[before:]
+		if want := fmt.Sprintf("/jdk/feed.invalid/jdks.json login=%v", login); !slices.Contains(asked, want) {
+			t.Errorf("login %v: the mirror saw %v, want %q\n%s", login, asked, want, r)
+		}
+		held := map[string]string{"the output": r.stdout + r.stderr}
+		_ = filepath.WalkDir(e.home, func(p string, d os.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() {
+				b, _ := os.ReadFile(p)
+				held[p] = string(b)
+			}
+			return nil
+		})
+		for where, text := range held {
+			if strings.Contains(text, credsPass) || strings.Contains(text, base64.StdEncoding.EncodeToString([]byte(credsUser+":"+credsPass))) {
+				t.Errorf("the login is in %s", where)
+			}
+		}
+	}
+}

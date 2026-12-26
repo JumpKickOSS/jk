@@ -89,7 +89,7 @@ final class JkdHttp extends HttpClient {
             try {
                 Map<String, Object> r = caller.fetch(
                         request.uri().toString(),
-                        null,
+                        DownloadRealms.of(request.uri()),
                         method,
                         body == null ? null : body.toString(),
                         request.headers().firstValue("Content-Type").orElse(null),
