@@ -402,6 +402,14 @@
           "type": "string",
           "description": "The language level the member targets."
         },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The kind's features the install must have."
+        },
         "role": {
           "type": "string",
           "minLength": 1,

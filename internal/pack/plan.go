@@ -111,10 +111,19 @@ type Plan struct {
 	// (PlanResult.UnknownSuites), as UnmatchedTests are; Suites every suite the calls said their
 	// members have, sorted.
 	UnknownSuites, Suites []string
+	// Needs are the toolchains the packs' plans found they need and were not given
+	// (PlanResult.Needs): a caller that can bind them plans again.
+	Needs []Need
 	// Packages is, per pack, what its deps/resolve answered, in its order.
 	Packages map[string][]protocol.ResolvedPackage
 	// session holds the calls the plan answered from the plan cache, for Prime.
 	session *planSession
+}
+
+// Need is a pack's PlanResult.Needs entry.
+type Need struct {
+	Pack string
+	protocol.ToolchainNeed
 }
 
 // PlannedMember is a member and what its pack read of it.
@@ -598,6 +607,11 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			}
 		}
 		slices.Sort(plan.Suites)
+		for _, n := range r.Needs {
+			if cand[n.Member] && n.Request.Role != "" {
+				plan.Needs = append(plan.Needs, Need{Pack: p, ToolchainNeed: n})
+			}
+		}
 		diag(p, PhasePlan, r.Diagnostics)
 		v := validator{pack: p, desc: descs[p], members: cand, known: plan.Actions, packages: resolved[p]}
 		fresh := v.check(r.Actions)

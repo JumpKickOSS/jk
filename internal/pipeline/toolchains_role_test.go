@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -365,5 +368,74 @@ func TestBinderRefusesAKindNoPackProvides(t *testing.T) {
 				t.Errorf("Bind = %v, want the missing kind named", err)
 			}
 		})
+	}
+}
+
+// A toolchain a plan says it needs and was not given (PlanResult.Needs) is bound beside the
+// member's own from the next Bind on, by its features; one that cannot be had is asked for once,
+// so the job ends on the plan's own error; toolchain-download = false forbids its download.
+func TestBinderBindsWhatAPlanNeeds(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	writeFiles(t, filepath.Join(runtimes, "acme-3.4.0"), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.4.0\n"})
+	writeFiles(t, filepath.Join(runtimes, "acme-3.2.0"), map[string]string{"bin/acme": "#!/bin/sh\n", "bin/press": "", "VERSION": "3.2.0\n"})
+	d := staticDescriptor(t, runtimes)
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	d.Toolchains[0].Inspect.Features = []protocol.ToolchainFeature{{Name: "press", Marker: "bin/press"}}
+	fetched := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fetched = true; w.WriteHeader(http.StatusNotFound) }))
+	defer srv.Close()
+	here := protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
+	d.Toolchains[0].Catalog.Entries = []protocol.ToolchainCatalogEntry{{Version: "5.0.0", Platform: here, Features: []string{"press"},
+		URL: srv.URL + "/acme.tar.gz", SHA256: strings.Repeat("a", 64), Archive: "tar.gz"}}
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	b := &binder{p: p, on: func(s string) { notes = append(notes, s) },
+		jobEnv: map[string]string{"JK_TOOLCHAIN_DOWNLOAD": "false"}}
+	own := []protocol.ToolchainRequest{{Kind: "acmert", Request: "3", Level: "3"}}
+	plan := func(request string) *pack.Plan {
+		return &pack.Plan{Needs: []pack.Need{{Pack: "acme", ToolchainNeed: protocol.ToolchainNeed{Member: "app",
+			Request: protocol.ToolchainRequest{Kind: "acmert", Request: request, Role: "press", Features: []string{"press"}}}}}}
+	}
+	if b.takeNeeds(nil) || b.takeNeeds(&pack.Plan{}) {
+		t.Error("a plan without needs plans again")
+	}
+	if !b.takeNeeds(plan("3")) {
+		t.Fatal("a plan's need did not plan again")
+	}
+	got, err := b.Bind(context.Background(), h, "app", own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || filepath.Base(got[0].Home) != "acme-3.4.0" || got[1].Role != "press" || got[1].Member != "app" || filepath.Base(got[1].Home) != "acme-3.2.0" {
+		t.Fatalf("bound %+v, want the member's own 3.4.0 and 3.2.0, the one with the feature", got)
+	}
+	if b.takeNeeds(plan("3")) {
+		t.Error("the same need asked for twice: the job would plan forever")
+	}
+	if other, err := b.Bind(context.Background(), h, "lib", own); err != nil || len(other) != 1 {
+		t.Errorf("another member got the need too: %+v, %v", other, err)
+	}
+	if !b.takeNeeds(plan("5")) {
+		t.Fatal("another request of the role did not plan again")
+	}
+	if _, err := b.Bind(context.Background(), h, "app", own); err != nil {
+		t.Fatal(err)
+	}
+	if fetched || !strings.Contains(strings.Join(notes, "\n"), "not downloaded") {
+		t.Errorf("toolchain-download = false: fetched %v, notes %q", fetched, notes)
 	}
 }

@@ -480,7 +480,8 @@ func TestJavaNativeFindsGraalVM(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "hello")
 	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"hello\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.application]\nmain = \"hello.Main\"\n")
 	writeFile(t, filepath.Join(dir, "src/main/java/hello/Main.java"), "package hello;\n\npublic final class Main {\n    public static void main(String[] args) {}\n}\n")
-	r := e.run(dir, []string{"GRAALVM_HOME="}, filepath.Join(bin, exe("jk")), "native")
+	none := []string{"GRAALVM_HOME=", "JK_TOOLCHAIN_DOWNLOAD=false"}
+	r := e.run(dir, none, filepath.Join(bin, exe("jk")), "native")
 	if r.code == 0 || !strings.Contains(r.String(), `jk toolchain install jdk "=graalvm-ce-25"`) {
 		t.Errorf("without a GraalVM: want a failure that says how to install one: %s", r)
 	}
@@ -494,6 +495,28 @@ func TestJavaNativeFindsGraalVM(t *testing.T) {
 		}
 		if b, err := os.ReadFile(filepath.Join(dir, "target", "hello")); err != nil || string(b) != "linked by "+c.name+"\n" {
 			t.Errorf("with %s the binary is %q (%v)", c.env, b, err)
+		}
+	}
+	// One installed where jk looks for JDKs serves with nothing named, and only the image is made
+	// again.
+	installed := filepath.Join(e.user, ".jdks", "graalvm-ce-25.0.1")
+	if err := os.MkdirAll(filepath.Dir(installed), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(standInGraalVM(t, "installed"), installed); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"java", "javac"} {
+		writeFile(t, filepath.Join(installed, "bin", tool), "")
+	}
+	writeFile(t, filepath.Join(installed, "release"), "IMPLEMENTOR=\"GraalVM Community\"\nJAVA_VERSION=\"25.0.1\"\nJAVA_RUNTIME_VERSION=\"25.0.1+8\"\n")
+	r = e.run(dir, none, filepath.Join(bin, exe("jk")), "-O", "jsonl", "native")
+	if b, err := os.ReadFile(filepath.Join(dir, "target", "hello")); r.code != 0 || err != nil || string(b) != "linked by installed\n" {
+		t.Fatalf("with one installed the binary is %q (%v): %s", b, err, r)
+	}
+	for step, s := range stepStatuses(t, r.stdout) {
+		if ran := s == "succeeded"; ran != strings.HasSuffix(step, "java:native") {
+			t.Errorf("another GraalVM: %s %s; want the image alone made again", step, s)
 		}
 	}
 }

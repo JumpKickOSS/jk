@@ -384,7 +384,7 @@ public final class JkBuildRenderer {
         if (frontEnd) sb.append("pack     = ").append(quote(NODE_PACK)).append('\n');
         sb.append("\n[").append(PACK).append("]\n");
         sb.append("group    = ").append(quote(p.group())).append('\n');
-        String jdkTable = JdkTable.render(p.jdkSpec());
+        String jdkTable = JdkTable.render("jdk", p.jdkSpec());
         if (jdkTable == null && p.jdk() != null) jdkTable = JdkTable.fromRetired(p.jdk());
         if (jdkTable != null) {
             sb.append(jdkTable.replaceFirst("^jdk = ", "jdk      = ")).append('\n');
@@ -561,14 +561,9 @@ public final class JkBuildRenderer {
             }
             sb.append("]\n");
         }
-        // graal defaults to "graalvm" at parse time when [java.native] is declared and the key is
-        // omitted — elide exactly that default so a round-trip stays minimal. "native" is a
-        // DISTINCT legal spec (parseGraalSpec: "graalvm-25", "25", or "native"); eliding it
-        // silently re-parsed as "graalvm" and flipped the toolchain choice.
-        if (nc.graal() != null && !nc.graal().equals("graalvm")) {
-            sb.append("graal      = ").append(quote(nc.graal())).append('\n');
-        }
-        // Same rule as graal: the parser substitutes METADATA_REPOSITORY_DEFAULT for an omitted
+        String graal = JdkTable.render("graal     ", nc.graal());
+        if (graal != null) sb.append(graal).append('\n');
+        // The parser substitutes METADATA_REPOSITORY_DEFAULT for an omitted
         // key, so eliding exactly that selector keeps a round-trip minimal without losing a
         // deliberate pin — `=1.1.4` and `^1` both survive.
         VersionSelector metadata = nc.metadataRepository();

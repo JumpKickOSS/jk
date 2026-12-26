@@ -396,37 +396,44 @@ public final class ManifestProject {
     }
 
     static ToolchainSpec parseJdkToolchain(TomlTable java, int javaLevel) {
-        if (!java.contains("jdk")) return ToolchainSpec.NONE;
-        if (!java.isTable("jdk")) {
+        return parseJdkTable(java, "jdk", "java.jdk", "corretto", javaLevel);
+    }
+
+    /** The table at {@code key} of {@code parent}, named {@code label} in errors: vendor, version, required. */
+    private static ToolchainSpec parseJdkTable(
+            TomlTable parent, String key, String label, String vendorExample, int javaLevel) {
+        if (!parent.contains(key)) return ToolchainSpec.NONE;
+        if (!parent.isTable(key)) {
             throw JkBuildParseException.at(
-                    java, "jdk", "java.jdk must be a table: jdk = { vendor = \"…\", version = \"…\" }");
+                    parent, key, label + " must be a table: " + key + " = { vendor = \"…\", version = \"…\" }");
         }
-        TomlTable table = java.getTable("jdk");
+        TomlTable table = parent.getTable(key);
         if (table == null) return ToolchainSpec.NONE;
         for (String k : table.keySet()) {
             if (!Set.of("vendor", "version", "required").contains(k)) {
-                throw new JkBuildParseException("java.jdk takes vendor, version and required, not `" + k + "`");
+                throw new JkBuildParseException(label + " takes vendor, version and required, not `" + k + "`");
             }
         }
-        String vendor =
-                table.contains("vendor") ? scalarSpec(table, "vendor", "java.jdk.vendor", "\"corretto\"") : null;
-        String version = table.contains("version") ? scalarSpec(table, "version", "java.jdk.version", "\"21\"") : null;
+        String vendor = table.contains("vendor")
+                ? scalarSpec(table, "vendor", label + ".vendor", '"' + vendorExample + '"')
+                : null;
+        String version = table.contains("version") ? scalarSpec(table, "version", label + ".version", "\"21\"") : null;
         Object req = table.get("required");
         if (req != null && !(req instanceof Boolean))
-            throw new JkBuildParseException("java.jdk.required must be true or false");
+            throw new JkBuildParseException(label + ".required must be true or false");
         boolean required = Boolean.TRUE.equals(req);
         ToolchainSpec spec;
         try {
-            spec = JdkTable.spec(vendor, version, required);
+            spec = JdkTable.spec(label, vendor, version, required);
         } catch (IllegalArgumentException e) {
             throw new JkBuildParseException(e.getMessage());
         }
         int major = version == null ? 0 : JdkTable.major(version);
-        if (major > 0) requireSupportedMajor("java.jdk", major);
+        if (major > 0) requireSupportedMajor(label, major);
         if (javaLevel > 0 && major > 0 && major < javaLevel) {
-            throw new JkBuildParseException(
-                    "java.jdk.version = \"" + version + "\" is JDK " + major + ", below [java] version = " + javaLevel
-                            + ": a JDK cannot build a level above its own; raise the jdk version or lower the Java level");
+            throw new JkBuildParseException(label + ".version = \"" + version + "\" is JDK " + major
+                    + ", below [java] version = " + javaLevel
+                    + ": a JDK cannot build a level above its own; raise the jdk version or lower the Java level");
         }
         return spec;
     }
@@ -478,27 +485,11 @@ public final class ManifestProject {
     }
 
     /**
-     * {@code [java.native].graal} / {@code graal-vendor} / {@code graal-version}; {@code "native"} ≡
-     * {@code "graalvm"}. Absent → {@link ToolchainSpec#NONE}.
+     * {@code [java.native]}'s {@code graal} table: the GraalVM the image is linked with, in the
+     * {@code jdk} table's three keys. Absent → {@link ToolchainSpec#NONE}.
      */
     static ToolchainSpec parseGraalToolchain(TomlTable native_) {
-        return parseToolchain(native_, "graal", "[java.native].graal", "\"graalvm-25\", \"25\", or \"native\"");
-    }
-
-    /**
-     * Shared reader for the three keys that describe one toolchain — {@code <key>},
-     * {@code <key>-vendor}, {@code <key>-version}. Point releases are welcome now: they are the
-     * whole point of an {@code =} pin, and a bare one simply records what built the lock.
-     */
-    static ToolchainSpec parseToolchain(TomlTable table, String key, String pathLabel, String exampleHint) {
-        String combined = scalarSpec(table, key, pathLabel, exampleHint);
-        String vendor = scalarSpec(table, key + "-vendor", pathLabel + "-vendor", "\"temurin\"");
-        String version = scalarSpec(table, key + "-version", pathLabel + "-version", "25 or \"25.0.4\"");
-        try {
-            return ToolchainSpec.of(pathLabel, combined, vendor, version);
-        } catch (IllegalArgumentException e) {
-            throw new JkBuildParseException(e.getMessage());
-        }
+        return parseJdkTable(native_, "graal", "java.native.graal", "graalvm-ce", 0);
     }
 
     /**

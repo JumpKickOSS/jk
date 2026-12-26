@@ -260,8 +260,13 @@ final class Planner {
         Map<String, String> bound = new TreeMap<>();
         Map<String, String> homes = new TreeMap<>();
         TestJdk.Runs testJdks = new TestJdk.Runs();
+        Map<String, Path> graals = new TreeMap<>();
         for (Map<String, Object> b : J.maps(p, "toolchains")) {
             if (testJdks.bound(b)) continue;
+            if (NativeTool.ROLE.equals(J.str(b, "role", ""))) {
+                graals.put(J.str(b, "member", ""), Path.of(J.str(b, "home", "")));
+                continue;
+            }
             bound.put(J.str(b, "member", ""), J.str(b, "toolchain", ""));
             homes.put(J.str(b, "member", ""), J.str(b, "home", ""));
         }
@@ -274,6 +279,7 @@ final class Planner {
         List<Object> diags = new ArrayList<>();
         // The tests the request selects and the profile it builds under, as jk's engine reads them.
         Picked picked = new Picked(TestPick.of(J.map(p, "request")), diags);
+        picked.graals.putAll(graals);
         if (want.runTests() && !picked.pick().unsupported.isEmpty()) {
             diags.add(J.obj(
                     "severity",
@@ -367,6 +373,8 @@ final class Planner {
                 actions,
                 "diagnostics",
                 diags,
+                "needs",
+                picked.needs.isEmpty() ? null : picked.needs,
                 "appliedTests",
                 applied.isEmpty() ? null : applied,
                 "unknownSuites",
@@ -596,6 +604,12 @@ final class Planner {
         final List<Object> diags;
         /** Whether a member's test sources may hold a class the --class patterns name. */
         boolean matched;
+        /** The GraalVM jkd bound for a member's image, by member ({@link NativeTool#ROLE}). */
+        final Map<String, Path> graals = new TreeMap<>();
+
+        /** The toolchains the plan needs and was not given (PlanResult.needs). */
+        final List<Object> needs = new ArrayList<>();
+
         /** The suites asked for that a member lacks, and the suites the members have. */
         final Set<String> missing = new TreeSet<>();
 

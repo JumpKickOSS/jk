@@ -525,6 +525,19 @@
         "supplement": {
           "type": "boolean",
           "description": "When true and the selected install of this kind lacks the feature, shell activation still applies activate from the best installed toolchain of the same kind that has it."
+        },
+        "vendors": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "By the vendor id an install reports, the vendor's that makes the builds with this feature, where the two report the same name."
+        },
+        "table": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Dotted path, below the pack's own table, of the project's table naming the install that supplies the feature: {vendor, version, required}. A required one alone supplements activation; a suggested one comes first."
         }
       },
       "required": [
@@ -619,6 +632,10 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "named": {
+          "type": "boolean",
+          "description": "Offered only to a request that names its vendor: its licence is the user's to accept."
         },
         "url": {
           "type": "string",

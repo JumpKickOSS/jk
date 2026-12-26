@@ -57,6 +57,10 @@ type binder struct {
 	staged map[string][]stagedRequest
 	// fetch holds member+"\x00"+stage of the staged requests the plan needs: bound with a download.
 	fetch map[string]bool
+	// needs are, by member, the toolchains the packs' plans asked for (PlanResult.Needs), bound with
+	// the member's own from then on; asked are those taken once, whatever came of it.
+	needs map[string][]protocol.ToolchainRequest
+	asked map[string]bool
 	// refused holds the kinds whose refused homes the job has said (sayRefused).
 	refused sync.Map
 }
@@ -195,6 +199,29 @@ func (b *binder) fetchStaged(plan *pack.Plan) bool {
 	return more
 }
 
+// takeNeeds adds the toolchains plan says it needs and was not given to what Bind binds, a
+// download included; it reports whether there was a new one (the job plans again). One is taken
+// once: what could not be bound is not asked for again, and the plan's own error then stands.
+func (b *binder) takeNeeds(plan *pack.Plan) bool {
+	if plan == nil {
+		return false
+	}
+	more := false
+	for _, n := range plan.Needs {
+		key := n.Member + "\x00" + n.Request.Kind + "\x00" + n.Request.Role + "\x00" + n.Request.Request
+		if b.asked[key] {
+			continue
+		}
+		if b.asked == nil {
+			b.asked, b.needs = map[string]bool{}, map[string][]protocol.ToolchainRequest{}
+		}
+		b.asked[key] = true
+		b.needs[n.Member] = append(b.needs[n.Member], n.Request)
+		more = true
+	}
+	return more
+}
+
 // pinFor is the lock's pin of kind for member: one naming the member, else one for every member.
 func (b *binder) pinFor(kind, member string) *toolchain.Pin {
 	var any *toolchain.Pin
@@ -224,7 +251,8 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 			phases.Mark("bind", t0, "member", member, "bound", strings.Join(bound, ","))
 		}(time.Now())
 	}
-	for _, r := range reqs {
+	needed := b.needs[member]
+	for i, r := range append(slices.Clip(reqs), needed...) {
 		if r.Role != "" {
 			// A role's request is the pack's own: neither the member's manifest request nor the
 			// lock's pin (both the member's) applies, and one that cannot be bound leaves the
@@ -237,9 +265,10 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 				bt, err = b.bindInstalled(ctx, h, r)
 			} else {
 				off := b.offline
-				if !off && r.Stage != "" {
-					// A staged role's download is an automatic one: toolchain-download = false
-					// refuses it as it refuses a host's (the pack then names what to install).
+				if !off && (r.Stage != "" || i >= len(reqs)) {
+					// The download of a staged role, or of one a plan needs, is an automatic one:
+					// toolchain-download = false refuses it as it refuses a host's (the pack then
+					// names what to install).
 					if no, why := b.p.downloadsOff(pack.WithJobEnv(ctx, b.jobEnv)); no {
 						off = true
 						if b.on != nil {
@@ -269,7 +298,11 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 					continue
 				}
 				if b.on != nil {
-					b.on(fmt.Sprintf("member %s: %s %q for its %s not bound (%v); the member's own serves", member, r.Kind, r.Request, r.Role, err))
+					instead := "; the member's own serves"
+					if i >= len(reqs) {
+						instead = "" // the pack asked because nothing else does
+					}
+					b.on(fmt.Sprintf("member %s: %s %q for its %s not bound (%v)%s", member, r.Kind, r.Request, r.Role, err, instead))
 				}
 				continue
 			}
@@ -334,7 +367,7 @@ func (b *binder) memoKey(ctx context.Context, h *pack.Host, r protocol.Toolchain
 	}
 	// The job's environment (the client's) may name a home jkd's own does not: discovery reads
 	// the kind's home variables from it, and the binding is remembered per those values.
-	return strings.Join([]string{h.Name(), r.Kind, r.Request, fmt.Sprint(offline), pinned, b.p.tools.HintKey(r.Kind, jobHints(ctx))}, "\x00")
+	return strings.Join([]string{h.Name(), r.Kind, r.Request, strings.Join(r.Features, ","), fmt.Sprint(offline), pinned, b.p.tools.HintKey(r.Kind, jobHints(ctx))}, "\x00")
 }
 
 func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainRequest, pin *toolchain.Pin, offline bool) (protocol.BoundToolchain, error) {
@@ -394,7 +427,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	// on the Mac test host, whose only JDK the client's JAVA_HOME named, every fresh compile
 	// downloaded a JDK into jk's store, 5 s and 300 MB each time (ticket JK-EW7EM).
 	if _, known := p.tools.Descriptor(r.Kind); known && p.tools.HintKey(r.Kind, hints) == "" {
-		sel, err := p.tools.Select(ctx, toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: true, Pin: pin})
+		sel, err := p.tools.Select(ctx, toolchain.Request{Kind: r.Kind, Requirement: r.Request, Features: r.Features, Offline: true, Pin: pin})
 		if err != nil || sel.Installed == nil {
 			if bt, ok := p.hintedBinding(key); ok && p.handOut(bt.Home) == nil {
 				return bt, nil
@@ -504,7 +537,7 @@ func (p *Pipeline) hintedBinding(base string) (protocol.BoundToolchain, bool) {
 // and installed into jk's store unless the job is offline.
 func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Descriptor, r protocol.ToolchainRequest, pin *toolchain.Pin, hints toolchain.Hints, offline bool) (protocol.BoundToolchain, error) {
 	p := b.p
-	req := toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: offline, Pin: pin, Hints: hints}
+	req := toolchain.Request{Kind: r.Kind, Requirement: r.Request, Features: r.Features, Offline: offline, Pin: pin, Hints: hints}
 	if slices.Contains(desc.Methods, "toolchain/catalog") {
 		req.Index = pack.CatalogIndex(func() (*pack.Host, error) { return h, nil }, r.Kind, p.tools.Platform())
 	}

@@ -32,6 +32,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.SourcesMode;
 import cc.jumpkick.model.SuiteSettings;
 import cc.jumpkick.model.TestJvm;
+import cc.jumpkick.model.ToolchainSpec;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.Workspace;
 import cc.jumpkick.plugin.manifest.PluginDescriptors;
@@ -41,6 +42,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class JkBuildRendererTest {
@@ -90,7 +92,13 @@ class JkBuildRendererTest {
                         false,
                         null,
                         Map.of("com.google.common", "com.ex.shaded.guava")))
-                .nativeConfig(new JkBuild.NativeConfig(null, null, List.of(), null, JkBuild.NativeMode.SUPPORTED, null))
+                .nativeConfig(new JkBuild.NativeConfig(
+                        null,
+                        null,
+                        List.of(),
+                        ToolchainSpec.NONE,
+                        JkBuild.NativeMode.SUPPORTED,
+                        JkBuild.NativeConfig.METADATA_REPOSITORY_DEFAULT))
                 .build();
         String out = JkBuildRenderer.render(model);
         assertThat(out).contains("kotlin   = \"2.3.21\"");
@@ -177,48 +185,42 @@ class JkBuildRendererTest {
     }
 
     @Test
-    void graal_native_spec_round_trips_but_graalvm_default_is_elided() {
-        // : "native" is a distinct legal spec — eliding it re-parses as "graalvm".
-        JkBuild base = JkBuild.builder(Project.builder("com.example", "widget", "1.0.0")
-                        .jdkMajor(25)
-                        .build())
-                .nativeConfig(
-                        new JkBuild.NativeConfig(null, null, List.of(), "native", JkBuild.NativeMode.SUPPORTED, null))
-                .build();
-        assertThat(JkBuildRenderer.render(base)).contains("graal      = \"native\"");
+    void the_graal_table_round_trips_and_an_absent_one_stays_absent() {
+        ToolchainSpec pin = new ToolchainSpec("", "", "mandrel", ">=25.0.2");
+        String rendered = JkBuildRenderer.render(withNative(pin, null));
+        assertThat(rendered).contains("graal      = { vendor = \"mandrel\", version = \">=25.0.2\", required = true }");
+        assertThat(JkBuildParser.parse(rendered).nativeConfigOpt().orElseThrow().graal())
+                .isEqualTo(pin);
+        assertThat(JkBuildRenderer.render(withNative(ToolchainSpec.NONE, null))).doesNotContain("graal");
+    }
 
-        JkBuild dflt = JkBuild.builder(Project.builder("com.example", "widget", "1.0.0")
+    private static JkBuild withNative(ToolchainSpec graal, @Nullable VersionSelector metadata) {
+        return JkBuild.builder(Project.builder("com.example", "widget", "1.0.0")
                         .jdkMajor(25)
                         .build())
-                .nativeConfig(
-                        new JkBuild.NativeConfig(null, null, List.of(), "graalvm", JkBuild.NativeMode.SUPPORTED, null))
+                .nativeConfig(new JkBuild.NativeConfig(
+                        null,
+                        null,
+                        List.of(),
+                        graal,
+                        JkBuild.NativeMode.SUPPORTED,
+                        metadata == null ? JkBuild.NativeConfig.METADATA_REPOSITORY_DEFAULT : metadata))
                 .build();
-        assertThat(JkBuildRenderer.render(dflt)).doesNotContain("graal      =");
     }
 
     /**
-     * The reachability-metadata pin round-trips for the same reason {@code graal} does:
-     * eliding a value that re-parses as something else is how a rendered manifest quietly changes
+     * The reachability-metadata pin round-trips: eliding a value that re-parses as something else is how a rendered manifest quietly changes
      * the build. Only the parser's own default is elided.
      */
     @Test
     void metadata_repository_round_trips_and_only_the_default_is_elided() {
-        JkBuild pinned = JkBuild.builder(Project.builder("com.example", "widget", "1.0.0")
-                        .jdkMajor(25)
-                        .build())
-                .nativeConfig(new JkBuild.NativeConfig(
-                        null, null, List.of(), null, JkBuild.NativeMode.SUPPORTED, VersionSelector.parse("1.1.4")))
-                .build();
+        JkBuild pinned = withNative(ToolchainSpec.NONE, VersionSelector.parse("1.1.4"));
         String rendered = JkBuildRenderer.render(pinned);
         assertThat(rendered).contains("metadata-repository = \"1.1.4\"");
         assertThat(JkBuildParser.parse(rendered).nativeConfigOpt().orElseThrow().metadataRepository())
                 .isEqualTo(VersionSelector.parse("1.1.4"));
 
-        JkBuild dflt = JkBuild.builder(Project.builder("com.example", "widget", "1.0.0")
-                        .jdkMajor(25)
-                        .build())
-                .nativeConfig(new JkBuild.NativeConfig(null, null, List.of(), null, JkBuild.NativeMode.SUPPORTED, null))
-                .build();
+        JkBuild dflt = withNative(ToolchainSpec.NONE, null);
         assertThat(JkBuildRenderer.render(dflt)).doesNotContain("metadata-repository");
     }
 

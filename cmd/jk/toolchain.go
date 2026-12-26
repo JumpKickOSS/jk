@@ -97,7 +97,7 @@ func (c *client) emitToolchains(d output.Decision, con *tui.Console, r protocol.
 	}
 	t := con.OutTheme()
 	if len(r.Installs) > 0 {
-		tb := tui.NewTable(title, "Toolchain", "Version", "Vendor", "Where", "Home")
+		tb := tui.NewTable(title, "Toolchain", "Version", "Vendor", "Has", "Where", "Home")
 		for _, i := range r.Installs {
 			where := i.Source
 			if i.Managed {
@@ -106,7 +106,7 @@ func (c *client) emitToolchains(d output.Decision, con *tui.Console, r protocol.
 			if i.Problem != "" {
 				where += " " + t.Bright("! "+i.Problem)
 			}
-			tb.Row(i.Kind+":"+i.Identity, i.Version, i.Vendor, where, i.Home)
+			tb.Row(i.Kind+":"+i.Identity, i.Version, i.Vendor, strings.Join(i.Features, ", "), where, i.Home)
 		}
 		con.Out(tb.Lines(t)...)
 	}

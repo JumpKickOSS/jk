@@ -311,6 +311,13 @@ type ToolchainFeature struct {
 	Marker     string               `json:"marker"`
 	Activate   *ToolchainActivation `json:"activate,omitempty"`
 	Supplement bool                 `json:"supplement,omitempty"`
+	// Vendors maps a vendor id an install reports to the vendor's that makes the builds with this
+	// feature, where the two report the same name.
+	Vendors map[string]string `json:"vendors,omitempty"`
+	// Table is the dotted path, below the pack's own table, of the table in which a project says
+	// which install supplies the feature: {vendor, version, required}. With required, activation
+	// supplements from an install it binds alone; without, that install comes first.
+	Table string `json:"table,omitempty"`
 }
 
 // ToolchainActivation is what a toolchain contributes to an environment: PATH entries (relative
@@ -342,7 +349,10 @@ type ToolchainCatalogEntry struct {
 	Channels []string `json:"channels,omitempty"`
 	Platform Platform `json:"platform"`
 	Features []string `json:"features,omitempty"`
-	URL      string   `json:"url"`
+	// Named marks a build offered only to a request that names its vendor (its licence is the
+	// user's to accept): nothing that leaves the vendor open downloads it.
+	Named bool   `json:"named,omitempty"`
+	URL   string `json:"url"`
 	// SHA256 is the archive's digest (lower-case hex). When empty, ChecksumURL names a file that
 	// holds it (a bare digest, or sha256sum lines).
 	SHA256          string     `json:"sha256,omitempty"`
@@ -895,6 +905,8 @@ type ToolchainRequest struct {
 	Kind    string `json:"kind"`
 	Request string `json:"request,omitempty"`
 	Level   string `json:"level,omitempty"`
+	// Features are the kind's features (ToolchainInspection.Features) the install must have.
+	Features []string `json:"features,omitempty"`
 	// Role names one use of the member that wants a toolchain of the kind of its own, beside the
 	// member's (a pack's tests on the level they were written for: "test"). jkd binds it as it
 	// binds the member's, installing a download when nothing installed satisfies it, but from
@@ -1166,10 +1178,21 @@ type UpstreamOutput struct {
 	Kind   string `json:"kind,omitempty"`
 }
 
+// ToolchainNeed is a role's toolchain a member's plan found it needs and was not given.
+type ToolchainNeed struct {
+	Member  string           `json:"member"`
+	Request ToolchainRequest `json:"request"`
+}
+
 // PlanResult is the pack's actions.
 type PlanResult struct {
 	Actions     []Action     `json:"actions,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	// Needs are toolchains the plan cannot do without that member/read did not ask for, because
+	// only this verb needs them (each with a Role). jkd binds each, installing a download when
+	// nothing installed satisfies it, and plans again with it among Toolchains. The answer says as
+	// errors what is wrong without them: those stand when jkd cannot bind one.
+	Needs []ToolchainNeed `json:"needs,omitempty"`
 	// Reads is what the answer read beyond its request, for the plan cache.
 	Reads *PlanReads `json:"reads,omitempty"`
 	// AppliedTests names the parts of request.tests the plan honoured (the TestSelection* names).

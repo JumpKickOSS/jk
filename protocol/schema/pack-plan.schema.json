@@ -143,6 +143,24 @@
       ],
       "additionalProperties": false
     },
+    "ToolchainNeed": {
+      "description": "A role's toolchain a member's plan found it needs and was not given.",
+      "type": "object",
+      "properties": {
+        "member": {
+          "type": "string",
+          "minLength": 1
+        },
+        "request": {
+          "$ref": "pack-resolve.schema.json#/$defs/ToolchainRequest"
+        }
+      },
+      "required": [
+        "member",
+        "request"
+      ],
+      "additionalProperties": false
+    },
     "PlanResult": {
       "type": "object",
       "properties": {
@@ -157,6 +175,13 @@
           "items": {
             "$ref": "common.schema.json#/$defs/Diagnostic"
           }
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolchainNeed"
+          },
+          "description": "Toolchains the plan cannot do without that member/read did not ask for. jkd binds each, installing a download when nothing installed satisfies it, and plans again with it among toolchains; the answer's errors stand when it cannot."
         },
         "reads": {
           "$ref": "pack-describe.schema.json#/$defs/PlanReads",

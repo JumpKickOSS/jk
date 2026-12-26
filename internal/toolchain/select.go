@@ -47,6 +47,8 @@ type Request struct {
 	// Exact opts into exact matching (native images, linked runtimes); otherwise the request is
 	// soft and any install satisfying its level may serve.
 	Exact bool
+	// Features are the features the install, or the build downloaded, must have.
+	Features []string
 	// Pin is the lock's current pin for the kind, kept when it still satisfies the request.
 	Pin *Pin
 	// Offline forbids downloads (and catalog refreshes).
@@ -127,7 +129,7 @@ func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 		if c, err := r.Pin.candidate(); err == nil && req.Satisfied(c, exact, d.Level, true) {
 			pin = r.Pin
 		} else {
-			reason = "pin " + r.Pin.Identity + " no longer satisfies " + displayReq(r.Requirement) + "; "
+			reason = "pin " + r.Pin.Identity + " no longer satisfies " + r.display() + "; "
 		}
 	}
 
@@ -162,7 +164,7 @@ func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 
 	var ok []Installed
 	for _, in := range installs {
-		if PlatformMatches(s.platform, in.Platform) && req.Satisfied(in.candidate(), exact, d.Level, r.AllowPrerelease) {
+		if PlatformMatches(s.platform, in.Platform) && hasAll(in.Features, r.Features) && req.Satisfied(in.candidate(), exact, d.Level, r.AllowPrerelease) {
 			ok = append(ok, in)
 		}
 	}
@@ -173,25 +175,25 @@ func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 		if pin != nil && inst.Identity == pin.Identity {
 			why = "pinned"
 		} else if !req.IsZero() {
-			why = "installed: satisfies " + displayReq(r.Requirement)
+			why = "installed: satisfies " + r.display()
 		}
 		return Selection{Installed: &inst, Pin: s.makePin(d, r, exact, inst.Vendor, inst.Version.String(), inst.Identity, &inst, cat, pin), Reason: reason + why}, nil
 	}
 
 	if catErr != nil && len(cat.Entries) == 0 {
-		return Selection{}, fmt.Errorf("toolchain: no installed %s satisfies %s, and the catalog is unavailable: %w", r.Kind, displayReq(r.Requirement), catErr)
+		return Selection{}, fmt.Errorf("toolchain: no installed %s satisfies %s, and the catalog is unavailable: %w", r.Kind, r.display(), catErr)
 	}
-	e, found := s.pickEntry(cat, d, req, exact, r.AllowPrerelease, pin)
+	e, found := s.pickEntry(cat, d, req, exact, r, pin)
 	if !found {
 		if catErr != nil {
 			// Part of the catalog answered (inline entries) and none satisfies: the part that did
 			// not answer may well have.
-			return Selection{}, fmt.Errorf("toolchain: no %s satisfies %s on %s, and part of the catalog is unavailable (%v): %w", r.Kind, displayReq(r.Requirement), PlatformKey(s.platform), catErr, ErrNotFound)
+			return Selection{}, fmt.Errorf("toolchain: no %s satisfies %s on %s, and part of the catalog is unavailable (%v): %w", r.Kind, r.display(), PlatformKey(s.platform), catErr, ErrNotFound)
 		}
-		return Selection{}, fmt.Errorf("toolchain: no %s satisfies %s on %s: %w", r.Kind, displayReq(r.Requirement), PlatformKey(s.platform), ErrNotFound)
+		return Selection{}, fmt.Errorf("toolchain: no %s satisfies %s on %s: %w", r.Kind, r.display(), PlatformKey(s.platform), ErrNotFound)
 	}
 	if r.Offline {
-		return Selection{}, fmt.Errorf("toolchain: no installed %s satisfies %s (%s would be downloaded): %w", r.Kind, displayReq(r.Requirement), e.identity(d), ErrOffline)
+		return Selection{}, fmt.Errorf("toolchain: no installed %s satisfies %s (%s would be downloaded): %w", r.Kind, r.display(), e.identity(d), ErrOffline)
 	}
 	return Selection{Download: &e, Pin: s.makePin(d, r, exact, e.Vendor, e.Version, e.identity(d), nil, cat, pin), Reason: reason + "download"}, nil
 }
@@ -211,11 +213,20 @@ func (s *Service) HomeSatisfies(ctx context.Context, kind, requirement, home str
 	return in, err == nil && PlatformMatches(s.platform, in.Platform) && req.Satisfied(in.candidate(), req.Exact, d.Level, false)
 }
 
-func displayReq(s string) string {
+// display is what r asks for, as a message names it.
+func (r Request) display() string {
+	s := r.Requirement
 	if s == "" {
-		return "the default"
+		s = "the default"
+	}
+	if len(r.Features) > 0 {
+		s += " with " + strings.Join(r.Features, " and ")
 	}
 	return s
+}
+
+func hasAll(have, want []string) bool {
+	return !slices.ContainsFunc(want, func(f string) bool { return !slices.Contains(have, f) })
 }
 
 // rankInstalls sorts installs that satisfy req, best first.
@@ -260,7 +271,7 @@ func (s *Service) rankInstalls(xs []Installed, req Requirement, d Descriptor, pi
 
 // pickEntry chooses what to download: the request taken literally first (a named vendor and line
 // bind the download even when they only rank installs), then, for a soft request, its level.
-func (s *Service) pickEntry(cat Catalog, d Descriptor, req Requirement, exact, allowPre bool, pin *Pin) (Entry, bool) {
+func (s *Service) pickEntry(cat Catalog, d Descriptor, req Requirement, exact bool, r Request, pin *Pin) (Entry, bool) {
 	entries := cat.For(s.platform)
 	for _, literal := range []bool{true, false} {
 		if !literal && exact {
@@ -268,8 +279,11 @@ func (s *Service) pickEntry(cat Catalog, d Descriptor, req Requirement, exact, a
 		}
 		var ok []Entry
 		for _, e := range entries {
+			if !hasAll(e.Features, r.Features) || e.Named && !strings.EqualFold(d.vendorID(req.Vendor), d.vendorID(e.Vendor)) {
+				continue
+			}
 			c := Candidate{Version: e.version(), Vendor: e.Vendor, Channels: e.Channels}
-			if req.Satisfied(c, literal || exact, d.Level, allowPre) {
+			if req.Satisfied(c, literal || exact, d.Level, r.AllowPrerelease) {
 				ok = append(ok, e)
 			}
 		}

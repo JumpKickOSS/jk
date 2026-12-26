@@ -47,7 +47,7 @@ func (p *Pipeline) ToolchainOp(ctx context.Context, method string, in protocol.T
 
 func installRow(i toolchain.Installed) protocol.ToolchainInstall {
 	return protocol.ToolchainInstall{Toolchain: i.Token(), Kind: i.Kind, Identity: i.Identity, Version: i.Version.String(),
-		Vendor: i.Vendor, Home: i.Home, Managed: i.Managed, Source: i.Source}
+		Vendor: i.Vendor, Home: i.Home, Features: i.Features, Managed: i.Managed, Source: i.Source}
 }
 
 func pinRow(pin workspace.ToolchainPin) protocol.ToolchainPinRow {
