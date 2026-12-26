@@ -59,14 +59,17 @@ import org.jspecify.annotations.Nullable;
  */
 public final class BuildLogicGroovyHost {
 
-    /** Match product catalog pin ({@code libs.versions.groovy}); scripts get Groovy 5. */
-    public static final String GROOVY_VER = "5.0.4";
+    /**
+     * The Groovy build-logic scripts run on: the latest 5.x. Groovy 6 moved {@code @Grab}'s Ivy engine out
+     * of groovy.jar into groovy-grape-ivy, which {@link #PINNED_JARS} does not carry.
+     */
+    public static final String GROOVY_VER = "5.1.5";
 
-    private static final String ANT_VER = "1.10.14";
-    /** Ant's optional tasks (regexpmapper, …), which Netty's codegen.groovy still uses. */
+    private static final String ANT_VER = "1.10.18";
+    /** Ant's optional tasks (regexpmapper, …), which Netty's codegen.groovy still uses; the last ever released. */
     private static final String ANT_OPTIONAL_VER = "1.5.3-1";
 
-    private static final String IVY_VER = "2.5.3";
+    private static final String IVY_VER = "2.6.0";
 
     /** How often a run looks at its step's cancel probe while the child evaluates. */
     private static final long CANCEL_POLL_MS = 50;
@@ -277,32 +280,32 @@ public final class BuildLogicGroovyHost {
                     "org.apache.groovy",
                     "groovy",
                     GROOVY_VER,
-                    "35d6e6a658ebf549c736c06fbaf370521a3a72e3a044f6a868b33a0844d40d6c"),
+                    "cd64f34689932fc3ca4fb82e6290e31da557b0a511e468208d69657389609192"),
             new PinnedJar(
                     "org.apache.groovy",
                     "groovy-ant",
                     GROOVY_VER,
-                    "334fa7bafc99c3f9b4cea0d28a5e0cdafe69f61c0e8d0c09a8e2d8bd1b8b3f46"),
+                    "d95d57bd424fca67f0132fbe8d657a47ef36c5df6becad9927b699b6944203e8"),
             new PinnedJar(
                     "org.apache.groovy",
                     "groovy-xml",
                     GROOVY_VER,
-                    "bad962021645d20a1c7c297d4d18f42f2d07599777381811dfda059d748f562d"),
+                    "050d13a5a483623e0ca44432d4aa9c3edac4f44ede5c995f3ffaac96d005114d"),
             new PinnedJar(
                     "org.apache.ivy",
                     "ivy",
                     IVY_VER,
-                    "9502aa5aabf0b1484924a13ef4b5d24f121f7f91aab6768f11cc9d0906c0803b"),
+                    "7e14fe77306a8cc71197cb3f1681e9e673ccc04254a5ede7e848e2248491ec78"),
             new PinnedJar(
                     "org.apache.ant",
                     "ant",
                     ANT_VER,
-                    "4cbbd9243de4c1042d61d9a15db4c43c90ff93b16d78b39481da1c956c8e9671"),
+                    "a12d775f581ad87592b1b1c7ff6fa5bcf6bb784974b94c848b0695ae15765f46"),
             new PinnedJar(
                     "org.apache.ant",
                     "ant-launcher",
                     ANT_VER,
-                    "f0909725a7a24e393888f3fbb558347abf506ce2f7ebc581ff26331b94d951a5"),
+                    "b96e61ec45a9cbb2cf8d009c47ca544b451f419df105195a919205af7af47aa2"),
             new PinnedJar(
                     "ant",
                     "ant-optional",

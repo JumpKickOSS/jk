@@ -4,6 +4,7 @@ package cc.jumpkick.jdk;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -35,7 +36,7 @@ public final class DefaultJdkPolicy {
 
         pool.sort(Comparator
                 // Highest major first (no-op within the LTS pool, decisive otherwise).
-                .comparingInt((JdkHit h) -> major(h) == null ? Integer.MIN_VALUE : major(h))
+                .comparingInt((JdkHit h) -> Objects.requireNonNullElse(major(h), Integer.MIN_VALUE))
                 .reversed()
                 // Newest version next.
                 .thenComparing(

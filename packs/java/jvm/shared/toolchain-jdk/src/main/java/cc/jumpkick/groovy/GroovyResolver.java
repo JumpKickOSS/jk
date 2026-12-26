@@ -19,7 +19,7 @@ public final class GroovyResolver {
     public static final String FLOOR_VERSION = "5.0";
 
     /** jk's bundled default Groovy version. Never below {@link #FLOOR_VERSION}. */
-    public static final String DEFAULT_VERSION = "5.0.4";
+    public static final String DEFAULT_VERSION = "6.0.2";
 
     private GroovyResolver() {}
 

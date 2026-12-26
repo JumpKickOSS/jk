@@ -143,7 +143,7 @@ class CompileSpecTest {
                         .cp(path("f2"), PluginProtocol.ROLE_FRIEND)
                         .arg("-no-stdlib"));
 
-        List<String> args = KotlinCompiler.buildArgs(s);
+        List<String> args = KotlinCompiler.buildArgs(s, "2.4.21");
 
         assertThat(args).doesNotContain("-d"); // destination is a builder parameter, never a raw arg
         assertThat(args).containsSequence("-jvm-target", "25");
@@ -154,6 +154,7 @@ class CompileSpecTest {
                 .contains("-Xfriend-paths=" + file("f1").getPath() + ","
                         + file("f2").getPath());
         assertThat(args).contains("-Xuse-fir-ic"); // required by the FIR IC runner
+        assertThat(KotlinCompiler.buildArgs(s, "2.5.0")).doesNotContain("-Xuse-fir-ic"); // which warns of it
         assertThat(args).endsWith("-no-stdlib"); // free ARGs appended verbatim
     }
 
@@ -167,7 +168,7 @@ class CompileSpecTest {
                         .layout(Map.of("classesDir", path("o")))
                         .configString("jvmTarget", "8")
                         .source(path("a.kt")));
-        assertThat(KotlinCompiler.buildArgs(s)).containsSequence("-jvm-target", "1.8");
+        assertThat(KotlinCompiler.buildArgs(s, "2.4.21")).containsSequence("-jvm-target", "1.8");
     }
 
     @Test
@@ -179,7 +180,7 @@ class CompileSpecTest {
                         .layout(Map.of("classesDir", path("o")))
                         .configString("jvmTarget", "25")
                         .source(path("a.kt")));
-        assertThat(KotlinCompiler.buildArgs(s)).doesNotContain("-Xuse-fir-ic");
+        assertThat(KotlinCompiler.buildArgs(s, "2.4.21")).doesNotContain("-Xuse-fir-ic");
     }
 
     private static CompileSpec parse(Path dir, SpecWriter sw) throws IOException {

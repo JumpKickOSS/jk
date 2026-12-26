@@ -11,7 +11,7 @@ main = "$package$.Application"
 assembly = true
 
 [java.micronaut]
-version = "5.2.3"
+version = "5.2.11"
 
 [java.dependencies]
 micronaut-http-server-netty = { group = "io.micronaut", name = "micronaut-http-server-netty" }

@@ -25,6 +25,7 @@ func TestFoldCollision(t *testing.T) {
 		{[]string{"\u017Fet", "Set"}, true}, // the long s is an s
 		{[]string{"\u00c9t\u00e9", "\u00e9t\u00e9"}, true},
 		{[]string{"\u65e5\u672c", "\u4e2d\u56fd"}, false}, // names in other scripts stay apart
+		{[]string{"\U00020041\u0301", "\u00c1"}, false},   // a mark after a rune above U+FFFF composes with the rune, not its low 16 bits
 		{[]string{"@member/x", "@member/y"}, false},
 	} {
 		a, b := FoldCollision(tc.names)

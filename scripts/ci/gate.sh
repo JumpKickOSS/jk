@@ -263,7 +263,7 @@ cipath() {
   for t in node npm npx; do
     p=$(command -v "$t" 2>/dev/null) && ln -sf "$p" "$cibin/$t"
   done
-  p="$cibin:$(dirname "$(command -v go)")"
+  p="$cibin:$(go env GOROOT)/bin" # the Go go.mod names, which the go on PATH may have switched to
   if java=$(command -v java 2>/dev/null); then
     p="$p:$(dirname "$(readlink -f "$java" 2>/dev/null || echo "$java")")"
   fi

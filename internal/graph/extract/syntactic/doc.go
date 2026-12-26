@@ -30,12 +30,10 @@
 // slots (GOMAXPROCS; waiting for a slot does not count against the limit), on
 // a parser taken from a per-extractor pool (a
 // parser is never shared between goroutines), over the whole file (no
-// incremental reparse: on the old engine Java uses it is slower). A
-// parse that stops early still yields the facts of its partial tree, and the
-// file is marked [graph.File.Partial], and [graph.File.Stopped] when a limit
-// (time, memory) stopped it; a tree with a syntax error is partial too, as a
-// Go file with one is (error recovery can swallow declarations whole, and a
-// tree whose root stops short of the source loses all after it). A panic inside the parser or a walker
+// incremental reparse). A parse a limit (time, memory) stopped has an empty
+// tree: the file yields no facts and is marked [graph.File.Partial] and
+// [graph.File.Stopped]. A tree with a syntax error is partial too, as a
+// Go file with one is (error recovery can swallow declarations whole). A panic inside the parser or a walker
 // yields the facts found so far, marked partial, and the parser is dropped.
 // Extraction is pure but for that limit: a file that parses within it
 // always gives the same fragment.
@@ -279,8 +277,9 @@
 //
 // # Parser limitations seen
 //
-// gotreesitter v0.58.0 misparses some valid Go (deeply nested function
-// literals, some raw strings and generic calls), one reason Go moved to
-// go/parser; its parse speed varies about tenfold with the code's shape
-// (GLR forks on some expressions inside nested loops); see BENCH.md.
+// gotreesitter before v0.59.0 read these languages with an engine of its own,
+// which misparsed some valid code (Go's nested function literals, one reason
+// Go moved to go/parser; a Java switch, minified JavaScript) and whose speed
+// varied about tenfold with the code's shape. Since then they parse on its port
+// of tree-sitter's C core; see BENCH.md.
 package syntactic

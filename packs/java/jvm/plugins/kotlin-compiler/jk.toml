@@ -5,12 +5,12 @@ description = "JumpKick's Kotlin compiler plugin"
 jk-plugin-sdk.workspace = true
 
 [java.provided-dependencies]
-kotlin-build-tools-api = "2.4.21"
-kotlin-stdlib = "2.4.21"
+kotlin-build-tools-api = "2.5.0"
+kotlin-stdlib = "2.5.0"
 
 [java.processor-dependencies]
-error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
-nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
+error_prone_core = { group = "com.google.errorprone", version = "2.54.0" }
+nullaway = { group = "com.uber.nullaway", version = "0.14.4" }
 
 # Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
 # checks it at error severity, with the same flags in every enforced module so the block is one
@@ -28,7 +28,7 @@ options = [
 ]
 
 [java.test-dependencies]
-kotlin-build-tools-api = "2.4.21"
-kotlin-stdlib = "2.4.21"
+kotlin-build-tools-api = "2.5.0"
+kotlin-stdlib = "2.5.0"
 assertj-core = "3.27.7"
 junit-jupiter = "6.1.3"

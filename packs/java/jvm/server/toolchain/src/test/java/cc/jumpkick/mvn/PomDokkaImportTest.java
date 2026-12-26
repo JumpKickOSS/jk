@@ -62,19 +62,20 @@ class PomDokkaImportTest {
 
     @Test
     void the_dokka_goal_alone_is_the_html_format(@TempDir Path tempDir) throws Exception {
-        PomImporter.Result result = TestImporters.importXml(tempDir, HEAD + """
+        PomImporter.Result result =
+                TestImporters.importXml(tempDir, HEAD + """
                 <plugin>
                   <groupId>org.jetbrains.dokka</groupId>
                   <artifactId>dokka-maven-plugin</artifactId>
-                  <version>2.2.0</version>
+                  <version>%s</version>
                   <executions><execution><goals><goal>dokka</goal></goals></execution></executions>
                 </plugin>
-                """ + TAIL);
+                """.formatted(BuildBlock.Dokka.DEFAULT_VERSION) + TAIL);
         BuildBlock.Dokka dokka = result.jkBuild().build().dokka();
         assertThat(dokka.format()).isEqualTo(BuildBlock.Dokka.Format.HTML);
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("\n[java.dokka]\nformat = \"html\"\n");
-        assertThat(rendered).doesNotContain("version = \"2.2.0\"");
+        assertThat(rendered).doesNotContain(BuildBlock.Dokka.DEFAULT_VERSION);
     }
 
     @Test

@@ -36,7 +36,7 @@ class GroovyResolverTest {
 
     @Test
     void default_version_is_a_groovy_5_release() {
-        assertThat(GroovyResolver.DEFAULT_VERSION).isEqualTo("5.0.4");
-        assertThat(GroovyResolver.DEFAULT_VERSION).startsWith("5.");
+        assertThat(GroovyResolver.DEFAULT_VERSION).isEqualTo("6.0.2");
+        assertThat(GroovyResolver.DEFAULT_VERSION).startsWith("6.");
     }
 }

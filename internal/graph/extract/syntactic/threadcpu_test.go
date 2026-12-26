@@ -71,9 +71,11 @@ const wholeAttempts = 10
 // with every core busy, a file whose parse fits its limit is read whole (and is neither partial
 // nor stopped); one whose parse does not is still stopped, its runs' CPU under its own parse's.
 func TestLimitIsTheParsesCPUTime(t *testing.T) {
-	methods := 300 // some 20 ms of CPU on a 2026 desktop core
+	// Some 100 ms of CPU on a 2026 desktop core: a quarter of it must be more than one of Windows's
+	// clock ticks (15.6 ms), which is all its clock can tell apart.
+	methods := 2500
 	if raceEnabled {
-		methods = 60 // the race detector parses some fifteen times slower
+		methods = 300 // the race detector parses some fifteen times slower
 	}
 	src := bigJava(methods)
 	// The measuring parse has a limit no runner reaches: under the race detector on a slow one

@@ -77,7 +77,7 @@ public final class KotlinResolver {
     }
 
     /** jk's bundled default Kotlin version. Never below {@link #FLOOR_VERSION}. */
-    public static final String DEFAULT_VERSION = FLOOR_VERSION;
+    public static final String DEFAULT_VERSION = "2.5.0";
 
     private KotlinResolver() {}
 

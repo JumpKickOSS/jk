@@ -4,7 +4,7 @@ version = "0.1.0"
 [java]
 group = "$organization$"
 version = $java$
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 
 $if(deps_guava.truthy || deps_commons_lang.truthy || deps_commons_io.truthy)$
 [java.dependencies]
@@ -12,7 +12,7 @@ $if(deps_guava.truthy)$
 guava = "33.8.0-jre"
 $endif$
 $if(deps_commons_lang.truthy)$
-commons-lang3 = "3.21.0"
+commons-lang3 = "3.22.0"
 $endif$
 $if(deps_commons_io.truthy)$
 commons-io = "2.22.0"
@@ -29,7 +29,7 @@ junit-jupiter = "6.1.3"
 # The javadoc jar beside the sources jar is Dokka's javadoc-format output; the release is a pin
 # `jk update` moves.
 [java.dokka]
-version = "2.2.0"
+version = "2.3.1"
 
 # Test tiers: `jk test` runs what no suite claims; `@Tag("integration")` tests are the built-in
 # integration suite's (`jk test -s integration`, or `jk test -g` for both), and each suite below
