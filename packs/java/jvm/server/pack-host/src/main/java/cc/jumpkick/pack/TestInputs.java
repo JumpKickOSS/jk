@@ -73,8 +73,6 @@ final class TestInputs {
      * @param fixedEnv what jk sets in every test JVM's environment, over the caller's
      * @param envToken {@code fixedEnv} as key material, the sandbox's directories as stand-ins
      * @param callerNames the caller's variables the action takes as env inputs
-     * @param readsKey null: what a run read is keyed by jkd over the reads it reports (the two-level
-     *     key), not in the planned key
      * @param namesToken a digest of the names the caller's environment holds that its test JVMs may
      *     see (less the volatile and the allow-listed): readable key material ({@link
      *     #withReadable}), keyed only for a run that listed the environment
@@ -89,7 +87,6 @@ final class TestInputs {
             Map<String, Object> fixedEnv,
             String envToken,
             List<String> callerNames,
-            String readsKey,
             boolean networkAllowed,
             @Nullable String namesToken,
             @Nullable String allNamesToken,
@@ -211,7 +208,6 @@ final class TestInputs {
                 fixed,
                 envToken(fixed),
                 List.copyOf(caller),
-                null,
                 network,
                 namesToken,
                 allNamesToken,

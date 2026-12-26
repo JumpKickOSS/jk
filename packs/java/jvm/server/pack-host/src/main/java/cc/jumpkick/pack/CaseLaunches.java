@@ -349,8 +349,6 @@ final class CaseLaunches {
                 policyToken(jvms.policy()),
                 "env",
                 TestInputs.envToken(jvms.fixedEnv()),
-                "reads",
-                reads.readsKey(),
                 "network",
                 Boolean.toString(reads.networkAllowed()),
                 // The report's format: a result cached in another one replays nothing.

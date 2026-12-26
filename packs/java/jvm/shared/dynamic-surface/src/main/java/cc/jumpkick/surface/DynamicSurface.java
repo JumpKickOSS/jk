@@ -91,8 +91,7 @@ public record DynamicSurface(List<Entry> entries) {
 
     /**
      * Tag a member name as a field ({@code f:}). Members carry their kind as a prefix so a
-     * recorded {@code Field} access is not re-emitted as a method registration; a
-     * bare, untagged name (older surface JSON) means "unknown — emit both forms".
+     * recorded {@code Field} access is not re-emitted as a method registration.
      */
     public static String fieldMember(String name) {
         return "f:" + name;
@@ -118,10 +117,8 @@ public record DynamicSurface(List<Entry> entries) {
      * @param kind why {@code name} is in the surface
      * @param name a fully-qualified class name, or a resource path for {@link Kind#RESOURCE}
      * @param members member names for {@link Kind#REFLECTIVE_MEMBER}; empty means the whole type.
-     *     Names are tagged {@code f:}/{@code m:} when the member kind is known (see
-     *     {@link #fieldMember}); an untagged name is a member of unknown kind
-     * @param origin where this came from ({@code index}, {@code library}, {@code train:<profile>},
-     *     {@code user}) — carried so a surprising rule can be traced back
+     *     Names are tagged {@code f:} or {@code m:} ({@link #fieldMember})
+     * @param origin where this came from ({@code index}, {@code library}, {@code user}) — carried so a surprising rule can be traced back
      */
     public record Entry(Kind kind, String name, Set<String> members, String origin) implements Comparable<Entry> {
 

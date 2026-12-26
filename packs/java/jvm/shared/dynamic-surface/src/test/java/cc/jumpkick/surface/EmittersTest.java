@@ -23,7 +23,7 @@ class EmittersTest {
         // Graal's reflect-config lists constructors under `methods` as <init>; `*** <init>;` is
         // not a legal member spec and R8 rejects the whole rule file.
         DynamicSurface surface = DynamicSurface.of(
-                new Entry(REFLECTIVE_MEMBER, "com.acme.A", Set.of("<init>", "<clinit>", "run"), "library"));
+                new Entry(REFLECTIVE_MEMBER, "com.acme.A", Set.of("m:<init>", "m:<clinit>", "f:run"), "library"));
 
         assertThat(KeepRuleEmitter.emit(surface))
                 .contains("<init>(...);")
@@ -65,12 +65,6 @@ class EmittersTest {
 
     @Test
     void named_members_narrow_the_keep_rule_to_their_form() {
-        // An untagged member is of unknown kind: both forms.
-        DynamicSurface untagged =
-                DynamicSurface.of(new Entry(REFLECTIVE_MEMBER, "com.acme.A", Set.of("run", "stop"), "train:default"));
-        assertThat(KeepRuleEmitter.emit(untagged))
-                .contains("-keep class com.acme.A { *** run; *** run(...); *** stop; *** stop(...); }");
-
         DynamicSurface tagged = DynamicSurface.of(new Entry(
                 REFLECTIVE_MEMBER,
                 "com.acme.A",

@@ -35,22 +35,6 @@ class GeneratedProvenanceTest {
         }
     }
 
-    @Test
-    void a_pre_escaping_windows_row_is_recognised_and_skipped() {
-        // Raw separators: `\t` here is a directory named target, not a tab.
-        assertThat(GeneratedProvenance.isPreEscaping("C:\\Users\\b\\target\\Gen.java\tC:\\Users\\b\\src\\A.java"))
-                .isTrue();
-        assertThat(GeneratedProvenance.isPreEscaping("D:\\tools\\thing.java\tD:\\tmp\\x.java"))
-                .isTrue();
-        // Rows this class wrote: every backslash is doubled or introduces a delimiter escape.
-        assertThat(GeneratedProvenance.isPreEscaping(GeneratedProvenance.escape("C:\\Users\\b\\target\\Gen.java")))
-                .isFalse();
-        assertThat(GeneratedProvenance.isPreEscaping(GeneratedProvenance.escape("/tmp/we\tird/Gen.java")))
-                .isFalse();
-        assertThat(GeneratedProvenance.isPreEscaping("/tmp/plain/Gen.java\t/tmp/plain/A.java"))
-                .isFalse();
-    }
-
     /** The ledger lives beside the class output, where nothing may have made {@code incremental/} yet. */
     @Test
     void a_first_compile_creates_the_ledger_directory_beside_the_class_output(@TempDir Path tmp) throws Exception {

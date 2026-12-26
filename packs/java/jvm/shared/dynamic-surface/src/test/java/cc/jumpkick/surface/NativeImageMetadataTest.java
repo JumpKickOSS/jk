@@ -51,23 +51,6 @@ class NativeImageMetadataTest {
     }
 
     @Test
-    void the_legacy_reflection_proxies_section_is_still_read() {
-        // Files jk emitted before  put proxies in a top-level "reflection-proxies" array
-        // and resources under {"resources":{"includes":[...]}} — keep reading both.
-        String body = """
-                {
-                  "reflection-proxies": [{"interfaces":["com.acme.I"]}],
-                  "resources": {"includes":[{"glob":"config/*.yml"}]}
-                }
-                """;
-
-        DynamicSurface surface = NativeImageMetadata.parse("x/reachability-metadata.json", body, "old");
-
-        assertThat(surface.of(PROXY_INTERFACE)).extracting(Entry::name).containsExactly("com.acme.I");
-        assertThat(surface.of(RESOURCE)).extracting(Entry::name).containsExactly("config/*.yml");
-    }
-
-    @Test
     void glob_to_regex_converts_exactly() {
         assertThat(NativeImageMetadata.globToRegex("secrets/**")).isEqualTo("\\Qsecrets/\\E.*");
         assertThat(NativeImageMetadata.globToRegex("config/*.yml")).isEqualTo("\\Qconfig/\\E[^/]*\\Q.yml\\E");

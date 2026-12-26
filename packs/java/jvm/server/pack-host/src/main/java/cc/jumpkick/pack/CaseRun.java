@@ -182,8 +182,8 @@ final class CaseRun {
         Path wallsFile = J.str(spec, "wallsFile") == null ? null : Path.of(J.str(spec, "wallsFile"));
         Map<String, Long> walls = wallsFile == null ? Map.of() : TestJvms.readWalls(wallsFile);
         // The runner's selection (jk's ForkSpec.runnerArgs: class filter, methods, tags, suites),
-        // planned by the host; a spec from before it carried them names the excluded tags alone.
-        List<String> tags = spec.containsKey("runnerArgs") ? J.strs(spec, "runnerArgs") : RunnerArgs.excludeTags(spec);
+        // planned by the host.
+        List<String> tags = J.strs(spec, "runnerArgs");
         int want = (int) Math.max(1, J.num(spec, "jvms", 1));
         x.event("label", J.obj("text", "testing " + scan.getFileName()));
 
@@ -912,15 +912,11 @@ final class CaseRun {
         for (Process proc : procs) {
             try {
                 while (!proc.waitFor(200, TimeUnit.MILLISECONDS)) {
-                    if (call.cancelled) {
-                        proc.descendants().forEach(ProcessHandle::destroyForcibly);
-                        proc.destroyForcibly();
-                    }
+                    if (call.cancelled) kill(proc);
                 }
                 if (exit == 0) exit = proc.exitValue();
             } catch (InterruptedException e) {
-                proc.descendants().forEach(ProcessHandle::destroyForcibly);
-                proc.destroyForcibly();
+                kill(proc);
                 throw e;
             }
         }

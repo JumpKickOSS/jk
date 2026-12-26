@@ -299,15 +299,14 @@ final class GeneratedProvenance {
 
     /**
      * Canonicalized on the way in rather than trusted, because the file outlives the build that
-     * wrote it: it may carry paths from a jk that did not canonicalize, from before the workspace
-     * moved, or from before a link in its prefix was repointed. The alternative — trusting the file
+     * wrote it: it may carry paths from before the workspace moved, or from before a link in its prefix was repointed. The alternative — trusting the file
      * because {@link #write} emits canonical paths — makes correctness depend on who wrote it.
      */
     private Map<Path, Set<Path>> read(Canon canon) throws IOException {
         Map<Path, Set<Path>> out = new LinkedHashMap<>();
         if (!Files.isRegularFile(file)) return out;
         for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-            if (line.isBlank() || isPreEscaping(line)) continue;
+            if (line.isBlank()) continue;
             // A row may name no origin: a file written with no originating elements, as Helidon writes
             // service-registry.json. It is still a generated file, and the one deletePrevious exists for.
             String[] parts = line.split("\t");
@@ -320,21 +319,6 @@ final class GeneratedProvenance {
             }
         }
         return out;
-    }
-
-    /**
-     * A row written before paths were escaped. {@link #escape} doubles every backslash, so a
-     * backslash followed by anything other than {@code \\ t n r} cannot occur in a row this class
-     * wrote — it is a raw Windows separator, and unescaping it would turn {@code \target} into a
-     * tab. Such a row is skipped rather than decoded into a path that never existed.
-     */
-    static boolean isPreEscaping(String line) {
-        for (int i = 0; i + 1 < line.length(); i++) {
-            if (line.charAt(i) != '\\') continue;
-            char next = line.charAt(++i);
-            if (next != '\\' && next != 't' && next != 'n' && next != 'r') return true;
-        }
-        return false;
     }
 
     private void write(Map<Path, Set<Path>> prov) throws IOException {
