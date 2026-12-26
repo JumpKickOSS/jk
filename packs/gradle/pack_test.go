@@ -493,6 +493,28 @@ func TestMemberAction(t *testing.T) {
 		t.Errorf("GRADLE_USER_HOME is not where the person's Gradle home is read: %v", moved)
 	}
 
+	// The variables that change the build are inputs, set or not for the launcher's, and one is as
+	// good as another when none of them is named: any the job has.
+	envs := func(e map[string]string) []string {
+		a, _, _ := memberAction(&member{id: ".", dir: root, label: "greeter", build: b}, tok, plat, "build", nil, e)
+		var out []string
+		for _, in := range a.Inputs {
+			if in.Role == "env" {
+				out = append(out, in.Env)
+			}
+		}
+		return out
+	}
+	if got := envs(env); !slices.Equal(got, []string{"GRADLE_OPTS", "JAVA_OPTS"}) {
+		t.Errorf("env inputs %v", got)
+	}
+	if got := envs(merge(env, map[string]string{"ORG_GRADLE_PROJECT_flavor": "x", "ORG_GRADLE": "y"})); !slices.Equal(got, []string{"GRADLE_OPTS", "JAVA_OPTS", "ORG_GRADLE_PROJECT_flavor"}) {
+		t.Errorf("env inputs %v, want the project property's", got)
+	}
+	for _, n := range []string{"ORG_GRADLE_PROJECT_*", "GRADLE_OPTS", "JAVA_OPTS"} {
+		if !slices.Contains(PlanEnv, n) {
+			t.Errorf("%s does not reach the plan: %v", n, PlanEnv)
+		}
 	}
 
 	// A pass is not kept, with an info diagnostic saying why.
