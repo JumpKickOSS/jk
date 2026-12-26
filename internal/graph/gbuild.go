@@ -91,7 +91,7 @@ func (b *gbuild) fileFacts(fs *fileState, ff *fileFacts, res [2]*fileRes, declar
 		d := &ff.decls[i]
 		n := b.node(d.sym, d.name, d.kind, SymbolNode, fid)
 		n.Subkind, n.Vis, n.Sig, n.Doc, n.Parent = d.sub, d.vis, b.intern(ff.txt(d.sig)), b.intern(ff.txt(d.doc)), d.parent
-		n.Span, n.Extent, n.Flags = d.span, d.extent, nodeFlags(d.tier, false)
+		n.Span, n.Extent, n.Flags = d.span, d.extent, nodeFlags(d.tier, d.partial)
 		b.edge(src(d.parent), d.sym, contains, d.tier.DefaultGrade(), fid, d.span, 0)
 	}
 	for i := range ff.refs {

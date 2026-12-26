@@ -2,6 +2,7 @@ package syntactic
 
 import (
 	"path"
+	"regexp"
 	"strings"
 
 	ts "github.com/odvcencio/gotreesitter"
@@ -77,8 +78,13 @@ type tsWalker struct {
 	class    *tsClass
 	pre      map[uint32]*binding // locals bound ahead of their declaration
 	exported map[string]bool     // names an export list exports
+	script   bool                // no module: its top-level names are every script's
 	an       tsAnchors           // what the anchor forms read (tsanchors.go)
 }
+
+// commonJS finds what makes a file with no import or export a CommonJS module, whose top-level
+// names are its own.
+var commonJS = regexp.MustCompile(`\bmodule\.exports\b|\bexports\.\w|\brequire\(`)
 
 func newTSWalker(b *base, o Options, p string, l language) *tsWalker {
 	b.scheme = ids.SchemeTS
@@ -212,7 +218,11 @@ func (g *tsWalker) run(root *ts.Node) {
 	var sc tsScan
 	g.scan(root, &sc)
 	stmts, units := sc.stmts, sc.units
+	g.script = !commonJS.Match(g.src)
 	for _, s := range stmts {
+		if t := g.typ(s); t == "import_statement" || t == "export_statement" {
+			g.script = false
+		}
 		g.collectExports(s)
 	}
 	g.wrapDefs(stmts)
@@ -613,7 +623,7 @@ func (g *tsWalker) requireModules(v *ts.Node) []string {
 }
 
 func (g *tsWalker) visibility(name string, exported bool, ctr *graph.Symbol) string {
-	if exported || ctr == &g.modRoot && g.exported[name] {
+	if exported || ctr == &g.modRoot && (g.script || g.exported[name]) {
 		return graph.VisPublic
 	}
 	return graph.VisPrivate

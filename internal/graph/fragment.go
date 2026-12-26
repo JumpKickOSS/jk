@@ -51,7 +51,8 @@ type File struct {
 	// Partial says the extractor stopped before it read the whole file (a
 	// parse deadline, a work limit) or could not read all of it (a syntax
 	// error): the facts are what it found, not all there are, and an answer
-	// over this file cannot call itself complete.
+	// over this file cannot call itself complete. The fragment is as final as a whole one unless
+	// Stopped says otherwise: the same bytes read again give the same facts.
 	Partial bool
 	// Stopped says what stopped the extractor before the end of the file was a limit it was
 	// given (its parse time, memory or work), not the file's content: a run under no limit would
@@ -65,7 +66,7 @@ type File struct {
 	Order string
 	// Gaps are the parts of the file the extractor read to the end but could not follow (a
 	// statement it does not interpret): its facts there may be missing, so the file is not read
-	// whole ([Node.Partial]) though nothing is retried. Unlike Partial, the fragment is final.
+	// whole ([Node.Partial]) as with Partial, and the fragment is final.
 	Gaps []Gap
 }
 
@@ -101,6 +102,10 @@ type Decl struct {
 	Doc string
 	// Tags are open words (modifiers, annotation names), sorted.
 	Tags []string
+	// Partial: uses of it may be missing from any facts, exact ones too, because the compiler they
+	// are read after leaves no trace of them (a function copied into its callers). No answer about
+	// it is complete ([Node.Partial]).
+	Partial bool
 }
 
 // Ref is a reference whose target the extractor named itself.
@@ -122,8 +127,10 @@ type Ref struct {
 type MentionKind string
 
 const (
-	// MentionName is a bare name ("OrderService"), matched to declarations of
-	// that name: a unique match is inferred, several are ambiguous. A Unique
+	// MentionName is a bare name ("OrderService"), matched to declarations of exactly
+	// that name the file may write: a private one only in its own file, a package's only in its
+	// namespace, unless the mention is Hidden. A unique match is inferred, several are ambiguous;
+	// one of another package (module) the file imports nothing of is ambiguous too. A Unique
 	// mention's several candidates are first narrowed (to callables for a call,
 	// then to the file's own and imported namespaces); one left is inferred, up
 	// to [MaxUniqueAmbiguous] ambiguous, and with none in those namespaces or
@@ -171,6 +178,9 @@ type Mention struct {
 	Suffixes      []string
 	Unique        bool
 	Literal       bool
+	// Hidden says a name mention may name a declaration its own visibility hides from the file: a
+	// template's expression, or a call a language resolves at run time without looking at it.
+	Hidden bool
 }
 
 // RequestFact is a route request passed to a client wrapper another file may define
@@ -439,7 +449,7 @@ func cmpDecl(a, b Decl) int {
 		strings.Compare(a.Name, b.Name), strings.Compare(a.Visibility, b.Visibility),
 		cmpSpan(a.Extent, b.Extent), strings.Compare(a.Parent, b.Parent),
 		strings.Compare(a.Signature, b.Signature), strings.Compare(a.Doc, b.Doc),
-		slices.Compare(a.Tags, b.Tags))
+		slices.Compare(a.Tags, b.Tags), cmpBool(a.Partial, b.Partial))
 }
 
 func cmpRef(a, b Ref) int {
@@ -454,7 +464,7 @@ func cmpMention(a, b Mention) int {
 		strings.Compare(a.Text, b.Text), strings.Compare(a.Rel, b.Rel), strings.Compare(a.Context, b.Context),
 		strings.Compare(a.Scheme, b.Scheme), slices.Compare(a.DeclKinds, b.DeclKinds),
 		strings.Compare(a.Disambiguator, b.Disambiguator), slices.Compare(a.Suffixes, b.Suffixes),
-		cmpBool(a.Unique, b.Unique), cmpBool(a.Literal, b.Literal))
+		cmpBool(a.Unique, b.Unique), cmpBool(a.Literal, b.Literal), cmpBool(a.Hidden, b.Hidden))
 }
 
 func cmpRequest(a, b RequestFact) int {
@@ -547,6 +557,7 @@ type wireDecl struct {
 	Signature string   `json:"sig,omitempty"`
 	Doc       string   `json:"doc,omitempty"`
 	Tags      []string `json:"tags,omitempty"`
+	Partial   bool     `json:"partial,omitempty"`
 }
 
 type wireRef struct {
@@ -573,6 +584,7 @@ type wireMention struct {
 	Disambiguator string      `json:"dis,omitempty"`
 	Suffixes      []string    `json:"suffixes,omitempty"`
 	Unique        bool        `json:"unique,omitempty"`
+	Hidden        bool        `json:"hidden,omitempty"`
 	Literal       bool        `json:"literal,omitempty"`
 }
 
@@ -619,7 +631,7 @@ func (f *Fragment) MarshalJSON() ([]byte, error) {
 	for _, d := range c.Decls {
 		w.Decls = append(w.Decls, wireDecl{Sym: of(d.Symbol), Kind: d.Kind, Sub: d.Subkind, Name: d.Name,
 			Vis: d.Visibility, File: d.File, Span: d.Span, Extent: d.Extent, Parent: opt(d.Parent),
-			Signature: d.Signature, Doc: d.Doc, Tags: d.Tags})
+			Signature: d.Signature, Doc: d.Doc, Tags: d.Tags, Partial: d.Partial})
 	}
 	for _, r := range c.Refs {
 		w.Refs = append(w.Refs, wireRef{From: opt(r.From), To: of(r.To), Rel: r.Rel, File: r.File,
@@ -629,7 +641,7 @@ func (f *Fragment) MarshalJSON() ([]byte, error) {
 		w.Mentions = append(w.Mentions, wireMention{From: opt(m.From), Kind: m.Kind, AnchorKind: m.AnchorKind,
 			Text: m.Text, Rel: m.Rel, File: m.File, Span: m.Span, Context: m.Context, Scheme: m.Scheme,
 			DeclKinds: m.DeclKinds, Disambiguator: m.Disambiguator, Suffixes: m.Suffixes,
-			Unique: m.Unique, Literal: m.Literal})
+			Unique: m.Unique, Literal: m.Literal, Hidden: m.Hidden})
 	}
 	for _, a := range c.Anchors {
 		w.Anchors = append(w.Anchors, wireAnchor{From: opt(a.From), Kind: a.Kind, Name: a.Name, Rel: a.Rel,
@@ -684,7 +696,7 @@ func (f *Fragment) UnmarshalJSON(b []byte) error {
 	for _, d := range w.Decls {
 		out.Decls = append(out.Decls, Decl{Symbol: sym(d.Sym), Kind: d.Kind, Subkind: d.Sub, Name: d.Name,
 			Visibility: d.Vis, File: d.File, Span: d.Span, Extent: d.Extent, Parent: opt(d.Parent),
-			Signature: d.Signature, Doc: d.Doc, Tags: d.Tags})
+			Signature: d.Signature, Doc: d.Doc, Tags: d.Tags, Partial: d.Partial})
 	}
 	for _, r := range w.Refs {
 		out.Refs = append(out.Refs, Ref{From: opt(r.From), To: sym(r.To), Rel: r.Rel, File: r.File,
@@ -694,7 +706,7 @@ func (f *Fragment) UnmarshalJSON(b []byte) error {
 		out.Mentions = append(out.Mentions, Mention{From: opt(m.From), Kind: m.Kind, AnchorKind: m.AnchorKind,
 			Text: m.Text, Rel: m.Rel, File: m.File, Span: m.Span, Context: m.Context, Scheme: m.Scheme,
 			DeclKinds: m.DeclKinds, Disambiguator: m.Disambiguator, Suffixes: m.Suffixes,
-			Unique: m.Unique, Literal: m.Literal})
+			Unique: m.Unique, Literal: m.Literal, Hidden: m.Hidden})
 	}
 	for _, a := range w.Anchors {
 		out.Anchors = append(out.Anchors, AnchorFact{From: opt(a.From), Kind: a.Kind, Name: a.Name, Rel: a.Rel,

@@ -106,7 +106,12 @@ func FileUsages(g *graph.Graph, p string) FileUsagesResult {
 	r.Coverage, r.gaps = coverageOf(g, files)
 	r.gaps.addUnsearched(&r.Coverage, g) // an importer may be in a file not searched
 	r.gaps.anchors = len(r.Anchors.Rows) > 0
-	r.Complete = r.Tally.CompleteOver(r.Coverage) && !r.gaps.anchors
+	for _, id := range imports[1:] {
+		if n, ok := g.Node(id); ok {
+			r.gaps.hide([]graph.Node{n})
+		}
+	}
+	r.Complete = r.Tally.CompleteOver(r.Coverage) && !r.gaps.anchors && len(r.gaps.hidden) == 0
 	return r
 }
 

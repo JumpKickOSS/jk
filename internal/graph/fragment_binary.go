@@ -12,11 +12,11 @@ import (
 // version: a reader accepts exactly this layout or fails, and the caller
 // extracts again (formats are not versioned before 1.0).
 //
-//	"JKGT"
+//	"JKGU"
 //	strings:  n:uvarint (len:uvarint bytes)×n     string i+1; 0 is ""
 //	header:   unit:str tier:byte extractor:str version:str
 //	files:    n (path:str digest:str kind:str partial:byte stopped:byte order:str gaps:n (line:uvarint text why:str)×n)×n
-//	decls:    n (sym parent kind sub name vis:str file:uvarint span extent sig doc:str tags:strs)×n
+//	decls:    n (sym parent kind sub name vis:str file:uvarint span extent sig doc:str tags:strs partial:byte)×n
 //	refs:     n (from to rel:str file span grade:byte ctx:str)×n
 //	mentions: n (from:str kind:byte anchor text rel:str file span ctx scheme:str kinds:strs dis:str suffixes:strs flags:byte)×n
 //	anchors:  n (from kind name rel:str grade:byte file span scope:str)×n
@@ -31,7 +31,7 @@ import (
 
 // binaryMagic changes with the layout: a blob an earlier layout wrote fails to decode, and its
 // file is extracted again.
-const binaryMagic = "JKGT"
+const binaryMagic = "JKGU"
 
 var mentionKinds = []MentionKind{MentionName, MentionQualified, MentionMember, MentionFile, MentionModule, MentionAnchor}
 
@@ -78,6 +78,7 @@ func (f *Fragment) MarshalBinary() ([]byte, error) {
 		e.str(d.Signature)
 		e.str(d.Doc)
 		e.strs(d.Tags)
+		e.bool(d.Partial)
 	}
 	e.uv(uint64(len(c.Refs)))
 	e.prev = 0
@@ -121,6 +122,9 @@ func (f *Fragment) MarshalBinary() ([]byte, error) {
 		}
 		if m.Literal {
 			flags |= 2
+		}
+		if m.Hidden {
+			flags |= 4
 		}
 		e.byte(flags)
 	}
@@ -276,13 +280,13 @@ func (f *Fragment) UnmarshalBinary(data []byte) error {
 			}
 		}
 	}
-	if nd := d.count(10); nd > 0 {
+	if nd := d.count(11); nd > 0 {
 		out.Decls = make([]Decl, nd)
 		d.prev = 0
 		for i := range out.Decls {
 			out.Decls[i] = Decl{Symbol: d.str(), Parent: d.str(), Kind: DeclKind(d.str()), Subkind: d.str(), Name: d.str(),
 				Visibility: d.str(), File: d.int(), Span: d.span(), Extent: d.spanAbs(), Signature: d.str(), Doc: d.str(),
-				Tags: d.strList()}
+				Tags: d.strList(), Partial: d.flag()}
 		}
 	}
 	if nr := d.count(9); nr > 0 {
@@ -311,10 +315,10 @@ func (f *Fragment) UnmarshalBinary(data []byte) error {
 			}
 			m.Disambiguator, m.Suffixes = d.str(), d.strList()
 			flags := d.byte()
-			if flags&^3 != 0 {
+			if flags&^7 != 0 {
 				d.fail("mention flags %d", flags)
 			}
-			m.Unique, m.Literal = flags&1 != 0, flags&2 != 0
+			m.Unique, m.Literal, m.Hidden = flags&1 != 0, flags&2 != 0, flags&4 != 0
 			out.Mentions[i] = m
 		}
 	}

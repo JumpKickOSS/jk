@@ -203,7 +203,9 @@
 //	everything in a body                           constant, function, type
 //
 // Visibility: an exported module or namespace member (an export statement
-// or an export list) is public, any other private; a class member has its
+// or an export list) is public, any other private, except in a file that is no
+// module (no import or export, nothing CommonJS), whose top-level names every
+// script of the page sees: public; a class member has its
 // accessibility modifier, private for #p, else public. Tags are the modifier
 // keywords and "@decorator" names.
 //

@@ -49,6 +49,9 @@ type gaps struct {
 	// anchors: the answer is about anchors, which are matched by their literal names in the
 	// files an extractor reads; scripts, computed names and unread kinds of files never are.
 	anchors bool
+	// hidden are the symbols the answer is about whose uses a compiler may leave no trace of
+	// ([graph.Decl.Partial]).
+	hidden []string
 	// dispatch: the answer is about a method, and calls through an interface or supertype reach
 	// it only in type-checked facts.
 	dispatch bool
@@ -71,6 +74,15 @@ type gaps struct {
 	// exts counts the files searched by extension; otherLangs the code files of other
 	// languages, which cannot name a symbol of the answer's, by extension.
 	exts, otherLangs map[string]int
+}
+
+// hide notes the symbols among ns whose uses may be missing ([graph.Node.Partial]).
+func (gp *gaps) hide(ns []graph.Node) {
+	for _, n := range ns {
+		if n.Type == graph.SymbolNode && n.Partial && !slices.Contains(gp.hidden, n.Label()) {
+			gp.hidden = append(gp.hidden, n.Label())
+		}
+	}
 }
 
 // fileGaps are one file's gaps.
@@ -658,7 +670,7 @@ func compact(s []string) []string {
 
 // completeness is the answer's second line.
 func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string {
-	if t.CompleteOver(c) && !gp.anchors {
+	if t.CompleteOver(c) && !gp.anchors && len(gp.hidden) == 0 {
 		s := protocol.GraphCompleteLine + "a type checker read every file a build compiles that could " + what + ", and every edge counted is bound or declared."
 		if c.NoBuild == 0 {
 			s = protocol.GraphCompleteLine + "a type checker read every file that could " + what + ", and every edge counted is bound or declared."
@@ -673,6 +685,10 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 	var why []string
 	if gp.anchors {
 		why = append(why, "anchors match by literal name; scripts and computed names are not searched")
+	}
+	if n := len(gp.hidden); n > 0 {
+		why = append(why, fmt.Sprintf("the compiler may leave no trace of a use of %s in what it writes (it copies the code into the caller, or the source spells no name): search the sources too",
+			strings.Join(gp.hidden[:min(n, sample)], ", ")))
 	}
 	if c.Unread > 0 {
 		s := fmt.Sprintf("%s that could %s %s not read at all", count(c.Unread, "file"), what, map[bool]string{true: "was", false: "were"}[c.Unread == 1])
@@ -1178,7 +1194,8 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 	}
 	r.gaps.countMarked(g, r.Sites)
 	// Anchors are matched by literal names: no answer about one is complete.
-	r.Complete = len(r.Targets) > 0 && !anchor && r.Tally.CompleteOver(r.Coverage)
+	r.gaps.hide(r.Targets)
+	r.Complete = len(r.Targets) > 0 && !anchor && len(r.gaps.hidden) == 0 && r.Tally.CompleteOver(r.Coverage)
 	return r
 }
 
@@ -1316,7 +1333,11 @@ func (r UsagesResult) Text(budget int) string {
 		lines = append(lines, l)
 	}
 	if len(r.Sites) == 0 {
-		lines = append(lines, "Nothing uses it.")
+		if len(r.gaps.hidden) > 0 {
+			lines = append(lines, "No use found.")
+		} else {
+			lines = append(lines, "Nothing uses it.")
+		}
 		return strings.Join(append(append(lines, r.wireLines()...), r.gaps.searchedLine(r.Coverage)), "\n")
 	}
 	var rows []string
@@ -2577,7 +2598,11 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 	if !r.gaps.anchors {
 		r.gaps.addOutlineUnsearched(&r.Coverage, g)
 	}
-	r.Complete = len(r.Seeds) > 0 && !r.Cut && !r.gaps.anchors && r.Tally.CompleteOver(r.Coverage)
+	r.gaps.hide(r.Seeds)
+	for _, d := range r.Dependents {
+		r.gaps.hide([]graph.Node{d.Node})
+	}
+	r.Complete = len(r.Seeds) > 0 && !r.Cut && !r.gaps.anchors && len(r.gaps.hidden) == 0 && r.Tally.CompleteOver(r.Coverage)
 	return r
 }
 
@@ -2688,7 +2713,7 @@ func (r ImpactResult) Text(budget int) string {
 	}
 	need := (size+2)/graph.CharsPerToken + 1
 	part := fmt.Sprintf("Shown in part: the %d in main sources", len(mains))
-	if !r.Complete && !r.cutMain && !r.gaps.anchors && r.mainTally.CompleteOver(r.Coverage) {
+	if !r.Complete && !r.cutMain && !r.gaps.anchors && len(r.gaps.hidden) == 0 && r.mainTally.CompleteOver(r.Coverage) {
 		// What keeps the whole from complete is in the tests: the main sources' part is.
 		part += fmt.Sprintf(", every one (each edge to them bound or declared, the chain ends after %s)", count(mains[len(mains)-1].Hops, "hop"))
 	}

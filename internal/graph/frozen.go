@@ -29,7 +29,7 @@ import (
 // frozenMagic is the first 12 bytes; the next 4 are frozenOrder in the host's byte order (the
 // tables are read in place, so a file of another byte order is refused).
 const (
-	frozenMagic = "jkdlinkfz1\x00\x00"
+	frozenMagic = "jkdlinkfz2\x00\x00"
 	frozenOrder = 0x01020304
 )
 

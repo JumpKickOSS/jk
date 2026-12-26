@@ -158,6 +158,22 @@ func TestUsagesCompleteness(t *testing.T) {
 	if r.Complete || !strings.Contains(r.Text(0), "1 file was not read whole") {
 		t.Errorf("a partial file: %v\n%s", r.Complete, r.Text(0))
 	}
+	// A declaration whose uses its compiler may leave no trace of: no answer about it is complete,
+	// nor one that goes through it.
+	frags = fixture(true)
+	frags[0].Decls[1].Partial, frags[0].Decls[2].Partial = true, true
+	hg := build(t, frags...)
+	for _, h := range []struct {
+		complete bool
+		text     string
+	}{
+		{Usages(hg, "Shop.total").Complete, Usages(hg, "Shop.total").Text(0)},
+		{Impact(hg, 5, "Shop.total").Complete, Impact(hg, 5, "Shop.total").Text(0)},
+	} {
+		if h.complete || !strings.Contains(h.text, "the compiler may leave no trace of a use of Shop.total") {
+			t.Errorf("uses that may be missing: %v\n%s", h.complete, h.text)
+		}
+	}
 	// The completeness line on its own (the jsonl summary's), as the text says it.
 	if c := r.Completeness(); !strings.HasPrefix(c, "Not complete: ") || !strings.Contains(r.Text(0), "\n"+c) {
 		t.Errorf("Completeness %q is not the text's line:\n%s", c, r.Text(0))

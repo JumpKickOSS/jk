@@ -554,7 +554,7 @@ func (l *Linker) nodeNow(rd *factReader, id string) (Node, bool) {
 		str := l.strs.view().keep
 		return Node{ID: id, Type: SymbolNode, Name: str(d.name), Kind: DeclKind(str(d.kind)), Subkind: str(d.sub),
 			Visibility: str(d.vis), Signature: ff.txt(d.sig), Doc: ff.txt(d.doc), File: str(l.winnerFile(sid)),
-			Parent: str(d.parent), Span: unpackSpan(d.span), Extent: unpackSpan(d.extent), Tier: d.tier}, true
+			Parent: str(d.parent), Span: unpackSpan(d.span), Extent: unpackSpan(d.extent), Tier: d.tier, Partial: d.partial}, true
 	}
 	if l.toRefs.at(sid) > 0 {
 		spec := bareSpec(id)

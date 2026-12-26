@@ -122,6 +122,9 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 				}
 			}
 		}
+		if n.Partial {
+			hazards = append(hazards, "it may have uses its compiler left no trace of: search the sources for it, then delete it by hand")
+		}
 		for _, a := range frameworkAnnotations(g, n, r) {
 			hazards = append(hazards, fmt.Sprintf("it is annotated @%s, which may make a framework call it", a))
 		}
@@ -143,6 +146,8 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		if len(hazards) > 0 {
 			if len(uses) > 0 {
 				b.WriteString(", and")
+			} else {
+				b.WriteString(":")
 			}
 			b.WriteString(" " + strings.Join(hazards, "; "))
 		}

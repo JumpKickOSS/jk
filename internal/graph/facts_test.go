@@ -107,7 +107,7 @@ func TestSpillFile(t *testing.T) {
 func TestFactsCodecRoundTrip(t *testing.T) {
 	ff := &fileFacts{
 		text: []string{"a", "", "sig ü"},
-		decls: []cdecl{{sym: 1, name: 2, kind: 3, sub: 4, vis: 5, parent: 6, sig: 3, doc: 1, fold: 9, leaf: 10,
+		decls: []cdecl{{sym: 1, name: 2, kind: 3, sub: 4, vis: 5, parent: 6, sig: 3, doc: 1, look: 9, leaf: 10,
 			qual: 1<<56 - 1, span: pspan{10, 2, 12, 4}, extent: pspan{9, 0, 30, 1}, tier: Exact, local: true}},
 		refs: []cref{{from: 1, to: 1 << 31, rel: 3, ctx: 4, span: pspan{3, 1, 3, 9}, grade: Ambiguous, tier: Exact},
 			{span: pspan{0, 0, 0, 0}}},
