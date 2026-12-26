@@ -2,6 +2,7 @@
 package cc.jumpkick.ide;
 
 import cc.jumpkick.config.BuildEnv;
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
@@ -57,15 +58,14 @@ public final class IntellijSdkRegistrar {
 
     /**
      * Upsert {@code sdks} into every Java-capable IDE table found. Returns the table files actually
-     * written (for caller logging). Never throws.
+     * written (for caller logging): a table that holds them already is left alone. Never throws.
      */
     public List<Path> register(Collection<SdkEntry> sdks) {
         List<Path> touched = new ArrayList<>();
         if (sdks == null || sdks.isEmpty()) return touched;
         for (Path table : targetTables()) {
             try {
-                upsert(table, sdks);
-                touched.add(table);
+                if (upsert(table, sdks)) touched.add(table);
             } catch (Exception e) {
                 // Malformed table / permission issue — skip this IDE.
                 Log.debug("register: Malformed table / permission issue", e);
@@ -102,7 +102,12 @@ public final class IntellijSdkRegistrar {
         return p.startsWith("intellijidea") || p.startsWith("ideaic") || p.startsWith("androidstudio");
     }
 
-    private void upsert(Path table, Collection<SdkEntry> sdks) throws Exception {
+    /**
+     * Each of {@code sdks} in {@code table}, in place of the entry of its name; whether that changed
+     * anything. The file is the IDE's, with every SDK the user defined, so it is replaced whole: a
+     * killed jk or a full disk leaves the old one, and a running IDE never reads half of it.
+     */
+    private boolean upsert(Path table, Collection<SdkEntry> sdks) throws Exception {
         Element application;
         if (Files.isRegularFile(table)) {
             application = MinimalXml.parse(Files.readString(table));
@@ -110,6 +115,7 @@ public final class IntellijSdkRegistrar {
             application = Element.of("application");
         }
 
+        String before = MinimalXml.write(application);
         Element component = findComponent(application, "ProjectJdkTable");
         if (component == null) {
             component = Element.of("component").setAttr("name", "ProjectJdkTable");
@@ -118,12 +124,17 @@ public final class IntellijSdkRegistrar {
 
         for (SdkEntry sdk : sdks) {
             Element existing = findJdkByName(component, sdk.name());
-            if (existing != null) component.remove(existing);
-            component.append(buildJdk(sdk));
+            if (existing == null) component.append(buildJdk(sdk));
+            else component.children().set(component.children().indexOf(existing), buildJdk(sdk));
         }
 
-        Files.createDirectories(table.getParent());
-        Files.writeString(table, MinimalXml.write(application));
+        String after = MinimalXml.write(application);
+        if (after.equals(before)) return false;
+        // Through a link: a table kept in a dotfiles repository stays the link it is.
+        Path file = Files.exists(table) ? table.toRealPath() : table;
+        Files.createDirectories(file.getParent());
+        AtomicWrites.replace(file, after);
+        return true;
     }
 
     private static Element buildJdk(SdkEntry sdk) {
