@@ -307,7 +307,8 @@ func (b *binder) Bind(ctx context.Context, h *pack.Host, member string, reqs []p
 				continue
 			}
 			bt.Member, bt.Role = member, r.Role
-			out = append(out, bt)
+			// What the plan needs for a role replaces what the member's read asked for it.
+			out = append(slices.DeleteFunc(out, func(o protocol.BoundToolchain) bool { return o.Role == r.Role && i >= len(reqs) }), bt)
 			continue
 		}
 		if over := b.requests[member][r.Kind]; over != "" {

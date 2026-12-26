@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The JDK a member's tests run on. A JDK is a soft preference: any JDK at or above the member's
@@ -38,8 +39,9 @@ import java.util.TreeSet;
  *
  * <p>The test class path raises a soft line: a jar on it built for a newer Java ({@link
  * ClassLevels}: Lucene for 21 under tests written for 17) cannot load on an older JDK, so the
- * tests run on the bound JDK only when it is at or above that jar's line, else on the member's or
- * the pack's, the first that is, and the plan says which jar asked. A requirement is never widened:
+ * plan asks jkd for the nearest JDK at or above that jar's line ({@link #raised}); one it could not
+ * have leaves the tests to the bound JDK, the member's or the pack's, the first at or above it, and
+ * the plan says which jar asked. A requirement is never widened:
  * a jar newer than its lines is an error naming the jar.
  */
 final class TestJdk {
@@ -103,7 +105,14 @@ final class TestJdk {
      * when they are held to one: an installed JDK in it, else a download of one.
      */
     static Map<String, Object> request(Members.Member m) {
-        TestJdkSpec spec = spec(m);
+        Map<String, Object> request = request(spec(m));
+        // jkd downloads it (when nothing installed satisfies it) only for a job that runs the
+        // member's tests (a build that skips them binds an installed one, or none).
+        request.put("stage", "test");
+        return request;
+    }
+
+    private static Map<String, Object> request(TestJdkSpec spec) {
         return J.obj(
                 "kind",
                 JdkToolchain.KIND,
@@ -112,11 +121,18 @@ final class TestJdk {
                 "request",
                 spec.request(),
                 "level",
-                Integer.toString(spec.low()),
-                // jkd downloads it (when nothing installed satisfies it) only for a job that
-                // runs the member's tests (a build that skips them binds an installed one, or none).
-                "stage",
-                "test");
+                Integer.toString(spec.low()));
+    }
+
+    /**
+     * What a plan that runs {@code m}'s tests on {@code jdk} asks jkd for ({@code PlanResult.needs}),
+     * their class path needing {@code need}: the JDK nearest the raised line, which only the plan
+     * knows; null when nothing raised it or {@code jdk} is of that line.
+     */
+    static @Nullable Map<String, Object> raised(Members.Member m, Planner.Jdk jdk, ClassLevels.Need need) {
+        TestJdkSpec spec = effective(m, need);
+        if (spec.equals(spec(m)) || Planner.feature(Path.of(jdk.home())) == spec.low()) return null;
+        return J.obj("member", m.id(), "request", request(spec));
     }
 
     /**
@@ -141,6 +157,8 @@ final class TestJdk {
         private final Map<String, List<String>> newer = new TreeMap<>();
         private final Map<String, List<String>> raised = new TreeMap<>();
         private final Map<String, List<String>> opened = new TreeMap<>();
+        /** The jars whose Java line was not read, with why ({@link ClassLevels#of}). */
+        final Map<String, String> unread = new TreeMap<>();
 
         /** Takes {@code b} when it is a test role's binding; false for the member's own. */
         boolean bound(Map<String, Object> b) {
@@ -215,6 +233,8 @@ final class TestJdk {
                     names(ms) + ": no " + what + ", the nearest installed above it (jdk.required = true runs"
                             + " them on that line, downloaded when absent)")));
             raised.forEach((what, ms) -> out.add(line("info", names(ms) + ": their test class path needs " + what)));
+            unread.forEach((jar, why) -> out.add(
+                    line("info", "the Java line " + jar + " needs was not read, so no test's JDK follows it: " + why)));
             opened.forEach((what, ms) -> out.add(line(
                     "info",
                     names(ms) + ": java.base opened to the tests (" + what

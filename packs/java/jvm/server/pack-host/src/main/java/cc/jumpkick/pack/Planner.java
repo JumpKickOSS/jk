@@ -494,11 +494,15 @@ final class Planner {
         // member's or the pack's, the first that meets their line (never an older JDK:
         // TestJdk.Runs says, as an error, when neither does).
         ClassLevels.Need need = wantHere.runTests()
-                ? ClassLevels.of(testClassPath(r), resolutions.jkd(), JkStores.store())
+                ? ClassLevels.of(testClassPath(r), resolutions.jkd(), JkStores.store(), testJdks.unread)
                 : ClassLevels.Need.NONE;
         Jdk tests = testJdks.forMember(m, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()), need);
         List<Object> planned = new MemberActions(seams, m, r, toolchain, runs, tests, wantHere, profile).plan();
-        if (wantHere.runTests()) testJdks.ran(m, tests, need);
+        if (wantHere.runTests()) {
+            testJdks.ran(m, tests, need);
+            Map<String, Object> nearer = TestJdk.raised(m, tests, need);
+            if (nearer != null) seams.picked().needs.add(nearer);
+        }
         actions.addAll(planned);
         guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).

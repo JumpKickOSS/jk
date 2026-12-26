@@ -90,6 +90,50 @@ func TestBinderBindsRoles(t *testing.T) {
 	}
 }
 
+// What a plan needs for a role the member's read asked for too replaces the read's binding: one
+// toolchain a role.
+func TestBinderReplacesARoleWithWhatThePlanNeeds(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	for _, v := range []string{"2.1.0", "3.4.0", "5.0.0"} {
+		writeFiles(t, filepath.Join(runtimes, "acme-"+v), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": v + "\n"})
+	}
+	d := staticDescriptor(t, runtimes)
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &binder{p: p, offline: true}
+	reqs := []protocol.ToolchainRequest{{Kind: "acmert", Request: "5"}, {Kind: "acmert", Request: ">=2 <3", Role: "test"}}
+	need := func(request string) *pack.Plan {
+		return &pack.Plan{Needs: []pack.Need{{Pack: "acme", ToolchainNeed: protocol.ToolchainNeed{Member: "app",
+			Request: protocol.ToolchainRequest{Kind: "acmert", Request: request, Role: "test"}}}}}
+	}
+	for _, c := range []struct{ needs, want string }{{">=3 <4", "acme-3.4.0"}, {">=9", "acme-3.4.0"}} {
+		if !b.takeNeeds(need(c.needs)) || b.takeNeeds(need(c.needs)) {
+			t.Fatalf("%s: a need is taken once", c.needs)
+		}
+		got, err := b.Bind(context.Background(), h, "app", reqs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0].Role != "" || got[1].Role != "test" || filepath.Base(got[1].Home) != c.want {
+			t.Errorf("needing %s: bound %+v, want the member's and %s for the tests", c.needs, got, c.want)
+		}
+	}
+}
+
 // A role's request with a stage binds from what is installed; one nothing installed satisfies is
 // neither downloaded nor noted until the plan holds the member's actions of that stage
 // (fetchStaged), when the next Bind tries the download: a build that runs no tests fetches no

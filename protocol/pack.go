@@ -1188,10 +1188,10 @@ type ToolchainNeed struct {
 type PlanResult struct {
 	Actions     []Action     `json:"actions,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
-	// Needs are toolchains the plan cannot do without that member/read did not ask for, because
-	// only this verb needs them (each with a Role). jkd binds each, installing a download when
-	// nothing installed satisfies it, and plans again with it among Toolchains. The answer says as
-	// errors what is wrong without them: those stand when jkd cannot bind one.
+	// Needs are toolchains (each with a Role) that member/read could not ask for, because only this
+	// verb needs them or only the resolved packages say so. jkd binds each, in place of what it
+	// bound for the role, installing a download when nothing installed satisfies it, and plans
+	// again with it among Toolchains. The answer stands, errors and all, when jkd cannot bind one.
 	Needs []ToolchainNeed `json:"needs,omitempty"`
 	// Reads is what the answer read beyond its request, for the plan cache.
 	Reads *PlanReads `json:"reads,omitempty"`
