@@ -65,6 +65,11 @@ type gaps struct {
 	// the marked sites besides them.
 	dynamic map[string]int
 	others  int
+	// dynamicAccess: some of the dynamic sites read or write a property.
+	dynamicAccess bool
+	// unlisted are the uses by a name of the answer's on values whose type is not known, which
+	// too many declarations share to list ([graph.Graph.Unlisted]).
+	unlisted []graph.Edge
 	// unfollowed are the files with parts their extractor read but could not follow
 	// ([graph.File.Gaps]) among those an anchor answer rests on: the files that name the anchor
 	// and every file of their series (the migrations that build a schema).
@@ -85,6 +90,47 @@ func (gp *gaps) hide(ns []graph.Node) {
 		}
 	}
 }
+
+// noteUnlisted notes the uses by name that may be of ns without an edge to one, but those at
+// the places the answer lists.
+func (gp *gaps) noteUnlisted(g *graph.Graph, ns []graph.Node, listed []graph.Edge) {
+	type place struct {
+		file string
+		span graph.Span
+	}
+	seen := map[place]bool{}
+	for _, e := range slices.Concat(gp.unlisted, listed) {
+		seen[place{e.File, e.Span}] = true
+	}
+	for _, n := range ns {
+		for _, e := range g.Unlisted(n) {
+			if pl := (place{e.File, e.Span}); !seen[pl] {
+				seen[pl] = true
+				gp.unlisted = append(gp.unlisted, e)
+			}
+		}
+	}
+}
+
+// unlistedLine names the first of them.
+func (gp *gaps) unlistedLine() string {
+	n := len(gp.unlisted)
+	if n == 0 {
+		return ""
+	}
+	var at []string
+	for _, e := range gp.unlisted[:min(n, sample)] {
+		at = append(at, fmt.Sprintf("%s:%d", e.File, e.Span.Line()))
+	}
+	s := fmt.Sprintf("%s by name on a value whose type is not known may be of it, and the declarations of the name are too many to list it under each: %s", count(n, "use"), strings.Join(at, ", "))
+	if n > sample {
+		s += ", …"
+	}
+	return s
+}
+
+// doubted reports whether uses may be missing whatever the edges and files say.
+func (gp *gaps) doubted() bool { return gp.anchors || len(gp.hidden) > 0 || len(gp.unlisted) > 0 }
 
 // fileGaps are one file's gaps.
 type fileGaps struct {
@@ -160,6 +206,7 @@ func (gp *gaps) countMarked(g *graph.Graph, sites []graph.Edge) {
 			continue
 		}
 		pl := place{e.File, e.Span}
+		gp.dynamicAccess = gp.dynamicAccess || dynamicContext(e.Context) && e.Rel != graph.RelCall
 		c, seen := ctx[pl]
 		switch {
 		case !dynamicContext(e.Context):
@@ -182,12 +229,16 @@ func (gp *gaps) countMarked(g *graph.Graph, sites []graph.Edge) {
 	}
 }
 
-// dynamicLines say how many marked sites are calls dispatched at run time, by context.
+// dynamicLines say how many marked sites are uses bound at run time, by context.
 func (gp *gaps) dynamicLines() []string {
 	var out []string
+	noun := "call"
+	if gp.dynamicAccess {
+		noun = "use"
+	}
 	for _, c := range slices.Sorted(maps.Keys(gp.dynamic)) {
 		n := gp.dynamic[c]
-		out = append(out, fmt.Sprintf("%s %s %s (resolved at run time), listed as inferred", count(n, "call"), map[bool]string{true: "is", false: "are"}[n == 1], c))
+		out = append(out, fmt.Sprintf("%s %s %s (resolved at run time), listed as inferred", count(n, noun), map[bool]string{true: "is", false: "are"}[n == 1], c))
 	}
 	return out
 }
@@ -704,7 +755,7 @@ func compact(s []string) []string {
 
 // completeness is the answer's second line.
 func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string {
-	if t.CompleteOver(c) && !gp.anchors && len(gp.hidden) == 0 {
+	if t.CompleteOver(c) && !gp.doubted() {
 		s := protocol.GraphCompleteLine + "a type checker read every file a build compiles that could " + what + ", and every edge counted is bound or declared."
 		if c.NoBuild == 0 {
 			s = protocol.GraphCompleteLine + "a type checker read every file that could " + what + ", and every edge counted is bound or declared."
@@ -723,6 +774,9 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 	if n := len(gp.hidden); n > 0 {
 		why = append(why, fmt.Sprintf("the compiler may leave no trace of a use of %s in what it writes (it copies the code into the caller, or the source spells no name): search the sources too",
 			strings.Join(gp.hidden[:min(n, sample)], ", ")))
+	}
+	if l := gp.unlistedLine(); l != "" {
+		why = append(why, l)
 	}
 	if c.Unread > 0 {
 		s := fmt.Sprintf("%s that could %s %s not read at all", count(c.Unread, "file"), what, map[bool]string{true: "was", false: "were"}[c.Unread == 1])
@@ -1240,7 +1294,8 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 	r.gaps.countMarked(g, r.Sites)
 	// Anchors are matched by literal names: no answer about one is complete.
 	r.gaps.hide(r.Targets)
-	r.Complete = len(r.Targets) > 0 && !anchor && len(r.gaps.hidden) == 0 && r.Tally.CompleteOver(r.Coverage)
+	r.gaps.noteUnlisted(g, slices.Concat(r.Targets, r.Through), r.Sites)
+	r.Complete = len(r.Targets) > 0 && !r.gaps.doubted() && r.Tally.CompleteOver(r.Coverage)
 	return r
 }
 
@@ -1380,7 +1435,7 @@ func (r UsagesResult) Text(budget int) string {
 	if len(r.Sites) == 0 {
 		if len(r.Strings) > 0 {
 			lines = append(lines, r.stringLines()...)
-		} else if len(r.gaps.hidden) > 0 {
+		} else if len(r.gaps.hidden)+len(r.gaps.unlisted) > 0 {
 			lines = append(lines, "No use found.")
 		} else {
 			lines = append(lines, "Nothing uses it.")
@@ -2748,10 +2803,12 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 		r.gaps.addOutlineUnsearched(&r.Coverage, g)
 	}
 	r.gaps.hide(r.Seeds)
+	r.gaps.noteUnlisted(g, r.Seeds, nil)
 	for _, d := range r.Dependents {
 		r.gaps.hide([]graph.Node{d.Node})
+		r.gaps.noteUnlisted(g, []graph.Node{d.Node}, nil)
 	}
-	r.Complete = len(r.Seeds) > 0 && !r.Cut && !r.gaps.anchors && len(r.gaps.hidden) == 0 && r.Tally.CompleteOver(r.Coverage)
+	r.Complete = len(r.Seeds) > 0 && !r.Cut && !r.gaps.doubted() && r.Tally.CompleteOver(r.Coverage)
 	return r
 }
 

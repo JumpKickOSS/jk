@@ -537,3 +537,60 @@ func sortedKeys[V any](m map[string]V) []string {
 	slices.Sort(out)
 	return out
 }
+
+// A use by name nothing checked (Hidden, Unique) that links to some of its candidates, or to none,
+// says so on every declaration of the name: calls on what is called, reads on the rest.
+func TestUnlistedUsesByName(t *testing.T) {
+	from := "java . . . app/Run#go()."
+	frag := func(p string) *Fragment {
+		return &Fragment{Unit: p, Tier: Exact, Extractor: "t", Version: "1", Files: []File{{Path: p, Digest: "sha256:" + p, Kind: "code"}}}
+	}
+	var fs []*Fragment
+	for i := range 6 {
+		pkg := fmt.Sprintf("p%d", i)
+		ty := "java . . . " + pkg + "/T#"
+		f := frag(pkg + "/T.x")
+		f.Decls = []Decl{{Symbol: ty, Kind: KindType, Name: "T", Span: SpanOn(1, 1, 2)},
+			{Symbol: ty + "code.", Kind: KindField, Name: "code", Parent: ty, Span: SpanOn(2, 1, 5)},
+			{Symbol: ty + "send().", Kind: KindMethod, Name: "send", Parent: ty, Span: SpanOn(3, 1, 5)}}
+		fs = append(fs, f)
+	}
+	user := frag("app/Run.x")
+	user.Decls = []Decl{{Symbol: "java . . . app/", Kind: KindModule, Name: "app", Span: SpanOn(1, 9, 12)}, {Symbol: from, Kind: KindMethod, Name: "go", Span: SpanOn(2, 1, 3)}}
+	mention := func(line int, hidden bool) Mention {
+		return Mention{From: from, Kind: MentionName, Text: "code", Rel: RelRead, Span: SpanOn(line, 3, 7), Scheme: "java",
+			DeclKinds: []DeclKind{KindField}, Unique: true, Hidden: hidden, Context: "dynamic x"}
+	}
+	user.Mentions = []Mention{mention(4, true), mention(5, false)}
+	g := link(t, append(fs, user)...)
+	node := func(id string) Node {
+		n, ok := g.Node(id)
+		if !ok {
+			t.Fatalf("no node %s", id)
+		}
+		return n
+	}
+	for i := range 6 {
+		es := g.Unlisted(node(fmt.Sprintf("java . . . p%d/T#code.", i)))
+		if len(es) != 1 || es[0].Span.Line() != 4 || es[0].From != from {
+			t.Errorf("p%d: unlisted %v, want the hidden read alone", i, es)
+		}
+		if es := g.Unlisted(node(fmt.Sprintf("java . . . p%d/T#send().", i))); len(es) != 0 {
+			t.Errorf("a read is listed for a method: %v", es)
+		}
+	}
+	// With two declarations in the file's own package they are linked, and the others still told of.
+	user.Mentions = append(user.Mentions, Mention{Kind: MentionQualified, Text: "p0", Rel: RelImport, Span: SpanOn(1, 1, 2)})
+	g = link(t, append(fs, user)...)
+	if in := g.Incoming("java . . . p0/T#code.", RelRead); len(in) != 2 {
+		t.Errorf("the imported package's: %v", in)
+	}
+	if es := g.Unlisted(node("java . . . p5/T#code.")); len(es) != 1 {
+		t.Errorf("the others: %v", es)
+	}
+	// One declaration alone is listed, and nothing is left over.
+	g = link(t, fs[0], user)
+	if es := g.Unlisted(node("java . . . p0/T#code.")); len(es) != 0 {
+		t.Errorf("an only candidate is listed and unlisted: %v", es)
+	}
+}

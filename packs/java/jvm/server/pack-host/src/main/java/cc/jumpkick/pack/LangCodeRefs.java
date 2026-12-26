@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.IntPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -77,6 +78,7 @@ final class LangCodeRefs {
     private final LangSource src;
     private final LangClasses cls;
     private final GroovyTypes types;
+    private final LangGroovyProperties properties;
 
     /** The names this compile's {@code @JvmName} functions are written by, by the name in the classes. */
     private final Map<String, String> renamed;
@@ -86,10 +88,12 @@ final class LangCodeRefs {
         this.src = src;
         this.cls = cls;
         this.types = types;
+        this.properties = new LangGroovyProperties(src, cls, types);
     }
 
     /** Every reference in a class's code; {@code holder} for a local class's code (else each method's own). */
     void code(ClassNode cn, @Nullable String holder) {
+        LangSmap map = src.kotlin ? LangSmap.of(cn.sourceDebug) : null;
         for (MethodNode m : cn.methods) {
             if (m.instructions.size() == 0) continue;
             String from = holder != null ? holder : holderOf(cn, m);
@@ -101,7 +105,7 @@ final class LangCodeRefs {
                     if (from != null) holders.putIfAbsent(line, from);
                     continue;
                 }
-                if (line < 1 || line > src.lines()) continue; // an inlined body (SMAP lines past the file)
+                if (!own(line, map)) continue; // an inlined body
                 try {
                     insn(cn, m, in, line, from, classes);
                 } catch (RuntimeException skipped) {
@@ -109,15 +113,114 @@ final class LangCodeRefs {
                 }
                 if (in instanceof LdcInsnNode ldc && ldc.cst instanceof Type ty) classes.push(ty);
             }
-            if (src.kotlin) inlined(m, from);
+            if (!src.kotlin) continue;
+            TreeSet<Integer> lines = new TreeSet<>();
+            for (AbstractInsnNode in : m.instructions) {
+                if (in instanceof LineNumberNode ln && own(ln.line, map)) lines.add(ln.line);
+            }
+            inlined(m, from, lines);
         }
+    }
+
+    /** Whether {@code line} of a class of this source is the source's own, not one copied into it. */
+    private boolean own(int line, @Nullable LangSmap map) {
+        if (line < 1 || line > src.lines()) return false;
+        LangSmap.At at = map == null ? null : map.at(line);
+        return at == null || at.line() == line && src.holds(at);
+    }
+
+    /**
+     * Every reference in a copy of an inline function's class ({@link LangCopies}) that its caller
+     * wrote. The class's map says which lines are the caller's: the others are the inline
+     * function's, whose own source has them, a library's or {@code body}'s. A use on a line the map
+     * does not place is a lead at {@code at}, the caller's name ({@code from}).
+     */
+    void copy(ClassNode cn, @Nullable String from, @Nullable Tok at, IntPredicate body) {
+        LangSmap map = LangSmap.of(cn.sourceDebug);
+        Set<List<Object>> read = new HashSet<>();
+        for (MethodNode m : cn.methods) {
+            TreeSet<Integer> lines = new TreeSet<>();
+            int raw = -1;
+            List<AbstractInsnNode> run = new ArrayList<>();
+            for (AbstractInsnNode in : m.instructions) {
+                if (in instanceof LineNumberNode ln) {
+                    copied(cn, m, run, raw, map, from, at, body, lines, read);
+                    run.clear();
+                    raw = ln.line;
+                } else {
+                    run.add(in);
+                }
+            }
+            copied(cn, m, run, raw, map, from, at, body, lines, read);
+            inlined(m, from, lines);
+        }
+    }
+
+    /** The references of one line's instructions in a copy. */
+    private void copied(
+            ClassNode cn,
+            MethodNode m,
+            List<AbstractInsnNode> run,
+            int raw,
+            @Nullable LangSmap map,
+            @Nullable String from,
+            @Nullable Tok at,
+            IntPredicate body,
+            Set<Integer> lines,
+            Set<List<Object>> read) {
+        LangSmap.At where = map == null ? null : map.at(raw);
+        if (where == null) {
+            for (AbstractInsnNode in : run) unplaced(in, from, at);
+            return;
+        }
+        int line = where.line();
+        if (!src.holds(where) || line < 1 || line > src.lines() || body.test(line)) return;
+        lines.add(line);
+        // An inline function that calls its lambda twice (a comparator) holds its code twice: one use.
+        List<Object> same = new ArrayList<>(List.of(raw));
+        for (AbstractInsnNode in : run) {
+            if (in instanceof MethodInsnNode mi) same.add(mi.owner + "." + mi.name + mi.desc);
+            else if (in instanceof FieldInsnNode fi) same.add(fi.getOpcode() + fi.owner + "." + fi.name);
+        }
+        if (same.size() > 1 && !read.add(same)) return;
+        ArrayDeque<Type> classes = new ArrayDeque<>();
+        for (AbstractInsnNode in : run) {
+            try {
+                insn(cn, m, in, line, from, classes);
+            } catch (RuntimeException skipped) {
+                // one instruction we cannot read gives no fact
+            }
+        }
+    }
+
+    /** A use of a workspace's member that no line of the source is known for. */
+    private void unplaced(AbstractInsnNode in, @Nullable String from, @Nullable Tok at) {
+        String to = null;
+        String rel = "call";
+        if (in instanceof MethodInsnNode made) {
+            MethodInsnNode mi = written(made);
+            if (LangCopies.copied(mi.owner) || library(mi.owner)) return;
+            to = cls.calledId(mi.owner, mi.name, mi.desc);
+        } else if (in instanceof FieldInsnNode fi) {
+            if (LangCopies.copied(fi.owner) || fi.name.contains("$") || library(fi.owner)) return;
+            to = cls.fieldId(cls.fieldOwner(fi.owner, fi.name), fi.name);
+            rel = fi.getOpcode() == Opcodes.PUTFIELD || fi.getOpcode() == Opcodes.PUTSTATIC ? "write" : "read";
+        }
+        if (to == null) return;
+        String span = at != null ? src.span(at.start(), at.end()) : src.lineSpan(1);
+        src.ref(from, to, rel, span != null ? span : "[1,1,1]", INLINED, "inferred");
+    }
+
+    private boolean library(String owner) {
+        Shape s = compilerOwner(owner) || owner.startsWith("[") ? null : cls.shape(owner);
+        return s == null || !s.origin()[0].isEmpty();
     }
 
     /**
      * The calls of inline functions in {@code m}: each name a marker variable keeps, wherever the
-     * method's lines spell it. The marker names no owner, so the linker finds it by name.
+     * method's {@code lines} spell it. The marker names no owner, so the linker finds it by name.
      */
-    private void inlined(MethodNode m, @Nullable String from) {
+    private void inlined(MethodNode m, @Nullable String from, TreeSet<Integer> lines) {
         if (m.localVariables == null) return;
         Set<String> names = new TreeSet<>();
         for (LocalVariableNode v : m.localVariables) {
@@ -126,12 +229,7 @@ final class LangCodeRefs {
         }
         // The function's own body holds its own marker: no call.
         names.remove(spelled(m.name));
-        if (names.isEmpty()) return;
-        TreeSet<Integer> lines = new TreeSet<>();
-        for (AbstractInsnNode in : m.instructions) {
-            if (in instanceof LineNumberNode ln && ln.line >= 1 && ln.line <= src.lines()) lines.add(ln.line);
-        }
-        if (lines.isEmpty()) return;
+        if (names.isEmpty() || lines.isEmpty()) return;
         for (int line = Math.max(1, lines.first() - 1); line <= Math.min(src.lines(), lines.last() + 1); line++) {
             for (Tok t : src.byLine.getOrDefault(line, List.of())) {
                 if (names.contains(t.text()) && !src.claimed.contains(t))
@@ -180,15 +278,13 @@ final class LangCodeRefs {
         Shape owner = cls.shape(at.owner());
         if (owner == null || !owner.origin()[0].isEmpty()) return; // a library's
         String to = cls.methodId(at.owner(), at.name(), at.desc());
-        int start = src.lineStarts[line - 1];
-        int end = line < src.lines() ? src.lineStarts[line] - 1 : src.code.length();
-        while (start < end && Character.isWhitespace(src.code.charAt(start))) start++;
-        while (end > start && Character.isWhitespace(src.code.charAt(end - 1))) end--;
-        if (to != null && end > start) src.ref(from, to, "call", src.span(start, end), CONVENTION, "inferred");
+        String span = src.lineSpan(line);
+        if (to != null && span != null) src.ref(from, to, "call", span, CONVENTION, "inferred");
     }
 
     /** The declaration a method's code belongs to: itself, or for a lambda or default-arguments body its function. */
-    private @Nullable String holderOf(ClassNode cn, MethodNode m) {
+    @Nullable
+    String holderOf(ClassNode cn, MethodNode m) {
         if (m.name.equals("<clinit>")) {
             return LangFacts.kotlinKind(cn) == 2 ? null : cls.typeId(cn.name);
         }
@@ -217,6 +313,10 @@ final class LangCodeRefs {
             @Nullable String from,
             ArrayDeque<Type> classes) {
         if (in instanceof MethodInsnNode made) {
+            if (!src.kotlin && properties.adapter(cn, m, made, line, from)) {
+                classes.removeFirstOccurrence(Type.getObjectType(cn.name)); // who asks, handed to the run time
+                return;
+            }
             MethodInsnNode mi = src.kotlin ? written(made) : made;
             if (compilerOwner(mi.owner) || mi.owner.startsWith("[")) return;
             if (mi.name.equals("<init>")) {
@@ -330,6 +430,7 @@ final class LangCodeRefs {
                 && args[0].getInternalName().equals("java/lang/Class");
         // The class literal this call's receiver is (the latest one pushed and not yet taken).
         Type literal = classReceiver ? classes.poll() : null;
+        if (properties.indy(cn, m, indy, name, literal, line, from)) return;
         if (!indy.name.equals("invoke") || name.isEmpty()) return;
         Tok t = take(line, name);
         if (t == null) return;

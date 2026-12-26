@@ -6,6 +6,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,10 @@ final class LangSource {
     final List<Tok> toks = new ArrayList<>();
     final Map<Integer, List<Tok>> byLine = new HashMap<>();
     final List<ClassNode> classes = new ArrayList<>();
+
+    /** The copies kotlinc wrote for this source's calls of inline functions, each with its caller (null: not known). */
+    final Map<ClassNode, LangCopies.@Nullable Caller> copies = new LinkedHashMap<>();
+
     final List<String> symbols = new ArrayList<>();
     final Map<String, Integer> symbolIds = new HashMap<>();
     final Set<String> decls = new LinkedHashSet<>();
@@ -217,14 +222,31 @@ final class LangSource {
      * visibility, since nothing checked it.
      */
     void namedCall(@Nullable String from, String name, String span, String ctx, boolean hidden) {
+        named(from, name, "call", List.of(), span, ctx, hidden);
+    }
+
+    /** A read or write of a field or property named {@code name} on a value whose type is not known, as {@link #namedCall}. */
+    void namedField(@Nullable String from, String name, boolean write, String span, String ctx) {
+        named(from, name, write ? "write" : "read", List.of("field", "constant", "property"), span, ctx, true);
+    }
+
+    private void named(
+            @Nullable String from,
+            String name,
+            String rel,
+            List<String> kinds,
+            String span,
+            String ctx,
+            boolean hidden) {
         JsonFields m = JsonFields.object();
         if (from != null) m.number("from", sym(from));
         mentions.add(m.string("kind", "name")
                 .string("text", name)
-                .string("rel", "call")
+                .string("rel", rel)
                 .token("span", span)
                 .string("ctx", ctx)
                 .string("scheme", "java")
+                .optionalArray("kinds", kinds)
                 .bool("unique", true)
                 .token("hidden", Boolean.toString(hidden))
                 .finish());
@@ -250,6 +272,22 @@ final class LangSource {
                 .token("refs", GraphFacts.tokens(refs))
                 .token("mentions", GraphFacts.tokens(mentions))
                 .finish();
+    }
+
+    /** Whether {@code at} is a line of this source. */
+    boolean holds(LangSmap.At at) {
+        return at.file().equals(rel.substring(rel.lastIndexOf('/') + 1))
+                && at.pkg().equals(pkg);
+    }
+
+    /** The code on {@code line} without the white space around it; null for a blank one. */
+    @Nullable
+    String lineSpan(int line) {
+        int start = lineStarts[line - 1];
+        int end = line < lines() ? lineStarts[line] - 1 : code.length();
+        while (start < end && Character.isWhitespace(code.charAt(start))) start++;
+        while (end > start && Character.isWhitespace(code.charAt(end - 1))) end--;
+        return end > start ? span(start, end) : null;
     }
 
     /** An identifier in a source's code. */

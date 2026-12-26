@@ -111,7 +111,10 @@ class GroovyCallsTest {
                 .contains("9 java . . . p/Publisher#send(Object). bound");
         // The second member's compile: its writes are a setter call and a dynamic property write.
         List<String> second = calls(dir.resolve("b"), "src/q/Writer.groovy", WRITER, b, List.of(a));
-        assertThat(second).contains("4 java . . . p/Spec#setPub(Object). inferred dynamic Groovy");
+        assertThat(second)
+                .contains(
+                        "4 java . . . p/Spec#setPub(Object). inferred dynamic Groovy",
+                        "5 java . . . p/Spec#setPub(Object). inferred dynamic Groovy");
         // Were the writes in the first member's own compile, the field is not even a lead.
         Path both = dir.resolve("both/classes");
         for (String n : List.of("p/Checks", "p/Publisher", "p/Other", "p/Spec")) {
@@ -202,7 +205,7 @@ class GroovyCallsTest {
         return cw.toByteArray();
     }
 
-    /** {@code q.Writer}, as Groovy 4 compiles {@link #WRITER}: a setter call and a dynamic property write. */
+    /** {@code q.Writer}, as Groovy 6 compiles {@link #WRITER}: a setter call and a dynamic property write. */
     private static byte[] writer() {
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "q/Writer", null, "java/lang/Object", null);
@@ -219,10 +222,9 @@ class GroovyCallsTest {
         line(mv, 5);
         mv.visitLdcInsn(Type.getObjectType("p/Other"));
         mv.visitInvokeDynamicInsn("init", "(Ljava/lang/Class;)Ljava/lang/Object;", INDY, "<init>", 0);
-        mv.visitInsn(Opcodes.DUP);
         mv.visitVarInsn(Opcodes.ALOAD, 1);
-        mv.visitInvokeDynamicInsn("setProperty", "(Ljava/lang/Object;Lp/Spec;)V", INDY, "pub", 0);
-        mv.visitInsn(Opcodes.POP);
+        mv.visitInsn(Opcodes.SWAP);
+        mv.visitInvokeDynamicInsn("setProperty", "(Lp/Spec;Ljava/lang/Object;)V", INDY, "pub", 0);
         mv.visitInsn(Opcodes.RETURN);
         mv.visitMaxs(0, 0);
         mv.visitEnd();

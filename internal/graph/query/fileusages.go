@@ -111,7 +111,7 @@ func FileUsages(g *graph.Graph, p string) FileUsagesResult {
 			r.gaps.hide([]graph.Node{n})
 		}
 	}
-	r.Complete = r.Tally.CompleteOver(r.Coverage) && !r.gaps.anchors && len(r.gaps.hidden) == 0
+	r.Complete = r.Tally.CompleteOver(r.Coverage) && !r.gaps.doubted()
 	return r
 }
 

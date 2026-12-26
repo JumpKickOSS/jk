@@ -122,6 +122,10 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 				}
 			}
 		}
+		if es := g.Unlisted(n); len(es) > 0 {
+			hazards = append(hazards, fmt.Sprintf("%d use%s of the name %s on a value whose type is not known may be of it (%s:%d)",
+				len(es), plural(len(es)), n.Name, es[0].File, es[0].Span.Start.Line))
+		}
 		if n.Partial {
 			hazards = append(hazards, "it may have uses its compiler left no trace of: search the sources for it, then delete it by hand")
 		}
