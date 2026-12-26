@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A run with one file that never comes back.
  *
- * <p>The stand-in blocks instead of exploding a real formatter's line-break search, because what is
+ * <p>The stand-in spins instead of exploding a real formatter's line-break search, because what is
  * under test is the run: a file nothing can stop must not take the other files, the stream, or the
  * worker's exit with it. Every case here is also a hang if the bound is missing, so the class
  * carries its own deadline.
@@ -34,7 +34,7 @@ class CodeFormatterTimeoutTest {
     @TempDir
     Path dir;
 
-    /** Held for the whole run: the stand-in waits on it exactly the way a wedged formatter would. */
+    /** Held for the whole run: the stand-in spins on it the way a wedged formatter would. */
     private final CountDownLatch wedged = new CountDownLatch(1);
 
     @Test
@@ -95,10 +95,10 @@ class CodeFormatterTimeoutTest {
 
     /** Nesting deep enough to account for a stall — the shape the memo and the message both key on. */
     private static final String NESTED = """
-            class Wedged {
-                Object o = a(b(c(d(e(f(g(h(i(j(k -> k))))))))));
-            }
-            """;
+        class Wedged {
+            Object o = a(b(c(d(e(f(g(h(i(j(k -> k))))))))));
+        }
+        """;
 
     @Test
     void a_timeout_message_carries_the_post_mortem_when_the_source_explains_it() throws Exception {
@@ -123,7 +123,7 @@ class CodeFormatterTimeoutTest {
 
         CodeFormatter.Tally tally = CodeFormatter.formatAll(spec, out.writer(), null, (ref, index, dog) -> {
             try (var window = dog.watch(index, ref.file(), () -> {})) {
-                holdFor(spec.fileTimeoutMs + 150);
+                burn(spec.fileTimeoutMs + 400);
                 return new CodeFormatter.FileResult(ref.file(), "changed", null);
             }
         });
@@ -149,7 +149,7 @@ class CodeFormatterTimeoutTest {
 
         CodeFormatter.Tally tally = CodeFormatter.formatAll(spec, out.writer(), memo, (ref, index, dog) -> {
             try (var window = dog.watch(index, ref.file(), () -> {})) {
-                holdFor(spec.fileTimeoutMs + 150);
+                burn(spec.fileTimeoutMs + 400);
                 return new CodeFormatter.FileResult(ref.file(), "changed", null, formatted, stamp);
             }
         });
@@ -265,36 +265,25 @@ class CodeFormatterTimeoutTest {
 
     /**
      * The stand-in for one file's formatting: instant for every file but {@code Wedged*.java}, which
-     * waits on a latch nothing in the run releases <em>and</em> ignores its interrupt — the property
-     * that matters, since a line-break search deep in native-speed code never checks for one.
+     * keeps a processor busy until a latch nothing in the run releases <em>and</em> ignores its interrupt — the
+     * property that matters, since a line-break search deep in native-speed code never checks for one.
      */
     private CodeFormatter.FileWork work() {
         return (ref, index, dog) -> {
             try (var window = dog.watch(index, ref.file(), () -> {})) {
                 boolean wedges = ref.file().getName().startsWith("Wedged");
-                while (wedges && wedged.getCount() > 0) {
-                    try {
-                        wedged.await();
-                    } catch (InterruptedException e) {
-                        /* not this stand-in's cue, exactly as it is not a break search's */
-                    }
-                }
+                while (wedges && wedged.getCount() > 0) Thread.onSpinWait();
                 return new CodeFormatter.FileResult(ref.file(), "clean", null);
             }
         };
     }
 
-    /** Hold this thread for {@code ms}, ignoring interrupts, the way a break search would. */
-    private static void holdFor(long ms) {
-        long until = Clock.SYSTEM.nanos() + ms * 1_000_000L;
-        long left;
-        while ((left = until - Clock.SYSTEM.nanos()) > 0) {
-            try {
-                TimeUnit.NANOSECONDS.sleep(left);
-            } catch (InterruptedException e) {
-                /* not this stand-in's cue */
-            }
-        }
+    /** Use {@code ms} of a processor on this thread, ignoring interrupts, the way a break search would. */
+    private static void burn(long ms) {
+        FormatWatchdog.ThreadCpu cpu = FormatWatchdog.ThreadCpu.system();
+        long self = Thread.currentThread().threadId();
+        long until = cpu.nanos(self) + ms * 1_000_000L;
+        while (cpu.nanos(self) < until) Thread.onSpinWait();
     }
 
     private static final String CONFIG_KEY = "2222222222222222222222222222222222222222222222222222222222222222";
