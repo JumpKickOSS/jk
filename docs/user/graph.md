@@ -233,7 +233,8 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   name, and `jk code delete` refuses one. An operator (`a[i]`, `a + b`) and a delegated property's
   `getValue` are listed on their line as `inferred`. Calls with default arguments, of extension
   functions, with value-class parameters and of accessors are exact. A Java constant that Kotlin
-  reads is copied too, and that is not said.
+  reads is copied too: its readers are found by the name the source writes and listed as
+  `inferred`, so an answer about a constant Kotlin may read is not complete.
 - **Anchors**: routes come from OpenAPI documents and from the calls in code that register or
   request them, but one registered or requested through a helper function can be missed; tables and
   columns come only from SQL files (`packs/sql`), ports only from manifests, compose files and

@@ -43,6 +43,9 @@ final class LangSource {
     final Set<Tok> claimed = new HashSet<>();
     final Map<String, Integer> cursor = new HashMap<>();
 
+    /** The targets bound by the compiler, each with the span it is bound at. */
+    private final Set<String> bound = new HashSet<>();
+
     /** A Kotlin function's {@code @JvmName}: the name its classes have, and what stands before it. */
     private static final Pattern JVM_NAME = Pattern.compile("@JvmName\\s*\\(\\s*\"([^\"$]+)\"\\s*\\)");
 
@@ -178,6 +181,7 @@ final class LangSource {
 
     /** A reference from {@code from} (null: the file) to {@code to}, at {@code span}. */
     void ref(@Nullable String from, String to, String rel, String span, @Nullable String ctx, @Nullable String grade) {
+        if (grade == null) bound.add(to + "\0" + span);
         JsonFields r = JsonFields.object();
         if (from != null) r.number("from", sym(from));
         refs.add(r.number("to", sym(to))
@@ -185,6 +189,25 @@ final class LangSource {
                 .token("span", span)
                 .optionalString("grade", grade)
                 .optionalString("ctx", ctx)
+                .finish());
+    }
+
+    /** Whether the compiled code refers to {@code to} at {@code span}. */
+    boolean bound(String to, String span) {
+        return bound.contains(to + "\0" + span);
+    }
+
+    /** A read of some constant named {@code name}, its class unknown ({@code ctx} says why): every one is a lead. */
+    void namedConstant(@Nullable String from, String name, String span, String ctx) {
+        JsonFields m = JsonFields.object();
+        if (from != null) m.number("from", sym(from));
+        mentions.add(m.string("kind", "name")
+                .string("text", name)
+                .string("rel", "read")
+                .token("span", span)
+                .string("ctx", ctx)
+                .string("scheme", "java")
+                .array("kinds", List.of("constant"))
                 .finish());
     }
 

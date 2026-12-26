@@ -321,6 +321,23 @@ class MembersTest {
         assertThat(J.strs(filters.get(0), "include")).isEmpty();
     }
 
+    /** The test fixtures' root is one a build that compiles tests compiles; {@code fixtures = false} has none. */
+    @Test
+    void fixturesRootIsASourceRoot(@TempDir Path dir) throws Exception {
+        String head = "name = \"m\"\n[java]\nversion = 21\ngroup = \"g\"\n[java.test]\nfixtures = ";
+        Files.createDirectories(dir.resolve("src/main/java/p"));
+        for (String[] c : new String[][] {
+            {"true", "src/fixtures/java"}, {"\"src/shared/java\"", "src/shared/java"}, {"false", null}
+        }) {
+            Files.writeString(dir.resolve("jk.toml"), head + c[0] + "\n");
+            List<String> roots = J.strs(
+                    new Members(() -> "s").read(J.obj("member", ".", "dir", dir.toString(), "version", "1.0")),
+                    "sourceRoots");
+            if (c[1] == null) assertThat(roots).noneMatch(r -> r.contains("fixtures"));
+            else assertThat(roots).contains(c[1]);
+        }
+    }
+
     /**
      * A [java.multi-release] entry's root is one the build compiles: its own directory, and, in the
      * main root, the files it includes though the main compile leaves them out.

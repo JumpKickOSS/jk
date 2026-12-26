@@ -36,6 +36,8 @@ reaches) now lives here, in `packs/java/jvm`, and changes here.
    flags of your own (`TestEveryLaunchIsHere` refuses it; `internal/proc/console.go` says why).
 6. **Tests.** Every package has table-driven tests. Behaviour ported from Java carries the cases
    its Java tests cover. Tests use `t.TempDir()`, never a real home directory, and no network.
+   Nothing exists for a test alone: `scripts/ci/deadcode` refuses a new Go function no executable
+   reaches, and its allow list only shrinks.
 7. **Scratch space** is `/var/tmp`, never `/tmp`: one folder a task, `/var/tmp/jk/<who>-<what>/`,
    removed when the task ends. **The three-day rule**: a home, cache, seed or build folder there goes
    three days after its last use, unless renewed on that host. What you still need, renew
@@ -60,6 +62,12 @@ reaches) now lives here, in `packs/java/jvm`, and changes here.
     quota. Copy `packs/java/lib`, `plugins/` and `describe.json` (git-ignored) into a new
     worktree, or the Java tests skip. A full-tree build or self-host test takes
     `flock /var/tmp/jkd-selfhost.lock` around `go test`, never around a daemon left running.
+
+11. **An error is not "not there".** Only the error that says so (`fs.ErrNotExist`,
+    `NoSuchFileException`) means a thing is absent; any other is returned or said. Example:
+    `b, err := os.ReadFile(lock); if err != nil { return nil }` takes a lock it may not read for no
+    lock and resolves anew; write `if errors.Is(err, fs.ErrNotExist) { return nil, nil }`, then
+    `if err != nil { return nil, err }`.
 
 ## Before 1.0: no backwards compatibility
 

@@ -803,15 +803,17 @@ final class Members {
 
     /**
      * The member-relative directories its compiles read sources from: every language's main and
-     * test roots ({@link Langs#roots}), the {@code extra-src} entries and the {@code
-     * [java.multi-release]} entries' roots. A {@code .java} file
-     * under none of them (one under {@code src/test/resources}, a fixture) is never compiled, and
-     * jkd's graph stops waiting for exact facts of it.
+     * test roots and the test fixtures' ({@link Langs#roots}; a build that compiles tests compiles
+     * the fixtures, used or not), the {@code extra-src} entries and the {@code
+     * [java.multi-release]} entries' roots. A {@code .java} file under none of them (one under
+     * {@code src/test/resources}) is never compiled, and jkd's graph stops waiting for exact facts
+     * of it.
      */
     static List<Object> sourceRoots(Member m) {
         Set<String> out = new LinkedHashSet<>();
         out.addAll(Langs.roots(m, Part.MAIN));
         out.addAll(Langs.roots(m, Part.TESTS));
+        out.addAll(Langs.roots(m, Part.FIXTURES));
         for (String extra : m.build().build().extraSrc()) out.add(slashed(extra));
         for (String extra : m.build().build().testExtraSrc()) out.add(slashed(extra));
         for (ReleaseSources e : m.build().build().multiRelease()) for (String src : e.src()) out.add(slashed(src));

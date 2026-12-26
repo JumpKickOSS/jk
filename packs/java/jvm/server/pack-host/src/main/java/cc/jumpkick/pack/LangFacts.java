@@ -78,6 +78,9 @@ import org.objectweb.asm.tree.MethodNode;
  * linker grades. A call Kotlin writes by a convention that spells no name ({@code a[i]}, {@code a +
  * b}, a delegated property's {@code getValue}) is a lead on its whole line, inferred.
  *
+ * <p>A constant of another class (Java's {@code static final}) that either language copies is found by
+ * the source's names ({@link LangConstants}).
+ *
  * <p>Not read: Groovy's legacy call-site arrays (pre-indy), dynamic property access.
  */
 final class LangFacts {
@@ -85,7 +88,7 @@ final class LangFacts {
     private LangFacts() {}
 
     /** Changes whenever the facts written for some source change. */
-    static final String VERSION = "2";
+    static final String VERSION = "3";
 
     static final String EXTRACTOR = "jvm-classes";
 
@@ -326,6 +329,7 @@ final class LangFacts {
             for (ClassNode cn : named) members(cn);
             for (ClassNode cn : named) codeRefs.code(cn, null);
             for (ClassNode cn : local) codeRefs.code(cn, holderOfLocal(cn));
+            new LangConstants(src, cls).read(codeRefs.holders);
         }
 
         private int depth(String name) {

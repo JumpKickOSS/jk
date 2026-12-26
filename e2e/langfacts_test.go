@@ -138,6 +138,11 @@ func TestJavaGraphKotlinHidden(t *testing.T) {
 		{"operator", "Grid.get", "Uses.kt:11", false, "matched by name"},
 		{"delegated property", "Once.getValue", "Hidden.kt:15", false, "matched by name"},
 		{"accessor from Java", "Grid.getSize", "Reader.java:5", true, ""},
+		// kotlinc copies a Java constant too: its readers in Kotlin are leads found by name.
+		{"Java constant, by its class", "Limits.CEILING", "Copies.kt:6", false, "inferred"},
+		{"Java constant, inherited", "Limits.CEILING", "Copies.kt:10", false, "inferred"},
+		{"Java constant, imported", "Limits.FLOOR", "Copies.kt:8", false, "inferred"},
+		{"Java constant only Java reads", "Limits.UNREAD_BY_KOTLIN", "Reader.java:9", true, ""},
 	} {
 		t.Run(c.shape, func(t *testing.T) {
 			r := e.jk(dir, "code", "usages", c.address, "-v")

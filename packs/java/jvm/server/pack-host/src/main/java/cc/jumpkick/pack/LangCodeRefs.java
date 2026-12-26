@@ -5,6 +5,7 @@ import cc.jumpkick.pack.LangClasses.Shape;
 import cc.jumpkick.pack.LangSource.Tok;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +70,9 @@ final class LangCodeRefs {
                     + "|unaryMinus|not|inc|dec|get|set|contains|invoke|compareTo|equals|iterator|hasNext|next"
                     + "|getValue|setValue|provideDelegate|component\\d+");
 
+    /** The declaration each line's code is in. */
+    final Map<Integer, String> holders = new HashMap<>();
+
     private final LangSource src;
     private final LangClasses cls;
     private final GroovyTypes types;
@@ -93,6 +97,7 @@ final class LangCodeRefs {
             for (AbstractInsnNode in : m.instructions) {
                 if (in instanceof LineNumberNode ln) {
                     line = ln.line;
+                    if (from != null) holders.putIfAbsent(line, from);
                     continue;
                 }
                 if (line < 1 || line > src.lines()) continue; // an inlined body (SMAP lines past the file)
