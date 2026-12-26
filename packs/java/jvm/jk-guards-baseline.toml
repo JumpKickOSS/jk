@@ -6,13 +6,13 @@
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -20,17 +20,20 @@
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [archive-instant-owner.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -47,9 +50,9 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
@@ -57,7 +60,8 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -70,13 +74,13 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -84,17 +88,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [blind-tree-walks.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 [[blind-tree-walks.entries]]
@@ -187,13 +194,13 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -201,17 +208,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [case-conversion-locale.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -254,14 +264,14 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [child-start-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -270,13 +280,13 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -284,17 +294,20 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [clock-owner.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -307,9 +320,9 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
@@ -317,7 +330,8 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -332,7 +346,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "shared/core" = { classes = 433 }
 "shared/dynamic-surface" = { classes = 8 }
 "shared/host" = { classes = 134 }
-"shared/jk-api" = { classes = 210 }
+"shared/jk-api" = { classes = 157 }
 "shared/plugin-sdk" = { classes = 67 }
 "shared/toolchain-jdk" = { classes = 130 }
 "shared/wire" = { classes = 12 }
@@ -340,6 +354,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The login store, the forge token reader and the keychain backends are gone from shared/client-io: jkd alone reads stored logins"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -356,9 +371,9 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
@@ -366,7 +381,8 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -427,9 +443,9 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
@@ -437,7 +453,8 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -450,9 +467,9 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
@@ -460,7 +477,8 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -483,7 +501,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/publisher" = { classes = 23, elements = 1 }
 "plugins/quarkus" = { classes = 22, elements = 1 }
 "plugins/spring-boot" = { classes = 10, elements = 1 }
-"plugins/test-runner" = { classes = 54, elements = 3 }
+"plugins/test-runner" = { classes = 38, elements = 3 }
 "server/engine" = { classes = 382, elements = 10 }
 "server/guard" = { classes = 214, elements = 7 }
 "server/io" = { classes = 87, elements = 1 }
@@ -491,16 +509,19 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, elements = 4 }
 "shared/client-io" = { classes = 136, elements = 8 }
 "shared/core" = { classes = 456, elements = 18 }
-"shared/dynamic-surface" = { classes = 11, elements = 1 }
+"shared/dynamic-surface" = { classes = 7, elements = 1 }
 "shared/host" = { classes = 141, elements = 6 }
-"shared/jk-api" = { classes = 223, elements = 7 }
+"shared/jk-api" = { classes = 168, elements = 6 }
 "shared/plugin-sdk" = { classes = 71, elements = 4 }
 "shared/toolchain-jdk" = { classes = 144, elements = 11 }
 "shared/wire" = { classes = 15, elements = 3 }
 [null-marked-packages.scope-reasons]
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -509,13 +530,13 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -523,17 +544,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [one-digest-surface.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -542,12 +566,12 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -555,17 +579,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [one-env-surface.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -574,13 +601,13 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -588,17 +615,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [one-hex-spelling.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -607,13 +637,13 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1221 }
 "plugins/image-builder" = { classes = 29, sites = 2051 }
 "plugins/java-compiler" = { classes = 77, sites = 3561 }
-"plugins/micronaut" = { classes = 2, sites = 124 }
+"plugins/micronaut" = { classes = 2, sites = 3 }
 "plugins/minified" = { classes = 7, sites = 390 }
 "plugins/protobuf" = { classes = 5, sites = 229 }
 "plugins/publisher" = { classes = 23, sites = 947 }
 "plugins/quarkus" = { classes = 22, sites = 1341 }
 "plugins/spring-boot" = { classes = 10, sites = 576 }
-"plugins/test-runner" = { classes = 54, sites = 2503 }
+"plugins/test-runner" = { classes = 38, sites = 1662 }
 "server/engine" = { classes = 382, sites = 16593 }
 "server/guard" = { classes = 214, sites = 11081 }
 "server/io" = { classes = 87, sites = 4287 }
@@ -621,17 +651,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 15334 }
 "shared/client-io" = { classes = 136, sites = 5589 }
 "shared/core" = { classes = 456, sites = 20534 }
-"shared/dynamic-surface" = { classes = 9, sites = 330 }
+"shared/dynamic-surface" = { classes = 7, sites = 306 }
 "shared/host" = { classes = 141, sites = 4296 }
-"shared/jk-api" = { classes = 223, sites = 9168 }
+"shared/jk-api" = { classes = 168, sites = 6779 }
 "shared/plugin-sdk" = { classes = 71, sites = 2153 }
 "shared/toolchain-jdk" = { classes = 144, sites = 5272 }
 "shared/wire" = { classes = 15, sites = 533 }
 [one-host-surface.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -640,13 +673,13 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -654,17 +687,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [one-http-client.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -685,13 +721,13 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1221 }
 "plugins/image-builder" = { classes = 29, sites = 2051 }
 "plugins/java-compiler" = { classes = 77, sites = 3561 }
-"plugins/micronaut" = { classes = 2, sites = 124 }
+"plugins/micronaut" = { classes = 2, sites = 3 }
 "plugins/minified" = { classes = 7, sites = 390 }
 "plugins/protobuf" = { classes = 5, sites = 229 }
 "plugins/publisher" = { classes = 23, sites = 947 }
 "plugins/quarkus" = { classes = 22, sites = 1341 }
 "plugins/spring-boot" = { classes = 10, sites = 576 }
-"plugins/test-runner" = { classes = 54, sites = 2503 }
+"plugins/test-runner" = { classes = 38, sites = 1662 }
 "server/engine" = { classes = 382, sites = 16593 }
 "server/guard" = { classes = 214, sites = 11081 }
 "server/io" = { classes = 87, sites = 4287 }
@@ -699,17 +735,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 15334 }
 "shared/client-io" = { classes = 136, sites = 5589 }
 "shared/core" = { classes = 456, sites = 20534 }
-"shared/dynamic-surface" = { classes = 9, sites = 330 }
+"shared/dynamic-surface" = { classes = 7, sites = 306 }
 "shared/host" = { classes = 141, sites = 4296 }
-"shared/jk-api" = { classes = 223, sites = 9168 }
+"shared/jk-api" = { classes = 168, sites = 6779 }
 "shared/plugin-sdk" = { classes = 71, sites = 2153 }
 "shared/toolchain-jdk" = { classes = 144, sites = 5272 }
 "shared/wire" = { classes = 15, sites = 533 }
 [own-algorithm-by-name.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -718,27 +757,30 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
+[plugin-fork-owner.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 
 [properties-render-owner]
 [properties-render-owner.populations]
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -746,17 +788,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [properties-render-owner.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -773,9 +818,9 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
@@ -783,7 +828,8 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -792,13 +838,13 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -806,17 +852,20 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [runnable-owner.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -892,9 +941,9 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
@@ -902,7 +951,8 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
@@ -929,13 +979,13 @@ population = { files = 1 }
 "plugins/formatter" = { classes = 27, sites = 1571 }
 "plugins/image-builder" = { classes = 29, sites = 2679 }
 "plugins/java-compiler" = { classes = 77, sites = 4912 }
-"plugins/micronaut" = { classes = 2, sites = 173 }
+"plugins/micronaut" = { classes = 2, sites = 15 }
 "plugins/minified" = { classes = 7, sites = 526 }
 "plugins/protobuf" = { classes = 5, sites = 331 }
 "plugins/publisher" = { classes = 23, sites = 1257 }
 "plugins/quarkus" = { classes = 22, sites = 1782 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
-"plugins/test-runner" = { classes = 54, sites = 3397 }
+"plugins/test-runner" = { classes = 38, sites = 2290 }
 "server/engine" = { classes = 382, sites = 22186 }
 "server/guard" = { classes = 214, sites = 14331 }
 "server/io" = { classes = 87, sites = 5429 }
@@ -943,16 +993,19 @@ population = { files = 1 }
 "server/toolchain" = { classes = 255, sites = 19555 }
 "shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
-"shared/dynamic-surface" = { classes = 9, sites = 425 }
+"shared/dynamic-surface" = { classes = 7, sites = 380 }
 "shared/host" = { classes = 141, sites = 5797 }
-"shared/jk-api" = { classes = 223, sites = 11120 }
+"shared/jk-api" = { classes = 168, sites = 8210 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [xml-parser-owner.scope-reasons]
+"plugins/micronaut" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"plugins/test-runner" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
-"shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/dynamic-surface" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
+"shared/jk-api" = "Code that only the retired engine or its own tests called was deleted; nothing in the pack reached it"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
