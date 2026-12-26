@@ -23,6 +23,8 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Nested;
@@ -482,6 +484,20 @@ class LauncherPathTest {
         assertThat(events.finishedTests()).isEmpty();
     }
 
+    /** An assumption that fails in {@code @BeforeAll} skips the class's tests, and says why. */
+    @Test
+    void a_class_whose_before_all_assumption_fails_reports_each_of_its_tests_skipped() {
+        var events = new Recorder();
+        LauncherPath.runClass(
+                LauncherFactory.create(), AssumesFirst.class.getName(), List.of(), TagFilters.NONE, 0, events);
+        assertThat(events.skippedTests())
+                .extracting(p -> p.get("testMethod"), p -> p.get("reason"))
+                .containsExactlyInAnyOrder(
+                        tuple("first()", "Assumption failed: no database here"),
+                        tuple("second()", "Assumption failed: no database here"));
+        assertThat(events.finishedTests()).isEmpty();
+    }
+
     @Test
     void a_passing_run_reports_no_failures() {
         assertThat(LauncherPath.runClass(
@@ -842,6 +858,20 @@ class LauncherPathTest {
     /** Disabled as a whole: the Platform skips the class and never names its two tests. */
     @Disabled("off here")
     static class DisabledWhole {
+
+        @Test
+        void first() {}
+
+        @Test
+        void second() {}
+    }
+
+    static class AssumesFirst {
+
+        @BeforeAll
+        static void database() {
+            Assumptions.assumeTrue(false, "no database here");
+        }
 
         @Test
         void first() {}

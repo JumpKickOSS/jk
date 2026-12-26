@@ -1070,6 +1070,8 @@ final class CaseRun {
         // iterations (spock-example: 45 cases against Gradle's 40, its 5 data-driven features).
         if (parentsOfCases.ended(type, kind, status, uid)) return;
         if (!test && !(kind.equals("finished") && !status.equals("SUCCESSFUL"))) return;
+        // A class that ended before its first test, each of them reported skipped: no case beside them.
+        if (!test && J.num(e, "tests_skipped", 0) > 0) return;
         Map<String, Object> id = testId(uid, J.str(e, "display"));
         if (id == null) return;
         int child = uid.lastIndexOf("/[");
