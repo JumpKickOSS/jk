@@ -149,7 +149,7 @@ func (c *client) cmdEnv(_ context.Context, inv *args.Invocation) int {
 	if err != nil {
 		return c.fail(con, "Env", err.Error())
 	}
-	root := workspaceRoot(dir)
+	root := c.workspaceRoot(dir)
 	wsFile, modFile := filepath.Join(root, ".env"), filepath.Join(dir, ".env")
 	ws, mod := secrets.ReadDotEnv(wsFile), secrets.ReadDotEnv(modFile)
 	if root == dir {
@@ -296,23 +296,23 @@ func exportLines(values, process map[string]string, windows bool) string {
 }
 
 // workspaceRoot is the workspace dir belongs to: the outermost directory at or above it whose
-// jk.toml has a [workspace] table, else the nearest directory with a jk.toml, else dir.
-func workspaceRoot(dir string) string {
+// jk.toml has a [workspace] table, else the nearest directory with a jk.toml, else dir. The climb is
+// clientcfg.Projects': below any ceiling, past another user's files.
+func (c *client) workspaceRoot(dir string) string {
+	ceil, _ := c.env(clientcfg.CeilingEnv)
 	nearest, root := "", ""
-	for d := dir; ; {
-		if b, err := os.ReadFile(filepath.Join(d, clientcfg.Manifest)); err == nil {
-			if nearest == "" {
-				nearest = d
-			}
-			if strings.Contains(string(b), "[workspace]") {
-				root = d
-			}
+	for p := range clientcfg.Projects(dir, ceil) {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
 		}
-		parent := filepath.Dir(d)
-		if parent == d {
-			break
+		d := filepath.Dir(p)
+		if nearest == "" {
+			nearest = d
 		}
-		d = parent
+		if strings.Contains(string(b), "[workspace]") {
+			root = d
+		}
 	}
 	return firstNonEmpty(root, nearest, dir)
 }
@@ -665,7 +665,7 @@ func (c *client) cmdMcp(ctx context.Context, inv *args.Invocation) int {
 		return tui.ExitSoftware
 	}
 	project := ""
-	if r := workspaceRoot(dir); r != dir || fileExists(filepath.Join(dir, clientcfg.Manifest)) {
+	if r := c.workspaceRoot(dir); r != dir || fileExists(filepath.Join(dir, clientcfg.Manifest)) {
 		project = r
 	} else {
 		// No jk.toml: a project a pack recognises by its own files (a go.mod) is found by the

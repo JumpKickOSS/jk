@@ -283,7 +283,7 @@ func (c *client) cmdCodeTool(ctx context.Context, inv *args.Invocation, title, t
 // toolProject is the workspace root a tool call for dir is pinned to: the nearest workspace by
 // its jk.toml, else the one the daemon finds (a project a pack recognises by its own files).
 func (c *client) toolProject(ctx context.Context, dir string) string {
-	project := workspaceRoot(dir)
+	project := c.workspaceRoot(dir)
 	if project == dir && !fileExists(filepath.Join(dir, "jk.toml")) {
 		if r := c.daemonWorkspaceRoot(ctx, dir); r != "" {
 			project = r

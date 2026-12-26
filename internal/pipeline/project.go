@@ -234,10 +234,20 @@ func langNote(lang string) string {
 	return " in " + lang
 }
 
+// existing is the nearest directory at or above dir that exists.
+func existing(dir string) string {
+	for {
+		if _, err := os.Stat(dir); err == nil || filepath.Dir(dir) == dir {
+			return dir
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
 // joinedRoot is the directory of the nearest jk.toml above target that a new project there joins
 // as a member, or "": the climb stops after a directory holding .git (a repository's top), at the
 // home directory and at the JK_CEILING_DIRECTORIES; a group root ([workspaces]) takes no member
-// this way.
+// this way, nor does a jk.toml that belongs to another user.
 func joinedRoot(target string, getenv func(string) string) string {
 	home, _ := os.UserHomeDir()
 	ceilings := workspace.Ceilings(getenv("JK_CEILING_DIRECTORIES"))
@@ -247,7 +257,7 @@ func joinedRoot(target string, getenv func(string) string) string {
 		}
 		manifest := filepath.Join(dir, workspace.ManifestName)
 		if _, err := os.Stat(manifest); err == nil {
-			if workspace.DeclaresGroup(dir) {
+			if workspace.DeclaresGroup(dir) || osfile.ForeignOwner(manifest, existing(target)) != "" {
 				return ""
 			}
 			return dir

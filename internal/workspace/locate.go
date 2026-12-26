@@ -3,6 +3,7 @@ package workspace
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -89,7 +90,23 @@ type Location struct {
 	// Home is the user's home where the search ended in it with a native file there and found no Root:
 	// a jk.toml beside that file would make the home Start's project. "" otherwise.
 	Home string
+	// Foreign is the files above Start that would have placed it and were left aside because they
+	// belong to another user (osfile.ForeignOwner): a workspace's or a group's, and, where no Root was
+	// found, any project's.
+	Foreign []ForeignFile
 }
+
+// ForeignFile is a file the climb found above where it started, and who owns it.
+type ForeignFile struct{ File, Owner string }
+
+// String says whose the file is and how to have it otherwise.
+func (f ForeignFile) String() string {
+	return fmt.Sprintf("%s belongs to another user (%s), so jk does not take it for what is below it; jk uses it once it is yours, and %s=%s stops the search below it",
+		f.File, f.Owner, CeilingEnv, filepath.Dir(f.File))
+}
+
+// foreignOwner is osfile.ForeignOwner; a variable for the tests, which own every file they make.
+var foreignOwner = osfile.ForeignOwner
 
 // LocateOptions tune Locate and Open.
 type LocateOptions struct {
@@ -124,6 +141,7 @@ func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
 	// go.work) and every group root.
 	var project, wsRoot, nativeRoot string
 	strayHome := ""
+	var foreign []foreignName
 	var groups []string
 	probe := newClimbProbe(ClimbNames(claims))
 	ask := opts.Load.NativeMembers != nil
@@ -134,6 +152,11 @@ climb:
 			break climb
 		}
 		names := probe.names(dir)
+		if dir != abs {
+			var theirs []foreignName
+			names, theirs = ownNames(claims, dir, names, abs)
+			foreign = append(foreign, theirs...)
+		}
 		hasManifest := slices.Contains(names, ManifestName)
 		kind := ""
 		if hasManifest {
@@ -207,6 +230,14 @@ climb:
 	if loc.Root == "" {
 		loc.Home = strayHome
 	}
+	for _, f := range foreign {
+		if f.places || loc.Root == "" {
+			loc.Foreign = append(loc.Foreign, f.ForeignFile)
+		}
+	}
+	if ws != nil {
+		ws.Foreign = loc.Foreign
+	}
 	// The group: the nearest group root above Root (or above Start) decides; a root it does not
 	// list is standalone.
 	for _, g := range groups {
@@ -227,6 +258,45 @@ climb:
 		break
 	}
 	return ws, loc, nil
+}
+
+// foreignName is a foreign file of the climb; places says it declares a workspace or a group, which
+// would have changed what a project below it is.
+type foreignName struct {
+	ForeignFile
+	places bool
+}
+
+// ownNames is names (dir's entries the climb asks about) without the files that belong to another
+// user than whoever owns start, and those files.
+func ownNames(claims *Claims, dir string, names []string, start string) ([]string, []foreignName) {
+	var theirs []foreignName
+	drop := func(name string, places func(file string) bool) {
+		file := filepath.Join(dir, name)
+		if slices.ContainsFunc(theirs, func(f foreignName) bool { return f.File == file }) {
+			return
+		}
+		if owner := foreignOwner(file, start); owner != "" {
+			theirs = append(theirs, foreignName{ForeignFile{file, owner}, places(file)})
+		}
+	}
+	if slices.Contains(names, ManifestName) {
+		drop(ManifestName, func(f string) bool { return manifestKind(f) != "project" })
+	}
+	for _, m := range claims.matchNative(names) {
+		switch m.Role {
+		case RoleMarker, RoleTruth, RoleBuild, RoleWorkspace:
+			drop(m.File, func(string) bool {
+				return nativeWorkspace(claims, dir, []string{m.File}, true, nil, os.ReadFile).File != ""
+			})
+		}
+	}
+	if len(theirs) == 0 {
+		return names, nil
+	}
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool {
+		return slices.ContainsFunc(theirs, func(f foreignName) bool { return filepath.Base(f.File) == n })
+	}), theirs
 }
 
 // Locate is Open without keeping the workspace.

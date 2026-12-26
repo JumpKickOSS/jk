@@ -75,8 +75,8 @@ func formRecordAt(start, project, ceilings string) formRecord {
 	}
 	r.lockFile = filepath.Join(r.root, workspace.LockName)
 	r.lock, r.hasLock, _ = workspace.ReadForm(r.lockFile)
-	if parent := filepath.Dir(r.root); !r.hasLock && r.manifest && parent != r.root && !slices.Contains(workspace.Ceilings(ceilings), parent) {
-		if up := clientcfg.FindProject(parent, ceilings); up != "" {
+	if !r.hasLock && r.manifest {
+		if up := clientcfg.FindProjectAbove(r.root, ceilings); up != "" {
 			file := filepath.Join(filepath.Dir(up), workspace.LockName)
 			if form, ok, _ := workspace.ReadForm(file); ok {
 				r.root, r.lockFile, r.lock, r.hasLock = filepath.Dir(up), file, form, true

@@ -237,6 +237,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		p.log.Warn("cannot mark the output tree", "workspace", loc.Root, "err", err)
 	}
 	w, mgr := e.current()
+	for _, f := range w.Foreign {
+		emit(&protocol.DiagnosticEvent{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: CodeForeignManifest, Message: f.String()}})
+	}
 	env := newJobEnv(maps.Clone(job.Request.Env), p.cfg.Env())
 	// What is held secret grows with what the job knows of its workspace, before a pack is asked
 	// about it: the masks, the planning answers and the runs, the early ones too, share the set.
@@ -822,6 +825,10 @@ func packMembers(w *workspace.Workspace, ids []string, emit func(protocol.JobEve
 }
 
 // configFailure is a job refused for its project input: the error as a located diagnostic, exit 2.
+// CodeForeignManifest is the warning that a workspace file above the project belongs to another user
+// and was left aside.
+const CodeForeignManifest = "core:foreign-manifest"
+
 func configFailure(emit func(protocol.JobEvent), err error) protocol.JobOutcome {
 	d := protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:config"}
 	var fe formRefusal
