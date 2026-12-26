@@ -85,6 +85,10 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
 - **Vendored dashboard assets** live in `web/static/vendor/<name>-<version>/` with their licence
   file and a row in `web/static/vendor/README.md`. The dashboard loads nothing from another origin,
   and its tests check that.
+- **The Solid dashboard** (`web/src`, served at `/next/`) is a member of the root jk workspace:
+  `jk build` builds it and then the executable that embeds it. `go build ./...` works without Node;
+  jkd then says its dashboard was not built. `web/AGENTS.md` has its rules, among them how an npm
+  package is added (the notices are regenerated there too).
 - **The Java pack's source** (`packs/java/jvm`) is a jk workspace, built by the released jk that
   `packs/java/build-jk.sha256` pins, never by a jk built from this tree. Its own rules
   hold there: Error Prone and NullAway per module, `jk-guards.toml` and its baselines, the lock

@@ -1,0 +1,2 @@
+/* Class names are read from src/ alone, not from the Vue dashboard beside it. */
+@import 'tailwindcss' source('.');

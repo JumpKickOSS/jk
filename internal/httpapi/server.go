@@ -46,6 +46,9 @@ type Options struct {
 
 	// Web is the dashboard's file tree (index.html at its root); nil serves no dashboard.
 	Web fs.FS
+	// App is the dashboard that takes over from Web, served under /next/ until it does; nil serves
+	// none. A tree with no index.html is one that was not built, and its pages say so.
+	App fs.FS
 
 	// Hosts are extra names the Host header may carry besides IP literals, `localhost` and this
 	// machine's hostname (os.Hostname). Names only, no ports.
@@ -152,6 +155,9 @@ func New(opt Options) (*Server, error) {
 		s.hosts[strings.ToLower(strings.TrimSpace(h))] = true
 	}
 	s.routes()
+	if opt.App != nil {
+		s.mux.Handle("/next/", http.StripPrefix("/next", static.New(opt.App)))
+	}
 	if opt.Web != nil {
 		s.mux.Handle("/", static.New(opt.Web))
 	} else {

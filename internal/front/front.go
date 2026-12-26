@@ -427,6 +427,7 @@ func Start(cfg Config) (*Front, error) {
 		Identity: map[string]any{"id": d.Identity().ID, "label": d.Identity().Label, "version": d.Version()},
 		Status:   b, Jobs: b, Projects: b, Ide: httpIde(f), Files: b, History: b, Config: b, Toolchains: b, Snapshotter: b,
 		Web:      web.Static(),
+		App:      web.App(),
 		Activity: d.Touch,
 		Logf:     func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },
 	})

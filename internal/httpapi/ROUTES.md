@@ -52,6 +52,7 @@ Errors are `{"error": "<message>", "code": <JSON-RPC code>, "data"?: …}`. Code
 | `GET /api/toolchains` | the toolchain store's listing | — | none (Java: `jk jdk` on the socket) |
 | any other `/api/…` | token first, then **405** + `Allow` when another method routes there, else **404** | — | `ApiRouter` |
 | `/mcp`, `/mcp/…` (`Server.Mount`) | the mounted handler, behind the same gates (Origin on every method, token, body cap) | — | `McpFront` |
+| `/next/…` | the Solid dashboard that takes over from the one at `/` (`Options.App`); **501** with the reason when this jk was built without it | — | — |
 | everything else | the dashboard's files (`static`) | — | `StaticContent` |
 
 `HEAD` of a JSON read answers its headers alone; `HEAD` of an event stream is 405.

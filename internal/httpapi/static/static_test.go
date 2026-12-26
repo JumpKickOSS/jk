@@ -117,6 +117,17 @@ func TestMethodsAndHead(t *testing.T) {
 	}
 }
 
+// A tree nothing built has no index.html: every page says so, and a file is still a plain 404.
+func TestNotBuilt(t *testing.T) {
+	h := New(fstest.MapFS{".gitkeep": {}})
+	for path, want := range map[string]int{"/": 501, "/index.html": 501, "/project/abc": 501, "/assets/index.js": 404} {
+		w := get(h, "GET", path, nil)
+		if w.Code != want || (w.Code == 501) != strings.Contains(w.Body.String(), NotBuilt) {
+			t.Errorf("%s: %d %q, want %d", path, w.Code, w.Body.String(), want)
+		}
+	}
+}
+
 func TestTraversal(t *testing.T) {
 	h := New(tree)
 	for _, p := range []string{

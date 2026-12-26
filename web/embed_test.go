@@ -173,3 +173,28 @@ func TestServedThroughStatic(t *testing.T) {
 		t.Fatalf("module: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }
+
+// The application as this package was compiled: not built (a .gitkeep alone, a clone with no Node),
+// or whole, every file its page names being there under the path jkd serves it at.
+func TestAppIsWholeOrAbsent(t *testing.T) {
+	page, err := fs.ReadFile(App(), "index.html")
+	if err != nil {
+		es, err := fs.ReadDir(App(), ".")
+		if err != nil || len(es) != 1 || es[0].Name() != ".gitkeep" {
+			t.Fatalf("no index.html among %v (%v): half a build", es, err)
+		}
+		return
+	}
+	refs := regexp.MustCompile(`(?:src|href)="([^"]+)"`).FindAllStringSubmatch(string(page), -1)
+	if len(refs) < 2 {
+		t.Fatalf("the page names %v: want its script and its stylesheet", refs)
+	}
+	for _, r := range refs {
+		name, ok := strings.CutPrefix(r[1], "/next/")
+		if !ok {
+			t.Errorf("the page names %s, outside /next/", r[1])
+		} else if _, err := fs.Stat(App(), name); err != nil {
+			t.Errorf("the page names %s: %v", r[1], err)
+		}
+	}
+}

@@ -1,6 +1,45 @@
 {
+  "//": [
+    "Every version is the latest stable (2026-12-26) but these:",
+    "typescript-6 is TypeScript 6.0, for typescript-eslint alone (scripts/typescript-6.js): it waits for a typescript-eslint that accepts TypeScript 7 (8.77.0 stops below 6.1); then the alias, the script and the override go.",
+    "@solidjs/testing-library is a pre-release: it waits for the stable 1.0.0, the first for Solid 2.",
+    "@testing-library/jest-dom 7 waits for a @solidjs/vite-plugin that accepts 8 (3.0.1 names up to 7)."
+  ],
   "name": "jk-web",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/*.test.mjs" }
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "eslint . --max-warnings 0 && vitest run"
+  },
+  "dependencies": {
+    "@kobalte/core": "2.1.2",
+    "@solidjs/router": "2.0.1",
+    "@solidjs/web": "2.0.6",
+    "solid-js": "2.0.6",
+    "tailwindcss": "4.3.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@solidjs/testing-library": "1.0.0-rc.2",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@testing-library/jest-dom": "7.0.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-solid": "0.20.1",
+    "jsdom": "31.3.0",
+    "typescript": "7.1.2",
+    "typescript-6": "npm:typescript@6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "typescript-eslint": {
+      "typescript": "$typescript"
+    }
+  }
 }

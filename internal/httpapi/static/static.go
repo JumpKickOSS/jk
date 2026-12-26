@@ -27,6 +27,10 @@ import (
 // Index is the shell page served for `/` and for the fallback.
 const Index = "index.html"
 
+// NotBuilt is the answer for every page of a tree with no index.html: this jk was compiled where the
+// dashboard's own build had not run (a plain `go build` in a fresh clone).
+const NotBuilt = "This jk was built without its dashboard. Run `jk build` at the root of jk's source, which builds the dashboard and then a jk that holds it."
+
 // Policy is the shell's Content-Security-Policy. Every script, style, font and worker the
 // dashboard loads is one of its own files (the libraries ship in its vendor/ tree), so no source
 // names another origin and the dashboard works with no network. 'unsafe-eval' is Vue's runtime
@@ -108,7 +112,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		name = Index
 		if body, err = fs.ReadFile(h.fsys, name); err != nil {
-			http.NotFound(w, r)
+			http.Error(w, NotBuilt, http.StatusNotImplemented)
 			return
 		}
 	}

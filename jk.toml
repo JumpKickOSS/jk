@@ -1,0 +1,6 @@
+# jk itself as a jk workspace: the Go module, and the dashboard its binary embeds, built first.
+# packs/java/jvm is a workspace of its own, built by packs/java/assemble.sh.
+name = "jkd"
+
+[workspace]
+members = [".", "web"]
