@@ -24,8 +24,9 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
   harness, never the home the system records for the account. Where it is not set, `JK_HOME` alone
   is enough: the user's home (`~/.m2`, `~/.gradle`, caches) is then `$JK_HOME/user` for jk and all
   it starts, your tests included. With neither set, jk says so and does nothing.
-- Besides its socket, jkd serves HTTP on loopback: a dashboard (`jk web`), a REST API and MCP at
-  `/mcp`. `[daemon] http = false` in `<home>/config.toml`, `jk daemon run --no-http` or `JK_HTTP=0` turn it
+- Besides its socket, jkd serves HTTP on loopback: a dashboard, a REST API and MCP at
+  `/mcp`. `jk web` opens the dashboard with an address that signs one page in, once, within two
+  minutes. `[daemon] http = false` in `<home>/config.toml`, `jk daemon run --no-http` or `JK_HTTP=0` turn it
   off. `http-port` there fixes its port. Leave it out when a home has more than one daemon (a
   container's, or an elevated one on Windows): only one can have the port, and the others then
   serve no HTTP, as `jk status` says.
@@ -225,12 +226,11 @@ stderr.
 
 ## What is missing
 
-- Only Go and the JVM have harnesses. TypeScript/JavaScript and SQL are the next phase; Python
-  after that (`docs/roadmap.md`).
+- Go, the JVM's languages and TypeScript/JavaScript have harnesses; Python is planned
+  (`docs/roadmap.md`).
 - The IntelliJ and VS Code clients are not served by jkd (`docs/plan.md`, Phase 1).
 - `jk explain` covers past runs only; the forecast (what would run) is not done.
-- `jkx` / `jk tool run` is not available. `-p/--profile` is sent but no
-  harness applies a profile yet. `-M` is accepted and ignored.
+- `-M` is accepted and ignored.
 - `--offline` does not turn the remote cache tier off. Lock pins from `jk toolchain pin` do not
   reach Go members.
 - The core does not read the `[release]` or `[run]` lanes of `jk.toml` yet (`[dev]` is `jk dev`'s);

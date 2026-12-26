@@ -28,6 +28,7 @@ one executable, the client and the daemon it starts (`jk daemon run`). They read
 | `JK_VERSION` | A version to install (default: the latest) |
 | `JK_RELEASES_URL` | The release site (default `https://jumpkick.build/releases`) |
 | `JK_RELEASE_KEYS` | Trusted ed25519 public keys, base64, comma separated |
+| `JK_INSTALL_STALL` | `install.sh`: seconds a download may stand still before the install gives up (default 30) |
 
 What they check before installing anything: the signature on `LATEST` and on `SHA256SUMS`
 (an ed25519 SSH signature, verified with `ssh-keygen`), then the archive against `SHA256SUMS`. A

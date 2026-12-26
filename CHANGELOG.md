@@ -7,28 +7,181 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
-- **`jk image` for every language,** with no Dockerfile, Docker or JVM: a Go program, a Next.js, Nuxt or
-  SvelteKit server, and a static site (Vite, Angular) each get a small image that does not run as root.
-  It is pushed, loaded into Docker or Podman, or written to a file. The same sources give the same digest
-  on any machine (`docs/user/images.md`). Java images are built as before.
-- **`[java.image]` is split.** What every image has moves to `[image]`: `base`, `name`, `registry`, `tag`,
-  `user`, `ports`, `env`, `labels`, `platforms`, and `docker-executable`, now `engine`. A key in the old place
-  is refused with the new one named. `jk image --docker-executable` is `--engine`.
-- **A new dashboard, at the same address** (`jk web`), dark only for now. It shows projects, a run as
-  it happens with its failures, a project's files with highlighting, and the daemon's figures and
-  settings. Markdown and Mermaid diagrams are drawn in a frame that can reach nothing else; AsciiDoc
-  and Graphviz files are shown as source.
-- **The dashboard installs** as an app where the browser offers it, and an open tab moves to the new page
-  after an update of jk. Only the page's own files are cached, never an answer of the daemon or the
-  access token; an installed app opened by its icon has no token, so start it with `jk web`.
-- **The `jk` program is 30% smaller:** 48 MB, from 68, on Linux x64.
-- `POST /api/events/{stream}` and `GET /api/toolchains` are gone from the HTTP API: nothing used them.
-- **TypeScript: a JSX attribute is a use of the prop it sets,** so `jk code usages` and
-  `jk code rename` of a prop reach every place that sets it. A property with an empty name no longer
-  costs a member its exact facts.
-- **A program selected by `-m` holds the current front end.** `jk run -m`, `jk build -m` and `jk dev -m`
-  build the member whose files the program embeds, instead of taking what its last build left; its
-  tests and checks are not run for it. `jk dev` names only the members it does rebuild.
+**After installing**, in this order:
+
+- **Start with a clean home:** `jk daemon stop`, delete `~/.jk`, then run the installer. Your settings,
+  logins, trusted plugins and build history are in it: keep a copy of `~/.jk/config.toml`, then log in
+  (`jk auth login`, `jk repo login`) and trust (`jk trust plugin <jar>`) again.
+- **In each project:** name this release in `[guards] extends` of `jk-guards.toml` if it extends a
+  starter guard pack, run `jk lock`, and commit `jk-lock.toml`. Every test suite runs once more.
+- **In `jk.toml`:**
+  - Move `base`, `name`, `registry`, `tag`, `user`, `ports`, `env`, `labels`, `platforms` and
+    `referrers` from `[java.image]` to `[image]`; `docker-executable` is `engine` there.
+  - Write `[java.native] graal` as a table: `{ vendor = "graalvm-ce", version = "25" }`. The string,
+    and `graal-vendor` and `graal-version`, are refused.
+  - `[java.quarkus] version` must be 4 or later.
+  - Write a password in a plugin's table as `"env:NAME"`; one written out is refused.
+  - Delete `[java.train]`, `[java.grails] boot-version`, `submodules` of a git dependency, and `aot`,
+    `aot-runtime`, `aot-package`, `aot-config` and `aot-version` of `[java.micronaut]`. All but
+    `boot-version` did nothing.
+- **In `jk-guards.toml`:** delete rules of kind `output`, `tiers` or `test`, metrics over a jar's or
+  executable's size, coverage or lint reports, and `[guards] coverage-report`; none was ever judged. A
+  `cycles` rule with a baseline needs `jk guard freeze <rule> -W "<why>"` once.
+- **In scripts:** `jk image --docker-executable` is `--engine`; `jk code move --via` is gone; the
+  address `jk web -O jsonl` gives no longer holds the token (`-T` adds it), and a verb's diagnostic
+  there is under `diagnostic`.
+
+### The large things
+
+- **`jk image` for every language,** with no Dockerfile, Docker or JVM: a Go program, a Next.js, Nuxt
+  or SvelteKit server, and a static site (Vite, Angular) each get a small image that does not run as
+  root. It is pushed, loaded into Docker or Podman, or written to a file, and the same sources give
+  the same digest on any machine (`docs/user/images.md`).
+- **A new dashboard, at the same address** (`jk web`), dark only for now: projects, a run as it
+  happens with its failures, a project's files, read-only and highlighted, and the daemon's figures
+  and settings. It installs as an app where the browser offers it.
+- **Fewer green results that were not true.** Many inputs a build reads were missing from the cache's
+  keys; they are there now. The entries are under Builds and cache, and Tests.
+- **`jk native` finds or downloads its own GraalVM.** Your code still compiles and tests on the
+  project's JDK. Without a table jk takes GraalVM Community; Oracle's is downloaded only where
+  `jk.toml` names it.
+- **Quarkus 4, and new defaults:** Kotlin 2.5.0, Groovy 6.0.2, Scala 3.10.1, KSP 2.3.16, Gradle 9.9.4
+  and Maven 3.10.3, where a project names no version. `jk import` leaves an older Quarkus out of
+  `jk.toml` and says so.
+- **The `jk` program is a quarter smaller:** 49 MB, from 66, on Linux x64.
+
+<!-- Web install speed: its entry goes here when that work is finished. -->
+
+### Builds and cache
+
+- **Go:** an edit to `go.work`, to the `go.mod` of a sibling or replaced module, to vendored packages,
+  to a profile (`default.pgo`) or to a file `GOFLAGS` names builds again.
+- **Go programs carry no version control stamp,** since a cached one named an older commit. For the
+  stamp, set `GOFLAGS=-buildvcs=true`; jk then links on every build.
+- **Node:** an edit to a workspace package, a shared configuration file or a `tsconfig` outside the
+  package runs its build and tests again. A run of some tests no longer counts as a pass of the suite.
+- **A Maven or Gradle build that reads files outside its root runs every time,** and the notice names
+  the path.
+- A run you cancelled, or whose files changed while it ran, is not kept as a result.
+- A directory that is a symbolic link is followed, so an edit behind it counts. Writing a file again
+  with the same bytes runs nothing.
+- `jk run`, `jk build` and `jk dev` with `-m` first build the front end the program embeds. A build
+  that embeds an unbuilt or outdated front end which is no member warns, with the lines to add.
+- `install`, `publish`, `image`, `native`, `docs` and `assemble` fail when there is nothing to make.
+  They said "Build successful".
+- A result the remote cache lacked is asked for again after five minutes, and a slow transfer goes on
+  for as long as bytes move.
+- Another jk version's records go after three days without use, a git dependency's sources after 30.
+- `jk watch` and `jk dev` no longer lose an edit made as a run ends.
+
+### Java, Kotlin, Groovy and Scala
+
+- **Test fixtures:** `src/fixtures` is found by itself, in Kotlin, Groovy and Scala too. `[java.test]
+  fixtures = false` turns it off.
+- **`[java.dev-dependencies]`** are beside the program under `jk run` and `jk dev`, and in nothing
+  that ships.
+- A Java member that uses a Kotlin, Groovy or Scala member gets the runtime that member's classes
+  need.
+- `[java.test-processor-dependencies]` run on the tests alone, and `inherit = false` there is obeyed.
+- Processors see a module's resources, and generators skip build output. `[java.protobuf]
+  test-exclude` leaves files out of the test protos.
+- Null checks skip generated sources, so their packages need no exclusion.
+- `[java.application] lib-versions = false` is applied, and two jars of one file name both ship.
+- `jk assemble --minified` leaves its keep rules beside the jar and, with `obfuscate`, the map of
+  names.
+- Quarkus's `package = "uber-jar"` builds. A Grails application starts with the loader of its own
+  Spring Boot.
+- A jOOQ step gets the password `jdbc-password` names. It got none.
+- A native image is built again when its reachability metadata changes.
+- A project below a folder with a non-ASCII name builds in any locale.
+- `jk format` refuses a file that is not UTF-8. It used to damage it.
+- `jk import` reads more of a Maven or Gradle build as those tools do, and writes no path of your
+  machine. `jk skill import` tells an agent how to finish one.
+- `jk ide` no longer risks your other SDKs in IntelliJ, and `jk bsp` keeps the diagnostics of runs at
+  once apart.
+
+### Tests
+
+- **A suite fails when a test ends its JVM** (`System.exit`), and when test classes hold no test an
+  engine finds. Both were green.
+- A failed Java test names its file and line. A test JVM that dies says what it died of.
+- A test skipped by an assumption says why.
+- jk's logins reach a test only when `[test] env` or `[env]` lists them by name. A test JVM's
+  `user.home` follows `HOME`.
+- Tests run on the nearest installed JDK that fits, also when a dependency needs a newer one.
+- `jk test -T` runs JaCoCo 0.8.16, pinned by digest.
+
+### Guards and lint
+
+- `jk guard` judges what this run compiled, and names what it could not judge.
+- SpotBugs fails when it could not read a class. A misspelt `fail-on`, `spotbugs-effort` or
+  `spotbugs-threshold` is refused.
+- `[java.lint] checkstyle-includes` picks the files Checkstyle reads.
+- `jk guard freeze <rule> --accept-scope` accepts that a rule now covers less, for every rule.
+
+### Dependencies, logins and publishing
+
+- **Logins stay where they belong:** a redirect to another host gets none, a forge's token goes over
+  https only, and your AWS keys go to AWS or your `AWS_ENDPOINT_URL` alone.
+- **A login file other users can read is refused,** with the `chmod 600` to run. jk reads no login
+  from the system's keychain any more: log in again with `jk repo login`.
+- A file whose repository publishes no checksum is not taken from the next repository instead.
+- `jk update` moves a version where it is written: a shared version in the root's `jk.toml`, a
+  framework's in its table (`jk update grails`). `jk add` refuses a version the workspace shares.
+- `jk lock -F` asks every repository again. A lock covers every platform's build tools.
+- POMs mean what Maven takes them to mean: profiles, BOM order and exclusions.
+- `s3://` and `gs://` repositories take their own region, endpoint and keys. Mirrors get their logins.
+- A repository that limits requests is left alone after a restart of the daemon too.
+- Publishing to anything but http or https is refused before the build. A Central upload cut short is
+  taken up again.
+- `verify-signed = true` and unfetched git submodules are said, not passed over.
+- `jk release` works in a Go or Node project, and Ctrl-C twice no longer leaves a release half undone.
+
+### Toolchains and installing
+
+- jk asks no JDK catalogue when an installed JDK fits. Alpine gets a JDK built for musl.
+- `jk toolchain install jdk 21` installs 21 even beside a newer one, and `jk toolchain list` shows
+  which JDKs have `native-image`.
+- JDK downloads go through your JDK mirror, with its login. `JK_PACK_HOST_JDK_URL` counts in the shell
+  you run jk in.
+- A slow update resumes. `install.sh` gives up on a download that stands still (`JK_INSTALL_STALL`, 30
+  seconds), and a failed install puts the old version back.
+- `jk tool install` keeps the tool's own environment, and writes over nothing that is not its own.
+
+### Client, daemon and web
+
+- **`jk web` and `jk dev` print an address that signs one page in, once,** instead of one with the
+  daemon's token.
+- **Each container that shares your home gets a daemon of its own.** Leave `http-port` unset there.
+- A `jk.toml` that belongs to another user, above your project, is ignored with a warning.
+- `jk env` hides a secret by its name, wherever it is set. `--export` writes PowerShell on Windows,
+  and `-s` names another shell.
+- `jk new` no longer takes a `templates/` folder above the project: name its path, or set
+  `JK_TEMPLATES`.
+- Every line of `-O jsonl` has a published schema (`protocol/schema/client-output.schema.json`).
+- A live terminal no longer lists the slowest tests; `-v`, plain output and agents still do. The plain
+  marks are `x` for a failure and `!` for a warning.
+- `.env` values may have a comment after a closing quote.
+- jk's temporary files are in `~/.jk/state/tmp`, removed when the daemon ends.
+- The HTTP API serves a project's files, read-only. `POST /api/events/{stream}` and `GET
+  /api/toolchains` are gone.
+
+### For agents, and the code graph
+
+- **Every refactoring writes all its files or none.** It refuses a file that changed since, is
+  read-only or is a link, and never writes over what you save meanwhile. One cut short is undone by
+  the next.
+- `jk code signature` names arguments it no longer evaluates, or evaluates twice.
+- An answer says when uses may be missing, as for Kotlin's inline functions and constants.
+- A Kotlin or Groovy call of an inherited member through a subclass is found.
+- A type that no code uses, but a string names, is no longer called unused.
+- Routes are found through functions that wrap the call. SQL Server's `[dbo].[orders]` and `GO` are
+  read.
+- TypeScript: a JSX attribute is a use of the prop it sets, so `jk code usages` and `rename` reach it.
+- A Go file that does not parse no longer costs its package's neighbours their exact answers.
+- MCP: `build` joins a running job only when it has not begun and is the same request; a call after an
+  edit is a new one. A relative `dir` is read from the session's project. A failure's text says why.
+- Questions no longer hang during a large change, and graphs take less memory.
 
 ## 0.74.3
 
