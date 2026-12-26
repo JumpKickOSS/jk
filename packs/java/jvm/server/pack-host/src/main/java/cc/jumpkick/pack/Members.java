@@ -12,6 +12,7 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
+import cc.jumpkick.model.ReleaseSources;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.WorkspaceMerge;
@@ -764,7 +765,8 @@ final class Members {
 
     /**
      * The member-relative directories its compiles read sources from: every language's main and
-     * test roots ({@link Langs#roots}) and the {@code extra-src} entries. A {@code .java} file
+     * test roots ({@link Langs#roots}), the {@code extra-src} entries and the {@code
+     * [java.multi-release]} entries' roots. A {@code .java} file
      * under none of them (one under {@code src/test/resources}, a fixture) is never compiled, and
      * jkd's graph stops waiting for exact facts of it.
      */
@@ -774,6 +776,7 @@ final class Members {
         out.addAll(Langs.roots(m, true));
         for (String extra : m.build().build().extraSrc()) out.add(slashed(extra));
         for (String extra : m.build().build().testExtraSrc()) out.add(slashed(extra));
+        for (ReleaseSources e : m.build().build().multiRelease()) for (String src : e.src()) out.add(slashed(src));
         return new ArrayList<>(out);
     }
 
@@ -821,6 +824,23 @@ final class Members {
             }
         }
         List<Object> out = new ArrayList<>();
+        // A [java.multi-release] entry takes its includes of its root beside what the main compile
+        // takes there: a filter of its own, any of a root's filters taking a file.
+        for (ReleaseSources e : m.build().build().multiRelease()) {
+            for (String src : e.src()) {
+                String root = slashed(src);
+                if (byRoot.containsKey(root) && byRoot.get(root) == null) continue;
+                out.add(J.obj(
+                        "root",
+                        root,
+                        "ext",
+                        List.of(".java"),
+                        "include",
+                        new ArrayList<Object>(e.include()),
+                        "exclude",
+                        List.of()));
+            }
+        }
         byRoot.forEach((root, f) -> {
             if (f == null) return;
             List<Object> include = new ArrayList<>();

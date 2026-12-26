@@ -321,6 +321,28 @@ class MembersTest {
         assertThat(J.strs(filters.get(0), "include")).isEmpty();
     }
 
+    /**
+     * A [java.multi-release] entry's root is one the build compiles: its own directory, and, in the
+     * main root, the files it includes though the main compile leaves them out.
+     */
+    @Test
+    void multiReleaseRootsAreSourceRoots(@TempDir Path dir) throws Exception {
+        Files.writeString(
+                dir.resolve("jk.toml"),
+                "name = \"mr\"\n[java]\nversion = 21\ngroup = \"g\"\n"
+                        + "[java.build]\nexclude-src = [\"module-info.java\"]\n"
+                        + "[java.multi-release]\n9 = { src = \"src/main/java\", include = [\"module-info.java\"] }\n"
+                        + "11 = \"src/main/java11\"\n");
+        Files.createDirectories(dir.resolve("src/main/java/p"));
+        Map<String, Object> r =
+                new Members(() -> "s").read(J.obj("member", ".", "dir", dir.toString(), "version", "1.0"));
+        assertThat(J.strs(r, "sourceRoots")).contains("src/main/java", "src/main/java11");
+        assertThat(J.maps(r, "sourceFilters"))
+                .filteredOn(f -> "src/main/java".equals(f.get("root")))
+                .extracting(f -> J.strs(f, "include"))
+                .containsExactlyInAnyOrder(List.of("module-info.java"), List.of());
+    }
+
     /** A workspace in jkd's format: a root manifest {@code root} and member {@code lib} with {@code member}; lib read. */
     private static Members.Member readLib(Path dir, String root, String member) throws Exception {
         Files.writeString(

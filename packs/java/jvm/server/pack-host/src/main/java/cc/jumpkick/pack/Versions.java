@@ -26,7 +26,8 @@ import org.jspecify.annotations.Nullable;
  * --release} raised to the module's, against the lower releases' classes and the main classes,
  * into {@code META-INF/versions/<release>/} of the classes tree, as Maven's compiler plugin lays
  * out a multi-release build. The jar is then a multi-release jar as it is; the tests and the
- * compiles that read the tree read it as a JDK reads such a jar ({@link #classpath}).
+ * compiles that read the tree read it as a JDK reads such a jar ({@link #classpath}). Each
+ * entry's graph facts join the main compile's report ({@link GraphFacts.Session#beside}).
  */
 final class Versions {
 
@@ -103,15 +104,22 @@ final class Versions {
             Path out = scratch.resolve("versions-" + release);
             PathUtil.deleteRecursively(out);
             Files.createDirectories(out);
-            ZincJavaCompiler.Result r = ZincJavaCompiler.compileResident(new JavaCompileJob(
-                    srcs,
-                    cp,
-                    out,
-                    scratch.resolve("state-" + release),
-                    scratch.resolve("gen-" + release),
-                    at,
-                    options,
-                    processorPath));
+            ZincJavaCompiler.Result r;
+            GraphFacts.Session facts = GraphFacts.Session.beside(x, out);
+            try {
+                r = ZincJavaCompiler.compileResident(new JavaCompileJob(
+                        srcs,
+                        cp,
+                        out,
+                        scratch.resolve("state-" + release),
+                        scratch.resolve("gen-" + release),
+                        at,
+                        options,
+                        processorPath));
+                if (facts != null && r.success()) facts.passed(srcs);
+            } finally {
+                if (facts != null) facts.close();
+            }
             diags.addAll(r.diagnostics());
             if (!r.success()) return new Result(false, diags, compiled);
             compiled += r.compiledSources().size();
