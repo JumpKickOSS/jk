@@ -135,6 +135,36 @@ func (e *env) tsHostLogWith(n int) (starts []tsHostStart, checks []tsHostCheck) 
 	}
 }
 
+// proven is a refactoring's output as it reads when the TypeScript host was warm. A machine short of
+// memory has jkd ask the host for what it keeps, the errors before the change among it: the proof
+// then holds as much and says "no new error", which is right only when jkd's log has the request.
+func (e *env) proven(stdout string) string {
+	b, _ := os.ReadFile(transport.Paths(e.home).Log)
+	return provenWarm(stdout, string(b))
+}
+
+func provenWarm(stdout, log string) string {
+	if !strings.Contains(log, " gave back what it keeps warm, memory pressure ") {
+		return stdout
+	}
+	return strings.ReplaceAll(stdout, "no new error: the TypeScript host checked again", "the project type-checks: the TypeScript host checked again")
+}
+
+func TestProvenWarm(t *testing.T) {
+	const cold, warm = "Checked by JumpKick: no new error: the TypeScript host checked again the 2 files", "Checked by JumpKick: the project type-checks: the TypeScript host checked again the 2 files"
+	const pressure = `{"msg":"node host gave back what it keeps warm, memory pressure warn: 90 MB resident"}`
+	for name, c := range map[string]struct{ stdout, log, want string }{
+		"warm":                           {warm, "", warm},
+		"cold with no reason in the log": {cold, `{"msg":"node host gave back what it keeps warm, idle: 90 MB resident"}`, cold},
+		"cold after memory pressure":     {cold, pressure, warm},
+		"another answer":                 {"Not done", pressure, "Not done"},
+	} {
+		if got := provenWarm(c.stdout, c.log); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func (e *env) jkdLogTail() string {
 	b, _ := os.ReadFile(transport.Paths(e.home).Log)
 	return tail(string(b), 40)
