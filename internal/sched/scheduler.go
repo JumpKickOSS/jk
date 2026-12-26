@@ -29,6 +29,15 @@ type Config struct {
 }
 
 // Scheduler owns one resource budget and runs any number of graphs against it at once.
+//
+// What a request was granted belongs to its job's share until it is released: by the job as each
+// node ends (exchange), by withdraw for a grant whose node never started, and by leave for
+// whatever is left when the job returns. A job that stops withdraws all it waits for at once and
+// asks for nothing after, so nothing is granted to it from then on.
+//
+// Lock order: Scheduler.mu, then jobRun.mu (a grant is posted to its job's inbox under
+// Scheduler.mu). Nothing takes Scheduler.mu while it holds a jobRun.mu, and neither is held while
+// a runner, a cache or an event sink runs.
 type Scheduler struct {
 	cfg Config
 
@@ -110,9 +119,14 @@ func (s *Scheduler) join(j *jobRun) {
 	s.shares[j] = &share{seq: s.jobSeq, ready: map[int]int64{}}
 }
 
+// leave ends j's share: what it still holds or waits for goes back to the budget.
 func (s *Scheduler) leave(j *jobRun) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.dropWaiting(j)
+	for _, r := range slices.Clone(s.shares[j].held) {
+		s.releaseLocked(r)
+	}
 	delete(s.shares, j)
 	s.dispatch()
 }
@@ -146,19 +160,22 @@ func (s *Scheduler) exchange(done *request, add []*request) {
 	s.dispatch()
 }
 
-// withdraw takes r out of the queue. False when it was already granted: the grant is on its way to
-// the job, which must release it.
-func (s *Scheduler) withdraw(r *request) bool {
+// withdraw takes everything j waits for out of the queue and gives back unstarted, those of its
+// requests whose nodes had not started (granted ones among them: their grant is still in j's
+// inbox). One pass, so the room it frees goes to other jobs and never to the job that is stopping.
+func (s *Scheduler) withdraw(j *jobRun, unstarted []*request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if r.granted {
-		return false
-	}
-	if i := slices.Index(s.waiting, r); i >= 0 {
-		s.waiting = slices.Delete(s.waiting, i, i+1)
+	s.dropWaiting(j)
+	for _, r := range unstarted {
+		s.releaseLocked(r)
 	}
 	s.dispatch()
-	return true
+}
+
+// dropWaiting takes j's requests out of the queue. Under the lock.
+func (s *Scheduler) dropWaiting(j *jobRun) {
+	s.waiting = slices.DeleteFunc(s.waiting, func(r *request) bool { return r.job == j })
 }
 
 func (s *Scheduler) release(r *request) { s.exchange(r, nil) }

@@ -1,6 +1,6 @@
 import { createContext, createSignal, createStore, reconcile, type Accessor, type Store } from 'solid-js';
 import { foldEvents } from '../jobs/fold';
-import { forgetJobs, historySince, mergeRecords } from '../jobs/history';
+import { addTests, forgetJobs, historySince, mergeRecords, type TestEvent } from '../jobs/history';
 import { isJobEvent, type Run } from '../jobs/run';
 import type { JobEvent, StatusResult } from '../protocol/wire';
 import { ApiError, createApi, type Api } from './api';
@@ -45,6 +45,8 @@ export interface Dashboard {
    * the caller's to show, as the text this returns.
    */
   failed(error: unknown): string | undefined;
+  /** Reads which tests of a finished run failed: its record only counts them. */
+  readTests(record: string): Promise<void>;
   /** Ends the stream for good. */
   dispose(): void;
 }
@@ -53,6 +55,8 @@ export interface Dashboard {
 const RECORD_DELAY_MS = 500;
 /** How often a finished run's record is asked for. */
 const RECORD_TRIES = 3;
+/** The pages of a run's test results that are read, which hold more failures than a page shows. */
+const TEST_PAGES = 5;
 
 export interface DashboardOptions {
   /** Takes what went wrong with the page's own reading, to show it. */
@@ -197,6 +201,27 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
     }, RECORD_DELAY_MS);
   }
 
+  async function readTests(record: string): Promise<void> {
+    let events: TestEvent[] = [];
+    try {
+      let next: number | undefined = 0;
+      // The transcript holds the tests that failed, and of the others few: the newest are at its end.
+      for (let page = 0; next !== undefined && page < TEST_PAGES; page++) {
+        const got = await api.details(record, { types: 'test-case', tail: 400, next, maxBytes: 1 << 20 });
+        events = [...((got.events ?? []) as unknown as TestEvent[]), ...events];
+        next = got.next;
+      }
+    } catch (e) {
+      const problem = failed(e);
+      if (problem) onProblem?.(`Cannot read the failed tests: ${problem}`);
+      return;
+    }
+    setState((s) => {
+      const run = s.runs.find((r) => r.record === record);
+      if (run) addTests(run, events);
+    });
+  }
+
   /** Empties the page: what it held is of a daemon it may not show. */
   function close(why: Access) {
     stream?.stop();
@@ -279,6 +304,7 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
     },
     reload,
     failed,
+    readTests,
     dispose: () => {
       stream?.stop();
       stream = undefined;

@@ -503,10 +503,9 @@
           "type": "integer",
           "minimum": 0
         },
-        "startMs": {
-          "description": "The daemon process's start instant (Unix ms), when the OS said.",
-          "type": "integer",
-          "minimum": 0
+        "start": {
+          "description": "The daemon process's start as its OS keeps it, an opaque word, when the OS said.",
+          "type": "string"
         }
       },
       "required": [

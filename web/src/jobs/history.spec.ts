@@ -2,9 +2,9 @@ import { createStore, flush } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import type { EventOf } from '../testing/runs';
 import { job, record, runningRecord } from '../testing/runs';
-import { forgetJobs, historySince, mergeRecords, runOf, type HistoryRow } from './history';
+import { addTests, forgetJobs, historySince, mergeRecords, runOf, type HistoryRow, type TestEvent } from './history';
 import { outcomeOf } from './outcome';
-import { MAX_DIAGNOSTICS, MAX_RUNS, type Run } from './run';
+import { MAX_DIAGNOSTICS, MAX_RUNS, wantsTests, type Run } from './run';
 
 const DAEMON_START = 100;
 
@@ -292,5 +292,37 @@ describe('a daemon that went', () => {
       job(runs, 1, 'b').start();
     });
     expect(state.runs.map((r) => r.id)).toEqual(['1@b', '1@a']);
+  });
+});
+
+describe('the failed tests of a run', () => {
+  const failed: TestEvent = { member: 'core', step: 'test', result: { test: { container: ['p'], case: 'one' }, outcome: 'failed', message: 'boom' } };
+  const row = record({ status: 'failed', job: 7, begunAt: 5000, tests: { total: 1, passed: 0, failed: 1 }, members: [{ member: 'core', status: 'failed' }] });
+  const names = (run: Run | undefined) => run?.members.flatMap((m) => m.diagnostics.map((d) => d.diagnostic.test?.case));
+
+  it('stay when its record comes, which only counts them', () => {
+    const { state, merge, live } = held();
+    live((runs) => {
+      const j = job(runs);
+      j.start({ dir: '/w' });
+      j.send({ type: 'test-case', ...failed });
+      j.finish('failed');
+    });
+    merge(row);
+    expect(state.runs).toHaveLength(1);
+    expect(names(state.runs[0])).toEqual(['one']);
+    expect(wantsTests(state.runs[0] as Run)).toBe(true);
+  });
+
+  it('are read from its transcript, once', () => {
+    const { state, merge, live } = held();
+    merge(row);
+    expect(names(state.runs[0])).toEqual([]);
+    live((runs) => {
+      addTests(runs[0] as Run, [failed, { ...failed, member: 'gone' }]);
+    });
+    merge(row);
+    expect(names(state.runs[0])).toEqual(['one']);
+    expect(wantsTests(state.runs[0] as Run)).toBe(false);
   });
 });

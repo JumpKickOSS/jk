@@ -447,7 +447,7 @@ func (j *jobRun) handle(m msg) (released *request) {
 		j.startChecks()
 	case msgGranted:
 		if st.phase != waitingRes {
-			return st.req // granted after the job stopped and withdrew it
+			return nil // the job stopped since, and gave the grant back (stop)
 		}
 		j.start(m.node)
 	case msgHold:
@@ -600,8 +600,8 @@ func (j *jobRun) skipDependents(i int) {
 	}
 }
 
-// stop starts nothing more: running nodes are cancelled, waiting ones withdrawn and skipped, cache
-// checks in flight end as skipped when they answer.
+// stop starts nothing more: running nodes are cancelled, waiting ones withdrawn (with a grant that
+// came before the job read it) and skipped, cache checks in flight end as skipped when they answer.
 func (j *jobRun) stop(cause string) {
 	if j.stopping {
 		return
@@ -609,23 +609,21 @@ func (j *jobRun) stop(cause string) {
 	j.stopping = true
 	j.cause = cause
 	j.checkQueue = nil
-	j.batch = nil // never submitted: withdraw finds them waiting nowhere and they are skipped
+	j.batch = nil // never submitted
+	var unstarted []*request
+	for i := range j.nodes {
+		if j.nodes[i].phase == waitingRes {
+			unstarted = append(unstarted, j.nodes[i].req)
+		}
+	}
+	j.s.withdraw(j, unstarted)
 	for i := range j.nodes {
 		st := &j.nodes[i]
 		switch st.phase {
 		case running:
 			st.stopped = true
 			st.cancel()
-		case waitingRes:
-			if j.s.withdraw(st.req) {
-				j.skip(i, cause)
-			} else {
-				st.phase = settled // granted: the grant message releases it
-				st.status = SkippedStatus
-				st.result.Cause = cause
-				j.emit(Event{Kind: Skipped, Node: j.g.nodes[i], Cause: cause})
-			}
-		case waitingDeps:
+		case waitingRes, waitingDeps:
 			j.skip(i, cause)
 		case checking:
 			// A check that never started is settled now; a running one answers later.

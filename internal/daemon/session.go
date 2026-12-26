@@ -35,7 +35,6 @@ type session struct {
 	purpose string // "" until a hello is accepted
 	client  *protocol.ClientInfo
 	caps    protocol.ClientCapabilities
-	owned   []*Job
 	// updatesOff is the client's off switch for the background update (HelloParams.UpdatesOff).
 	updatesOff string
 }
@@ -67,20 +66,8 @@ func (d *Daemon) openSession(c net.Conn) {
 	go func() {
 		conn.Wait()
 		hello.Stop()
-		s.mu.Lock()
-		owned := s.owned
-		s.owned = nil
-		s.mu.Unlock()
-		// The connection is gone and every request on it has returned: a job it submitted (and
-		// did not detach) that still runs has nobody left to report to, whatever path its submit
-		// took out, and ends here. Every verb's jobs end with their client this way.
-		for _, j := range owned {
-			j.dropOwner()
-			if _, done := j.Outcome(); !done {
-				d.log.Info("connection closed with its job running; cancelling the job", "job", j.ID, "verb", j.Verb, "conn", conn.Err())
-				j.Cancel(errClientCancelled)
-			}
-		}
+		// Every request on the connection has returned, and with each submit the job it started
+		// (session.submit): the session leaves no job behind.
 		d.mu.Lock()
 		delete(d.sessions, s)
 		d.armIdleLocked()
@@ -284,6 +271,10 @@ func (s *session) shutdown(ctx context.Context, p protocol.ShutdownParams) (any,
 // testHookSubmitted, when set by a test, runs between a job's submit and its submitter's stream.
 var testHookSubmitted func(*Job)
 
+// submit starts a job and, unless it is detached, follows it to its end. The request owns the job
+// it started: when it returns, for whatever reason, a job not yet settled is cancelled (every
+// verb's jobs end with their client this way) and the job lets go of the session. The session
+// keeps no list of its jobs, so a connection open for weeks holds none of the settled ones.
 func (s *session) submit(ctx context.Context, conn *rpc.Conn, p protocol.SubmitParams) (any, error) {
 	var follower *rpc.Conn
 	if !p.Detach {
@@ -293,16 +284,13 @@ func (s *session) submit(ctx context.Context, conn *rpc.Conn, p protocol.SubmitP
 	if err != nil {
 		return nil, err
 	}
+	defer j.dropOwner()
 	if testHookSubmitted != nil {
 		testHookSubmitted(j)
 	}
 	if p.Detach {
-		j.dropOwner()
 		return protocol.JobOutcome{Job: j.ID, Status: protocol.JobDetached}, nil
 	}
-	s.mu.Lock()
-	s.owned = append(s.owned, j)
-	s.mu.Unlock()
 	// Cancelling the request cancels the job; its remaining events (the runner's cancelled steps,
 	// job-finished) still precede the error response, within a grace.
 	stop := make(chan struct{})

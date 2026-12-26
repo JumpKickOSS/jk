@@ -115,7 +115,7 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 			}
 			warn(CodeMemoryRetry, line)
 			continue
-		case !we.OutOfMemory && !we.Stale:
+		case !we.OutOfMemory && !we.Stale && !we.AtCap:
 			if died != nil {
 				return res, fmt.Errorf("%w (and %s before, run again on a fresh worker)", err, died.How)
 			}

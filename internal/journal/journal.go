@@ -73,9 +73,9 @@ type Options struct {
 	// recovered only once its owner is gone. Nil: every running record another journal left
 	// belongs to a dead daemon.
 	OwnerAlive func(Owner) bool
-	// ProcessStart is this process's start instant (Unix ms), recorded in each running record's
-	// owner for OwnerAlive. Zero: not recorded.
-	ProcessStart int64
+	// ProcessStart is this process's start (proc.Owner.Start), recorded in each running record's
+	// owner for OwnerAlive. Empty: not recorded.
+	ProcessStart string
 	// TestHistoryRuns is how many runs of each test case the history keeps (default 100).
 	TestHistoryRuns int
 	// StepHistoryRuns is how many runs the step history keeps per workspace (default 60).
@@ -187,7 +187,7 @@ func Open(root string, opts Options) (*Journal, error) {
 	j := &Journal{
 		root:       root,
 		opts:       opts,
-		instance:   Owner{Instance: hex.EncodeToString(id[:]), PID: os.Getpid(), StartMs: opts.ProcessStart},
+		instance:   Owner{Instance: hex.EncodeToString(id[:]), PID: os.Getpid(), Start: opts.ProcessStart},
 		workspaces: map[string]*wsState{},
 		live:       map[*Recorder]struct{}{},
 	}

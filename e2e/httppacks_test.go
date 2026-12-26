@@ -60,7 +60,7 @@ func httpHistoryRecordByID(t *testing.T, e *env) {
 	if resp, body := h.do("GET", "/api/history/"+esc, nil, true); resp.StatusCode != 200 || !strings.Contains(string(body), `"id":`+mustJSON(id)) {
 		t.Errorf("GET /api/history/%s: %d %.300s", esc, resp.StatusCode, body)
 	}
-	if resp, body := h.do("GET", "/api/history/"+esc+"/details", nil, true); resp.StatusCode != 200 || !strings.Contains(string(body), `"type":"job-started"`) {
+	if resp, body := h.do("GET", "/api/history/"+esc+"/details?types=job-started", nil, true); resp.StatusCode != 200 || !strings.Contains(string(body), `"type":"job-started"`) {
 		t.Errorf("GET /api/history/%s/details: %d %.300s", esc, resp.StatusCode, body)
 	}
 	other := url.PathEscape("99@" + ws)

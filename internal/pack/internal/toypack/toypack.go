@@ -236,7 +236,7 @@ func toyWorkers(o Options, p string) []protocol.WorkerLaunch {
 	toyc := protocol.WorkerLaunch{
 		Pool: "toyc", Argv: toycArgv(o),
 		Env:    map[string]string{"JK_TOY_ROLE": "worker", "JK_TOY_PACK": p, "JK_TOY_MIB": "${memoryMiB}"},
-		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20, OutOfMemory: &protocol.OutOfMemory{Lines: []string{outOfMemoryLine}, Limits: toyLimits}}, Concurrency: toyConcurrency(), Reuse: "warm",
+		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20, OutOfMemory: &protocol.OutOfMemory{Signals: []string{"killed"}, Lines: []string{outOfMemoryLine}, Limits: toyLimits}}, Concurrency: toyConcurrency(), Reuse: "warm",
 		Toolchain: os.Getenv("JK_TOY_WORKER_TOOLCHAIN"), // a kind: the pool runs on an install of it
 		Scope:     os.Getenv("JK_TOY_SCOPE"),            // "workspace": a process per workspace
 	}
@@ -290,7 +290,7 @@ func graphDecl() *protocol.GraphSupport {
 // extract is the toy worker's exact pass: no fragments, one info diagnostic saying where it ran
 // ("pid=<pid> budget=<MiB> cwd=<dir> member=<m> files=<n> before=<passes>", before the passes
 // this process answered earlier: what a warm program would know). A first file "needs:<MiB>" dies
-// of memory on a worker given less; "crash-once" dies the first time (as the execution's op);
+// of memory on a worker given less; "killed" and "killed-once" die of a SIGKILL; "crash-once" dies the first time (as the execution's op);
 // "sleep" waits to be cancelled; "hold:<gate>" writes <gate>.held, then answers once <gate>
 // exists; "fragments:<n>:<KiB>" answers n fragments of about KiB each.
 func extract(ctx context.Context, o Options, hello protocol.WorkerHelloParams, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
@@ -301,6 +301,9 @@ func extract(ctx context.Context, o Options, hello protocol.WorkerHelloParams, p
 			fmt.Fprintf(os.Stderr, "%s: %d MiB of %d\n", outOfMemoryLine, need, hello.MemoryBudgetBytes>>20)
 			os.Exit(3)
 		}
+	}
+	if !o.InProcess && killedNow(first) {
+		killSelf()
 	}
 	if first == "crash-once" && !o.InProcess {
 		marker := os.Getenv("JK_TOY_CRASH_ONCE")
@@ -944,6 +947,13 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				}
 				spec.Op = "compile"
 			}
+			// Op "killed": the worker dies of a SIGKILL every time; "killed-once", the first time.
+			if !o.InProcess && killedNow(spec.Op) {
+				killSelf()
+			}
+			if spec.Op == "killed-once" {
+				spec.Op = "compile"
+			}
 			switch spec.Op {
 			case "crash":
 				if !o.InProcess {
@@ -1112,6 +1122,27 @@ func liveCases(p protocol.ExecuteParams, lines string, res *protocol.ExecuteResu
 		}
 	}
 	return nil
+}
+
+// killedNow reports whether op says to die of a SIGKILL now: "killed" always, "killed-once" while
+// there is no file at JK_TOY_CRASH_ONCE, which it writes.
+func killedNow(op string) bool {
+	if op != "killed-once" {
+		return op == "killed"
+	}
+	marker := os.Getenv("JK_TOY_CRASH_ONCE")
+	if _, err := os.Stat(marker); err == nil {
+		return false
+	}
+	_ = os.WriteFile(marker, nil, 0o644)
+	return true
+}
+
+func killSelf() {
+	if p, err := os.FindProcess(os.Getpid()); err == nil {
+		_ = p.Kill()
+	}
+	select {}
 }
 
 // outOfMemoryLine is what the toy worker says when it dies of memory; its pools declare it.

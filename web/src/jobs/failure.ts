@@ -123,8 +123,7 @@ export function noteOf(report: TestReport | LocatedReport): string {
 
 /**
  * A failure's file as a path from its workspace's root, where the page's file viewer can open it;
- * undefined when it lies outside, or is a bare name, which could be any of several. A pack names a
- * file from its member's directory, or by its whole path.
+ * undefined when it lies outside. A pack names a file from its member's directory, or by its whole path.
  */
 export function workspacePath(workspace: string, member: string, file: string): string | undefined {
   const slashed = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -133,10 +132,8 @@ export function workspacePath(workspace: string, member: string, file: string): 
   if (path.startsWith('/') || /^[A-Za-z]:\//.test(path)) {
     if (!root || !path.startsWith(`${root}/`)) return undefined;
     path = path.slice(root.length + 1);
-  } else if (!path.includes('/')) {
-    return undefined;
-  } else if (member.startsWith('@')) {
-    return undefined; // a member included from outside the workspace
+  } else if (!path || member.startsWith('@')) {
+    return undefined; // no file, or a member included from outside the workspace
   } else if (member !== '.') {
     path = `${member}/${path}`;
   }

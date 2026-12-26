@@ -3,9 +3,13 @@
 package proc
 
 import (
+	"context"
+	"fmt"
 	"os/exec"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // A process a signal ended has the signal's one name on every Unix, the name a pack's
@@ -62,4 +66,83 @@ func TestGroupSignalsRefuseTheirOwnGroup(t *testing.T) {
 		t.Errorf("killTree of a group of its own: %v", err)
 	}
 	_ = cmd.Wait()
+}
+
+// Once a child is reaped its pid and its group's id may name a process of somebody else: a Stop, a
+// Kill, or the kill a Stop's grace ends in, then sends nothing, whether its output is still being
+// read (a descendant kept holds it) or it ended long ago (JK-CENFW).
+func TestNothingIsSignalledOnceTheChildIsReaped(t *testing.T) {
+	t.Parallel()
+	argv, env := helper("orphan")
+	lines := make(chan string, 8)
+	p, err := Start(context.Background(), Spec{Argv: argv, Env: env, Stdout: func(l string) { lines <- l }, KeepDescendants: true, DrainGrace: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var grandchild int
+	t.Cleanup(func() { _ = killTree(grandchild) })
+	if _, err := fmt.Sscanf(<-lines, "grandchild %d", &grandchild); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(time.Minute); syscall.Kill(p.PID(), 0) == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the child was never reaped")
+		}
+	}
+	var mu sync.Mutex
+	var sent []int
+	p.sys.mu.Lock()
+	p.sys.send = func(pid int, _ syscall.Signal) error {
+		mu.Lock()
+		defer mu.Unlock()
+		sent = append(sent, pid)
+		return nil
+	}
+	p.sys.mu.Unlock()
+	nothing := func(when string) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if len(sent) != 0 {
+			t.Errorf("%s: signals sent to %v", when, sent)
+		}
+		sent = nil
+	}
+	select {
+	case <-p.Done():
+		t.Fatal("the child's output was read to its end while a descendant holds it")
+	default:
+	}
+	p.Kill()
+	p.sys.terminate() // what Stop sends first, on a goroutine of its own
+	nothing("while its output is read")
+	if err := syscall.Kill(grandchild, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	p.Kill()
+	p.sys.terminate()
+	nothing("after it ended")
+}
+
+// What a child left running is killed, and whoever acts on its pid is told to let go of it, while
+// the pid is still the child's own.
+func TestOnExitRunsBeforeTheReap(t *testing.T) {
+	t.Parallel()
+	argv, env := helper("echo", "x")
+	var told, reaped bool
+	p, err := Start(context.Background(), Spec{Argv: argv, Env: env, OnExit: func(pid int) {
+		told, reaped = true, syscall.Kill(pid, 0) != nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if !told || reaped {
+		t.Errorf("told %v, with the child reaped already %v", told, reaped)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -286,8 +287,9 @@ func sessionOf(st StoredSession) *Session {
 }
 
 // SessionStore keeps sessions beyond the server's table (the daemon's session
-// log). Optional: without one a session lives as long as the server, and a
-// full table refuses new sessions instead of unloading idle ones.
+// log). Optional: without one a session that makes room for another is ended,
+// not set aside, and its client's next request is answered 404, which sends it
+// to initialize again (the `jk mcp` relay does so by itself).
 type SessionStore interface {
 	// Save keeps the session as it now stands.
 	Save(StoredSession)
@@ -313,7 +315,7 @@ type errFull struct {
 }
 
 func (e *errFull) Error() string {
-	return fmt.Sprintf("jk daemon is at its MCP session limit: all %d sessions are active. Close idle agents, or raise [mcp] max-sessions and restart the daemon", e.max)
+	return fmt.Sprintf("jkd is at its MCP session limit: each of its %d sessions has a call running or was used in the last %d s; close an agent, or try again in a moment", e.max, int(quietFor/time.Second))
 }
 
 const (
@@ -324,7 +326,11 @@ const (
 	quietFor = 30 * time.Second
 )
 
-// sessions is the loaded sessions, keyed by id.
+// sessions is the loaded sessions, keyed by id: the one owner of each, from
+// open to its DELETE, its expiry or its making room for another.
+//
+// Lock order: sessions.mu, then a Session's mu (or its scope's); never the
+// other way round.
 type sessions struct {
 	mu      sync.Mutex
 	live    map[string]*Session
@@ -466,14 +472,19 @@ func (t *sessions) endLocked(id string) bool {
 	return true
 }
 
-// makeRoom unloads least recently used idle stored sessions until one more
-// fits; false when the table is still full. Without a store nothing can be
-// unloaded and come back, so nothing is.
+// makeRoom makes the table fit one more session; false when it is still full.
+// Expired sessions end first: a client that went without a word never asks for
+// its session again, so nothing else would find them. Then the least recently
+// used quiet ones go: set aside in the store when there is one, else ended.
 func (t *sessions) makeRoom(now time.Time) bool {
-	for len(t.live) >= t.max {
-		if t.store == nil {
-			return false
+	if len(t.live) >= t.max && t.expiry > 0 {
+		for _, id := range slices.Clone(t.order) {
+			if t.live[id].idle(now, t.expiry) {
+				t.endLocked(id)
+			}
 		}
+	}
+	for len(t.live) >= t.max {
 		victim := ""
 		for _, id := range t.order {
 			if t.live[id].idle(now, quietFor) {
@@ -483,6 +494,10 @@ func (t *sessions) makeRoom(now time.Time) bool {
 		}
 		if victim == "" {
 			return false
+		}
+		if t.store == nil {
+			t.endLocked(victim)
+			continue
 		}
 		s := t.live[victim]
 		t.store.Save(s.stored(t.version))

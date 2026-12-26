@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -128,6 +129,11 @@ type stopper interface{ Stop() bool }
 func realAfterFunc(d time.Duration, f func()) stopper { return time.AfterFunc(d, f) }
 
 // Daemon serves the client contract on one listener.
+//
+// Lock order: admit first; then mu, a Job's mu or a session's mu, one at a time and never one
+// under another. What needs a job's or a session's state takes the list under mu, lets mu go, and
+// asks each one: a job busy with its own lock then holds up whoever asks about that job, never
+// the daemon. Under a Job's mu only the observers' and the journal's own locks are taken.
 type Daemon struct {
 	cfg      Config
 	log      *slog.Logger
@@ -136,15 +142,14 @@ type Daemon struct {
 	gate     *sched.Gate
 	selftest JobRunner
 
-	mu           sync.Mutex
-	sessions     map[*session]struct{}
-	jobs         map[int64]*Job
-	settled      []int64 // settled job ids, oldest first, for retention
-	settledBytes int64   // what the settled jobs kept hold (Job.heldBytes)
-	nextJob      int64
-	liveJobs     int
-	idleTimer    stopper
-	idleGen      int64
+	mu        sync.Mutex
+	sessions  map[*session]struct{}
+	jobs      map[int64]*Job
+	settled   []int64 // settled job ids, oldest first, for retention
+	nextJob   int64
+	liveJobs  int
+	idleTimer stopper
+	idleGen   int64
 
 	maintTimer  *time.Timer
 	maintCancel context.CancelFunc // the running pass's, nil when none runs
@@ -712,7 +717,7 @@ func (d *Daemon) run(ctx context.Context, j *Job, r JobRunner, leave func()) {
 	j.finish(out)
 	if phases.On() {
 		j.mu.Lock()
-		events, bytes := j.log.last, j.logBytes
+		events, bytes := j.log.last, j.heldBytes()
 		j.mu.Unlock()
 		phases.Mark("job.finish", finishStart)
 		phases.Mark("job", j.start, "verb", j.Verb, "events", events, "eventBytes", bytes,
@@ -759,16 +764,18 @@ func (d *Daemon) job(id int64) *Job {
 	return d.jobs[id]
 }
 
+// liveJobList is every job still running, in no order.
 func (d *Daemon) liveJobList() []*Job {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := make([]*Job, 0, d.liveJobs)
+	all := make([]*Job, 0, len(d.jobs))
 	for _, j := range d.jobs {
-		if _, live := j.summary(); live {
-			out = append(out, j)
-		}
+		all = append(all, j)
 	}
-	return out
+	d.mu.Unlock()
+	return slices.DeleteFunc(all, func(j *Job) bool {
+		_, live := j.summary()
+		return !live
+	})
 }
 
 // pingSessions pings every client that said hello; used by tests and kept for liveness checks.

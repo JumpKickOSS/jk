@@ -27,8 +27,10 @@ type peerSpec struct {
 	dir     string
 	memory  int64
 	onStart func(pid int)
-	onLine  func(line string) // stderr lines, besides the tail
-	tap     Tap
+	// killOf says who killed the process, asked once as it ends (proc.Containment.MemoryKillOf).
+	killOf func(*proc.Exit) proc.MemoryKill
+	onLine func(line string) // stderr lines, besides the tail
+	tap    Tap
 	// register adds the methods jkd serves this peer (fetch/get, fetch/put) to its mux.
 	register func(*rpc.Mux)
 }
@@ -46,6 +48,7 @@ type endpoint struct {
 	mu     sync.Mutex
 	ended  string // how it ended, once done
 	exit   *proc.Exit
+	kill   proc.MemoryKill
 	tail   []string
 	closed bool // we closed it on purpose
 }
@@ -160,10 +163,14 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 		_ = outW.Close()
 		_ = e.conn.Close()
 		cancel()
+		var kill proc.MemoryKill
+		if spec.killOf != nil {
+			kill = spec.killOf(exit)
+		}
 		e.mu.Lock()
-		e.exit = exit
+		e.exit, e.kill = exit, kill
 		e.mu.Unlock()
-		e.finish(describeExit(exit, werr))
+		e.finish(describeExit(exit, kill, werr))
 	}()
 	return e, nil
 }
@@ -263,9 +270,6 @@ func (e *endpoint) gone() string {
 // memoryDeath reads how the peer, gone, died by spec (readMemoryDeath). One we closed on purpose
 // did not die of memory.
 func (e *endpoint) memoryDeath(spec *protocol.OutOfMemory) memoryDeath {
-	if spec == nil {
-		return memoryDeath{}
-	}
 	select {
 	case <-e.done:
 	case <-time.After(3 * time.Second):
@@ -276,7 +280,7 @@ func (e *endpoint) memoryDeath(spec *protocol.OutOfMemory) memoryDeath {
 	if e.closed {
 		return memoryDeath{}
 	}
-	return readMemoryDeath(spec, e.exit, e.tail)
+	return readMemoryDeath(spec, e.exit, e.kill, e.tail)
 }
 
 // truncateLine bounds a line kept in a tail.
@@ -288,12 +292,14 @@ func truncateLine(line string) string {
 	return line
 }
 
-func describeExit(x *proc.Exit, err error) string {
+func describeExit(x *proc.Exit, kill proc.MemoryKill, err error) string {
 	switch {
 	case err != nil:
 		return "failed: " + err.Error()
 	case x == nil:
 		return "exited"
+	case kill.Cause != proc.KillUnknown:
+		return kill.String()
 	case x.Signal != "":
 		return "was " + x.Signal
 	default:

@@ -94,14 +94,22 @@ type HistoryQuery struct {
 	Limit  int    // at most this many (the server clamps it to 1..500, default 200)
 }
 
+// DetailsQuery selects a page of a run's transcript, counted from its newest event.
+type DetailsQuery struct {
+	Types    []string // event types; empty for the journal's own default, "*" for every one
+	Tail     int      // at most this many events; 0 for the journal's own default and limit
+	Next     int      // how many of the newest matching events to pass over
+	MaxBytes int      // budget for the events answered; 0 for the journal's own default
+}
+
 // History reads the journal: build records and their details transcripts.
 type History interface {
 	// History returns a JSON array of build records, newest first.
 	History(ctx context.Context, q HistoryQuery) (json.RawMessage, error)
 	// Record returns one build record by id (or build number as text). Unknown is code -32009.
 	Record(ctx context.Context, id string) (json.RawMessage, error)
-	// Details returns a record's details transcript and its media type (JSON lines, text).
-	Details(ctx context.Context, id string) (contentType string, body []byte, err error)
+	// Details returns a page of a record's details transcript (HistoryDetailsResult).
+	Details(ctx context.Context, id string, q DetailsQuery) (json.RawMessage, error)
 }
 
 // Config returns the effective machine configuration for the dashboard's Configuration panel:

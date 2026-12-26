@@ -132,7 +132,7 @@ func TestReadMemoryDeath(t *testing.T) {
 		{"another death", spec, &proc.Exit{Code: 1}, []string{"error: cannot find symbol"}, false, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			d := readMemoryDeath(tt.spec, tt.exit, tt.tail)
+			d := readMemoryDeath(tt.spec, tt.exit, proc.MemoryKill{}, tt.tail)
 			got := ""
 			if d.limit != nil {
 				got = d.limit.Name
@@ -141,6 +141,34 @@ func TestReadMemoryDeath(t *testing.T) {
 				t.Errorf("ceiling %v limit %q, want %v %q", d.ceiling, got, tt.ceiling, tt.limit)
 			}
 		})
+	}
+}
+
+// Who sent a SIGKILL decides what it says of the ceiling: one nobody can tell reads as the pack
+// declares it, one at the cap is never retried, and one that came of something else than the
+// process's own memory is no death of its ceiling, unless its own last words say so.
+func TestReadMemoryDeathOfAKill(t *testing.T) {
+	spec := &protocol.OutOfMemory{Signals: []string{"killed"}, Lines: []string{"out of memory"}}
+	exit := &proc.Exit{Code: -1, Signal: "killed"}
+	for _, tt := range []struct {
+		name string
+		spec *protocol.OutOfMemory
+		kill proc.KillCause
+		tail []string
+		want memoryDeath
+	}{
+		{"not known", spec, proc.KillUnknown, nil, memoryDeath{ceiling: true}},
+		{"at its cap", spec, proc.KillAtCap, nil, memoryDeath{atCap: true}},
+		{"at its cap, saying it ran out", spec, proc.KillAtCap, []string{"out of memory"}, memoryDeath{atCap: true}},
+		{"at its cap, with nothing declared", nil, proc.KillAtCap, nil, memoryDeath{atCap: true}},
+		{"the host ran out", spec, proc.KillByKernel, nil, memoryDeath{killed: true}},
+		{"somebody's kill", spec, proc.KillOutside, nil, memoryDeath{killed: true}},
+		{"killed as it ran out", spec, proc.KillByKernel, []string{"out of memory"}, memoryDeath{ceiling: true, killed: true}},
+		{"the signal not declared", &protocol.OutOfMemory{}, proc.KillByKernel, nil, memoryDeath{}},
+	} {
+		if got := readMemoryDeath(tt.spec, exit, proc.MemoryKill{Cause: tt.kill}, tt.tail); got != tt.want {
+			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
+		}
 	}
 }
 

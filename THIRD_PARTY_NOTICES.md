@@ -47,6 +47,14 @@ The packages that code of the dashboard at `/next/` (`web/src`) comes from, with
 | @internationalized/number | 3.6.10 | Apache-2.0 | https://registry.npmjs.org/@internationalized/number/-/number-3.6.10.tgz |
 | @kobalte/core | 2.1.2 | MIT | https://registry.npmjs.org/@kobalte/core/-/core-2.1.2.tgz |
 | @kobalte/utils | 2.0.1 | MIT | https://registry.npmjs.org/@kobalte/utils/-/utils-2.0.1.tgz |
+| @shikijs/core | 4.8.2 | MIT | https://registry.npmjs.org/@shikijs/core/-/core-4.8.2.tgz |
+| @shikijs/engine-javascript | 4.8.2 | MIT | https://registry.npmjs.org/@shikijs/engine-javascript/-/engine-javascript-4.8.2.tgz |
+| @shikijs/engine-oniguruma | 4.8.2 | MIT | https://registry.npmjs.org/@shikijs/engine-oniguruma/-/engine-oniguruma-4.8.2.tgz |
+| @shikijs/langs | 4.8.2 | MIT | https://registry.npmjs.org/@shikijs/langs/-/langs-4.8.2.tgz |
+| @shikijs/primitive | 4.8.2 | MIT | https://registry.npmjs.org/@shikijs/primitive/-/primitive-4.8.2.tgz |
+| @shikijs/themes | 4.8.2 | MIT | https://registry.npmjs.org/@shikijs/themes/-/themes-4.8.2.tgz |
+| @shikijs/types | 4.8.2 | MIT | https://registry.npmjs.org/@shikijs/types/-/types-4.8.2.tgz |
+| @shikijs/vscode-textmate | 10.1.0 | MIT | https://registry.npmjs.org/@shikijs/vscode-textmate/-/vscode-textmate-10.1.0.tgz |
 | @solid-primitives/a11y | 1.0.1 | MIT | https://registry.npmjs.org/@solid-primitives/a11y/-/a11y-1.0.1.tgz |
 | @solid-primitives/controlled-signal | 1.0.0 | MIT | https://registry.npmjs.org/@solid-primitives/controlled-signal/-/controlled-signal-1.0.0.tgz |
 | @solid-primitives/drag-drop | 0.1.1 | MIT | https://registry.npmjs.org/@solid-primitives/drag-drop/-/drag-drop-0.1.1.tgz |
@@ -74,14 +82,52 @@ The packages that code of the dashboard at `/next/` (`web/src`) comes from, with
 | @solidjs/signals | 2.0.6 | MIT | https://registry.npmjs.org/@solidjs/signals/-/signals-2.0.6.tgz |
 | @solidjs/web | 2.0.6 | MIT | https://registry.npmjs.org/@solidjs/web/-/web-2.0.6.tgz |
 | @swc/helpers | 0.5.24 | Apache-2.0 | https://registry.npmjs.org/@swc/helpers/-/helpers-0.5.24.tgz |
+| @tanstack/virtual-core | 3.22.2 | MIT | https://registry.npmjs.org/@tanstack/virtual-core/-/virtual-core-3.22.2.tgz |
+| @types/hast | 3.0.5 | MIT | https://registry.npmjs.org/@types/hast/-/hast-3.0.5.tgz |
+| @types/mdast | 4.0.4 | MIT | https://registry.npmjs.org/@types/mdast/-/mdast-4.0.4.tgz |
+| @types/unist | 3.0.3 | MIT | https://registry.npmjs.org/@types/unist/-/unist-3.0.3.tgz |
+| @ungap/structured-clone | 1.4.1 | ISC | https://registry.npmjs.org/@ungap/structured-clone/-/structured-clone-1.4.1.tgz |
+| ccount | 2.0.1 | MIT | https://registry.npmjs.org/ccount/-/ccount-2.0.1.tgz |
+| character-entities-html4 | 2.1.0 | MIT | https://registry.npmjs.org/character-entities-html4/-/character-entities-html4-2.1.0.tgz |
+| character-entities-legacy | 3.0.0 | MIT | https://registry.npmjs.org/character-entities-legacy/-/character-entities-legacy-3.0.0.tgz |
+| comma-separated-tokens | 2.0.3 | MIT | https://registry.npmjs.org/comma-separated-tokens/-/comma-separated-tokens-2.0.3.tgz |
 | csstype | 3.2.4 | MIT | https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz |
+| dequal | 2.0.3 | MIT | https://registry.npmjs.org/dequal/-/dequal-2.0.3.tgz |
+| devlop | 1.1.0 | MIT | https://registry.npmjs.org/devlop/-/devlop-1.1.0.tgz |
+| hast-util-to-html | 9.0.7 | MIT | https://registry.npmjs.org/hast-util-to-html/-/hast-util-to-html-9.0.7.tgz |
+| hast-util-whitespace | 3.0.0 | MIT | https://registry.npmjs.org/hast-util-whitespace/-/hast-util-whitespace-3.0.0.tgz |
+| html-void-elements | 3.0.0 | MIT | https://registry.npmjs.org/html-void-elements/-/html-void-elements-3.0.0.tgz |
+| mdast-util-to-hast | 13.2.2 | MIT | https://registry.npmjs.org/mdast-util-to-hast/-/mdast-util-to-hast-13.2.2.tgz |
+| micromark-util-character | 2.1.1 | MIT | https://registry.npmjs.org/micromark-util-character/-/micromark-util-character-2.1.1.tgz |
+| micromark-util-encode | 2.0.1 | MIT | https://registry.npmjs.org/micromark-util-encode/-/micromark-util-encode-2.0.1.tgz |
+| micromark-util-sanitize-uri | 2.0.1 | MIT | https://registry.npmjs.org/micromark-util-sanitize-uri/-/micromark-util-sanitize-uri-2.0.1.tgz |
+| micromark-util-symbol | 2.0.1 | MIT | https://registry.npmjs.org/micromark-util-symbol/-/micromark-util-symbol-2.0.1.tgz |
+| micromark-util-types | 2.0.3 | MIT | https://registry.npmjs.org/micromark-util-types/-/micromark-util-types-2.0.3.tgz |
+| oniguruma-parser | 0.12.2 | MIT | https://registry.npmjs.org/oniguruma-parser/-/oniguruma-parser-0.12.2.tgz |
+| oniguruma-to-es | 4.3.6 | MIT | https://registry.npmjs.org/oniguruma-to-es/-/oniguruma-to-es-4.3.6.tgz |
+| property-information | 7.2.0 | MIT | https://registry.npmjs.org/property-information/-/property-information-7.2.0.tgz |
+| regex-recursion | 6.0.2 | MIT | https://registry.npmjs.org/regex-recursion/-/regex-recursion-6.0.2.tgz |
+| regex-utilities | 2.3.0 | MIT | https://registry.npmjs.org/regex-utilities/-/regex-utilities-2.3.0.tgz |
+| regex | 6.1.0 | MIT | https://registry.npmjs.org/regex/-/regex-6.1.0.tgz |
 | rolldown | 1.6.0 | MIT | https://registry.npmjs.org/rolldown/-/rolldown-1.6.0.tgz |
 | seroval-plugins | 1.9.2 | MIT | https://registry.npmjs.org/seroval-plugins/-/seroval-plugins-1.9.2.tgz |
 | seroval | 1.9.9 | MIT | https://registry.npmjs.org/seroval/-/seroval-1.9.9.tgz |
+| shiki | 4.8.2 | MIT | https://registry.npmjs.org/shiki/-/shiki-4.8.2.tgz |
 | solid-js | 2.0.6 | MIT | https://registry.npmjs.org/solid-js/-/solid-js-2.0.6.tgz |
 | solid-sonner | 1.0.0 | MIT | https://registry.npmjs.org/solid-sonner/-/solid-sonner-1.0.0.tgz |
+| space-separated-tokens | 2.0.2 | MIT | https://registry.npmjs.org/space-separated-tokens/-/space-separated-tokens-2.0.2.tgz |
+| stringify-entities | 4.0.5 | MIT | https://registry.npmjs.org/stringify-entities/-/stringify-entities-4.0.5.tgz |
 | tailwindcss | 4.3.5 | MIT | https://registry.npmjs.org/tailwindcss/-/tailwindcss-4.3.5.tgz |
+| trim-lines | 3.0.1 | MIT | https://registry.npmjs.org/trim-lines/-/trim-lines-3.0.1.tgz |
+| unist-util-is | 6.0.1 | MIT | https://registry.npmjs.org/unist-util-is/-/unist-util-is-6.0.1.tgz |
+| unist-util-position | 5.0.0 | MIT | https://registry.npmjs.org/unist-util-position/-/unist-util-position-5.0.0.tgz |
+| unist-util-stringify-position | 4.0.0 | MIT | https://registry.npmjs.org/unist-util-stringify-position/-/unist-util-stringify-position-4.0.0.tgz |
+| unist-util-visit-parents | 6.1.0 | MIT | https://registry.npmjs.org/unist-util-visit-parents/-/unist-util-visit-parents-6.1.0.tgz |
+| unist-util-visit | 5.2.0 | MIT | https://registry.npmjs.org/unist-util-visit/-/unist-util-visit-5.2.0.tgz |
+| vfile-message | 4.0.4 | MIT | https://registry.npmjs.org/vfile-message/-/vfile-message-4.0.4.tgz |
+| vfile | 6.0.3 | MIT | https://registry.npmjs.org/vfile/-/vfile-6.0.3.tgz |
 | vite | 8.4.6 | MIT | https://registry.npmjs.org/vite/-/vite-8.4.6.tgz |
+| zwitch | 2.0.4 | MIT | https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz |
 
 ## WebAssembly modules embedded in jkd
 
@@ -8468,6 +8514,87 @@ SOFTWARE.
 
 `LICENSE.md`: the same text as @kobalte/core 2.1.2 `LICENSE.md`.
 
+### @shikijs/core 4.8.2
+
+`LICENSE`:
+
+``` text
+MIT License
+
+Copyright (c) 2021 Pine Wu
+Copyright (c) 2023 Anthony Fu <https://github.com/antfu>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### @shikijs/engine-javascript 4.8.2
+
+`LICENSE`: the same text as @shikijs/core 4.8.2 `LICENSE`.
+
+### @shikijs/engine-oniguruma 4.8.2
+
+`LICENSE`: the same text as @shikijs/core 4.8.2 `LICENSE`.
+
+### @shikijs/langs 4.8.2
+
+`LICENSE`: the same text as @shikijs/core 4.8.2 `LICENSE`.
+
+### @shikijs/primitive 4.8.2
+
+`LICENSE`: the same text as @shikijs/core 4.8.2 `LICENSE`.
+
+### @shikijs/themes 4.8.2
+
+`LICENSE`: the same text as @shikijs/core 4.8.2 `LICENSE`.
+
+### @shikijs/types 4.8.2
+
+`LICENSE`: the same text as @shikijs/core 4.8.2 `LICENSE`.
+
+### @shikijs/vscode-textmate 10.1.0
+
+`LICENSE.md`:
+
+``` text
+The MIT License (MIT)
+
+Copyright (c) Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### @solid-primitives/a11y 1.0.1
 
 `LICENSE`:
@@ -9170,6 +9297,158 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
+### @tanstack/virtual-core 3.22.2
+
+`LICENSE`:
+
+``` text
+MIT License
+
+Copyright (c) 2021-present Tanner Linsley
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### @types/hast 3.0.5
+
+`LICENSE`:
+
+``` text
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
+
+### @types/mdast 4.0.4
+
+`LICENSE`: the same text as @types/hast 3.0.5 `LICENSE`.
+
+### @types/unist 3.0.3
+
+`LICENSE`: the same text as @types/hast 3.0.5 `LICENSE`.
+
+### @ungap/structured-clone 1.4.1
+
+`LICENSE`:
+
+``` text
+ISC License
+
+Copyright (c) 2021, Andrea Giammarchi, @WebReflection
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE
+OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+```
+
+### ccount 2.0.1
+
+`license`:
+
+``` text
+(The MIT License)
+
+Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### character-entities-html4 2.1.0
+
+`license`: the same text as ccount 2.0.1 `license`.
+
+### character-entities-legacy 3.0.0
+
+`license`: the same text as ccount 2.0.1 `license`.
+
+### comma-separated-tokens 2.0.3
+
+`license`:
+
+``` text
+(The MIT License)
+
+Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ### csstype 3.2.4
 
 `LICENSE`:
@@ -9195,6 +9474,269 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### dequal 2.0.3
+
+`license`:
+
+``` text
+The MIT License (MIT)
+
+Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### devlop 1.1.0
+
+`license`:
+
+``` text
+(The MIT License)
+
+Copyright (c) 2023 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### hast-util-to-html 9.0.7
+
+`license`:
+
+``` text
+(The MIT License)
+
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### hast-util-whitespace 3.0.0
+
+`license`: the same text as comma-separated-tokens 2.0.3 `license`.
+
+### html-void-elements 3.0.0
+
+`license`: the same text as comma-separated-tokens 2.0.3 `license`.
+
+### mdast-util-to-hast 13.2.2
+
+`license`: the same text as hast-util-to-html 9.0.7 `license`.
+
+### micromark-util-character 2.1.1
+
+`license`: the same text as hast-util-to-html 9.0.7 `license`.
+
+### micromark-util-encode 2.0.1
+
+`license`: the same text as hast-util-to-html 9.0.7 `license`.
+
+### micromark-util-sanitize-uri 2.0.1
+
+`license`: the same text as hast-util-to-html 9.0.7 `license`.
+
+### micromark-util-symbol 2.0.1
+
+`license`: the same text as hast-util-to-html 9.0.7 `license`.
+
+### micromark-util-types 2.0.3
+
+`license`: the same text as hast-util-to-html 9.0.7 `license`.
+
+### oniguruma-parser 0.12.2
+
+`LICENSE`:
+
+``` text
+MIT License
+
+Copyright (c) 2025-2026 Steven Levithan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### oniguruma-to-es 4.3.6
+
+`LICENSE`:
+
+``` text
+MIT License
+
+Copyright (c) 2024-2026 Steven Levithan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### property-information 7.2.0
+
+`license`:
+
+``` text
+(The MIT License)
+
+Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### regex-recursion 6.0.2
+
+`LICENSE`:
+
+``` text
+MIT License
+
+Copyright (c) 2025 Steven Levithan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### regex-utilities 2.3.0
+
+`LICENSE`:
+
+``` text
+MIT License
+
+Copyright (c) 2024 Steven Levithan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### regex 6.1.0
+
+`LICENSE`: the same text as regex-recursion 6.0.2 `LICENSE`.
 
 ### rolldown 1.6.0
 
@@ -9246,6 +9788,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 `LICENSE`: the same text as seroval-plugins 1.9.2 `LICENSE`.
 
+### shiki 4.8.2
+
+`LICENSE`: the same text as @shikijs/core 4.8.2 `LICENSE`.
+
 ### solid-js 2.0.6
 
 `LICENSE`: the same text as @solidjs/web 2.0.6 `LICENSE`.
@@ -9278,6 +9824,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### space-separated-tokens 2.0.2
+
+`license`: the same text as comma-separated-tokens 2.0.3 `license`.
+
+### stringify-entities 4.0.5
+
+`license`: the same text as property-information 7.2.0 `license`.
+
 ### tailwindcss 4.3.5
 
 `LICENSE`:
@@ -9304,6 +9858,112 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### trim-lines 3.0.1
+
+`license`:
+
+``` text
+(The MIT License)
+
+Copyright (c) 2015 Titus Wormer <mailto:tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### unist-util-is 6.0.1
+
+`license`:
+
+``` text
+(The MIT license)
+
+Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### unist-util-position 5.0.0
+
+`license`: the same text as ccount 2.0.1 `license`.
+
+### unist-util-stringify-position 4.0.0
+
+`license`: the same text as comma-separated-tokens 2.0.3 `license`.
+
+### unist-util-visit-parents 6.1.0
+
+`license`: the same text as hast-util-to-html 9.0.7 `license`.
+
+### unist-util-visit 5.2.0
+
+`license`: the same text as hast-util-to-html 9.0.7 `license`.
+
+### vfile-message 4.0.4
+
+`license`: the same text as hast-util-to-html 9.0.7 `license`.
+
+### vfile 6.0.3
+
+`license`:
+
+``` text
+(The MIT License)
+
+Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 ### vite 8.4.6
@@ -11602,6 +12262,10 @@ Repository: https://github.com/sveltejs/zimmerframe
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 ```
+
+### zwitch 2.0.4
+
+`license`: the same text as comma-separated-tokens 2.0.3 `license`.
 
 ### libpg_query 18.1.0
 

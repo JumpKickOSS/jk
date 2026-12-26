@@ -3,6 +3,7 @@ import type {
   CancelResult,
   ControlResult,
   DaemonIdentity,
+  HistoryDetailsResult,
   JobOutcome,
   ProjectInfo,
   StatusResult,
@@ -37,6 +38,31 @@ export interface ConfigResult {
   rows: { key: string; default: string; value: string; overridden: boolean }[];
 }
 
+/** `GET /api/project/tree`: one directory of a workspace's files, by name. */
+export interface TreeResult {
+  path: string;
+  entries: { name: string; dir?: boolean; size?: number }[];
+  /** There are more than the daemon lists. */
+  truncated?: boolean;
+}
+
+/** `GET /api/project/file`: a file as text. */
+export interface FileResult {
+  path: string;
+  size: number;
+  modifiedAt: number;
+  encoding: string;
+  content: string;
+}
+
+/** Which events of a run's transcript to read: `tail` of them, before the newest `next`. */
+export interface DetailsQuery {
+  types: string;
+  tail: number;
+  next: number;
+  maxBytes?: number;
+}
+
 /** Which runs of the history to read. */
 export interface HistoryQuery {
   dir?: string;
@@ -61,7 +87,11 @@ export interface Api {
   identity(): Promise<DaemonIdentity>;
   history(query?: HistoryQuery): Promise<HistoryRow[]>;
   record(id: string): Promise<HistoryRow>;
+  details(id: string, query: DetailsQuery): Promise<HistoryDetailsResult>;
   project(dir: string): Promise<ProjectInfo>;
+  /** The files of a workspace the history has a run of; `path` is relative to it, '' for its root. */
+  tree(dir: string, path: string): Promise<TreeResult>;
+  file(dir: string, path: string): Promise<FileResult>;
   config(): Promise<ConfigResult>;
   submit(params: Pick<SubmitParams, 'verb' | 'dir'> & Partial<SubmitParams>): Promise<JobOutcome>;
   cancel(job: number): Promise<CancelResult>;
@@ -135,7 +165,10 @@ export function createApi({ token: first = '', onEpoch }: ApiOptions = {}): Api 
     identity: () => get('/api/identity'),
     history: (query = {}) => get(`/api/history${queryString({ ...query })}`),
     record: (id) => get(`/api/history/${encodeURIComponent(id)}`),
+    details: (id, query) => get(`/api/history/${encodeURIComponent(id)}/details${queryString({ ...query })}`),
     project: (dir) => get(`/api/project${queryString({ dir })}`),
+    tree: (dir, path) => get(`/api/project/tree${queryString({ dir, path: path || undefined })}`),
+    file: (dir, path) => get(`/api/project/file${queryString({ dir, path })}`),
     config: () => get('/api/config'),
     submit: (params) => post('/api/jobs', params),
     cancel: (job) => post(`/api/jobs/${job}/cancel`),

@@ -195,11 +195,11 @@ func (f *fakeBackend) Record(ctx context.Context, id string) (json.RawMessage, e
 	return json.Marshal(map[string]string{"id": id})
 }
 
-func (f *fakeBackend) Details(ctx context.Context, id string) (string, []byte, error) {
+func (f *fakeBackend) Details(ctx context.Context, id string, q DetailsQuery) (json.RawMessage, error) {
 	if err := f.record("details:"+id, nil); err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	return "application/x-ndjson", []byte("{\"line\":1}\n"), nil
+	return json.Marshal(map[string]any{"count": 1, "asked": q})
 }
 
 func (f *fakeBackend) Config(ctx context.Context) (json.RawMessage, error) {

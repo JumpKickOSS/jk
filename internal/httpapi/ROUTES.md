@@ -47,7 +47,7 @@ Errors are `{"error": "<message>", "code": <JSON-RPC code>, "data"?: …}`. Code
 | `GET /api/project/file/raw?dir=&path=` | a file's bytes, at most 32 MiB | — | `GET /api/project/file/raw` |
 | `GET /api/history?dir=&before=&since=&limit=` | JSON array of build records, newest first (limit 1..500, default 200) | — (journal) | `GET /api/history` |
 | `GET /api/history/{id}` | one build record; `{id}` is the record's `id` from `GET /api/history`, `<build>@<absolute workspace>`, escaped as one segment (`/` as `%2F`); another shape is **400** | — | `GET /api/history?id=` |
-| `GET /api/history/{id}/details` | the details transcript, the daemon's media type; `{id}` as above | — | `GET /api/history/artifact` (by name) |
+| `GET /api/history/{id}/details?types=&tail=&next=&maxBytes=` | a page of the details transcript, `HistoryDetailsResult`: `types` is a comma-separated list (`*` for all), `next` counts the matching events passed over from the newest; at most 400 events and 1 MiB; `{id}` as above | `history/details` | `GET /api/history/artifact` (by name) |
 | `GET /api/config` | `{path, parseError?, rows: [{key, default, value, overridden}]}` | — | `GET /api/config` |
 | `GET /api/toolchains` | the toolchain store's listing | — | none (Java: `jk jdk` on the socket) |
 | any other `/api/…` | token first, then **405** + `Allow` when another method routes there, else **404** | — | `ApiRouter` |

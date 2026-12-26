@@ -999,6 +999,7 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 			g.Watch(pid)
 			m.cfg.Containment.Contain(pid, proc.WorkerCap(mem, m.cfg.Leases.CapacityBytes()), spec.label)
 		}
+		spec.killOf = m.killOf
 		spec.onLine = func(line string) { m.logf("%s: %s", p.label(), line) }
 	}
 	ep, err := startEndpoint(spec, mux, m.logf)

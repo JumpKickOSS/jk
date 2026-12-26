@@ -1,4 +1,4 @@
-import type { Diagnostic, JobEvent, JobStatus, TestTotals } from '../protocol/wire';
+import type { Diagnostic, JobEvent, JobStatus, TestResult, TestTotals } from '../protocol/wire';
 
 /** How a step stands. `skipped` did no work. */
 export type StepState = 'running' | 'success' | 'skipped' | 'failed' | 'cancelled';
@@ -115,7 +115,12 @@ export interface Run {
   transfers?: Transfers;
   /** The console's last lines, while it runs. */
   output: OutputLine[];
+  /** Finished: the console lines its transcript holds, and those it had no room for. */
+  outputLines?: number;
+  outputDropped?: number;
   tests?: TestTotals;
+  /** Its failed tests are all read: its record counts them, and its transcript names them. */
+  testsRead?: boolean;
   /** The newest event folded, by the job's own count: an event a reconnect repeats is not folded twice. */
   seq: number;
   /** The same for its progress and estimate, which a snapshot sends after events that are newer. */
@@ -144,8 +149,38 @@ export function addDiagnostic(member: MemberRun, step: string, diagnostic: Diagn
   const sort = diagnostic.test ? 'test' : 'other';
   let held = 0;
   for (const d of member.diagnostics) if (!d.diagnostic.test === !diagnostic.test) held++;
-  if (held < MAX_DIAGNOSTICS[sort]) member.diagnostics.push({ id: member.diagnostics.length, step, diagnostic });
+  const id = (member.diagnostics.at(-1)?.id ?? -1) + 1;
+  if (held < MAX_DIAGNOSTICS[sort]) member.diagnostics.push({ id, step, diagnostic });
 }
+
+/**
+ * Takes one test's result. A failure is one of the member's errors, until the test passes when it
+ * is run again; a pack may have reported it as an error too, and that one stands.
+ */
+export function addTestResult(member: MemberRun, step: string, result: TestResult): void {
+  const same = (d: Diagnostic) => JSON.stringify(d.test) === JSON.stringify(result.test);
+  const failed = result.outcome === 'failed' || result.outcome === 'aborted';
+  const held = member.diagnostics.findIndex((d) => d.diagnostic.test && same(d.diagnostic));
+  if (held >= 0) {
+    if (!failed) member.diagnostics.splice(held, 1);
+    return;
+  }
+  if (!failed) return;
+  const { test, exception, location, stack } = result;
+  const message = result.message || result.output?.split('\n').find((l) => l.trim())?.trim() || '';
+  addDiagnostic(member, step, {
+    severity: 'error',
+    message,
+    test,
+    ...(exception && { exception }),
+    ...(location && { location }),
+    ...(stack && { stack }),
+  });
+}
+
+/** Whether the page has yet to read which tests of a finished run failed. */
+export const wantsTests = (run: Run): boolean =>
+  run.state === 'finished' && run.record !== undefined && !run.testsRead && (run.tests?.failed ?? 0) + (run.tests?.aborted ?? 0) > 0;
 
 /**
  * A step's state from the wire's word for it: an event's, or a record's (which also has `running`

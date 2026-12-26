@@ -6,17 +6,18 @@ import (
 	"jumpkick.build/jk/internal/proc"
 )
 
-// procEntry is one process of the process table: its pid, parent, executable name and creation
-// time (zero when unknown).
+// procEntry is one process of the process table: its pid, parent, executable name, creation time
+// (zero when unknown) and start (proc.Owner.Start).
 type procEntry struct {
 	pid, ppid int
 	comm      string
 	created   time.Time
+	start     string
 }
 
 // owner names the process this entry read, so a pid reused since is not taken for it.
 func (p procEntry) owner() proc.Owner {
-	return proc.Owner{PID: p.pid, StartMillis: p.created.UnixMilli()}
+	return proc.Owner{PID: p.pid, Start: p.start}
 }
 
 // descendants are the processes below pid (none where processTable reads nothing), by the

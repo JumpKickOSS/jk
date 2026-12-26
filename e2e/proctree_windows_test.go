@@ -24,7 +24,7 @@ func processTable() ([]procEntry, time.Time) {
 	var rows []procEntry
 	for err = windows.Process32First(h, &e); err == nil; err = windows.Process32Next(h, &e) {
 		created, _ := proc.ProcessStart(int(e.ProcessID))
-		rows = append(rows, procEntry{pid: int(e.ProcessID), ppid: int(e.ParentProcessID), comm: windows.UTF16ToString(e.ExeFile[:]), created: created})
+		rows = append(rows, procEntry{pid: int(e.ProcessID), ppid: int(e.ParentProcessID), comm: windows.UTF16ToString(e.ExeFile[:]), created: created, start: proc.OwnerOf(int(e.ProcessID)).Start})
 	}
 	return rows, taken
 }

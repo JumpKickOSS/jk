@@ -22,6 +22,8 @@
 @theme {
   --color-*: initial;
   /* Surfaces, from the page up. */
+  --color-black: #000;
+  --color-white: #fff;
   --color-canvas: #090c11;
   --color-bar: #0a0d11;
   --color-console: #0b1116;
@@ -43,11 +45,19 @@
   --color-error: #ff3366;
   --color-run: #3d9bff;
   --color-run-deep: #124a8c;
+  --color-run-line: #5ab0ff;
+  --color-run-text: #d6ecff;
   --color-warn: #ffb800;
   /* What can be acted on, and code in prose. */
   --color-neon: #00f0ff;
   --color-code: #00d4e0;
   --color-path: #969dd4;
+  /* What a step says it is doing, and a type's name in a failure. */
+  --color-detail: #a0a0a0;
+  --color-type: #ffa657;
+  /* The two ends of a running build's bar. */
+  --color-bar-from: #4d8bff;
+  --color-bar-to: #c04dff;
 
   --font-*: initial;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;

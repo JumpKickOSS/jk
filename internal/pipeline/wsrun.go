@@ -6,28 +6,36 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
 )
 
 // wsRun serialises the jobs on one workspace, which share its output tree: in this process a
-// mutex, and across the daemons of one home a lock file under the home's daemon directory. On
+// one-place channel (a wait for it ends with its job), and across the daemons of one home a lock file under the home's daemon directory. On
 // Windows a home has two daemons when an elevated jk and an unelevated one both use it
 // (internal/transport), and their builds of one workspace would restore, prune and write the same
 // output files at once.
+//
+// Lock order: the place, then the lock file. A job holds them for as long as it runs, so nothing
+// that a running job waits for (Pipeline.mu, a wsEntry's mu) may be held while taking them.
 type wsRun struct {
-	mu     sync.Mutex
-	path   string // the lock file; "" takes none
-	unlock func()
+	held   chan struct{} // holds one value while a job of this process has the workspace
+	path   string        // the lock file; "" takes none
+	unlock func()        // lets go of the lock file; the holder's
 }
+
+func newWSRun(path string) *wsRun { return &wsRun{held: make(chan struct{}, 1), path: path} }
 
 // runLockPoll is how often a job waiting for another daemon's job on its workspace tries again.
 const runLockPoll = 100 * time.Millisecond
 
-// otherDaemonsJob is the note a job waiting for that lock gives once.
-const otherDaemonsJob = "another jkd of this home runs a job on this workspace; waiting for it"
+// The notes a job waiting for its workspace gives, each once: for a job of this daemon, and for
+// another daemon's.
+const (
+	thisDaemonsJob  = "another job runs on this workspace; waiting for it"
+	otherDaemonsJob = "another jkd of this home runs a job on this workspace; waiting for it"
+)
 
 // runLockPath is the lock file of root's jobs under the home.
 func (p *Pipeline) runLockPath(root string) string {
@@ -37,15 +45,26 @@ func (p *Pipeline) runLockPath(root string) string {
 
 // newEntry is the entry of the workspace at root, which no job holds.
 func (p *Pipeline) newEntry(root string) *wsEntry {
-	return &wsEntry{root: root, run: wsRun{path: p.runLockPath(root)}}
+	return &wsEntry{root: root, run: newWSRun(p.runLockPath(root))}
 }
 
-// Lock takes the workspace for a job: the mutex, then the lock file, trying it again every
-// runLockPoll while another daemon holds it (wait, when set, hears that once) until ctx ends.
-// A lock file that cannot be opened at all is not a reason to fail the job: it runs under the
-// mutex alone.
+// Lock takes the workspace for a job, waiting until ctx ends for the job of this process that
+// has it, then for another daemon's, whose lock file it tries again every runLockPoll (wait, when
+// set, hears of each wait once). A lock file that cannot be opened at all is not a reason to fail
+// the job: it runs serialised in this process alone.
 func (r *wsRun) Lock(ctx context.Context, wait func(string)) error {
-	r.mu.Lock()
+	select {
+	case r.held <- struct{}{}:
+	default:
+		if wait != nil {
+			wait(thisDaemonsJob)
+		}
+		select {
+		case r.held <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	if r.path == "" {
 		return nil
 	}
@@ -64,7 +83,7 @@ func (r *wsRun) Lock(ctx context.Context, wait func(string)) error {
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			r.mu.Unlock()
+			<-r.held
 			return ctx.Err()
 		case <-t.C:
 		}
@@ -73,7 +92,9 @@ func (r *wsRun) Lock(ctx context.Context, wait func(string)) error {
 
 // TryLock takes the workspace when neither a job of this process nor another daemon's holds it.
 func (r *wsRun) TryLock() bool {
-	if !r.mu.TryLock() {
+	select {
+	case r.held <- struct{}{}:
+	default:
 		return false
 	}
 	if r.path == "" {
@@ -81,7 +102,7 @@ func (r *wsRun) TryLock() bool {
 	}
 	unlock, ok, err := r.tryFile()
 	if err == nil && !ok {
-		r.mu.Unlock()
+		<-r.held
 		return false
 	}
 	r.unlock = unlock
@@ -94,7 +115,7 @@ func (r *wsRun) Unlock() {
 		r.unlock()
 		r.unlock = nil
 	}
-	r.mu.Unlock()
+	<-r.held
 }
 
 func (r *wsRun) tryFile() (func(), bool, error) {
