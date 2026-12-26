@@ -288,7 +288,7 @@ public class SortLinesActionTest extends BasePlatformTestCase {
 		t.Fatal(err)
 	}
 	xml := string(zipEntry(t, jar, "META-INF/plugin.xml"))
-	if !strings.Contains(xml, "<version>1.0.0</version>") || !strings.Contains(xml, `since-build="262"`) {
+	if !strings.Contains(xml, "<version>1.0.0-SNAPSHOT</version>") || !strings.Contains(xml, `since-build="262"`) {
 		t.Errorf("the packaged plugin.xml is not stamped with the version and since-build:\n%s", xml)
 	}
 	zipEntry(t, jar, "sortlines/SortLinesAction.class")
