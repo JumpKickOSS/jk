@@ -76,6 +76,8 @@ final class CaseRun {
     private final Map<String, Object> spec;
     /** The cases reported, spooled beside the results ({@link CaseSpool}); opened by {@link #run}. */
     private @Nullable CaseSpool cases;
+    /** Where a failed case stands in the sources; opened by {@link #run}. */
+    private @Nullable TestSites sites;
     /** What the test JVMs held together ({@link ChildPeak}); opened by {@link #run}. */
     private @Nullable ChildPeak childPeak;
 
@@ -121,6 +123,7 @@ final class CaseRun {
                 ChildPeak peak = new ChildPeak()) {
             cases = spool;
             childPeak = peak;
+            sites = TestSites.of(x, spec, results);
             Path live = x.optionalOutput(Planner.LIVE_RESULTS);
             if (live != null) spool.liveTo(live, RunnerArgs.leavable(J.strs(spec, "runnerArgs")));
             try {
@@ -1082,6 +1085,8 @@ final class CaseRun {
         Map<String, Object> thrown = J.map(e, "throwable");
         String message = kind.equals("skipped") ? J.str(e, "reason") : J.str(thrown, "message");
         long ms = J.num(e, "duration_ms", 0);
+        String stack = J.str(thrown, "stack");
+        TestSites at = sites;
         Map<String, Object> c = J.obj(
                 "test",
                 id,
@@ -1093,8 +1098,10 @@ final class CaseRun {
                 message == null || message.isBlank() ? null : message,
                 "exception",
                 J.str(thrown, "class"),
+                "location",
+                outcome.equals("failed") && at != null ? at.locate((List<?>) id.get("container"), stack) : null,
                 "stack",
-                J.str(thrown, "stack"));
+                stack);
         spool().add(c);
     }
 

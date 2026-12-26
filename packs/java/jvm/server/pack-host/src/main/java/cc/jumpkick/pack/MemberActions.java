@@ -87,6 +87,12 @@ final class MemberActions {
     /** What plugin steps generate for the test compile alone (test protos), from {@link #pluginSteps}. */
     private final List<Object> testGenerated = new ArrayList<>();
 
+    /** Where those lie below the member's outputs. */
+    private final List<Object> testGeneratedDirs = new ArrayList<>();
+
+    /** The suite directories the selection compiles beside the default suite's ({@link #extraSuiteRoots}). */
+    List<String> suiteRoots = List.of();
+
     /** What the member's plugin steps hand every test JVM ({@link Plugins#ROLE_TEST_JVM_ARGS} inputs). */
     final List<Object> testJvmInputs = new ArrayList<>();
 
@@ -145,7 +151,7 @@ final class MemberActions {
         List<Object> out = new ArrayList<>();
         // The suite directories beside the default suite's that the selection compiles (jk's
         // TestSuites.compiled); none for the default suite alone.
-        List<String> suiteRoots = want.tests() ? extraSuiteRoots(m) : List.of();
+        suiteRoots = want.tests() ? extraSuiteRoots(m) : List.of();
         boolean testsHere = want.tests() && compilesTests(m, suiteRoots);
         boolean fixtures = want.tests() && hasFixtures(m);
         if (want.tests() && !fixtures) missingFixtures();
@@ -478,6 +484,7 @@ final class MemberActions {
         out.addAll(CheckBesideTests.locked(steps.actions(), want.tests() && want.runTests()));
         compileInputs.addAll(steps.compileInputs());
         testGenerated.addAll(steps.testCompileInputs());
+        testGeneratedDirs.addAll(steps.testSourceDirs());
         testJvmInputs.addAll(steps.testJvmInputs());
         testJvmTools = steps.testJvmTools();
         oneTestJvm |= steps.oneTestJvm();

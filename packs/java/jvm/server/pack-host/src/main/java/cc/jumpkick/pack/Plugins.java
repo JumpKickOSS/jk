@@ -323,6 +323,7 @@ final class Plugins {
             List<Object> actions,
             List<Object> compileInputs,
             List<Object> testCompileInputs,
+            List<Object> testSourceDirs,
             List<Object> testJvmInputs,
             StepJvmArgs.Tools testJvmTools,
             boolean oneTestJvm,
@@ -331,6 +332,7 @@ final class Plugins {
             List<String> nativeOnly,
             List<String> errors) {
         static final Planned NONE = new Planned(
+                List.of(),
                 List.of(),
                 List.of(),
                 List.of(),
@@ -399,6 +401,7 @@ final class Plugins {
         List<Object> actions = new ArrayList<>();
         List<Object> compileIns = new ArrayList<>();
         List<Object> testCompileIns = new ArrayList<>();
+        List<Object> testSourceDirs = new ArrayList<>();
         List<Object> testJvmIns = new ArrayList<>();
         StepJvmArgs.Tools testJvmTools = new StepJvmArgs.Tools();
         boolean oneTestJvm = false;
@@ -514,6 +517,7 @@ final class Plugins {
                 for (String rel : step.contributesTestSources()) {
                     testCompileIns.add(
                             J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
+                    testSourceDirs.add(outputPath(step, rel));
                 }
             }
         }
@@ -521,6 +525,7 @@ final class Plugins {
                 actions,
                 compileIns,
                 testCompileIns,
+                testSourceDirs,
                 testJvmIns,
                 testJvmTools,
                 oneTestJvm,
@@ -890,7 +895,7 @@ final class Plugins {
         String id = a.manifest().id();
         List<Object> outs = new ArrayList<>();
         for (String out : step.outputs()) {
-            outs.add(J.obj("name", outputName(out), "path", "plugin/" + step.name() + "/" + out, "kind", "dir"));
+            outs.add(J.obj("name", outputName(out), "path", outputPath(step, out), "kind", "dir"));
         }
         // A step's findings (a check's every one) go to a report jkd reads after the run and on a
         // cache hit, as a compile's do, so a warning below the step's threshold is said again.
@@ -1033,6 +1038,11 @@ final class Plugins {
             if (!ok) return "reads " + input + ", which the Java pack does not hand a plugin step yet";
         }
         return null;
+    }
+
+    /** Where a step's output lies below the member's outputs. */
+    private static String outputPath(TaskDecl step, String rel) {
+        return "plugin/" + step.name() + "/" + rel;
     }
 
     /** An output's action-output name: its path with {@code /} spelled {@code -}. */

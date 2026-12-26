@@ -323,6 +323,7 @@ class NativesTest {
                         List.of(),
                         List.of(),
                         List.of(),
+                        List.of(),
                         false),
                 "toolchain:jdk:x",
                 new Planner.Jdk("toolchain:jdk:x", graal.toString()),

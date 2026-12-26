@@ -322,3 +322,58 @@ class HookTest {
     }
 }
 `
+
+// TestJavaFailedCaseNamesItsSource proves a failed case carries the file that declares its class
+// and the line its own frame stood at, nested classes included, so a person and an agent are sent
+// to the test and not only to a class name.
+func TestJavaFailedCaseNamesItsSource(t *testing.T) {
+	f := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "src/test/java/com/example/RedTest.java"), `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+class RedTest {
+    @Test
+    void outer() {
+        assertEquals(1, 2);
+    }
+
+    @Nested
+    class Inner {
+        @Test
+        void inner() {
+            check();
+        }
+
+        private void check() {
+            assertEquals(1, 2);
+        }
+    }
+}
+`)
+	b := newBuilder(t, f, dir)
+	did, _ := b.build()
+	expect(t, "build", did, map[string]string{"test": "failed"})
+	want := map[string]int{"outer": 11, "inner": 22}
+	for _, c := range b.cases() {
+		if c.Outcome != "failed" {
+			if c.Location != nil {
+				t.Errorf("a case that passed names %v", c.Location)
+			}
+			continue
+		}
+		name := strings.TrimSuffix(c.Test.Case, "()")
+		line, ok := want[name]
+		if !ok || c.Location == nil || filepath.Base(c.Location.File) != "RedTest.java" || c.Location.Line != line {
+			t.Errorf("failed case %q at %+v, want RedTest.java:%d", c.Test.Case, c.Location, line)
+		}
+		delete(want, name)
+	}
+	if len(want) > 0 {
+		t.Errorf("no failed case for %v", want)
+	}
+}
