@@ -54,6 +54,7 @@ from = "npm:vue"
 file = "packs/node/test-seed.sh"
 match = 'vuetsc_v=(\S+)'
 from = "npm:vue-tsc"
+held = "3.4.5 brings Volar 2.5, which the TypeScript host does not read yet"
 
 # What the Java pack uses when a project names no version.
 [[pin]]

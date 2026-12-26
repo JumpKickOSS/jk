@@ -27,7 +27,7 @@
 set -eu
 seed=${1:?usage: test-seed.sh <seed dir>}
 command -v npm >/dev/null || { echo "test-seed.sh: no npm on PATH" >&2; exit 2; }
-pnpm_v=12.28.0 yarn1_v=1.22.22 berry_v=4.19.0 bun_v=1.4.5 vitest_v=5.1.2 typescript_v=7.0.2 typescript6_v=6.0.3 vue_v=3.5.47 vuetsc_v=3.4.0
+pnpm_v=12.31.0 yarn1_v=1.22.22 berry_v=4.19.0 bun_v=1.5.0 vitest_v=5.1.2 typescript_v=7.1.2 typescript6_v=6.0.3 vue_v=3.5.48 vuetsc_v=3.4.4
 mkdir -p "$seed"
 # Git Bash's pwd is /d/a/...: npm and the tests (native Windows programs) are given D:/a/... (-W).
 windows=false exe=""

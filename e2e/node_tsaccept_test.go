@@ -135,7 +135,7 @@ func TestNodeTSAndJSAcceptance(t *testing.T) {
 	}
 }
 
-// A TypeScript 7.0 package (the seed's ts fixture, 7.0.2) answers at the exact tier from its own
+// A TypeScript 7.0 package (the seed's ts fixture, 7.1.2) answers at the exact tier from its own
 // compiler's API (typescript/unstable/sync): every site bound, in the text and in -O jsonl, and
 // nothing in the answer says its facts stayed syntactic.
 func TestNodeTS7AnswersExact(t *testing.T) {
