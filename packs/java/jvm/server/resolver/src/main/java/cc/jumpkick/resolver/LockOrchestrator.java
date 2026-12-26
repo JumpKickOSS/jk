@@ -813,6 +813,7 @@ public final class LockOrchestrator {
                 : new MavenPackageSource(repos, pomBuilder, bomConstraints, prefs, kmp, platformPolicy, unmappedPolicy);
         if (sharedSource != null) {
             sharedSource.setManagedExclusions(constraints.managedExclusions());
+            sharedSource.setBomExclusions(constraints::bomExclusions);
             sharedSource.setWorkspaceModules(workspaceModules);
             sharedSource.setFloorVersions(floors);
             sharedSource.setPinOrigins(constraints.pinOrigins());

@@ -124,6 +124,32 @@ class PomRulesResolveTest {
         assertThat(solve("p", "=1").modules()).containsOnlyKeys(keys("p"));
     }
 
+    /** vertx-core's Java 21 profile under Quarkus's BOM: one module is in the graph anyway, the other excluded. */
+    @Test
+    void a_profiles_module_the_graph_holds_or_an_exclusion_drops_is_not_called_missing() throws Exception {
+        for (String leaf : List.of("held", "dropped", "bom", "gone")) publish(leaf, "1", "");
+        publish("p", "1", """
+                <profiles><profile><id>j21</id><activation><jdk>[21,)</jdk></activation>
+                  <dependencies>%s%s%s%s</dependencies></profile></profiles>
+                """.formatted(dep("held", "1"), dep("dropped", "1"), dep("bom", "1"), dep("gone", "1")));
+        publish("app", "1", """
+                <dependencies>%s
+                  <dependency><groupId>g</groupId><artifactId>p</artifactId><version>1</version>
+                    <exclusions><exclusion><groupId>g</groupId><artifactId>dropped</artifactId></exclusion></exclusions>
+                  </dependency>
+                </dependencies>
+                """.formatted(dep("held", "1")));
+        MavenPackageSource source = new MavenPackageSource(repos(), new EffectivePomBuilder(repos()));
+        source.setBomExclusions(module -> module.equals("g:p") ? List.of("g:bom") : List.of());
+
+        source.dependencies("g:app:jar:", "1");
+        source.settled(Map.of("g:app:jar:", "1", "g:p:jar:", "1", "g:held:jar:", "1"));
+
+        assertThat(source.unreadProfiles())
+                .containsExactly("the POM of g:p:1 adds g:gone in profile `j21`, which only some machines activate;"
+                        + " the lock leaves it out: declare it if you need it");
+    }
+
     /** Maven: an exclusion without its artifactId or groupId matches nothing, and is no reason to stop. */
     @Test
     void an_exclusion_that_names_half_a_module_excludes_nothing() throws Exception {

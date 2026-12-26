@@ -88,7 +88,7 @@ class LockClosureContributionTest {
                 group = "g"
 
                 [java.quarkus]
-                version = "3.40.1"
+                version = "4.0.2"
                 """);
         assertThat(PluginContributions.lockClosures(quarkus, dir))
                 .extracting(PluginContributions.LockClosureDep::resolvedBy)

@@ -7,7 +7,7 @@
   <version>1.0.0</version>
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
-    <quarkus.platform.version>3.39.2</quarkus.platform.version>
+    <quarkus.platform.version>4.0.2.1</quarkus.platform.version>
   </properties>
   <dependencyManagement>
     <dependencies>

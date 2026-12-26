@@ -156,7 +156,7 @@ class QuarkusPluginTest {
         Path app = augment.resolve("quarkus-app/quarkus-app");
         Files.createDirectories(app.resolve("lib/boot"));
         Files.writeString(app.resolve("quarkus-run.jar"), "RUN");
-        Files.writeString(app.resolve("lib/boot/io.quarkus.quarkus-bootstrap-runner-3.40.1.jar"), "BOOT");
+        Files.writeString(app.resolve("lib/boot/io.quarkus.quarkus-bootstrap-runner-4.0.2.jar"), "BOOT");
 
         Path outJar = dir.resolve("target/hello.jar");
         QuarkusPlugin.produceFastJar(fake(dir, outJar, augment));
@@ -223,5 +223,15 @@ class QuarkusPluginTest {
                 .classesDir(artifactDir)
                 .moduleDir(artifactDir)
                 .step(QuarkusPlugin.AUGMENT_STEP, augmentRoot);
+    }
+
+    /** {@code latest} in the table, or another BOM, can have locked an older line than the table takes. */
+    @Test
+    void a_lock_of_an_older_line_is_refused_with_both_versions() throws Exception {
+        assertThat(QuarkusPlugin.supported("4.0.2.1")).isEqualTo("4.0.2.1");
+        assertThat(QuarkusPlugin.supported("10.1.0")).isEqualTo("10.1.0");
+        assertThatThrownBy(() -> QuarkusPlugin.supported("3.40.2.1"))
+                .hasMessage("jk-lock.toml holds Quarkus 3.40.2.1, and JumpKick supports Quarkus 4 and later: set"
+                        + " [java.quarkus] version to one, then run jk update");
     }
 }

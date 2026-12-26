@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Where the packaging plugins land: Shade and {@code jar-with-dependencies} in {@code [java.application]
@@ -255,17 +257,17 @@ class PomPackagingImportTest {
         JkBuild build = result.jkBuild();
 
         assertThat(build.pluginConfig("quarkus")).isPresent();
-        assertThat(build.pluginConfig("quarkus").get().string("version")).isEqualTo("3.39.2");
+        assertThat(build.pluginConfig("quarkus").get().string("version")).isEqualTo("4.0.2.1");
         assertThat(TestImporters.messages(result))
                 .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
 
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("[java.quarkus]\nversion = \"3.39.2\"\n");
+        assertThat(rendered).contains("[java.quarkus]\nversion = \"4.0.2.1\"\n");
         assertThat(JkBuildParser.parse(rendered)
                         .pluginConfig("quarkus")
                         .orElseThrow()
                         .string("version"))
-                .isEqualTo("3.39.2");
+                .isEqualTo("4.0.2.1");
     }
 
     @Test
@@ -288,27 +290,28 @@ class PomPackagingImportTest {
                         "quarkus-maven-plugin: no platform version found; add [java.quarkus] version by hand"));
     }
 
-    /** Quarkus 1.x published its BOM under {@code io.quarkus} and predates the bootstrap API the plugin drives. */
-    @Test
-    void a_quarkus_1_project_writes_no_table_and_says_why(@TempDir Path tempDir) throws Exception {
+    /** The table refuses a Quarkus older than 4, so none is written: the version and the line are named. */
+    @ParameterizedTest
+    @ValueSource(strings = {"1.0.0.Final", "3.40.2.1"})
+    void an_older_quarkus_project_writes_no_table_and_says_why(String version, @TempDir Path tempDir) throws Exception {
         PomImporter.Result result = TestImporters.importXml(tempDir, """
                 <project>
                   <modelVersion>4.0.0</modelVersion>
                   <groupId>com.ex</groupId>
                   <artifactId>svc</artifactId>
                   <version>1.0.0</version>
-                  <properties><quarkus.version>1.0.0.Final</quarkus.version></properties>
+                  <properties><quarkus.version>%s</quarkus.version></properties>
                   <build><plugins><plugin>
                     <groupId>io.quarkus</groupId>
                     <artifactId>quarkus-maven-plugin</artifactId>
                     <version>${quarkus.version}</version>
                   </plugin></plugins></build>
                 </project>
-                """);
+                """.formatted(version));
         assertThat(result.jkBuild().pluginConfig("quarkus")).isEmpty();
         assertThat(TestImporters.messages(result))
-                .anyMatch(m -> m.startsWith("quarkus-maven-plugin at Quarkus 1.0.0.Final")
-                        && m.contains("JumpKick needs 2.0+"));
+                .anyMatch(m -> m.startsWith("quarkus-maven-plugin at Quarkus " + version)
+                        && m.contains("JumpKick supports Quarkus 4 and later"));
     }
 
     @Test

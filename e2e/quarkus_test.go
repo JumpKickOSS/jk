@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -8,25 +9,52 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
+// quarkusVersion is the platform every Quarkus test here builds on.
+const quarkusVersion = "4.0.2.1"
+
+// quarkusEnv is an environment for a Quarkus build.
+func quarkusEnv(t *testing.T) *env {
+	t.Helper()
+	e := pluginEnv(t, "quarkus", nil)
+	cachedCentral(t, e)
+	return e
+}
+
+// cachedCentral makes Maven Central, with JK_E2E_CENTRAL_CACHE=<dir>, a mirror on this machine that
+// keeps there what it fetched (fromCentral), so that a second run, or the next test, asks Central
+// for nothing.
+func cachedCentral(t *testing.T, e *env) {
+	t.Helper()
+	if os.Getenv("JK_E2E_CENTRAL_CACHE") != "" {
+		writeAll(t, filepath.Join(e.home, "config.toml"), "[repositories.public]\nurl = \""+centralProxy(t, "").srv.URL+"/\"\nmirror-of = [\"central\"]\nallow-insecure = true\n")
+	}
+}
+
+// quarkusDev is the jk dev part of TestJavaQuarkus, where the harness drives a session (unix).
+var quarkusDev func(t *testing.T, e *env, dir string)
+
 // A Quarkus application with one REST endpoint and one @QuarkusTest, built and tested through jkd
 // (docs/user/java/README.md, [java.quarkus]): jk build compiles, runs Quarkus's augmentation
 // (quarkus-augment) and lays out the fast-jar tree, target/quarkus-app/quarkus-run.jar and its
 // lib/; jk test boots the application in one test JVM from the serialized model the
 // quarkus-test-model step writes, and the endpoint answers; a second build replays the
-// augmentation. The platform and the extensions' closure come from Maven Central:
-// JK_E2E_NETWORK=1.
+// augmentation; jk image ships the fast-jar tree, which starts from the image's own files; and jk
+// dev restarts the application on an edit. The platform and the extensions' closure come from Maven
+// Central: JK_E2E_NETWORK=1.
 func TestJavaQuarkus(t *testing.T) {
 	if os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skip("Quarkus's platform, bootstrap and extensions come from Maven Central: JK_E2E_NETWORK=1")
 	}
-	e := pluginEnv(t, "quarkus", nil)
+	e := quarkusEnv(t)
 	dir := t.TempDir()
 	writeAll(t, filepath.Join(dir, "jk.toml"), `name = "hello-quarkus"
 version = "0.1.0"
@@ -36,13 +64,13 @@ group = "com.example"
 version = 25
 
 [java.quarkus]
-version = "3.40.2.1"
+version = "`+quarkusVersion+`"
 
 [java.dependencies]
 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
 
 [java.test-dependencies]
-quarkus-junit5 = { group = "io.quarkus", name = "quarkus-junit5" }
+quarkus-junit = { group = "io.quarkus", name = "quarkus-junit" }
 rest-assured = { group = "io.rest-assured", name = "rest-assured" }
 `)
 	writeAll(t, filepath.Join(dir, "src/main/java/demo/HelloResource.java"), `package demo;
@@ -111,6 +139,105 @@ class HelloResourceTest {
 	if got := testStatuses(t, r.stdout); r.code != 0 || got["."] != "cached" {
 		t.Errorf("the second jk test: test steps %v, want cached\n%s", got, notCachedLines(r.stdout+r.stderr))
 	}
+
+	t.Run("image", func(t *testing.T) { quarkusImage(t, e, dir) })
+	if quarkusDev != nil {
+		t.Run("dev", func(t *testing.T) { quarkusDev(t, e, dir) })
+	}
+}
+
+// quarkusImage makes dir's image over a base from a registry on this machine and starts the
+// application from the files in it.
+func quarkusImage(t *testing.T, e *env, dir string) {
+	reg := newOCIRegistry(t)
+	reg.seedBase(t, "e2e/base", "25-jre")
+	toml := filepath.Join(dir, "jk.toml")
+	was := read(t, toml)
+	writeAll(t, toml, was+"\n[image]\nbase = \""+reg.host()+"/e2e/base:{java-major-version}-jre\"\n")
+	defer writeAll(t, toml, was)
+	archive := filepath.Join(t.TempDir(), "hello.tar")
+	if r := e.jk(dir, "-O", "jsonl", "image", "--tarball", archive); r.code != 0 {
+		t.Fatalf("jk image of a Quarkus application: %s", r)
+	}
+	img := unpack(t, archive)
+	if len(img.Config.Entrypoint) == 0 || img.Config.Entrypoint[0] != "java" {
+		t.Fatalf("the image's entrypoint is %v", img.Config.Entrypoint)
+	}
+	port := freeTCPPort(t)
+	var said strings.Builder
+	cmd := exec.Command(filepath.Join(jdkHome(), "bin", exe("java")), img.Config.Entrypoint[1:]...)
+	cmd.Dir = filepath.Join(img.dir, filepath.FromSlash(img.Config.WorkingDir))
+	cmd.Env = append(slices.Clone(e.vars), fmt.Sprintf("QUARKUS_HTTP_PORT=%d", port), "QUARKUS_HTTP_HOST=127.0.0.1")
+	cmd.Stdout, cmd.Stderr = &said, &said
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	got := ""
+	for deadline := time.Now().Add(time.Minute); got == "" && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/hello", port)); err == nil {
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			got = string(b)
+		}
+		if len(ended) > 0 {
+			break
+		}
+	}
+	_ = cmd.Process.Kill()
+	<-ended
+	if got != "hello from jk" {
+		t.Errorf("%v in %s answers %q:\n%s", cmd.Args, img.Config.WorkingDir, got, said.String())
+	}
+}
+
+// TestJavaQuarkus3IsRefused: a project on Quarkus 3 is refused by its version and the supported
+// line before anything is asked of a repository, whatever the verb; and jk import of a POM on it
+// writes no [java.quarkus] table and says the same.
+func TestJavaQuarkus3IsRefused(t *testing.T) {
+	e := pluginEnv(t, "quarkus", nil)
+	central := centralProxy(t, "")
+	writeAll(t, filepath.Join(e.home, "config.toml"), "[repositories.public]\nurl = \""+central.srv.URL+"/\"\nmirror-of = [\"central\"]\nallow-insecure = true\n")
+	dir := t.TempDir()
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"old\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.quarkus]\nversion = \"3.40.2.1\"\n\n[java.dependencies]\nquarkus-rest = { group = \"io.quarkus\", name = \"quarkus-rest\" }\n")
+	writeAll(t, filepath.Join(dir, "src/main/java/demo/Hello.java"), "package demo;\n\nclass Hello {}\n")
+	for _, verb := range []string{"lock", "build"} {
+		r := e.jk(dir, verb)
+		if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, `[java.quarkus].version = "3.40.2.1" is older than 4`) {
+			t.Errorf("jk %s on Quarkus 3: %s", verb, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "jk-lock.toml")); err == nil {
+		t.Error("a refused project was locked")
+	}
+	central.mu.Lock()
+	asked := slices.Clone(central.asked)
+	central.mu.Unlock()
+	if len(asked) > 0 {
+		t.Errorf("the repository was asked before the refusal: %v", asked)
+	}
+
+	pom := t.TempDir()
+	writeAll(t, filepath.Join(pom, "pom.xml"), `<project>
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>old</artifactId>
+  <version>1.0.0</version>
+  <build><plugins><plugin>
+    <groupId>io.quarkus.platform</groupId>
+    <artifactId>quarkus-maven-plugin</artifactId>
+    <version>3.40.2.1</version>
+  </plugin></plugins></build>
+</project>
+`)
+	r := e.jk(pom, "import")
+	if out := r.stdout + r.stderr; !strings.Contains(out, "Quarkus 3.40.2.1") || !strings.Contains(out, "supports Quarkus 4 and later") {
+		t.Errorf("jk import of a POM on Quarkus 3 does not say so: %s", r)
+	}
+	if b, _ := os.ReadFile(filepath.Join(pom, "jk.toml")); strings.Contains(string(b), "[java.quarkus]") {
+		t.Errorf("jk import wrote a table the manifest refuses:\n%s", b)
+	}
 }
 
 // The smallest project that shows Quarkus's conditional dependencies (JK-HFEDQ): a Java module
@@ -124,7 +251,7 @@ func TestJavaQuarkusConditionalDependencies(t *testing.T) {
 	if os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skip("Quarkus's platform and extensions come from Maven Central: JK_E2E_NETWORK=1")
 	}
-	e := pluginEnv(t, "quarkus", nil)
+	e := quarkusEnv(t)
 	dir := t.TempDir()
 	writeAll(t, filepath.Join(dir, "jk.toml"), `name = "conditional"
 version = "0.1.0"
@@ -134,7 +261,7 @@ group = "com.example"
 version = 25
 
 [java.quarkus]
-version = "3.40.2.1"
+version = "`+quarkusVersion+`"
 
 [java.dependencies]
 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
@@ -221,7 +348,7 @@ group = "com.example"
 version = 25
 
 [java.quarkus]
-version = "3.40.2.1"
+version = "`+quarkusVersion+`"
 
 [java.dependencies]
 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
@@ -272,7 +399,39 @@ public class HelloResource {
 
 // fromCentral is the answer to a request for path of Maven Central: Google's mirror of it first
 // (Central rate-limits shared addresses), Central for what that lacks; nil when neither has it.
+// With JK_E2E_CENTRAL_CACHE=<dir> a file fetched once is served from there.
 func fromCentral(ctx context.Context, client *http.Client, method, path string) *http.Response {
+	cache := os.Getenv("JK_E2E_CENTRAL_CACHE")
+	if cache == "" || method != http.MethodGet || !filepath.IsLocal(filepath.FromSlash(path)) {
+		return askCentral(ctx, client, method, path)
+	}
+	kept := filepath.Join(cache, filepath.FromSlash(path))
+	if b, err := os.ReadFile(kept); err == nil {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(b))}
+	}
+	resp := askCentral(ctx, client, method, path)
+	if resp == nil || resp.StatusCode != http.StatusOK {
+		return resp
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil
+	}
+	// Written beside and renamed: tests that run at once share the folder.
+	if os.MkdirAll(filepath.Dir(kept), 0o755) == nil {
+		if f, err := os.CreateTemp(filepath.Dir(kept), ".part-*"); err == nil {
+			_, werr := f.Write(b)
+			if cerr := f.Close(); werr != nil || cerr != nil || os.Rename(f.Name(), kept) != nil {
+				_ = os.Remove(f.Name())
+			}
+		}
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(b))
+	return resp
+}
+
+func askCentral(ctx context.Context, client *http.Client, method, path string) *http.Response {
 	var resp *http.Response
 	for _, base := range []string{"https://maven-central.storage-download.googleapis.com/maven2/", "https://repo.maven.apache.org/maven2/"} {
 		// A busy mirror's 429 or 5xx is waited out a little, at most three times.

@@ -31,8 +31,21 @@ public record Pom(
         List<Dep> inheritableManaged,
         /** {@code <licenses>} as written, in order; empty when the POM declares none. */
         List<License> licenses,
-        /** One sentence per profile left out because only some machines activate it; see {@link PomProfiles}. */
-        List<String> unreadProfiles) {
+        /** The profiles left out because only some machines activate them; see {@link PomProfiles}. */
+        List<UnreadProfile> unreadProfiles) {
+
+    /** A profile {@code id} of {@code pom} left out, and the {@code modules} Maven would take from it on some machines. */
+    public record UnreadProfile(String pom, String id, List<String> modules) {
+        public UnreadProfile {
+            modules = List.copyOf(modules);
+        }
+
+        /** What a lock without {@code left}, some of the modules, says. */
+        public String leavesOut(List<String> left) {
+            return "the POM of " + pom + " adds " + String.join(", ", left) + " in profile `" + id
+                    + "`, which only some machines activate; the lock leaves it out: declare it if you need it";
+        }
+    }
 
     /** One {@code <license>}: its {@code <name>} and {@code <url>}, either of which may be absent. */
     public record License(@Nullable String name, @Nullable String url) {}

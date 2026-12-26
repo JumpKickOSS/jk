@@ -72,7 +72,7 @@ class ConditionalDependenciesContributionTest {
                 group = "g"
 
                 [java.quarkus]
-                version = "3.40.1"
+                version = "4.0.2"
                 """);
         assertThat(PluginContributions.conditionalDependencies(quarkus, dir))
                 .containsExactly(new PluginDescriptor.ConditionalDependencies(

@@ -27,7 +27,7 @@ class PomSelfHostedFrameworkImportTest {
         write(root, "pom.xml", parent(List.of("bom/application", "app", "released")));
         write(root, "bom/application/pom.xml", bom(true));
         write(root, "app/pom.xml", leaf("quarkus-app", quarkusPlugin("${project.version}")));
-        write(root, "released/pom.xml", leaf("quarkus-released", quarkusPlugin("3.39.2")));
+        write(root, "released/pom.xml", leaf("quarkus-released", quarkusPlugin("4.0.2.1")));
 
         PomImporter.WorkspaceImportResult result = TestImporters.offline(root).importWorkspace(root.resolve("pom.xml"));
 
@@ -42,7 +42,7 @@ class PomSelfHostedFrameworkImportTest {
                         .orElseThrow()
                         .string("version"))
                 .as("a release version is a published platform BOM")
-                .isEqualTo("3.39.2");
+                .isEqualTo("4.0.2.1");
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .anySatisfy(m -> assertThat(m)

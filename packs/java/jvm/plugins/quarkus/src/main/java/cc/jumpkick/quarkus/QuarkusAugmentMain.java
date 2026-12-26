@@ -216,7 +216,7 @@ public final class QuarkusAugmentMain {
 
         System.err.println(logPrefix + ": resolving ApplicationModel (direct=" + direct.size() + " workspaceDeps="
                 + workspaceDeps + ")…");
-        // Bootstrap 3.38+: (app, directDeps, excludedArtifacts, managingProject, reloadableModules).
+        // (app, directDeps, excludedArtifacts, managingProject, reloadableModules).
         // Quarkus decides the deployment closure (build-time only); the lock pins its files and
         // owns what ships.
         var model = LockedAppModel.enforce(

@@ -26,9 +26,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Diagnostic walk of the quarkus-junit5 graph (network). Prefer {@link QuarkusJunit5ResolveTest}. */
+/** Diagnostic walk of the quarkus-junit graph (network). Prefer {@link QuarkusJunitResolveTest}. */
 @Tag("network")
-class QuarkusJunit5WalkTest {
+class QuarkusJunitWalkTest {
 
     @RegisterExtension
     final QuiescedSources sources = new QuiescedSources();
@@ -40,15 +40,15 @@ class QuarkusJunit5WalkTest {
                 RepoGroup.of(new MavenRepo("central", URI.create("https://repo1.maven.org/maven2/"), new Http(), cas));
         EffectivePomBuilder b = new EffectivePomBuilder(repos);
         Map<String, String> bom = new LinkedHashMap<>();
-        for (var m : b.build(Coordinate.of("io.quarkus.platform", "quarkus-bom", "3.38.0"))
+        for (var m : b.build(Coordinate.of("io.quarkus.platform", "quarkus-bom", "4.0.2"))
                 .managedDependencies()) {
             if (m.version() != null && !m.version().isBlank()) bom.putIfAbsent(m.module(), m.version());
         }
         MavenPackageSource src = sources.track(new MavenPackageSource(repos, b, bom));
         Map<String, String> chosen = new HashMap<>();
         ArrayDeque<String> q = new ArrayDeque<>();
-        String root = PackageId.ofGa("io.quarkus:quarkus-junit5").key();
-        chosen.put(root, "3.38.0");
+        String root = PackageId.ofGa("io.quarkus:quarkus-junit").key();
+        chosen.put(root, "4.0.2");
         q.add(root);
         Set<String> seen = new HashSet<>();
         int opens = 0;

@@ -77,6 +77,9 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		// copied (reflinked where the file system can), never linked.
 		return seedAll(t, javatest.Seed(t, dir, nil))
 	})
+	if network {
+		cachedCentral(t, e)
+	}
 	var asked []string
 	var askedMu sync.Mutex
 	if !network {
