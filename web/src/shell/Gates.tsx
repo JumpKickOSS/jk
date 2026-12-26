@@ -1,9 +1,9 @@
-import { Show, createSignal, onCleanup, useContext } from 'solid-js';
+import { Show, useContext } from 'solid-js';
 import { DashboardContext, type Access } from '../core/dashboard';
 import { Button, IconButton } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { Blocker } from '../ui/Modal';
-import { showProblem } from '../ui/notices';
+import { createCopy } from '../ui/copy';
 import { Tip } from '../ui/Tip';
 
 /** What stands before the page when it may not show the daemon that answers. */
@@ -53,23 +53,7 @@ const Code = (props: { children: string }) => <code class="text-xs text-code">{p
 
 /** The command to run, as a terminal shows it, with a button that copies it. */
 function Command() {
-  const [copied, setCopied] = createSignal(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => {
-    clearTimeout(timer);
-  });
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText('jk web');
-    } catch {
-      showProblem('The browser did not let the page copy. Select the command instead.');
-      return;
-    }
-    setCopied(true);
-    clearTimeout(timer);
-    timer = setTimeout(() => setCopied(false), 1500);
-  }
+  const { copied, copy } = createCopy('The browser did not let the page copy. Select the command instead.');
 
   return (
     <div
@@ -84,7 +68,7 @@ function Command() {
         <code class="text-neon">jk web</code>
       </pre>
       <Tip text={copied() ? 'Copied' : 'Copy jk web'}>
-        <IconButton icon={copied() ? 'check' : 'copy'} label={copied() ? 'Copied' : 'Copy jk web'} onClick={() => void copy()} />
+        <IconButton icon={copied() ? 'check' : 'copy'} label={copied() ? 'Copied' : 'Copy jk web'} onClick={() => { copy('jk web'); }} />
       </Tip>
     </div>
   );

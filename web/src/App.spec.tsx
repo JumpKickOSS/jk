@@ -1,16 +1,14 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
+import { cleanup, fireEvent, screen, waitFor, within } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from './App';
-import { createDashboard, type Dashboard } from './core/dashboard';
-import { fragmentHistory } from './core/routes';
+import type { Dashboard } from './core/dashboard';
 import { FakeDaemon } from './testing/daemon';
+import { openPage } from './testing/page';
 
 let daemon: FakeDaemon;
 let dashboard: Dashboard;
 
 beforeEach(() => {
   daemon = new FakeDaemon();
-  vi.spyOn(window, 'scrollTo').mockReturnValue();
 });
 afterEach(() => {
   dashboard.dispose();
@@ -18,12 +16,8 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-/** Opens the page at an address, as the browser would. */
 function open(fragment = '', token = 'tok') {
-  window.history.replaceState(null, '', `/next/${fragment}`);
-  dashboard = createDashboard(token);
-  const App = createApp(dashboard, fragmentHistory());
-  render(() => <App />);
+  dashboard = openPage(fragment, token);
 }
 
 describe('the addresses', () => {
@@ -39,19 +33,16 @@ describe('the addresses', () => {
 
   it.each([
     ['#status', 'Admin', []],
-    ['#project/ab12', 'Project', ['Project ab12']],
-    ['#project/ab12?dir=%2Fws%2Fmy%20app', 'Project', ['Checkout /ws/my app']],
-    ['#project/ab12/run/7?dir=%2Fws', 'Project', ['Run #7', 'Checkout /ws']],
-    ['#project/ab12/files', 'Files', ['Project ab12']],
-    [
-      '#project/ab12/files/src/A%2BB.java?line=2&col=5&err=true&msg=error%3A%20%3Cb%3Eno%3C%2Fb%3E',
-      'Files',
-      ['src/A+B.java:2:5', 'error: <b>no</b>'],
-    ],
+    ['#project/ab12', 'Project', ['No build history for this project yet.']],
+    ['#project/ab12?dir=%2Fws%2Fmy%20app', 'my app', ['No build history for this project yet.']],
+    ['#project/ab12/run/7', 'Project', ['No build history for this project yet.']],
+    ['#project/ab12/files', 'Files', ['No build history for this project yet.']],
+    ['#project/ab12/files?dir=%2Fws%2Fmy%20app', 'my app', ['No file open']],
+    ['#project/ab12/files/src/A%2BB.java?line=2&dir=%2Fws', 'ws', ['A+B.java']],
   ])('%s', async (fragment, title, says) => {
     open(fragment);
     expect(await screen.findByRole('heading', { name: title })).toBeVisible();
-    for (const text of says) expect(screen.getByText(text)).toBeVisible();
+    for (const text of says) expect(await screen.findByText(text)).toBeVisible();
     expect(window.location.hash).toBe(fragment);
   });
 

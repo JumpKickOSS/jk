@@ -257,29 +257,27 @@ func (b *httpBackends) Record(ctx context.Context, id string) (json.RawMessage, 
 	return withID(rec, id)
 }
 
-func (b *httpBackends) Details(ctx context.Context, id string) (string, []byte, error) {
+func (b *httpBackends) Details(ctx context.Context, id string, q httpapi.DetailsQuery) (json.RawMessage, error) {
 	h := b.f.cfg.Daemon.History()
 	if h == nil {
-		return "", nil, &httpapi.Error{Code: httpapi.CodeUnsupported, Message: "this jkd keeps no history"}
+		return nil, &httpapi.Error{Code: httpapi.CodeUnsupported, Message: "this jkd keeps no history"}
 	}
+	return readDetails(ctx, h, id, q)
+}
+
+// readDetails is Details over a reader: one page of the transcript of the run id names.
+func readDetails(ctx context.Context, h daemon.HistoryReader, id string, q httpapi.DetailsQuery) (json.RawMessage, error) {
 	build, ws, err := parseHistoryID(id)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	list, err := h.HistoryList(ctx, protocol.HistoryListParams{Dir: ws, Limit: 200})
+	page, err := h.HistoryDetails(ctx, protocol.HistoryDetailsParams{
+		Dir: ws, Build: build, Types: q.Types, Tail: q.Tail, Next: q.Next, MaxBytes: q.MaxBytes,
+	})
 	if err != nil {
-		return "", nil, rpcErr(err)
+		return nil, rpcErr(err)
 	}
-	for _, s := range list.Runs {
-		if s.BuildNumber == build && s.DetailsPath != "" {
-			body, err := os.ReadFile(s.DetailsPath)
-			if err != nil {
-				return "", nil, &httpapi.Error{Code: httpapi.CodeUnknownJob, Message: "the details of " + id + " are gone"}
-			}
-			return "application/jsonl; charset=utf-8", body, nil
-		}
-	}
-	return "", nil, &httpapi.Error{Code: httpapi.CodeUnknownJob, Message: id + " is not in the journal"}
+	return json.Marshal(page)
 }
 
 // ---- config, toolchains ----

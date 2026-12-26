@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -274,6 +275,9 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, r, http.StatusOK, func(ctx context.Context) (json.RawMessage, error) { return s.opt.History.Record(ctx, id) })
 }
 
+// maxDetailsBytes bounds the events of one page of a transcript, whatever a request asks for.
+const maxDetailsBytes = 1 << 20
+
 func (s *Server) details(w http.ResponseWriter, r *http.Request) {
 	if s.opt.History == nil {
 		unsupported(w)
@@ -283,21 +287,34 @@ func (s *Server) details(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctype, body, err := s.opt.History.Details(r.Context(), id)
-	if err != nil {
-		s.fail(w, err)
+	q := r.URL.Query()
+	if !onlyParams(w, q, "types", "tail", "next", "maxBytes") {
 		return
 	}
-	if ctype == "" {
-		ctype = "text/plain; charset=utf-8"
+	var dq DetailsQuery
+	if v := q.Get("types"); v != "" {
+		dq.Types = strings.Split(v, ",")
 	}
-	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		s.writeBody(w, body)
+	for _, p := range []struct {
+		name string
+		min  int
+		to   *int
+	}{{"tail", 1, &dq.Tail}, {"next", 0, &dq.Next}, {"maxBytes", 1, &dq.MaxBytes}} {
+		v := q.Get(p.name)
+		if v == "" {
+			continue
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < p.min {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("%s is a number from %d", p.name, p.min), CodeInvalidParams, nil)
+			return
+		}
+		*p.to = n
 	}
+	dq.MaxBytes = min(dq.MaxBytes, maxDetailsBytes)
+	s.reply(w, r, http.StatusOK, func(ctx context.Context) (json.RawMessage, error) {
+		return s.opt.History.Details(ctx, id, dq)
+	})
 }
 
 func (s *Server) config(w http.ResponseWriter, r *http.Request) {

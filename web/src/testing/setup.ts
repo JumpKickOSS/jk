@@ -3,6 +3,18 @@ import { cleanup } from '@solidjs/testing-library';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { solidDiagnostics } from './diagnostics';
 
+/** jsdom lays nothing out: nothing in it changes size or comes into view, and it knows no media. */
+class NoObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+Object.assign(window, {
+  ResizeObserver: NoObserver,
+  IntersectionObserver: NoObserver,
+  matchMedia: () => ({ matches: false }),
+});
+
 /** A test in which Solid reports a mistake fails, whatever it asserts. */
 let said: string[] = [];
 

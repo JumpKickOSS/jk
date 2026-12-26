@@ -117,7 +117,7 @@ describe('where a failure\'s file is in the workspace', () => {
     ['a whole path inside, on Windows', 'C:\\w', 'core', 'C:\\w\\core\\A.java', 'core/A.java'],
     ['a whole path outside', '/w', 'core', '/etc/passwd', undefined],
     ['one whose folder only begins alike', '/w', '.', '/w2/A.java', undefined],
-    ['a bare name', '/w', 'core', 'A.java', undefined],
+    ['one beside the member\'s manifest', '/w', 'core', 'main_test.go', 'core/main_test.go'],
     ['one that climbs out', '/w', '.', 'src/../../A.java', undefined],
     ['a member outside the workspace', '/w', '@lib', 'src/A.java', undefined],
     ['none', '/w', '.', '', undefined],

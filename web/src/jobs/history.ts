@@ -1,7 +1,7 @@
-import { reconcile } from 'solid-js';
-import type { MemberRecord, RunRecord } from '../protocol/wire';
+import { reconcile, snapshot } from 'solid-js';
+import type { MemberRecord, RunRecord, TestResult } from '../protocol/wire';
 import { isBuild, startEarlier, trim } from './fold';
-import { ROOT, addDiagnostic, memberState, stepState, type MemberRun, type MemberState, type Run } from './run';
+import { ROOT, addDiagnostic, addTestResult, memberState, stepState, type MemberRun, type MemberState, type Run } from './run';
 
 /** One row of `GET /api/history`: a build record with the id its own route takes. */
 export interface HistoryRow extends RunRecord {
@@ -44,6 +44,8 @@ export function runOf(row: HistoryRow): Run {
     return run;
   }
   if (row.status) run.status = row.status;
+  if (row.outputLines) run.outputLines = row.outputLines;
+  if (row.outputDropped) run.outputDropped = row.outputDropped;
   if (row.finishedAt !== undefined) run.finishedAt = row.finishedAt;
   if (row.durationMs !== undefined) run.durationMs = Math.max(0, row.durationMs - slept);
   return run;
@@ -109,6 +111,7 @@ export function mergeRecords(runs: Run[], records: readonly HistoryRow[], daemon
       made.id = id;
       if (job !== undefined) made.job = job;
       if (made.state === 'running' && startedAt !== undefined) made.startedAt = startedAt;
+      keepTests(run, made);
       reconcile(made, rowKey)(run);
       continue;
     }
@@ -124,6 +127,32 @@ export function mergeRecords(runs: Run[], records: readonly HistoryRow[], daemon
   }
   runs.sort(newestFirst);
   trim(runs);
+}
+
+/** A record counts the failed tests and does not name them: those the page knows by the events stay. */
+function keepTests(run: Run, made: Run): void {
+  if (run.testsRead) made.testsRead = true;
+  for (const { member: name, diagnostics } of run.members) {
+    const member = made.members.find((m) => m.member === name);
+    if (!member || member.diagnostics.some((d) => d.diagnostic.test)) continue;
+    for (const d of diagnostics) if (d.diagnostic.test) addDiagnostic(member, d.step, snapshot(d.diagnostic));
+  }
+}
+
+/** One of a run's test results, as its transcript holds it. */
+export interface TestEvent {
+  member: string;
+  step: string;
+  result: TestResult;
+}
+
+/** Puts the results its transcript holds, oldest first, among a run's errors. */
+export function addTests(run: Run, events: readonly TestEvent[]): void {
+  run.testsRead = true;
+  for (const { member: name, step, result } of events) {
+    const member = run.members.find((m) => m.member === name);
+    if (member) addTestResult(member, step, result);
+  }
 }
 
 function isRecordOf(row: HistoryRow, run: Run, daemonStartedAt: number): boolean {

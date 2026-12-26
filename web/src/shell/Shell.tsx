@@ -13,7 +13,7 @@ export function Shell(props: { children?: JSX.Element }) {
     <div class="flex min-h-dvh flex-col pb-footer">
       <Header />
       {/* Where the column begins under the figure that hangs from the header, it starts below it. */}
-      <main class="mx-auto w-full max-w-264 min-w-0 flex-1 px-3 pt-10 pb-12 sm:px-5 min-[1305px]:pt-4.5">
+      <main class="mx-auto w-full max-w-264 min-w-0 flex-1 px-3 has-data-wide:max-w-384 pt-10 pb-12 sm:px-5 min-[1305px]:not-has-data-wide:pt-4.5">
         <Errored fallback={(error, retry) => <Broken error={error()} onRetry={retry} />}>
           <Loading fallback={<p class="text-muted">Loading…</p>}>{props.children}</Loading>
         </Errored>

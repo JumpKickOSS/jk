@@ -19,6 +19,8 @@ Inside `src/`:
 | `protocol/wire.ts` | The daemon's types, generated from `protocol/schema` (below) |
 | `jobs/` | A job as a `Run`: folded from its events (`fold.ts`), then settled by its record (`history.ts`); what its figures and texts are (`outcome`, `countdown`, `label`, `failure`) |
 | `core/` | The daemon behind the page: `dashboard.ts` (its state, for every component, through `DashboardContext`), the API client, the stream, the token, the clock, the addresses |
+| `run/` | One run on its page: its head, its members, its failures, all that it printed (read a page at a time, `transcript.ts`) |
+| `files/` | The read-only file viewer: the tree, the text, its colours |
 | `ui/`, `shell/`, `screens/` | Pieces any screen uses; what every screen stands in; one lazy component for each route of `App.tsx` |
 
 ## Rules
@@ -33,17 +35,20 @@ Inside `src/`:
 4. **Key every list that is rebuilt.** `<For each={rows()} keyed={(r) => r.id}>`: item and index are
    then accessors. An unkeyed `For` goes by object identity, so a fetch's new objects remount every
    row and lose focus, hover and scroll. Never `.map()` a reactive list in JSX.
-5. **Load heavy parts lazily**: an editor, a grammar, a graph or a dialog few open is a dynamic
+5. **A list that can be long draws only the rows in view** (`ui/virtual.ts`).
+   **Load heavy parts lazily**: an editor, a grammar, a graph or a dialog few open is a dynamic
    `import()` behind `<Loading>`, never part of the first bundle.
 6. **No endless animation of its own.** A spinner or pulse costs a full-rate frame of the window for
-   as long as it runs. There is no shared clock yet: the first one that needs to run on brings it
-   (one timer, only on screen, only while the window shows), and the others join it. An idle page
+   as long as it runs. `ui/Spinner.tsx` turns on the page's one clock (`core/clock.ts`), only on
+   screen and only while the window shows; whatever else must run on joins that clock. An idle page
    draws nothing.
 7. **Nothing from another origin.** Fonts, scripts and styles come out of the bundle.
 
 8. **The token is in memory and in the `Authorization` header, nowhere else**: no storage, no log,
    no address but the fragment that `jk web` opens and `core/token.ts` clears.
-9. **A build's text is untrusted**: it is text in JSX, never `innerHTML`.
+9. **A build's text is untrusted**, and so is a file's: it is text in JSX, never `innerHTML`. A
+   grammar's result goes in as tokens (`files/tokenizer.ts`), and console text without its escapes
+   (`lib/console-text.ts`).
 10. **Colours, sizes and corners are the tokens of `styles.css`**; Tailwind's own scales are off.
 11. **A link to anything but a route of the page has `rel="external"`**: the router takes every other
     link of this origin for one of its own.

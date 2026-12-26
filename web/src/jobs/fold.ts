@@ -3,7 +3,7 @@ import {
   MAX_OUTPUT_LINES,
   MAX_RUNS,
   ROOT,
-  addDiagnostic,
+  addDiagnostic, addTestResult,
   isBuildVerb,
   memberState,
   stepState,
@@ -140,6 +140,9 @@ function apply(run: Run, event: JobEvent, t: number, at: number): void {
         addDiagnostic(active(run, event.member ?? ROOT, t), event.step ?? '', event.diagnostic);
       }
       break;
+    case 'test-case':
+      addTestResult(active(run, event.member, t), event.step, event.result);
+      break;
     case 'progress':
       run.progress = { done: event.done, total: event.total };
       if (event.remainingMs !== undefined) estimate(run, event.remainingMs, t);
@@ -195,7 +198,6 @@ function apply(run: Run, event: JobEvent, t: number, at: number): void {
     case 'phase':
     case 'note':
     case 'test-container':
-    case 'test-case':
     case 'sidecar-started':
     case 'sidecar-output':
     case 'sidecar-ready':

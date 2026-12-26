@@ -42,6 +42,22 @@ describe('a job as it goes', () => {
     expect(runs[0]).not.toHaveProperty('ahead');
   });
 
+  it('names a test as it fails, once, until it passes when it is run again', () => {
+    const runs: Run[] = [];
+    const j = job(runs);
+    j.start();
+    const at = { type: 'test-case', member: 'core', step: 'test' } as const;
+    const [one, two] = [{ container: ['p'], case: 'one' }, { container: ['p'], case: 'two' }];
+    j.send({ ...at, result: { test: one, outcome: 'failed', message: 'boom', location: { file: 'a_test.go', line: 7 } } });
+    j.send({ ...at, result: { test: one, outcome: 'failed', message: 'boom again' } });
+    j.send({ ...at, result: { test: two, outcome: 'aborted', output: '\n  cut off\n' } });
+    j.send({ ...at, result: { test: { container: ['p'], case: 'three' }, outcome: 'skipped' } });
+    const said = () => runs[0]?.members[0]?.diagnostics.map((d) => [d.diagnostic.test?.case, d.diagnostic.message, d.diagnostic.location?.line]);
+    expect(said()).toEqual([['one', 'boom', 7], ['two', 'cut off', undefined]]);
+    j.send({ ...at, result: { test: one, outcome: 'passed', attempt: 2 } });
+    expect(said()).toEqual([['two', 'cut off', undefined]]);
+  });
+
   it('resolves a queued job that was cancelled before it ran', () => {
     const runs: Run[] = [];
     const j = job(runs);
@@ -73,7 +89,6 @@ describe('a job as it goes', () => {
     const before = structuredClone(run);
     j.send({ type: 'note', text: 'n' });
     j.send({ type: 'phase', phase: 'resolve', status: 'started' });
-    j.send({ type: 'test-case', member: '.', step: 'test', result: { test: { container: ['T'] }, outcome: 'passed' } });
     expect({ ...run, seq: 0 }).toEqual({ ...before, seq: 0 });
   });
 

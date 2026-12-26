@@ -23,6 +23,7 @@ var Roots = []string{
 	"client-events.schema.json#/$defs/JobEvent",
 	"client-session.schema.json#/$defs/StatusResult",
 	"client-history.schema.json#/$defs/RunRecord",
+	"client-history.schema.json#/$defs/HistoryDetailsResult",
 	"client-job.schema.json#/$defs/SubmitParams",
 	"client-job.schema.json#/$defs/JobOutcome",
 	"client-job.schema.json#/$defs/CancelParams",

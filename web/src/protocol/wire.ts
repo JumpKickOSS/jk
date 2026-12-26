@@ -252,6 +252,17 @@ export interface GuardRequest {
   schema?: string;
 }
 
+export interface HistoryDetailsResult {
+  count: number;
+  events?: {
+    type: string;
+  }[];
+  next?: number;
+  path: string;
+  truncated?: boolean;
+  types: string[];
+}
+
 export interface HoldEnded extends EventBase {
   heldMs: Millis;
   type: 'hold-ended';

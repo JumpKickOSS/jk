@@ -43,6 +43,21 @@ describe('a request', () => {
     expect(api.behind()).toBe(0);
   });
 
+  it('names a run, a directory and a file in the address, whatever is in their names', async () => {
+    const api = createApi({ token: 'tok' });
+    daemon.answer = () => json({});
+    await api.details('4@/w & x', { types: 'output', tail: 200, next: 0 });
+    await api.tree('/w & x', '');
+    await api.tree('/w', 'src/a b');
+    await api.file('/w', 'src/A+B#1.java');
+    expect(daemon.asked.slice(-4).map((a) => a.path)).toEqual([
+      '/api/history/4%40%2Fw%20%26%20x/details?types=output&tail=200&next=0',
+      '/api/project/tree?dir=%2Fw+%26+x',
+      '/api/project/tree?dir=%2Fw&path=src%2Fa+b',
+      '/api/project/file?dir=%2Fw&path=src%2FA%2BB%231.java',
+    ]);
+  });
+
   it('that reaches nobody says so', async () => {
     daemon.stop();
     await expect(createApi().status()).rejects.toMatchObject({ status: 0, message: 'Cannot reach the daemon' });
