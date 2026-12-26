@@ -165,6 +165,7 @@ func (p *Pipeline) Maintain(ctx context.Context, force bool) (MaintainReport, er
 	p.maint.mu.Lock()
 	defer p.maint.mu.Unlock()
 	p.scratch.Sweep(ctx, time.Now())
+	p.forgetGone(time.Now())
 	last := readLastPass(p.lastPassPath())
 	vol, verr := p.volume()
 	limit, lerr := ReadCacheLimit(p.cfg.Home, p.getenv, vol, verr)

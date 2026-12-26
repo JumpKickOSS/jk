@@ -14,7 +14,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
@@ -260,9 +259,7 @@ func (f *packageFetcher) Fetch(ctx context.Context, pkg protocol.ResolvedPackage
 	}
 	// One download per file at a time across every fetcher of the pipeline (a job's, a background
 	// prefetch's, a sync's): they share the file's partial download path.
-	mu, _ := f.p.fetchLocks.LoadOrStore(want.Key(), &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
+	defer f.p.fetchLocks.lock(want.Key())()
 	store := f.p.store
 	d, known := want.SHA256, want.Alg == "sha256"
 	if !known {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"jumpkick.build/jk/internal/gitsrc"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/gitsrc"
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
@@ -151,8 +152,8 @@ type Pipeline struct {
 	bkeep bindKeep
 	// prefetchedFiles is the package files a background prefetch took on, by digest.
 	prefetchedFiles map[string]bool
-	// fetchLocks is one mutex per package file digest: a file is downloaded once at a time.
-	fetchLocks sync.Map
+	// fetchLocks is one lock per package file digest: a file is downloaded once at a time.
+	fetchLocks keyLocks
 	bg         context.Context
 	bgCancel   context.CancelFunc
 	// background is every goroutine the pipeline starts that outlives the call starting it and
@@ -179,6 +180,7 @@ type wsEntry struct {
 	editing chan struct{}
 
 	mu     sync.Mutex
+	gone   time.Time // when a pass first found the root gone (forgetGone); zero while it is there
 	w      *workspace.Workspace
 	mgr    *pack.Manager
 	inproc map[string]InProcessHost // this workspace's in-process hosts, by pack
@@ -701,11 +703,7 @@ func (p *Pipeline) retireManager(e *wsEntry, old *pack.Manager) {
 	// Its pack hosts are the daemon's: the new manager reaches the same processes, and one only
 	// the old manager used is stopped with it.
 	p.log.Info("the workspace's output tree moved; its pack manager is replaced", "workspace", e.root, "was", old.OutputRoot())
-	shutdown := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = old.Shutdown(ctx)
-	}
+	shutdown := func() { shutManager(old) }
 	started := p.goBackground(func() {
 		// Close ends the wait (p.bg): the drain before it ended this daemon's jobs, or gave up on
 		// one that did not settle, whose manager is then shut down with the rest.
@@ -717,6 +715,13 @@ func (p *Pipeline) retireManager(e *wsEntry, old *pack.Manager) {
 	if !started {
 		shutdown() // Close has begun: no job runs on old now
 	}
+}
+
+// shutManager shuts down a manager no job uses.
+func shutManager(m *pack.Manager) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_ = m.Shutdown(ctx)
 }
 
 // goBackground runs f on a goroutine Close waits for, unless Close has begun (false; f does not

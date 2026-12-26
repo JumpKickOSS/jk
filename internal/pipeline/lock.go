@@ -770,6 +770,7 @@ type lockRead struct {
 // readLockCached is workspace.ReadLock through lockReads. The lock handed out is the caller's to
 // change: its maps are copies.
 func readLockCached(file string) (*workspace.Lock, error) {
+	taken := time.Now() // before the stat: a slow parse is no reason to trust its stamp
 	st, _, err := fstamp.Stat(file)
 	if err != nil {
 		return workspace.ReadLock(file)
@@ -781,7 +782,7 @@ func readLockCached(file string) (*workspace.Lock, error) {
 		}
 	}
 	l, err := workspace.ReadLock(file)
-	if !st.RacyNow(time.Now()) {
+	if !st.RacyNow(taken) {
 		lockReads.Store(file, lockRead{stamp: st, lock: l, err: err})
 	} else {
 		lockReads.Delete(file)

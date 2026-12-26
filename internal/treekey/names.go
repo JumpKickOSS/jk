@@ -46,6 +46,7 @@ func Names(root, filter string, skip func(abs, rel string, dir bool) bool) (stri
 // dirNames is the digest of dir (rel to the root): its own entries' names and kinds, then each
 // subdirectory's name and digest, in name order. n counts the entries walked.
 func dirNames(dir, rel, filter string, skip func(abs, rel string, dir bool) bool, n *int) (string, error) {
+	taken := time.Now() // before the stat: a slow listing is no reason to trust its stamp
 	st, _, serr := fstamp.Stat(dir)
 	key := dir + "\x00" + filter
 	var own string
@@ -77,7 +78,7 @@ func dirNames(dir, rel, filter string, skip func(abs, rel string, dir bool) bool
 			h.Write([]byte(e.Name() + "\x00" + entryKind(abs, t) + "\n"))
 		}
 		own = hex.EncodeToString(h.Sum(nil))
-		if serr == nil && !st.RacyNow(time.Now()) {
+		if serr == nil && !st.RacyNow(taken) {
 			if after, _, err := fstamp.Stat(dir); err == nil && after == st {
 				storeNames(key, namesMemo{stamp: st, own: own, subs: subs, count: count})
 			}
