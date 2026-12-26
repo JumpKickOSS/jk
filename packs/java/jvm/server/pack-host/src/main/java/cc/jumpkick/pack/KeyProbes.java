@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.ToolJars;
@@ -166,6 +167,7 @@ final class KeyProbes {
         cmd.add("-Xlog:disable");
         cmd.add("-Xlog:all=warning:stderr");
         cmd.add("-Duser.home=" + System.getProperty("user.home"));
+        cmd.add(HostTemp.jvmFlag());
         cmd.add("-cp");
         cmd.add(Classpaths.join(cp));
         cmd.add(J.str(spec, "main", ""));

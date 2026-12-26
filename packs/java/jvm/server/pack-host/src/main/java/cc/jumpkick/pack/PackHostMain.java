@@ -337,6 +337,9 @@ public final class PackHostMain {
          */
         static final long JAVAC_SLOT_BYTES = 192L << 20;
 
+        /** Where a worker keeps temporary files, and hands on to the JVMs it starts (HostTemp). */
+        private static final String TMPDIR = "-Djava.io.tmpdir=${tmp}";
+
         /**
          * The javac worker's command line. Its heap is {@link #HEAP_PERCENT} of the memory jkd
          * gives it ({@code -XX:MaxRAM}), leaving the rest for metaspace, code cache and thread
@@ -347,6 +350,7 @@ public final class PackHostMain {
         static List<Object> javacArgv() {
             List<Object> argv = new ArrayList<>(List.of(
                     "${toolchain}/bin/java",
+                    TMPDIR,
                     // stdout is the protocol's: the JVM's own warnings go to stderr.
                     "-Xlog:disable",
                     "-Xlog:all=warning:stderr",
@@ -697,6 +701,7 @@ public final class PackHostMain {
                     "argv",
                     J.list(
                             "${toolchain}/bin/java",
+                            TMPDIR,
                             "-Xlog:disable",
                             "-Xlog:all=warning:stderr",
                             // The heap follows the slots jkd offers (the suites driven at once).

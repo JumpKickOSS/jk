@@ -367,7 +367,7 @@ location; jkd turns it into file:line:col before a client sees it. Locations rea
 to the workspace root.
 
 **Workers.** Launch is any argv from the descriptor; jkd substitutes `${toolchain}`, `${pack}`,
-`${memoryBytes}`, `${memoryMiB}`, `${exe}`, `${os}`, `${arch}` and `${pathListSep}`, applies the
+`${memoryBytes}`, `${memoryMiB}`, `${tmp}`, `${exe}`, `${os}`, `${arch}` and `${pathListSep}`, applies the
 toolchain's activation, and sets `JK_MEMORY_BUDGET_BYTES`. A pack host's `pack.json` may override
 its argv and env per platform (`host.platforms`, keyed `<os>` or `<os>-<arch>`). The budget is bytes; a JVM
 pack turns it into `-Xmx${memoryMiB}m` in its own argv, the core never says `-Xmx`. The network

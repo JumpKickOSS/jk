@@ -10,6 +10,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.format.CodeFormatter;
 import cc.jumpkick.host.ClassPathJar;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.Log;
@@ -875,7 +876,7 @@ public final class PackWorkerMain {
             return new Outcome("succeeded", 0, List.of(), 0);
         }
         Path state = x.stateDir();
-        Path dir = state != null ? state : Files.createTempDirectory("jk-format");
+        Path dir = state != null ? state : HostTemp.directory("format");
         Path formatterJar = Path.of(CodeFormatter.class
                 .getProtectionDomain()
                 .getCodeSource()

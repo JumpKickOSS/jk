@@ -41,6 +41,9 @@ public interface PackageIo {
     /** Where the produced artifact must land (the module's main-artifact path). */
     Path artifactPath();
 
+    /** A directory of this packaging's own for work files: beside the artifact, gone when the packager is done. */
+    Path scratch();
+
     /**
      * The remote repositories this module resolves against, in resolve order and as the engine
      * routes them ({@link RepositoryRoute}) — {@link In#repositories()}. A packager that fetches

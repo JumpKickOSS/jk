@@ -1,51 +1,55 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.host;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.function.Predicate;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 
 /**
- * Where jk's own processes keep temporary files: the engine, the workers it forks (compilers,
- * plugin hosts, batch tools) and the client.
+ * Where jk's own processes keep temporary files: the pack host, its workers and what they fork
+ * (compilers, plugin hosts, batch tools).
  *
- * <p>On Linux that is {@code /var/tmp}. Many distributions mount {@code /tmp} as tmpfs, so every
- * byte written there is RAM, and the JVM's {@code java.io.tmpdir} is {@code /tmp} whatever {@code
- * TMPDIR} says. A build writes compiler argfiles, calibration probes, plugin specs and AOT training
- * scratch by the thousand; in memory they compete with the build itself. {@code /var/tmp} is the
- * FHS place for temporary files on disk. Elsewhere the JVM's own default stands: macOS's is a
- * per-user folder on disk, and Windows' is the user's temp folder.
+ * <p>jkd names it, once, as the host's and the workers' {@code java.io.tmpdir}: a directory of its
+ * own in the jk home, readable by its owner alone, that it removes when it ends and sweeps while it
+ * runs. A JVM left to itself takes {@code /tmp} whatever {@code TMPDIR} says, and many
+ * distributions mount that in memory: a build's argfiles, specs and training scratch would compete
+ * with the build for it, and what a killed process left would stay.
  *
- * <p>Only jk's own JVMs take it ({@link #jvmFlag()}). A test JVM keeps the per-run directory jk
- * already gives it, and a tool a build runs is not told where to put its files.
+ * <p>Every temporary entry not made in a directory of the caller's own is made here, under a name
+ * beginning {@code jk-}: that is what the sweep goes by. A JVM jk starts for its own work takes the
+ * directory by {@link #jvmFlag()}. A test JVM keeps the per-run directory jk gives it, and a tool a
+ * build runs is not told where to put its files.
  */
 @NullMarked
 public final class HostTemp {
 
-    /** The on-disk temporary directory on Linux. */
-    public static final String LINUX = "/var/tmp";
-
     /** The system property the JVM reads its temporary directory from. */
     public static final String PROPERTY = "java.io.tmpdir";
+
+    /** What the name of every entry made here begins with. */
+    private static final String JK = "jk-";
 
     private HostTemp() {}
 
     /** The directory jk's processes put temporary files in. */
     public static Path dir() {
-        String dir = override(Os.isLinux(), Files::isDirectory, Files::isWritable);
-        return Path.of(dir != null ? dir : System.getProperty(PROPERTY, LINUX));
+        return Path.of(System.getProperty(PROPERTY));
     }
 
-    /**
-     * {@code -Djava.io.tmpdir=/var/tmp} for a JVM jk launches on Linux, so its temporary files land
-     * on disk; {@code null} where the JVM's default is already right, or when {@code /var/tmp} is
-     * missing or not writable (then the default is the only place there is).
-     */
-    public static @Nullable String jvmFlag() {
-        String dir = override(Os.isLinux(), Files::isDirectory, Files::isWritable);
-        return dir == null ? null : "-D" + PROPERTY + "=" + dir;
+    /** A new directory {@code jk-<name>-*}; the caller deletes it. */
+    public static Path directory(String name) throws IOException {
+        return Files.createTempDirectory(JK + name + "-");
+    }
+
+    /** A new file {@code jk-<name>-*<suffix>}, readable by its owner alone; the caller deletes it. */
+    public static Path file(String name, String suffix) throws IOException {
+        return Files.createTempFile(JK + name + "-", suffix);
+    }
+
+    /** What gives a JVM started for jk's own work this one's temporary directory. */
+    public static String jvmFlag() {
+        return "-D" + PROPERTY + "=" + dir();
     }
 
     /** Whether {@code args} already name the JVM's temporary directory: theirs wins. */
@@ -56,12 +60,5 @@ public final class HostTemp {
             }
         }
         return false;
-    }
-
-    /** The directory to use in place of the JVM default, or {@code null} to keep the default. */
-    static @Nullable String override(boolean linux, Predicate<Path> isDirectory, Predicate<Path> writable) {
-        if (!linux) return null;
-        Path dir = Path.of(LINUX);
-        return isDirectory.test(dir) && writable.test(dir) ? LINUX : null;
     }
 }

@@ -599,7 +599,7 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 			w.grant, w.tree = g, g
 			w.mem = &workerMemory{key: memKey, base: base, ceiling: size, raised: raisedNow, oom: launch.Memory.OutOfMemory}
 			w.final = func() { m.record(w) }
-			vals := launchVals{pack: packDir, toolchain: toolchainHome, memoryBytes: size, platform: m.cfg.Platform}
+			vals := launchVals{pack: packDir, toolchain: toolchainHome, tmp: m.cfg.Tmp, memoryBytes: size, platform: m.cfg.Platform}
 			spec.argv = withRaisedLimits(vals.argv(launch.Argv), memKey, &m.cfg.Hosts.raised)
 			w.mem.argv = spec.argv
 			spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, launch.Toolchain, toolchainHome)), launch.Env)

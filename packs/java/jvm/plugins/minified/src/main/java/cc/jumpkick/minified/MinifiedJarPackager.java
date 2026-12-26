@@ -60,7 +60,7 @@ final class MinifiedJarPackager {
         if (mainClass != null && mainClass.isBlank()) mainClass = null;
         Path r8 = io.extra("r8")
                 .orElseThrow(() -> new IllegalStateException("the r8 packager-dependency was not supplied"));
-        Path work = Files.createTempDirectory("jk-minified-");
+        Path work = Files.createTempDirectory(Files.createDirectories(io.scratch()), "r8-");
         try {
             // R8's program inputs: the module classes (zipped — one input shape) + runtime jars.
             Path classesJar = work.resolve("classes.jar");

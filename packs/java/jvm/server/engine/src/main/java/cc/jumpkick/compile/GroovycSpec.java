@@ -3,6 +3,7 @@ package cc.jumpkick.compile;
 
 import cc.jumpkick.engine.plugin.PluginLoader;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import java.io.IOException;
@@ -43,7 +44,7 @@ public final class GroovycSpec {
         for (Path cp : request.classpath()) sw.cp(cp, PluginProtocol.ROLE_COMPILE);
         for (Path pp : request.processorPath()) sw.cp(pp, PluginProtocol.ROLE_PROCESSOR);
         for (String arg : request.extraArgs()) sw.arg(arg);
-        Path spec = Files.createTempFile("jk-groovyc-", ".spec");
+        Path spec = HostTemp.file("groovyc", ".spec");
         Files.write(spec, sw.lines(), StandardCharsets.UTF_8);
         PluginLoader.sealNetworkPolicy(spec);
         return spec;

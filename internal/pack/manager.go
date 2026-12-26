@@ -76,6 +76,9 @@ type Config struct {
 	// Home is the jk home hosts run with (JK_HOME): what a plan-cache input based on "home" is
 	// relative to.
 	Home string
+	// Tmp is where hosts and workers keep their temporary files (${tmp} in a launch). Empty: the
+	// system's temporary directory.
+	Tmp string
 	// OutputRoot holds every member's outputs: <OutputRoot>/<member>/<output path>. Default
 	// <WorkspaceRoot>/target.
 	OutputRoot string

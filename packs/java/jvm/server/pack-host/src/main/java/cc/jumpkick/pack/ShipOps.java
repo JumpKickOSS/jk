@@ -9,6 +9,7 @@ import cc.jumpkick.compile.JlinkImage;
 import cc.jumpkick.compile.LibDirLayout;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.DeterministicZip;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
@@ -474,7 +475,7 @@ final class ShipOps {
         @Override
         public int put(URI uri, byte[] body, String contentType, RepoCredential credential)
                 throws IOException, InterruptedException {
-            Path tmp = Files.createTempFile("jk-put-", ".body");
+            Path tmp = HostTemp.file("put", ".body");
             try {
                 Files.write(tmp, body);
                 return putFile(uri, tmp, contentType, credential);

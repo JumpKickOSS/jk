@@ -26,6 +26,7 @@ import (
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/scratch"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/workspace"
@@ -102,6 +103,7 @@ type Pipeline struct {
 	git     *gitsrc.Store
 	gitOnce sync.Once
 
+	scratch     *scratch.Dir // the temporary files of every process this daemon starts
 	leases      *proc.Leases
 	admit       *proc.Admission // nil: every job is admitted at once
 	machine     *proc.MachineGate
@@ -309,6 +311,9 @@ func New(cfg Config) (*Pipeline, error) {
 	}
 	if p.journal, err = journal.Open(filepath.Join(cfg.Home, "journal"), journalOptions(cfg.Home)); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
+	}
+	if p.scratch, err = scratch.Open(cfg.Home); err != nil {
+		return nil, fmt.Errorf("pipeline: temporary files: %w", err)
 	}
 	// What a host or worker process held is the daemon's: one process serves every workspace.
 	if getenv(MemoryLearnEnv) != "0" {
@@ -556,6 +561,7 @@ func (p *Pipeline) Workspaces() []string {
 
 // Close shuts every pack host and worker down (the drain's last step).
 func (p *Pipeline) Close(ctx context.Context) error {
+	defer p.scratch.Close() // last: hosts and workers write there
 	p.stopSampler()
 	p.bgCancel()
 	// Uploads still queued for the remote tier get what is left of the close's time.
@@ -799,7 +805,7 @@ func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]In
 	mgr := pack.New(pack.Config{
 		JkdVersion: p.cfg.Version, WorkspaceRoot: root, OutputRoot: out, OutputLinksInto: p.outputLinksInto(), MemoryBudget: p.cfg.MemoryBudget,
 		Leases: p.leases, Containment: p.cfg.Containment, Cache: p.cache, Toolchains: resolver{p},
-		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home,
+		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home, Tmp: p.scratch.Path,
 		PlanCacheDir: filepath.Join(p.cfg.Home, "cache", "plan"), DigestDir: filepath.Join(p.cfg.Home, "cache", "digests"),
 		Pressure: p.pressure, Pools: p.sharedPools(), Hosts: p.hosts, Memory: p.memoryBook(root),
 		Machine: p.machine, ShedIdle: p.shedIdle,

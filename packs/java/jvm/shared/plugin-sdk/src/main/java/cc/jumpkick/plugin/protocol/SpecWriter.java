@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.plugin.protocol;
 
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.jsonl.JsonFields;
 import cc.jumpkick.plugin.PluginConfig;
 import cc.jumpkick.plugin.ProjectFacts;
@@ -410,7 +411,7 @@ public final class SpecWriter {
 
     /** Write the spec to a temp file (the path the worker is forked with). Caller deletes. */
     public Path writeTempSpec() throws IOException {
-        Path spec = Files.createTempFile("jk-plugin-", ".spec");
+        Path spec = HostTemp.file("plugin", ".spec");
         Files.write(spec, lines, StandardCharsets.UTF_8);
         return spec;
     }

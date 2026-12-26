@@ -162,6 +162,7 @@ func (p *Pipeline) noteInstalled(home string) {
 func (p *Pipeline) Maintain(ctx context.Context, force bool) (MaintainReport, error) {
 	p.maint.mu.Lock()
 	defer p.maint.mu.Unlock()
+	p.scratch.Sweep(ctx, time.Now())
 	last := readLastPass(p.lastPassPath())
 	vol, verr := p.volume()
 	limit, lerr := ReadCacheLimit(p.cfg.Home, p.getenv, vol, verr)

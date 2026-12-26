@@ -9,6 +9,7 @@ import cc.jumpkick.compile.KotlincRequest;
 import cc.jumpkick.compile.KotlincSpec;
 import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
@@ -95,7 +96,7 @@ final class LangCompile {
         if (state != null) {
             work = state.resolve(STATE_CLASSES);
         } else {
-            scratch = Files.createTempDirectory("jk-lang-");
+            scratch = HostTemp.directory("lang");
             work = scratch.resolve(STATE_CLASSES);
         }
         Files.createDirectories(work);

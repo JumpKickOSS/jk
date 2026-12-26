@@ -12,6 +12,7 @@ import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.Processes;
@@ -114,6 +115,7 @@ public final class BuildLogicGroovyHost {
         String javaBin = JdkFingerprint.java(JavaHomes.runningJavaHome()).toString();
         List<String> cmd = new ArrayList<>();
         cmd.add(javaBin);
+        cmd.add(HostTemp.jvmFlag());
         // Once a script's classes are cached, the fork is most of its cost: a JVM, Groovy and Ant
         // loading. A startup cache maps the classes it starts with.
         cmd.addAll(WorkerAotCache.flags(

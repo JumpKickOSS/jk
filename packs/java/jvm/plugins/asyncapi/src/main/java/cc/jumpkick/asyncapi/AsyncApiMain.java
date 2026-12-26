@@ -3,6 +3,7 @@ package cc.jumpkick.asyncapi;
 
 import cc.jumpkick.asyncapi.Documents.Located;
 import cc.jumpkick.avro.AvroMain;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,7 +51,7 @@ public final class AsyncApiMain {
     public static void main(String[] args) throws Exception {
         // One scratch tree for the schema files and protoc, gone when the step is: a step runs in
         // a warm worker, and every run's leftovers would pile up in the temp directory.
-        Path work = Files.createTempDirectory("jk-asyncapi-");
+        Path work = HostTemp.directory("asyncapi");
         try {
             run(args, work);
         } finally {

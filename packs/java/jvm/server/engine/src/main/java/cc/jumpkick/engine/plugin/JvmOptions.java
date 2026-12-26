@@ -535,11 +535,10 @@ public final class JvmOptions {
         if (role == Role.BATCH && !hasArgPrefix(extra, "-D" + PreferIpv4.PROPERTY)) {
             out.add(PreferIpv4.JVM_FLAG);
         }
-        // jk's own forks keep their temporary files on disk (HostTemp). A test JVM keeps the per-run
+        // jk's own forks keep their temporary files with this JVM's (HostTemp). A test JVM keeps the per-run
         // directory jk gives it, and the tuning's own -Djava.io.tmpdir wins.
         if (role != Role.SUITE && !HostTemp.named(extra)) {
-            String tmpdir = HostTemp.jvmFlag();
-            if (tmpdir != null) out.add(tmpdir);
+            out.add(HostTemp.jvmFlag());
         }
         if (role == Role.BATCH
                 && !hasArgPrefix(

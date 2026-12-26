@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.java.compiler;
 
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.Plugin;
@@ -10,7 +11,6 @@ import cc.jumpkick.plugin.process.CommandChannel;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.PluginReply;
 import cc.jumpkick.plugin.protocol.PluginSpec;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -70,7 +70,7 @@ public final class JavaIncrementalCompiler implements Plugin {
         PluginSpec spec = PluginSpec.read(specFile);
         Path specWorkdir = spec.workdir();
         boolean tempWork = specWorkdir == null;
-        Path workdir = specWorkdir != null ? specWorkdir : Files.createTempDirectory("jk-zinc-");
+        Path workdir = specWorkdir != null ? specWorkdir : HostTemp.directory("zinc");
         try {
             int release = (int) spec.config().intValue("release", 0);
             String scalaVersion = spec.config().stringOpt("scalaVersion").orElse(null);

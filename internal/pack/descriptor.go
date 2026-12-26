@@ -42,7 +42,7 @@ const DescriptorFile = "pack.json"
 // argv and env values may use ${pack} (the directory holding the file), ${toolchain} (the home of
 // an install of the named toolchain kind, which the host itself runs on: the best install that
 // satisfies toolchainRequest, when given), ${memoryBytes} and ${memoryMiB} (the host's memory
-// lease), and the platform's ${exe} (".exe" on Windows, else nothing), ${os} and ${arch} (Go's
+// lease), ${tmp} (the daemon's directory for temporary files), and the platform's ${exe} (".exe" on Windows, else nothing), ${os} and ${arch} (Go's
 // spellings) and ${pathListSep} (";" on Windows, else ":"). JK_MEMORY_BUDGET_BYTES is set in its
 // environment, and the toolchain's activation (its kind's PATH entries and variables) applied.
 //
@@ -404,7 +404,7 @@ func validRel(p string) bool {
 	return true
 }
 
-var launchVars = map[string]bool{"pack": true, "toolchain": true, "memoryBytes": true, "memoryMiB": true,
+var launchVars = map[string]bool{"pack": true, "toolchain": true, "memoryBytes": true, "memoryMiB": true, "tmp": true,
 	"exe": true, "os": true, "arch": true, "pathListSep": true}
 
 var varRef = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\$\{([^}]*)\}`) })
@@ -421,6 +421,7 @@ func checkVars(s string, known map[string]bool) error {
 // launchVals are the substitutions of a host or worker launch.
 type launchVals struct {
 	pack, toolchain string
+	tmp             string
 	memoryBytes     int64
 	platform        protocol.Platform // the zero value is this process's
 }
@@ -459,6 +460,11 @@ func (v launchVals) expand(s string) string {
 			return v.pack
 		case "toolchain":
 			return v.toolchain
+		case "tmp":
+			if v.tmp == "" {
+				return os.TempDir()
+			}
+			return v.tmp
 		case "memoryBytes":
 			return strconv.FormatInt(v.memoryBytes, 10)
 		case "memoryMiB":

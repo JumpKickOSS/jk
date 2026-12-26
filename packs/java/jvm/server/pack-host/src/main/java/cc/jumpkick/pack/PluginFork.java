@@ -9,6 +9,7 @@ import cc.jumpkick.engine.plugin.WorkerLeases;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
@@ -238,6 +239,7 @@ final class PluginFork {
         // The worker's user.home (HOME, Rpc.homeFromEnvironment): a JVM would read the account's
         // from the password database, and with it a private HOME's ~/.m2 and git config would not be.
         cmd.add("-Duser.home=" + System.getProperty("user.home"));
+        cmd.add(HostTemp.jvmFlag());
         if (!prefix.isBlank()) cmd.add("-Djk.plugin.prefix=" + prefix);
         // Where the logins come from, never what they are.
         if (!logins.isEmpty()) cmd.add("-D" + StepLogins.PROPERTY + "=" + StepLogins.STDIN);

@@ -750,6 +750,11 @@ public final class BuildPluginHarness {
         }
 
         @Override
+        public Path scratch() {
+            return required(spec.scratch(), "layout.scratch");
+        }
+
+        @Override
         public List<RuntimeEntry> runtimeEntries() {
             return spec.entries();
         }
