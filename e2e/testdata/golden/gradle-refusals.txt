@@ -2,7 +2,7 @@
 exit 1
 -- stdout
 
-\e[38;2;255;255;255;48;2;255;51;102m Gradle:plan \e[0m \e[38;2;160;160;160mFailure\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m Plan \e[0m \e[38;2;160;160;160mFailure\e[0m
  \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212msettings.gradle\e[0m
  \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160mgreeter: settings.gradle applies com.gradle.develocity, which can publish a build scan of this build to a server; jk does not start a build that could publish one. Set JK_GRADLE_BUILD_SCAN=1 to let the build publish as it is configured, or build with Gradle itself\e[0m
  \e[38;2;255;51;102m┗━\e[0m
@@ -13,13 +13,13 @@ exit 1
 -- stdout
 
 settings.gradle: error: greeter: settings.gradle applies com.gradle.develocity, which can publish a build scan of this build to a server; jk does not start a build that could publish one. Set JK_GRADLE_BUILD_SCAN=1 to let the build publish as it is configured, or build with Gradle itself
-jk: ! Build > Failed to build project - took <T>
+jk: x Build > Failed to build project - took <T>
 
 == ansi: jk build --offline
 exit 1
 -- stdout
 
-\e[38;2;255;255;255;48;2;255;51;102m Gradle:plan \e[0m \e[38;2;160;160;160mFailure\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m Plan \e[0m \e[38;2;160;160;160mFailure\e[0m
  \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212mapp/build.gradle\e[0m
  \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160mgreeter: an Android build (app/build.gradle applies com.android.application) is refused: jk does not build Android projects; build it with Gradle or Android Studio\e[0m
  \e[38;2;255;51;102m┗━\e[0m
@@ -30,13 +30,13 @@ exit 1
 -- stdout
 
 app/build.gradle: error: greeter: an Android build (app/build.gradle applies com.android.application) is refused: jk does not build Android projects; build it with Gradle or Android Studio
-jk: ! Build > Failed to build project - took <T>
+jk: x Build > Failed to build project - took <T>
 
 == ansi: jk build --offline
 exit 2
 -- stdout
 
-\e[38;2;255;255;255;48;2;255;51;102m Core:config \e[0m \e[38;2;160;160;160mFailure\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m Config \e[0m \e[38;2;160;160;160mFailure\e[0m
  \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212m<ROOT>/neither\e[0m
  \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160mbuild files of several tools and no wrapper of any: settings.gradle (gradle), pom.xml (maven); add a jk.toml with pack = "gradle" (or "maven") to choose the one that builds it, or add that tool's wrapper\e[0m
  \e[38;2;255;51;102m┗━\e[0m
@@ -47,13 +47,13 @@ exit 2
 -- stdout
 
 <ROOT>/neither: error: build files of several tools and no wrapper of any: settings.gradle (gradle), pom.xml (maven); add a jk.toml with pack = "gradle" (or "maven") to choose the one that builds it, or add that tool's wrapper
-jk: ! Build > Failed to build project - took <T>
+jk: x Build > Failed to build project - took <T>
 
 == ansi: jk build --offline
 exit 2
 -- stdout
 
-\e[38;2;255;255;255;48;2;255;51;102m Core:config \e[0m \e[38;2;160;160;160mFailure\e[0m
+\e[38;2;255;255;255;48;2;255;51;102m Config \e[0m \e[38;2;160;160;160mFailure\e[0m
  \e[38;2;255;51;102m┃\e[0m \e[38;2;150;157;212m<ROOT>/both\e[0m
  \e[38;2;255;51;102m┃\e[0m \e[38;2;160;160;160mbuild files of several tools, each with its wrapper: settings.gradle (gradle), pom.xml (maven), wrappers gradlew, mvnw; add a jk.toml with pack = "gradle" (or "maven") to choose the one that builds it\e[0m
  \e[38;2;255;51;102m┗━\e[0m
@@ -64,5 +64,5 @@ exit 2
 -- stdout
 
 <ROOT>/both: error: build files of several tools, each with its wrapper: settings.gradle (gradle), pom.xml (maven), wrappers gradlew, mvnw; add a jk.toml with pack = "gradle" (or "maven") to choose the one that builds it
-jk: ! Build > Failed to build project - took <T>
+jk: x Build > Failed to build project - took <T>
 

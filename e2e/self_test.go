@@ -120,9 +120,12 @@ func TestSelfUpdate(t *testing.T) {
 
 	rel.latest(t, site, "2.0.2", 0)
 	r = run([]outMode{modePipe}, "self", "update", "-v")
-	if r.code != 0 || !fileExists(payload("2.0.2")) || !fileExists(payload("2.0.1")) || fileExists(payload("2.0.0")) ||
-		!strings.Contains(r.stderr+r.stdout, "removed the pack payload") {
-		t.Errorf("jk self update 2.0.1 → 2.0.2: 2.0.2 fetched, 2.0.1 kept, 2.0.0 removed: %s", r)
+	if r.code != 0 || !fileExists(payload("2.0.2")) || !fileExists(payload("2.0.1")) {
+		t.Errorf("jk self update 2.0.1 → 2.0.2: 2.0.2 fetched, 2.0.1 kept: %s", r)
+	}
+	// A pack's payload stays as long as its version does: a project held to it would fetch it again.
+	if !fileExists(filepath.Join(e.home, "versions", "2.0.0")) || !fileExists(payload("2.0.0")) {
+		t.Errorf("2.0.0, used today, and its payload are not both kept: %s", r)
 	}
 	if g != nil {
 		g.check()
