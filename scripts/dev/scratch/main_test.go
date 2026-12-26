@@ -287,7 +287,7 @@ func TestSweepSparesWhatIsInUse(t *testing.T) {
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	approve(t, h)
 	out := sweep(t, h, true)
-	if !there(filepath.Join(h.root, "jk-cwd", "x")) || there(filepath.Join(h.root, "jk-idle")) || runtime.GOOS != "windows" && !strings.Contains(out, "in use by ") {
+	if !there(filepath.Join(h.root, "jk-cwd", "x")) || there(filepath.Join(h.root, "jk-idle")) || !strings.Contains(out, "in use by ") {
 		t.Errorf("%s", out)
 	}
 }

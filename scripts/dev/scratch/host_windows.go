@@ -1,12 +1,22 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
+	"os"
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"jumpkick.build/jk/internal/osfile"
 )
+
+// refusedAsOpen says whether remove's rename was refused, nothing deleted, since a program has p open.
+func refusedAsOpen(err error) bool {
+	var link *os.LinkError
+	return errors.As(err, &link) && errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+}
 
 // ours: a user's temporary directory is the user's own.
 func ours(fs.FileInfo) bool { return true }
