@@ -472,7 +472,6 @@ type RefactorRequest struct {
 	To      string
 	Also    string
 	Kind    string
-	Via     string
 	Methods string
 	Switch  bool
 	Check   bool

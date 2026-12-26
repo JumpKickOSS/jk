@@ -1049,11 +1049,10 @@ func (s *Set) deleteTool() mcp.Tool {
 
 func (s *Set) moveTool() mcp.Tool {
 	spec := mcp.Spec{Name: "move",
-		Description: "Move Type.method or static Type.field to the type `to`; an instance method through a field or parameter of `to`. Edits every use and import, proves it, or writes nothing and lists the routes or hazards. A file moves by rename.",
+		Description: "Move a static Type.method or Type.field to the type `to`. Edits every use and import, proves it, or writes nothing and lists the hazards. A file moves by rename.",
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("address", mcp.String()),
 			mcp.P("to", mcp.String()),
-			mcp.P("via", mcp.String("An instance method's route, as the last move listed: f1, p1")),
 			mcp.P("base_sha", mcp.String(baseSHADescription)),
 			mcp.P("dir", mcp.String()),
 		}, "address", "to")}
@@ -1066,7 +1065,7 @@ func (s *Set) moveTool() mcp.Tool {
 		if err != nil {
 			return RefactorRequest{}, err
 		}
-		return RefactorRequest{Address: address, To: to, Via: c.Str("via")}, nil
+		return RefactorRequest{Address: address, To: to}, nil
 	})
 }
 

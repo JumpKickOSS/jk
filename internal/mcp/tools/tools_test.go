@@ -636,7 +636,7 @@ func TestGraphTools(t *testing.T) {
 		{"rename", map[string]any{"address": "Shop.total"}, `rename: to: required, as "to": "…". rename takes goal, address, to, also, check, base_sha, dir.` + "\n"},
 		{"rename", map[string]any{"address": "Shop.total", "to": "sum", "also": "everything"}, "also takes ids (c1,c3), ranges (c2-c5), declared, inferred, strings, comments or all\n"},
 		{"delete", map[string]any{"address": "Shop.total", "kind": "package"}, `delete: kind: expected one of method, field, type, as "kind": "method"; got "package".` + "\n"},
-		{"move", map[string]any{"address": "Shop.total"}, `move: to: required, as "to": "…". move takes address, to, via, base_sha, dir (also goal).` + "\n"},
+		{"move", map[string]any{"address": "Shop.total"}, `move: to: required, as "to": "…". move takes address, to, base_sha, dir (also goal).` + "\n"},
 		{"usages", map[string]any{}, `usages: address: required, as "address": "…" (` + addressDescription + `). usages takes address, transitive, max_hops, token_budget, fresh, dir (also goal).` + "\n"},
 		{"read", map[string]any{"address": "Shop", "view": "all"}, `read: view: expected one of content, structure, headline, as "view": "content"; got "all".` + "\n"},
 		{"query", map[string]any{}, `query: question: required, as "question": "…". query takes question, token_budget, fresh, dir (also goal).` + "\n"},
