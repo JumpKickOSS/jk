@@ -7,8 +7,7 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.forge.ForgeAuth;
-import cc.jumpkick.forge.TokenStore;
+import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.http.Http;
@@ -120,8 +119,7 @@ class SettingsXmlCredentialStubTest {
         return new RepoCredentialResolver(
                 k -> null,
                 settings,
-                new RepoCredentialStore(dir.resolve("creds")),
-                new ForgeAuth(new TokenStore(dir.resolve("tokens")), k -> null, argv -> Optional.empty()),
+                ForgeTokens.NONE,
                 (endpoint, field, token) -> Optional.empty(),
                 k -> null,
                 List::of);

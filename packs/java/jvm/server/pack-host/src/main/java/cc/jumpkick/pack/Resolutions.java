@@ -5,12 +5,14 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.BuildEnv;
+import cc.jumpkick.config.CredentialHelpers;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.UserConfigParseException;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
@@ -782,7 +784,7 @@ final class Resolutions {
                                 m.dir(),
                                 eff,
                                 build -> repos,
-                                PluginShapes.asker(this::login),
+                                PluginShapes.asker(this::sent),
                                 ask.offline() || offlineByEnv(),
                                 warn);
                     } finally {
@@ -1094,8 +1096,8 @@ final class Resolutions {
      * mirror's id) needs, which jkd's own store does not hold, as jk resolves one ({@link
      * RepoCredentialResolver}): the declaration's inline credential (a member's {@code
      * [java.repositories]} or the user's config), then {@code JK_REPO_<ID>_*} from the job's
-     * environment, jk's login store (its keychain records included), Maven's {@code settings.xml}
-     * {@code <server>}, the forge's token; each name-keyed source only when something the project
+     * environment, Maven's {@code settings.xml} {@code <server>}, the forge's token (which jkd holds
+     * too, {@link JkdFetch.Caller#forgeToken}); each name-keyed source only when something the project
      * does not control binds the id to the URL's origin, as under jk. The answer goes to jkd for
      * that request; nothing here keeps or prints it.
      */
@@ -1107,11 +1109,27 @@ final class Resolutions {
         } catch (IllegalArgumentException e) {
             return J.obj();
         }
-        return switch (login(realm, url)) {
+        RepoCredential found = login(realm, url);
+        // The registry refused it: a helper's value is dropped, so the helper prints another.
+        if (J.bool(p, "refused")
+                && CredentialHelpers.produced(found.secret())
+                && CredentialHelpers.forget(found.secret())) {
+            found = login(realm, url);
+        }
+        return switch (found) {
             case RepoCredential.Basic b -> J.obj("scheme", "basic", "username", b.username(), "secret", b.password());
             case RepoCredential.Bearer b -> J.obj("scheme", "bearer", "secret", b.token());
             case RepoCredential.Anonymous a -> J.obj();
         };
+    }
+
+    /**
+     * The login jkd sends {@code url} under {@code realm}, its store's first: for a plugin whose own
+     * client asks the repository. Without jkd, what this process finds.
+     */
+    private RepoCredential sent(@Nullable String realm, URI url) {
+        JkdFetch.Caller through = jkd;
+        return through == null ? login(realm, url) : through.login(realm, url);
     }
 
     /**
@@ -1134,7 +1152,9 @@ final class Resolutions {
                 }
             }
         }
-        return RepoCredentialResolver.withEnv(env).resolve(realm, url, inline);
+        JkdFetch.Caller through = jkd;
+        ForgeTokens tokens = through == null ? ForgeTokens.NONE : through::forgeToken;
+        return RepoCredentialResolver.withEnv(env, tokens).resolve(realm, url, inline);
     }
 
     /**

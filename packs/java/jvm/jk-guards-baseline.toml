@@ -321,7 +321,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/io" = { classes = 86 }
 "server/resolver" = { classes = 135 }
 "server/toolchain" = { classes = 249 }
-"shared/client-io" = { classes = 196 }
+"shared/client-io" = { classes = 128 }
 "shared/core" = { classes = 433 }
 "shared/dynamic-surface" = { classes = 8 }
 "shared/host" = { classes = 134 }
@@ -331,6 +331,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "shared/wire" = { classes = 12 }
 [engine-static-memo.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The login store, the forge token reader and the keychain backends are gone from shared/client-io: jkd alone reads stored logins"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"

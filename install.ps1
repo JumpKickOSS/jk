@@ -72,8 +72,12 @@ function Install-Jk {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("jk-install-" + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
+        # A server that does not answer, or (where PowerShell can say so, 7.4 on) stops sending, ends
+        # the install; it does not hang it.
+        $limits = @{ TimeoutSec = 30 }
+        if ((Get-Command Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) { $limits.OperationTimeoutSeconds = 30 }
         function Get-File($rel, $out) {
-            try { Invoke-WebRequest -UseBasicParsing -Uri "$base/$rel" -OutFile $out }
+            try { Invoke-WebRequest -UseBasicParsing -Uri "$base/$rel" -OutFile $out @limits }
             catch { throw "jk install: cannot read $base/${rel}: $($_.Exception.Message)" }
         }
         # Get-SshPub: an OpenSSH ssh-ed25519 line for a base64 raw 32-byte key, or $null.

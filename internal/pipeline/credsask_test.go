@@ -2,18 +2,21 @@ package pipeline
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/protocol"
@@ -217,5 +220,153 @@ func TestEveryRequestFindsTheSameLogin(t *testing.T) {
 	}
 	if asks != before {
 		t.Error("the pack was asked for another login than the stored one")
+	}
+}
+
+// What a pack's host is handed is what jkd would send: the stored login for its origin, and no login
+// but the file's name when others can read it. A forge's token comes from the job's environment,
+// then from the store under the same rule. No error holds a secret.
+func TestLoginsHandedToAPack(t *testing.T) {
+	store := creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}
+	for _, d := range []string{"repo", "forge"} {
+		if err := os.MkdirAll(filepath.Join(store.Dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, forge := filepath.Join(store.Dir, "repo", "corp"), filepath.Join(store.Dir, "forge", "github.com")
+	writeLogin(t, repo, "basic https://nexus.example\nci-user\nmade-up-pw\n")
+	writeLogin(t, forge, "made-up-stored\n")
+	f := newRegistryFetch(store, nil, nil)
+	ctx := context.Background()
+	l, ok, err := f.login(ctx, "corp", "https://nexus.example/maven/")
+	if !ok || err != nil || l.Scheme != "basic" || l.Username != "ci-user" || l.Secret != "made-up-pw" {
+		t.Errorf("the stored login: %v %v %v", l, ok, err)
+	}
+	if _, ok, err := f.login(ctx, "corp", "https://elsewhere.example/maven/"); ok || err != nil {
+		t.Errorf("another origin: %v %v", ok, err)
+	}
+	if tok, ok, err := f.forgeToken(ctx, "github", "github.com"); !ok || err != nil || tok != "made-up-stored" {
+		t.Errorf("the stored token: %v %v", ok, err)
+	}
+	job := pack.WithJobEnv(ctx, map[string]string{"GH_TOKEN": "made-up-env", creds.ForgeCLIEnv: "0"})
+	if tok, _, err := f.forgeToken(job, "github", "github.com"); err != nil || tok != "made-up-env" {
+		t.Errorf("the job's own token was not used: %v", err)
+	}
+	if _, ok, err := f.forgeToken(ctx, "cvs", "github.com"); ok || err == nil {
+		t.Error("an unknown forge has a token")
+	}
+	if runtime.GOOS == "windows" {
+		return // openness is the ACL's there (internal/creds' own tests)
+	}
+	for _, path := range []string{repo, forge} {
+		if err := os.Chmod(path, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, ok, err = f.login(ctx, "corp", "https://nexus.example/maven/")
+	_, tokOK, tokErr := f.forgeToken(ctx, "github", "github.com")
+	for path, got := range map[string]struct {
+		ok  bool
+		err error
+	}{repo: {ok, err}, forge: {tokOK, tokErr}} {
+		if got.ok || !errors.Is(got.err, creds.ErrInsecure) || !strings.Contains(got.err.Error(), path) || strings.Contains(got.err.Error(), "made-up") {
+			t.Errorf("a login others can read: %v %v, want it refused naming %s", got.ok, got.err, path)
+		}
+	}
+}
+
+// A repository that refuses a request says that its login is stored for another origin, instead of
+// that there is none.
+func TestRefusalNamesALoginForAnotherOrigin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("the login went to another origin")
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	store := creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}
+	if err := os.MkdirAll(filepath.Join(store.Dir, "repo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeLogin(t, filepath.Join(store.Dir, "repo", "corp"), "bearer https://nexus.example\nmade-up-token\n")
+	_, err := newRegistryFetch(store, nil, nil).fetch(context.Background(), t.TempDir(), protocol.FetchParams{URL: srv.URL + "/a.pom", Realm: "corp"})
+	var fe *fetchError
+	if !errors.As(err, &fe) || fe.HTTPStatus() != http.StatusUnauthorized || !strings.Contains(err.Error(), "is for https://nexus.example") || strings.Contains(err.Error(), "made-up") {
+		t.Errorf("%v, want the origin the login is for", err)
+	}
+}
+
+// A login the pack answered and the registry refuses is asked for once more, said to be refused (a
+// helper's expired token), on a fetch, an upload and a package download; a helper that prints the
+// same again, or another that is refused too, is not run for each request.
+func TestARefusedLoginIsRenewedOnce(t *testing.T) {
+	good := "made-up-2"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+good {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte("bytes"))
+	}))
+	defer srv.Close()
+	root := t.TempDir()
+	p, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	file := filepath.Join(root, "a.jar")
+	if err := os.WriteFile(file, []byte("bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := pack.WithPack(context.Background(), "java")
+	want, err := cas.ParseFileDigest(digestOf([]byte("bytes")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]func(l logins) error{
+		"get": func(l logins) error {
+			f := newRegistryFetch(l.store, nil, nil)
+			f.logins = l
+			_, err := f.fetch(ctx, t.TempDir(), protocol.FetchParams{URL: srv.URL + "/get", Realm: "corp"})
+			return err
+		},
+		"put": func(l logins) error {
+			f := newRegistryFetch(l.store, nil, nil)
+			f.logins = l
+			_, err := f.put(ctx, protocol.PutParams{URL: srv.URL + "/put", Realm: "corp", Path: file})
+			return err
+		},
+		"package": func(l logins) error {
+			_ = p.store.Delete(cas.Digest(sha256.Sum256([]byte("bytes"))))
+			_, err := (&packageFetcher{p: p, logins: l}).fetch(ctx, protocol.ResolvedPackage{Package: "maven:x:y"},
+				protocol.PackageFile{Name: "a.jar", URL: srv.URL + "/a.jar", Realm: "corp"}, want)
+			return err
+		},
+	}
+	for name, call := range calls {
+		for _, c := range []struct {
+			renewed string
+			ok      bool
+		}{{"made-up-2", true}, {"made-up-1", false}, {"made-up-3", false}} {
+			var asked []bool
+			l := logins{asker: &credsAsker{now: time.Now, ttl: time.Minute, known: map[string]askedLogin{},
+				lookup: func(_ context.Context, _ string, q protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
+					asked = append(asked, q.Refused)
+					if q.Refused {
+						return protocol.CredsLookupResult{Scheme: "bearer", Secret: c.renewed}, nil
+					}
+					return protocol.CredsLookupResult{Scheme: "bearer", Secret: "made-up-1"}, nil
+				}}}
+			for range 3 {
+				if err := call(l); (err == nil) != c.ok || err != nil && strings.Contains(err.Error(), "made-up") {
+					t.Errorf("%s, renewed as %s: %v", name, c.renewed, err)
+				}
+			}
+			if !slices.Equal(asked, []bool{false, true}) {
+				t.Errorf("%s, renewed as %s: the pack was asked %v, want once and once more", name, c.renewed, asked)
+			}
+		}
 	}
 }

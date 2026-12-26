@@ -4,7 +4,6 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.ToolJars;
 import cc.jumpkick.jsonl.JsonFields;
@@ -22,7 +21,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashSet;
@@ -290,27 +288,23 @@ class RepositoryLoginsTest {
     }
 
     /**
-     * jkd's store keeps a login per host (`<creds>/host/<host>[_<port>]`), bound to the origins its
-     * first line names: the lock-closure path finds it as jkd would, and only for a bound origin
-     * and an owner-only file.
+     * The lock-closure path hands a plugin what jkd answers for each remote repository of its spec, and
+     * goes on without a login jkd refuses to use.
      */
     @Test
-    void a_host_login_of_jkds_store_is_found_for_its_origin_only() throws Exception {
-        Path creds = Files.createDirectories(dir.resolve("creds/host"));
-        Path file = creds.resolve("127.0.0.1_8081");
-        Files.writeString(file, "basic http://127.0.0.1:8081\nci\n" + PASSWORD + "\n");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
-        var found = RepositoryLogins.hostLogin(dir.resolve("creds"), URI.create("http://127.0.0.1:8081/m2"));
-        assertThat(found).isEqualTo(new RepoCredential.Basic("ci", PASSWORD));
-        assertThat(RepositoryLogins.hostLogin(dir.resolve("creds"), URI.create("https://127.0.0.1:8081/m2"))
-                        .isAnonymous())
-                .as("another origin")
-                .isTrue();
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
-        assertThat(RepositoryLogins.hostLogin(dir.resolve("creds"), URI.create("http://127.0.0.1:8081/m2"))
-                        .isAnonymous())
-                .as("a file others may read")
-                .isTrue();
+    void a_closures_logins_are_jkds() throws Exception {
+        Path spec = Files.writeString(dir.resolve("closure.jsonl"), """
+                {"t":"repository","id":"corp","url":"https://nexus.example/m2/"}
+                {"t":"repository","id":"open","url":"https://open.example/m2/"}
+                {"t":"repository","id":"none","url":"https://none.example/m2/"}
+                """);
+        Map<String, String[]> logins = RepositoryLogins.ofSpec(spec, (id, url) -> switch (id) {
+            case "corp" -> JkdFetch.credential(J.obj("scheme", "basic", "username", "ci", "secret", PASSWORD));
+            case "open" -> throw new Rpc.Failure(Rpc.REQUEST_FAILED, "creds/repo/open: readable by other users");
+            default -> JkdFetch.credential(J.obj());
+        });
+        assertThat(logins).containsOnlyKeys("corp\nhttps://nexus.example/m2/");
+        assertThat(logins.get("corp\nhttps://nexus.example/m2/")).containsExactly("ci", PASSWORD);
     }
 
     /** {@code src} as a jar: itself, or its class directory packed into {@code target}. */

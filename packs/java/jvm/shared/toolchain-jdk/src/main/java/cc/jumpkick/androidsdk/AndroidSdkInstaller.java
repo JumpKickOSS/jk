@@ -2,8 +2,10 @@
 package cc.jumpkick.androidsdk;
 
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.http.Http;
@@ -19,6 +21,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -40,7 +43,15 @@ public final class AndroidSdkInstaller {
 
     private final AndroidSdk sdk;
     private final Http http;
-    private @Nullable AndroidRepoFeed feed; // fetched once per installer instance
+
+    /** Google's feed by its URL, as this process last read it: megabytes of XML, the same for every component. */
+    private static final StampedMemo<String, String, @Nullable AndroidRepoFeed> FEEDS =
+            StampedMemo.<String, String, @Nullable AndroidRepoFeed>bounded(1)
+                    .keeping(Objects::nonNull)
+                    .expiring(Duration.ofMinutes(10));
+
+    /** One download of a component at a time: a second ask for it finds it installed. */
+    private static final KeyedLocks<Path> INSTALLING = new KeyedLocks<>();
 
     public AndroidSdkInstaller(AndroidSdk sdk) {
         this(sdk, new Http());
@@ -63,11 +74,17 @@ public final class AndroidSdkInstaller {
      */
     public Path ensure(String componentPath) throws IOException, InterruptedException {
         Path dir = sdk.componentDir(componentPath);
-        if (sdk.installed(componentPath)) {
-            PoolUse.touch(sdk.root(), dir);
-            return dir;
+        if (!sdk.installed(componentPath)) {
+            try (KeyedLocks.Held one =
+                    INSTALLING.holdInterruptibly(dir.toAbsolutePath().normalize())) {
+                if (!sdk.installed(componentPath)) return install(componentPath, dir);
+            }
         }
+        PoolUse.touch(sdk.root(), dir);
+        return dir;
+    }
 
+    private Path install(String componentPath, Path dir) throws IOException, InterruptedException {
         AndroidRepoFeed.Component component = feed().find(componentPath);
         if (component == null) {
             throw new IOException(
@@ -94,21 +111,23 @@ public final class AndroidSdkInstaller {
         return dir;
     }
 
-    /** The parsed feed (fetched once; {@code file:} fixture override for tests). */
+    /** The parsed feed, fetched once in ten minutes by a process ({@code file:} fixture override for tests). */
     public AndroidRepoFeed feed() throws IOException, InterruptedException {
-        if (feed == null) {
-            String url = System.getProperty(FEED_URL_PROPERTY, AndroidRepoFeed.FEED_URL);
-            if (url.startsWith("file:")) {
-                feed = AndroidRepoFeed.parse(Files.readAllBytes(Path.of(URI.create(url))));
-            } else {
-                HttpResponse<byte[]> response = http.documents().get(URI.create(url));
-                if (response.statusCode() != 200) {
-                    throw new IOException("Android SDK feed " + url + " returned " + response.statusCode());
-                }
-                feed = AndroidRepoFeed.parse(response.body());
-            }
+        String url = System.getProperty(FEED_URL_PROPERTY, AndroidRepoFeed.FEED_URL);
+        if (url.startsWith("file:")) {
+            return AndroidRepoFeed.parse(Files.readAllBytes(Path.of(URI.create(url))));
         }
-        return feed;
+        synchronized (AndroidSdkInstaller.class) {
+            AndroidRepoFeed last = FEEDS.get(url, "", () -> null);
+            if (last != null) return last;
+            HttpResponse<byte[]> response = http.documents().get(URI.create(url));
+            if (response.statusCode() != 200) {
+                throw new IOException("Android SDK feed " + url + " returned " + response.statusCode());
+            }
+            AndroidRepoFeed feed = AndroidRepoFeed.parse(response.body());
+            FEEDS.get(url, "", () -> feed);
+            return feed;
+        }
     }
 
     /**

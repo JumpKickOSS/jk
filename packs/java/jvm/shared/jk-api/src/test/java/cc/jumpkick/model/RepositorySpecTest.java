@@ -41,6 +41,10 @@ class RepositorySpecTest {
         assertThat(a.sameRepository(b)).isTrue();
         assertThat(a.sameRepository(new RepositorySpec("r", URI.create("https://repo.example/m3/"))))
                 .isFalse();
+        // A login written into the URL is no part of which repository it is.
+        RepositorySpec named = new RepositorySpec("central", URI.create("https://x@repo.maven.apache.org/maven2/"));
+        assertThat(named.sameRepository(RepositorySpec.MAVEN_CENTRAL)).isTrue();
+        assertThat(named.isBuiltInAddress()).isTrue();
     }
 
     /** The origin a credential is scoped to: scheme, host and port as the join normalizes them; the path is the repository. */

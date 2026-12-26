@@ -2341,7 +2341,8 @@ Boot's first `jk test` is level with the Java-only jk (7–8 s each). jk's `Http
 feed, Gradle provisioning, the format lane's tools) go through `fetch/get` (`PH/JkdHttp.java`, POST
 for OSV). Logins: after jkd's store misses, the pack's `creds/lookup` answers with jk's
 `RepoCredentialResolver` (`TestJavaLoginsAsJkReadsThem`: settings.xml `<server>`, `JK_REPO_<ID>_*`,
-jk's binding rule). Guard's second run is 1.9 s and 17 CPU-s (was 65; the Java-only jk 21): the
+jk's binding rule); it holds no store of its own and asks jkd for a forge's token (`creds/forge`).
+Guard's second run is 1.9 s and 17 CPU-s (was 65; the Java-only jk 21): the
 overlay's manifest scan is memoized and green lanes replay as jk's verdicts do. `servedBy: "host"`
 runs the planner and the tools pools in one process (measured, not the default). Not done: the
 test-suite peak (5.9–6.7 GiB across six runs of identical code: not shown to have risen, not under

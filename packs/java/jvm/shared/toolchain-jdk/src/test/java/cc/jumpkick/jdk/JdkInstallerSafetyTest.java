@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,6 +57,42 @@ class JdkInstallerSafetyTest {
         server.stop(0);
         JdkInventory.resetShared();
         PathUtil.deleteRecursively(isolatedState);
+    }
+
+    /** The feed chose these strings; what they name is made, marked jk's own and one day deleted. */
+    @Test
+    void a_catalog_name_that_is_a_path_is_refused(@TempDir Path tmp) throws Exception {
+        Path jdksRoot = Files.createDirectories(tmp.resolve("jdks"));
+        JdkInstaller installer = new JdkInstaller(new Http(), new JdkRegistry(jdksRoot));
+        JdkCatalog.Entry good =
+                JdkInstallerTest.entry("linux", "x86_64", "", URI.create("https://none.invalid/j"), "00");
+        for (JdkCatalog.Entry bad : List.of(
+                named(good, "25/../../x", ""), named(good, "..\\x", ""), named(good, "21.0.5", "../../elsewhere"))) {
+            assertThatThrownBy(() -> installer.install(bad))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("the JDK catalog");
+        }
+        assertThat(jdksRoot).isEmptyDirectory();
+    }
+
+    private static JdkCatalog.Entry named(JdkCatalog.Entry e, String version, String home) {
+        return new JdkCatalog.Entry(
+                e.vendor(),
+                e.product(),
+                e.suggestedSdkName(),
+                e.majorVersion(),
+                version,
+                e.defaultForMajor(),
+                e.preview(),
+                e.aliases(),
+                e.os(),
+                e.arch(),
+                e.packageType(),
+                e.url(),
+                e.sha256(),
+                e.archiveSize(),
+                e.installFolderName(),
+                home);
     }
 
     @Test

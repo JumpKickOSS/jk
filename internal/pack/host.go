@@ -889,7 +889,8 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 				defer watches.fetching(p.Token, p.URL)()
 				// The credential path may ask this pack for a login (creds/lookup), with the job's
 				// environment when the request that sent it carried one.
-				return u.cfg.Fetch(WithJobEnv(WithPack(ctx, pack), job.env), dir, p)
+				r, err := u.cfg.Fetch(WithJobEnv(WithPack(ctx, pack), job.env), dir, p)
+				return r, refusedByRegistry(err)
 			}))
 		}
 		if m.cfg.Home != "" {
@@ -916,10 +917,58 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 				if u.cfg.Offline || off.refuses(p.Token) {
 					return protocol.PutResult{}, fmt.Errorf("fetch/put %s: offline: nothing is sent (the request asked for no network)", webreq.Redact(p.URL))
 				}
-				return u.cfg.Put(WithJobEnv(WithPack(ctx, pack), job.env), p)
+				r, err := u.cfg.Put(WithJobEnv(WithPack(ctx, pack), job.env), p)
+				return r, refusedByRegistry(err)
 			}))
 		}
 	}
+}
+
+// refusedByRegistry is err as a host or worker reads it: when a registry answered, with the status
+// it answered as the error's data (protocol.FetchErrorData).
+func refusedByRegistry(err error) error {
+	var answered interface{ HTTPStatus() int }
+	if !errors.As(err, &answered) || answered.HTTPStatus() == 0 {
+		return err
+	}
+	data := protocol.FetchErrorData{Status: answered.HTTPStatus()}
+	var login interface{ LoginSaid() string }
+	if errors.As(err, &login) {
+		data.Login = login.LoginSaid()
+	}
+	return rpc.Errorf(rpc.CodeRequestFailed, "%v", err).WithData(data)
+}
+
+// loginMethods registers what a pack's host asks jkd's login store, which jkd alone reads:
+// creds/login (Config.Login) and creds/forge (Config.ForgeToken), each for the call its token names.
+// A worker has neither: it is handed the logins its action declared (worker/logins).
+func (p *hostProc) loginMethods(mux *rpc.Mux) {
+	serving := func(ctx context.Context, token, root string) (context.Context, *Manager) {
+		job := p.off.jobOf(token)
+		return WithJobEnv(WithPack(ctx, p.name), job.env), p.userFor(cmp.Or(root, job.root))
+	}
+	mux.Register("creds/login", rpc.Typed(func(ctx context.Context, q protocol.CredsLoginParams) (protocol.CredsLookupResult, error) {
+		ctx, m := serving(ctx, q.Token, q.Root)
+		if m.cfg.Login == nil {
+			return protocol.CredsLookupResult{}, nil
+		}
+		l, ok, err := m.cfg.Login(ctx, q.Realm, q.URL)
+		if !ok {
+			return protocol.CredsLookupResult{}, err
+		}
+		return protocol.CredsLookupResult{Scheme: l.Scheme, Username: l.Username, Secret: l.Secret}, nil
+	}))
+	mux.Register("creds/forge", rpc.Typed(func(ctx context.Context, q protocol.CredsForgeParams) (protocol.CredsLookupResult, error) {
+		ctx, m := serving(ctx, q.Token, q.Root)
+		if m.cfg.ForgeToken == nil {
+			return protocol.CredsLookupResult{}, nil
+		}
+		tok, ok, err := m.cfg.ForgeToken(ctx, q.Forge, q.Host)
+		if !ok {
+			return protocol.CredsLookupResult{}, err
+		}
+		return protocol.CredsLookupResult{Scheme: "bearer", Secret: tok}, nil
+	}))
 }
 
 func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
@@ -931,6 +980,7 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 		}
 	}))
 	m.registryMethods(p.name, &p.off, &p.watches, p.userFor)(mux)
+	p.loginMethods(mux)
 	// A pool the host serves itself: its executions' events, reports and lease requests arrive here.
 	mux.Register(protocol.MethodWorkerEvent, rpc.Notification(func(_ context.Context, ev protocol.WorkerEvent) {
 		if w := p.served.Load(); w != nil {

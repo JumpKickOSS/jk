@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.forge.ForgeKind;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
@@ -38,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class JkdFetch implements RepoTransport {
 
-    /** Sends one fetch/get; the host's {@link Rpc#call}. */
+    /** What jkd does for this process at a registry: fetch/get, and the logins a client of its own needs. */
     interface Caller {
         Map<String, Object> fetch(String url, @Nullable String realm) throws IOException, InterruptedException;
 
@@ -57,6 +58,19 @@ final class JkdFetch implements RepoTransport {
                 throws IOException, InterruptedException {
             if (method.equals("GET") && bodyPath == null) return fetch(url, realm);
             throw new IOException("this fetch/get sends GET only, not " + method + " " + url);
+        }
+
+        /**
+         * The login jkd sends a request to {@code url} under {@code realm} (creds/login): jkd alone reads
+         * its login store. One that is stored and may not be used is a {@link Rpc.Failure} naming its file.
+         */
+        default RepoCredential login(@Nullable String realm, URI url) {
+            return RepoCredential.ANONYMOUS;
+        }
+
+        /** The token jkd holds for a git forge (creds/forge), under the same rule. */
+        default Optional<String> forgeToken(ForgeKind kind, String host) {
+            return Optional.empty();
         }
     }
 
@@ -281,7 +295,7 @@ final class JkdFetch implements RepoTransport {
         }
     }
 
-    /** {@code rpc}'s fetch/get as a {@link Caller}: jkd's error as an {@link IOException}. */
+    /** {@code rpc}'s peer as a {@link Caller}: jkd's error as a transport raises it ({@link #refusal}). */
     static Caller over(Rpc rpc) {
         return new Caller() {
             @Override
@@ -312,9 +326,42 @@ final class JkdFetch implements RepoTransport {
                                     "contentType", contentType,
                                     "ifNoneMatch", ifNoneMatch));
                 } catch (Rpc.Failure f) {
-                    throw new IOException(f.getMessage());
+                    throw refusal(f);
                 }
             }
+
+            @Override
+            public RepoCredential login(@Nullable String realm, URI url) {
+                return credential(asked("creds/login", J.obj("realm", realm, "url", url.toString())));
+            }
+
+            @Override
+            public Optional<String> forgeToken(ForgeKind kind, String host) {
+                String token = credential(asked("creds/forge", J.obj("forge", kind.id(), "host", host)))
+                        .secret();
+                return token == null || token.isEmpty() ? Optional.empty() : Optional.of(token);
+            }
+
+            private Map<String, Object> asked(String method, Map<String, Object> params) {
+                params.put("token", Rpc.requestToken());
+                params.put("root", Rpc.requestRoot());
+                try {
+                    return rpc.call(method, params);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(method + ": interrupted", e);
+                }
+            }
+        };
+    }
+
+    /** A login as jkd answers one: {@code scheme}, {@code username} and {@code secret}, or none. */
+    static RepoCredential credential(Map<String, Object> answer) {
+        String secret = J.str(answer, "secret", "");
+        return switch (J.str(answer, "scheme", "")) {
+            case "basic" -> new RepoCredential.Basic(J.str(answer, "username", ""), secret);
+            case "bearer" -> new RepoCredential.Bearer(secret);
+            default -> RepoCredential.ANONYMOUS;
         };
     }
 
@@ -368,22 +415,21 @@ final class JkdFetch implements RepoTransport {
     }
 
     /**
-     * jkd's refusal of a request as a publisher's transport raises it: the registry's 401 or 403
-     * keeps its status (jkd's message: {@code <url>: HTTP 403}), so a caller can tell "may not read"
-     * from "could not be read".
+     * jkd's refusal of a request as jk's own transport raises it: a registry's answer keeps its
+     * status (the error's data), so a caller can tell "may not read" from "could not be read".
      */
     static IOException refusal(Rpc.Failure f) {
         String said = String.valueOf(f.getMessage());
-        for (int status : new int[] {401, 403}) {
-            if (said.contains(": HTTP " + status)) return new HttpStatusException(status, said);
+        if (!(f.data instanceof Map<?, ?> data) || !(data.get("status") instanceof Number status)) {
+            return new IOException(said);
         }
-        return new IOException(said);
+        return new HttpStatusException(
+                status.intValue(), said, data.get("login") instanceof String login ? login : null);
     }
 
-    /** Whether jkd's failure is the registry's HTTP 429 (jkd's message: {@code <url>: HTTP 429}). */
+    /** Whether jkd's failure is the registry's HTTP 429. */
     static boolean rateLimited(IOException e) {
-        String m = e.getMessage();
-        return m != null && m.contains("HTTP 429");
+        return e instanceof HttpStatusException answer && answer.status() == 429;
     }
 
     private @Nullable Path send(URI uri) throws IOException, InterruptedException {

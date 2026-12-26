@@ -458,6 +458,7 @@ func init() {
 		(*ResolveParams)(nil), "ResolveParams", (*ResolveResult)(nil), "ResolveResult",
 		(*FetchParams)(nil), "FetchParams", (*FetchResult)(nil), "FetchResult",
 		(*CredsLookupParams)(nil), "CredsLookupParams", (*CredsLookupResult)(nil), "CredsLookupResult",
+		(*CredsLoginParams)(nil), "CredsLoginParams", (*CredsForgeParams)(nil), "CredsForgeParams", (*FetchErrorData)(nil), "FetchErrorData",
 		(*PutParams)(nil), "PutParams", (*PutResult)(nil), "PutResult",
 		(*TrustPluginsParams)(nil), "TrustPluginsParams", (*TrustPluginsResult)(nil), "TrustPluginsResult",
 		(*ResolvedPackage)(nil), "ResolvedPackage", (*PackageFile)(nil), "PackageFile", (*LockChange)(nil), "LockChange")
@@ -572,6 +573,7 @@ func TestEveryTypeIsCovered(t *testing.T) {
 	}
 	walk(reflect.ValueOf(exLaunch))
 	walk(reflect.ValueOf(exTestTimes))
+	walk(reflect.ValueOf(FetchErrorData{Status: 403, Login: "sent the basic login jkd holds for it"})) // an error's data, which no result holds
 	byName := map[string]reflect.Type{}
 	for rt := range typeSchemas {
 		byName[rt.Name()] = rt

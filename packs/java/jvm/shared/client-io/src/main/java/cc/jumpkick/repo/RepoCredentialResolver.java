@@ -10,10 +10,9 @@ import cc.jumpkick.config.ReferenceResolver;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SecretFiles;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.forge.ForgeAuth;
 import cc.jumpkick.forge.ForgeIdentity;
 import cc.jumpkick.forge.ForgeKind;
-import cc.jumpkick.forge.ResolvedToken;
+import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.m2.MavenSettings;
@@ -32,16 +31,16 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Resolves {@link RepoCredential}: inline → env → {@code jk repo login} store → Maven settings →
- * forge-token bridge last. Collaborators injected for tests.
+ * Resolves {@link RepoCredential}: inline → env → Maven settings → forge-token bridge last. A login
+ * {@code jk repo login} stored is not looked up here: the program that keeps that store sends it ahead
+ * of what this finds. Collaborators injected for tests.
  *
- * <p>The three middle sources are keyed by repository <em>id</em>, and the id is not a
+ * <p>The two middle sources are keyed by repository <em>id</em>, and the id is not a
  * destination: a project's {@code jk.toml} decides which URL {@code ossrh} points at, so a cloned
  * project could declare {@code ossrh = "https://attacker.example/"} and collect whatever this
  * machine holds under that name. A name-keyed credential therefore reaches a repository only when
  * something the project does not control binds the name to the repository's origin (scheme, host,
- * port): the origins {@code jk repo login} recorded, a {@code [repositories.<id>]} declaration in
- * the user's own {@code ~/.jk/config.toml} (its url's origin or its publish-url's), a {@code <mirror>} or active-profile {@code
+ * port): a {@code [repositories.<id>]} declaration in the user's own {@code ~/.jk/config.toml} (its url's origin or its publish-url's), a {@code <mirror>} or active-profile {@code
  * <repository>} with that id in the user's {@code settings.xml}, a {@code JK_REPO_<ID>_HOST}
  * variable from the caller's shell, or an id that is itself the host. Anything else is refused with a warning that names the
  * repository, the origin and the source that was not sent. A binding that names no scheme does not
@@ -63,8 +62,7 @@ public final class RepoCredentialResolver {
 
     private final Function<String, @Nullable String> env;
     private final MavenSettings settings;
-    private final RepoCredentialStore store;
-    private final ForgeAuth forgeAuth;
+    private final ForgeTokens forgeTokens;
     private final ForgeIdentity identity;
 
     /**
@@ -81,29 +79,27 @@ public final class RepoCredentialResolver {
     public RepoCredentialResolver(
             Function<String, @Nullable String> env,
             MavenSettings settings,
-            RepoCredentialStore store,
-            ForgeAuth forgeAuth,
+            ForgeTokens forgeTokens,
             ForgeIdentity identity,
             Function<String, @Nullable String> hostBindings,
             Supplier<List<RepositorySpec>> userRepositories) {
         this.env = Objects.requireNonNull(env, "env");
         this.settings = Objects.requireNonNull(settings, "settings");
-        this.store = Objects.requireNonNull(store, "store");
-        this.forgeAuth = Objects.requireNonNull(forgeAuth, "forgeAuth");
+        this.forgeTokens = Objects.requireNonNull(forgeTokens, "forgeTokens");
         this.identity = Objects.requireNonNull(identity, "identity");
         this.hostBindings = Objects.requireNonNull(hostBindings, "hostBindings");
         this.userRepositories = Objects.requireNonNull(userRepositories, "userRepositories");
     }
 
-    private RepoCredentialResolver(Function<String, @Nullable String> env, MavenSettings settings) {
+    private RepoCredentialResolver(
+            Function<String, @Nullable String> env, MavenSettings settings, ForgeTokens forgeTokens) {
         // Host bindings come from the ambient environment — the request's shell, then the engine's
         // own — read at lookup time so a resolver built before the session is installed still
         // answers for the session that asks.
         this(
                 env,
                 settings,
-                new RepoCredentialStore(),
-                new ForgeAuth(),
+                forgeTokens,
                 ForgeIdentity.real(),
                 name -> BuildEnv.ambient().apply(name),
                 GlobalConfig::repositoryDeclarations);
@@ -111,7 +107,12 @@ public final class RepoCredentialResolver {
 
     /** The default resolver, but reading environment variables through {@code env}. */
     public static RepoCredentialResolver withEnv(Function<String, @Nullable String> env) {
-        return new RepoCredentialResolver(env, MavenSettings.current());
+        return withEnv(env, MavenSettings.current());
+    }
+
+    /** {@link #withEnv(Function)}, asking {@code forgeTokens} for the token of a forge's package registry. */
+    public static RepoCredentialResolver withEnv(Function<String, @Nullable String> env, ForgeTokens forgeTokens) {
+        return new RepoCredentialResolver(env, MavenSettings.current(), forgeTokens);
     }
 
     /**
@@ -119,7 +120,7 @@ public final class RepoCredentialResolver {
      * mirrors it applies and the credentials this resolver reads come from one parse.
      */
     public static RepoCredentialResolver withEnv(Function<String, @Nullable String> env, MavenSettings settings) {
-        return new RepoCredentialResolver(env, settings);
+        return new RepoCredentialResolver(env, settings, ForgeTokens.NONE);
     }
 
     /**
@@ -178,7 +179,7 @@ public final class RepoCredentialResolver {
                 .filter(c -> !c.isAnonymous());
         if (fromInline.isPresent()) return fromInline.get();
 
-        // Sources 2–4 are keyed by repo id; skip them when there's no declared
+        // Sources 2 and 3 are keyed by repo id; skip them when there's no declared
         // name (e.g. `jk publish --repository <url>` with no matching repo). Each is sent only when
         // the name is bound to the URL's origin; a refused source falls through to the next.
         if (repoId != null && !repoId.isBlank()) {
@@ -191,30 +192,7 @@ public final class RepoCredentialResolver {
                 refuse(repoId, url, envVarPrefix(repoId) + "TOKEN", binding);
             }
 
-            // 3. jk repo credential store — bound by the origins the login recorded when it has any
-            Optional<RepoCredentialStore.Entry> stored = store.read(repoId);
-            if (stored.isPresent()) {
-                RepoCredentialStore.Entry entry = stored.get();
-                List<URI> origins = entry.origins();
-                if (!origins.isEmpty()) {
-                    if (url != null && origins.stream().anyMatch(o -> RepositorySpec.sameOrigin(o, url))) {
-                        return entry.credential();
-                    }
-                    refuse(
-                            repoId,
-                            url,
-                            "jk repo login",
-                            Binding.mismatch("it was stored for " + RepoCredentialStore.spelled(origins)
-                                    + "; if the repository moved, run jk repo login " + repoId + " -U "
-                                    + SafeUri.forMessage(url)));
-                } else if (binding.bound()) {
-                    return entry.credential();
-                } else {
-                    refuse(repoId, url, "jk repo login", binding);
-                }
-            }
-
-            // 4. ~/.m2/settings.xml
+            // 3. ~/.m2/settings.xml
             Optional<RepoCredential> fromSettings = settings.server(repoId)
                     .map(s -> new RepoCredential.Basic(
                             s.username() == null ? "" : s.username(), s.password() == null ? "" : s.password()));
@@ -224,7 +202,7 @@ public final class RepoCredentialResolver {
             }
         }
 
-        // 5. forge-token bridge (package registries) — keyed by host, always tried
+        // 4. forge-token bridge (package registries), keyed by host
         Optional<RepoCredential> fromForge = forgeBridge(url);
         if (fromForge.isPresent()) return fromForge.get();
 
@@ -467,7 +445,7 @@ public final class RepoCredentialResolver {
 
     private static String originText(@Nullable URI url) {
         if (url == null || url.getHost() == null) return "an unknown origin";
-        return RepoCredentialStore.originOf(url).toString();
+        return (url.getScheme() + "://" + hostPort(url)).toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -520,10 +498,11 @@ public final class RepoCredentialResolver {
 
     /**
      * Reuse a {@code jk auth login} token for forge package hosts (GitHub Packages → Basic preferred;
-     * GitLab/Gitea → Bearer).
+     * GitLab/Gitea → Bearer). The host is all that binds it, and the project picks the scheme, so it
+     * is never sent over plain {@code http}.
      */
     private Optional<RepoCredential> forgeBridge(@Nullable URI url) {
-        if (url == null || url.getHost() == null) return Optional.empty();
+        if (url == null || url.getHost() == null || !"https".equalsIgnoreCase(url.getScheme())) return Optional.empty();
         String host = url.getHost().toLowerCase(Locale.ROOT);
 
         ForgeKind kind;
@@ -538,9 +517,9 @@ public final class RepoCredentialResolver {
             forgeHost = host;
         }
 
-        Optional<ResolvedToken> token = forgeAuth.resolveSilently(kind, forgeHost);
+        Optional<String> token = forgeTokens.token(kind, forgeHost);
         if (token.isEmpty()) return Optional.empty();
-        String tok = token.get().value();
+        String tok = token.get();
 
         if (kind == ForgeKind.GITHUB) {
             URI userEndpoint = URI.create(kind.apiBase(forgeHost).toString() + "/user");

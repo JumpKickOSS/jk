@@ -306,8 +306,15 @@ func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) 
 		return out, err
 	}
 	defer p.settleOutputRoot(mgr)
+	mark := p.net.mark()
 	if err := p.callPack(ctx, mgr, packName, "project/import", in, &out); err != nil {
 		return out, err
+	}
+	out.Network = p.net.since(mark)
+	if said := trafficNotes(out.Network); out.Exit != 0 {
+		out.Issues = append(out.Issues, said...) // it may be why the import stopped
+	} else {
+		out.Notes = append(out.Notes, said...)
 	}
 	out.Pack, out.Source = packName, source
 	return out, nil

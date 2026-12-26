@@ -10,14 +10,20 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.task.TransferBoard;
 import cc.jumpkick.testing.FakeClock;
+import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -27,6 +33,37 @@ class AndroidSdkInstallerDownloadsTest {
 
     private final FakeClock clock = new FakeClock();
     private final IoLedger io = new IoLedger(clock);
+
+    /** Two components of one build, each by an installer of its own, read Google's feed once. */
+    @Test
+    void the_feed_is_fetched_once_for_every_installer(@TempDir Path dir) throws Exception {
+        AtomicInteger asked = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/feed.xml", exchange -> {
+            asked.incrementAndGet();
+            byte[] body = "<sdk-repository/>".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        System.setProperty(
+                AndroidSdkInstaller.FEED_URL_PROPERTY,
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/feed.xml");
+        try {
+            AndroidSdk sdk = AndroidSdk.resolve(name -> null, dir.resolve("sdk"));
+            for (String component : List.of("platform-tools", "platforms;android-35")) {
+                assertThatThrownBy(() -> new AndroidSdkInstaller(sdk).ensure(component))
+                        .hasMessageContaining("unknown Android SDK component: " + component);
+            }
+            assertThat(asked).hasValue(1);
+            assertThatThrownBy(() -> new AndroidSdkInstaller(sdk).ensure("platforms;../../x"))
+                    .hasMessageContaining("not an Android SDK component");
+        } finally {
+            System.clearProperty(AndroidSdkInstaller.FEED_URL_PROPERTY);
+            server.stop(0);
+        }
+    }
 
     @Test
     void the_archive_streams_onto_the_run_board_sized_by_the_feed_when_the_server_declares_nothing(@TempDir Path dir)

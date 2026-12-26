@@ -61,12 +61,15 @@ type credsAsker struct {
 	now    func() time.Time
 	mu     sync.Mutex
 	known  map[string]askedLogin
+	renew  sync.Mutex // one renewal at a time: a solve's requests are refused together
 }
 
 type askedLogin struct {
 	cred creds.Credential
 	ok   bool
 	at   time.Time
+	// renewed: a registry refused the answer before this one, so this one's refusal is final.
+	renewed bool
 }
 
 func newCredsAsker(mgr *pack.Manager) *credsAsker {
@@ -79,30 +82,72 @@ func (a *credsAsker) ask(ctx context.Context, realm, rawURL string) (creds.Crede
 	if a == nil {
 		return creds.Credential{}, false, nil
 	}
+	key, origin := askKey(ctx, realm, rawURL)
+	if key == "" {
+		return creds.Credential{}, false, nil
+	}
+	if k, hit := a.fresh(key); hit {
+		return k.cred, k.ok, nil
+	}
+	return a.lookUp(ctx, key, origin, realm, rawURL, false)
+}
+
+// again is another login for a request to rawURL that a registry refused with cred: what the pack
+// answers when told so (a helper's token that expired is printed anew), ok false when it has no
+// other. Each login is renewed once in its short life, so a helper that is always refused is not
+// run for every request of a solve.
+func (a *credsAsker) again(ctx context.Context, realm, rawURL string, refused creds.Credential) (creds.Credential, bool) {
+	if a == nil {
+		return creds.Credential{}, false
+	}
+	key, origin := askKey(ctx, realm, rawURL)
+	if key == "" {
+		return creds.Credential{}, false
+	}
+	a.renew.Lock()
+	defer a.renew.Unlock()
+	k, hit := a.fresh(key)
+	if hit && k.ok && k.cred != refused {
+		return k.cred, true // another request had it renewed
+	}
+	if !hit || !k.ok || k.renewed {
+		return creds.Credential{}, false // not the pack's answer, or renewed already
+	}
+	cred, ok, err := a.lookUp(ctx, key, origin, realm, rawURL, true)
+	return cred, ok && err == nil && cred != refused
+}
+
+// askKey is what an answer is kept under, with the origin it is for: "" for a request no pack sent.
+func askKey(ctx context.Context, realm, rawURL string) (key, origin string) {
 	name := pack.PackOf(ctx)
 	u, err := url.Parse(rawURL)
 	if name == "" || err != nil || u.Host == "" {
-		return creds.Credential{}, false, nil
+		return "", ""
 	}
-	env := pack.JobEnvOf(ctx)
-	key := strings.Join([]string{name, realm, webreq.Origin(u), envKey(env)}, "\x00")
+	origin = webreq.Origin(u)
+	return strings.Join([]string{name, realm, origin, envKey(pack.JobEnvOf(ctx))}, "\x00"), origin
+}
+
+func (a *credsAsker) fresh(key string) (askedLogin, bool) {
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	k, hit := a.known[key]
-	a.mu.Unlock()
-	if hit && a.now().Sub(k.at) < a.ttl {
-		return k.cred, k.ok, nil
-	}
-	r, err := a.lookup(ctx, name, protocol.CredsLookupParams{Realm: realm, URL: rawURL, Env: env})
+	return k, hit && a.now().Sub(k.at) < a.ttl
+}
+
+func (a *credsAsker) lookUp(ctx context.Context, key, origin, realm, rawURL string, refused bool) (creds.Credential, bool, error) {
+	name := pack.PackOf(ctx)
+	r, err := a.lookup(ctx, name, protocol.CredsLookupParams{Realm: realm, URL: rawURL, Env: pack.JobEnvOf(ctx), Refused: refused})
 	if err != nil {
-		return creds.Credential{}, false, fmt.Errorf("pack %s could not look up the login for %s: %w", name, webreq.Origin(u), err)
+		return creds.Credential{}, false, fmt.Errorf("pack %s could not look up the login for %s: %w", name, origin, err)
 	}
-	var got askedLogin
+	got := askedLogin{renewed: refused}
 	if r.Scheme != "" {
 		c, err := creds.FromLogin(creds.Login{Username: r.Username, Secret: r.Secret})
 		if err != nil {
-			return creds.Credential{}, false, fmt.Errorf("pack %s's login for %s: %w", name, webreq.Origin(u), err)
+			return creds.Credential{}, false, fmt.Errorf("pack %s's login for %s: %w", name, origin, err)
 		}
-		got = askedLogin{cred: c, ok: true}
+		got.cred, got.ok = c, true
 	}
 	got.at = a.now()
 	a.mu.Lock()

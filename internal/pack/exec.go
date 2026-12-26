@@ -2112,7 +2112,7 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 				return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: %s did not declare the registry %s (%s)", pa.ID, want.Realm, webreq.Redact(want.URL))
 			}
 			ref := declared[i]
-			l, ok := x.m.cfg.Login(ctx, ref.Realm, ref.URL)
+			l, ok, _ := x.m.cfg.Login(ctx, ref.Realm, ref.URL) // jkd's log says why one was not used
 			if !ok {
 				continue
 			}
