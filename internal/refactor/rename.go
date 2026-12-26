@@ -690,7 +690,15 @@ func (e *call) applyAlso(ctx context.Context, r tools.RefactorRequest, v graphsv
 	for path := range edits {
 		sortEdits(edits[path])
 	}
-
+	// The candidates left on the lines about to be edited, where those read as listed.
+	var beside []string
+	for _, c := range pend.Candidates {
+		line, ok := fs.line(c.Path, c.Span.Start.Line)
+		if ok && line == c.Line && !slices.Contains(applied, c.ID) &&
+			slices.ContainsFunc(edits[c.Path], func(e Edit) bool { return e.Span.Start.Line == c.Span.Start.Line }) {
+			beside = append(beside, c.ID)
+		}
+	}
 	u, err := e.put(trial{root: v.Root}, edits)
 	if err != nil {
 		return "", err
@@ -729,6 +737,11 @@ func (e *call) applyAlso(ctx context.Context, r tools.RefactorRequest, v graphsv
 	}
 	pend.Applied = append(pend.Applied, applied...)
 	pend.Candidates = slices.DeleteFunc(pend.Candidates, func(c Candidate) bool { return slices.Contains(applied, c.ID) })
+	for i, c := range pend.Candidates {
+		if slices.Contains(beside, c.ID) {
+			pend.Candidates[i] = settled(v.Root, []Candidate{c}, edits, nil)[0]
+		}
+	}
 	if err := e.pend(e.stateDir(v.Root), pend); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}

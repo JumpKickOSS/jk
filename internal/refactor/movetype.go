@@ -209,7 +209,7 @@ func nameMentionsIn(p string, b []byte, sp []protocol.Spelling) []Candidate {
 				line = line[:k]
 			}
 			out = append(out, Candidate{Path: p, Span: graph.Span{Start: sp, End: tp}, Grade: graph.Inferred, Symbol: "name:" + s.Old,
-				Line: strings.TrimSuffix(line, "\r"), Old: s.Old, New: s.New, Text: true})
+				Line: line, Old: s.Old, New: s.New, Text: true})
 		}
 	}
 	slices.SortFunc(out, func(a, b Candidate) int {

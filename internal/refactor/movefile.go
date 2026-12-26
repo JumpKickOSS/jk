@@ -676,7 +676,7 @@ func mentionsIn(p string, b []byte, sp [][2]string, isDir bool) []Candidate {
 				line = line[:k]
 			}
 			out = append(out, Candidate{Path: p, Span: graph.Span{Start: sp, End: tp}, Grade: graph.Inferred, Symbol: "file:" + x[0],
-				Line: strings.TrimSuffix(line, "\r"), Old: x[0], New: x[1], Text: true})
+				Line: line, Old: x[0], New: x[1], Text: true})
 		}
 	}
 	slices.SortFunc(out, func(a, b Candidate) int {
