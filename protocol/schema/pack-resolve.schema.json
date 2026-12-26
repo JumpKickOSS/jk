@@ -635,6 +635,11 @@
             "minLength": 1
           },
           "description": "Other http(s) URLs serving the same bytes, asked first in order (a public registry's mirror): the digest vouches for what they answer, the realm's login is not sent to them, and url is asked when none answers."
+        },
+        "unavailable": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why a file with no url has none, for a person (the registry it is locked to is blocked here). Absent, the pack plans offline."
         }
       },
       "required": [

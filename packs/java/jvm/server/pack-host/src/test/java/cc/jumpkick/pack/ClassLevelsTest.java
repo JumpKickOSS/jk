@@ -48,7 +48,7 @@ class ClassLevelsTest {
     private static final String SOURCE = "central+https://repo.example/";
 
     private static Resolutions.Pkg pkg(String file, String url, String digest) {
-        return new Resolutions.Pkg("maven:g:" + file, "1", SOURCE, file, url, null, digest, 0);
+        return new Resolutions.Pkg("maven:g:" + file, "1", SOURCE, file, url, null, digest, 0, null);
     }
 
     @Test

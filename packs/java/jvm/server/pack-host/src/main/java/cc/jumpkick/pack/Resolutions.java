@@ -100,7 +100,11 @@ import org.jspecify.annotations.Nullable;
  */
 final class Resolutions {
 
-    /** A resolved package file: what jkd fetches and keys an action on. */
+    /**
+     * A resolved package file: what jkd fetches and keys an action on. Without a {@code url} it is
+     * nowhere to be fetched from, because the pack plans offline or, when {@code unavailable} says
+     * so, for that reason.
+     */
     record Pkg(
             String id,
             String version,
@@ -109,7 +113,8 @@ final class Resolutions {
             @Nullable String url,
             @Nullable String realm,
             String digest,
-            long size) {}
+            long size,
+            @Nullable String unavailable) {}
 
     /**
      * One member's resolution: the lock and its classpaths, in classpath order. {@code testRunner}
@@ -891,6 +896,7 @@ final class Resolutions {
             Path m2 = M2Dirs.localRepository().resolve(rel);
             @Nullable String url;
             String realm = null;
+            String unavailable = null;
             long size = 0;
             Path stored = stored(cas, central.name() + "+" + central.url(), rel, jar.sha256());
             if (Files.isRegularFile(local)) {
@@ -905,8 +911,10 @@ final class Resolutions {
             } else {
                 // Not offline's to refuse: the script host is jk's own runtime, fetched as jk's
                 // engine fetches it, and the steps that run scripts say what they could not fetch.
-                RowRepositories.From at = from.of(
-                        jar.group() + ":" + jar.artifact(), jar.version(), central.name() + "+" + central.url());
+                String module = jar.group() + ":" + jar.artifact();
+                String source = central.name() + "+" + central.url();
+                RowRepositories.From at = from.of(module, jar.version(), source);
+                if (at == null) unavailable = from.refusal(module, source);
                 url = at == null ? null : at.base() + rel;
                 realm = at == null ? null : at.realm();
             }
@@ -918,7 +926,8 @@ final class Resolutions {
                     url,
                     realm,
                     "sha256:" + jar.sha256(),
-                    size));
+                    size,
+                    unavailable));
         }
         return out;
     }
@@ -1349,6 +1358,7 @@ final class Resolutions {
             Path local = cas.pathFor(hex);
             @Nullable String url;
             String realm = null;
+            String unavailable = null;
             long size = 0;
             if (Files.isRegularFile(local)) {
                 url = local.toUri().toString();
@@ -1374,13 +1384,14 @@ final class Resolutions {
                             ? null
                             : reachable(at.base() + g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file);
                     if (at != null) realm = at.realm();
+                    else unavailable = from.refusal(g + ":" + n, a.source());
                     if (Rpc.TIMINGS) {
                         Log.info("pack-host: " + id + "@" + a.version() + " from " + url + " (not in the store; " + m2
                                 + (Files.isRegularFile(m2) ? " has another digest)" : " absent)"));
                     }
                 }
             }
-            out.add(new Pkg(id, a.version(), a.source(), file, url, realm, "sha256:" + hex, size));
+            out.add(new Pkg(id, a.version(), a.source(), file, url, realm, "sha256:" + hex, size, unavailable));
         }
         return out;
     }

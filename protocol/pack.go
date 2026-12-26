@@ -1022,6 +1022,9 @@ type ResolvedPackage struct {
 // Mirrors are other URLs serving the same bytes (a public registry's mirror), asked first in
 // order: the digest vouches for what they answer, the realm's login is not sent to them, and URL
 // is asked when none answers.
+//
+// Unavailable is why a file with no URL has none, for a person (the registry it is locked to is
+// blocked here); without it the pack plans offline.
 type PackageFile struct {
 	Name      string   `json:"name"`
 	URL       string   `json:"url,omitempty"`
@@ -1029,6 +1032,8 @@ type PackageFile struct {
 	SizeBytes int64    `json:"sizeBytes,omitempty"`
 	Realm     string   `json:"realm,omitempty"`
 	Mirrors   []string `json:"mirrors,omitempty"`
+
+	Unavailable string `json:"unavailable,omitempty"`
 }
 
 // FetchParams: fetch/get (pack → jkd). A pack that resolves against a package registry asks jkd

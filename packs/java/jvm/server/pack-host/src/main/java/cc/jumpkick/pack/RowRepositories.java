@@ -7,7 +7,10 @@ import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.RepoMirrors;
+import cc.jumpkick.resolver.MavenPackageSource;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -44,6 +47,7 @@ final class RowRepositories {
         Coordinate coord = Coordinate.of(module.substring(0, colon), module.substring(colon + 1), version);
         if (all.claimed(coord)) return claimant(all, coord, source);
         if (source != null) {
+            if (all.blocked().stream().anyMatch(r -> r.name().equals(name(source)))) return null;
             // The repository of that name as it is asked now: the user's configuration may give Maven
             // Central's another address.
             for (MavenRepo r : all.repos()) {
@@ -56,6 +60,20 @@ final class RowRepositories {
         RepositorySpec repo = declared(eff, source);
         URI base = RepoMirrors.urlFor(repo.name(), repo.url()).orElse(repo.url());
         return new From(slashed(base), repo.equals(RepositorySpec.MAVEN_CENTRAL) ? null : repo.name());
+    }
+
+    /** Why no repository may be asked for {@code module}, a row of {@code source} ({@link #of} answers null): for a person. */
+    String refusal(String module, @Nullable String source) {
+        RepoGroup all = repos();
+        List<String> claimants = all.claimantNames(module.substring(0, module.indexOf(':')));
+        List<String> held = claimants.isEmpty() && source != null ? List.of(name(source)) : claimants;
+        List<String> why = new ArrayList<>();
+        for (RepositorySpec r : all.blocked()) {
+            if (held.contains(r.name())) why.add(MavenPackageSource.blockedNote(r));
+        }
+        return why.isEmpty()
+                ? "only `" + String.join("`, `", held) + "` may serve it, and it cannot be asked"
+                : String.join("; ", why);
     }
 
     /** Whether the member's repositories still hold {@code at}: not one the user blocked, nor one only an older row names. */

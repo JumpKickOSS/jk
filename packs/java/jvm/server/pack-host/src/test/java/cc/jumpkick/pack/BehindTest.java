@@ -39,7 +39,7 @@ class BehindTest {
     }
 
     private static Resolutions.Pkg pkg(String version) {
-        return new Resolutions.Pkg("maven:g:ranged:jar:", version, "", "ranged.jar", null, null, "", 1);
+        return new Resolutions.Pkg("maven:g:ranged:jar:", version, "", "ranged.jar", null, null, "", 1, null);
     }
 
     private static Resolutions.Resolved resolved(
