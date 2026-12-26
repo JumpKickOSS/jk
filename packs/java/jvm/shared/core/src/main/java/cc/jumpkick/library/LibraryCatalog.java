@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.library;
 
+import cc.jumpkick.config.SearchCeiling;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.config.WorkspaceModules;
@@ -154,13 +155,15 @@ public final class LibraryCatalog {
      * {@code [workspace] members}) when {@code dir} <em>is</em> that root or a declared module;
      * else the nearest ancestor that has {@code jk.toml} (standalone), else {@code dir} itself.
      *
-     * <p>A nested {@code jk.toml} that is not a declared workspace module is its own catalog root
+     * <p>The search stops below any {@link SearchCeiling}, as every search for a workspace does. A
+     * nested {@code jk.toml} that is not a declared workspace module is its own catalog root
      * (JUnit temps under {@code shared/core/build/tmp}, accidental inner projects).
      */
     public static Path catalogRoot(Path dir) {
         Path normalized = dir.toAbsolutePath().normalize();
         Path candidate = normalized;
         Path nearestJkTomlDir = null;
+        SearchCeiling ceiling = SearchCeiling.current();
         for (int depth = 0; depth < 8192 && candidate != null; depth++) {
             Path jkToml = candidate.resolve(ManifestPaths.MANIFEST);
             if (Files.isRegularFile(jkToml)) {
@@ -172,7 +175,7 @@ public final class LibraryCatalog {
                     return nearestJkTomlDir;
                 }
             }
-            candidate = candidate.getParent();
+            candidate = ceiling.above(candidate);
         }
         return nearestJkTomlDir != null ? nearestJkTomlDir : normalized;
     }

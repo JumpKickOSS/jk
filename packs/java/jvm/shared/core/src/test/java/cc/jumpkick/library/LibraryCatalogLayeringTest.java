@@ -4,6 +4,7 @@ package cc.jumpkick.library;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.config.SearchCeiling;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -71,6 +72,24 @@ class LibraryCatalogLayeringTest {
                 .get()
                 .extracting(LibraryCatalog.Module::moduleKey)
                 .isEqualTo("com.acme:internal");
+    }
+
+    /** The search for the catalog root stops where every upward search does. */
+    @Test
+    void a_catalog_root_is_never_above_a_search_ceiling(@TempDir Path tmp) throws Exception {
+        Path ws = tmp.toAbsolutePath().normalize();
+        Path mod = Files.createDirectories(ws.resolve("fence/a"));
+        Files.writeString(ws.resolve("jk.toml"), "[workspace]\nmembers = [\"fence/a\"]\n");
+        Files.writeString(mod.resolve("jk.toml"), "name = \"a\"\n");
+        assertThat(LibraryCatalog.catalogRoot(mod)).isEqualTo(ws);
+
+        String overlay = "jk.env." + SearchCeiling.ENV;
+        System.setProperty(overlay, ws.resolve("fence").toString());
+        try {
+            assertThat(LibraryCatalog.catalogRoot(mod)).isEqualTo(mod);
+        } finally {
+            System.clearProperty(overlay);
+        }
     }
 
     /** The remembered {@code [workspace] members} scan is read again once the manifest changes. */
