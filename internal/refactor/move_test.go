@@ -275,3 +275,43 @@ func TestRequalified(t *testing.T) {
 		})
 	}
 }
+
+// The moved text is indented as its new type's members are, but for what is inside a string over
+// several lines: those lines, blank ones too, stay as they are, or the string's value would
+// change. Where jk cannot read the language's strings, text that may hold one is refused.
+func TestMoveLeavesStringsAsTheyAre(t *testing.T) {
+	const dest = "class Dest {\n    int other;\n}\n"
+	for _, tc := range []struct {
+		name, file, block, want, refused string
+	}{
+		{"a text block", "Util.java", "  static String q() {\n    return \"\"\"\nselect 1\n   \n  from t\n    \"\"\";\n  }\n",
+			"    static String q() {\n      return \"\"\"\nselect 1\n   \n  from t\n    \"\"\";\n    }\n", ""},
+		{"a template with code in it", "util.ts", "  static q() {\n    return `\nselect ${f(\n    1)}\n  from t`;\n  }\n",
+			"    static q() {\n      return `\nselect ${f(\n      1)}\n  from t`;\n    }\n", ""},
+		{"one-line strings", "Util.java", "  static String q() {\n\n    return \"a\" +\n      \"b\";\n  }\n",
+			"    static String q() {\n\n      return \"a\" +\n        \"b\";\n    }\n", ""},
+		{"strings jk does not read", "Util.x", "  static q() {\n    return \"\"\"\nselect\n\"\"\";\n  }\n", "", "may hold a string over several lines"},
+		{"a language jk does not read, no such string", "Util.x", "  static q() {\n    return 1;\n  }\n", "    static q() {\n      return 1;\n    }\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{tc.file: "class Util {\n" + tc.block + "}\n", "Dest.x": dest})
+			p := &movePlan{src: graph.Node{File: tc.file, Span: graph.SpanOn(1, 7, 11)}, dest: graph.Node{File: "Dest.x", Name: "Dest", Span: graph.SpanOn(1, 7, 11),
+				Extent: graph.Span{Start: graph.Pos{Line: 1, Col: 1}, End: graph.Pos{Line: 3, Col: 2}}},
+				contents: map[string][]byte{}, block: [2]int{2, 1 + strings.Count(tc.block, "\n")}}
+			err := p.render(newFiles(root), moveRules["lang"].Moves, nil)
+			if tc.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refused) {
+					t.Fatalf("answered %v, want %q", err, tc.refused)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := string(p.contents["Dest.x"]), "class Dest {\n    int other;\n\n"+tc.want+"}\n"; got != want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
