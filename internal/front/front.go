@@ -425,7 +425,7 @@ func Start(cfg Config) (*Front, error) {
 	srv, err := httpapi.New(httpapi.Options{
 		Token: token, Version: d.Version(), StartedAt: time.UnixMilli(d.Started()),
 		Identity: map[string]any{"id": d.Identity().ID, "label": d.Identity().Label, "version": d.Version()},
-		Status:   b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Snapshotter: b,
+		Status:   b, Jobs: b, Projects: b, Ide: httpIde(f), Files: b, History: b, Config: b, Toolchains: b, Snapshotter: b,
 		Web:      web.Static(),
 		Activity: d.Touch,
 		Logf:     func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },

@@ -32,6 +32,7 @@ var (
 	_ httpapi.Status      = (*httpBackends)(nil)
 	_ httpapi.Jobs        = (*httpBackends)(nil)
 	_ httpapi.Projects    = (*httpBackends)(nil)
+	_ httpapi.Files       = (*httpBackends)(nil)
 	_ httpapi.History     = (*httpBackends)(nil)
 	_ httpapi.Config      = (*httpBackends)(nil)
 	_ httpapi.Toolchains  = (*httpBackends)(nil)

@@ -30,7 +30,7 @@ func (st *wsState) compiledIgnored() []graph.UnreadFile {
 			return
 		}
 		seen[p] = true
-		if !st.ign.ignored(p) {
+		if !st.ign.Ignored(p) {
 			return
 		}
 		if fi, err := os.Stat(filepath.Join(st.root, filepath.FromSlash(p))); err != nil || !fi.Mode().IsRegular() {

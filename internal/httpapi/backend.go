@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+
+	"jumpkick.build/jk/internal/srctree"
 )
 
 // The daemon satisfies these interfaces; the server holds whichever it is given and answers 501
@@ -74,6 +76,14 @@ type Projects interface {
 // pack's model document; a workspace that does not resolve is an error.
 type IdeModels interface {
 	IdeModel(ctx context.Context, params json.RawMessage) (json.RawMessage, error)
+}
+
+// Files opens the source files of a workspace this daemon knows, for the file viewer.
+type Files interface {
+	// Files opens the tree at dir, a workspace's root as its history names it. A directory the
+	// daemon ran nothing in, or one that is gone, is code -32009, whatever is on disk there: a
+	// request does not choose what is served.
+	Files(ctx context.Context, dir string) (*srctree.Tree, error)
 }
 
 // HistoryQuery selects build records, newest first.

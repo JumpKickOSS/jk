@@ -37,6 +37,7 @@ type Options struct {
 	Jobs        Jobs
 	Projects    Projects
 	Ide         IdeModels
+	Files       Files
 	History     History
 	Config      Config
 	Toolchains  Toolchains

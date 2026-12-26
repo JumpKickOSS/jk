@@ -27,6 +27,7 @@ import (
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/extract/templates"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/srctree"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -346,7 +347,7 @@ type wsState struct {
 	unread []graph.UnreadFile
 	// ign are the ignore rules the last walk read; unasked, by member and pack ("dir\x00pack"),
 	// the untracked files the pack's last exact answer covered (compiledIgnored).
-	ign     ignores
+	ign     srctree.Ignores
 	unasked map[string][]string
 	// sniffed: whether each walked file no extractor reads is binary, by its stat (noExtractorOf).
 	sniffed map[string]sniffed

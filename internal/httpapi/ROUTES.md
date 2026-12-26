@@ -42,6 +42,9 @@ Errors are `{"error": "<message>", "code": <JSON-RPC code>, "data"?: …}`. Code
 | `POST /api/events/{stream}` | `{visible, focused, lastInputAgoMs, permission}` → `{}`; 404 once the stream ended | — | `POST /api/events/<stream>` |
 | `GET /api/project?dir=&member=` | `ProjectInfo` (unknown query parameters are 400) | `project/info` | `GET /api/project?project=<id>&dir=` (a Java card: `projectId`, `coord`, `checkouts`) |
 | `GET /api/project/model?dir=&view=` | the first serving pack's IDE model document (`IdeModel.model`) after a sync; `view` is the pack's word (the Java pack's `jdt`: one Eclipse project per member, what the VS Code extension imports) | `ide/model` | `GET /api/project/model?dir=` (always the JDT projects) |
+| `GET /api/project/tree?dir=&path=` | one directory of the workspace's source: `{path, entries: [{name, dir?, size?}], truncated?}`, sorted by name; `path` absent is the root; at most 5,000 entries (see "Project files") | — | `GET /api/project/dir` |
+| `GET /api/project/file?dir=&path=` | a file as text: `{path, size, modifiedAt, encoding, content}`, at most 2 MiB | — | `GET /api/project/file` |
+| `GET /api/project/file/raw?dir=&path=` | a file's bytes, at most 32 MiB | — | `GET /api/project/file/raw` |
 | `GET /api/history?dir=&before=&since=&limit=` | JSON array of build records, newest first (limit 1..500, default 200) | — (journal) | `GET /api/history` |
 | `GET /api/history/{id}` | one build record; `{id}` is the record's `id` from `GET /api/history`, `<build>@<absolute workspace>`, escaped as one segment (`/` as `%2F`); another shape is **400** | — | `GET /api/history?id=` |
 | `GET /api/history/{id}/details` | the details transcript, the daemon's media type; `{id}` as above | — | `GET /api/history/artifact` (by name) |
@@ -52,6 +55,33 @@ Errors are `{"error": "<message>", "code": <JSON-RPC code>, "data"?: …}`. Code
 | everything else | the dashboard's files (`static`) | — | `StaticContent` |
 
 `HEAD` of a JSON read answers its headers alone; `HEAD` of an event stream is 405.
+
+## Project files
+
+`tree`, `file` and `file/raw` are the file viewer's, and read only: no route writes a project's file.
+
+- **Which directory.** `dir` is a workspace the journal holds a run of, spelled as `GET /api/history`
+  gives it; any other directory is **404** (`-32009`), whatever is on disk there. A page's project id
+  is made from that path (`projectIdOf`), so the page has it.
+- **Which file.** `path` is relative to the workspace, in forward slashes: the same path a
+  diagnostic's `location.file` holds. `..`, an absolute path, a drive, an empty name or a control
+  character is **400**. The names are walked one at a time below an `os.Root`, and each must be
+  spelled as its directory lists it (so no other case, short name or trailing dot on Windows).
+- **What is left out**, answered **404** as a missing file is: hidden files and directories (but
+  `.github` and `.gitlab`), the root's `target`, what the project's `.gitignore` files and
+  `.git/info/exclude` name, private keys, keystores and `*.env`. A symbolic link is followed inside
+  the workspace, judged by its own name and by everything it leads through; an absolute one, or one
+  that leads outside, is left out. The rule is `internal/srctree`'s, which the code graph's walk shares.
+- **Real path.** The answer's `path` is the file's own, links resolved: take its language from that.
+- **Refusals** carry `data.reason`: `bad-path` (400); `not-found`, `not-a-file` (a directory, a
+  device, a pipe, a socket: never opened), `not-a-directory` (404); `too-large` with `size` and
+  `maxBytes` (**413**); `binary` with `size` (**415**: a NUL in it). Bytes that are not UTF-8 are read
+  as ISO-8859-1, and `encoding` says so.
+- **Raw bytes** are nothing a browser runs: `Content-Disposition: attachment`, `nosniff`,
+  `Content-Security-Policy: default-src 'none'; sandbox`, and the type of a PNG, JPEG, GIF, WebP, BMP or
+  icon when the bytes are one, whatever the name; else `application/octet-stream`, SVG and HTML with
+  them. The page fetches with its token and shows a `blob:` URL in an `<img>`, naming SVG's type itself;
+  it never opens one as a document.
 
 ## The dashboard stream (`GET /api/events`)
 
@@ -92,7 +122,7 @@ Screens the page still has whose routes jkd does not serve, all answered by that
 | Console (sessions, episodes, receipts) and the project page's Sessions tab | `GET /api/sessions`, `GET /api/sessions/<id>` |
 | Activity | `GET /api/activity` |
 | The bell | `GET /api/notices`, `POST /api/notices/seen` |
-| Files pane, file viewer, previews | `GET /api/project/dir\|find\|file\|file/raw`, `PUT /api/project/file` |
+| Files pane, file viewer, previews | `GET /api/project/dir\|find`, `PUT /api/project/file`, and `GET /api/project/file\|file/raw` with the parameters of the Java engine: this page does not use the routes above |
 | New-project wizard and its directory picker | `GET /api/forms/new-project`, `POST /api/projects/preview`, `POST /api/projects`, `GET /api/fs` |
 
 The screens for `/api/host`, `/api/log`, `/api/cache`, `/api/metrics`, `/api/stats`,
@@ -113,7 +143,7 @@ backpressure, idle drops, MCP session counts, running apps). Diagnostics render 
 | `GET /api/fs` | Directory picker for the new-project wizard; a filesystem browse API is a needless exposure |
 | `GET /api/cache`, `GET /api/metrics`, `GET /api/stats` | JVM-era storage breakdown (Maven local, Zinc incremental) and the savings ledger; to return as client-contract methods once `internal/cas` and the journal define neutral shapes |
 | `GET /api/sessions`, `GET /api/sessions/<id>`, `GET /api/activity`, `GET /api/changes`, `GET /api/notices`, `POST /api/notices/seen` | The session log, change journal and bell: no jkd counterpart yet (the dashboard keeps these screens behind the local 501; see above) |
-| `GET /api/project/graph\|dir\|find\|file\|file/raw\|flaky\|outdated\|why\|update`, `PUT /api/project/file`, `POST /api/project/deps`, `GET /api/explain` | Java project model (Maven coordinates, Eclipse JDT classpaths, scopes) and a sandboxed file editor. To return as `project/*` and graph methods on the client contract, language-neutral |
+| `GET /api/project/graph\|dir\|find\|flaky\|outdated\|why\|update`, `PUT /api/project/file`, `POST /api/project/deps`, `GET /api/explain` | Java project model (Maven coordinates, Eclipse JDT classpaths, scopes) and writing files over HTTP, which jkd does not do (reading them is "Project files"). The project queries are to return as `project/*` and graph methods on the client contract, language-neutral |
 | `GET /api/forms/new-project`, `POST /api/projects/preview`, `POST /api/projects`, `GET /api/templates` | Scaffolding (`new-project-*` family is not modelled yet) |
 | `GET /api/report-token`, `GET /report/<token>/<id>/<path>` | JaCoCo coverage HTML serving with HMAC report tokens; coverage is a pack concern now |
 | `DELETE /api/history` | Deleting journal runs over HTTP; not in the contract |
