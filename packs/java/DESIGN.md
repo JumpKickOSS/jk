@@ -222,7 +222,17 @@ file.
 
 **Compile avoidance** comes from interface digests: a body-only edit re-runs `compile`, `test` and
 `jar`; `compile-test`, and every sibling's compile that reads the classes by interface, keep their
-keys and are cache hits.
+keys and are cache hits. The interface holds what a dependent's compiler takes (`ClasspathAbi`,
+`CopiedCode`): the ABI and constants, the `META-INF` resources, a Kotlin class's `@Metadata`, and the
+bodies a compiler copies or runs. A Kotlin class that declares an inline function or accessor (read
+from its metadata; metadata that cannot be read counts as one that does) is held whole, with the
+classes nested in it, so any edit of that class compiles its dependents; so are Scala 3's `.tasty`
+files. An edit to an ordinary Java or Kotlin body moves none.
+
+**The order of an action's inputs** is key material (`InputOrder`, item `inputOrder`): the names, per
+role, of its inputs from actions, packages and provided tools, in the plan's order. Of two classpath
+entries that hold one class the first wins, so swapping two dependency lines compiles, tests and
+packages again. Files a glob matches, state and `after` edges have no order.
 
 **Incremental compiles** come from `Action.state`: the compile's state directory holds Zinc's
 analysis and its own copy of the classes; the declared `classes` output is a copy of that tree plus
