@@ -682,6 +682,7 @@ jobs:
           JK_PERF_SCALE: ${{ vars.JK_PERF_SCALE || '1' }}
           SINCE: ${{ steps.since.outputs.since }}
         run: |
+          echo "image: ${JK_PERF_IMAGE:-hosted, ${ImageOS:-} ${ImageVersion:-}}"
           uptime
           scripts/ci/selfhost-perf.sh ${SINCE:+"$SINCE"}
       - name: Performance summary

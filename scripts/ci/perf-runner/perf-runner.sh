@@ -51,7 +51,9 @@ ready() {
 
 ready || exit 0
 [ "${JK_PERF_DRY_RUN:-}" != 1 ] || exit 0
-podman build -q --pull=newer -t jk-perf-runner "$here" >/dev/null
+podman build -q --pull=missing -t jk-perf-runner "$here" >/dev/null # the base is pinned by digest
+image=$(sed -n 's/^FROM //p' "$here/Containerfile")
+echo "perf-runner: image $image"
 
 exec 9>>"$lock"
 echo "perf-runner: waiting for $lock"
@@ -64,17 +66,19 @@ trap 'chmod -R u+w "$job"; rm -rf "$job"' EXIT
 mkdir "$job/work" "$job/jkb" "$job/tmp"
 # The configuration is a credential for this one job: in the environment, never in an argument.
 ACTIONS_RUNNER_INPUT_JITCONFIG=$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
-  -f "name=$label-$(date -u +%Y%m%dT%H%M%S)" -F runner_group_id=1 -f "labels[]=$label" -f work_folder=/work \
+  -f "name=$label-$(date -u +%Y%m%dT%H%M%S)" -F runner_group_id=1 -f "labels[]=$label" -f work_folder=/home/runner/work \
   --jq .encoded_jit_config)
 export ACTIONS_RUNNER_INPUT_JITCONFIG
-# The pack's build home sits where the hosted jobs that saved it to CI's cache have it, on the file
-# system of the job's temporary files. Two hours and a half: the job's own limit is two.
+# The pack's build home and the work folder sit where the hosted jobs that saved that home to CI's
+# cache have them, on the file system of the job's temporary files: the cache keeps the home's path
+# relative to the checkout (../../../jkb), so from a work folder at another depth it cannot be
+# restored. Two hours and a half: the job's own limit is two.
 rc=0
 timeout --kill-after=60 9000 podman run --rm --name "jk-perf-runner-$$" --init \
   --userns=keep-id:uid=1001,gid=1001 --cap-drop=all --security-opt=no-new-privileges \
   --security-opt=label=disable --pids-limit=16384 --ulimit=nofile=65536:65536 --memory=24g --memory-swap=24g \
-  -e ACTIONS_RUNNER_INPUT_JITCONFIG \
-  -v "$job/work:/work" -v "$job/jkb:/home/runner/jkb" -v "$job/tmp:/var/tmp" \
+  -e ACTIONS_RUNNER_INPUT_JITCONFIG -e "JK_PERF_IMAGE=$image" \
+  -v "$job/work:/home/runner/work" -v "$job/jkb:/home/runner/jkb" -v "$job/tmp:/var/tmp" \
   jk-perf-runner /home/runner/run.sh 9>&- || rc=$?
 echo "perf-runner: the runner ended with $rc"
 exit "$rc"
