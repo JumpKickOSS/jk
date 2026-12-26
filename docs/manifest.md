@@ -133,6 +133,21 @@ sub-table `[java.<name>]` (`[java.javac]`, `[java.javac.plugins.ErrorProne]`).
 | `[profiles.<name>.java]` | a profile's `javac` and `jvm-args` |
 | `[java.test]`, `[java.publish]`, `[java.format]` | the pack's halves of the split tables, below |
 
+### The GraalVM of a native executable
+
+`[java.native] graal` says which GraalVM `jk native` links with; the member still compiles, tests and
+runs on its own JDK. It is a table with the keys of `[java] jdk`'s:
+
+```toml
+[java.native]
+graal = { vendor = "graalvm-ce", version = "25", required = true }
+```
+
+`version` is a major, an exact build or, when required, a floor within one major (`">=25.0.2"`).
+Without `required` it is a suggestion and another GraalVM at hand serves. With no table jk takes one
+it finds and else downloads GraalVM Community; Oracle's (`graalvm`) is downloaded only where the
+table names it. A string, or an unknown key, is an error. More: `docs/user/java/packaging.md`.
+
 ### Dependencies built from source
 
 A dependency may be another jk project's source instead of a published artifact:
