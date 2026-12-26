@@ -842,6 +842,9 @@ type MemberReadResult struct {
 	// whoever built the member and whenever (a build's declared source excludes). Read only
 	// beside SourceRoots.
 	SourceFilters []SourceFilter `json:"sourceFilters,omitempty"`
+	// Builds are the directories of its own tree the member's build writes, when it has a build:
+	// how jkd tells that a file another member reads there is one that build makes.
+	Builds []BuiltDir `json:"builds,omitempty"`
 	// Includes are projects outside the workspace that the member builds from source. jkd loads
 	// each as included members of this workspace (a workspace's every member), lists them in the
 	// next member/read's Workspace with Included set, and reads the member again; the pack then
@@ -850,6 +853,15 @@ type MemberReadResult struct {
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
 	// Reads is what the answer read beyond its request, for the plan cache.
 	Reads *PlanReads `json:"reads,omitempty"`
+}
+
+// BuiltDir is a directory a member's build writes in the member's own tree.
+type BuiltDir struct {
+	// Dir is relative to the member's directory and slash-separated ("dist").
+	Dir string `json:"dir"`
+	// By is what makes it, in the project's words, to follow "made by" (`the "build" script of
+	// package.json`).
+	By string `json:"by"`
 }
 
 // Include is a project outside the workspace that a member builds from source.
@@ -1348,6 +1360,10 @@ const (
 	// BaseOut is the member's output directory under jkd's output root (the default of outputs).
 	BaseOut = "out"
 )
+
+// RoleEmbed is the role of an input that goes into what the action makes as it is, and that another
+// build may have to make first (a web page's bundle in a program). The other roles are the packs' own.
+const RoleEmbed = "embed"
 
 // Input is one action input with its role; exactly one source field is set.
 type Input struct {

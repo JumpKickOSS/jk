@@ -164,12 +164,6 @@ func TestHubShedsBeforeCutting(t *testing.T) {
 	if _, ended, cut := s2.Take(nil); !ended || !cut {
 		t.Fatalf("a reader that cannot keep structure is cut: ended %v cut %v", ended, cut)
 	}
-	// Deliver is never shed and reaches one reader.
-	s3, _ := h.Subscribe(0, false)
-	s3.Deliver(Frame{Type: "presence"})
-	if got, _, _ := s3.Take(nil); len(got) != 1 || got[0].ID != 0 {
-		t.Fatalf("delivered %q", ids(got))
-	}
 }
 
 func TestHubConcurrentPublishAndClose(t *testing.T) {

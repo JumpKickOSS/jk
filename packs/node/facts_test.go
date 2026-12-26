@@ -239,8 +239,9 @@ func forEachCompiler(t *testing.T, test func(t *testing.T, dir, version string))
 	}
 }
 
-// shortFixture is a shorthand property reading a const, its object of a declared type, and a
-// shorthand pattern reading that type's property into a local.
+// shortFixture is a shorthand property reading a const, its object of a declared type, a shorthand
+// pattern reading that type's property into a local, and a property whose name is empty, which has
+// no symbol of its own (one with an empty name once failed the member's whole pass).
 var shortFixture = map[string]string{"src/short.ts": `export const origin = "o";
 export interface Opts { n: number; origin: string }
 export function pack(n: number): Opts {
@@ -251,6 +252,7 @@ export function unpack(o: Opts): string {
   return origin;
 }
 export const lit = { origin };
+export const tree = { "": { under: 1 }, named: 2 };
 `}
 
 func testTSHostFacts(t *testing.T, dir, version string) {
@@ -403,6 +405,54 @@ func mapKeys[V any](m map[string]V) func(func(string) bool) {
 			}
 		}
 	}
+}
+
+// A component's props are set by the attributes of its uses: each names the property of the props'
+// type, spelled whole, with no value, and through an intersection as a framework's JSX types make.
+func TestTSHostFactsJSXAttributes(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, func(t *testing.T, dir, _ string) {
+		write(t, dir, map[string]string{
+			"tsconfig.json": `{"compilerOptions":{"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","jsx":"preserve","types":[],"noEmit":true},"include":["src"]}`,
+			"src/badge.tsx": `declare global {
+  namespace JSX {
+    type Element = object;
+    interface IntrinsicAttributes { key?: string }
+    interface IntrinsicElements { b: { title?: string } }
+  }
+}
+export interface BadgeProps { kind: string; dim?: boolean }
+export function Badge(props: BadgeProps) {
+  return <b title={props.kind} />;
+}
+`,
+			"src/page.tsx": `import { Badge } from "./badge.js";
+export const one = () => <Badge kind="ok" dim key="a" />;
+export const two = () => <Badge kind={"no"}></Badge>;
+`,
+		})
+		h := startTSHost(t, 512)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		res, err := h.extract(ctx, dir, "package.json", "src/badge.tsx", "src/page.tsx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Diagnostics) > 0 {
+			t.Fatalf("diagnostics on a project that compiles: %+v", res.Diagnostics)
+		}
+		frags := decodeFacts(t, res)
+		const props = "ts . . . `src/badge`/BadgeProps#"
+		if got := refsTo(frags["src/page.tsx"], props+"kind."); !slices.Equal(got, []string{"write@2:33", "write@3:33"}) {
+			t.Errorf("uses of kind: %q", got)
+		}
+		if got := refsTo(frags["src/page.tsx"], props+"dim."); !slices.Equal(got, []string{"write@2:43"}) {
+			t.Errorf("uses of dim: %q", got)
+		}
+		if got := refsTo(frags["src/badge.tsx"], props+"kind."); !slices.Equal(got, []string{"read@10:26"}) {
+			t.Errorf("uses of kind in the component: %q", got)
+		}
+	})
 }
 
 // The compiler's errors in a file come back as located diagnostics (the graph then counts the

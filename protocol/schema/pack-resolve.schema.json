@@ -103,6 +103,27 @@
       ],
       "additionalProperties": false
     },
+    "BuiltDir": {
+      "description": "A directory a member's build writes in the member's own tree.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative to the member's directory, slash-separated."
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What makes it, in the project's words, to follow \"made by\"."
+        }
+      },
+      "required": [
+        "dir",
+        "by"
+      ],
+      "additionalProperties": false
+    },
     "Include": {
       "description": "A project outside the workspace that a member builds from source.",
       "type": "object",
@@ -323,6 +344,13 @@
             "$ref": "#/$defs/SourceFilter"
           },
           "description": "Filters narrowing sourceRoots: a file of the member under a root whose filters leave it out (and that no other root takes) no build compiles, as one under no root (a build's declared source excludes). Read only beside sourceRoots."
+        },
+        "builds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuiltDir"
+          },
+          "description": "The directories of its own tree the member's build writes, when it has a build: how jkd tells that a file another member reads there is one that build makes."
         },
         "includes": {
           "type": "array",

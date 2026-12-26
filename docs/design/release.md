@@ -6,7 +6,7 @@ are done (the key, the GitHub environments and secrets, the public key in the in
 binaries, Authenticode rehearsed on GitHub). `scripts/release/rehearse.sh` runs steps 8–15 here
 against a local file server standing in for jumpkick.build, with a throwaway key, and updates the
 real previous release (its published binary, verified) to the candidate (results in the runbook
-below). The release workflow's build job can be rehearsed on GitHub without publishing
+below). The release workflow's checks and build jobs can be rehearsed on GitHub without publishing
 ("Rehearsing the release workflow"). The Java pack's jars are their own archive, fetched on first use; the plugin SDK
 is published with the release into jumpkick.build/repo; the Homebrew formula and the Scoop manifest
 are generated from the signed `SHA256SUMS` and committed by hand into jk's own tap and bucket
@@ -73,7 +73,7 @@ Measured on 0.70.0 (2026-12-01, `jk-dist build` of all six platforms here):
 A Go-only user downloads 25–29 MB instead of 132–139 MB. A Java user downloads the same total as
 before, in two parts. A shipped pack must describe itself as the release's version
 (`dist.CheckPackVersion`: the Java pack's `PackHostMain.VERSION`), or the build fails. The
-dashboard's vendored assets add 21.7 MB to `jk` (the daemon's part of it).
+dashboard adds 5 MB to `jk` (`web/embed_test.go` holds its limits).
 
 **What the Java pack's jars need.** They are platform-independent (no native file in `lib/`,
 `plugins/` or `guards/`) and are built once, by the pack host's Java build (`packs/java/assemble.sh`
@@ -270,13 +270,15 @@ for `LATEST` and every GitHub release; it is enabled and has passed for 0.70.0 a
 
 ## CI
 
-`.github/workflows/ci.yml`. Every push and pull request runs two Linux jobs side by side, so a push
+`.github/workflows/ci.yml`. Every push and pull request runs three Linux jobs side by side, so a push
 is never held up by slow runners:
 - `checks`: `scripts/ci/checks.sh`: `go test -race -short` of every package but e2e (whose jk is
   not race-built, so the detector would check only the test binary) with
   `GORACE=atexit_sleep_ms=0` (a race-built helper otherwise sleeps a second at exit), and beside it
-  gofmt, vet (all three GOOS on Linux), the notices check, shellcheck, an `install.ps1` parse and
-  the dashboard's node suites (`web/test`).
+  gofmt, vet (all three GOOS on Linux), the notices check, shellcheck, an `install.ps1` parse.
+- `web`: `scripts/ci/gate.sh web` (`scripts/ci/web.sh --test`): the dashboard type-checked,
+  linted, tested and built by the pinned release, then `go test ./web` with it embedded and
+  `scripts/ci/browser.sh`: the page in the runner's Chrome over a real jkd.
 - `guard`: `scripts/ci/gate.sh guard`: the pinned release's `jk guard` over `packs/java/jvm` (house
   rules, size caps; with `CI` set an unformatted file fails it).
 
@@ -342,14 +344,15 @@ lands on `main` (the merge tier, the default); CI runs single stages of it. The 
 only the stages the change reaches: `scripts/ci/affected.sh` maps the files that differ from the
 merge base with `JK_GATE_BASE` (default `origin/main`), committed or not, to stages by path
 (documents → `checks`, whose unit tests replay from Go's test cache but for those that read the
-changed file; `web/` → `checks` and `windows`; the Java tree → everything but `windows`; Go code
+changed file; `web/` → `web`, `checks`, `windows` and `browser`; the Java tree → everything but `windows`; Go code
 under `internal/`, `cmd/`, `protocol/` and the hosted packs → everything but `guard` and
 `packtests`; `e2e/` → everything but those and `windows`; a path the map does not name, `go.mod`,
 or the gate itself → everything; a stage that runs against the pack brings `assemble`). Product
 code on the self-host build's hot path (`cmd/jk`, `internal/daemoncmd`, the daemon, pipeline, workspace, pack,
 scheduler, process, action, store, file-stamp, journal, rpc and transport packages, the Java pack
 host and the modules it compiles with, and the tree's `jk.toml` and lock; not their tests; the list
-and why in `affected.sh`) also brings `perf`, which runs in place of `selfhost`. The gate
+and why in `affected.sh`) also brings `perf`, which runs in place of `selfhost`; what answers the
+dashboard's page brings `browser` and `web`. The gate
 prints what it chose and for which file, and lists every stage it skipped with its reason at the
 end; `--all` runs every stage. `scripts/ci/affected-test.sh` (a step of `checks.sh`) holds the
 map to a table of the last twenty merges and a few made-up changes, and checks that each choice
@@ -1134,8 +1137,8 @@ without being read.
 1. **O**: merge this branch to `main`; CI (`ci.yml`) green on the merge.
 2. **O**: the rehearsal, `flock /var/tmp/jkd-heavy.lock env JK_PACK_BUILD_HOME=/var/tmp/<dir>
    scripts/release/rehearse.sh /var/tmp/release-rehearsal <jk-java checkout>` (prints
-   `REHEARSAL PASSED`; removes nothing outside its scratch), and the release workflow's build job
-   rehearsed on the commit ("Rehearsing the release workflow"). When the tree already says the
+   `REHEARSAL PASSED`; removes nothing outside its scratch), and the release workflow's checks and
+   build jobs rehearsed on the commit ("Rehearsing the release workflow"). When the tree already says the
    release's version (the version commit), the candidate is the tree's and the rehearsal takes the
    pack's built files from the checkout: assemble the pack there first (`JK_PACK_BUILD_HOME=…
    packs/java/assemble.sh`); the version is no input of `packs/java/jvm/jk-lock.toml`. Only a tree
@@ -1183,12 +1186,14 @@ without being read.
    gh run list --repo JumpKickOSS/jk --workflow release.yml --limit 1     # the run's id
    gh run watch <id> --repo JumpKickOSS/jk
    ```
-   Produces the `release` run. Its build job (about 30 min with the checks, which leave the e2e
-   package to CI's run on the commit) assembles the pack from
-   the tag, stages the plugin SDK (`jk-dist sdk` refuses a snapshot build), builds every platform
-   twice and compares them (`build.sh: reproducible`), refuses an executable that another Go built or
-   that has a known vulnerability (`scripts/ci/vuln.sh <dir>`), and keeps three artifacts: `unsigned-site`,
-   `repo` and `windows-unsigned`. Verify: the build job's log names
+   Produces the `release` run. Its checks job runs `checks.sh` (which leaves the e2e package to CI's
+   run on the commit); its web job builds the dashboard (`scripts/ci/web.sh`) and hands on `web/dist`;
+   its build job then, on a runner of its own that has run no test, assembles
+   the pack from the tag, stages the plugin SDK (`jk-dist sdk` refuses a snapshot build), builds every platform
+   twice and compares them (`build.sh: reproducible`), refuses a dashboard that is empty or another
+   commit's and an executable that does not hold its every file, and keeps three artifacts: `unsigned-site`,
+   `repo` and `windows-unsigned`. Its vulnerabilities job, which the signing jobs wait for, refuses an
+   executable that another Go built or that has a known vulnerability (`scripts/ci/vuln.sh <dir>`). Verify: the build job's log names
    `jk-pack-java-$V.tar.gz` and `jk-repo-$V.sha256` among the files built; the authenticode
    job's summary says nothing was skipped. The run then waits for approval.
 9. **owner**: approve the `release` deployment (the run's page, "Review deployments"). The publish job
@@ -1286,7 +1291,7 @@ without being read.
 
 ### Rehearsing the release workflow
 
-`release.yml` runs its build job alone, with nothing signed, published or uploaded, in two ways:
+`release.yml` runs its checks, web, build and vulnerabilities jobs alone, with nothing signed or published, in two ways:
 - on request: `gh workflow run release.yml --repo JumpKickOSS/jk --ref <branch>`. GitHub offers
   the dispatch only for a workflow whose file on the default branch has `workflow_dispatch`, and
   runs the file as it is at `--ref`: after this change is on `main`, `--ref main` rehearses `main`'s
@@ -1295,13 +1300,21 @@ without being read.
   on a commit that has this change; delete it afterwards (`git push origin :refs/tags/<tag>`).
   `rehearse.sh` never takes such a tag as the previous release.
 
-The build job is the release's own, on the same runner: the Java pack assembled, the checks, the
+These jobs are the release's own, on the same runners. `checks` assembles the Java pack and runs
+`checks.sh`, whose tests run third-party code (the Node seed out of the Actions cache, what the Java
+fixtures resolve). `web` builds the dashboard with the pinned jk, which runs npm packages' code; it
+hands on the files of `web/dist` and nothing else, which the executables embed as data, so a bad
+package could change what the dashboard does in a browser, and nothing of the Go code, the toolchain,
+the Java pack or the signing. `build` waits for `checks` and takes nothing from it, so no such code has run where the
+files that are signed are made; it uses no cache and runs no test (`TestReleaseIsolation` in
+`internal/release` reads the workflow and refuses either). `vulnerabilities` runs govulncheck over a copy
+of what `build` made and hands nothing on. `build` is: the Java pack assembled, the
 plugin SDK staged, six platforms built twice and compared, the Windows executables taken out, and
 the files checked ("What was built": the six archives, the two installers, `jk-pack-java-<v>.tar.gz`,
 `jk-repo-<v>.sha256`, `SHA256SUMS`, `jk.rb`, `jk.json`, the two Windows executables). A rehearsal
 differs in three things only: its version is `packs/java/jvm/jk.toml`'s; the pack is a snapshot
 build (`JK_RELEASE_SNAPSHOT_PACK=1`, `jk-dist sdk -allow-snapshot`), since only a checkout of the
-tag `v<v>` builds the release's; and its three artifact uploads, the `authenticode`, `publish` and
+tag `v<v>` builds the release's; and its `repo` and `windows-unsigned` uploads, the `authenticode`, `publish` and
 `verify` jobs (and with them the `artifact-signing` and `release` environments and every secret)
 are skipped by a condition on the event (`workflow_dispatch`, or a ref name containing
 `-rehearsal`), never by a missing secret. Its concurrency group is `release-rehearsal`, so it never
@@ -1314,10 +1327,10 @@ gh run list --repo JumpKickOSS/jk --workflow release.yml --event workflow_dispat
 gh run watch <id> --repo JumpKickOSS/jk --exit-status
 gh run view <id> --repo JumpKickOSS/jk --log | grep -E 'build.sh: reproducible|Rehearsal|jk-pack-java-|jk-repo-'
 ```
-It passes when the build job is green (its wall time well inside the job's 90 minutes: note it), its
-log says `build.sh: reproducible` and its summary lists `SHA256SUMS` with the six archives, the pack
+It passes when the four jobs are green (their wall times well inside their limits: note them),
+the build job's log says `build.sh: reproducible` and its summary lists `SHA256SUMS` with the six archives, the pack
 archive and `jk-repo-<v>.sha256`, the run shows `authenticode`, `publish` and `verify` as skipped,
-no deployment appears on the repository's environments page, and the run has no artifacts.
+no deployment appears on the repository's environments page, and the run has two artifacts, `web-dist` and `unsigned-site`, gone after a day.
 
 ### What only the real release proves
 
@@ -1431,7 +1444,7 @@ On the commit to be tagged, before step 8:
 - [ ] **The rehearsal** passes on the commit: `scripts/release/rehearse.sh /var/tmp/<scratch>` prints
       `REHEARSAL PASSED`: the real previous release updated to this one, a Java project of this
       one's made, built, tested and guarded, rolled back and updated again.
-- [ ] **The release workflow's build job** passes on the commit as a rehearsal
+- [ ] **The release workflow's checks and build jobs** pass on the commit as a rehearsal
       (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main`; "Rehearsing the release
       workflow").
 - [ ] **The scoreboard and the examples re-run on the tip** (`e2e/BENCH.md`'s scoreboard, every

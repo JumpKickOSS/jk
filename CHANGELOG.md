@@ -2,7 +2,23 @@
 
 One `## <version>` section per release, newest first, written before the tag is pushed. The
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
-GitHub release's notes are that section (`scripts/release/publish.sh`).
+GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
+under `## Unreleased`, which the commit that sets the version renames.
+
+## Unreleased
+
+- **A new dashboard, at the same address** (`jk web`), dark only for now. It shows projects, a run as
+  it happens with its failures, a project's files with highlighting, and the daemon's figures and
+  settings. Markdown and Mermaid diagrams are drawn in a frame that can reach nothing else; AsciiDoc
+  and Graphviz files are shown as source.
+- **The dashboard installs** as an app where the browser offers it, and an open tab moves to the new page
+  after an update of jk. Only the page's own files are cached, never an answer of the daemon or the
+  access token; an installed app opened by its icon has no token, so start it with `jk web`.
+- **The `jk` program is 30% smaller:** 48 MB, from 68, on Linux x64.
+- `POST /api/events/{stream}` and `GET /api/toolchains` are gone from the HTTP API: nothing used them.
+- **TypeScript: a JSX attribute is a use of the prop it sets,** so `jk code usages` and
+  `jk code rename` of a prop reach every place that sets it. A property with an empty name no longer
+  costs a member its exact facts.
 
 ## 0.74.3
 

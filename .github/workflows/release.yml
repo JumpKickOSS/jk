@@ -1,30 +1,41 @@
-# A release: on a tag v<version>, in four jobs (docs/design/release.md, "Releasing 0.70.0" is the
+# A release: on a tag v<version>, in seven jobs (docs/design/release.md, "Releasing 0.70.0" is the
 # runbook):
 #
-# 1. build: every platform's archive from the tagged commit, twice from two paths and compared
+# 1. checks: scripts/ci/checks.sh on the tagged commit. Its tests run third-party code (the Node
+#    seed's package managers and packages, out of the Actions cache; what the Java fixtures
+#    resolve), so it has a runner of its own and hands nothing on: the build waits for its result
+#    and takes no file or output from it (TestReleaseIsolation, internal/release).
+# 2. web: the dashboard (web/) built by the pinned released jk (scripts/ci/web.sh). npm packages'
+#    code runs in it, so it too has a runner of its own, and hands on the files of web/dist and
+#    nothing else: every platform's executable embeds those very bytes, which are data to the build.
+# 3. build: every platform's archive from the tagged commit, twice from two paths and compared
 #    (scripts/release/build.sh), with the Java pack assembled from packs/java/jvm (its stub in
 #    every archive, its jars in jk-pack-java-<v>.tar.gz, fetched on first use), the plugin SDK
 #    staged for jumpkick.build/repo (the `repo` artifact, its file list in the release), and the
-#    release key that install.sh names built into the binaries. No secret.
-# 2. authenticode: the Windows executables (jk.exe, both
+#    release key that install.sh names built into the binaries. No secret, no cache, no test, no
+#    outside tool.
+# 4. vulnerabilities: govulncheck, a tool from outside the repository, over the built executables
+#    (scripts/ci/vuln.sh). A runner of its own that hands nothing on; the signing jobs wait for it.
+# 5. authenticode: the Windows executables (jk.exe, both
 #    architectures) signed with Azure Artifact Signing, the way
 #    JumpKickOSS/jk-java signed jk.exe: GitHub OIDC to Azure in the `artifact-signing` environment
 #    (secrets AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID). Without those secrets it
 #    says so loudly and the release ships them unsigned, with a line in the notes.
-# 3. publish: in the `release` environment, so it starts only when a required reviewer approves,
+# 6. publish: in the `release` environment, so it starts only when a required reviewer approves,
 #    and the only job that can read JK_RELEASE_SIGNING_KEY: the signed executables put back
 #    (jk-dist swap-signed, which proves each is the build's with only a signature added), the
 #    ed25519 signatures the clients check (mandatory), Sigstore keyless bundles and SLSA build
 #    provenance as evidence, a check as a client, then the GitHub release: a draft until the site
 #    serves the version (the site is uploaded by hand, scripts/release/upload-site.sh), unless
 #    JK_SITE_UPLOAD_COMMAND lets this job upload it.
-# 4. verify: verify-release.yml against the site, when publish uploaded it.
+# 7. verify: verify-release.yml against the site, when publish uploaded it.
 #
-# A rehearsal runs the build job alone, the same steps on the same runner, so it fails where the
-# release's would: on request (workflow_dispatch, at the ref asked for) or on a tag
+# A rehearsal runs the first four jobs alone, the same steps on the same runners, so it fails
+# where the release's would: on request (workflow_dispatch, at the ref asked for) or on a tag
 # v<version>-rehearsal<anything>. Its version is packs/java/jvm/jk.toml's, the Java pack is a
-# snapshot build (JK_RELEASE_SNAPSHOT_PACK=1, jk-dist sdk -allow-snapshot), and nothing leaves the
-# job: every artifact upload, the authenticode, publish and verify jobs and their environments are
+# snapshot build (JK_RELEASE_SNAPSHOT_PACK=1, jk-dist sdk -allow-snapshot), and nothing leaves
+# the run: its artifacts are the two its own jobs read (web-dist, unsigned-site), kept for a day, and
+# the other uploads, the authenticode, publish and verify jobs and their environments are
 # skipped by an explicit condition on the event, never by a missing secret
 # (docs/design/release.md, "Rehearsing the release workflow").
 name: release
@@ -46,7 +57,59 @@ env:
   GOFLAGS: -mod=readonly
 
 jobs:
+  # Nothing here may reach the build: no artifact, no output, no cache saved that the build reads.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # a module the tests could have written is not saved for another run
+      - uses: ./.github/actions/jdk
+      # The pack for the Java pack's own Go tests, with their fixture packages.
+      - name: Assemble the Java pack
+        shell: bash
+        run: scripts/ci/java-pack.sh
+      # The checks' Node tests fail under CI without their seed: restored from the cache ci.yml's
+      # checks job keeps on main (a tag reads the default branch's caches), made here on a miss.
+      - uses: ./.github/actions/node-seed
+        with:
+          build: "true"
+      # The e2e suite on three OSes is the pre-tag checklist's "CI green on the commit".
+      - name: Checks
+        shell: bash
+        run: scripts/ci/checks.sh
+
+  # What runs here is npm's: the packages of web/package-lock.json (their install scripts off), Vite
+  # and its plugins. web/dist is all that leaves it.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The dashboard, built by the pinned jk
+        shell: bash
+        run: scripts/ci/web.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: [checks, web] # the checks' result only; of web, the dashboard's files
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -80,20 +143,16 @@ jobs:
           fi
           [ -n "$v" ] || { echo "::error::no version"; exit 1; }
           echo "version=$v" >>"$GITHUB_OUTPUT"
+      # Into its own directory, where nothing but the embedding reads: no file of it is ever run.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: web/dist
       # Built from packs/java/jvm by the released jk packs/java/build-jk.sha256 pins, downloaded into
       # a private build home: no installed jk.
       - name: Assemble the Java pack
         shell: bash
-        run: scripts/ci/java-pack.sh
-      # The checks' Node tests fail under CI without their seed: restored from the cache ci.yml's
-      # checks job keeps on main (a tag reads the default branch's caches), made here on a miss.
-      - uses: ./.github/actions/node-seed
-        with:
-          build: "true"
-      # The e2e suite on three OSes is the pre-tag checklist's "CI green on the commit".
-      - name: Checks
-        shell: bash
-        run: scripts/ci/checks.sh
+        run: scripts/ci/java-pack.sh --no-seed
       # The plugin SDK the pack's build made (jk-host, jk-plugin-sdk at the tag's version, refused
       # when the build was a snapshot), laid out for jumpkick.build/repo; its file list joins the
       # release (jk-repo-<v>.sha256, listed in SHA256SUMS).
@@ -114,12 +173,6 @@ jobs:
           # build with none is refused.
           JK_RELEASE_KEYS: ${{ vars.JK_RELEASE_KEYS }}
         run: JK_RELEASE_EXTRA="$RUNNER_TEMP/jk-repo-$VERSION.sha256" scripts/release/build.sh "$VERSION" "$RUNNER_TEMP/site"
-      # The executables themselves: built by the Go go.mod names, and no known vulnerability in them.
-      - name: Known vulnerabilities in the executables
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: scripts/ci/vuln.sh "$RUNNER_TEMP/site/$VERSION"
       - name: The Windows executables, for Authenticode
         shell: bash
         env:
@@ -157,13 +210,13 @@ jobs:
             cat "$d/SHA256SUMS"
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
-      - if: env.REHEARSAL != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # In a rehearsal too, for the vulnerabilities job, and then for a day.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-site
           path: ${{ runner.temp }}/site
           if-no-files-found: error
-          retention-days: 30
+          retention-days: ${{ env.REHEARSAL == 'true' && 1 || 30 }}
       - if: env.REHEARSAL != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -179,10 +232,36 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The executables themselves: built by the Go go.mod names, and no known vulnerability in them. It
+  # reads a copy of what the build made: no artifact, no output, no cache leaves it.
+  vulnerabilities:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-site
+          path: ${{ runner.temp }}/site
+      - name: Known vulnerabilities in the executables
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: scripts/ci/vuln.sh "$RUNNER_TEMP/site/$VERSION"
+
   # No checkout: nothing from the repository runs where the signing identity is, only the pinned
   # Azure actions on the build's executables.
   authenticode:
-    needs: build
+    needs: [build, vulnerabilities] # the vulnerabilities job's result only
     if: github.event_name == 'push' && !contains(github.ref_name, '-rehearsal') # never in a rehearsal
     runs-on: windows-2022
     timeout-minutes: 30
@@ -299,7 +378,7 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [build, authenticode]
+    needs: [build, vulnerabilities, authenticode] # the vulnerabilities job's result only
     if: github.event_name == 'push' && !contains(github.ref_name, '-rehearsal') # never in a rehearsal
     runs-on: ubuntu-latest
     timeout-minutes: 45

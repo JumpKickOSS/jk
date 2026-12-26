@@ -64,7 +64,8 @@ type Options struct {
 	// Epoch is every archive entry's time; default the commit time of HEAD (SOURCE_DATE_EPOCH
 	// when set).
 	Epoch time.Time
-	// AllowDirty builds from a tree with uncommitted changes (the binaries record "+dirty").
+	// AllowDirty builds from a tree with uncommitted changes (the binaries record "+dirty"), whose
+	// dashboard may be another commit's or not built.
 	AllowDirty bool
 	// Keys are the release public keys (base64) built into the binaries (release.BuiltinKeys).
 	// Each must also be in install.sh's BUILTIN_KEYS and install.ps1's $BuiltinKeys: a release
@@ -337,6 +338,10 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 	if o.Platforms == nil {
 		o.Platforms = Platforms
 	}
+	web, err := readWeb(o.Root)
+	if err != nil {
+		return nil, err
+	}
 	if !o.AllowDirty {
 		st, err := git(o.Root, "status", "--porcelain", "--untracked-files=no")
 		if err != nil {
@@ -344,6 +349,13 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		}
 		if st != "" {
 			return nil, fmt.Errorf("the tree has uncommitted changes; a release is built from a commit (--allow-dirty to build anyway)")
+		}
+		head, err := git(o.Root, "rev-parse", "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		if err := checkWeb(web, head); err != nil {
+			return nil, err
 		}
 	}
 	if len(o.Keys) > 0 {
@@ -417,6 +429,9 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 	for _, pk := range packs {
 		names = append(names, pk.name)
 	}
+	for _, f := range web {
+		o.logf("dashboard, in every executable: %s %s", digest(f.data), f.name)
+	}
 	work, err := os.MkdirTemp("", "jk-dist-")
 	if err != nil {
 		return nil, err
@@ -434,6 +449,9 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 			b, err := os.ReadFile(out)
 			if err != nil {
 				return nil, err
+			}
+			if err := checkEmbedded(b, web); err != nil {
+				return nil, fmt.Errorf("%s for %s/%s: %w", c, goos, goarch, err)
 			}
 			es = append(es, release.Entry{Path: "bin/" + exe(goos, c), Data: b, Mode: 0o755})
 		}

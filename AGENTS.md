@@ -153,7 +153,7 @@ macOS have no performance limits yet.
 | `internal/front` | What jkd serves beside its socket: the HTTP API and dashboard (`internal/httpapi`, `web/`), MCP at `/mcp` (`internal/mcp`), their backends over daemon, pipeline, journal and graph; the graph service and the anchors push |
 | `internal/httpapi` | REST routes, SSE streams, security gates, static serving (`ROUTES.md`) |
 | `internal/mcp`, `internal/mcp/tools` | The MCP server (protocol, sessions, HTTP and stdio transports) and the one neutral tool list |
-| `web/` | The dashboard's files (embedded), with their `node --test` suites |
+| `web/` | The dashboard: a Solid 2 application (`src/`), a jk workspace member built into `dist/`, which the executable embeds; its tests in a real browser (`e2e/`); its rules: `web/AGENTS.md` |
 | `internal/pipeline` | The build pipeline: workspace → members → plan through the packs → one scheduler → events, journal, outcome; project/info; status figures; toolchain listing; the graph service's Source |
 | `internal/pack` | The daemon's side of the pack and worker contracts: hosts, plan to action graph, execution through the cache |
 | `internal/gopack` | The Go pack (intercept depth); `gograph` its exact graph extractor on `go/packages` |
@@ -163,6 +163,7 @@ macOS have no performance limits yet.
 | `internal/toolchain` | Toolchain store: discover, pin, download, verify, install |
 | `internal/workspace` | `jk.toml` (format: `docs/manifest.md`), workspace and member discovery, configuration layers |
 | `internal/graph` | Code graph: ids, spans, nodes, edges, grades, fragments, linker, snapshot; `query` (usages, find, outline, impact), `extract/syntactic` (tree-sitter), `extract/envconfig` (env and config anchors), `extract/outline` (the outline tier: the file formats' scanners), `extract/templates` (template expressions' member names) |
+| `internal/srctree` | A project's files as jk shows them: the ignore files' rules, and the read-only, root-confined tree the file routes serve |
 | `internal/graphsvc` | The graph per workspace in jkd: walk, CAS-cached fragments, exact passes through the packs, snapshot, incremental refresh |
 | `internal/graphapi` | The `graph/*` client methods over a graph (query results in wire form) |
 | `internal/anchors` | What a hand edit left under an old name: the stale record and the lines a passing verdict ends with |

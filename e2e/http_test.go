@@ -212,14 +212,12 @@ func httpSurface(t *testing.T, e *env) {
 	if resp.StatusCode != 200 || !strings.Contains(string(body), `"id":"1@`) || !strings.Contains(string(body), `"trigger":"web"`) {
 		t.Errorf("history: %d %.300s", resp.StatusCode, body)
 	}
-	resp, body = h.do("GET", "/api/toolchains", nil, true)
-	if resp.StatusCode != 200 || !strings.Contains(string(body), `"kinds"`) {
-		t.Errorf("toolchains: %d %s", resp.StatusCode, body)
-	}
 	if resp, body = h.do("GET", "/api/config", nil, true); resp.StatusCode != 200 || !strings.Contains(string(body), "daemon.http") {
 		t.Errorf("config: %d %s", resp.StatusCode, body)
 	}
-	if resp, body = h.do("GET", "/", nil, false); resp.StatusCode != 200 || !strings.Contains(string(body), "<html") {
+	// The dashboard, or in a tree where nothing built it, how to.
+	resp, body = h.do("GET", "/", nil, false)
+	if !(resp.StatusCode == 200 && strings.Contains(string(body), "<html")) && !(resp.StatusCode == 501 && strings.Contains(string(body), "jk build")) {
 		t.Errorf("dashboard: %d %.200s", resp.StatusCode, body)
 	}
 	// The client finds the same endpoint and token.

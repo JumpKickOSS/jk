@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/osfile"
 )
@@ -524,6 +525,72 @@ func TestGoEmbedsTheWebBundle(t *testing.T) {
 		if s != "cached" {
 			t.Errorf("nothing changed, and %s ran (%s)", step, s)
 		}
+	}
+}
+
+// TestGoEmbedsAnUnbuiltBundle: the same shape with the web project in no jk.toml. jk builds the Go
+// module alone, and says so where the bundle it embeds is missing or older than the page's sources,
+// naming the lines that make the web project a member; those lines, written, build it first. A
+// bundle that is committed, up to date, or built some other way on purpose (excluded) is left alone.
+func TestGoEmbedsAnUnbuiltBundle(t *testing.T) {
+	e := newEnv(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	in := func(rel string) string { return filepath.Join(dir, filepath.FromSlash(rel)) }
+	writeFile(t, in("go.mod"), "module example.com/app\n\ngo 1.24\n")
+	writeFile(t, in("main.go"), "package main\n\nimport (\n\t\"embed\"\n\t\"fmt\"\n)\n\n//go:embed all:web/dist\nvar files embed.FS\n\nfunc main() { b, _ := files.ReadFile(\"web/dist/index.html\"); fmt.Print(string(b)) }\n")
+	writeFile(t, in("web/dist/.gitkeep"), "")
+	writeFile(t, in("web/package.json"), `{ "name": "web", "version": "1.0.0", "private": true, "scripts": { "build": "node build.mjs" } }`+"\n")
+	writeFile(t, in("web/build.mjs"), "import fs from \"node:fs\";\nfs.mkdirSync(\"dist\", { recursive: true });\nfs.copyFileSync(\"index.html\", \"dist/index.html\");\n")
+	writeFile(t, in("web/index.html"), "<p>hello</p>\n")
+	const lines = "Try: write in jk.toml\n[workspace]\nmembers = [\".\", \"web\"]"
+	warned := func(when, want string) {
+		t.Helper()
+		r, recs := jsonlRecords(t, e, dir, 0, "build")
+		var got []string
+		for _, rec := range recs {
+			if d := jobj(rec["diagnostic"]); d["code"] == "core:embed-unbuilt" {
+				got = append(got, fmt.Sprint(d["severity"], ": ", d["message"]))
+			}
+		}
+		if want == "" && len(got) > 0 || want != "" && (len(got) != 1 || !strings.HasPrefix(got[0], "warning: web/dist is embedded") || !strings.Contains(got[0], want)) {
+			t.Errorf("%s: warnings %q, want one with %q\n%s", when, got, want, r)
+		}
+	}
+	at := func(rel string, ago time.Duration) {
+		t.Helper()
+		when := time.Now().Add(-ago)
+		if err := os.Chtimes(in(rel), when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	warned("nothing built", `holds nothing built: it is made by the "build" script of package.json in web`)
+	warned("nothing built, again", lines)
+	if r := e.jk(dir, "build"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "members = [\".\", \"web\"]") {
+		t.Errorf("a person is not told the lines: %s", r)
+	}
+
+	writeFile(t, in("web/dist/index.html"), "<p>old</p>\n")
+	at("web/dist/index.html", time.Hour)
+	warned("a committed bundle", "")
+	writeFile(t, in(".gitignore"), "web/dist/*\n!web/dist/.gitkeep\n")
+	at("web/build.mjs", 2*time.Hour)
+	at("web/package.json", 2*time.Hour)
+	warned("an old bundle", "is older than web/index.html")
+	at("web/index.html", 2*time.Hour)
+	warned("a bundle newer than its sources", "")
+	at("web/index.html", 0)
+	writeFile(t, in("jk.toml"), "[workspace]\nmembers = [\".\"]\n")
+	warned("a workspace that lists others", "Try: add \"web\" to `members` of [workspace] in jk.toml")
+	writeFile(t, in("jk.toml"), "[workspace]\nmembers = [\".\"]\nexclude = [\"web\"]\n")
+	warned("an excluded project", "")
+
+	needNode(t)
+	writeFile(t, in("web/package-lock.json"), `{ "name": "web", "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": { "": { "name": "web", "version": "1.0.0" } } }`+"\n")
+	writeFile(t, in("jk.toml"), strings.TrimPrefix(lines, "Try: write in jk.toml\n")+"\n")
+	warned("the lines written", "")
+	if b, err := os.ReadFile(in("web/dist/index.html")); err != nil || string(b) != "<p>hello</p>\n" {
+		t.Errorf("the web project was not built: %q %v", b, err)
 	}
 }
 

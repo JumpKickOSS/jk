@@ -226,9 +226,12 @@ func TestRoutes(t *testing.T) {
 		{"record no build", "GET", "/api/history/" + url.PathEscape("x"+histID(1)), "", 400, "malformed id", ""},
 		{"record relative workspace", "GET", "/api/history/1@w", "", 400, "not an absolute path", ""},
 		{"record control character", "GET", "/api/history/" + url.PathEscape(histID(1)+"\n"), "", 400, "malformed id", ""},
-		{"details", "GET", "/api/history/" + url.PathEscape(histID(1)) + "/details", "", 200, `{"line":1}`, "details:" + histID(1)},
+		{"details", "GET", "/api/history/" + url.PathEscape(histID(1)) + "/details", "", 200, `"asked":{"Types":null,"Tail":0,"Next":0,"MaxBytes":0}`, "details:" + histID(1)},
+		{"details page", "GET", "/api/history/" + url.PathEscape(histID(1)) + "/details?types=output,note&tail=200&next=400&maxBytes=9000000", "", 200, `"asked":{"Types":["output","note"],"Tail":200,"Next":400,"MaxBytes":1048576}`, "details:" + histID(1)},
+		{"details bad tail", "GET", "/api/history/" + url.PathEscape(histID(1)) + "/details?tail=0", "", 400, "tail is a number from 1", ""},
+		{"details bad next", "GET", "/api/history/" + url.PathEscape(histID(1)) + "/details?next=-1", "", 400, "next is a number from 0", ""},
+		{"details unknown param", "GET", "/api/history/" + url.PathEscape(histID(1)) + "/details?offset=1", "", 400, "unknown query parameter", ""},
 		{"config", "GET", "/api/config", "", 200, `"rows":[]`, "config"},
-		{"toolchains", "GET", "/api/toolchains", "", 200, "toolchain:go", "toolchains"},
 		{"wrong method", "GET", "/api/jobs", "", 405, "method not allowed", ""},
 		{"wrong method on a job", "DELETE", "/api/jobs/3", "", 405, "method not allowed", ""},
 		{"unknown", "GET", "/api/whatever", "", 404, "no such endpoint", ""},
@@ -349,13 +352,12 @@ func TestErrorMapping(t *testing.T) {
 
 func TestUnsupportedBackends(t *testing.T) {
 	_, ts, _ := testServer(t, func(o *Options) {
-		o.Status, o.Jobs, o.Projects, o.History, o.Config, o.Toolchains = nil, nil, nil, nil, nil, nil
+		o.Status, o.Jobs, o.Projects, o.History, o.Config = nil, nil, nil, nil, nil
 		o.Identity = nil
 	})
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/status"}, {"POST", "/api/jobs"}, {"GET", "/api/jobs/1"}, {"GET", "/api/jobs/1/events"},
 		{"POST", "/api/cancel"}, {"GET", "/api/project?dir=" + dirW}, {"GET", "/api/history"}, {"GET", "/api/config"},
-		{"GET", "/api/toolchains"},
 	} {
 		resp := req(t, ts, c.method, c.path, "{}", nil)
 		body := readAll(t, resp)

@@ -361,7 +361,7 @@
       "additionalProperties": false
     },
     "Input": {
-      "description": "One input, with its role in the action (source, classpath, processor, resource, config, …; open). Exactly one source: a path or glob in the member or the workspace, another action's output, a resolved package, an environment variable, or a literal digest.",
+      "description": "One input, with its role in the action (source, classpath, processor, resource, config, …; open, but for embed: a file that goes into what the action makes as it is, and that another build may have to make first). Exactly one source: a path or glob in the member or the workspace, another action's output, a resolved package, an environment variable, or a literal digest.",
       "type": "object",
       "properties": {
         "role": {

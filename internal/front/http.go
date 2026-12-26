@@ -32,9 +32,9 @@ var (
 	_ httpapi.Status      = (*httpBackends)(nil)
 	_ httpapi.Jobs        = (*httpBackends)(nil)
 	_ httpapi.Projects    = (*httpBackends)(nil)
+	_ httpapi.Files       = (*httpBackends)(nil)
 	_ httpapi.History     = (*httpBackends)(nil)
 	_ httpapi.Config      = (*httpBackends)(nil)
-	_ httpapi.Toolchains  = (*httpBackends)(nil)
 	_ httpapi.Snapshotter = (*httpBackends)(nil)
 )
 
@@ -256,32 +256,30 @@ func (b *httpBackends) Record(ctx context.Context, id string) (json.RawMessage, 
 	return withID(rec, id)
 }
 
-func (b *httpBackends) Details(ctx context.Context, id string) (string, []byte, error) {
+func (b *httpBackends) Details(ctx context.Context, id string, q httpapi.DetailsQuery) (json.RawMessage, error) {
 	h := b.f.cfg.Daemon.History()
 	if h == nil {
-		return "", nil, &httpapi.Error{Code: httpapi.CodeUnsupported, Message: "this jkd keeps no history"}
+		return nil, &httpapi.Error{Code: httpapi.CodeUnsupported, Message: "this jkd keeps no history"}
 	}
-	build, ws, err := parseHistoryID(id)
-	if err != nil {
-		return "", nil, err
-	}
-	list, err := h.HistoryList(ctx, protocol.HistoryListParams{Dir: ws, Limit: 200})
-	if err != nil {
-		return "", nil, rpcErr(err)
-	}
-	for _, s := range list.Runs {
-		if s.BuildNumber == build && s.DetailsPath != "" {
-			body, err := os.ReadFile(s.DetailsPath)
-			if err != nil {
-				return "", nil, &httpapi.Error{Code: httpapi.CodeUnknownJob, Message: "the details of " + id + " are gone"}
-			}
-			return "application/jsonl; charset=utf-8", body, nil
-		}
-	}
-	return "", nil, &httpapi.Error{Code: httpapi.CodeUnknownJob, Message: id + " is not in the journal"}
+	return readDetails(ctx, h, id, q)
 }
 
-// ---- config, toolchains ----
+// readDetails is Details over a reader: one page of the transcript of the run id names.
+func readDetails(ctx context.Context, h daemon.HistoryReader, id string, q httpapi.DetailsQuery) (json.RawMessage, error) {
+	build, ws, err := parseHistoryID(id)
+	if err != nil {
+		return nil, err
+	}
+	page, err := h.HistoryDetails(ctx, protocol.HistoryDetailsParams{
+		Dir: ws, Build: build, Types: q.Types, Tail: q.Tail, Next: q.Next, MaxBytes: q.MaxBytes,
+	})
+	if err != nil {
+		return nil, rpcErr(err)
+	}
+	return json.Marshal(page)
+}
+
+// ---- config ----
 
 func (b *httpBackends) Config(context.Context) (json.RawMessage, error) {
 	return json.Marshal(configRows(b.f.cfg.Home))
@@ -312,18 +310,6 @@ func configRows(home string) map[string]any {
 		map[string]any{"key": "daemon.http-addr", "default": "", "value": st.Addr, "overridden": st.Addr != ""})
 	out["rows"] = rows
 	return out
-}
-
-func (b *httpBackends) Toolchains(ctx context.Context) (json.RawMessage, error) {
-	pl := b.f.cfg.Pipeline
-	if pl == nil {
-		return nil, &httpapi.Error{Code: httpapi.CodeUnsupported, Message: "no toolchain store"}
-	}
-	rows, err := pl.Toolchains(ctx, "", false)
-	if err != nil {
-		return nil, &httpapi.Error{Code: httpapi.CodeRequestFailed, Message: err.Error()}
-	}
-	return json.Marshal(map[string]any{"kinds": pl.ToolchainKinds(), "toolchains": rows})
 }
 
 // ---- snapshot ----

@@ -39,7 +39,6 @@ type fakeBackend struct {
 	calls    []string
 	params   map[string]json.RawMessage
 	failNext error
-	reports  []string
 }
 
 func newFake() *fakeBackend {
@@ -195,11 +194,11 @@ func (f *fakeBackend) Record(ctx context.Context, id string) (json.RawMessage, e
 	return json.Marshal(map[string]string{"id": id})
 }
 
-func (f *fakeBackend) Details(ctx context.Context, id string) (string, []byte, error) {
+func (f *fakeBackend) Details(ctx context.Context, id string, q DetailsQuery) (json.RawMessage, error) {
 	if err := f.record("details:"+id, nil); err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	return "application/x-ndjson", []byte("{\"line\":1}\n"), nil
+	return json.Marshal(map[string]any{"count": 1, "asked": q})
 }
 
 func (f *fakeBackend) Config(ctx context.Context) (json.RawMessage, error) {
@@ -209,38 +208,12 @@ func (f *fakeBackend) Config(ctx context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"path":"/h/config.toml","rows":[]}`), nil
 }
 
-func (f *fakeBackend) Toolchains(ctx context.Context) (json.RawMessage, error) {
-	if err := f.record("toolchains", nil); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(`{"toolchains":[{"token":"toolchain:go:1.27.3"}]}`), nil
-}
-
-func (f *fakeBackend) StreamOpened(stream string) { f.note("open:" + stream) }
-func (f *fakeBackend) StreamReport(stream string, report json.RawMessage) {
-	f.note("report:" + stream + ":" + string(report))
-}
-func (f *fakeBackend) StreamClosed(stream string) { f.note("close:" + stream) }
-
-func (f *fakeBackend) note(s string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.reports = append(f.reports, s)
-}
-
-func (f *fakeBackend) notes() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.reports...)
-}
-
 // webFS is a small dashboard tree.
 var webFS = fstest.MapFS{
 	"index.html":           {Data: []byte("<!doctype html><title>jk</title>")},
 	"app.js":               {Data: []byte("export const x = 1;\n")},
 	"style.css":            {Data: []byte("body{}")},
 	"sw.js":                {Data: []byte("self.x=1")},
-	"vendor/lib.mjs":       {Data: []byte("export default 1")},
 	"icon.png":             {Data: []byte("\x89PNG")},
 	"manifest.webmanifest": {Data: []byte("{}")},
 }
@@ -254,10 +227,9 @@ func testServer(t *testing.T, mod func(*Options)) (*Server, *httptest.Server, *f
 		Version:   "1.2.3",
 		StartedAt: time.UnixMilli(1_700_000_000_000),
 		Identity:  map[string]string{"id": "abc", "label": "test"},
-		Status:    f, Jobs: f, Projects: f, History: f, Config: f, Toolchains: f, Presence: f,
-		Web:           webFS,
-		Heartbeat:     time.Hour,
-		PresenceEvery: time.Hour,
+		Status:    f, Jobs: f, Projects: f, History: f, Config: f,
+		Web:       webFS,
+		Heartbeat: time.Hour,
 	}
 	if mod != nil {
 		mod(&opt)

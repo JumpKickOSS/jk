@@ -640,20 +640,29 @@ func byWrapper(native []nativeMatch, cands []string, dir string) (string, error)
 	return "", e
 }
 
-// BuildTool is the pack that builds dir as it is by its build files (RoleBuild) alone, as a
-// directory without a jk.toml is decided: the one pack with build files there; of several, the
-// one whose wrapper is there (a *ToolChoiceError when each one's is, or none is); "" when no build
-// file is there. files are that pack's build files in dir.
-func (c *Claims) BuildTool(dir string) (pack string, files []string, err error) {
+// dirFiles is the names in dir but its directories'.
+func dirFiles(dir string) ([]string, error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	names := make([]string, 0, len(ents))
 	for _, e := range ents {
 		if !e.IsDir() {
 			names = append(names, e.Name())
 		}
+	}
+	return names, nil
+}
+
+// BuildTool is the pack that builds dir as it is by its build files (RoleBuild) alone, as a
+// directory without a jk.toml is decided: the one pack with build files there; of several, the
+// one whose wrapper is there (a *ToolChoiceError when each one's is, or none is); "" when no build
+// file is there. files are that pack's build files in dir.
+func (c *Claims) BuildTool(dir string) (pack string, files []string, err error) {
+	names, err := dirFiles(dir)
+	if err != nil {
+		return "", nil, err
 	}
 	native := c.matchNative(names)
 	var packs []string

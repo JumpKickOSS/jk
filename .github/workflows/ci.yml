@@ -1,6 +1,6 @@
-# Light and fast on every push and pull request: two jobs on Linux, side by side: the checks
-# (format, vet for all three platforms, race tests in short mode, notices, installers) and the
-# pinned jk's guard over the Java tree in packs/java/jvm (house rules, size caps,
+# Light and fast on every push and pull request: three jobs on Linux, side by side: the checks
+# (format, vet for all three platforms, race tests in short mode, notices, installers), the
+# dashboard built, linted and tested by the pinned jk, and that jk's guard over the Java tree in packs/java/jvm (house rules, size caps,
 # formatting). Everything slower runs once a day and on request, and never blocks a push: the
 # checks on macOS and Windows, the end-to-end suite on all three, the unit tests without -short,
 # the Java pack's Go suites and its own Java suite, the Maven tests on macOS and Windows, the
@@ -131,6 +131,50 @@ jobs:
             !${{ env.JK_PACK_BUILD_HOME }}/download
             !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
           key: ${{ steps.home.outputs.cache-primary-key }}
+
+  # The dashboard (web/), built, linted and tested by the pinned jk (scripts/ci/gate.sh web), then
+  # compiled into a jk whose tests read it and open it in a browser.
+  web:
+    name: dashboard (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # The pinned jk, its Node and npm's cache.
+      - name: The build home
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/jk-pack-build
+            !${{ runner.temp }}/jk-pack-build/tmp
+            !${{ runner.temp }}/jk-pack-build/download
+            !${{ runner.temp }}/jk-pack-build/jkhome/daemon
+          key: jk-web-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256', 'web/package-lock.json', 'web/jk.toml') }}
+      - name: Build, lint and test
+        shell: bash
+        env:
+          JK_GATE_LOGS: ${{ runner.temp }}/gate-logs
+        run: scripts/ci/gate.sh web
+      - name: The executable's copy of it
+        run: go test ./web
+      # The runner's own Chrome; the Java project is left to the merge gate, there being no pack here.
+      - name: The page in a browser
+        shell: bash
+        env:
+          JK_E2E_BROWSER_OUT: ${{ runner.temp }}/gate-logs/browser
+        run: scripts/ci/browser.sh
+      - name: The log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-log
+          path: ${{ runner.temp }}/gate-logs
+          retention-days: 7
 
   # Linux's Node seed for the daily jobs, seconds on a hit, so they wait for it and not for the
   # checks, which every push to main has run.

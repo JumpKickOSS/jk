@@ -386,6 +386,7 @@ var exampleResults = map[string][]any{
 		Toolchains: []ToolchainRequest{{Kind: "jdk", Request: "25", Level: "25"}},
 		Section:    raw(`{"mainClass":"app.Main"}`), SourceRoots: []string{"src/main/java", "src/test/java"},
 		SourceFilters: []SourceFilter{{Root: "src/main/java", Ext: []string{".java"}, Exclude: []string{"**/Generated*"}}},
+		Builds:        []BuiltDir{{Dir: "dist", By: `the "build" script of package.json`}},
 		Includes:      []Include{{Name: "util", Dir: "/elsewhere/util"}, {Name: "json", Git: "https://example.com/json.git", Ref: "tag:v1.2.0", Path: "core"}},
 		Diagnostics:   []Diagnostic{exDiag},
 		Reads:         &PlanReads{Holders: []PlanHolders{{Dir: "/w/app", Entry: "src", Held: []string{"perf"}}}, Files: []string{"/work/app/gradle.properties"}, Digests: map[string]string{"/work/app/gradle.properties": "sha256:abababababababababababababababababababababababababababababababab"}, Trees: []string{"/work/app/src/test"}, Dirs: []string{"/work/app/build-logic"}}}},

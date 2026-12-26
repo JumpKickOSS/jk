@@ -327,6 +327,9 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 		res.Version = pj.Version
 	}
 	res.Toolchains = []protocol.ToolchainRequest{{Kind: Kind, Request: req}}
+	if m.builds(want{build: true}) {
+		res.Builds = []protocol.BuiltDir{{Dir: m.out.Dir, By: fmt.Sprintf("the %q script of package.json", m.buildScript())}}
+	}
 	for _, w := range warn {
 		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: w, Code: "node:unsupported", ManifestKey: PackName})
 	}

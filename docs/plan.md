@@ -776,8 +776,8 @@ repository, and one it cannot find again stays in the lock while the resolve fai
 where it looked (ordinary dependencies already behaved so: e2e `TestJavaLockKeepsAVanishedDependency`);
 and a lock that differs only in `generated-by` is left alone. The third, answering an earlier
 release's starter packs from `packs/java/guards/released.txt`, went with branch `compat-purge`
-(below): a starter pack is shipped at this jk's version only. `release.yml`'s build job
-runs alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signing, publish and
+(below): a starter pack is shipped at this jk's version only. `release.yml`'s checks and
+build jobs run alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signing, publish and
 environment skipped by a condition on the event; untested on GitHub until the first dispatch
 (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main` after the merge).
 
@@ -1141,11 +1141,8 @@ reads pages until its limit of records match. 2a (delegating whole builds to the
 skipped. Not done: the explain forecast (why a past run's steps ran is done, branch `verbs`), credentials beyond jkd's host files, image
 build (the guards lane: branch `quality`, below); the self-host gate is met for this Go repository and for jk's Java tree (`jk build -S`, 64 of 65
 members; see the Java pack below); idle RSS and cold
-start against the Java engine are measured only inside `TestBenchJava`. The dashboard calls only
-the routes jkd serves; whole screens still behind its local "not served" (501) answer are the
-Console and Sessions tab, Activity, the notices bell, the files pane and file viewer, and the
-new-project wizard (`internal/httpapi/ROUTES.md`); its failure view renders any pack's located
-diagnostic, but still parses AssertJ messages and `at …` frames, and shortens Java-style names. A job that is turned into a failure after its build (jk run with no program) is
+start against the Java engine are measured only inside `TestBenchJava`. The dashboard (`web/`, a Solid
+page that jk builds) calls only the routes jkd serves (`internal/httpapi/ROUTES.md`). A job that is turned into a failure after its build (jk run with no program) is
 journaled as succeeded first.
 
 **The Java pack** (`packs/java`; host and workers in the Java tree `packs/java/jvm`, module
@@ -3502,7 +3499,7 @@ Done, each run here:
   `.gitattributes`.
 - **Third-party notices, generated** (`internal/release/notices`, `licenses`):
   - The root `THIRD_PARTY_NOTICES.md` covers every module the shipped commands link on all six
-    platforms, the Go distribution, and every vendored dashboard asset. CI fails while it is stale.
+    platforms, the Go distribution, and every npm package in the dashboard. CI fails while it is stale.
   - The Java pack's notices cover its 123 distinct third-party jars (`packs/java/cmd/jk-pack-notices`, run by
     `assemble.sh`). 46 artifacts state no licence a tool can read; they are named in
     `packs/java/licenses.toml`, each checked against its POM on Maven Central.
@@ -3530,9 +3527,8 @@ Done, each run here:
   - the performance gate: `e2e/perfgate` over the suite's `metric` lines, against
     `e2e/perf-budgets.toml`, each limit with its dated reason; where a job measured the Java-only
     jk's arm, it is printed beside ours and the `against` ratio judges.
-- **The dashboard offline.** Every CDN asset is vendored with its licence, and the CSP names no
-  other origin (`web/static/vendor`; a browser session made no request off loopback).
-  - **Cost: jkd is 21.7 MB larger.**
+- **The dashboard offline.** Its build holds all it needs, and the CSP names no other origin; the
+  browser tests (`web/e2e`) fail on a request to one.
 - **The e2e suite runs its tests in parallel**, in two bounded pools: a general one, and a JVM one
   of 3. `go test`'s own `-parallel` is lifted so queued JVM tests do not hold back the rest.
   `TestRepository`, `TestCodeGraphOnRepository` and `TestReleaseShipsJavaPack` moved behind

@@ -643,11 +643,11 @@ class Ids {
 }
 
 // nameText is a declaration name's text as source spells it (a private name with its #), null for
-// a computed one.
+// a computed one, and for the empty one ({'': 1}), which no symbol id can spell.
 function nameText(ts, name) {
   if (!name) return null;
   if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name)) return name.text;
-  if (ts.isStringLiteral(name) || ts.isNumericLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text;
+  if (ts.isStringLiteral(name) || ts.isNumericLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text || null;
   return null;
 }
 
@@ -925,6 +925,18 @@ class FileFacts {
     }
     if (isDeclName(ts, n)) {
       this.declName(n);
+      return;
+    }
+    if (ts.isJsxAttribute(p) && p.name === n) {
+      // <Badge kind={…}>: the property of the component's props that it sets.
+      let prop;
+      try {
+        const t = this.checker.getContextualType(p.parent);
+        prop = t && this.checker.getPropertyOfType(t, n.text);
+      } catch {
+        return;
+      }
+      for (const id of this.idsOf(prop)) this.ref(id, 'write', n);
       return;
     }
     let s;
