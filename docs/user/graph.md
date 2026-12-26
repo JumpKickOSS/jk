@@ -252,6 +252,5 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
 - Interface calls more than one level up are not followed for Go.
 - After a one-file body edit, the edited file is syntactic until the next build, and exact uses in
   other files can drop out of the answer (`e2e/BENCH.md`, "Graph creation": 43 of 881 sites).
-- On jk's own tree no answer ever says complete (606 files no build compiles).
 - No ranked text search, no SCIP import or export, no LSP served outward (phase 2).
 - jkd holds 143–530 MiB with a graph loaded, against a 200 MiB target.
