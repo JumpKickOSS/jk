@@ -370,3 +370,47 @@ func TestARefusedLoginIsRenewedOnce(t *testing.T) {
 		}
 	}
 }
+
+// madeUpPack is a pack host that answers creds/lookup, when methods names it, with a login for corp.
+type madeUpPack struct {
+	methods []string
+	asked   []protocol.CredsLookupParams
+}
+
+func (*madeUpPack) Name() string { return "java" }
+
+func (m *madeUpPack) Describe(context.Context) (protocol.Descriptor, error) {
+	return protocol.Descriptor{Methods: m.methods}, nil
+}
+
+func (m *madeUpPack) Call(_ context.Context, method string, params, result any) error {
+	q, ok := params.(protocol.CredsLookupParams)
+	if method != "creds/lookup" || !ok {
+		return errors.New("asked " + method)
+	}
+	m.asked = append(m.asked, q)
+	if q.Realm == "corp" {
+		*result.(*protocol.CredsLookupResult) = protocol.CredsLookupResult{Scheme: "bearer", Secret: "made-up-token"}
+	}
+	return nil
+}
+
+// A toolchain's download asks the pack whose catalog named it for the login, with the job's
+// environment; a pack with no creds/lookup, or no login for the realm, sends none.
+func TestToolchainDownloadLogin(t *testing.T) {
+	p := &Pipeline{cfg: Config{Home: t.TempDir()}}
+	ctx := pack.WithJobEnv(context.Background(), map[string]string{"JK_REPO_CORP_TOKEN": "x"})
+	const url = "https://nexus.example/jdk/a.tar.gz"
+	has, hasNot := &madeUpPack{methods: []string{"creds/lookup"}}, &madeUpPack{}
+	for _, c := range []struct {
+		h           catalogPack
+		realm, want string
+	}{{has, "corp", "Bearer made-up-token"}, {has, "other", ""}, {hasNot, "corp", ""}} {
+		if got, err := p.loginFrom(ctx, c.h, c.realm, url); err != nil || got != c.want {
+			t.Errorf("login under %s: %d characters, %v; want %d", c.realm, len(got), err, len(c.want))
+		}
+	}
+	if len(has.asked) != 2 || has.asked[0].URL != url || has.asked[0].Env["JK_REPO_CORP_TOKEN"] != "x" || len(hasNot.asked) != 0 {
+		t.Errorf("asked %d and %d times", len(has.asked), len(hasNot.asked))
+	}
+}

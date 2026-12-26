@@ -83,6 +83,14 @@
         "ttlMs": {
           "$ref": "common.schema.json#/$defs/Millis",
           "description": "How long this answer is fresh, overriding the descriptor's."
+        },
+        "reads": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The files (absolute paths) the answer was made from: jkd asks again once one of them changed, appeared or went."
         }
       },
       "additionalProperties": false

@@ -261,6 +261,27 @@ type catalogCache struct {
 	ETag      string  `json:"etag,omitempty"`
 	TTLMs     int64   `json:"ttlMs,omitempty"`
 	Catalog   Catalog `json:"catalog"`
+	// Reads are the files a pack's answer was made from, each as fileState saw it then.
+	Reads map[string]string `json:"reads,omitempty"`
+}
+
+// readsHold reports whether every file the answer was made from is as it was.
+func (c catalogCache) readsHold() bool {
+	for p, st := range c.Reads {
+		if fileState(p) != st {
+			return false
+		}
+	}
+	return true
+}
+
+// fileState says whether path is as it was: its size and modification time, "" when there is none.
+func fileState(path string) string {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
 }
 
 const defaultCatalogTTL = 12 * time.Hour
@@ -310,7 +331,8 @@ func (s *Service) loadCatalog(ctx context.Context, d Descriptor, offline bool) (
 }
 
 // loadPackCatalog is the entries the pack serves through toolchain/catalog: asked at most once per
-// TTL (the answer's, else the descriptor's, else 12 hours) and kept on disk; a failed ask falls
+// TTL (the answer's, else the descriptor's, else 12 hours), sooner when a file the answer was made
+// from (CatalogResult.Reads) changed, and kept on disk; a failed ask falls
 // back to the copy on disk however old; offline uses only that copy. Callers that find the copy
 // stale ready their pack (index) first, outside the kind's lock, then ask one at a time under it:
 // the first ready asks, and the others find its answer on disk. No caller waits under the lock for
@@ -339,7 +361,7 @@ func (s *Service) loadPackCatalog(ctx context.Context, d Descriptor, offline boo
 		if cached.TTLMs > 0 {
 			ttl = time.Duration(cached.TTLMs) * time.Millisecond
 		}
-		return cached, have, have && s.now().Sub(time.UnixMilli(cached.FetchedMs)) < ttl
+		return cached, have, have && s.now().Sub(time.UnixMilli(cached.FetchedMs)) < ttl && (offline || cached.readsHold())
 	}
 	answer := func(cached catalogCache, have bool) []Entry {
 		if !have {
@@ -374,6 +396,12 @@ func (s *Service) loadPackCatalog(ctx context.Context, d Descriptor, offline boo
 			}
 		}
 		cached = catalogCache{URL: packIndexURL, FetchedMs: s.now().UnixMilli(), TTLMs: r.TTLMs, Catalog: Catalog{Kind: d.Kind, Entries: es}}
+		for _, p := range r.Reads {
+			if cached.Reads == nil {
+				cached.Reads = map[string]string{}
+			}
+			cached.Reads[p] = fileState(p)
+		}
 		have = true
 		s.writeJSON(path, cached)
 	case !have:
