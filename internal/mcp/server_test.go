@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -120,14 +123,20 @@ func newHarness() *harness {
 	return h
 }
 
+// at is an absolute directory for this system, by a slash path under one root. Nothing is there.
+func at(rel string) string {
+	root := "/abs"
+	if runtime.GOOS == "windows" {
+		root = `C:\abs`
+	}
+	return filepath.Join(root, filepath.FromSlash(rel))
+}
+
 func newServer(t *testing.T, h *harness, opt mcp.Options) *mcp.Server {
 	t.Helper()
 	opt.Catalog = h.cat
 	if opt.Version == "" {
 		opt.Version = "1.0-test"
-	}
-	if opt.ResolveDir == nil {
-		opt.ResolveDir = func(d string) (string, error) { return "/abs/" + strings.TrimPrefix(d, "/"), nil }
 	}
 	s, err := mcp.NewServer(opt)
 	if err != nil {
@@ -213,11 +222,11 @@ func TestToolResultsAndErrors(t *testing.T) {
 	transports(t, mcp.Options{MaxTextBytes: 3000}, func(t *testing.T, _ *harness, c *mcptest.Client) {
 		c.Initialize(nil)
 		// The label is "<client> <tag>": four hex digits of the session id.
-		if r := c.Tool("echo", map[string]any{"text": "hi", "dir": "p"}); r.IsError || !strings.HasPrefix(r.Text, "text=hi dir=/abs/p label=mcptest ") || len(tagOf(r.Text)) != 4 {
+		if r := c.Tool("echo", map[string]any{"text": "hi", "dir": at("p")}); r.IsError || !strings.HasPrefix(r.Text, "text=hi dir="+at("p")+" label=mcptest ") || len(tagOf(r.Text)) != 4 {
 			t.Errorf("echo: %+v", r)
 		}
 		// The first call with dir bound the session; the next omits it.
-		if r := c.Tool("echo", map[string]any{"text": "again"}); !strings.Contains(r.Text, "dir=/abs/p") {
+		if r := c.Tool("echo", map[string]any{"text": "again"}); !strings.Contains(r.Text, "dir="+at("p")) {
 			t.Errorf("implicit bind: %q", r.Text)
 		}
 		if r := c.Tool("boom", nil); r.Err == nil || r.Err.Code != mcp.CodeRequestFailed {
@@ -266,8 +275,8 @@ func TestMethodsOtherThanTools(t *testing.T) {
 		if m := c.Request("resources/list", nil); !strings.Contains(string(m.Raw), `"uri":"jk://dir"`) {
 			t.Errorf("resources/list: %s", m.Raw)
 		}
-		c.Tool("echo", map[string]any{"dir": "w"})
-		if m := c.Request("resources/read", map[string]any{"uri": "jk://dir"}); !strings.Contains(string(m.Raw), "bound=/abs/w") {
+		c.Tool("echo", map[string]any{"dir": at("w")})
+		if m := c.Request("resources/read", map[string]any{"uri": "jk://dir"}); !strings.Contains(string(m.Raw), "bound="+at("w")) {
 			t.Errorf("resources/read: %s", m.Raw)
 		}
 		if m := c.Request("resources/read", map[string]any{"uri": "jk://nope"}); m.Error == nil || m.Error.Code != mcp.CodeInvalidParams {
@@ -390,7 +399,7 @@ func TestStdioPinnedProjectAndConcurrency(t *testing.T) {
 	h := newHarness()
 	s := newServer(t, h, mcp.Options{})
 	c, st := mcptest.NewStdio(t, func(ctx context.Context, r io.Reader, w io.Writer) error {
-		return s.ServeStdio(ctx, r, w, "proj")
+		return s.ServeStdio(ctx, r, w, at("proj"))
 	})
 	// Before initialize a pinned client is refused.
 	if m := c.Request("tools/list", nil); m.Error == nil || m.Error.Code != mcp.CodeRequestFailed {
@@ -403,7 +412,7 @@ func TestStdioPinnedProjectAndConcurrency(t *testing.T) {
 	if list := string(c.Request("tools/list", nil).Raw); strings.Contains(list, `"dir"`) {
 		t.Errorf("pinned card lists dir: %s", list)
 	}
-	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/proj") {
+	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir="+at("proj")) {
 		t.Errorf("pinned dir: %q", r.Text)
 	}
 	// Garbage is answered with a parse error and the connection carries on.
@@ -489,4 +498,45 @@ func TestStructuredSaysTheError(t *testing.T) {
 			t.Errorf("%s: %q isError=%v, want %q %v", tc.name, r.Text, r.IsError, tc.text, tc.isError)
 		}
 	}
+}
+
+// A relative dir is read from the session's own root, never from the server's directory, and does
+// not leave it by .. or through a link; an absolute one may name any project.
+func TestRelativeDirIsTheSessionsOwn(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "web", "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linked := os.Symlink(other, filepath.Join(root, "out")) == nil
+	transports(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
+		c.Initialize(nil)
+		if r := c.Tool("echo", map[string]any{"dir": "web"}); !r.IsError || !strings.Contains(r.Text, "no project to read it from: pass an absolute dir") {
+			t.Errorf("before a bind: %+v", r)
+		}
+		c.Tool("echo", map[string]any{"dir": root})
+		for _, tc := range []struct{ dir, want, refused string }{
+			{"web", filepath.Join(root, "web"), ""},
+			{"web/api", filepath.Join(root, "web", "api"), ""},
+			{"./web/../web", filepath.Join(root, "web"), ""},
+			{".", root, ""},
+			{"new", filepath.Join(root, "new"), ""},
+			{"..", "", "leaves this connection's project"},
+			{"web/../../x", "", "leaves this connection's project"},
+			{"out", "", "leaves this connection's project"},
+			{other, other, ""},
+		} {
+			if tc.dir == "out" && !linked {
+				continue
+			}
+			r := c.Tool("echo", map[string]any{"dir": tc.dir})
+			switch {
+			case tc.refused != "":
+				if !r.IsError || !strings.Contains(r.Text, tc.refused) {
+					t.Errorf("%s: %+v, want a refusal", tc.dir, r)
+				}
+			case r.IsError || !strings.Contains(r.Text, "dir="+tc.want+" label="):
+				t.Errorf("%s: %q, want %s", tc.dir, r.Text, tc.want)
+			}
+		}
+	})
 }

@@ -408,8 +408,9 @@ func (s *Set) cancelTool() mcp.Tool {
 		if dir == "" {
 			return mcp.Result{}, mcp.InvalidParams("cancel requires arguments.jid (or dir)")
 		}
-		if abs, err := c.ResolveDir(dir); err == nil {
-			dir = abs
+		dir, err := c.ResolveDir(dir)
+		if err != nil {
+			return mcp.Result{}, mcp.InvalidParams("invalid dir: %v", err)
 		}
 		n, err := s.b.Jobs.CancelDir(ctx, dir)
 		if err != nil {

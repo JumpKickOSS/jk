@@ -17,7 +17,8 @@ The protocol code is `internal/mcp`; the tools are `internal/mcp/tools`.
   is what `jk agents` registers.
 - **HTTP `/mcp`** on the daemon's loopback address (Streamable HTTP, behind the daemon's token;
   `jk status` shows the URL). A session opened without a project is unpinned: pass `dir` (the
-  project root) on the first call, which binds the session; `bind` switches it. A request without
+  project root) on the first call, which binds the session; `bind` switches it. A relative `dir`
+  is read from the session's first project and may not leave it. A request without
   `Jk-Env` starts its jobs in the daemon's minimal environment. A session keeps the environment it
   was opened with: a later request with another `Jk-Env` is refused (400), so open a new session.
   `Jk-Env` is refused on a request with an `Origin` header, and bounded (4096 variables, 256 KiB).

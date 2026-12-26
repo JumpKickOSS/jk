@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -63,8 +64,12 @@ func TestHTTPRefusals(t *testing.T) {
 		t.Errorf("revision: %d %s", status, body)
 	}
 	// A pinned client with no session must initialize first.
-	if status, _, body := h.Post(`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`, map[string]string{mcp.ProjectHeader: "/p"}); status != 400 || !strings.Contains(body, "send initialize first") {
+	if status, _, body := h.Post(`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`, map[string]string{mcp.ProjectHeader: at("p")}); status != 400 || !strings.Contains(body, "send initialize first") {
 		t.Errorf("pinned without session: %d %s", status, body)
+	}
+	// The header names a project by its absolute path: jkd's own directory is no client's.
+	if status, _, body := h.Post(initBody, map[string]string{mcp.ProjectHeader: "proj"}); status != 400 || !strings.Contains(body, "proj is not an absolute path") {
+		t.Errorf("relative project: %d %s", status, body)
 	}
 	big := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":"` + strings.Repeat("x", 70<<10) + `"}}`
 	// Straight to the handler: over a socket net/http waits half a second before it closes a
@@ -112,25 +117,25 @@ func TestHTTPMalformedBodies(t *testing.T) {
 func TestHTTPPinnedSession(t *testing.T) {
 	s := newServer(t, newHarness(), mcp.Options{})
 	c, h := mcptest.NewHTTP(t, s)
-	h.Project = "/proj"
+	h.Project = at("proj")
 	if res := c.Initialize(nil).ResultMap(); res["serverInfo"] == nil || res["instructions"] != nil {
 		t.Fatalf("initialize: %v", res)
 	}
 	if list := string(c.Request("tools/list", nil).Raw); strings.Contains(list, `"dir"`) {
 		t.Errorf("pinned card lists dir: %s", list)
 	}
-	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/proj") {
+	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir="+at("proj")) {
 		t.Errorf("pinned dir: %q", r.Text)
 	}
 	// An explicit dir inside the pinned workspace wins for the call, and does not move the pin.
-	if r := c.Tool("echo", map[string]any{"dir": "proj/sub"}); !strings.Contains(r.Text, "dir=/abs/proj/sub") {
+	if r := c.Tool("echo", map[string]any{"dir": "sub"}); !strings.Contains(r.Text, "dir="+at("proj/sub")) {
 		t.Errorf("explicit dir: %q", r.Text)
 	}
-	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/proj") {
+	if r := c.Tool("echo", nil); !strings.Contains(r.Text, "dir="+at("proj")) {
 		t.Errorf("pin moved: %q", r.Text)
 	}
 	// One outside it is taken as given.
-	if r := c.Tool("echo", map[string]any{"dir": "other"}); r.IsError || !strings.Contains(r.Text, "dir=/abs/other") {
+	if r := c.Tool("echo", map[string]any{"dir": at("other")}); r.IsError || !strings.Contains(r.Text, "dir="+at("other")) {
 		t.Errorf("dir outside the pin: %+v", r)
 	}
 }
@@ -141,12 +146,12 @@ func TestHTTPBindsAreTheSessionsOwn(t *testing.T) {
 	b, _ := mcptest.NewHTTP(t, s)
 	a.Initialize(nil)
 	b.Initialize(nil)
-	a.Tool("echo", map[string]any{"dir": "a"})
-	b.Tool("echo", map[string]any{"dir": "b"})
-	if r := a.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/a") {
+	a.Tool("echo", map[string]any{"dir": at("a")})
+	b.Tool("echo", map[string]any{"dir": at("b")})
+	if r := a.Tool("echo", nil); !strings.Contains(r.Text, "dir="+at("a")) {
 		t.Errorf("a: %q", r.Text)
 	}
-	if r := b.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/b") {
+	if r := b.Tool("echo", nil); !strings.Contains(r.Text, "dir="+at("b")) {
 		t.Errorf("b: %q", r.Text)
 	}
 	// An anonymous call has no bind to fall back on: echo's required dir is missing.
@@ -238,14 +243,14 @@ func TestHTTPStoredSessionOutlivesTheServer(t *testing.T) {
 	s1 := newServer(t, newHarness(), mcp.Options{Store: store})
 	c1, h1 := mcptest.NewHTTP(t, s1)
 	c1.Initialize(nil)
-	c1.Tool("echo", map[string]any{"dir": "kept"})
+	c1.Tool("echo", map[string]any{"dir": at("kept")})
 	id := h1.Session()
 
 	// A new server of the same version answers the session, bind and all.
 	s2 := newServer(t, newHarness(), mcp.Options{Store: store})
 	c2, h2 := mcptest.NewHTTP(t, s2)
 	h2.SetSession(id)
-	if r := c2.Tool("echo", nil); !strings.Contains(r.Text, "dir=/abs/kept") {
+	if r := c2.Tool("echo", nil); !strings.Contains(r.Text, "dir="+at("kept")) {
 		t.Fatalf("reloaded session: %+v", r)
 	}
 	// Another version does not: its client listed other tools.
@@ -349,7 +354,7 @@ func TestHTTPProgressTurnsTheResponseIntoAStream(t *testing.T) {
 	c, h := mcptest.NewHTTP(t, s)
 	c.Initialize(nil)
 	// Without progress or questions the answer is plain JSON.
-	status, hdr, body := h.Post(`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"echo","arguments":{"dir":"x"}}}`,
+	status, hdr, body := h.Post(`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"echo","arguments":{"dir":`+strconv.Quote(at("x"))+`}}}`,
 		map[string]string{mcp.SessionHeader: h.Session(), "Accept": "application/json, text/event-stream"})
 	if status != 200 || !strings.HasPrefix(hdr.Get("Content-Type"), "application/json") {
 		t.Fatalf("plain call: %d %s %s", status, hdr.Get("Content-Type"), body)
@@ -424,17 +429,17 @@ func TestHTTPSessionAnnouncesItsWorkspaceOnce(t *testing.T) {
 	opt := mcp.Options{OnWorkspace: func(root string) { mu.Lock(); told = append(told, root); mu.Unlock() }}
 	s := newServer(t, newHarness(), opt)
 	pinned, h := mcptest.NewHTTP(t, s)
-	h.Project = "/proj"
+	h.Project = at("proj")
 	pinned.Initialize(nil)
 	pinned.Tool("echo", nil)
 	pinned.Tool("echo", nil)
 	free, _ := mcptest.NewHTTP(t, s)
 	free.Initialize(nil)
-	free.Tool("echo", map[string]any{"dir": "b"})
-	free.Tool("echo", map[string]any{"dir": "b/sub"})
+	free.Tool("echo", map[string]any{"dir": at("b")})
+	free.Tool("echo", map[string]any{"dir": "sub"})
 	waitUntil(t, "second workspace announcement", func() bool { return len(got()) >= 2 })
 	time.Sleep(50 * time.Millisecond)
-	if g := got(); len(g) != 2 || !slices.Contains(g, "/abs/proj") || !slices.Contains(g, "/abs/b") {
+	if g := got(); len(g) != 2 || !slices.Contains(g, at("proj")) || !slices.Contains(g, at("b")) {
 		t.Errorf("workspaces announced: %v, want /abs/proj and /abs/b once each", g)
 	}
 }

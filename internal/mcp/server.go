@@ -34,7 +34,9 @@ type Options struct {
 	// Store keeps sessions beyond the table. Optional.
 	Store SessionStore
 	// ResolveDir turns a user's dir (a Jk-Project header, a dir argument) into
-	// the key the daemon uses. Default: ~ expanded, absolute, cleaned.
+	// the key the daemon uses. A relative dir argument arrives joined to its
+	// session's root ([Call.ResolveDir]). Default: ~ expanded, cleaned, and a
+	// relative dir refused.
 	ResolveDir func(string) (string, error)
 	// MaxBodyBytes caps a POST body (default 64 KiB).
 	MaxBodyBytes int64
@@ -142,20 +144,24 @@ func (s *Server) NotifyToolsChanged() {
 }
 
 // ResolveUserDir is the default [Options.ResolveDir]: "~" and "~/…" from the
-// user's home, then absolute and clean.
+// user's home, then clean. A relative dir is refused: it would be read from
+// jkd's own directory, which no client knows.
 func ResolveUserDir(dir string) (string, error) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return "", errors.New("empty dir")
 	}
-	if dir == "~" || strings.HasPrefix(dir, "~/") || strings.HasPrefix(dir, `~\`) {
+	if homeDir(dir) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
 		dir = filepath.Join(home, dir[1:])
 	}
-	return filepath.Abs(dir)
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("%s is not an absolute path", dir)
+	}
+	return filepath.Clean(dir), nil
 }
 
 // exchange is one transport request's context: who sent it and the way back.
@@ -500,7 +506,7 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		return ErrorText(withNewline(why)), nil
 	}
 	if d, _ := c.Args["dir"].(string); strings.TrimSpace(d) != "" {
-		abs, err := s.opt.ResolveDir(d)
+		abs, err := c.ResolveDir(d)
 		if err != nil {
 			return ErrorText("invalid dir: " + err.Error() + "\n"), nil
 		}

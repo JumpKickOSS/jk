@@ -42,9 +42,6 @@ func (s *Set) projectTool() mcp.Tool {
 		if err != nil {
 			return mcp.Result{}, err
 		}
-		if abs, err := c.ResolveDir(dir); err == nil {
-			dir = abs
-		}
 		card := s.card(ctx, dir)
 		name := dir
 		if n, ok := card.Get("name"); ok && n != "" {
