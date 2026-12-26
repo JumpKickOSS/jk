@@ -147,7 +147,7 @@ func TestJavaNew(t *testing.T) {
 }
 
 // noFormatFirstOffline turns [format] enforce off in dir's jk.toml when the test is offline, and
-// says so: the formatters' jars (google-java-format 1.34.1 among them) are in none of this
+// says so: the formatters' jars (google-java-format 2.0.0 among them) are in none of this
 // machine's stores, so the pass jk guard runs first could only fail there, and a failed step fails
 // the verb (TestJavaGuardOfflineFormatFails). With JK_E2E_NETWORK=1 the pass fetches them and runs.
 func noFormatFirstOffline(t *testing.T, dir string) {

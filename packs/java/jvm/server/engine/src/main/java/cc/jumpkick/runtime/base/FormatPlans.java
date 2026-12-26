@@ -24,13 +24,12 @@ public final class FormatPlans {
     private FormatPlans() {}
 
     // jk-pinned formatter impl versions (resolved via jk; the plugin uses these).
-    public static final String PALANTIR_VERSION = "2.80.0";
+    public static final String PALANTIR_VERSION = "2.103.0";
     // Spotless refuses google-java-format below 1.30.0 on JDK 25 (its jvm-version check).
-    public static final String GOOGLE_VERSION = "1.34.1";
-    public static final String KTFMT_VERSION = "0.61";
+    public static final String GOOGLE_VERSION = "2.0.0";
+    public static final String KTFMT_VERSION = "0.64";
     public static final int KOTLIN_MAX_WIDTH = 120; // match Palantir's 120-col
-    // Spotless 4.6.2's ScalaFmtStep.defaultVersion(); glue is compiled against this line.
-    public static final String SCALAFMT_VERSION = "3.8.1";
+    public static final String SCALAFMT_VERSION = "3.11.5";
 
     /**
      * The formatter's spec over every language it formats under {@code root}: Java, Kotlin (ktfmt),

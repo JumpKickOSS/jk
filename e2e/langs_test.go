@@ -297,7 +297,7 @@ func TestJavaGroovyAndScalaMixed(t *testing.T) {
 // TestJavaFormatKotlin: jk format --check names a Kotlin file ktfmt would change and fails; jk
 // format rewrites it; --check then passes. The Java file beside it is formatted as before.
 func TestJavaFormatKotlin(t *testing.T) {
-	needsCentral(t, "google-java-format 1.34.1 and ktfmt are in none of this machine's stores")
+	needsCentral(t, "google-java-format 2.0.0 and ktfmt are in none of this machine's stores")
 	e := langEnv(t)
 	dir := fixture(t, "langmixed")
 	src := filepath.Join(dir, "src/main/kotlin/com/example/Extra.kt")

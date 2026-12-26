@@ -75,7 +75,7 @@ class FormatThreadsBenchTest {
                 .op(PluginProtocol.OP_COMMAND, "format", "jk-formatter")
                 .configBool("apply", false)
                 .configString("javaStyle", "palantir")
-                .configString("javaVersion", "2.80.0")
+                .configString("javaVersion", "2.103.0")
                 .configList("javaJars", split(jars))
                 .configList("javaFiles", sources)
                 .configBool("importOrder", true)
