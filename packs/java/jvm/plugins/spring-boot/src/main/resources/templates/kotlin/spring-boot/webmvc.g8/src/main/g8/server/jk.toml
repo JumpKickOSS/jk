@@ -4,7 +4,7 @@ name = "server"
 main = "$package$.server.ApplicationKt"
 
 [java.spring-boot]
-version = "4.1.1"
+version = "4.2.1"
 
 [java.dependencies]
 starter-webmvc = { group = "org.springframework.boot", name = "spring-boot-starter-webmvc" }

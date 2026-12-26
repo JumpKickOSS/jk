@@ -12,7 +12,7 @@ main = "$package$.Main"
 # container image would wrap a self-contained executable in a runtime it does not need.
 
 [java.dependencies]
-jline = "4.4.8"
+jline = "4.7.1"
 
 [java.test-dependencies]
 junit-jupiter = "6.1.3"

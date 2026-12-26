@@ -1,7 +1,7 @@
 name = "data"
 
 [java.platform-dependencies]
-spring-boot = { group = "org.springframework.boot", name = "spring-boot-dependencies", version = "4.1.1" }
+spring-boot = { group = "org.springframework.boot", name = "spring-boot-dependencies", version = "4.2.1" }
 
 [java.dependencies]
 starter-jooq = { group = "org.springframework.boot", name = "spring-boot-starter-jooq" }

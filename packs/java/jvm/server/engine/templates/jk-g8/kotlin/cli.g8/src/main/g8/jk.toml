@@ -4,7 +4,7 @@ version = "0.1.0"
 [java]
 group = "$organization$"
 version = $java$
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 
 [java.application]
 main = "$package$.MainKt"
