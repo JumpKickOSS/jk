@@ -358,7 +358,7 @@ func jvmTreeJkd(t *testing.T, src, tree, cs string) *jtSystem {
 		copySource(t, src, tree)
 		lockTree(t, e, tree)
 		if cs == "self" || cs == "two" {
-			rtGitInit(t, tree, e.vars)
+			gitInitCopy(t, tree, e.vars)
 		}
 	}
 	prepare(tree)

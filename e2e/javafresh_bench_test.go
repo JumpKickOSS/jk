@@ -36,7 +36,7 @@ func TestJavaFreshOnTree(t *testing.T) {
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
 	lockTree(t, e, tree)
-	rtGitInit(t, tree, e.vars)
+	gitInitCopy(t, tree, e.vars)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	classify := func(pid, root int, argv []string) string {
 		if pid == root {

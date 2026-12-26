@@ -52,6 +52,18 @@ class InputsTest {
         assertThat(Inputs.expand(module, List.of("**/*.graphqls"))).containsExactly(flat, nested);
     }
 
+    /** What a build copied or fetched is no input, unless the pattern leads there. */
+    @Test
+    void a_glob_leaves_build_output_fetched_packages_and_dot_directories_out(@TempDir Path module) throws Exception {
+        Path schema = write(module.resolve("schema/order.avsc"));
+        Path copy = write(module.resolve("target/classes/schema/order.avsc"));
+        write(module.resolve("node_modules/orders/order.avsc"));
+        write(module.resolve(".cache/order.avsc"));
+
+        assertThat(Inputs.expand(module, List.of("**/*.avsc"))).containsExactly(schema);
+        assertThat(Inputs.expand(module, List.of("target/classes/**/*.avsc"))).containsExactly(copy);
+    }
+
     @Test
     void a_missing_plain_path_matches_nothing(@TempDir Path module) throws Exception {
         assertThat(Inputs.expand(module, List.of("api/none.yaml", "proto/*.proto")))

@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pack/packtest"
+	"jumpkick.build/jk/packs/java/javatest"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -22,6 +24,9 @@ import (
 // Only plans are made: nothing is compiled.
 func TestJavaKeyInputs(t *testing.T) {
 	f := setup(t)
+	packages := append(slices.Clone(javatest.FixturePackages), javatest.BootPackages...)
+	slices.Sort(packages)
+	f.stores = javatest.SeedLocal(t, t.TempDir(), slices.Compact(packages))
 	kinds := packtest.NewKeyKinds(hostKeyKinds(t))
 	type job struct {
 		key, table string // a line of [java]; a table after it
@@ -36,6 +41,7 @@ func TestJavaKeyInputs(t *testing.T) {
 	const guards = "[guards.no-x]\nkind = \"layers\"\n"
 	const corp = "[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \"http://127.0.0.1:9/m/\"\ngroups = [\"com.none\"]\n"
 	const snapshot = `{"publish":{"allowSnapshot":true}}`
+	const boot = "[java.spring-boot]\nversion = \"4.1.2\"\n\n"
 	kts := src("src/main/kotlin/demo/Main.kt")
 	groovy := src("src/main/groovy/demo/Thing.groovy")
 	script := src(".jk/scripts/after-resources.groovy")
@@ -138,6 +144,11 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key groovy", edit: job{files: script}},
 		{kind: "lang-source files", edit: job{files: groovy}},
 		{kind: "key spec", on: job{verb: "image", table: main}, edit: job{verb: "image", table: main + "\n[java.image]\nmain = \"com.example.Other\"\n"}},
+		// The release is the member's "version" line and the project's is any: this edit takes the latter away.
+		{kind: "key moduleVersion", on: job{files: src("src/main/java/module-info.java")}, edit: job{key: "version = 25\n"}},
+		{kind: "key packager", on: job{table: boot + main}, edit: job{table: boot + "[java.application]\nmain = \"com.example.Other\"\n"}},
+		{kind: "entry package", on: job{table: boot + main}, edit: job{table: boot + main + "\n[java.runtime-dependencies]\nlombok = \"1.18.48\"\n"}},
+		{kind: "entry output", on: job{table: boot + main}, edit: job{files: map[string]string{"../LIB/src/main/java/lib/Lib.java": "1"}}, lib: true},
 		{kind: "toolchain", edit: job{jdk: "toolchain:jdk:other-25"}},
 	}
 	root, wsRoot := t.TempDir(), t.TempDir()
@@ -263,14 +274,12 @@ var keyedElsewhere = map[string]struct{ test, why string }{
 	"compile-classpath package": {why: "written with runtime-classpath package, by one method"},
 
 	"added output":          {why: "unproved: needs Spring Boot's AOT step"},
-	"tree output":           {why: "unproved: needs Quarkus"},
 	"libs output":           {test: "TestJavaPluginSpringBoot", why: "a layer: jkd keys an image's own steps; unproved for the AOT cache's"},
 	"sbom output":           {test: "TestJavaImage", why: "attached to a pushed image: in no key"},
 	"cache output":          {test: "TestJavaImageAotCache", why: "a layer: jkd keys an image's own steps"},
-	"entry output":          {why: "unproved: needs a plugin's packager"},
-	"entry package":         {why: "unproved: needs a plugin's packager"},
-	"key packager":          {why: "unproved: needs a plugin's packager"},
-	"key unshipped":         {why: "unproved: needs a plugin's packager"},
+	"app-tree output":       {why: "unproved: needs Quarkus"},
+	"key scanMain":          {why: "unproved: a native build's: needs Spring Boot's AOT step"},
+	"key unshipped":         {why: "unproved: a native build's: needs Spring Boot's AOT step"},
 	"generated *":           {why: "unproved: needs a generator beside Kotlin"},
 	"key graal":             {test: "TestJavaNativeGraalVM"},
 	"key metadata":          {why: "unproved: needs a GraalVM"},

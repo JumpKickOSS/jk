@@ -5,6 +5,7 @@ import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.Os;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -152,6 +153,8 @@ public final class DiscoveryRules {
         private final FirstTouches touched;
         private final Set<String> commands = new TreeSet<>();
         private final Set<String> hosts = new TreeSet<>();
+        /** The addresses seen, and whether each is this host's: a suite makes many calls to a few. */
+        private final Map<String, Boolean> here = new HashMap<>();
         private boolean lost;
 
         public Recording(Path cwd, Path workspace, Predicate<Path> candidate) {
@@ -184,7 +187,8 @@ public final class DiscoveryRules {
                         touched.read(script, atNanos);
                 }
                 case "jdk.SocketRead", "jdk.SocketWrite" -> {
-                    if (!local(values[1])) hosts.add(hostName(values[0], values[1]));
+                    if (!here.computeIfAbsent(String.valueOf(values[1]), a -> local(values[1])))
+                        hosts.add(hostName(values[0], values[1]));
                 }
                 case DATA_LOSS -> lost = true;
                 default -> {}
@@ -335,11 +339,16 @@ public final class DiscoveryRules {
         }
     }
 
-    /** Whether a socket stayed on this host: loopback, or a Unix-domain socket (its address is a path). */
+    /**
+     * Whether a socket stayed on this host: loopback, an address of one of the host's own interfaces
+     * (what its own name resolves to, which Micronaut's test client calls where the shell exports
+     * {@code HOSTNAME}), or a Unix-domain socket (its address is a path).
+     */
     private static boolean local(@Nullable String address) {
         if (address == null || address.isBlank() || address.startsWith("[")) return true;
         try {
-            return InetAddress.getByName(address).isLoopbackAddress();
+            InetAddress at = InetAddress.getByName(address);
+            return at.isLoopbackAddress() || at.isAnyLocalAddress() || NetworkInterface.getByInetAddress(at) != null;
         } catch (IOException | RuntimeException unknown) {
             return false;
         }

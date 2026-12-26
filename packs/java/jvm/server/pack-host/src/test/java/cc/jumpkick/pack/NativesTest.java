@@ -381,6 +381,7 @@ class NativesTest {
                 Map.of(),
                 List.of(),
                 List.of(),
+                PluginProvided.Lane.NONE,
                 Map.of(),
                 new Planner.Picked(TestPick.of(Map.of()), new ArrayList<>()));
     }

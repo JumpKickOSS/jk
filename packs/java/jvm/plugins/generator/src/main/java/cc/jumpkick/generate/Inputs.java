@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.generate;
 
+import cc.jumpkick.host.OutputDirs;
 import cc.jumpkick.host.PathUtil;
 import java.io.IOException;
 import java.nio.file.FileSystems;
@@ -18,7 +19,12 @@ final class Inputs {
 
     private Inputs() {}
 
-    /** Every file the patterns match under {@code moduleDir}, absolute, sorted, each once. */
+    /**
+     * Every file the patterns match under {@code moduleDir}, absolute, sorted, each once. A glob
+     * looks into no directory that holds what a build wrote or fetched ({@link #notSource}): {@code
+     * **&#47;*.avsc} named the copies under {@code target/} beside the schemas. A pattern whose fixed
+     * part leads into one means it.
+     */
     static List<Path> expand(Path moduleDir, List<String> patterns) throws IOException {
         LinkedHashSet<Path> out = new LinkedHashSet<>();
         for (String pattern : patterns) {
@@ -30,7 +36,7 @@ final class Inputs {
             Path base = moduleDir.resolve(globBase(pattern));
             List<PathMatcher> matchers = matchers(pattern);
             List<Path> matched = new ArrayList<>();
-            PathUtil.forEachRegularFile(base, (file, attrs) -> {
+            PathUtil.forEachRegularFile(base, dir -> !dir.equals(base) && notSource(dir), (file, attrs) -> {
                 Path relative = moduleDir.relativize(file);
                 if (matchers.stream().anyMatch(m -> m.matches(relative))) {
                     matched.add(file.toAbsolutePath().normalize());
@@ -40,6 +46,12 @@ final class Inputs {
             out.addAll(matched);
         }
         return List.copyOf(out);
+    }
+
+    /** Whether {@code dir} holds no source of the module: build output, fetched packages, a tool's own state. */
+    private static boolean notSource(Path dir) {
+        String name = String.valueOf(dir.getFileName());
+        return name.equals(OutputDirs.TARGET) || name.equals("node_modules") || name.startsWith(".");
     }
 
     /** {@code inputs} then every file under {@code dir}, sorted, each once. */

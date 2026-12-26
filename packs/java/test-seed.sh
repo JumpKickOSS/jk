@@ -6,7 +6,7 @@
 # dependency, which also compiles them), ANTLR 4.13.2 (plugins_test.go's antlrPackages) and the
 # closure of the Kotlin 2.4.21 compiler the Kotlin fixtures build with into a build home's store,
 # by having its pinned jk build a one-class Java project and a one-file Kotlin project that
-# declare them. Also Spring Boot 4.1.2 by a one-class project of its own: what e2e's bootPackages
+# declare them. Also Spring Boot 4.1.2 by a one-class project of its own: what javatest.BootPackages
 # names (the framework, its loader and jarmode tools, devtools, the JUnit its BOM pins). Then
 # prints the variables a `go test ./e2e ./packs/java/...` takes them from (one VAR=value per
 # line). The tests copy what they need out of that store into private ones and never hand it to a

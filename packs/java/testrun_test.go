@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/pack"
 )
 
 // TestJavaHungTestIsNamed proves a test JVM that prints nothing for [test] idle-timeout is taken
@@ -180,6 +182,55 @@ class ThreadTest {
 		if outcomes[c] != o {
 			t.Errorf("case %s: %q, want %q (all: %v, diagnostics %v)", c, outcomes[c], o, outcomes, b.diagnostics())
 		}
+	}
+}
+
+// TestJavaTestsUserHome: a test JVM's user.home is the home its environment names. A JVM takes the
+// property from the account, so a suite under a private HOME read the account's ~/.m2 through it. A
+// user.home the module sets itself wins.
+func TestJavaTestsUserHome(t *testing.T) {
+	f := setup(t)
+	for name, own := range map[string]string{"the environment's": "", "the module's own": filepath.Join(t.TempDir(), "own")} {
+		t.Run(name, func(t *testing.T) {
+			dir := fixture(t)
+			home := t.TempDir()
+			want := home
+			if own != "" {
+				want = own
+				write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.test]\njvm-args = ["+strconv.Quote("-Duser.home="+own)+"]\n")
+			}
+			write(t, filepath.Join(dir, "src/test/java/com/example/HomeTest.java"), `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class HomeTest {
+    @Test
+    void userHome() {
+        assertEquals(`+strconv.Quote(want)+`, System.getProperty("user.home"));
+    }
+}
+`)
+			b := newBuilder(t, f, dir, func(c *pack.Config) {
+				c.Env = func() []string {
+					var env []string
+					for _, kv := range f.env() {
+						if k, _, _ := strings.Cut(kv, "="); k != "HOME" && k != "USERPROFILE" && k != "JAVA_TOOL_OPTIONS" {
+							env = append(env, kv)
+						}
+					}
+					return append(env, "HOME="+home, "USERPROFILE="+home)
+				}
+			})
+			did, _ := b.build()
+			expect(t, "build", did, map[string]string{"test": "ran"})
+			for _, c := range b.cases() {
+				if c.Outcome != "passed" {
+					t.Errorf("%s: %s", c.Test.Case, c.Message)
+				}
+			}
+		})
 	}
 }
 

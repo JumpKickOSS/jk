@@ -735,7 +735,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	out = r.outcome(ctx, res)
 	if out.Status == protocol.JobSucceeded && asked != nil && !r.ranTests() {
-		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked), Code: "core:test-selection"})
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked, r.skippedFor()), Code: "core:test-selection"})
 		out.Status, out.ExitCode, out.Errors, out.Noop = protocol.JobFailed, protocol.ExitConfig, r.errorCount(), ""
 	}
 	if imgs != nil && out.Status == protocol.JobSucceeded {

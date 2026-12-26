@@ -25,13 +25,15 @@ class StepJvmArgsTest {
     @Test
     void aToolALineNamesIsWhereThisMachineHasIt() throws Exception {
         Files.writeString(out.resolve("classpath"), "${extra:intellij-ide}/plugins/todo/lib/todo.jar\n\n/abs/x.jar\n");
-        Files.writeString(out.resolve("jvm.args"), "-Xbootclasspath/a:${extra:intellij-ide}/lib/nio-fs.jar\n");
+        Files.writeString(
+                out.resolve("jvm.args"),
+                "-Xbootclasspath/a:${extra:intellij-ide}/lib/nio-fs.jar\n-Dide.system=${test.tmp}/system\n");
         PackWorkerMain.Exec x = exec();
         Map<String, Object> here = tools("/here/ide", "one").into();
 
         assertThat(StepJvmArgs.classpath(x, here)).containsExactly("/here/ide/plugins/todo/lib/todo.jar", "/abs/x.jar");
-        assertThat(StepJvmArgs.after(here, x, List.of()))
-                .containsExactly("-Dmine=1", "-Xbootclasspath/a:/here/ide/lib/nio-fs.jar");
+        assertThat(StepJvmArgs.after(here, x, List.of(), Path.of("/run")))
+                .containsExactly("-Dmine=1", "-Xbootclasspath/a:/here/ide/lib/nio-fs.jar", "-Dide.system=/run/system");
         assertThatThrownBy(() -> StepJvmArgs.classpath(x, J.obj()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("intellij-ide");

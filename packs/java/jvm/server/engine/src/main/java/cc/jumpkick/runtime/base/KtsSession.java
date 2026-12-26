@@ -16,6 +16,7 @@ import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Processes;
+import cc.jumpkick.host.UserHome;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
@@ -463,6 +464,7 @@ final class KtsSession {
         List<String> cmd = new ArrayList<>();
         cmd.add(JdkFingerprint.java(JavaHomes.runningJavaHome()).toString());
         cmd.add(HostTemp.jvmFlag());
+        cmd.addAll(UserHome.flags(env));
         cmd.add("-cp");
         cmd.add(Classpaths.join(cp));
         cmd.add("cc.jumpkick.kts.JkKtsHostKt");

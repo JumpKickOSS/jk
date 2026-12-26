@@ -516,7 +516,8 @@ final class Planner {
                 ? ClassLevels.of(testClassPath(r), resolutions.jkd(), JkStores.store(), testJdks.unread)
                 : ClassLevels.Need.NONE;
         Jdk tests = testJdks.forMember(m, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()), need);
-        List<Object> planned = new MemberActions(seams, m, r, toolchain, runs, tests, wantHere, profile).plan();
+        MemberActions member = new MemberActions(seams, m, r, toolchain, runs, tests, wantHere, profile);
+        List<Object> planned = member.plan();
         if (wantHere.runTests()) {
             testJdks.ran(m, tests, need);
             Map<String, Object> nearer = TestJdk.raised(m, tests, need);
@@ -525,7 +526,8 @@ final class Planner {
         actions.addAll(planned);
         guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).
-        if (wantHere.jar()) actions.addAll(shipping(m, r, runs, planned, p, seams.picked(), diags));
+        if (wantHere.jar())
+            actions.addAll(shipping(m, r, runs, planned, member.provided.compile(), p, seams.picked(), diags));
     }
 
     /**
@@ -799,6 +801,7 @@ final class Planner {
             Resolutions.Resolved r,
             Jdk jdk,
             List<Object> planned,
+            PluginProvided.Lane provided,
             Map<String, Object> p,
             Picked picked,
             List<Object> diags)
@@ -843,6 +846,7 @@ final class Planner {
                 members.skippedSiblings(m),
                 gates,
                 siblingClasspath(m),
+                provided,
                 env == null ? ProcessEnv.all() : env,
                 picked);
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
