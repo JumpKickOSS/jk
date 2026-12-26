@@ -4,7 +4,7 @@ description = "JumpKick's Maven publish plugin"
 [java.dependencies]
 jk-client-io.workspace = true
 jk-sigstore.workspace = true
-bcpg-jdk18on = "1.86"
+bcpg-jdk18on = "1.87"
 
 [java.processor-dependencies]
 error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }

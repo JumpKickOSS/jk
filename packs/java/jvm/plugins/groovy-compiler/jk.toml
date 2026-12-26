@@ -5,7 +5,7 @@ description = "JumpKick's Groovy compiler plugin"
 jk-plugin-sdk.workspace = true
 
 [java.provided-dependencies]
-groovy = "6.0.0"
+groovy = "6.0.2"
 
 [java.processor-dependencies]
 error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
@@ -27,6 +27,6 @@ options = [
 ]
 
 [java.test-dependencies]
-groovy = "6.0.0"
+groovy = "6.0.2"
 assertj-core = "3.27.7"
 junit-jupiter = "6.1.3"

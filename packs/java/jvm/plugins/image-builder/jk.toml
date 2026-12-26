@@ -8,7 +8,7 @@ jk-model.workspace = true
 jk-plugin-sdk.workspace = true
 # A signed push wraps the provenance in DSSE with the keyless signer jk publish uses.
 jk-sigstore.workspace = true
-jib-core = "0.28.2"
+jib-core = "0.28.4"
 commons-compress = "1.28.0"
 # Jib's registry transport is Apache HttpClient 4, which logs through commons-logging; the
 # google-http-client 2.x sigstore-java brings excludes it from that edge, so the worker names it.
