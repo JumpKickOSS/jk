@@ -42,13 +42,18 @@ final class JkdFetch implements RepoTransport {
     interface Caller {
         Map<String, Object> fetch(String url, @Nullable String realm) throws IOException, InterruptedException;
 
-        /** A GET, or a POST of the file at {@code bodyPath} (a query API's), as jkd sends it. */
+        /**
+         * A GET, or a POST of the file at {@code bodyPath} (a query API's), as jkd sends it. {@code
+         * ifNoneMatch} is the ETag of the copy a GET's caller holds, which jkd may answer {@code
+         * notModified} for; a caller that cannot send it answers the document.
+         */
         default Map<String, Object> fetch(
                 String url,
                 @Nullable String realm,
                 String method,
                 @Nullable String bodyPath,
-                @Nullable String contentType)
+                @Nullable String contentType,
+                @Nullable String ifNoneMatch)
                 throws IOException, InterruptedException {
             if (method.equals("GET") && bodyPath == null) return fetch(url, realm);
             throw new IOException("this fetch/get sends GET only, not " + method + " " + url);
@@ -282,7 +287,7 @@ final class JkdFetch implements RepoTransport {
             @Override
             public Map<String, Object> fetch(String url, @Nullable String realm)
                     throws IOException, InterruptedException {
-                return fetch(url, realm, "GET", null, null);
+                return fetch(url, realm, "GET", null, null, null);
             }
 
             @Override
@@ -291,7 +296,8 @@ final class JkdFetch implements RepoTransport {
                     @Nullable String realm,
                     String method,
                     @Nullable String bodyPath,
-                    @Nullable String contentType)
+                    @Nullable String contentType,
+                    @Nullable String ifNoneMatch)
                     throws IOException, InterruptedException {
                 try {
                     return rpc.call(
@@ -303,7 +309,8 @@ final class JkdFetch implements RepoTransport {
                                     "root", Rpc.requestRoot(),
                                     "method", method.equals("GET") ? null : method,
                                     "bodyPath", bodyPath,
-                                    "contentType", contentType));
+                                    "contentType", contentType,
+                                    "ifNoneMatch", ifNoneMatch));
                 } catch (Rpc.Failure f) {
                     throw new IOException(f.getMessage());
                 }

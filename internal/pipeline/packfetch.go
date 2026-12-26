@@ -219,6 +219,9 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 		if p.ContentType != "" && method == http.MethodPost {
 			req.Header.Set("Content-Type", p.ContentType)
 		}
+		if p.IfNoneMatch != "" && method == http.MethodGet {
+			req.Header.Set("If-None-Match", p.IfNoneMatch)
+		}
 		if ok {
 			req.Header.Set("Authorization", cred.Authorization())
 		}
@@ -336,6 +339,8 @@ func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResul
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return protocol.FetchResult{NotFound: true}, false, nil
+	case resp.StatusCode == http.StatusNotModified && req.Header.Get("If-None-Match") != "":
+		return protocol.FetchResult{NotModified: true, ETag: resp.Header.Get("ETag")}, false, nil
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return protocol.FetchResult{}, true, &statusError{status: resp.StatusCode, retryAfter: retryAfter(resp.Header.Get("Retry-After"), f.now())}
 	case resp.StatusCode >= 500:
@@ -370,7 +375,7 @@ func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResul
 			f.log.Debug("fetched body not kept", "url", webreq.Redact(req.URL.String()), "err", err)
 		}
 	}
-	return protocol.FetchResult{Path: out.Name(), SizeBytes: n}, false, nil
+	return protocol.FetchResult{Path: out.Name(), SizeBytes: n, ETag: resp.Header.Get("ETag")}, false, nil
 }
 
 // RegistryFetch is the fetch/get jkd serves its pack hosts (pack.Config.Fetch), over the

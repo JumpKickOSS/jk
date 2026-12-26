@@ -8,9 +8,12 @@ import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.time.Clock;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -18,6 +21,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,13 +35,33 @@ class LibraryRegistryTest {
         final Path dir;
         volatile boolean down;
         volatile long delayMillis;
+        volatile @Nullable String etag;
+        final List<@Nullable String> held = Collections.synchronizedList(new ArrayList<>());
+        final AtomicInteger bodies = new AtomicInteger();
 
         FakeJkd(Path dir) {
             this.dir = dir;
         }
 
         @Override
-        public Map<String, Object> fetch(String url, String realm) throws IOException {
+        public Map<String, Object> fetch(
+                String url,
+                @Nullable String realm,
+                String method,
+                @Nullable String bodyPath,
+                @Nullable String contentType,
+                @Nullable String ifNoneMatch)
+                throws IOException {
+            held.add(ifNoneMatch);
+            if (ifNoneMatch != null && ifNoneMatch.equals(etag)) return J.obj("notModified", true, "etag", etag);
+            bodies.incrementAndGet();
+            Map<String, Object> r = fetch(url, realm);
+            r.put("etag", etag);
+            return r;
+        }
+
+        @Override
+        public Map<String, Object> fetch(String url, @Nullable String realm) throws IOException {
             asked.add(url);
             if (down) throw new IOException(url + ": connection refused");
             if (delayMillis > 0) {
@@ -96,6 +121,29 @@ class LibraryRegistryTest {
         // A name the catalog knows never reaches the network.
         assertThat(LibraryRegistry.reading(false, () -> "known")).isEqualTo("known");
         assertThat(jkd.asked).hasSize(1);
+    }
+
+    /** An old copy still current is confirmed by its ETag, with no download, and is fresh again. */
+    @Test
+    void anOldCopyStillCurrentIsNotDownloadedAgain(@TempDir Path tmp) throws Exception {
+        FakeJkd jkd = home(tmp, 9120);
+        jkd.etag = "\"v1\"";
+        Path registry = tmp.resolve("home/store/libs.global.toml");
+        LibraryRegistry.reading(false, () -> read(registry, "easymock"));
+        FileTime old = FileTime.from(Clock.SYSTEM.instant().minus(Duration.ofDays(3)));
+        Files.setLastModifiedTime(registry, old);
+
+        assertThatThrownBy(() -> LibraryRegistry.reading(false, () -> read(registry, "easymok")))
+                .hasMessageContaining("unknown library `easymok`");
+        assertThat(jkd.held).containsExactly(null, "\"v1\"");
+        assertThat(jkd.bodies.get()).isEqualTo(1);
+        assertThat(Files.getLastModifiedTime(registry)).isGreaterThan(old);
+
+        // Another document upstream: the old copy's ETag no longer answers for it.
+        Files.setLastModifiedTime(registry, old);
+        jkd.etag = "\"v2\"";
+        assertThat(LibraryRegistry.ensure(false)).isTrue();
+        assertThat(jkd.bodies.get()).isEqualTo(2);
     }
 
     @Test

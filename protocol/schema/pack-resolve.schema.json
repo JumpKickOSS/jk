@@ -656,6 +656,10 @@
         "contentType": {
           "type": "string",
           "description": "POST: the body's media type."
+        },
+        "ifNoneMatch": {
+          "type": "string",
+          "description": "GET: the ETag of the copy the pack holds; notModified answers that it is current."
         }
       },
       "required": [
@@ -676,6 +680,14 @@
         },
         "notFound": {
           "type": "boolean"
+        },
+        "notModified": {
+          "type": "boolean",
+          "description": "The copy ifNoneMatch names is still the document (HTTP 304): there is no file."
+        },
+        "etag": {
+          "type": "string",
+          "description": "The document's ETag, when the registry sends one."
         }
       },
       "additionalProperties": false
