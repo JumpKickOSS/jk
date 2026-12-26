@@ -68,6 +68,10 @@ func TestReadsKeyTheFirstRun(t *testing.T) {
 		{"the file edited", map[string]string{"TOY_READ": "a"}, func() { write(file, "two\n") }, "succeeded"},
 		{"the file restored", map[string]string{"TOY_READ": "a"}, func() { write(file, "one\n") }, "cache-hit"},
 		{"a new name beside the file", map[string]string{"TOY_READ": "a"}, func() { write(filepath.Join(data, "new.txt"), "") }, "succeeded"},
+		// A file the run read and removed is keyed as absent: one put back runs it again.
+		{"the file gone", map[string]string{"TOY_READ": "a"}, func() { _ = os.Remove(file) }, "succeeded"},
+		{"still gone", map[string]string{"TOY_READ": "a"}, nil, "cache-hit"},
+		{"put back with other content", map[string]string{"TOY_READ": "a"}, func() { write(file, "three\n") }, "succeeded"},
 	}
 	for i, s := range steps {
 		if s.edit != nil {

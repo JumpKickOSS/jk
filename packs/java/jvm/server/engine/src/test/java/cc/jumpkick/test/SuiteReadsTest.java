@@ -65,6 +65,25 @@ class SuiteReadsTest {
         assertThat(DiscoveryRules.undeclared(seen.files(), List.of())).containsExactly(lookalike);
     }
 
+    /**
+     * A file of the workspace the suite read and then removed is an input still, keyed as absent, so a
+     * checkout that holds it runs the suite again. One outside the workspace, gone, is some tool's
+     * temporary file.
+     */
+    @Test
+    void a_workspace_file_gone_after_the_run_is_still_an_input(@TempDir Path tmp) {
+        Path ws = tmp.resolve("ws");
+        Path consumed = ws.resolve("a/fixture.json");
+        Path temporary = tmp.resolve("elsewhere/tool.tmp");
+        Set<Path> read = new TreeSet<>(List.of(consumed, temporary));
+
+        assertThat(DiscoveryRules.undeclared(read, List.of(), ws, 0)).containsExactly(consumed);
+        assertThat(DiscoveryRules.undeclared(read, List.of(ws.resolve("a")), ws, 0))
+                .as("under a root the key covers already")
+                .isEmpty();
+        assertThat(DiscoveryRules.undeclared(read, List.of())).isEmpty();
+    }
+
     @Test
     void a_recorded_jvm_reports_the_files_it_read(@TempDir Path tmp) throws Exception {
         Path data = Files.writeString(tmp.resolve("data.txt"), "payload");

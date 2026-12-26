@@ -374,7 +374,13 @@ public final class DiscoveryRules {
     /**
      * The files of {@code files} no key already covers: outside every root in {@code keyed} (the
      * classes, classpath, resources, sources, JDK, outputs and sandbox of the run), outside the
-     * operating system's live pseudo trees, whose content changes with every read, and still there.
+     * operating system's live pseudo trees, whose content changes with every read.
+     * One of the workspace that is gone once the run ended is among them: the suite read a file and
+     * removed it, or made it by a means no recording shows (a rename, a program). It is keyed as
+     * absent, which a file the run made always is again, and a checkout that puts the project's own
+     * back is not, so what the run saw of it never answers for other content. One outside the
+     * workspace that is gone is left out: most are some tool's temporary files, a path of this machine
+     * in the reads keeps the result off every other, and nothing tells the two apart.
      * Also left out is a file under a directory outside {@code workspace} that was created at or
      * after {@code startedMillis}: the run made it (a temp root a test framework chose, a store a
      * nested build filled), so what is in it is the run's own output, whichever process wrote it.
@@ -390,12 +396,14 @@ public final class DiscoveryRules {
             // A file is the same input under either spelling (macOS's /var is /private/var).
             if (real(f).filter(r -> under(r, roots)).isPresent()) continue;
             if (workspace != null && madeDuringRun(f, workspace, startedMillis, made)) continue;
-            // Gone once the run ended: made and removed by it, or consumed by it; either way
-            // nothing to key, and a run that needs it back finds it missing on its own.
-            if (!Files.exists(f)) continue;
+            if (!inside(f, workspace) && !Files.exists(f)) continue;
             out.add(f);
         }
         return out;
+    }
+
+    private static boolean inside(Path f, @Nullable Path workspace) {
+        return workspace != null && f.startsWith(workspace.toAbsolutePath().normalize());
     }
 
     /** The commands of {@code commands} whose program lies outside {@code keyed}: one the run made itself is its own. */
