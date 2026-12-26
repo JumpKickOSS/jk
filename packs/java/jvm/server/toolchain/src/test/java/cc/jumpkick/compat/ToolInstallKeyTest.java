@@ -30,7 +30,7 @@ class ToolInstallKeyTest {
     @RegisterExtension
     final LoopbackHttp http = new LoopbackHttp();
 
-    private static final ToolProvisioning.Policy NO_DISCOVERY = new ToolProvisioning.Policy(true, false, false);
+    private static final ToolProvisioning.Policy NO_DISCOVERY = new ToolProvisioning.Policy(true, false);
 
     @Test
     void a_wrapper_pinning_another_digest_for_the_installed_official_archive_is_refused(@TempDir Path dir)

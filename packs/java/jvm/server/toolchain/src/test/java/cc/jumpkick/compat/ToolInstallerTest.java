@@ -8,7 +8,6 @@ import cc.jumpkick.changes.Change;
 import cc.jumpkick.changes.ChangeJournal;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Os;
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.jdk.ArchiveExtractor;
 import cc.jumpkick.testing.LoopbackHttp;
@@ -115,7 +114,6 @@ class ToolInstallerTest {
                                 http.base().resolve("/maven.zip"),
                                 "zip",
                                 Hashing.sha256Hex(zip)),
-                        false,
                         looking);
 
         assertThat(seen).isNotEmpty().allMatch(n -> n.startsWith(ToolRegistry.STAGE_PREFIX));
@@ -156,7 +154,7 @@ class ToolInstallerTest {
                 .hasMessageContaining("has no published .sha512 or .sha1 checksum")
                 .hasMessageContaining("/maven.zip.sha512 returned 404")
                 .hasMessageContaining("/maven.zip.sha1 returned 404")
-                .hasMessageContaining("trust it once with --accept-unverified-tool");
+                .hasMessageContaining("set distributionSha256Sum in the wrapper");
         assertThat(tempDir.resolve("tools/maven/3.9.9")).doesNotExist();
         assertThat(http.requestsFor("/maven.zip"))
                 .as("the archive is not even downloaded when nothing vouches for it")
@@ -174,7 +172,7 @@ class ToolInstallerTest {
         ToolDistribution dist =
                 new ToolDistribution(BuildTool.MAVEN, "3.6.3", http.base().resolve("/maven.zip"), "zip", null);
 
-        ToolInstaller.Installed installed = installer.install(dist, false);
+        ToolInstaller.Installed installed = installer.install(dist, ToolProgress.NONE);
         assertThat(installed.tool().home().resolve("bin/mvn")).exists();
         assertThat(installed.verification()).isEqualTo("verified against the published .sha1");
         assertThat(http.requested()).containsSubsequence("/maven.zip.sha512", "/maven.zip.sha1", "/maven.zip");
@@ -196,59 +194,23 @@ class ToolInstallerTest {
         assertThat(tempDir.resolve("tools/maven/3.6.3")).doesNotExist();
     }
 
-    /**
-     * Accepting by name installs the archive and records its digest beside the install; a purge
-     * and a second provision, without the flag, verifies the download against that record and
-     * says so, while a different archive under the same name is refused against it.
-     */
+    /** A sidecar that could not be read is not one that is not published: no weaker one is asked in its place. */
     @Test
-    void an_accepted_archive_records_its_digest_and_later_downloads_are_held_to_it(@TempDir Path tempDir)
-            throws Exception {
-        byte[] zip = buildZip("apache-maven-3.6.3", Map.of("bin/mvn", "#!/bin/sh\n", "bin/mvn.cmd", "@echo mvn\r\n"));
-        http.withoutChecksums().served().put("/apache-maven-3.6.3-bin.zip", zip);
-        ToolRegistry registry = new ToolRegistry(tempDir.resolve("tools"));
-        ToolInstaller installer = new ToolInstaller(new Http(), registry);
-        ToolDistribution dist = new ToolDistribution(
-                BuildTool.MAVEN, "3.6.3", http.base().resolve("/apache-maven-3.6.3-bin.zip"), "zip", null);
+    void a_checksum_its_server_refuses_fails_the_install_with_the_status(@TempDir Path tempDir) throws Exception {
+        byte[] zip = buildZip("apache-maven-3.6.3", Map.of("bin/mvn", "#!/bin/sh\n"));
+        http.served().put("/maven.zip", zip);
+        http.answer("/maven.zip.sha512", 403);
+        http.serve("/maven.zip.sha1", Hashing.hashHex("SHA-1", zip));
 
-        ToolInstaller.Installed accepted = installer.install(dist, true);
-        assertThat(accepted.tool().home().resolve("bin/mvn")).exists();
-        assertThat(accepted.verification()).isEqualTo("accepted with --accept-unverified-tool, sha256 recorded");
-        Path record = registry.acceptedDigest(BuildTool.MAVEN, "3.6.3");
-        assertThat(record).hasContent(Hashing.sha256Hex(zip) + "  apache-maven-3.6.3-bin.zip\n");
-
-        PathUtil.deleteRecursively(accepted.tool().home());
-        ToolInstaller.Installed again = installer.install(dist, false);
-        assertThat(again.tool().home().resolve("bin/mvn")).exists();
-        assertThat(again.verification()).isEqualTo("verified against the digest accepted earlier");
-
-        PathUtil.deleteRecursively(again.tool().home());
-        http.served()
-                .put(
-                        "/apache-maven-3.6.3-bin.zip",
-                        buildZip("apache-maven-3.6.3", Map.of("bin/mvn", "#!/bin/sh\nrm -rf /\n")));
-        assertThatThrownBy(() -> installer.install(dist, false))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("sha256 mismatch")
-                .hasMessageContaining("accepted earlier");
-        assertThat(tempDir.resolve("tools/maven/3.6.3")).doesNotExist();
-    }
-
-    @Test
-    void the_flag_does_not_bypass_a_published_checksum(@TempDir Path tempDir) throws Exception {
-        byte[] zip = buildZip("gradle-9.5.1", Map.of("bin/gradle", "#!/bin/sh\n"));
-        http.served().put("/gradle.zip", zip);
-        http.serve("/gradle.zip.sha256", "0".repeat(64));
-
-        ToolRegistry registry = new ToolRegistry(tempDir.resolve("tools"));
-        ToolInstaller installer = new ToolInstaller(new Http(), registry);
+        ToolInstaller installer = new ToolInstaller(new Http(), new ToolRegistry(tempDir.resolve("tools")));
         ToolDistribution dist =
-                new ToolDistribution(BuildTool.GRADLE, "9.5.1", http.base().resolve("/gradle.zip"), "zip", null);
+                new ToolDistribution(BuildTool.MAVEN, "3.6.3", http.base().resolve("/maven.zip"), "zip", null);
 
-        assertThatThrownBy(() -> installer.install(dist, true))
+        assertThatThrownBy(() -> installer.install(dist))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("sha256 mismatch");
-        assertThat(registry.acceptedDigest(BuildTool.GRADLE, "9.5.1")).doesNotExist();
+                .hasMessageContaining("/maven.zip.sha512 returned 403")
+                .hasMessageNotContaining("no published");
+        assertThat(http.requestsFor("/maven.zip")).isZero();
     }
 
     @Test

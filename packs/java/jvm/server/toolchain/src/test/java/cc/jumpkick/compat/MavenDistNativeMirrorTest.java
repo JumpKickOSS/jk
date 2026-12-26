@@ -65,7 +65,7 @@ class MavenDistNativeMirrorTest {
         ToolDistribution pinned =
                 new ToolDistribution(BuildTool.MAVEN, VERSION, dist.downloadUri(), "zip", Hashing.sha256Hex(zip));
         new ToolInstaller(DistMirrors.authorized(new Http(), BuildTool.MAVEN), new ToolRegistry(tmp.resolve("tools")))
-                .install(pinned, false);
+                .install(pinned, ToolProgress.NONE);
 
         assertThat(http.requested()).contains(ZIP_PATH);
         assertThat(http.headersFor(ZIP_PATH)).hasValueSatisfying(headers -> assertThat(headers.get("Authorization"))
