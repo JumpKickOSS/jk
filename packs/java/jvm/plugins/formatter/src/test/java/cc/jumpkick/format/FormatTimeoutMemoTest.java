@@ -8,6 +8,8 @@ import com.diffplug.spotless.LineEnding;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -60,6 +62,35 @@ class FormatTimeoutMemoTest {
         CodeFormatter.FileResult result = format(file, memo, 2_000);
 
         assertThat(result.msg()).contains("nested parentheses at line");
+    }
+
+    /** Another daemon's formatter reads and writes the same indexes, and may start while this one saves. */
+    @Test
+    void the_indexes_are_replaced_whole_and_a_write_in_flight_is_left_alone() throws Exception {
+        FormatStampCache first = cache();
+        first.record("a".repeat(64));
+        first.recordTimeout("b".repeat(64), 2_000);
+        first.save();
+        Path root = dir.resolve("stamps");
+        List<Path> indexes;
+        try (Stream<Path> s = Files.list(root)) {
+            indexes = s.toList();
+        }
+        assertThat(indexes).hasSize(2);
+        for (Path index : indexes) Files.createLink(dir.resolve("read-" + index.getFileName()), index);
+        Path writing = Files.writeString(root.resolve("." + indexes.getFirst().getFileName() + "-12.tmp"), "half");
+
+        FormatStampCache second = cache();
+        assertThat(writing).exists();
+        second.record("c".repeat(64));
+        second.recordTimeout("d".repeat(64), 2_000);
+        second.save();
+
+        for (Path index : indexes) {
+            assertThat(Files.readAllLines(index)).hasSize(2);
+            assertThat(Files.readAllLines(dir.resolve("read-" + index.getFileName())))
+                    .hasSize(1);
+        }
     }
 
     @Test

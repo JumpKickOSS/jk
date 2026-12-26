@@ -35,8 +35,8 @@ func (c *client) toolchainCommand() *args.Command {
 		Name: "toolchain", Aliases: []string{"toolchains"}, Help: "List, install, pin and remove toolchains (go, node, …: the kinds the harnesses declare)",
 		Subcommands: []*args.Command{
 			list,
-			{Name: "install", Aliases: []string{"add"}, Help: "Install a toolchain satisfying a version or range, unless one is installed", OutputFormats: machineFormats,
-				Params: []args.Param{kind, spec("A version, range, channel or identity (25, 1.25, lts, >=21, temurin-25.0.1)", args.One)}, Run: c.toolchainRun("toolchains/install", false)},
+			{Name: "install", Aliases: []string{"add"}, Help: "Install the toolchain a request names, unless it is installed", OutputFormats: machineFormats,
+				Params: []args.Param{kind, spec("A version, range, channel or identity (25, 1.25, lts, >=21, temurin-25.0.1)", args.One)}, Run: c.cmdToolchainInstall},
 			{Name: "ensure", Help: "Install a toolchain if needed, then print its home", OutputFormats: machineFormats,
 				Params: []args.Param{kind, spec("A version, range, channel or identity", args.One)}, Run: c.toolchainRun("toolchains/install", true)},
 			{Name: "home", Help: "Print the home of the installed toolchain satisfying a request (installs nothing)", OutputFormats: machineFormats,
@@ -154,6 +154,20 @@ func (c *client) cmdToolchainList(ctx context.Context, inv *args.Invocation) int
 		return tui.ExitOK
 	}
 	c.emitToolchains(d, con, r, "Toolchains")
+	return tui.ExitOK
+}
+
+// cmdToolchainInstall takes the request as written: a newer install, which serves a build that asks
+// for the version, is not what the person asked to have.
+func (c *client) cmdToolchainInstall(ctx context.Context, inv *args.Invocation) int {
+	p := c.toolchainParams(inv)
+	p.Exact = true
+	r, d, con, code, ok := c.toolchainCall(ctx, inv, "toolchains/install", p)
+	defer con.Close()
+	if !ok {
+		return code
+	}
+	c.emitToolchains(d, con, r, "Toolchain")
 	return tui.ExitOK
 }
 

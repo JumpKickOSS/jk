@@ -42,6 +42,19 @@ class ToolClosureTest {
         }
     }
 
+    /** A record cut at a line's end reads as a shorter classpath, so a rewrite never shows one. */
+    @Test
+    void a_record_is_replaced_whole(@TempDir Path dir) throws IOException {
+        Path record = dir.resolve("closure.shas");
+        ToolClosure.writeCachedClosure(record, List.of("a", "b"));
+        Path reader = Files.createLink(dir.resolve("reader"), record);
+
+        ToolClosure.writeCachedClosure(record, List.of("c"));
+
+        assertThat(Files.readAllLines(reader)).containsExactly("a", "b");
+        assertThat(Files.readAllLines(record)).containsExactly("c");
+    }
+
     @Test
     void absent_cache_file_is_a_miss(@TempDir Path dir) throws IOException {
         Cas cas = new Cas(dir.resolve("cache"));

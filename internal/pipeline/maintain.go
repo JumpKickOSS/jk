@@ -939,6 +939,7 @@ func (p *Pipeline) installToolchain(ctx context.Context, kind string, e toolchai
 	if err := p.roomFor(e.SizeBytes, kind+" "+e.Version); err != nil {
 		return toolchain.Installed{}, err
 	}
+	opts.Mirror = p.mirror(ctx, kind)
 	inst, err := p.tools.Install(ctx, kind, e, opts)
 	if err == nil {
 		p.noteInstalled(inst.Root)

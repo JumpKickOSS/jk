@@ -14,7 +14,9 @@ import cc.jumpkick.run.BuildPlan;
 import cc.jumpkick.run.BuildPlanResult;
 import cc.jumpkick.run.Task;
 import cc.jumpkick.run.TaskKind;
+import cc.jumpkick.testing.Symlinks;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
@@ -184,6 +186,35 @@ class KtsSessionTest {
                 .as("the resident host served it; no restart")
                 .isEqualTo(pid);
         assertEquals(1, jarCount(cache), "the compiled script is back in a recreated cache directory");
+    }
+
+    /**
+     * The cache directory is every daemon's of this home, so a compiled jar takes its place whole: it
+     * is never written under its own name, where another host could copy half of it. Shown by a link
+     * at that name, which a write in place would follow.
+     */
+    @Test
+    void a_compiled_jar_takes_its_place_whole(@TempDir Path dir) throws Exception {
+        Path script = dir.resolve("whole.kts");
+        Files.writeString(script, "Files.writeString(outDir.resolve(\"a.txt\"), \"1\")\n");
+        Path project = Files.createDirectories(dir.resolve("p"));
+        Path out = Files.createDirectories(dir.resolve("o"));
+        Path cache = KtsSession.compiledScriptCache();
+        PathUtil.deleteRecursivelyOrThrow(cache);
+        BuildLogicKtsHost.evaluate(script, project, out);
+        Path jar;
+        try (Stream<Path> s = Files.list(cache)) {
+            jar = s.findFirst().orElseThrow();
+        }
+        Files.delete(jar);
+        Path elsewhere = dir.resolve("elsewhere.jar");
+        Symlinks.create(jar, elsewhere);
+
+        BuildLogicKtsHost.evaluate(script, project, out);
+
+        assertThat(elsewhere).doesNotExist();
+        assertThat(Files.isRegularFile(jar, LinkOption.NOFOLLOW_LINKS)).isTrue();
+        assertEquals(1, jarCount(cache), "nothing but the jar is left");
     }
 
     /**

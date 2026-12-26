@@ -27,7 +27,7 @@ class ScalaToolResolverTest {
         Path cacheFile = dir.resolve("closure.shas");
         Files.writeString(libDir.resolve("scala3-compiler_3-3.8.4.jar"), "c");
         Files.writeString(libDir.resolve("scala-library-3.8.4.jar"), "l");
-        ScalaToolResolver.writeCachedClosure(cacheFile, List.of("sha-c", "sha-l"));
+        ToolClosure.writeCachedClosure(cacheFile, List.of("sha-c", "sha-l"));
 
         List<Path> jars = ScalaToolResolver.readValidatedClosure(libDir, cacheFile);
         assertThat(jars).hasSize(2);
@@ -75,7 +75,7 @@ class ScalaToolResolverTest {
         assertThat(ScalaToolResolver.readValidatedClosure(libDir, cacheFile)).isNull();
 
         // Marker present but jar count disagrees (an extra/orphan or missing jar) → also a miss.
-        ScalaToolResolver.writeCachedClosure(cacheFile, List.of("sha-c", "sha-l"));
+        ToolClosure.writeCachedClosure(cacheFile, List.of("sha-c", "sha-l"));
         assertThat(ScalaToolResolver.readValidatedClosure(libDir, cacheFile)).isNull();
     }
 

@@ -146,7 +146,8 @@ type ToolchainsParams struct {
 	Dir string `json:"dir,omitempty"`
 	// Discover lists the installs found on the machine as well as jk's store.
 	Discover bool `json:"discover,omitempty"`
-	// Exact: a pin that binds (the identity, nothing else); else a preference.
+	// Exact: a pin that binds (the identity, nothing else; else a preference); an install of the
+	// request as written, for which a newer install does not serve.
 	Exact bool `json:"exact,omitempty"`
 	// Members the pin is for (empty: every member asking for the kind).
 	Members []string `json:"members,omitempty"`

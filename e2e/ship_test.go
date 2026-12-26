@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"archive/zip"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
@@ -481,9 +483,12 @@ func TestJavaNativeFindsGraalVM(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"hello\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.application]\nmain = \"hello.Main\"\n")
 	writeFile(t, filepath.Join(dir, "src/main/java/hello/Main.java"), "package hello;\n\npublic final class Main {\n    public static void main(String[] args) {}\n}\n")
 	none := []string{"GRAALVM_HOME=", "JK_TOOLCHAIN_DOWNLOAD=false"}
-	r := e.run(dir, none, filepath.Join(bin, exe("jk")), "native")
-	if r.code == 0 || !strings.Contains(r.String(), `jk toolchain install jdk "=graalvm-ce-25"`) {
+	r := e.run(dir, none, filepath.Join(bin, exe("jk")), "-O", "jsonl", "native")
+	if r.code == 0 || !strings.Contains(r.String(), `jk toolchain install jdk \"=graalvm-ce-25\"`) {
 		t.Errorf("without a GraalVM: want a failure that says how to install one: %s", r)
+	}
+	if ran := stepStatuses(t, r.stdout); len(ran) > 0 {
+		t.Errorf("without a GraalVM steps ran before the failure: %v", ran)
 	}
 	path := os.Getenv("PATH")
 	for _, c := range []struct{ name, env string }{
@@ -646,6 +651,129 @@ public final class Main {
 	b, err := exec.Command(exeFile, "image").CombinedOutput()
 	if err != nil || strings.TrimSpace(string(b)) != "native image" {
 		t.Errorf("%s: %v %s", exeFile, err, b)
+	}
+}
+
+// nativeOn is a project on the harness's JDK whose program and test say which Java they run on, its
+// manifest ending in native ([java.native] or nothing).
+func nativeOn(t *testing.T, native string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "hello")
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"hello\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n"+
+		"[java.application]\nmain = \"hello.Main\"\n\n[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n"+native)
+	writeFile(t, filepath.Join(dir, "src/main/java/hello/Main.java"), `package hello;
+
+public final class Main {
+    public static void main(String[] args) {
+        System.out.println(System.getProperty("java.home") + "|" + System.getProperty("java.vm.name"));
+    }
+}
+`)
+	writeFile(t, filepath.Join(dir, "src/test/java/hello/MainTest.java"), `package hello;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+
+class MainTest {
+    @Test
+    void runsOnTheProjectsJdk() throws Exception {
+        Path home = Path.of(System.getProperty("java.home"));
+        assertEquals(Path.of(System.getenv("WANT_JDK")).toRealPath(), home.toRealPath());
+        assertEquals(false, Files.exists(home.resolve("bin/native-image")));
+    }
+}
+`)
+	return dir
+}
+
+// linksApart runs the project's tests and program, both on the harness's JDK, then jk native,
+// which makes the image alone, and the image; it answers jk native's result.
+func linksApart(t *testing.T, e *env, dir string, vars []string) result {
+	t.Helper()
+	jk := filepath.Join(bin, exe("jk"))
+	vars = append([]string{"GRAALVM_HOME=", "WANT_JDK=" + jdkHome()}, vars...)
+	if r := firstJavaBuildEnv(t, e, dir, vars, "test"); r.code != 0 {
+		t.Fatalf("jk test: %s", r)
+	}
+	r := e.run(dir, vars, jk, "run")
+	home, vm, _ := strings.Cut(strings.TrimSpace(lastLine(r.stdout)), "|")
+	if real, err := filepath.EvalSymlinks(jdkHome()); r.code != 0 || err != nil || (home != real && home != jdkHome()) || strings.Contains(vm, "Substrate") {
+		t.Fatalf("jk run on %s (%s), want %s: %s", home, vm, jdkHome(), r)
+	}
+	n := e.run(dir, vars, jk, "-O", "jsonl", "native")
+	if n.code != 0 {
+		t.Fatalf("jk native: %s", n)
+	}
+	t.Logf("jk native: %v", n.wall)
+	for step, s := range stepStatuses(t, n.stdout) {
+		if strings.HasSuffix(step, "java:compile") && s == "succeeded" {
+			t.Errorf("jk native compiled again: %s", step)
+		}
+	}
+	b, err := exec.Command(filepath.Join(dir, "target", "hello")).CombinedOutput()
+	if err != nil || !strings.Contains(string(b), "|Substrate VM") {
+		t.Errorf("the image: %v %s", err, b)
+	}
+	return n
+}
+
+// TestJavaNativeRequiredGraalVM (opt-in as TestJavaNativeImage, with an Oracle GraalVM 25): a
+// project on another JDK that requires it compiles, tests and runs on its own JDK and links on the
+// GraalVM, found where jk looks for JDKs and named by no variable.
+func TestJavaNativeRequiredGraalVM(t *testing.T) {
+	graal := os.Getenv("JK_E2E_NATIVE")
+	if graal == "" {
+		t.Skip("opt-in: JK_E2E_NATIVE=<an Oracle GraalVM 25 home> (a native image takes minutes and gigabytes)")
+	}
+	e := javaEnv(t)
+	if err := os.MkdirAll(filepath.Join(e.user, ".jdks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(graal, filepath.Join(e.user, ".jdks", "graalvm-25")); err != nil {
+		t.Fatal(err)
+	}
+	dir := nativeOn(t, "\n[java.native]\ngraal = { vendor = \"graalvm\", version = \"25\", required = true }\n")
+	linksApart(t, e, dir, []string{"JK_TOOLCHAIN_DOWNLOAD=false"})
+}
+
+// TestJavaNativeDownloadsGraalVM (opt-in: JK_E2E_NETWORK=1 and JK_E2E_NATIVE, about 350 MB each):
+// with no GraalVM on the machine, jk native downloads GraalVM Community, named by nothing or
+// required by the table, and links with it. One the catalog does not have fails first.
+func TestJavaNativeDownloadsGraalVM(t *testing.T) {
+	if os.Getenv("JK_E2E_NETWORK") != "1" || os.Getenv("JK_E2E_NATIVE") == "" {
+		t.Skip("opt-in: JK_E2E_NETWORK=1 with JK_E2E_NATIVE set (downloads GraalVM Community and links images with it)")
+	}
+	alone(t)
+	required := "\n[java.native]\ngraal = { vendor = \"graalvm-ce\", version = \"%s\", required = true }\n"
+	for name, native := range map[string]string{"named by nothing": "", "required": fmt.Sprintf(required, "25")} {
+		t.Run(name, func(t *testing.T) {
+			e := javaEnv(t)
+			e.timeout = 20 * time.Minute
+			linksApart(t, e, nativeOn(t, native), nil)
+			if got, _ := filepath.Glob(filepath.Join(e.home, "toolchains", "jdk", "graalvm-ce-25*", "bin", "native-image")); len(got) != 1 {
+				t.Errorf("GraalVMs in jk's store: %v, want one", got)
+			}
+		})
+	}
+	for name, graal := range map[string]string{
+		"a version not in the catalog": `{ vendor = "graalvm-ce", version = "25.0.99", required = true }`,
+		"a vendor not in the catalog":  `{ vendor = "liberica-nik", version = "25", required = true }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := javaEnv(t)
+			dir := nativeOn(t, "\n[java.native]\ngraal = "+graal+"\n")
+			r := e.run(dir, []string{"GRAALVM_HOME="}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "native")
+			if r.code == 0 || !strings.Contains(r.String(), "GRAALVM_HOME") {
+				t.Errorf("want a failure naming the remedy: %s", r)
+			}
+			if ran := stepStatuses(t, r.stdout); len(ran) > 0 {
+				t.Errorf("steps ran before the failure: %v", ran)
+			}
+			t.Log(r)
+		})
 	}
 }
 

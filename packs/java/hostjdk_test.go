@@ -38,7 +38,15 @@ const (
 )
 
 // The platforms jk is released for; Temurin ships no windows-arm64 build of every line.
-var hostJDKPlatforms = []string{"darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64"}
+var hostJDKPlatforms = []string{"darwin-amd64", "darwin-arm64", "linux-amd64", "linux-amd64-musl", "linux-arm64", "linux-arm64-musl", "windows-amd64"}
+
+// platformKey is p as hostJDKPlatforms names it: a Linux build is glibc's unless it says musl.
+func platformKey(p protocol.Platform) string {
+	if p.Libc == "musl" {
+		return p.OS + "-" + p.Arch + "-musl"
+	}
+	return p.OS + "-" + p.Arch
+}
 
 // hostLaunch is pack.json's host table, as far as the table needs it (pack.json is read without
 // describe.json, which only an assembled pack has).
@@ -82,7 +90,7 @@ func TestHostJDKTable(t *testing.T) {
 	var got []string
 	version := ""
 	for _, e := range h.Entries {
-		key := e.Platform.OS + "-" + e.Platform.Arch
+		key := platformKey(e.Platform)
 		got = append(got, key)
 		if version == "" {
 			version = e.Version
@@ -96,8 +104,9 @@ func TestHostJDKTable(t *testing.T) {
 			t.Errorf("%s: homeSubdir %q", key, e.HomeSubdir)
 		case (e.Platform.OS == "windows") != (e.Archive == "zip"):
 			t.Errorf("%s: archive %q", key, e.Archive)
-		case e.Platform.OS == "linux" && e.Platform.Libc != "gnu":
-			t.Errorf("%s: libc %q, want gnu (Temurin's Linux builds need glibc)", key, e.Platform.Libc)
+		case e.Platform.OS == "linux" && (e.Platform.Libc == "musl") != strings.Contains(e.URL, "alpine-linux"),
+			e.Platform.OS == "linux" && e.Platform.Libc != "gnu" && e.Platform.Libc != "musl":
+			t.Errorf("%s: libc %q of %s, want musl for the Alpine build, else gnu", key, e.Platform.Libc, e.URL)
 		case e.SizeBytes <= 0 || strings.Contains(e.URL, "://"):
 			t.Errorf("%s: size %d, url %q (want a size and a url relative to baseUrl)", key, e.SizeBytes, e.URL)
 		}
@@ -107,10 +116,14 @@ func TestHostJDKTable(t *testing.T) {
 		t.Errorf("platforms %v, want %v", got, hostJDKPlatforms)
 	}
 	// The mirror variable replaces the base, and nothing else.
-	for _, e := range h.Resolved(func(string) string { return "http://127.0.0.1:1/m/" }) {
-		if !strings.HasPrefix(e.URL, "http://127.0.0.1:1/m/jdk-") {
-			t.Errorf("mirrored url %s", e.URL)
+	mirror := func(string) (string, bool) { return "http://127.0.0.1:1/m/", true }
+	for _, e := range h.Resolved() {
+		if u := h.Mirrored(e.URL, mirror); !strings.HasPrefix(u, "http://127.0.0.1:1/m/jdk-") {
+			t.Errorf("mirrored url %s", u)
 		}
+	}
+	if other := h.BaseURL + "jdk-25.0.1%2B8/other.tar.gz"; h.Mirrored(other, mirror) != other {
+		t.Errorf("%s, which the table does not list, is taken from the mirror", other)
 	}
 	if os.Getenv("JK_E2E_NETWORK") == "1" {
 		checkHostJDKUpstream(t, h)
@@ -165,27 +178,31 @@ func getJSON(t *testing.T, u string, v any) {
 // entriesFrom turns Adoptium's assets of one release into the table's entries.
 func entriesFrom(t *testing.T, line int, assets []adoptiumAsset) []protocol.ToolchainCatalogEntry {
 	t.Helper()
-	goos := map[string]string{"linux": "linux", "mac": "darwin", "windows": "windows"}
+	goos := map[string]string{"linux": "linux", "alpine-linux": "linux", "mac": "darwin", "windows": "windows"}
 	goarch := map[string]string{"x64": "amd64", "aarch64": "arm64"}
 	base := fmt.Sprintf(temurinBase, line)
 	var out []protocol.ToolchainCatalogEntry
 	for _, a := range assets {
 		b := a.Binary
 		gos, arch := goos[b.OS], goarch[b.Architecture]
-		if gos == "" || arch == "" || b.ImageType != "jdk" || !slices.Contains(hostJDKPlatforms, gos+"-"+arch) {
+		plat := protocol.Platform{OS: gos, Arch: arch}
+		switch b.OS {
+		case "linux":
+			plat.Libc = "gnu"
+		case "alpine-linux":
+			plat.Libc = "musl"
+		}
+		if gos == "" || arch == "" || b.ImageType != "jdk" || !slices.Contains(hostJDKPlatforms, platformKey(plat)) {
 			continue
 		}
 		// The installed version is the runtime's (JAVA_RUNTIME_VERSION up to the build: 25.0.5.1),
 		// as the feed and discovery read it.
 		v, _, _ := strings.Cut(a.Version.OpenJDKVersion, "+")
-		e := protocol.ToolchainCatalogEntry{Vendor: "temurin", Version: v, Platform: protocol.Platform{OS: gos, Arch: arch},
+		e := protocol.ToolchainCatalogEntry{Vendor: "temurin", Version: v, Platform: plat,
 			URL: strings.TrimPrefix(b.Package.Link, base), SHA256: strings.ToLower(b.Package.Checksum),
 			SizeBytes: b.Package.Size, Archive: "tar.gz", StripComponents: 1}
 		if !strings.HasPrefix(b.Package.Link, base) {
 			t.Fatalf("%s is not under %s", b.Package.Link, base)
-		}
-		if gos == "linux" {
-			e.Platform.Libc = "gnu"
 		}
 		if gos == "windows" {
 			e.Archive = "zip"
@@ -196,7 +213,7 @@ func entriesFrom(t *testing.T, line int, assets []adoptiumAsset) []protocol.Tool
 		out = append(out, e)
 	}
 	slices.SortFunc(out, func(a, b protocol.ToolchainCatalogEntry) int {
-		return strings.Compare(a.Platform.OS+a.Platform.Arch, b.Platform.OS+b.Platform.Arch)
+		return strings.Compare(platformKey(a.Platform), platformKey(b.Platform))
 	})
 	return out
 }

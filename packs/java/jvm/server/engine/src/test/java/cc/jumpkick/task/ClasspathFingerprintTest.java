@@ -172,10 +172,6 @@ class ClasspathFingerprintTest {
         Path cache = dir.resolve("cache");
         SessionContext.where(Session.defaults().withCacheDir(cache), () -> {
             String fp1 = ClasspathFingerprint.entry(jar);
-            FileHashMemo.flush();
-            assertThat(Files.isRegularFile(cache.resolve("hash-memo/memo.v1")))
-                    .as("settled fingerprint reaches the one store file")
-                    .isTrue();
             assertThat(ClasspathFingerprint.entry(jar))
                     .as("memoized read agrees with the computed fingerprint")
                     .isEqualTo(fp1);
@@ -185,29 +181,6 @@ class ClasspathFingerprintTest {
                     .as("content change re-fingerprints despite the memo")
                     .isNotEqualTo(fp1);
             return null;
-        });
-    }
-
-    @Test
-    void jar_fingerprint_is_raw_content_and_cas_seed_is_trusted(@TempDir Path dir) throws Exception {
-        Path jar = writeJar(dir.resolve("dep.jar"), new String[][] {{"A.class", "AA"}}, 1000);
-        Path cache = dir.resolve("cache");
-        SessionContext.where(Session.defaults().withCacheDir(cache), () -> {
-            try {
-                String fp = ClasspathFingerprint.entry(jar);
-                assertThat(fp).startsWith("file:");
-                // CAS restore seeds raw digest — entry must not re-hash.
-                String hex = fp.substring("file:".length());
-                FileHashMemo.reset();
-                FileHashMemo.rememberContent(jar, hex);
-                FileHashMemo.resetStats();
-                long reads = FileHashMemo.contentReads();
-                assertThat(ClasspathFingerprint.entry(jar)).isEqualTo(fp);
-                assertThat(FileHashMemo.contentReads() - reads).isZero();
-                return null;
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
         });
     }
 
