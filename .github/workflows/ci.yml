@@ -309,7 +309,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -339,6 +339,18 @@ jobs:
         run: |
           TMPDIR="$RUNNER_TEMP" go test ./e2e -run '^TestMaven' -count=1 -v -timeout 25m | tee "$RUNNER_TEMP/maven.log"
           grep -q -- '--- PASS: TestMavenReactor' "$RUNNER_TEMP/maven.log"
+      # Of the Java end-to-end tests, what depends on the OS and no other job here shows: a Java member
+      # reaching a Node front end, the guard over both, and Node's own archive for this OS downloaded
+      # and run. The whole set stays on Linux: it is 55 minutes there in four parts (727 to 1,080 s
+      # each) and longer on these runners, macOS's are the ones GitHub runs out of, and CI stays light.
+      - name: The front ends, the guard over them and a downloaded Node
+        shell: bash
+        env:
+          JK_E2E_NETWORK: "1"
+        run: |
+          tests="TestNodeFrontEnd TestJavaGuardWholeWorkspace TestNodeDownloaded"
+          TMPDIR="$RUNNER_TEMP" go test ./e2e -run "^(${tests// /|})\$" -count=1 -v -timeout 15m | tee "$RUNNER_TEMP/front.log"
+          for t in $tests; do grep -q -- "--- PASS: $t " "$RUNNER_TEMP/front.log" || { echo "$t did not pass"; exit 1; }; done
       # Go's and Node's run in the Windows end-to-end job, which has no Java pack.
       - name: A Java build opens no console window
         if: runner.os == 'Windows'
@@ -474,6 +486,14 @@ jobs:
       - name: Unit tests without -short
         shell: bash
         run: scripts/ci/units.sh
+      # The largest tree there is to compare on (7,500 files), left out of every other run of the test
+      # for its two minutes on a workstation.
+      - name: The graph on disk answers as the one in memory, on the Java tree
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          JK_GRAPHSVC_EQUAL="$PWD/packs/java/jvm" go test ./internal/graphsvc -run '^TestAnswersEqualOnTree$/^tree1$' -count=1 -v -timeout 20m | tee "$RUNNER_TEMP/equal.log"
+          grep -q -- '--- PASS: TestAnswersEqualOnTree/tree1' "$RUNNER_TEMP/equal.log"
 
   # What jk is made of (scripts/ci/depwatch.sh): known vulnerabilities in the source, the last release
   # and every locked package, and the versions behind the latest stable, in one report (the run's
