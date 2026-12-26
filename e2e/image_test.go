@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -93,10 +95,11 @@ func unpack(t *testing.T, archive string) builtImage {
 	return img
 }
 
-// answers starts a server of the image's own files as the image would (argv its entrypoint, in the
-// image's directory and environment), and returns what it answers for /. It is not a container: a
-// program that needs the image's root is not shown to run by it.
-func answers(t *testing.T, img builtImage, argv ...string) string {
+// serve starts a server of the image's own files as the image would (argv its entrypoint, in the
+// image's directory and environment, vars over it), and returns where it listens and what stops it
+// before the test's end does. It is not a container: a program that needs the image's root is not
+// shown to run by it.
+func serve(t *testing.T, img builtImage, vars []string, argv ...string) (url string, stop func()) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -106,24 +109,42 @@ func answers(t *testing.T, img builtImage, argv ...string) string {
 	_ = l.Close()
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = filepath.Join(img.dir, filepath.FromSlash(img.Config.WorkingDir))
-	cmd.Env = append(slices.Clone(img.Config.Env), "PORT="+port, "HOSTNAME=127.0.0.1", "NITRO_HOST=127.0.0.1", "HOST=127.0.0.1", "NITRO_PORT="+port)
+	cmd.Env = append(append(slices.Clone(img.Config.Env), "PORT="+port, "HOSTNAME=127.0.0.1", "NITRO_HOST=127.0.0.1", "HOST=127.0.0.1", "NITRO_PORT="+port), vars...)
+	if runtime.GOOS == "windows" { // no socket opens without it
+		cmd.Env = append(cmd.Env, "SystemRoot="+os.Getenv("SystemRoot"))
+	}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	stop = sync.OnceFunc(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	t.Cleanup(stop)
 	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		resp, err := http.Get("http://127.0.0.1:" + port + "/")
-		if err != nil {
-			continue
+		c, err := net.Dial("tcp", "127.0.0.1:"+port)
+		if err == nil {
+			_ = c.Close()
+			return "http://127.0.0.1:" + port, stop
 		}
-		b, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		return string(b)
 	}
-	t.Fatalf("%v answered nothing:\n%s", argv, out.String())
-	return ""
+	stop()
+	t.Fatalf("%v listens nowhere:\n%s", argv, out.String())
+	return "", stop
+}
+
+// answer is what url answers.
+func answer(t *testing.T, url string) string {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // said are the images a run's events tell of, by name: the digest and where each went.
@@ -228,9 +249,11 @@ func TestImages(t *testing.T) {
 	program := filepath.Join(shop.dir, filepath.FromSlash(shop.Config.Entrypoint[0]))
 	runs := runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 	if runs {
-		if got := answers(t, shop, program); got != "hi <p>hello</p>\n" {
+		url, stop := serve(t, shop, nil, program)
+		if got := answer(t, url+"/"); got != "hi <p>hello</p>\n" {
 			t.Errorf("the Go image answers %q", got)
 		}
+		stop()
 	} else if b, _ := os.ReadFile(program); !bytes.HasPrefix(b, []byte("\x7fELF")) || !bytes.Contains(b, []byte("<p>hello</p>")) {
 		t.Error("the Go image's program is no Linux program with the front end in it")
 	}
@@ -238,9 +261,14 @@ func TestImages(t *testing.T) {
 	if api.Config.User != "65532" || !slices.Contains(api.Config.Env, "NODE_ENV=production") || api.Config.ExposedPorts["3000/tcp"] == nil || api.Config.Entrypoint[1] != "/app/server/index.mjs" {
 		t.Errorf("the Node image: %+v", api.Config)
 	}
-	if got := answers(t, api, node, filepath.Join(api.dir, "app/server/index.mjs")); got != "api production" {
+	url, stop := serve(t, api, nil, node, filepath.Join(api.dir, "app/server/index.mjs"))
+	if got := answer(t, url+"/"); got != "api production" {
 		t.Errorf("the Node image answers %q", got)
 	}
+	stop()
+
+	// The same on every machine with one Go release and one major version of Node: compare runs by these.
+	t.Logf("the images' digests: shop %s, api %s", made["shop"].Digest, made["api"].Digest)
 
 	// Another checkout, another home, another day's file times: the same images.
 	e2 := e.sub(t)
@@ -310,6 +338,83 @@ func TestImages(t *testing.T) {
 	writeFile(t, apiToml, "name = \"api\"\n\n[image]\nbase = \""+reg.host()+"/e2e/other:1\"\n")
 	if r = e.jk(dir, "--offline", "image", "-m", "api", "--tarball", out); r.code == 0 || !strings.Contains(r.String(), "is not held and this run is offline") {
 		t.Errorf("offline with a base not held: %s", r)
+	}
+}
+
+// TestImagePairs is one jk image over a workspace of two backends and two front ends
+// (testdata/imagepairs): Go and Java, each with a static front end and with a Node server, as two
+// images; and the static front end inside each backend's image. scripts/image-pairs.sh runs the same
+// workspace in containers, over the default bases.
+func TestImagePairs(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node on PATH")
+	}
+	e := javaEnv(t)
+	reg := newOCIRegistry(t)
+	reg.seedBase(t, "e2e/base", "1")
+	dir := filepath.Join(t.TempDir(), "pairs")
+	copyTree(t, filepath.Join("testdata", "imagepairs"), dir)
+	for _, m := range []string{"", "web/site", "web/server", "java/api", "java/shop"} {
+		p := filepath.Join(dir, filepath.FromSlash(m), "jk.toml")
+		b, _ := os.ReadFile(p)
+		writeFile(t, p, string(b)+"\n[image]\nbase = \""+reg.host()+"/e2e/base:1\"\n")
+	}
+	out := t.TempDir()
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "image", "--tarball", out)
+	if r.code != 0 {
+		t.Fatalf("jk image: %s", r)
+	}
+	imgs := map[string]builtImage{}
+	for n := range saidImages(t, r) {
+		imgs[n] = unpack(t, filepath.Join(out, n+".tar"))
+	}
+	if got, want := slices.Sorted(maps.Keys(imgs)), []string{"api", "java-api", "java-shop", "server", "shop", "site"}; !slices.Equal(got, want) {
+		t.Fatalf("images of %v, want %v: %s", got, want, r)
+	}
+
+	// The static front end alone: nginx's files, which hand /api/ to the host "api".
+	page, err := os.ReadFile(filepath.Join(imgs["site"].dir, "usr/share/nginx/html/index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := os.ReadFile(filepath.Join(imgs["site"].dir, "etc/nginx/site.d/api.conf"))
+	if err != nil || !strings.Contains(string(proxy), "proxy_pass http://api:8080") {
+		t.Errorf("the site's way to its backend: %v %s", err, proxy)
+	}
+
+	java := filepath.Join(jdkHome(), "bin", exe("java"))
+	run := func(name string, vars ...string) string {
+		img := imgs[name]
+		argv := slices.Clone(img.Config.Entrypoint)
+		switch argv[0] {
+		case "java":
+			argv[0] = java
+		default:
+			if name == "server" {
+				argv = []string{node, filepath.Join(img.dir, filepath.FromSlash(argv[len(argv)-1]))}
+			} else {
+				argv[0] = filepath.Join(img.dir, filepath.FromSlash(argv[0]))
+			}
+		}
+		url, _ := serve(t, img, vars, argv...)
+		return url
+	}
+	for backend, c := range map[string]struct{ api, shop string }{"Go": {"api", "shop"}, "Java": {"java-api", "java-shop"}} {
+		if backend == "Go" && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") {
+			continue // the image's program is of linux/amd64
+		}
+		api := run(c.api)
+		if got := answer(t, run("server", "API_URL="+api)+"/"); got != "<p>the shop: hello from "+backend+"</p>\n" {
+			t.Errorf("the Node server before the %s backend answers %q", backend, got)
+		}
+		shop := run(c.shop)
+		if got := answer(t, shop+"/"); got != string(page) {
+			t.Errorf("the %s backend's own front end: %q", backend, got)
+		}
+		if got := answer(t, shop+"/api/hello"); got != "hello from "+backend {
+			t.Errorf("the %s backend behind its own front end: %q", backend, got)
+		}
 	}
 }
 

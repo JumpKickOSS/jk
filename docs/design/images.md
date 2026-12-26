@@ -51,7 +51,8 @@ from the plan's edges, so no pack knows about another. A library gets none.
 
 ## Reproducible
 
-The same inputs give the same digest on any machine:
+The same inputs give the same digest on any machine. A Go release and a major version of Node are inputs:
+`toolchain` in `go.mod` holds every machine to one Go.
 
 - Entries are sorted; owner 0:0; mode 0755 for a directory, for a file that starts with `#!` or an
   ELF header, else 0644. The mode comes from the content because Windows has no executable bit.
