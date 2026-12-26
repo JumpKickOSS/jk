@@ -69,9 +69,10 @@ const wholeAttempts = 10
 // with every core busy, a file whose parse fits its limit is read whole (and is neither partial
 // nor stopped); one whose parse does not is still stopped.
 func TestLimitIsTheParsesCPUTime(t *testing.T) {
-	// Some 100 ms of CPU on a 2026 desktop core: a quarter of it must be more than one of Windows's
-	// clock ticks (15.6 ms), which is all its clock can tell apart.
-	methods := 2500
+	// Some 350 ms of CPU on a 2026 desktop core, a quarter of it the parse the limit is for and the
+	// rest the reading of its tree: a twelfth is a third of the parse, and still more than one of
+	// Windows's clock ticks (15.6 ms), which is all its clock can tell apart.
+	methods := 7500
 	if raceEnabled {
 		methods = 300 // the race detector parses some fifteen times slower
 	}
@@ -90,7 +91,7 @@ func TestLimitIsTheParsesCPUTime(t *testing.T) {
 		whole bool
 	}{
 		{"fits its limit", 3 * c, true},
-		{"past its limit", c / 4, false},
+		{"past its limit", c / 12, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			x := NewJava(Options{Deadline: tt.limit}).(*extractor)
