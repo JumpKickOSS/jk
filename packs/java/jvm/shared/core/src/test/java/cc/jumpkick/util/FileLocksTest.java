@@ -61,7 +61,8 @@ class FileLocksTest {
 
     /**
      * Four threads take one file in turn while this thread drops idle entries as fast as it can, so
-     * the file's entry is retired and made again between takes. No two bodies ever overlap.
+     * the file's entry is retired and made again between takes. No two bodies ever overlap. On a
+     * busy machine the takers can be done before this thread has run: they go on until it dropped one.
      */
     @Test
     void a_file_stays_exclusive_while_entries_are_dropped_around_it(@TempDir Path dir) throws Exception {
@@ -70,10 +71,12 @@ class FileLocksTest {
         AtomicInteger most = new AtomicInteger();
         Queue<Throwable> failures = new ConcurrentLinkedQueue<>();
         List<Thread> takers = new ArrayList<>();
+        AtomicInteger retired = new AtomicInteger();
+        long giveUp = System.nanoTime() + Duration.ofSeconds(30).toNanos();
         for (int t = 0; t < 4; t++) {
             takers.add(Thread.ofPlatform().start(() -> {
                 try {
-                    for (int i = 0; i < 300; i++) {
+                    for (int i = 0; i < 300 || (retired.get() == 0 && System.nanoTime() < giveUp); i++) {
                         FileLocks.withLock(hot, () -> {
                             most.accumulateAndGet(inside.incrementAndGet(), Math::max);
                             Thread.yield();
@@ -85,12 +88,11 @@ class FileLocksTest {
                 }
             }));
         }
-        int retired = 0;
         while (takers.stream().anyMatch(Thread::isAlive)) {
-            retired += FileLocks.dropIdle();
+            retired.addAndGet(FileLocks.dropIdle());
             Thread.yield();
         }
-        assertThat(retired).as("entries retired while the takers ran").isPositive();
+        assertThat(retired.get()).as("entries retired while the takers ran").isPositive();
         for (Thread t : takers) assertThat(t.join(Duration.ofSeconds(10))).isTrue();
 
         assertThat(failures).as("takers that failed").isEmpty();
