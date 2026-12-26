@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -417,6 +418,51 @@ func TestExtractHostFirst(t *testing.T) {
 		if !bytes.Equal(fb[f], b) {
 			t.Errorf("%s: the full answer after a host-only one differs from a cold one", f)
 		}
+	}
+}
+
+// What a member keeps from pass to pass (jkd keeps one per workspace, whether its graph is loaded or
+// not) holds none of the export data it was read from: a name cut out of a file's text would hold
+// all of it.
+func TestAMemberKeepsNoExportData(t *testing.T) {
+	goBin := needGo(t)
+	root := t.TempDir()
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/keeps\n\ngo 1.21\n")
+	write("a.go", "package keeps\n\nimport \"net/http\"\n\n// H answers.\ntype H struct{ http.ResponseWriter }\n\nfunc (H) ServeHTTP(http.ResponseWriter, *http.Request) {}\n")
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root, Platforms: []string{}}
+	if _, err := m.ExtractHost(context.Background(), []string{"a.go"}); err != nil {
+		t.Fatal(err)
+	}
+	m.cmu.Lock()
+	warming := slices.Collect(maps.Values(m.warming))
+	m.cmu.Unlock()
+	for _, w := range warming {
+		<-w
+	}
+	live := func() uint64 {
+		runtime.GC()
+		runtime.GC()
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		return ms.HeapAlloc
+	}
+	with := live()
+	n := len(m.cache)
+	m.cache = nil
+	without := live()
+	runtime.KeepAlive(m)
+	held := int64(with) - int64(without)
+	t.Logf("%d packages' summaries hold %d KiB", n, held>>10)
+	if n < 20 {
+		t.Fatalf("%d packages kept: net/http's dependencies are not among them", n)
+	}
+	if held > 512<<10 { // 68 KiB with copies, 1,456 without
+		t.Errorf("a member's summaries of %d packages hold %d KiB", n, held>>10)
 	}
 }
 
