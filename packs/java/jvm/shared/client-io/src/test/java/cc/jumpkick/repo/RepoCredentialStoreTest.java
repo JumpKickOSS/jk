@@ -10,6 +10,7 @@ import cc.jumpkick.changes.ChangeActor;
 import cc.jumpkick.changes.ChangeJournal;
 import cc.jumpkick.config.Request;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.secret.FakeKeychain;
 import cc.jumpkick.secret.SecretBackendException;
 import cc.jumpkick.secret.SecretVault;
@@ -80,7 +81,7 @@ class RepoCredentialStoreTest {
     /** A file whose first line carries no origin reads back with none rather than not at all. */
     @Test
     void a_file_without_an_origin_reads_back_with_none(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("legacy"), "bearer\nold-token\n");
+        OwnerOnlyFiles.write(dir, dir.resolve("legacy"), "bearer\nold-token\n");
         assertThat(new RepoCredentialStore(dir).read("legacy"))
                 .contains(new RepoCredentialStore.Entry(new RepoCredential.Bearer("old-token"), List.of()));
     }
@@ -111,6 +112,29 @@ class RepoCredentialStoreTest {
         PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class);
         assumeTrue(posix != null, "POSIX-only assertion");
         assertThat(Files.getPosixFilePermissions(file)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+    }
+
+    @Test
+    void a_login_other_users_can_read_is_not_used(@TempDir Path dir) throws Exception {
+        var store = new RepoCredentialStore(dir);
+        store.write("corp", new RepoCredential.Bearer("tok"), List.of(NEXUS));
+        Path file = dir.resolve("corp");
+        assumeTrue(
+                Files.getFileAttributeView(file, PosixFileAttributeView.class) != null, "file modes are POSIX's alone");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+        assertThatThrownBy(() -> store.read("corp"))
+                .hasMessageContaining(file.toString())
+                .hasMessageContaining("chmod 600")
+                .hasMessageNotContaining("tok");
+    }
+
+    @Test
+    void a_url_with_no_host_is_named_without_its_login() {
+        URI underscore = URI.create("https://alice:made-up@my_repo.corp.example/m2");
+        assertThatThrownBy(() -> RepoCredentialStore.originOf(underscore))
+                .hasMessageContaining("my_repo.corp.example")
+                .hasMessageNotContaining("made-up")
+                .hasMessageNotContaining("alice");
     }
 
     private static SecretVault keychainVault(FakeKeychain keychain) {

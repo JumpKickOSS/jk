@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.jsonl.Jsonl;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.plugin.protocol.StepLogins;
 import java.io.IOException;
 import java.net.URI;
@@ -122,7 +124,16 @@ final class RepositoryLogins {
             } catch (IllegalArgumentException e) {
                 continue;
             }
-            RepoCredential found = login.apply(id, u);
+            RepoCredential found;
+            try {
+                found = login.apply(id, u);
+            } catch (RuntimeException unresolved) {
+                // The repository is asked without it; its 401 alone would not say why.
+                RunNotices.warnOnce(
+                        "repo-credential-unread:" + id + " " + url,
+                        () -> "jk: warning: " + id + ": no login sent: " + unresolved.getMessage());
+                continue;
+            }
             if (found.isAnonymous()) found = hostLogin(JkDirs.creds(), u);
             switch (found) {
                 case RepoCredential.Basic b -> out.put(id + "\n" + url, new String[] {b.username(), b.password()});
@@ -150,11 +161,13 @@ final class RepositoryLogins {
             List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
             if (lines.isEmpty()) return RepoCredential.ANONYMOUS;
             String[] head = lines.getFirst().strip().split("\\s+");
-            List<String> origins = new ArrayList<>();
-            for (int i = 1; i < head.length; i++) origins.add(origin(URI.create(head[i])));
-            if (origins.contains("keychain")) return RepoCredential.ANONYMOUS;
-            if (origins.isEmpty()) origins.add(origin(URI.create("https://" + url.getRawAuthority())));
-            if (!origins.contains(origin(url))) return RepoCredential.ANONYMOUS;
+            List<URI> origins = new ArrayList<>();
+            for (int i = 1; i < head.length; i++) {
+                if (head[i].equals("keychain")) return RepoCredential.ANONYMOUS;
+                origins.add(URI.create(head[i]));
+            }
+            if (origins.isEmpty()) origins.add(URI.create("https://" + url.getRawAuthority()));
+            if (origins.stream().noneMatch(o -> RepositorySpec.sameOrigin(o, url))) return RepoCredential.ANONYMOUS;
             String first = lines.size() > 1 ? lines.get(1).strip() : "";
             if (head[0].equals("bearer") && !first.isEmpty()) return new RepoCredential.Bearer(first);
             if (head[0].equals("basic") && !first.isEmpty()) {
@@ -165,15 +178,6 @@ final class RepositoryLogins {
                     + unreadable.getClass().getSimpleName());
         }
         return RepoCredential.ANONYMOUS;
-    }
-
-    /** {@code scheme://host[:port]}, lower-cased, the default port left out. */
-    private static String origin(URI u) {
-        if (u.getHost() == null) return String.valueOf(u);
-        String scheme = String.valueOf(u.getScheme()).toLowerCase(Locale.ROOT);
-        int port = u.getPort();
-        boolean dflt = port < 0 || (scheme.equals("https") && port == 443) || (scheme.equals("http") && port == 80);
-        return scheme + "://" + u.getHost().toLowerCase(Locale.ROOT) + (dflt ? "" : ":" + port);
     }
 
     /** Whether only its owner may read {@code file} (always, where the file system keeps no POSIX modes). */
