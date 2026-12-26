@@ -227,14 +227,6 @@ public final class ChildEnv {
     }
 
     /**
-     * Has {@code sink} hear of every process code of {@code code} starts through {@link #start}, on
-     * this thread and on the threads started from it, until the returned {@link Tracking} is closed.
-     */
-    public static Tracking track(ClassLoader code, Consumer<Process> sink) {
-        return track(code, sink, 0);
-    }
-
-    /**
      * As {@link #track(ClassLoader, Consumer)}, the processes the work starts leased {@code
      * memoryBytes} together ({@link #toolMemory}; 0 for unknown).
      */

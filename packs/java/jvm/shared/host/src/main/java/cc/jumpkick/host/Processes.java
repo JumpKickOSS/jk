@@ -113,24 +113,6 @@ public final class Processes {
     }
 
     /**
-     * {@code command}'s raw output (stderr merged) when it exits 0 within {@code timeout}, for a
-     * child whose output is not UTF-8; {@code null} on every failure, as {@link #outputIfOk}.
-     */
-    public static byte @Nullable [] bytesIfOk(List<String> command, Duration timeout) {
-        try {
-            Ran ran = run(
-                    ChildEnv.start(new ProcessBuilder(command).redirectErrorStream(true)),
-                    null,
-                    timeout,
-                    Integer.MAX_VALUE,
-                    false);
-            return ran.timedOut() || ran.exit() != 0 ? null : ran.out().bytes();
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
-    }
-
-    /**
      * {@code command}'s output (stderr merged) when it exits 0 within {@code timeout}; {@code null}
      * when it cannot start, exits non-zero, times out or the caller is interrupted. For a probe
      * whose every failure means "no answer".

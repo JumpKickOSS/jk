@@ -86,16 +86,6 @@ public final class DomXml {
         return parse(source);
     }
 
-    /** An empty document to build a DOM in — the write side of the same owner. */
-    public static Document newDocument() {
-        DocumentBuilder builder = take();
-        try {
-            return builder.newDocument();
-        } finally {
-            give(builder);
-        }
-    }
-
     /** The trimmed text of the first direct child element named {@code tagName}, or {@code null}. */
     public static @Nullable String childText(@Nullable Element parent, String tagName) {
         Element child = childElement(parent, tagName);

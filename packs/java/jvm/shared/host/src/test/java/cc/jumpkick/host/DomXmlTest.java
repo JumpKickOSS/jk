@@ -152,14 +152,6 @@ class DomXmlTest {
     }
 
     @Test
-    void new_document_builds_a_dom_to_write() {
-        var doc = DomXml.newDocument();
-        var root = doc.createElement("resources");
-        doc.appendChild(root);
-        assertThat(doc.getDocumentElement().getTagName()).isEqualTo("resources");
-    }
-
-    @Test
     void child_navigation_reads_direct_children_only() throws Exception {
         var doc = DomXml.parse("""
                 <project>

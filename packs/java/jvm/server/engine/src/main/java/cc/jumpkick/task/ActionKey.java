@@ -85,8 +85,7 @@ public final class ActionKey {
 
     /**
      * The incremental compiler state dir for {@code base} writing {@code outputDir}, under {@code
-     * incrementalRoot} ({@code ActionTree.INCREMENTAL_JAVA} or {@code INCREMENTAL_KOTLIN} under the
-     * actions tree): {@code <base>@<checkoutTag>}. Per checkout, unlike the task pointer.
+     * incrementalRoot}: {@code <base>@<checkoutTag>}. Per checkout, unlike the task pointer.
      */
     public static Path stateDir(Path incrementalRoot, String base, @Nullable Path outputDir) {
         return incrementalRoot.resolve(base + "@" + checkoutTag(outputDir));

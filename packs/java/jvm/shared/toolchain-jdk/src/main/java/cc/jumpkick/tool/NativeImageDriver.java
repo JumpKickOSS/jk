@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.tool;
 
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
-import cc.jumpkick.host.Forks;
 import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.SearchPath;
@@ -151,7 +151,7 @@ public final class NativeImageDriver {
             ProcessBuilder pb = new ProcessBuilder(command);
             sizeBuilderFromOwnLimit(pb.environment());
             if (request.workingDir() != null) pb.directory(request.workingDir().toFile());
-            Process process = Forks.start(pb);
+            Process process = ChildEnv.start(pb);
             if (listener != null) listener.onStarted(process.pid());
             try {
                 Thread fwdOut = forwardStdout(process.getInputStream(), listener, sink);

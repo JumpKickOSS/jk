@@ -1089,10 +1089,6 @@ in     = "cc.jumpkick.http.StalledBodyGuard#watchdog"
 reason = "one watchdog thread for every download body; it only closes a stalled stream"
 
 [[guards.request-thread-carries-session.allow]]
-in     = "cc.jumpkick.jsonl.BoundedLineReader#watchdog"
-reason = "one watchdog thread for every protocol stream; it only closes an idle one"
-
-[[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.host.Processes$Drain#<init>"
 reason = "byte pump for a child's output"
 
@@ -1479,10 +1475,6 @@ in     = "cc.jumpkick.version.Versions#PARSED"
 reason = "content-keyed: a parsed version by its text; dropped whole past 16384, and the idle trim empties it"
 
 [[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.host.Forks#opener"
-reason = "seam: starts the process in production; the engine installs its worker starter once"
-
-[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.host.HeldOpen#installed"
 reason = "seam: names another program in a client; the engine installs the release of its own workers once"
 
@@ -1723,10 +1715,6 @@ reason = "the tree-delete pool, sized to the filesystem rather than the cores; i
 [[guards.executors-through-jkthreads.allow]]
 in     = "cc.jumpkick.http.StalledBodyGuard"
 reason = "one watchdog thread for every download body; it only closes a stalled stream"
-
-[[guards.executors-through-jkthreads.allow]]
-in     = "cc.jumpkick.jsonl.BoundedLineReader"
-reason = "one watchdog thread for every protocol stream; it only closes an idle one"
 
 
 # <javaHome>/bin/java written by hand drops the .exe Windows needs, and the fork is dead there.

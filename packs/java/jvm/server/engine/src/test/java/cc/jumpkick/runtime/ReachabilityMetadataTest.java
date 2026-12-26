@@ -4,7 +4,6 @@ package cc.jumpkick.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
-import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.http.Http;
@@ -84,9 +83,9 @@ class ReachabilityMetadataTest {
 
         // A nuke: the whole cache root, exactly as CacheCommand.removeCacheRoot leaves it.
         Path extracted = ReachabilityMetadata.repositoryRoot(f.store, pinned);
-        assertThat(CacheTree.cachedUnder(f.cache))
-                .as("no cache tier may contain the extracted repository")
-                .noneMatch(extracted::startsWith);
+        assertThat(extracted.startsWith(f.cache))
+                .as("the cache does not contain the extracted repository")
+                .isFalse();
         PathUtil.deleteRecursively(f.cache);
         // …and the remote is gone too, so anything that re-resolves fails rather than silently
         // re-fetching.
