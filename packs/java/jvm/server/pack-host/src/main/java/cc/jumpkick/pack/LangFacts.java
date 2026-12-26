@@ -81,14 +81,21 @@ import org.objectweb.asm.tree.MethodNode;
  * <p>A constant of another class (Java's {@code static final}) that either language copies is found by
  * the source's names ({@link LangConstants}).
  *
- * <p>Not read: Groovy's legacy call-site arrays (pre-indy), dynamic property access.
+ * <p>A lambda handed to an inline function that keeps it ({@code sortedBy { it.name }}) is compiled
+ * into a copy of that function's own class ({@link LangCopies}), whose lines only its source map
+ * places ({@link LangSmap}). A use there that nothing places is a lead on its caller's name.
+ *
+ * <p>Dynamic Groovy's property reads and writes are {@link LangGroovyProperties}'.
+ *
+ * <p>Not read: Groovy's legacy call-site arrays (pre-indy), a name computed at run time ({@code
+ * b."$name"}), a map coerced to a class ({@code [code: 'x'] as Part}).
  */
 final class LangFacts {
 
     private LangFacts() {}
 
     /** Changes whenever the facts written for some source change. */
-    static final String VERSION = "4";
+    static final String VERSION = "5";
 
     static final String EXTRACTOR = "jvm-classes";
 
@@ -231,20 +238,15 @@ final class LangFacts {
         }
         nodes.sort((a, b) -> a.name.compareTo(b.name));
         for (ClassNode cn : nodes) classes.learn(cn);
+        LangCopies copies = new LangCopies(nodes);
         for (ClassNode cn : nodes) {
-            if (cn.sourceFile == null) continue;
-            List<LangSource> named = byName.get(cn.sourceFile);
-            if (named == null) continue;
-            String pkg = cn.name.contains("/")
-                    ? cn.name.substring(0, cn.name.lastIndexOf('/')).replace('/', '.')
-                    : "";
-            LangSource src = null;
-            for (LangSource s : named) {
-                if (s.pkg.equals(pkg)) {
-                    src = s;
-                    break;
-                }
+            if (LangCopies.copied(cn.name)) {
+                LangCopies.Caller caller = copies.caller(cn);
+                LangSource src = caller != null ? sourceOf(caller.in(), byName) : anyKotlin(cn, byRel.values());
+                if (src != null) src.copies.put(cn, caller);
+                continue;
             }
+            LangSource src = sourceOf(cn, byName);
             if (src != null) src.classes.add(cn);
         }
         GroovyTypes types = new GroovyTypes(classes, nodes);
@@ -260,6 +262,30 @@ final class LangFacts {
             }
         }
         return out;
+    }
+
+    /** The source a class was compiled from: of its file's name, in its package. */
+    private static @Nullable LangSource sourceOf(ClassNode cn, Map<String, List<LangSource>> byName) {
+        if (cn.sourceFile == null) return null;
+        String pkg = pkgOf(cn);
+        for (LangSource s : byName.getOrDefault(cn.sourceFile, List.of())) if (s.pkg.equals(pkg)) return s;
+        return null;
+    }
+
+    /** Where the uses of a copy whose caller is not known are told: a Kotlin source of its package, else any. */
+    private static @Nullable LangSource anyKotlin(ClassNode copy, Collection<LangSource> sources) {
+        LangSource any = null;
+        for (LangSource s : sources) {
+            if (!s.kotlin) continue;
+            if (s.pkg.equals(pkgOf(copy))) return s;
+            if (any == null) any = s;
+        }
+        return any;
+    }
+
+    private static String pkgOf(ClassNode cn) {
+        int slash = cn.name.lastIndexOf('/');
+        return slash < 0 ? "" : cn.name.substring(0, slash).replace('/', '.');
     }
 
     /** The kind kotlinc wrote in a class's {@code @Metadata} ({@code k}): 0 when it is no Kotlin class. */
@@ -329,7 +355,29 @@ final class LangFacts {
             for (ClassNode cn : named) members(cn);
             for (ClassNode cn : named) codeRefs.code(cn, null);
             for (ClassNode cn : local) codeRefs.code(cn, holderOfLocal(cn));
+            src.copies.forEach((cn, caller) -> {
+                String holder = caller == null ? null : holderOf(caller);
+                Tok at = holder == null ? null : declared.get(holder);
+                codeRefs.copy(cn, holder, at, line -> inlineBody(line, holder));
+            });
             new LangConstants(src, cls).read(codeRefs.holders);
+        }
+
+        /** The declaration whose code asked for a copy. */
+        private @Nullable String holderOf(LangCopies.Caller caller) {
+            if (isLocal(caller.in())) return holderOfLocal(caller.in());
+            if (caller.method() != null) return codeRefs.holderOf(caller.in(), caller.method());
+            return kotlinKind(caller.in()) == 2 ? null : cls.typeId(caller.in().name);
+        }
+
+        /** Whether {@code line} is in the body of an inline function of this source other than {@code holder}: its uses are its own. */
+        private boolean inlineBody(int line, @Nullable String holder) {
+            int at = src.lineStarts[line - 1];
+            for (Map.Entry<String, int[]> e : inlineBodies.entrySet()) {
+                int[] ext = e.getValue();
+                if (at >= ext[0] && at < ext[1] && !e.getKey().equals(holder)) return true;
+            }
+            return false;
         }
 
         private int depth(String name) {
@@ -416,6 +464,8 @@ final class LangFacts {
 
         private final Map<String, Tok> typeToks = new HashMap<>();
         private final Map<String, int[]> extents = new HashMap<>();
+        private final Map<String, Tok> declared = new HashMap<>(); // a declaration's name, by its symbol
+        private final Map<String, int[]> inlineBodies = new HashMap<>(); // the inline functions' extents
 
         private void declareClass(ClassNode cn) {
             int k = kotlinKind(cn);
@@ -658,6 +708,7 @@ final class LangFacts {
                     ? cls.simpleName(cn.name)
                     : jvmNamed != null ? jvmNamed.text() : src.kotlin ? LangCodeRefs.spelled(m.name) : m.name;
             int[] ext = implicit || sub != null ? lineExtent(t) : extentFrom(t);
+            if (!ctor && modified(t, "inline")) inlineBodies.put(sym, ext);
             decl(
                     sym,
                     kind,
@@ -856,6 +907,7 @@ final class LangFacts {
                 @Nullable List<AnnotationNode> visible,
                 @Nullable List<AnnotationNode> invisible,
                 int access) {
+            declared.put(sym, t);
             int xs = Math.min(extent[0], t.start());
             int xe = Math.max(extent[1], t.end());
             JsonFields d = JsonFields.object()
