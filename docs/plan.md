@@ -761,8 +761,8 @@ repository, and one it cannot find again stays in the lock while the resolve fai
 where it looked (ordinary dependencies already behaved so: e2e `TestJavaLockKeepsAVanishedDependency`);
 and a lock that differs only in `generated-by` is left alone. The third, answering an earlier
 release's starter packs from `packs/java/guards/released.txt`, went with branch `compat-purge`
-(below): a starter pack is shipped at this jk's version only. `release.yml`'s build job
-runs alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signing, publish and
+(below): a starter pack is shipped at this jk's version only. `release.yml`'s checks and
+build jobs run alone on `workflow_dispatch` or a `v*-rehearsal*` tag, every upload, signing, publish and
 environment skipped by a condition on the event; untested on GitHub until the first dispatch
 (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main` after the merge).
 

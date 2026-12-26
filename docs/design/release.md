@@ -6,7 +6,7 @@ are done (the key, the GitHub environments and secrets, the public key in the in
 binaries, Authenticode rehearsed on GitHub). `scripts/release/rehearse.sh` runs steps 8–15 here
 against a local file server standing in for jumpkick.build, with a throwaway key, and updates the
 real previous release (its published binary, verified) to the candidate (results in the runbook
-below). The release workflow's build job can be rehearsed on GitHub without publishing
+below). The release workflow's checks and build jobs can be rehearsed on GitHub without publishing
 ("Rehearsing the release workflow"). The Java pack's jars are their own archive, fetched on first use; the plugin SDK
 is published with the release into jumpkick.build/repo; the Homebrew formula and the Scoop manifest
 are generated from the signed `SHA256SUMS` and committed by hand into jk's own tap and bucket
@@ -1132,8 +1132,8 @@ without being read.
 1. **O**: merge this branch to `main`; CI (`ci.yml`) green on the merge.
 2. **O**: the rehearsal, `flock /var/tmp/jkd-heavy.lock env JK_PACK_BUILD_HOME=/var/tmp/<dir>
    scripts/release/rehearse.sh /var/tmp/release-rehearsal <jk-java checkout>` (prints
-   `REHEARSAL PASSED`; removes nothing outside its scratch), and the release workflow's build job
-   rehearsed on the commit ("Rehearsing the release workflow"). When the tree already says the
+   `REHEARSAL PASSED`; removes nothing outside its scratch), and the release workflow's checks and
+   build jobs rehearsed on the commit ("Rehearsing the release workflow"). When the tree already says the
    release's version (the version commit), the candidate is the tree's and the rehearsal takes the
    pack's built files from the checkout: assemble the pack there first (`JK_PACK_BUILD_HOME=…
    packs/java/assemble.sh`); the version is no input of `packs/java/jvm/jk-lock.toml`. Only a tree
@@ -1181,9 +1181,9 @@ without being read.
    gh run list --repo JumpKickOSS/jk --workflow release.yml --limit 1     # the run's id
    gh run watch <id> --repo JumpKickOSS/jk
    ```
-   Produces the `release` run. Its build job (about 30 min with the checks, which leave the e2e
-   package to CI's run on the commit) assembles the pack from
-   the tag, stages the plugin SDK (`jk-dist sdk` refuses a snapshot build), builds every platform
+   Produces the `release` run. Its checks job runs `checks.sh` (which leaves the e2e package to CI's
+   run on the commit); its build job then, on a runner of its own that has run no test, assembles
+   the pack from the tag, stages the plugin SDK (`jk-dist sdk` refuses a snapshot build), builds every platform
    twice and compares them (`build.sh: reproducible`), and keeps three artifacts: `unsigned-site`,
    `repo` and `windows-unsigned`. Verify: the build job's log names
    `jk-pack-java-$V.tar.gz` and `jk-repo-$V.sha256` among the files built; the authenticode
@@ -1283,7 +1283,7 @@ without being read.
 
 ### Rehearsing the release workflow
 
-`release.yml` runs its build job alone, with nothing signed, published or uploaded, in two ways:
+`release.yml` runs its checks and build jobs alone, with nothing signed, published or uploaded, in two ways:
 - on request: `gh workflow run release.yml --repo JumpKickOSS/jk --ref <branch>`. GitHub offers
   the dispatch only for a workflow whose file on the default branch has `workflow_dispatch`, and
   runs the file as it is at `--ref`: after this change is on `main`, `--ref main` rehearses `main`'s
@@ -1292,7 +1292,11 @@ without being read.
   on a commit that has this change; delete it afterwards (`git push origin :refs/tags/<tag>`).
   `rehearse.sh` never takes such a tag as the previous release.
 
-The build job is the release's own, on the same runner: the Java pack assembled, the checks, the
+Both jobs are the release's own, on the same runners. `checks` assembles the Java pack and runs
+`checks.sh`, whose tests run third-party code (the Node seed out of the Actions cache, what the Java
+fixtures resolve). `build` waits for it and takes nothing from it, so no such code has run where the
+files that are signed are made; it uses no cache and runs no test (`TestReleaseIsolation` in
+`internal/release` reads the workflow and refuses either). `build` is: the Java pack assembled, the
 plugin SDK staged, six platforms built twice and compared, the Windows executables taken out, and
 the files checked ("What was built": the six archives, the two installers, `jk-pack-java-<v>.tar.gz`,
 `jk-repo-<v>.sha256`, `SHA256SUMS`, `jk.rb`, `jk.json`, the two Windows executables). A rehearsal
@@ -1311,8 +1315,8 @@ gh run list --repo JumpKickOSS/jk --workflow release.yml --event workflow_dispat
 gh run watch <id> --repo JumpKickOSS/jk --exit-status
 gh run view <id> --repo JumpKickOSS/jk --log | grep -E 'build.sh: reproducible|Rehearsal|jk-pack-java-|jk-repo-'
 ```
-It passes when the build job is green (its wall time well inside the job's 90 minutes: note it), its
-log says `build.sh: reproducible` and its summary lists `SHA256SUMS` with the six archives, the pack
+It passes when both jobs are green (their wall times well inside their 60 and 90 minutes: note them),
+the build job's log says `build.sh: reproducible` and its summary lists `SHA256SUMS` with the six archives, the pack
 archive and `jk-repo-<v>.sha256`, the run shows `authenticode`, `publish` and `verify` as skipped,
 no deployment appears on the repository's environments page, and the run has no artifacts.
 
@@ -1428,7 +1432,7 @@ On the commit to be tagged, before step 8:
 - [ ] **The rehearsal** passes on the commit: `scripts/release/rehearse.sh /var/tmp/<scratch>` prints
       `REHEARSAL PASSED`: the real previous release updated to this one, a Java project of this
       one's made, built, tested and guarded, rolled back and updated again.
-- [ ] **The release workflow's build job** passes on the commit as a rehearsal
+- [ ] **The release workflow's checks and build jobs** pass on the commit as a rehearsal
       (`gh workflow run release.yml --repo JumpKickOSS/jk --ref main`; "Rehearsing the release
       workflow").
 - [ ] **The scoreboard and the examples re-run on the tip** (`e2e/BENCH.md`'s scoreboard, every
