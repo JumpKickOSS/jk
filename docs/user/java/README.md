@@ -307,8 +307,6 @@ resident memory.
 
 ## What is missing
 
-- **Not installable yet.** The harness is built by `packs/java/assemble.sh` from the old repository
-  and does not ship in any release.
 - The member `clients/intellij` of jk's tree (the old jk's own IntelliJ client, a Gradle build)
   does not build.
 - Quarkus builds, tests and ships its image (below); `jk native` of a Quarkus or
@@ -323,7 +321,8 @@ resident memory.
   and say so: build Android modules with Gradle and the Android Gradle Plugin meanwhile. Android is
   planned after the first release.
 - Not carried by the plugin bridge (refused or warned): Helidon,
-  schema-registry, third-party `[plugins]` and plugin commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
+  schema-registry, plugin commands, and what a declared plugin may not do yet
+  ([plugins](plugins.md#what-is-missing)). Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
   others. Tested: antlr, protobuf, Spring Boot.
 - No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,
   no Kotlin and Groovy in one member. Spock, Kotest and scalafmt are untested.

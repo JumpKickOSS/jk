@@ -5,10 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.PluginDeclaration;
+import cc.jumpkick.plugin.manifest.PluginDescriptor;
+import cc.jumpkick.plugin.manifest.PluginDescriptors;
+import cc.jumpkick.runtime.ActivePlugin;
+import cc.jumpkick.runtime.PluginDeclarations;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -141,5 +147,49 @@ class ThirdPartyPluginsTest {
                     .isEqualTo(Hashing.sha256Hex(jar));
             assertThat(cas.pathFor(Hashing.sha256Hex(jar))).isRegularFile();
         }
+    }
+
+    /**
+     * What a declared plugin may not do in the Java pack yet: jars it provides to the compiles and the
+     * test JVMs refuse the plan, naming its table; commands it registers are warned of; a plugin with
+     * neither is told of nothing.
+     */
+    @Test
+    void aDeclaredPluginsProvidedJarsAreRefused(@TempDir Path dir) {
+        List<String> errors = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
+        PluginDeclarations none = new PluginDeclarations(List.of(), null, List.of());
+        ThirdPartyPlugins.shapeProblems(declared(dir, ""), none, errors, problems);
+        assertThat(errors).isEmpty();
+        assertThat(problems).isEmpty();
+        String provides = """
+                [[contribute.step-dependency]]
+                artifact   = "tool"
+                coordinate = "com.example:tool:1.0"
+                transitive = true
+                for-step   = "hello-step"
+                [[contribute.provided-classpath]]
+                dependency = "tool"
+                jars       = ["*.jar"]
+                scope      = "compile-only"
+                """;
+        PluginDeclarations command = new PluginDeclarations(
+                List.of(), null, List.of(new PluginDeclarations.CommandDecl("hello-say", "says hello")));
+        ThirdPartyPlugins.shapeProblems(declared(dir, provides), command, errors, problems);
+        assertThat(errors).singleElement().asString().startsWith("[java.hello] provides jars to the compiles");
+        assertThat(problems).singleElement().asString().startsWith("[java.hello] commands (1)");
+    }
+
+    private static ActivePlugin declared(Path dir, String contributes) {
+        PluginDescriptor manifest = PluginDescriptors.parse(
+                """
+                [plugin]
+                id      = "hello"
+                table   = "hello"
+                version = "0.1.0"
+                """
+                        + contributes,
+                "hello.toml");
+        return new ActivePlugin(manifest, new PluginConfig("hello", Map.of()), dir, pathPin("hello.jar", SHA));
     }
 }
