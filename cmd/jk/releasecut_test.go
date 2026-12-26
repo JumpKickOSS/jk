@@ -1000,6 +1000,30 @@ func TestInterruptHoldClosesWithNoGap(t *testing.T) {
 	hold.release()
 }
 
+// A second Ctrl-C that lands as a git of the taking back is started ends that process before it is
+// git (it is still in jk's process group): git is started again, and the release is taken back.
+func TestReleaseTakenBackOverASecondInterrupt(t *testing.T) {
+	for _, arg := range []string{"rev-parse -q --verify HEAD", "ls-files -s"} {
+		t.Run(arg, func(t *testing.T) {
+			b := newCutBench(t)
+			head := b.git(b.dir, "rev-parse", "HEAD")
+			b.on["lock"] = b.writes(relock)
+			b.hook("pre-commit", "touch .git/again; exit 1")
+			b.before(arg, "if [ -e .git/again ]; then rm .git/again; touch .git/hit; kill -INT $$; fi")
+			code, said := b.release("--no-push")
+			if code == 0 || strings.Contains(said, "not all of it") {
+				t.Errorf("exit %d: %s", code, said)
+			}
+			if _, err := os.Lstat(filepath.Join(b.dir, ".git", "hit")); err != nil {
+				t.Error("the taking back ran no such git")
+			}
+			if now := b.git(b.dir, "rev-parse", "HEAD"); now != head || b.git(b.dir, "status", "--porcelain") != "" || b.git(b.dir, "tag", "--list") != "" {
+				t.Errorf("not as it was: %s", b.git(b.dir, "status", "--porcelain"))
+			}
+		})
+	}
+}
+
 // failing has jk's git fail, as one that did not start does, at any command with an argument like
 // arg while the file .git/broken is there.
 func (b *cutBench) failing(arg string) {
