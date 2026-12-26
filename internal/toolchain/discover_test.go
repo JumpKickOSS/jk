@@ -227,6 +227,75 @@ func TestDiscoverProbeTimeout(t *testing.T) {
 	}
 }
 
+// A probe that ran out of time says nothing of the home: it is not asked again for a moment, never
+// written down as no install, and asked again after it.
+func TestDiscoverProbeSilenceIsForgotten(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "rt")
+	exe := installProbe(t, home, "bin/rt{exe}", "version 1.0\n", "")
+	s, clock := newSvc(t, hostOS, map[string]string{"RT_HOME": home})
+	s.Register(probeDescriptor("bin/rt{exe}", Extract{Version: `version (\S+)`}, "", 60_000))
+	real, err := realPath(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.descriptor("rt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.unanswered(real, s.stamp(d, real), &noAnswer{exe, context.DeadlineExceeded}, s.cacheFor("rt"))
+	find := func(s *Service) int {
+		t.Helper()
+		found, err := s.Discover(context.Background(), "rt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(found)
+	}
+	if n := find(s); n != 0 {
+		t.Fatalf("asked again at once: %d found", n)
+	}
+	if r := s.RefusedHomes(context.Background(), "rt", nil); len(r) != 1 || !strings.Contains(r[0].Reason, "probe") {
+		t.Errorf("the refusal does not say the probe did not answer: %+v", r)
+	}
+	clock.advance(silentFor + time.Second)
+	if n := find(s); n != 1 {
+		t.Fatalf("not asked again once the minute is over: %d found", n)
+	}
+}
+
+// A probe that hangs, or does not start, leaves nothing on disk that calls the home no install.
+func TestDiscoverProbeNoAnswerIsNotWrittenDown(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		spoil func(t *testing.T, exe string)
+	}{
+		{"it hangs", func(t *testing.T, exe string) { writeFile(t, exe+".sleep", "") }},
+		{"it does not start", func(t *testing.T, exe string) {
+			// Another file: this one may be a link to a program that runs.
+			if err := os.Remove(exe); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(exe, []byte("\x00no program"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			home := filepath.Join(t.TempDir(), "rt")
+			tt.spoil(t, installProbe(t, home, "bin/rt{exe}", "version 1.0\n", ""))
+			s, _ := newSvc(t, hostOS, map[string]string{"RT_HOME": home})
+			s.Register(probeDescriptor("bin/rt{exe}", Extract{Version: `version (\S+)`}, "", 300))
+			found, err := s.Discover(context.Background(), "rt")
+			if err != nil || len(found) != 0 {
+				t.Fatalf("found %v %v", found, err)
+			}
+			if c := s.cacheFor("rt"); len(c.entries) != 0 || len(c.silent) != 1 {
+				t.Errorf("remembered %v, silent %v", c.entries, c.silent)
+			}
+		})
+	}
+}
+
 func TestDescriptorValidation(t *testing.T) {
 	bad := []string{
 		`{"kind":"Bad"}`,

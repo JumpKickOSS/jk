@@ -313,6 +313,9 @@ func (c *versionCache) version(exe string, env map[string]string) string {
 		run = runVersion
 	}
 	v = versionWordRE().FindString(run(exe, env))
+	if v == "" {
+		return "" // it ran out of time, or did not start: nothing about it to remember
+	}
 	c.mu.Lock()
 	if c.seen == nil {
 		c.seen = map[string]string{}
@@ -340,7 +343,7 @@ func runVersion(exe string, env map[string]string) string {
 	cmd.Env = append(cmd.Env, "COREPACK_ENABLE_STRICT=0", "COREPACK_ENABLE_DOWNLOAD_PROMPT=0")
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	if cmd.Run() != nil {
+	if proc.RunGroup(cmd) != nil {
 		return ""
 	}
 	return out.String()
