@@ -67,7 +67,7 @@ class PomMavenConfigPropertiesImportTest {
 
         assertThat(result.jkBuild().build().testFailures()).isEqualTo(TestFailureMode.REPORT);
         assertThat(TestImporters.messages(result))
-                .anyMatch(m -> m.startsWith("maven-surefire-plugin skips tests: not imported"));
+                .anyMatch(m -> m.startsWith("maven-surefire-plugin skipTests: Maven runs none"));
     }
 
     @Test

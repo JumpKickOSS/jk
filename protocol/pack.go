@@ -944,6 +944,8 @@ type ResolveParams struct {
 	// warning.
 	Builds  bool `json:"builds,omitempty"`
 	Offline bool `json:"offline"`
+	// Force (jk -F) is that no list of versions the pack kept from before the request is believed.
+	Force bool `json:"force,omitempty"`
 	// Early asks the pack to keep, per member, the resolution of what the member's early actions
 	// read (StepKindDecl.Early) as soon as it is decided, fetch and verify those packages first,
 	// and say so with a PackEventEarly event. jkd asks only in lock mode, online; a pack may send
@@ -1015,6 +1017,8 @@ type FetchParams struct {
 	Method      string `json:"method,omitempty"`
 	BodyPath    string `json:"bodyPath,omitempty"`
 	ContentType string `json:"contentType,omitempty"`
+	// IfNoneMatch is the ETag of the copy the pack holds: a GET answers NotModified for it.
+	IfNoneMatch string `json:"ifNoneMatch,omitempty"`
 }
 
 // FetchResult is where jkd put the body: a file under the pack's cache directory, which the
@@ -1024,6 +1028,11 @@ type FetchResult struct {
 	Path      string `json:"path,omitempty"`
 	SizeBytes int64  `json:"sizeBytes,omitempty"`
 	NotFound  bool   `json:"notFound,omitempty"`
+	// NotModified is that the copy FetchParams.IfNoneMatch names is still the document (HTTP 304):
+	// there is no file.
+	NotModified bool `json:"notModified,omitempty"`
+	// ETag is the document's, when the registry sends one.
+	ETag string `json:"etag,omitempty"`
 }
 
 // PutParams: fetch/put (pack or worker → jkd). A pack that publishes asks jkd to send each file

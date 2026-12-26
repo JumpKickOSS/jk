@@ -67,11 +67,23 @@ public record RepositorySpec(
          */
         @Nullable URI publishUrl,
         /**
-         * The permissions a table refuses this repository with an explicit {@code false}, each with the manifest that
-         * does, blank when the reader of one manifest does not know its path. A permission nobody
+         * The permissions refused this repository, each with who refuses it. A permission nobody
          * mentions is off and not here ({@link WorkspaceMerge#joinRepositories}).
          */
-        Map<Permission, String> withheld) {
+        Map<Permission, Refusal> withheld) {
+
+    /**
+     * Who refuses a permission.
+     *
+     * @param where the manifest, blank when the reader of one manifest does not know its path
+     * @param silent whether it refuses by leaving the key out where a member grants it, which holds
+     *     against the project's manifests alone; an explicit {@code false} holds against everyone
+     */
+    public record Refusal(String where, boolean silent) {
+        public static Refusal explicit(String where) {
+            return new Refusal(where, false);
+        }
+    }
 
     /** What a table may let a repository do that others may not; each is off unless granted. */
     public enum Permission {
@@ -424,9 +436,9 @@ public record RepositorySpec(
 
     /** This repository with the {@link #withheld} permissions no manifest is named for refused in {@code where}. */
     RepositorySpec declaredIn(String where) {
-        if (!withheld.containsValue("")) return this;
-        Map<Permission, String> named = new TreeMap<>(withheld);
-        named.replaceAll((permission, by) -> by.isEmpty() ? where : by);
+        if (withheld.values().stream().noneMatch(by -> by.where().isEmpty())) return this;
+        Map<Permission, Refusal> named = new TreeMap<>(withheld);
+        named.replaceAll((permission, by) -> by.where().isEmpty() ? new Refusal(where, by.silent()) : by);
         return new RepositorySpec(
                 name,
                 url,
@@ -515,9 +527,13 @@ public record RepositorySpec(
         return (scheme < 0 || scheme > at ? "" : url.substring(0, scheme + 3)) + url.substring(at + 1);
     }
 
-    /** True when this repository and {@code other} are one repository: their {@link #normalizedUrl} forms agree, origin and path. */
+    /**
+     * True when this repository and {@code other} are one repository: their {@link #normalizedUrl}
+     * forms agree, origin and path. A login written into the URL is who asks, not what is asked.
+     */
     public boolean sameRepository(RepositorySpec other) {
-        return normalizedUrl(url).equals(normalizedUrl(other.url()));
+        return withoutUserInfo(normalizedUrl(url).toString())
+                .equals(withoutUserInfo(normalizedUrl(other.url()).toString()));
     }
 
     /**

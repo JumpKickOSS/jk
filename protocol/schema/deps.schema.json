@@ -195,6 +195,10 @@
         "selector": {
           "type": "string",
           "description": "What the member declares; an exact version is a pin."
+        },
+        "table": {
+          "type": "string",
+          "description": "The pack's own table whose version this is, when no dependency table declares the package."
         }
       },
       "required": [
@@ -288,6 +292,13 @@
           "items": {
             "type": "string"
           }
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The packages whose version an update's edits change."
         },
         "relock": {
           "type": "array",

@@ -13,6 +13,7 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.FeatureSelection;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.MavenMetadataCache;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.EdgeSelectors;
@@ -163,11 +164,14 @@ final class Deps {
 
     /** Whether lock row {@code a} is what {@code query} names: maven:g:a, g:a, or the artifact alone. */
     static boolean matches(Lockfile.Artifact a, String query) {
+        return matches(a.moduleGroup(), a.moduleArtifact(), query);
+    }
+
+    private static boolean matches(String group, String artifact, String query) {
         String q = query.startsWith("maven:") ? query.substring("maven:".length()) : query;
         int at = q.indexOf('@');
         if (at >= 0) q = q.substring(0, at);
-        String ga = a.moduleGroup() + ":" + a.moduleArtifact();
-        return q.equals(ga) || (q.indexOf(':') < 0 && q.equals(a.moduleArtifact()));
+        return q.equals(group + ":" + artifact) || (q.indexOf(':') < 0 && q.equals(artifact));
     }
 
     /**
@@ -213,34 +217,86 @@ final class Deps {
             Map<String, IOException> stale = Collections.synchronizedMap(new LinkedHashMap<>());
             RepoGroup repos = resolutions.repositories(
                     m, (realm, refused, kept) -> stale.putIfAbsent(realm, new IOException(older(refused, kept))));
-            List<Object> updates = new ArrayList<>();
-            for (String root : new TreeSet<>(g.declaredRoots())) {
-                Lockfile.Artifact a = g.artifact(root);
-                if (a == null || !only.isEmpty() && only.stream().noneMatch(q -> matches(a, q))) continue;
-                stale.clear();
-                RepoGroup.Listing listing =
-                        repos.listing(Coordinate.of(a.moduleGroup(), a.moduleArtifact(), a.version()));
-                List<String> versions = listing.versions();
-                boolean none = versions.isEmpty();
-                listing.silent()
-                        .forEach((repo, s) -> unasked.add(repo.name(), s.why(), pkg(root), none && !s.dispensable()));
-                stale.forEach((repo, why) -> unasked.add(repo, why, pkg(root), false));
-                String latest = newest(versions, null);
-                String compatible = newest(versions, major(a.version()));
-                if (latest == null || Versions.compare(latest, a.version()) <= 0) continue;
-                updates.add(J.obj(
-                        "package", pkg(root),
-                        "current", a.version(),
-                        "latest", latest,
-                        "compatible",
-                                compatible != null && Versions.compare(compatible, a.version()) > 0 ? compatible : null,
-                        "scope", scopes(a),
-                        "direct", true,
-                        "selector", g.rootSelector(root)));
-            }
+            List<Object> updates = updates(m, g, repos, only, stale, unasked);
             out.add(J.obj("member", id, "pack", "java", "updates", updates));
         }
         return J.obj("members", out, "diagnostics", unasked.diagnostics());
+    }
+
+    /** What {@code m} declares that has a newer release, {@code only} those named (none: all). */
+    static List<Object> updates(
+            Members.Member m,
+            LockGraph g,
+            RepoGroup repos,
+            List<String> only,
+            Map<String, IOException> stale,
+            Unasked unasked)
+            throws IOException, InterruptedException {
+        List<Object> updates = new ArrayList<>();
+        List<DeclaredPlaces.Place> places = new DeclaredPlaces(m).all();
+        Set<String> asked = new HashSet<>();
+        for (String root : new TreeSet<>(g.declaredRoots())) {
+            Lockfile.Artifact a = g.artifact(root);
+            if (a == null || !only.isEmpty() && only.stream().noneMatch(q -> matches(a, q))) continue;
+            asked.add(LockGraph.ga(root));
+            Coordinate at = Coordinate.of(a.moduleGroup(), a.moduleArtifact(), a.version());
+            Newer newer = newer(repos, at, stale, unasked);
+            // What the manifests write no version for (a git source, a BOM's own) has none to move.
+            boolean written = places.stream().anyMatch(q -> q.module().equals(LockGraph.ga(root)));
+            if (newer != null) updates.add(update(at, newer, scopes(a), written ? g.rootSelector(root) : null, null));
+        }
+        // A platform is no row of the lock: its version is the one written, where it is exact.
+        for (DeclaredPlaces.Place q : places) {
+            if (!(q.selector() instanceof VersionSelector.Exact exact) || !asked.add(q.module())) continue;
+            Coordinate at = Coordinate.ofModule(q.module(), exact.version());
+            boolean named = only.isEmpty()
+                    || only.stream().anyMatch(o -> o.equals(q.plugin()) || matches(at.group(), at.artifact(), o));
+            Newer newer = named ? newer(repos, at, stale, unasked) : null;
+            if (newer != null) updates.add(update(at, newer, "platform", exact.version(), q.plugin()));
+        }
+        return updates;
+    }
+
+    /** The newest release after a version, and the newest on its major, null when that is none. */
+    private record Newer(String latest, @Nullable String compatible) {}
+
+    /** What the repositories list after {@code at}; null when it is the newest. */
+    private static @Nullable Newer newer(
+            RepoGroup repos, Coordinate at, Map<String, IOException> stale, Unasked unasked)
+            throws InterruptedException {
+        String pkg = "maven:" + at.group() + ":" + at.artifact();
+        stale.clear();
+        RepoGroup.Listing listing = repos.listing(at);
+        List<String> versions = listing.versions();
+        boolean none = versions.isEmpty();
+        listing.silent().forEach((repo, s) -> unasked.add(repo.name(), s.why(), pkg, none && !s.dispensable()));
+        stale.forEach((repo, why) -> unasked.add(repo, why, pkg, false));
+        String latest = newest(versions, null);
+        if (latest == null || Versions.compare(latest, at.version()) <= 0) return null;
+        String compatible = newest(versions, major(at.version()));
+        return new Newer(
+                latest, compatible != null && Versions.compare(compatible, at.version()) > 0 ? compatible : null);
+    }
+
+    private static Map<String, Object> update(
+            Coordinate at, Newer newer, String scope, @Nullable String selector, @Nullable String table) {
+        return J.obj(
+                "package",
+                "maven:" + at.group() + ":" + at.artifact(),
+                "current",
+                at.version(),
+                "latest",
+                newer.latest(),
+                "compatible",
+                newer.compatible(),
+                "scope",
+                scope,
+                "direct",
+                true,
+                "selector",
+                selector,
+                "table",
+                table);
     }
 
     /** Why a list asked for now was answered from the one kept at {@code kept}. */
@@ -254,7 +310,7 @@ final class Deps {
      * of the list answered, when the package can do without the repository, or when the asker is
      * offline and so asked for none.
      */
-    private static final class Unasked {
+    static final class Unasked {
 
         /** How many packages a message names before it counts them; its data lists every one. */
         private static final int NAMED = 3;
@@ -375,6 +431,7 @@ final class Deps {
     Map<String, Object> edit(Map<String, Object> p) throws Exception {
         Resolutions.locks(p);
         Members.Member m = member(J.str(p, "member", "."));
+        if (J.bool(p, "update")) return move(m, J.maps(p, "add"));
         Path toml = m.dir().resolve(ManifestNames.MANIFEST);
         String content = Files.readString(toml, StandardCharsets.UTF_8);
         LibraryCatalog catalog = LibraryCatalog.forProject(m.dir());
@@ -403,6 +460,12 @@ final class Deps {
                         content, scope, n.name(), n.group(), n.artifact(), version, null, catalog);
             } catch (IllegalStateException present) {
                 // Declared already: the version is what changes.
+                if (!JkBuildEditor.versionWritten(content, table, n.name())) {
+                    throw new Rpc.Failure(
+                            Rpc.INVALID_PARAMS,
+                            n.name() + " in [" + table + "] of " + toml + " writes no version of its own: change it"
+                                    + " where it is written (the workspace's jk.toml, a BOM, a git source)");
+                }
                 content = JkBuildEditor.setDependencyVersion(content, scope, n.name(), version);
             }
             declared.add(n.name() + " = " + version + " (" + n.group() + ":" + n.artifact() + ") in [" + table + "]");
@@ -427,5 +490,36 @@ final class Deps {
         // The result must still read as the member's model, as jk's editor checks its own writes.
         JkBuildParser.parseLocal(content, toml);
         return J.obj("edits", J.list(J.obj("file", toml.toString(), "text", content)), "declared", declared);
+    }
+
+    /**
+     * An update's edits: each package's version where it is written for {@code m}, its own manifest,
+     * the workspace's or a plugin's table. An exact version alone is a pin; a range moves on the relock.
+     * A version already there changes nothing and is not said to have moved.
+     */
+    private static Map<String, Object> move(Members.Member m, List<Map<String, Object>> moves) throws IOException {
+        DeclaredPlaces places = new DeclaredPlaces(m);
+        List<DeclaredPlaces.Place> all = places.all();
+        Map<Path, String> changed = new LinkedHashMap<>();
+        List<Object> declared = new ArrayList<>();
+        Set<String> moved = new TreeSet<>();
+        for (Map<String, Object> move : moves) {
+            String pkg = J.str(move, "package", "");
+            String version = J.str(move, "version", "");
+            for (DeclaredPlaces.Place at : all) {
+                if (!pkg.equals("maven:" + at.module()) || !(at.selector() instanceof VersionSelector.Exact)) continue;
+                String before = places.text(at.file());
+                String after = JkBuildEditor.setDependencyVersion(before, at.table(), at.key(), version);
+                if (after.equals(before)) continue;
+                places.texts().put(at.file(), after);
+                changed.put(at.file(), after);
+                moved.add(pkg);
+                declared.add(at.key() + " = " + version + " (" + at.module() + ") in [" + at.table() + "]"
+                        + (places.shared(at) ? ", for every member that uses it" : ""));
+            }
+        }
+        List<Object> edits = new ArrayList<>();
+        changed.forEach((file, text) -> edits.add(J.obj("file", file.toString(), "text", text)));
+        return J.obj("edits", edits, "declared", declared, "changed", List.copyOf(moved));
     }
 }

@@ -2,6 +2,7 @@
 package cc.jumpkick.androidsdk;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.Session;
@@ -51,6 +52,30 @@ class AndroidSdkInstallerDownloadsTest {
         assertThat(after.bytes()).isEqualTo(bytes.length);
         assertThat(after.inflight()).isZero();
         assertThat(Files.size(target)).isEqualTo(bytes.length);
+    }
+
+    /** Offline refuses the request itself, before a byte moves. */
+    @Test
+    void a_request_that_fails_leaves_no_file(@TempDir Path dir) throws Exception {
+        Path feed = Files.writeString(dir.resolve("feed.xml"), """
+                <sdk-repository><remotePackage path="platform-tools"><channelRef ref="channel-0"/>
+                  <revision><major>35</major></revision>
+                  <archives><archive><complete><size>12</size><checksum>abc</checksum><url>pt.zip</url></complete></archive>
+                  </archives></remotePackage></sdk-repository>""");
+        System.setProperty(AndroidSdkInstaller.FEED_URL_PROPERTY, feed.toUri().toString());
+        try {
+            AndroidSdk sdk = AndroidSdk.resolve(name -> null, dir.resolve("sdk"));
+            Session session = Session.defaults();
+            SessionContext.where(session.withConfig(session.config().withOffline(true)), () -> {
+                assertThatThrownBy(() -> new AndroidSdkInstaller(sdk).ensure("platform-tools"))
+                        .isInstanceOf(IOException.class)
+                        .hasMessageContaining("offline");
+                return null;
+            });
+            assertThat(sdk.root().resolve(".downloads")).isEmptyDirectory();
+        } finally {
+            System.clearProperty(AndroidSdkInstaller.FEED_URL_PROPERTY);
+        }
     }
 
     /**

@@ -132,7 +132,7 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 // DepsEdit answers deps/edit: the member's pack (after the workspace's members are read) answers
 // the new text of each manifest it edits, and jkd writes it, atomically and keeping the file's
 // mode, unless the request is a dry run. A lock that cannot be used refuses it, naming jk lock. Only a
-// member's own manifest may be written.
+// member's own manifest or the workspace's may be written.
 func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (protocol.DepsEditResult, error) {
 	env := in.Env
 	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
@@ -199,9 +199,14 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 		return out, fmt.Errorf("the %s pack does not edit dependencies", m.Primary)
 	}
 	params := in
-	params.Dir, params.Member, params.DryRun, params.Update, params.Lock = "", id, false, false, lock
+	params.Dir, params.Member, params.DryRun, params.Lock = "", id, false, lock
 	if err := h.Call(ctx, "deps/edit", params, &out); err != nil {
 		return out, err
+	}
+	// What the workspace's own manifest says of a version holds for every member.
+	top := filepath.Join(w.Root, workspace.ManifestName)
+	if m.Dir != w.Root && slices.ContainsFunc(out.Edits, func(ed protocol.FileEdit) bool { return filepath.Clean(ed.File) == top }) {
+		whole = true
 	}
 	if !in.DryRun {
 		_, uses, unread := p.readMembers(ctx, e, grow)
@@ -210,13 +215,13 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 			out.Diagnostics = append(out.Diagnostics, notLocked(uses, unread, out.Relock)...)
 		}
 	}
-	manifests := map[string]bool{}
+	manifests := map[string]bool{top: true}
 	for _, mid := range w.IDs() {
 		manifests[filepath.Join(w.Member(mid).Dir, workspace.ManifestName)] = true
 	}
 	for _, ed := range out.Edits {
 		if !manifests[filepath.Clean(ed.File)] {
-			return out, fmt.Errorf("the %s pack answered an edit of %s, which is no member's %s", m.Primary, ed.File, workspace.ManifestName)
+			return out, fmt.Errorf("the %s pack answered an edit of %s, which is neither a member's %s nor the workspace's", m.Primary, ed.File, workspace.ManifestName)
 		}
 	}
 	if in.DryRun {

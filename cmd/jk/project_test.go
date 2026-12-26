@@ -130,3 +130,36 @@ func TestUpdateRelocksWhatItsEditsReach(t *testing.T) {
 		}
 	}
 }
+
+// What jk update reports moved, and has the lock move by name, is what the edits changed: a pin at
+// its version already, as a shared one another member's edit moved is, is neither. A line two
+// members' edits share is said once.
+func TestUpdateMovesWhatItsEditsChanged(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit protocol.DepsEditResult
+		want []string
+	}{
+		{"moved", protocol.DepsEditResult{Edits: []protocol.FileEdit{{File: "/w/jk.toml"}}, Declared: []string{"one = 2, shared"}, Changed: []string{"x:one"}}, []string{"one", "x:one"}},
+		{"nothing changed", protocol.DepsEditResult{}, []string{"one"}},
+	} {
+		h := newHarness(t, nil)
+		one := []protocol.DepUpdate{{Package: "x:one", Current: "1", Selector: "1", Latest: "2", Compatible: "2", Direct: true}}
+		h.d.answers = map[string]any{
+			"deps/outdated": protocol.DepsResult{Members: []protocol.MemberDeps{{Member: "app", Updates: one}, {Member: "lib", Updates: one}}},
+			"deps/edit":     c.edit,
+		}
+		var got *protocol.BuildRequest
+		h.d.submit = func(_ context.Context, _ *rpc.Request, p protocol.SubmitParams) (any, error) {
+			got = p.Build
+			return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
+		}
+		h.run("update", "one")
+		if got == nil || !slices.Equal(got.Update, c.want) {
+			t.Errorf("%s: the lock job is %+v, want it to move %v: %s", c.name, got, c.want, h.err.String())
+		}
+		if n := strings.Count(h.out.String(), "one = 2, shared"); n != len(c.edit.Declared) {
+			t.Errorf("%s: said %d times: %s", c.name, n, h.out.String())
+		}
+	}
+}

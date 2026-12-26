@@ -12,6 +12,7 @@ import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Jlink;
 import cc.jumpkick.model.LibDir;
@@ -414,7 +415,7 @@ final class ShipOps {
                                 "line",
                                 "would publish " + coord.artifact() + "-"
                                         + coord.version() + a.filenameSuffix() + (gpg == null ? "" : " (+ .asc)")
-                                        + (url == null ? "" : " to " + url)));
+                                        + (url == null ? "" : " to " + SafeUri.forMessage(URI.create(url)))));
             }
             return ok();
         }
@@ -426,7 +427,7 @@ final class ShipOps {
                 "label",
                 J.obj(
                         "text",
-                        "published " + coord.toGav() + " to " + url + ": "
+                        "published " + coord.toGav() + " to " + SafeUri.forMessage(URI.create(url)) + ": "
                                 + r.statusByPath().size() + " files, " + r.bytes() + " bytes"
                                 + (r.alreadyThere().isEmpty()
                                         ? ""

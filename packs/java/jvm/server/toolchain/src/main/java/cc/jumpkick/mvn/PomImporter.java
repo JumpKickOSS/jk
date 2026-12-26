@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.mvn;
 
-import cc.jumpkick.cache.Cas;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.NodeImportMapping;
@@ -29,8 +28,8 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.Workspace;
 import cc.jumpkick.repo.PomParseException;
-import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.stall.StallWatch;
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -114,19 +113,22 @@ public final class PomImporter {
      */
     private final MavenSettings settings;
 
-    /** Parents and BOM imports are fetched through {@code repos}, plus any {@code <repository>} the POM declares. */
-    public PomImporter(RepoGroup repos, Cas cas) {
-        this(repos, cas, overHttp(new Http()));
+    /**
+     * Parents and BOM imports are fetched through {@code repos}, any {@code <repository>} the POM declares
+     * among them, and what a generator plugin's URL names over {@code http}.
+     */
+    public PomImporter(LockRepositories repos, Http http) {
+        this(repos, overHttp(http));
     }
 
     /** {@code remote} answers the URLs a POM's generator plugins read their specs from. */
-    public PomImporter(RepoGroup repos, Cas cas, RemoteFile remote) {
-        this(repos, cas, remote, MavenSettings.current());
+    public PomImporter(LockRepositories repos, RemoteFile remote) {
+        this(repos, remote, MavenSettings.current());
     }
 
     /** As above over the given Maven settings rather than this machine's — tests. */
-    public PomImporter(RepoGroup repos, Cas cas, RemoteFile remote, MavenSettings settings) {
-        this.resolver = new RepoModelResolver(repos, cas);
+    public PomImporter(LockRepositories repos, RemoteFile remote, MavenSettings settings) {
+        this.resolver = new RepoModelResolver(repos);
         this.remote = remote;
         this.settings = settings;
     }
@@ -162,8 +164,17 @@ public final class PomImporter {
      * would activate it here.
      */
     public PomImporter activeProfiles(List<String> ids) {
-        this.activeProfiles = List.copyOf(ids);
+        this.activeProfiles =
+                ids.stream().flatMap(id -> MavenConfig.profileIds(id).stream()).toList();
         return this;
+    }
+
+    /** What {@code .mvn/maven.config} says of {@code pom}'s build, with the profiles asked for here joined to its own. */
+    private MavenConfig.Options options(Path pom) {
+        MavenConfig.Options config = MavenConfig.read(pom);
+        List<String> profiles = new ArrayList<>(config.profiles());
+        profiles.addAll(activeProfiles);
+        return new MavenConfig.Options(config.properties(), List.copyOf(profiles));
     }
 
     /** Place frontend-maven-plugin builds into {@code frontends}; only {@code jk import} moves files. */
@@ -176,8 +187,8 @@ public final class PomImporter {
         Path file = pomXml.toAbsolutePath();
         byte[] xml = Files.readAllBytes(file);
         return watched(() -> {
-            Judged single = singleModel(file, xml, MavenConfig.properties(file));
-            Imported imported = importModel(single.model(), remote, settings, null, null);
+            Judged single = singleModel(file, xml, options(file));
+            Imported imported = importModel(single.model(), remote, settings, null, null, null);
             return withJdkLine(imported, single.jdk(), single.model()).platformManaged();
         });
     }
@@ -196,6 +207,7 @@ public final class PomImporter {
                                     ImportJdk.LTS_BASE),
                             remote,
                             settings,
+                            null,
                             null,
                             null)
                     .platformManaged());
@@ -231,7 +243,7 @@ public final class PomImporter {
             T out = read.run();
             if (watch.tripped()) throw new IOException(BUDGET_EXCEEDED + watch.stall());
             return out;
-        } catch (RepoModelResolver.ReadInterrupted e) {
+        } catch (RepoModelResolver.ReadInterrupted | RepoModelResolver.Unanswered e) {
             if (watch.tripped()) throw new IOException(BUDGET_EXCEEDED + watch.stall(), e);
             throw new IOException(e.getMessage(), e);
         } catch (IOException | RuntimeException e) {
@@ -278,6 +290,7 @@ public final class PomImporter {
             EffectiveModel em,
             RemoteFile remote,
             MavenSettings settings,
+            @Nullable ReactorModelResolver reactor,
             @Nullable InheritedRows inherited,
             @Nullable List<Dependency> hoisted) {
         ImportReport.Builder report = ImportReport.builder();
@@ -306,12 +319,14 @@ public final class PomImporter {
         Set<String> platformSupplied = new HashSet<>();
         Set<String> bomSupplied = new HashSet<>();
         Set<String> reactorSupplied = new HashSet<>();
+        PomAggregators aggregators = new PomAggregators(resolver, reactor, report);
         Map<Scope, List<Dependency>> byScope = PomDependencies.map(
                 em,
                 report,
                 processorPaths.all(),
                 hoisted,
                 helidon == null ? module -> false : helidon::replacesPlatform,
+                aggregators,
                 platformSupplied,
                 bomSupplied,
                 reactorSupplied);
@@ -320,7 +335,8 @@ public final class PomImporter {
             VersionSelector from = VersionSelector.parse(declared);
             ImportedKotlin.raisePins(byScope, from, ImportedKotlin.floored(from, ImportReport.builder()), report);
         });
-        ProfileMapping.Mapped profiles = ProfileMapping.map(em, report, PomDependencies.profileBoms(resolver, report));
+        ProfileMapping.Mapped profiles =
+                ProfileMapping.map(em, report, PomDependencies.profileBoms(resolver, report), aggregators);
         var renamedHandles = OptionalProfileDeps.add(byScope, profiles.optionalDeps(), profiles.optionalDepFeatures());
         Features profileFeatures = OptionalProfileDeps.renameHandles(profiles.features(), renamedHandles);
         List<Repository> repositories = new ArrayList<>(em.model().getRepositories());
@@ -329,7 +345,7 @@ public final class PomImporter {
         warnUnsupportedSections(em, report, /* isWorkspaceRoot= */ false, inherited);
 
         String mainClass = PluginFacts.mainClass(em.model());
-        TestPlugins.TestSettings tests = TestPlugins.map(em.model(), report);
+        TestPlugins.TestSettings tests = TestPlugins.map(em.model(), reactorRoot(em, inherited), report);
         if (helidon != null) tests = helidon.tests(tests);
         MigrationPlugins.report(em.model(), report);
         PackagingPlugins.Packaging packaging = PackagingPlugins.map(em, mainClass, report);
@@ -447,7 +463,7 @@ public final class PomImporter {
         if (!tests.scan().isDefault()) build = build.withTestScan(tests.scan());
         if (!tests.excludeDependencies().isEmpty())
             build = build.withTestExcludeDependencies(tests.excludeDependencies());
-        Map<String, DeclaredSuite> suites = TestPlugins.suites(tests, report);
+        Map<String, DeclaredSuite> suites = TestPlugins.suites(tests, model, report);
         if (!suites.isEmpty()) build = build.withTestSuites(suites);
         if (!tests.jvm().isEmpty()) build = build.withTestJvm(tests.jvm());
         if (!tests.env().isEmpty()) build = build.withTestEnv(tests.env());
@@ -505,6 +521,13 @@ public final class PomImporter {
         return new Profiles(byName);
     }
 
+    /** The top of the checkout the module is in; null for a POM with no directory. */
+    private static @Nullable Path reactorRoot(EffectiveModel em, @Nullable InheritedRows inherited) {
+        if (inherited != null) return inherited.rootDir();
+        File dir = em.model().getProjectDirectory();
+        return dir == null ? null : LintPlugins.reactorRoot(em, dir.toPath());
+    }
+
     /** A parent no repository has is a Tier-3 row: the POM is imported on its own declarations. */
     private static void reportInheritanceFailure(EffectiveModel em, ImportReport.Builder report) {
         if (em.failure() == null) return;
@@ -532,22 +555,24 @@ public final class PomImporter {
         Path rootFile = rootPom.toAbsolutePath();
         byte[] rootXml = Files.readAllBytes(rootFile);
         Model rootRaw = EffectiveModel.rawModel(rootXml);
-        Properties userProperties = MavenConfig.properties(rootFile);
+        MavenConfig.Options options = options(rootFile);
         if (!ReactorModules.declaresModules(rootRaw)) {
-            Judged judged = singleModel(rootFile, rootXml, userProperties);
+            Judged judged = singleModel(rootFile, rootXml, options);
             Result single = withJdkLine(
-                            importModel(judged.model(), remote, settings, null, null), judged.jdk(), judged.model())
+                            importModel(judged.model(), remote, settings, null, null, null),
+                            judged.jdk(),
+                            judged.model())
                     .platformManaged();
             return new WorkspaceImportResult(
                     single.jkBuild(), Map.of(), single.report(), Set.of(rootFile), List.copyOf(machineCredentials));
         }
 
         ImportReport.Builder report = ImportReport.builder();
-        ImportJdk jdk = reactorJdk(rootFile, rootXml, rootRaw, userProperties);
+        ImportJdk jdk = reactorJdk(rootFile, rootXml, rootRaw, options);
         int jdkLine = report.size();
-        reportUnknownProfiles(rootRaw, report);
+        reportUnknownProfiles(options.profiles(), rootRaw, report);
         ReactorModelResolver reactor =
-                new ReactorModelResolver(resolver, activeProfiles, userProperties, jdk.feature());
+                new ReactorModelResolver(resolver, options.profiles(), options.properties(), jdk.feature());
         List<String> activated = new ArrayList<>();
         // A profile an ancestor activates is listed once, under the first module inheriting it.
         Set<String> seenProfiles = new HashSet<>();
@@ -565,7 +590,7 @@ public final class PomImporter {
                 ReactorModules.collect(rootFile, rootXml, rootRaw, reactor, report, (leaf, model) -> {
                     List<String> here = ImportJdk.activatedHere(model, seenProfiles);
                     if (!here.isEmpty()) activated.add(leaf.path() + ": " + String.join(", ", here));
-                    Imported child = importModel(model, remote, settings, inherited, hoistedManaged);
+                    Imported child = importModel(model, remote, settings, reactor, inherited, hoistedManaged);
                     imported.put(leaf.path(), child);
                     reactorSupplied.put(leaf.path(), child.reactorSupplied());
                     moduleRows.addAll(leaf.path(), child.report());
@@ -694,12 +719,12 @@ public final class PomImporter {
      * A POM without modules read as on its JDK ({@link ImportJdk}): the declared runtime, else its
      * levels as read on the oldest LTS, built again on the JDK they pick when that is another.
      */
-    private Judged singleModel(Path file, byte[] xml, Properties userProperties) {
+    private Judged singleModel(Path file, byte[] xml, MavenConfig.Options options) {
         Path dir = Objects.requireNonNull(file.getParent());
         ImportJdk named = ImportJdk.declaredRuntime(dir).orElse(null);
         int first = named != null ? named.feature() : ImportJdk.LTS_BASE;
-        EffectiveModel probe =
-                EffectiveModel.build(xml, file, resolver.newCopy(), null, activeProfiles, userProperties, first);
+        EffectiveModel probe = EffectiveModel.build(
+                xml, file, resolver.newCopy(), null, options.profiles(), options.properties(), first);
         if (named != null) return new Judged(probe, named);
         ImportJdk.Levels levels = new ImportJdk.Levels();
         levels.add(probe.model(), "pom.xml");
@@ -707,7 +732,7 @@ public final class PomImporter {
         if (jdk.feature() == first) return new Judged(probe, jdk);
         return new Judged(
                 EffectiveModel.build(
-                        xml, file, resolver.newCopy(), null, activeProfiles, userProperties, jdk.feature()),
+                        xml, file, resolver.newCopy(), null, options.profiles(), options.properties(), jdk.feature()),
                 jdk);
     }
 
@@ -715,13 +740,13 @@ public final class PomImporter {
      * The JDK a reactor is read as built on ({@link ImportJdk}): the declared runtime, else the
      * levels every module declares when the reactor is walked on the oldest LTS.
      */
-    private ImportJdk reactorJdk(Path rootFile, byte[] rootXml, Model rootRaw, Properties userProperties)
+    private ImportJdk reactorJdk(Path rootFile, byte[] rootXml, Model rootRaw, MavenConfig.Options options)
             throws IOException {
         Optional<ImportJdk> named = ImportJdk.declaredRuntime(Objects.requireNonNull(rootFile.getParent()));
         if (named.isPresent()) return named.get();
         ImportJdk.Levels levels = new ImportJdk.Levels();
         ReactorModelResolver probe =
-                new ReactorModelResolver(resolver, activeProfiles, userProperties, ImportJdk.LTS_BASE);
+                new ReactorModelResolver(resolver, options.profiles(), options.properties(), ImportJdk.LTS_BASE);
         ReactorModules.collect(
                 rootFile,
                 rootXml,
@@ -762,11 +787,12 @@ public final class PomImporter {
     }
 
     /** A {@code -P} id no {@code <profile>} of the root POM declares is a row; a member's own profile still activates there. */
-    private void reportUnknownProfiles(Model rootRaw, ImportReport.Builder report) {
-        for (String id : activeProfiles) {
+    private void reportUnknownProfiles(List<String> profiles, Model rootRaw, ImportReport.Builder report) {
+        for (String asked : profiles) {
+            String id = asked.startsWith("!") ? asked.substring(1) : asked;
             boolean declared = rootRaw.getProfiles().stream().anyMatch(p -> id.equals(p.getId()));
             if (!declared) {
-                report.warning("-P " + id + ": the root POM has no such profile; only members declaring it use it");
+                report.warning("-P " + asked + ": the root POM has no such profile; only members declaring it use it");
             }
         }
     }
@@ -1047,23 +1073,18 @@ public final class PomImporter {
                         + " is not Maven Central; written as " + CENTRAL_MIRROR
                         + ". A machine-wide mirror belongs in ~/.jk/config.toml");
             }
-            boolean releases = repo.getReleases() == null || repo.getReleases().isEnabled();
-            boolean snapshots =
-                    repo.getSnapshots() == null || repo.getSnapshots().isEnabled();
-            if (!releases && !snapshots) continue;
             try {
-                URI written = RepositorySpec.normalizedUrl(new URI(url.trim()));
-                RepositorySpec spec = new RepositorySpec(name, written).withPolicy(releases, snapshots);
-                if ("http".equalsIgnoreCase(written.getScheme()) && !RepositorySpec.loopback(written.getHost())) {
-                    spec = spec.withBlocked();
-                    report.warning("repository " + name + " at " + RepositorySpec.withoutUserInfo(written.toString())
+                RepositorySpec spec = RepoModelResolver.spec(repo, name);
+                if (!spec.releases() && !spec.snapshots()) continue;
+                if (spec.blocked()) {
+                    report.warning("repository " + name + " at "
+                            + RepositorySpec.withoutUserInfo(spec.url().toString())
                             + " is plain http; written blocked = true." + " Use allow-insecure = true to query it");
-                } else {
-                    spec = spec.withOptional();
                 }
                 deduped.put(name, spec);
             } catch (URISyntaxException e) {
-                report.warning("repository URL " + url + " is not a valid URI; skipped");
+                report.warning(
+                        "repository URL " + RepositorySpec.withoutUserInfo(url) + " is not a valid URI; skipped");
             }
         }
         return new ArrayList<>(deduped.values());

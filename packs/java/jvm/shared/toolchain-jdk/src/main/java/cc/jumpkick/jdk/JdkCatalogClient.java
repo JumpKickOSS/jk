@@ -7,7 +7,9 @@ import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.StringReader;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -136,8 +138,11 @@ public final class JdkCatalogClient {
                 return payload;
             }
             throw new IOException("JDK feed " + feedUri + " returned HTTP " + status);
-        } catch (IOException | InterruptedException e) {
-            if (Files.isRegularFile(cacheFile)) {
+        } catch (IOException e) {
+            // A cancelled job ends here; only a feed that does not answer has the cached copy stand in.
+            boolean cancelled = Thread.currentThread().isInterrupted()
+                    || (e instanceof InterruptedIOException && !(e instanceof SocketTimeoutException));
+            if (!cancelled && Files.isRegularFile(cacheFile)) {
                 warn.accept(
                         "jk: warning — JDK feed unreachable, using cached " + cacheFile + " (" + e.getMessage() + ")");
                 return Files.readAllBytes(cacheFile);

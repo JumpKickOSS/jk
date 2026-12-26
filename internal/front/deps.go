@@ -143,30 +143,15 @@ func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpda
 		return plan, nil
 	}
 	plan.Notes = diag
-	wants := func(pkg string) bool {
-		if len(u.Packages) == 0 {
-			return true
-		}
-		for _, n := range u.Packages {
-			if pkg == n || strings.HasSuffix(pkg, ":"+n) {
-				return true
-			}
-		}
-		return false
-	}
 	for _, mem := range r.Members {
 		p := protocol.DepsEditParams{Env: mcp.EnvOf(ctx), Dir: u.Dir, Member: mem.Member, DryRun: u.Preview, Update: true}
 		for _, d := range mem.Updates {
-			to := d.Compatible
-			if u.Major {
-				to = d.Latest
-			}
-			if !d.Direct || to == "" || to == d.Current || d.Selector != d.Current || !wants(d.Package) {
+			to := d.Move(u.Packages, u.Major)
+			if to == "" {
 				continue
 			}
 			sc, _, _ := strings.Cut(d.Scope, ",")
 			p.Add = append(p.Add, protocol.DepChange{Package: d.Package, Version: to, Scope: sc})
-			plan.Moved = append(plan.Moved, d.Package)
 		}
 		if len(p.Add) == 0 {
 			continue
@@ -180,6 +165,11 @@ func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpda
 		if failed {
 			plan.Error = strings.Join(diag, "\n")
 			return plan, nil
+		}
+		for _, pkg := range er.Changed {
+			if !slices.Contains(plan.Moved, pkg) {
+				plan.Moved = append(plan.Moved, pkg)
+			}
 		}
 		for _, id := range er.Relock {
 			if !slices.Contains(plan.Relock, id) {

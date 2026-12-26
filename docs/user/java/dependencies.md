@@ -126,6 +126,13 @@ One of them that uses a member moved can then run a library older than that memb
 against: `jk update` warns, naming the member, the library, both versions and the `jk update -m`
 that moves it too, or the selector, managed version or BOM that holds it.
 
+`jk update` changes a version where it is written: in the member's own table, in the root's
+`[workspace.java.dependencies]` or platform tables (for every member that uses it, each locked with
+it), or as the `version` of a plugin's table that brings a platform (`[java.grails]`,
+`[java.quarkus]`, `[java.micronaut]`, `[java.helidon]`, `[java.spring-boot]` with `platform = true`);
+`jk update grails` names that one. A range or `latest` keeps its text and moves on the relock.
+`jk add` over a shared version is refused: change it in the root's `jk.toml`.
+
 Edits keep the file's comments and land in the right `[java.*-dependencies]` table. `deps` replies
 with what the manifest now declares, then the lock's verdict; no separate lock step is needed
 before `build()`.
@@ -157,8 +164,9 @@ does: `jk add`, `jk remove` and `jk update` refuse such a lock before they chang
 
 - `jk lock` (`deps(action=lock)`): resolve and write the lock, building nothing; keep what it
   already holds, and add every pin a build needs that it lacks (a compiler plugin's, a tool's, a
-  guard pack's), even when the manifests did not change. `jk lock -F` also asks the harness again
-  instead of reusing a remembered answer. A pin it cannot find again (a jar gone from its
+  guard pack's), even when the manifests did not change. `jk lock -F` also believes no
+  version list jk kept from before, and asks the harness again instead of reusing a remembered
+  answer. A pin it cannot find again (a jar gone from its
   repository, a guard pack this machine's store lacks) stays in the lock, and `jk lock` fails
   naming it and where it looked: add the repository that serves it, restore the jar, or move the
   pin (the manifest's version, `[guards] extends`).
@@ -337,8 +345,6 @@ resolution, and its id would land in every lock row's `source`.
 
 ## What is missing
 
-- `jk update` is not tested end to end: the offline fixtures have no newer version, so the
-  manifest-pin and update-list paths are untested (`docs/plan.md`, "The Java pack's reach").
 - A path or git dependency is a jk project; a Maven or Gradle build is not built from source
   (`jk import` it first). Git submodules are not fetched, signatures not verified.
 - `jk repo login <id>` needs `--url` unless the id is a host. No `jk auth` (forge tokens), no

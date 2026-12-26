@@ -22,8 +22,9 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 /**
- * Parses a single Maven POM with intra-POM property substitution. Parent/BOM/profiles are
- * resolver-stage concerns. The document comes from {@link DomXml}, which owns jk's XXE posture.
+ * Parses a single Maven POM with intra-POM property substitution. The profiles Maven activates in a
+ * POM read from a repository ({@link PomProfiles}) are merged in as Maven merges them, ahead of the
+ * parent and the BOMs, which are resolver-stage concerns. The document comes from {@link DomXml}, which owns jk's XXE posture.
  */
 public final class PomParser {
 
@@ -84,16 +85,22 @@ public final class PomParser {
         if (groupId == null && parent != null) groupId = parent.groupId();
         if (version == null && parent != null) version = parent.version();
 
-        Map<String, String> properties = parseProperties(project);
+        PomProfiles.Selection profiles = PomProfiles.select(project);
+        Map<String, String> properties = new LinkedHashMap<>(parseProperties(project));
+        for (Element profile : profiles.active()) properties.putAll(parseProperties(profile));
 
         Map<String, String> ctx = new LinkedHashMap<>(properties);
         putImplicitProperties(ctx, groupId, artifactId, version, packaging, parent);
 
         List<Pom.Dep> deps = parseDependencies(childElement(project, "dependencies"), ctx);
-        Element management = childElement(childElement(project, "dependencyManagement"), "dependencies");
-        List<Pom.Dep> managed = parseDependencies(management, ctx);
+        List<Pom.Dep> managed = parseDependencies(management(project), ctx);
         // What a child inherits keeps every property as written, for the child's own context.
-        List<Pom.Dep> inheritable = parseDependencies(management, Map.of());
+        List<Pom.Dep> inheritable = parseDependencies(management(project), Map.of());
+        for (Element profile : profiles.active()) {
+            deps = overlay(deps, parseDependencies(childElement(profile, "dependencies"), ctx));
+            managed = overlay(managed, parseDependencies(management(profile), ctx));
+            inheritable = overlay(inheritable, parseDependencies(management(profile), Map.of()));
+        }
 
         String gav = substituteOrNull(groupId, ctx) + ":" + substitute(artifactId, ctx) + ":"
                 + substituteOrNull(version, ctx);
@@ -107,9 +114,45 @@ public final class PomParser {
                 deps,
                 managed,
                 parseRelocation(project, ctx),
-                parseRepositories(project, ctx, gav),
+                parseRepositories(project, profiles.active(), ctx, gav),
                 inheritable.equals(managed) ? managed : inheritable,
-                parseLicenses(project, ctx));
+                parseLicenses(project, ctx),
+                unreadProfiles(profiles.unjudged(), ctx, gav));
+    }
+
+    private static @Nullable Element management(Element of) {
+        return childElement(childElement(of, "dependencyManagement"), "dependencies");
+    }
+
+    /** {@code base} with a profile's entries over it: one with the same key is replaced where it stands. */
+    private static List<Pom.Dep> overlay(List<Pom.Dep> base, List<Pom.Dep> profile) {
+        if (profile.isEmpty()) return base;
+        Map<String, Pom.Dep> byKey = new LinkedHashMap<>();
+        for (Pom.Dep dep : base) byKey.put(EffectivePomBuilder.depKey(dep), dep);
+        for (Pom.Dep dep : profile) byKey.put(EffectivePomBuilder.depKey(dep), dep);
+        return new ArrayList<>(byKey.values());
+    }
+
+    /**
+     * One sentence per profile left out for an activation machines answer differently, when Maven
+     * would take a dependency from it on some of them: a consumer has to declare that one itself.
+     */
+    private static List<String> unreadProfiles(List<Element> unjudged, Map<String, String> ctx, String gav) {
+        List<String> out = new ArrayList<>();
+        for (Element profile : unjudged) {
+            List<String> brings = new ArrayList<>();
+            for (Pom.Dep dep : parseDependencies(childElement(profile, "dependencies"), ctx)) {
+                String scope = dep.scope();
+                boolean followed = scope == null || scope.equals("compile") || scope.equals("runtime");
+                if (followed && !dep.optional()) brings.add(dep.module());
+            }
+            if (brings.isEmpty()) continue;
+            String id = childText(profile, "id");
+            out.add("the POM of " + gav + " adds " + String.join(", ", brings) + " in profile `"
+                    + (id == null ? "default" : id)
+                    + "`, which only some machines activate; the lock leaves it out: declare it if you need it");
+        }
+        return out;
     }
 
     /** {@code <licenses><license><name/><url/></license></licenses>}, properties substituted. */
@@ -149,43 +192,17 @@ public final class PomParser {
     }
 
     /**
-     * The POM's own {@code <repositories>}: the top-level list plus those of every profile Maven
-     * would activate with nothing on the command line. Central is left out, an {@code <id>}
-     * defaults to the URL, and the {@code <releases>} / {@code <snapshots>} policies ride along. A
-     * URL that names a property this POM does not define is kept as written: the effective model
-     * values it with the parent chain's properties, or drops it.
+     * The POM's own {@code <repositories>}: the top-level list plus those of its active profiles.
+     * Central is left out, an {@code <id>} defaults to the URL, and the {@code <releases>} / {@code
+     * <snapshots>} policies ride along. A URL that names a property this POM does not define is kept
+     * as written: the effective model values it with the parent chain's properties, or drops it.
      */
-    private static List<Pom.Repository> parseRepositories(Element project, Map<String, String> ctx, String gav) {
+    private static List<Pom.Repository> parseRepositories(
+            Element project, List<Element> profiles, Map<String, String> ctx, String gav) {
         List<Pom.Repository> out = new ArrayList<>();
         addRepositories(childElement(project, "repositories"), ctx, gav, out);
-        Element profiles = childElement(project, "profiles");
-        if (profiles != null) {
-            for (Element profile : childElements(profiles, "profile")) {
-                if (activeWithoutCommandLine(childElement(profile, "activation"))) {
-                    addRepositories(childElement(profile, "repositories"), ctx, gav, out);
-                }
-            }
-        }
+        for (Element profile : profiles) addRepositories(childElement(profile, "repositories"), ctx, gav, out);
         return out;
-    }
-
-    /**
-     * {@code <activeByDefault>true</activeByDefault>}, or a {@code <property>} whose name is
-     * negated ({@code !skipDefault}) with no value and no other condition: true on every machine
-     * that passes no {@code -D}. An OS, JDK or file condition is not judged here.
-     */
-    private static boolean activeWithoutCommandLine(@Nullable Element activation) {
-        if (activation == null) return false;
-        if (EnvValues.parseBool(childText(activation, "activeByDefault")).orElse(false)) return true;
-        Element property = childElement(activation, "property");
-        if (property == null) return false;
-        if (childElement(activation, "os") != null
-                || childElement(activation, "jdk") != null
-                || childElement(activation, "file") != null) {
-            return false;
-        }
-        String name = childText(property, "name");
-        return name != null && name.startsWith("!") && childText(property, "value") == null;
     }
 
     private static void addRepositories(
@@ -270,7 +287,7 @@ public final class PomParser {
                     Interned.of(substitute(a, ctx)),
                     Interned.ofNullable(substituteOrNull(v, ctx)),
                     Interned.ofNullable(substituteOrNull(scope, ctx)),
-                    "true".equalsIgnoreCase(optionalStr),
+                    substituteOrNull(optionalStr, ctx),
                     Interned.ofNullable(substituteOrNull(classifier, ctx)),
                     Interned.ofNullable(substituteOrNull(type, ctx)),
                     exclusions));
@@ -278,13 +295,16 @@ public final class PomParser {
         return result;
     }
 
+    /** An exclusion that names one side only excludes nothing, as in Maven, which matches both. */
     private static List<Pom.Dep.Exclusion> parseExclusions(@Nullable Element exclusions, Map<String, String> ctx) {
         if (exclusions == null) return List.of();
         List<Pom.Dep.Exclusion> result = new ArrayList<>();
         for (Element e : childElements(exclusions, "exclusion")) {
+            String groupId = childText(e, "groupId");
+            String artifactId = childText(e, "artifactId");
+            if (groupId == null || artifactId == null) continue;
             result.add(new Pom.Dep.Exclusion(
-                    Interned.of(substitute(required(e, "groupId", "<exclusion>"), ctx)),
-                    Interned.of(substitute(required(e, "artifactId", "<exclusion>"), ctx))));
+                    Interned.of(substitute(groupId, ctx)), Interned.of(substitute(artifactId, ctx))));
         }
         return result;
     }

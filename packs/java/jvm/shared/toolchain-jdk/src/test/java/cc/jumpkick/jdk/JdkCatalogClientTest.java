@@ -2,6 +2,7 @@
 package cc.jumpkick.jdk;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.http.Http;
 import com.sun.net.httpserver.HttpServer;
@@ -148,6 +149,20 @@ class JdkCatalogClientTest {
         JdkCatalogClient client = new JdkCatalogClient(Http.failFast(), feed, cache, Duration.ZERO);
         JdkCatalog catalog = client.fetch();
         assertThat(catalog.entries()).isNotEmpty();
+    }
+
+    /** A cancelled job ends there: the cached copy would have it go on. */
+    @Test
+    void a_cancelled_fetch_does_not_fall_back_to_the_cache(@TempDir Path tempDir) throws Exception {
+        Path cache = tempDir.resolve("jdks.json");
+        Files.write(cache, jsonBody);
+        JdkCatalogClient client = new JdkCatalogClient(Http.failFast(), feed, cache, Duration.ZERO);
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(client::fetch).isInstanceOfAny(InterruptedException.class, IOException.class);
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     /** A feed with one Temurin entry per major in {11, 19, 21, 26}. */

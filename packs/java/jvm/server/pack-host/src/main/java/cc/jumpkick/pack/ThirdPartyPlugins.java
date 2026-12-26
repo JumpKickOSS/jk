@@ -4,7 +4,9 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
@@ -491,7 +493,10 @@ final class ThirdPartyPlugins {
             Checked c = check(moduleDir, d, () -> repos);
             if (c.jar() == null) continue;
             Lockfile.PluginEntry kept = previous == null ? null : row(previous, d);
-            if (kept != null && !refresh.test(d) && covers(kept, d, moduleDir) == null) {
+            if (kept != null
+                    && !refresh.test(d)
+                    && covers(kept, d, moduleDir) == null
+                    && previous.closureServes(kept.closureFiles().keySet(), lock.lockPlatforms())) {
                 entries.add(kept);
                 continue;
             }
@@ -504,7 +509,11 @@ final class ThirdPartyPlugins {
                     source = hit.get().repo().name() + "+" + hit.get().repo().baseUrl();
             }
             entries.add(new Lockfile.PluginEntry(
-                    d.coordinate(), d.version(), "sha256:" + d.sha256(), source, closureOf(d, manifest, repos, note)));
+                    d.coordinate(),
+                    d.version(),
+                    "sha256:" + d.sha256(),
+                    source,
+                    closureOf(d, manifest, lock.lockPlatforms(), repos, note)));
         }
         return lock.withPlugins(entries);
     }
@@ -547,25 +556,34 @@ final class ThirdPartyPlugins {
      * pin's are its POM's runtime closure; the SDK it compiled against ({@code jk-plugin-sdk} and
      * {@code jk-host} at its manifest's {@code sdk}) joins any closure that lacks it. A plugin
      * without a code layer never forks and has none. A jar no repository serves, or that cannot be
-     * asked for, fails, naming it: a list short of it would read as whole ({@link #covers}).
+     * asked for, fails, naming it: a list short of it would read as whole ({@link #covers}). Another
+     * platform's jar that is not published has no line, and a build on that platform is refused
+     * ({@link ClosureJar#forHost}).
      */
     static List<String> closureOf(
-            PluginDeclaration d, @Nullable PluginDescriptor manifest, RepoGroup repos, Consumer<String> note)
+            PluginDeclaration d,
+            @Nullable PluginDescriptor manifest,
+            List<Platform> platforms,
+            RepoGroup repos,
+            Consumer<String> note)
             throws IOException, InterruptedException {
         if (!forks(d, manifest)) return List.of();
         Cas cas = JkStores.storeCas();
         List<String> out = new ArrayList<>();
         Set<String> modules = new HashSet<>();
         if (!d.isPathPin()) {
-            for (Coordinate jar : PluginSdkFloor.closure(repos, Coordinate.of(d.group(), d.name(), d.version()))) {
-                RepoGroup.RepoFetched hit = fetched(d, jar, repos);
+            Coordinate root = Coordinate.of(d.group(), d.name(), d.version());
+            Platform host = Platform.host();
+            for (ClosureJar jar : PluginSdkFloor.closure(repos, root, platforms)) {
+                RepoGroup.RepoFetched hit = fetched(d, jar.jar(), repos);
                 if (hit == null) {
+                    if (!jar.on(host)) continue;
                     throw new IOException("plugin " + d.alias() + " (" + d.coordinateWithVersion() + ") runs on "
-                            + jar.toGav() + ", which no repository the member reads serves");
+                            + jar.jar() + ", which no repository the member reads serves");
                 }
                 out.add(Lockfile.PluginEntry.closureLine(
                         jar, cas.putFile(hit.fetched().cachePath()).sha256()));
-                modules.add(jar.module());
+                modules.add(jar.jar().module());
             }
         }
         String version = PluginSdkFloor.version(manifest);
@@ -579,7 +597,8 @@ final class ThirdPartyPlugins {
                 throw new IOException("plugin " + d.alias() + ": " + PluginSdkFloor.missing(d.coordinate(), jar));
             }
             out.add(Lockfile.PluginEntry.closureLine(
-                    jar, cas.putFile(hit.fetched().cachePath()).sha256()));
+                    ClosureJar.everywhere(jar),
+                    cas.putFile(hit.fetched().cachePath()).sha256()));
         }
         return List.copyOf(out);
     }
@@ -609,8 +628,9 @@ final class ThirdPartyPlugins {
         }
         Cas cas = JkStores.storeCas();
         List<Path> out = new ArrayList<>();
-        for (Map.Entry<Coordinate, String> file : row.closureFiles().entrySet()) {
-            out.add(load(d, file.getKey(), file.getValue(), repos, cas));
+        Map<ClosureJar, String> files = row.closureFiles();
+        for (ClosureJar jar : ClosureJar.forHost("plugin " + d.alias(), List.copyOf(files.keySet()), Platform.host())) {
+            out.add(load(d, jar.jar(), Objects.requireNonNull(files.get(jar)), repos, cas));
         }
         if (out.isEmpty() && forks(d, manifest)) {
             throw new IOException("plugin " + d.alias() + ": "

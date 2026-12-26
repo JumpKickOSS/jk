@@ -170,7 +170,8 @@ their findings without starting a tool. Beside the test JVMs they run one at a t
 
 ## Coverage and debugging
 
-- `jk test -T`: run under jk's JaCoCo agent and write the report.
+- `jk test -T`: run under jk's JaCoCo agent and write the report. The pack pins one JaCoCo release
+  by digest, fetched from the project's repositories.
 - `jk test -U [host:]port`: start the test JVM for a debugger (default `localhost:5005`, waiting;
   `,suspend=n` starts at once; `0` picks a free port).
 

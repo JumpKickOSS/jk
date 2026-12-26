@@ -834,7 +834,7 @@ public class PubGrubSolver {
                 addIncompatibility(new Incompatibility(
                         List.of(Term.positive(pkg, VersionSet.exact(pick))),
                         new Incompatibility.Cause.Unavailable(
-                                pkg, pick, e.getMessage(), declaredOnlyUniverses.contains(pkg))));
+                                pkg, pick, e.getMessage(), declaredOnlyUniverses.contains(pkg), e.isUnreadable())));
                 return pkg;
             }
         }

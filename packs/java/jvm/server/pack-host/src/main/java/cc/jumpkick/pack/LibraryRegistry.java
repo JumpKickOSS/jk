@@ -32,7 +32,10 @@ import org.jspecify.annotations.Nullable;
  * <p>On demand only: a manifest whose names the catalog already knows sends nothing. A copy younger
  * than {@link LibraryRegistrySync#FRESH_FOR} is not fetched again (a typo would otherwise ask the
  * network on every read), and a failed fetch is not tried again for {@link
- * LibraryRegistrySync#RETRY_AFTER}. Offline with no copy, the refusal says what is missing, where it
+ * LibraryRegistrySync#RETRY_AFTER}. An older copy is asked after by its ETag, so one still current
+ * costs no download. Nothing refreshes it in the background: it only adds names, what a manifest
+ * locks under one is in the lock, and a copy that changed between two reads would have jkd plan
+ * the same manifests again. Offline with no copy, the refusal says what is missing, where it
  * goes and how to get it.
  */
 final class LibraryRegistry {

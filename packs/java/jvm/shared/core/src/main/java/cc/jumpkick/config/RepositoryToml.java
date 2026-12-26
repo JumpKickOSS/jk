@@ -8,6 +8,7 @@ import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.RepositoryMirror;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.RepositorySpec.Permission;
+import cc.jumpkick.model.RepositorySpec.Refusal;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -99,11 +100,13 @@ public final class RepositoryToml {
                             path(name, null) + "." + CREDENTIAL_ONLY + ": only in ~/.jk/config.toml");
                 }
                 TomlTable login = (TomlTable) Objects.requireNonNull(value);
-                if (onBad == OnBad.REJECT
-                        && (login.contains(List.of("groups")) || login.contains(List.of("blocked")))) {
+                List<String> idle = GUARDS.stream()
+                        .filter(key -> login.contains(List.of(key)))
+                        .toList();
+                if (onBad == OnBad.REJECT && !idle.isEmpty()) {
                     throw new JkBuildParseException(path(name, file) + ": a " + CREDENTIAL_ONLY
-                            + " table is no repository, so its groups and blocked would hold nothing; drop them or "
-                            + CREDENTIAL_ONLY + " (" + file + ")");
+                            + " table is no repository, so its " + String.join(", ", idle)
+                            + " would hold nothing; drop that or " + CREDENTIAL_ONLY + " (" + file + ")");
                 }
                 continue;
             }
@@ -123,6 +126,10 @@ public final class RepositoryToml {
      * credential to a project that declares {@code <name>} at the same URL, and add no repository.
      */
     public static final String CREDENTIAL_ONLY = "credential-only";
+
+    /** The keys that say what a repository may serve or do, which a table that is none cannot hold. */
+    private static final List<String> GUARDS =
+            List.of("groups", "blocked", "releases", "snapshots", "allow-unverified", "optional");
 
     /** True when {@code value} is a table with {@code credential-only = true}. */
     private static boolean isCredentialOnly(@Nullable Object value) {
@@ -272,7 +279,7 @@ public final class RepositoryToml {
         boolean snapshots = true;
         boolean blocked = false;
         boolean optional = false;
-        Map<Permission, String> withheld = new LinkedHashMap<>();
+        Map<Permission, Refusal> withheld = new LinkedHashMap<>();
         if (value instanceof String s) {
             url = s;
         } else if (value instanceof TomlTable t) {
@@ -305,7 +312,7 @@ public final class RepositoryToml {
                 optional = flag(t, "optional", where);
                 for (Permission permission : Permission.values()) {
                     if (Boolean.FALSE.equals(t.get(permission.key()))) {
-                        withheld.put(permission, file == null ? "" : file.toString());
+                        withheld.put(permission, Refusal.explicit(file == null ? "" : file.toString()));
                     }
                 }
             } catch (IllegalArgumentException e) {

@@ -108,8 +108,7 @@ class PomSettingsRepositoriesImportTest {
         Path empty = Files.createDirectories(tmp.resolve("no-repo"));
         Cas cas = new Cas(tmp.resolve("cache"));
         return new PomImporter(
-                RepoGroup.of(new MavenRepo("fixture", empty.toUri(), new Http(), cas)),
-                cas,
+                TestImporters.over(RepoGroup.of(new MavenRepo("fixture", empty.toUri(), new Http(), cas)), cas),
                 uri -> {
                     throw new IOException("no remote files in this test: " + uri);
                 },

@@ -2,6 +2,7 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.PortablePaths;
 import cc.jumpkick.compat.TestClassPatterns;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.PathUtil;
@@ -23,7 +24,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -92,12 +92,16 @@ final class TestPlugins {
 
     private TestPlugins() {}
 
-    static TestSettings map(Model model, ImportReport.Builder report) {
-        Jvm jvm = new Jvm();
+    /** {@code reactorRoot} is the checkout's top, null when it is not known: then a module's directory is. */
+    static TestSettings map(Model model, @Nullable Path reactorRoot, ImportReport.Builder report) {
+        File dir = model.getProjectDirectory();
+        Jvm jvm = new Jvm(
+                dir == null ? null : new PortablePaths(dir.toPath(), reactorRoot == null ? dir.toPath() : reactorRoot));
         TestSettings tags = PluginFacts.lifecycleBoundPlugin(model, SUREFIRE)
                 .map(surefire -> mapSurefire(surefire, model, report, jvm))
                 .orElse(TestSettings.NONE);
-        DeclaredSuite integration = PluginFacts.lifecycleBoundPlugin(model, FAILSAFE)
+        // No lifecycle binds Failsafe: one that <pluginManagement> alone names runs nothing.
+        DeclaredSuite integration = PluginFacts.plugin(model, FAILSAFE)
                 .map(failsafe -> mapFailsafe(failsafe, model, report, jvm))
                 .orElseGet(() -> unboundIntegration(model, report));
         if (PluginFacts.plugin(model, "jacoco-maven-plugin").isPresent()) {
@@ -145,9 +149,10 @@ final class TestPlugins {
     /**
      * The suites the settings declare: Failsafe's {@code integration} suite, then one per Surefire
      * {@code <excludedGroups>} tag, claiming it. Surefire's {@code <groups>} (run only these tags) has
-     * no suite to land in and is a row, as is an excluded tag that is no suite name.
+     * no suite to land in and is a row, as is an excluded tag that is no suite name. The tests of a module
+     * Surefire skips are the {@value #SKIPPED} suite, which runs when it is asked for.
      */
-    static Map<String, DeclaredSuite> suites(TestSettings tests, ImportReport.Builder report) {
+    static Map<String, DeclaredSuite> suites(TestSettings tests, Model model, ImportReport.Builder report) {
         Map<String, DeclaredSuite> out = new LinkedHashMap<>();
         if (tests.integration() != null) out.put(TestSuites.INTEGRATION, tests.integration());
         for (String tag : tests.excludeTags()) {
@@ -164,6 +169,16 @@ final class TestPlugins {
             report.warning(SUREFIRE + " <groups> " + String.join(", ", tests.includeTags())
                     + ": not imported; plain jk test runs every test no suite claims, so give the other tags"
                     + " suites ([test.suites.<name>] tags = [...])");
+        }
+        String skips = skipsTests(model);
+        if (skips != null) {
+            DeclaredSuite integration = out.get(TestSuites.INTEGRATION);
+            out.putIfAbsent(
+                    SKIPPED,
+                    DeclaredSuite.ofClasses(List.of("*"), integration == null ? List.of() : integration.classes()));
+            report.warning(
+                    SUREFIRE + " " + skips + ": Maven runs none of this module's tests here; written as the suite "
+                            + SKIPPED + ", which plain jk test leaves out and jk test -s " + SKIPPED + " runs");
         }
         return out;
     }
@@ -187,8 +202,10 @@ final class TestPlugins {
     }
 
     private static boolean ignoresFailures(Model model, String plugin) {
-        return PluginFacts.lifecycleBoundPlugin(model, plugin)
-                .map(p -> PluginFacts.configurations(p).stream()
+        Optional<Plugin> runs = plugin.equals(FAILSAFE)
+                ? PluginFacts.plugin(model, plugin)
+                : PluginFacts.lifecycleBoundPlugin(model, plugin);
+        return runs.map(p -> PluginFacts.configurations(p).stream()
                         .anyMatch(config -> Boolean.parseBoolean(PluginFacts.child(config, "testFailureIgnore"))))
                 .orElse(false);
     }
@@ -202,7 +219,7 @@ final class TestPlugins {
         Map<String, String> env = new LinkedHashMap<>();
         List<Xpp3Dom> configs = runConfigurations(surefire, report);
         for (Xpp3Dom config : configs) {
-            env.putAll(environmentVariables(config, model.getProjectDirectory(), report));
+            env.putAll(environmentVariables(config, jvm.paths, report));
             tags(config, "groups", SUREFIRE, report).ifPresent(include::addAll);
             tags(config, "excludedGroups", SUREFIRE, report).ifPresent(exclude::addAll);
             declaredIncludes.addAll(patterns(config.getChild("includes")));
@@ -212,7 +229,6 @@ final class TestPlugins {
         }
         Selection selection = selection(List.copyOf(declaredIncludes), List.copyOf(declaredExcludes), report);
         jvm.take(configs, SUREFIRE, model, report);
-        reportSkip(surefire, model, report);
         return new TestSettings(
                 List.copyOf(include),
                 List.copyOf(exclude),
@@ -366,7 +382,7 @@ final class TestPlugins {
      * which is jk's test JDK's job to supply, so it is left out with a row.
      */
     private static Map<String, String> environmentVariables(
-            Xpp3Dom config, @Nullable File moduleDir, ImportReport.Builder report) {
+            Xpp3Dom config, @Nullable PortablePaths paths, ImportReport.Builder report) {
         Map<String, String> out = new LinkedHashMap<>();
         Xpp3Dom variables = config.getChild("environmentVariables");
         if (variables == null) return out;
@@ -385,7 +401,8 @@ final class TestPlugins {
                         + ": the JDK running the import; not imported, set it in [test] env if a test needs it");
                 continue;
             }
-            out.put(name, portablePath("environment variable", name, value, moduleDir, SUREFIRE, report));
+            String portable = portablePath("environment variable " + name, value, paths, SUREFIRE, report);
+            if (portable != null) out.put(name, portable);
         }
         return out;
     }
@@ -485,6 +502,12 @@ final class TestPlugins {
         /** {@code <reuseForks>false</reuseForks>}: a fresh test JVM per class ({@code [java.test] classes-per-jvm = 1}). */
         private boolean jvmPerClass;
 
+        private final @Nullable PortablePaths paths;
+
+        Jvm(@Nullable PortablePaths paths) {
+            this.paths = paths;
+        }
+
         TestJvm toTestJvm() {
             return new TestJvm(jvmArgs, properties).withClassesPerJvm(jvmPerClass ? 1 : 0);
         }
@@ -508,13 +531,13 @@ final class TestPlugins {
                 String argLine = PluginFacts.text(config.getChild("argLine"));
                 if (argLine != null) {
                     configured = true;
-                    args.addAll(jvmArgs(argLine));
+                    args.addAll(jvmArgs(argLine, paths, label, report));
                 }
-                props.putAll(systemProperties(config, model.getProjectDirectory(), label, report));
+                props.putAll(systemProperties(config, paths, label, report));
             }
             if (!configured) {
                 String argLine = model.getProperties().getProperty("argLine");
-                if (argLine != null) args.addAll(jvmArgs(argLine));
+                if (argLine != null) args.addAll(jvmArgs(argLine, paths, label, report));
             }
             if (!args.isEmpty()) {
                 if (jvmArgs.isEmpty()) {
@@ -554,12 +577,14 @@ final class TestPlugins {
     }
 
     /** The argLine's tokens minus placeholders left uninterpolated and the JaCoCo agent. */
-    private static List<String> jvmArgs(String argLine) {
+    private static List<String> jvmArgs(
+            String argLine, @Nullable PortablePaths paths, String label, ImportReport.Builder report) {
         List<String> out = new ArrayList<>();
         for (String token : argLine.trim().split("\\s+")) {
             if (token.isEmpty() || token.contains("${") || token.contains("@{")) continue;
             if (token.startsWith("-javaagent:") && token.contains("jacoco")) continue;
-            out.add(token);
+            String portable = portablePath("<argLine> " + token, token, paths, label, report);
+            if (portable != null) out.add(portable);
         }
         return out;
     }
@@ -570,12 +595,12 @@ final class TestPlugins {
      * build-time path or a plugin placeholder jk has no value for; it is a row, not a property.
      */
     private static Map<String, String> systemProperties(
-            Xpp3Dom config, @Nullable File moduleDir, String label, ImportReport.Builder report) {
+            Xpp3Dom config, @Nullable PortablePaths paths, String label, ImportReport.Builder report) {
         Map<String, String> out = new LinkedHashMap<>();
         Xpp3Dom variables = config.getChild("systemPropertyVariables");
         if (variables != null) {
             for (Xpp3Dom variable : variables.getChildren()) {
-                put(out, variable.getName(), PluginFacts.text(variable), moduleDir, label, report);
+                put(out, variable.getName(), PluginFacts.text(variable), paths, label, report);
             }
         }
         Xpp3Dom properties = config.getChild("systemProperties");
@@ -583,7 +608,7 @@ final class TestPlugins {
             for (Xpp3Dom property : properties.getChildren()) {
                 String name = PluginFacts.child(property, "name");
                 if (name != null) {
-                    put(out, name, PluginFacts.text(property.getChild("value")), moduleDir, label, report);
+                    put(out, name, PluginFacts.text(property.getChild("value")), paths, label, report);
                 }
             }
         }
@@ -594,7 +619,7 @@ final class TestPlugins {
             Map<String, String> out,
             String name,
             @Nullable String raw,
-            @Nullable File moduleDir,
+            @Nullable PortablePaths paths,
             String label,
             ImportReport.Builder report) {
         String value = raw == null ? "" : raw.trim();
@@ -603,51 +628,48 @@ final class TestPlugins {
                     + ": Maven placeholder; set it in [java.test] system-properties");
             return;
         }
-        out.put(name, portablePath("system property", name, value, moduleDir, label, report));
+        String portable = portablePath("system property " + name, value, paths, label, report);
+        if (portable != null) out.put(name, portable);
     }
 
     /**
      * The effective model interpolates {@code ${project.basedir}}, {@code ${project.build.directory}}
-     * and the like into this checkout's absolute paths. A path under the module is written relative
-     * to it, since jk forks the test JVM in the module directory, as Surefire does; any other
-     * absolute path stays as written, with a row.
+     * and the like into this checkout's absolute paths. A path in the reactor is written from the
+     * module's directory, since jk forks the test JVM there as Surefire does. A value with any other
+     * path of this machine is null, and an absolute path the POM itself writes ({@code /dev/urandom})
+     * stays; each is a row.
      */
-    private static String portablePath(
-            String what,
-            String name,
-            String value,
-            @Nullable File moduleDir,
-            String label,
-            ImportReport.Builder report) {
-        if (moduleDir == null) return value;
-        Path path;
-        try {
-            path = Path.of(value);
-        } catch (InvalidPathException e) {
-            return value;
+    private static @Nullable String portablePath(
+            String what, String value, @Nullable PortablePaths paths, String label, ImportReport.Builder report) {
+        if (paths == null) return value;
+        String portable = paths.portable(value);
+        if (portable == null) {
+            report.warning(label + " " + what + " names a path on this machine and is not imported; set it in"
+                    + " [java.test] if the tests need it");
+        } else if (PortablePaths.isAbsolute(portable)) {
+            report.warning(label + " " + what + " is the absolute path " + portable
+                    + ", written as is; a machine without it needs another");
         }
-        if (!path.isAbsolute()) return value;
-        if (path.normalize().startsWith(moduleDir.toPath().toAbsolutePath().normalize())) {
-            String relative = SourceTreePlugins.moduleRelative(value, moduleDir.toPath());
-            return relative.isEmpty() ? "." : relative;
-        }
-        report.warning("`" + label + "` " + what + " " + name + "=" + value
-                + " is an absolute path outside the module, written as is; it holds only on this machine,"
-                + " so make it relative to the module directory, the test JVM's working directory.");
-        return value;
+        return portable;
     }
 
-    /** {@code <skipTests>} / {@code <skip>} in the configuration or as a property. */
-    private static void reportSkip(Plugin surefire, Model model, ImportReport.Builder report) {
-        boolean skip = false;
-        for (Xpp3Dom config : PluginFacts.configurations(surefire)) {
-            skip |= isTrue(PluginFacts.child(config, "skipTests")) || isTrue(PluginFacts.child(config, "skip"));
+    /** The suite of the tests a module has and Surefire is told not to run. */
+    static final String SKIPPED = "skipped";
+
+    /** How the POM tells Surefire to run no test, as it writes it; null when it runs them. */
+    private static @Nullable String skipsTests(Model model) {
+        Plugin surefire = PluginFacts.lifecycleBoundPlugin(model, SUREFIRE).orElse(null);
+        if (surefire != null) {
+            for (Xpp3Dom config : PluginFacts.configurations(surefire)) {
+                for (String key : List.of("skipTests", "skip")) {
+                    if (isTrue(PluginFacts.child(config, key))) return "<" + key + ">";
+                }
+            }
         }
-        Properties props = model.getProperties();
-        skip |= isTrue(props.getProperty("skipTests")) || isTrue(props.getProperty("maven.test.skip"));
-        if (skip) {
-            report.warning("maven-surefire-plugin skips tests: not imported; use jk build -S per build");
+        for (String property : List.of("skipTests", "maven.test.skip")) {
+            if (isTrue(model.getProperties().getProperty(property))) return property;
         }
+        return null;
     }
 
     private static boolean isTrue(@Nullable String value) {

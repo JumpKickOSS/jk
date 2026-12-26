@@ -273,10 +273,10 @@ func TestJavaRootRepositoryServesTools(t *testing.T) {
 			return "[java.dependencies]\nantlr4-runtime = \"org.antlr:antlr4-runtime:4.13.2\"\n\n[java.antlr]\nvisitor = true\n"
 		}, map[string]string{"src/main/antlr4/lib/Calc.g4": "grammar Calc;\na : 'a' ;\n"}, []string{"build", "-S"}, nil, false},
 		{"coverage", []string{"org.jacoco"}, func(c *claims) {
-			c.module("org.jacoco", "org.jacoco.agent", "0.8.14")
-			c.file("org.jacoco", "org.jacoco.agent", "0.8.14", "org.jacoco.agent-0.8.14-runtime.jar")
-			c.module("org.jacoco", "org.jacoco.cli", "0.8.14")
-			c.file("org.jacoco", "org.jacoco.cli", "0.8.14", "org.jacoco.cli-0.8.14-nodeps.jar")
+			c.module("org.jacoco", "org.jacoco.agent", "0.8.16")
+			c.file("org.jacoco", "org.jacoco.agent", "0.8.16", "org.jacoco.agent-0.8.16-runtime.jar")
+			c.module("org.jacoco", "org.jacoco.cli", "0.8.16")
+			c.file("org.jacoco", "org.jacoco.cli", "0.8.16", "org.jacoco.cli-0.8.16-nodeps.jar")
 		}, func(*claims) string { return "[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n" }, map[string]string{
 			"src/main/java/lib/Main.java":     libMain,
 			"src/test/java/lib/MainTest.java": "package lib;\n\nclass MainTest {\n    @org.junit.jupiter.api.Test\n    void runs() {}\n}\n",

@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.gradle;
+package cc.jumpkick.compat;
 
+import cc.jumpkick.config.StampedMemo;
+import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.library.LibraryCatalog;
+import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The layered library catalog reversed: {@code group:artifact} → the one short name that means it.
  * Read once per import; a GA that zero or several catalog names share has no short name (an
  * import never invents one), and a catalog that fails to load leaves every GA unnamed.
  */
-final class CatalogShortNames {
+public final class CatalogShortNames {
 
     private final Map<String, String> byModule;
 
@@ -21,7 +27,15 @@ final class CatalogShortNames {
         this.byModule = byModule;
     }
 
-    static CatalogShortNames layered() {
+    /** The names read, by the downloaded catalog's stamp (null: there is none): a reactor asks once per dependency. */
+    private static final StampedMemo<Path, List<@Nullable FileStamp>, CatalogShortNames> MEMO = StampedMemo.bounded(4);
+
+    public static CatalogShortNames layered() {
+        Path file = LibraryCatalog.downloadedFile();
+        return MEMO.get(file, Collections.singletonList(FileStamp.of(file)), CatalogShortNames::read);
+    }
+
+    private static CatalogShortNames read() {
         Map<String, String> unique = new HashMap<>();
         Set<String> shared = new HashSet<>();
         try {
@@ -43,7 +57,7 @@ final class CatalogShortNames {
     }
 
     /** The short name for {@code groupArtifact}; empty when the catalog has none or more than one. */
-    Optional<String> of(String groupArtifact) {
+    public Optional<String> of(String groupArtifact) {
         return Optional.ofNullable(byModule.get(groupArtifact));
     }
 }

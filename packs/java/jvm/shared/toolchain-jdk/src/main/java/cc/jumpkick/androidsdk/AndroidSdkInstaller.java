@@ -120,29 +120,33 @@ public final class AndroidSdkInstaller {
             throws IOException, InterruptedException {
         Path downloads = Files.createDirectories(sdk.root().resolve(".downloads"));
         Path target = Files.createTempFile(downloads, "jk-sdk-", ".zip");
-        URI uri = URI.create(AndroidRepoFeed.REPOSITORY_BASE + archive.url());
+        boolean whole = false;
+        try {
+            download(URI.create(AndroidRepoFeed.REPOSITORY_BASE + archive.url()), archive, componentPath, target);
+            whole = true;
+            return target;
+        } finally {
+            // A request refused, cut short or cancelled leaves nothing in .downloads.
+            if (!whole) Files.deleteIfExists(target);
+        }
+    }
+
+    private void download(URI uri, AndroidRepoFeed.Archive archive, String componentPath, Path target)
+            throws IOException, InterruptedException {
         HttpResponse<InputStream> response = http.getStream(uri);
         if (response.statusCode() != 200) {
             try (InputStream body = response.body()) {
                 body.transferTo(OutputStream.nullOutputStream());
             }
-            Files.deleteIfExists(target);
             throw new IOException("Android SDK download " + uri + " returned " + response.statusCode());
         }
         MessageDigest sha1 = Hashing.newDigest("SHA-1");
-        try {
-            receive(response.body(), Http.declaredLength(response), archive, componentPath, sha1, target);
-        } catch (IOException | RuntimeException e) {
-            Files.deleteIfExists(target); // a transfer that died leaves no partial zip in .downloads
-            throw e;
-        }
+        receive(response.body(), Http.declaredLength(response), archive, componentPath, sha1, target);
         String actual = Hashing.hex(sha1.digest());
         if (!actual.equalsIgnoreCase(archive.sha1())) {
-            Files.deleteIfExists(target);
             throw new IOException("Android SDK download " + uri + " checksum mismatch: expected " + archive.sha1()
                     + ", got " + actual);
         }
-        return target;
     }
 
     /**

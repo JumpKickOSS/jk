@@ -387,7 +387,12 @@ public final class EffectivePomBuilder {
         for (Pom.Dep dep : child.inheritableManaged()) {
             if (isBomImport(dep)) imports.add(dep);
         }
-        if (parent != null) imports.addAll(parent.inheritedImports());
+        if (parent != null) {
+            // An import this POM writes again replaces the inherited one whole, whatever versions the two name.
+            Set<String> own = new HashSet<>();
+            for (Pom.Dep dep : imports) own.add(depKey(dep));
+            for (Pom.Dep dep : parent.inheritedImports()) if (!own.contains(depKey(dep))) imports.add(dep);
+        }
         List<Coordinate> bomCoordsOrdered = new ArrayList<>();
         for (Pom.Dep dep : imports) bomCoordsOrdered.add(bomCoordinate(dep, props));
         Map<String, Built> bomsByGav = buildBomImportsParallel(bomCoordsOrdered, visiting, depth + 1);
@@ -485,6 +490,12 @@ public final class EffectivePomBuilder {
                     retainedProps, groupId, child.artifactId(), version, child.packaging(), child.parent());
         }
 
+        List<String> unread = child.unreadProfiles();
+        if (parent != null && !parent.unreadProfiles().isEmpty()) {
+            unread = new ArrayList<>(unread);
+            unread.addAll(parent.unreadProfiles());
+        }
+
         // A relocation belongs to the POM that declares it — it is not inherited from a parent.
         return new Built(
                 new EffectivePom(
@@ -501,7 +512,8 @@ public final class EffectivePomBuilder {
                         repositories(child, parent, props),
                         retainedInherited,
                         !child.licenses().isEmpty() || parent == null ? child.licenses() : parent.licenses(),
-                        pomPackaging ? List.copyOf(imports) : List.of()),
+                        pomPackaging ? List.copyOf(imports) : List.of(),
+                        unread),
                 moving,
                 self == null ? null : new Source(self.coord(), self.file(), List.copyOf(inputs)));
     }
@@ -540,7 +552,7 @@ public final class EffectivePomBuilder {
 
     /**
      * The dependencies whose classifier a platform property (and not the chain's own properties)
-     * filled, keyed by valued module: the {@code ${...}} expression as written, and its value for
+     * filled, keyed by {@link #depKey valued key}: the {@code ${...}} expression as written, and its value for
      * every platform ({@link HostClassifiers#properties(Platform)} in place of the host's words). The
      * child's own are read off its classifiers as written. The parent's arrive valued, so they come
      * from the parent's map, except one the child redeclares, which replaces it.
@@ -552,11 +564,8 @@ public final class EffectivePomBuilder {
             Set<String> ownKeys = new HashSet<>();
             for (Pom.Dep dep : substituteAll(own, props)) ownKeys.add(depKey(dep));
             for (Pom.Dep dep : parent.dependencies()) {
-                EffectivePom.PlatformClassifier inherited =
-                        parent.platformClassified().get(dep.module());
-                if (inherited != null && !ownKeys.contains(depKey(dep))) {
-                    out.put(dep.module(), inherited);
-                }
+                EffectivePom.PlatformClassifier inherited = parent.platformClassifier(dep);
+                if (inherited != null && !ownKeys.contains(depKey(dep))) out.put(depKey(dep), inherited);
             }
         }
         Map<String, String> hostWords = HostClassifiers.properties();
@@ -582,9 +591,7 @@ public final class EffectivePomBuilder {
                 String valued = substitute(classifier, theirs);
                 if (!valued.contains("${")) byPlatform.put(platform.word(), valued);
             }
-            out.put(
-                    substitute(dep.groupId(), props) + ":" + substitute(dep.artifactId(), props),
-                    new EffectivePom.PlatformClassifier(classifier, byPlatform));
+            out.put(depKey(substitute(dep, props)), new EffectivePom.PlatformClassifier(classifier, byPlatform));
         }
         return out;
     }
@@ -767,6 +774,7 @@ public final class EffectivePomBuilder {
         String scope = substituteOrNull(d.scope(), props);
         String classifier = substituteOrNull(d.classifier(), props);
         String type = substituteOrNull(d.type(), props);
+        String optional = substituteOrNull(d.optionalText(), props);
         List<Pom.Dep.Exclusion> exclusions = substituteExclusions(d.exclusions(), props);
         boolean unchanged = groupId == d.groupId()
                 && artifactId == d.artifactId()
@@ -774,6 +782,7 @@ public final class EffectivePomBuilder {
                 && scope == d.scope()
                 && classifier == d.classifier()
                 && type == d.type()
+                && optional == d.optionalText()
                 && exclusions == d.exclusions();
         if (unchanged) return d;
         return new Pom.Dep(
@@ -781,7 +790,7 @@ public final class EffectivePomBuilder {
                 Interned.of(artifactId),
                 Interned.ofNullable(version),
                 Interned.ofNullable(scope),
-                d.optional(),
+                optional,
                 Interned.ofNullable(classifier),
                 Interned.ofNullable(type),
                 exclusions);
@@ -818,7 +827,7 @@ public final class EffectivePomBuilder {
         List<Pom.Dep.Exclusion> exclusions =
                 (dep.exclusions() == null || dep.exclusions().isEmpty()) ? managed.exclusions() : dep.exclusions();
         return new Pom.Dep(
-                dep.groupId(), dep.artifactId(), version, scope, dep.optional(), classifier, type, exclusions);
+                dep.groupId(), dep.artifactId(), version, scope, dep.optionalText(), classifier, type, exclusions);
     }
 
     private static boolean blank(@Nullable String s) {
@@ -834,7 +843,7 @@ public final class EffectivePomBuilder {
     private static Coordinate bomCoordinate(Pom.Dep dep, Map<String, String> props) {
         String version = dep.version();
         if (version == null) {
-            throw new IllegalStateException("BOM import " + dep.groupId() + ":" + dep.artifactId() + " has no version");
+            throw new PomParseException("BOM import " + dep.groupId() + ":" + dep.artifactId() + " has no version");
         }
         return Coordinate.of(
                 substitute(dep.groupId(), props), substitute(dep.artifactId(), props), substitute(version, props));

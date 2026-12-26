@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.cache.Cas;
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compat.ImportProgress;
 import cc.jumpkick.compat.ProjectImport;
 import cc.jumpkick.compat.ToolProvisioning;
@@ -211,9 +209,8 @@ final class Projects {
             // Nothing was written: no "wrote" list (J.obj leaves an empty one out).
             if (android != null) return J.obj("exit", 1, "error", android);
         }
-        Cas cas = JkStores.storeCas();
-        PomImporter poms =
-                new PomImporter(Resolutions.withoutMember(jkd.get()), cas).activeProfiles(J.strs(p, "profiles"));
+        PomImporter poms = new PomImporter(declared -> Resolutions.declared(declared, jkd.get()), JkdHttp.http())
+                .activeProfiles(J.strs(p, "profiles"));
         Path tmp = JkDirs.tmp();
         // Gradle's distribution comes through jkd (ToolDownloads), and Gradle keeps its caches and
         // daemon logs under this host's user home (HOME, as jkd gave it), not the account's.

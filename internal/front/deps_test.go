@@ -30,7 +30,13 @@ func (f *fakeDepsPipeline) DepsEdit(_ context.Context, in protocol.DepsEditParam
 	if len(in.Add) > 0 && in.Add[0].Package == "nope" {
 		return protocol.DepsEditResult{}, errors.New("no repository serves nope")
 	}
-	return protocol.DepsEditResult{Edits: []protocol.FileEdit{{File: "/w/jk.toml"}}, Declared: []string{"declared " + in.Member}, Relock: []string{"app", "web"}}, nil
+	var changed []string
+	for _, a := range in.Add {
+		if in.Update {
+			changed = append(changed, a.Package)
+		}
+	}
+	return protocol.DepsEditResult{Changed: changed, Edits: []protocol.FileEdit{{File: "/w/jk.toml"}}, Declared: []string{"declared " + in.Member}, Relock: []string{"app", "web"}}, nil
 }
 
 func TestMCPDepsOverThePipeline(t *testing.T) {

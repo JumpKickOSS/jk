@@ -21,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -41,7 +42,8 @@ import org.jspecify.annotations.Nullable;
  * advisory database's queries (audit), the JDK feed, a Gradle distribution an import provisions.
  * So jkd's logins, proxies and offline setting apply to them as to a resolve's requests, and no
  * request leaves this process on its own. A GET or a POST (with its body in a file jkd reads) is
- * all jkd sends; jkd's answer becomes a 200 with the body, a 404, or the status jkd's error names.
+ * all jkd sends; jkd's answer becomes a 200 with the body and its ETag,
+ * a 304 to an {@code If-None-Match}, a 404, or the status jkd's error names.
  */
 final class JkdHttp extends HttpClient {
 
@@ -91,15 +93,20 @@ final class JkdHttp extends HttpClient {
             }
             int status;
             byte[] answer = new byte[0];
+            String etag = null;
             try {
                 Map<String, Object> r = caller.fetch(
                         request.uri().toString(),
                         null,
                         method,
                         body == null ? null : body.toString(),
-                        request.headers().firstValue("Content-Type").orElse(null));
+                        request.headers().firstValue("Content-Type").orElse(null),
+                        request.headers().firstValue("If-None-Match").orElse(null));
+                etag = J.str(r, "etag");
                 if (J.bool(r, "notFound")) {
                     status = 404;
+                } else if (J.bool(r, "notModified")) {
+                    status = 304;
                 } else {
                     String path = J.str(r, "path");
                     if (path == null) throw new IOException("fetch/get " + request.uri() + ": jkd answered no file");
@@ -118,7 +125,7 @@ final class JkdHttp extends HttpClient {
                 if (!m.find()) throw refused;
                 status = Integer.parseInt(m.group(1));
             }
-            return response(request, handler, status, answer);
+            return response(request, handler, status, answer, etag);
         } finally {
             if (body != null) Files.deleteIfExists(body);
         }
@@ -161,10 +168,12 @@ final class JkdHttp extends HttpClient {
     }
 
     private static <T> HttpResponse<T> response(
-            HttpRequest request, HttpResponse.BodyHandler<T> handler, int status, byte[] answer)
+            HttpRequest request, HttpResponse.BodyHandler<T> handler, int status, byte[] answer, @Nullable String etag)
             throws IOException, InterruptedException {
-        HttpHeaders headers =
-                HttpHeaders.of(Map.of("content-length", List.of(String.valueOf(answer.length))), (a, b) -> true);
+        Map<String, List<String>> sent = new HashMap<>();
+        sent.put("content-length", List.of(String.valueOf(answer.length)));
+        if (etag != null && !etag.isBlank()) sent.put("etag", List.of(etag));
+        HttpHeaders headers = HttpHeaders.of(sent, (a, b) -> true);
         HttpResponse.ResponseInfo info = new HttpResponse.ResponseInfo() {
             @Override
             public int statusCode() {

@@ -7,6 +7,8 @@ import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.Platform;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
@@ -43,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -72,7 +75,7 @@ final class ToolClosures {
             Coordinate root,
             List<Coordinate> with,
             @Nullable String managedBy,
-            List<Coordinate> jars) {}
+            List<ClosureJar> jars) {}
 
     /**
      * {@code dep}'s closure resolved from its POMs: what {@code jk lock} pins.
@@ -88,8 +91,11 @@ final class ToolClosures {
      * together, never to a mix. At most {@value #MAX_FALLBACKS} times. {@code unserved} is told
      * once, per family, what was passed over. A closure with no floating coordinate is solved once,
      * as written, and fetches nothing here.
+     *
+     * <p>A jar whose classifier names the platform is resolved for each of {@code platforms}.
      */
-    static Resolved resolve(PluginContributions.StepDep dep, RepoGroup repos, Consumer<String> unserved)
+    static Resolved resolve(
+            PluginContributions.StepDep dep, List<Platform> platforms, RepoGroup repos, Consumer<String> unserved)
             throws IOException, InterruptedException {
         Set<String> passedOver = new LinkedHashSet<>();
         String lastMissing = null;
@@ -105,7 +111,7 @@ final class ToolClosures {
             String missing;
             Resolved resolved = null;
             try {
-                resolved = closure(roots, repos);
+                resolved = closure(roots, platforms, repos);
                 missing = floated.isEmpty() ? null : firstUnserved(resolved.jars(), repos);
             } catch (UnsatisfiableException e) {
                 missing = floated.isEmpty() ? null : e.unavailable().orElse(null);
@@ -159,26 +165,36 @@ final class ToolClosures {
      * The jars {@code root} runs on, from its POMs, as a tool's closure is resolved (the root among
      * them): what a third-party plugin pinned by coordinate forks with.
      */
-    static List<Coordinate> runtimeJars(Coordinate root, RepoGroup repos) throws IOException, InterruptedException {
-        return closure(new Roots(List.of(root), null), repos).jars();
+    static List<ClosureJar> runtimeJars(Coordinate root, List<Platform> platforms, RepoGroup repos)
+            throws IOException, InterruptedException {
+        return closure(new Roots(List.of(root), null), platforms, repos).jars();
     }
 
-    private static Resolved closure(Roots roots, RepoGroup repos) throws IOException, InterruptedException {
+    private static Resolved closure(Roots roots, List<Platform> platforms, RepoGroup repos)
+            throws IOException, InterruptedException {
         List<Coordinate> list = roots.roots();
         // A tool runs in a worker on the engine's own JDK.
         KmpRedirects kmp =
                 new KmpRedirects(repos, "standard-jvm", Runtime.version().feature());
-        Resolution resolution = resolve(list, roots.managedBy(), repos, kmp);
+        PubGrubResolver resolver = resolver(roots.managedBy(), repos, kmp).withLockPlatforms(platforms);
+        Resolution resolution = resolver.resolve(declared(list));
         return new Resolved(
-                list.getFirst(), list.subList(1, list.size()), roots.managedBy(), jars(list, resolution, kmp));
+                list.getFirst(),
+                list.subList(1, list.size()),
+                roots.managedBy(),
+                jars(list, resolution, kmp, resolver::platformsOf));
     }
 
     /**
-     * The first of {@code jars} no repository serves, or null when every one is served: each
-     * fetched at once, as the lock's digest pass fetches it next (from the store, then).
+     * The first of {@code jars} this host loads that no repository serves, or null when every one is
+     * served: each fetched at once, as the lock's digest pass fetches it next (from the store, then).
+     * Another platform's jar that is not published is that platform's gap.
      */
-    private static @Nullable String firstUnserved(List<Coordinate> jars, RepoGroup repos)
+    private static @Nullable String firstUnserved(List<ClosureJar> closure, RepoGroup repos)
             throws IOException, InterruptedException {
+        Platform host = Platform.host();
+        List<Coordinate> jars =
+                closure.stream().filter(j -> j.on(host)).map(ClosureJar::jar).toList();
         List<ArtifactFanOut.Fetch<Boolean>> fetches = new ArrayList<>(jars.size());
         for (Coordinate jar : jars)
             fetches.add(() -> repos.tryFetchArtifact(jar).isPresent());
@@ -220,14 +236,10 @@ final class ToolClosures {
         String rootSpec = Objects.requireNonNull(dep.coordinateSpec(), "coordinate");
         ToolEntry row =
                 lock == null ? null : ToolEntry.closureIn(lock.tools(), rootSpec, dep.with(), dep.managedBySpec());
-        if (row == null) {
+        if (lock == null || row == null) {
             throw new IOException("jk-lock.toml pins no tool closure for " + rootSpec + "; run jk lock");
         }
-        Map<Coordinate, String> pinned = new LinkedHashMap<>();
-        for (String jar : row.closure()) {
-            Coordinate coord = Coordinate.parse(jar);
-            pinned.put(coord, PluginBuild.lockedSha256(coord, lock));
-        }
+        Map<Coordinate, String> pinned = pinned(rootSpec, row, lock);
         List<Coordinate> roots = new ArrayList<>();
         roots.add(row.root());
         for (String w : row.with()) roots.add(Coordinate.parse(w));
@@ -267,14 +279,19 @@ final class ToolClosures {
         String rootSpec = Objects.requireNonNull(dep.coordinateSpec(), "coordinate");
         ToolEntry row =
                 lock == null ? null : ToolEntry.closureIn(lock.tools(), rootSpec, dep.with(), dep.managedBySpec());
-        if (row == null) return List.of();
-        Map<Coordinate, String> pinned = new LinkedHashMap<>();
-        for (String jar : row.closure()) {
-            Coordinate coord = Coordinate.parse(jar);
-            pinned.put(coord, PluginBuild.lockedSha256(coord, lock));
-        }
+        if (lock == null || row == null) return List.of();
+        Map<Coordinate, String> pinned = pinned(rootSpec, row, lock);
         if (complete(root(cas).resolve(cacheKey(row.root(), pinned)))) return List.of();
         return List.copyOf(pinned.keySet());
+    }
+
+    /** The jars of {@code row} this host loads, each to the digest its own row pins. */
+    private static Map<Coordinate, String> pinned(String root, ToolEntry row, Lockfile lock) throws IOException {
+        Map<Coordinate, String> pinned = new LinkedHashMap<>();
+        for (ClosureJar jar : ClosureJar.forHost("tool " + root, row.closureJars(), Platform.host())) {
+            pinned.put(jar.jar(), PluginBuild.lockedSha256(jar.jar(), lock));
+        }
+        return pinned;
     }
 
     /** One jar of a closure and where its bytes are. */
@@ -297,43 +314,52 @@ final class ToolClosures {
         return dir;
     }
 
-    /** One graph over every root, BOM-aligned when a BOM manages it, KMP roots redirected. */
-    private static Resolution resolve(
-            List<Coordinate> roots, @Nullable String managedByResolved, RepoGroup repos, KmpRedirects kmp)
-            throws IOException, InterruptedException {
+    private static List<Dependency> declared(List<Coordinate> roots) {
         List<Dependency> declared = new ArrayList<>();
         for (Coordinate root : roots) {
             declared.add(
                     new Dependency(root.group() + ":" + root.artifact(), VersionSelector.parse("=" + root.version())));
         }
+        return declared;
+    }
+
+    /** One graph over every root, BOM-aligned when a BOM manages it, KMP roots redirected. */
+    private static PubGrubResolver resolver(@Nullable String managedByResolved, RepoGroup repos, KmpRedirects kmp)
+            throws IOException, InterruptedException {
         Map<String, String> bomConstraints = Map.of();
         if (managedByResolved != null) {
             bomConstraints = loadBomConstraints(repos, managedByResolved);
         }
-        return new PubGrubResolver(repos, bomConstraints, Map.of(), kmp).resolve(declared);
+        return new PubGrubResolver(repos, bomConstraints, Map.of(), kmp);
     }
 
     /**
      * Every resolved jar and every root, each GAV once per classifier: a classified jar is a jar of
      * its own beside the plain one. A multiplatform root whose JVM target is in the resolution is
      * left out: its own jar holds Kotlin metadata and no class, and the target supplies the classes.
+     * {@code platformsOf} names the platforms of a package only some load, null for any other.
      */
-    static List<Coordinate> jars(List<Coordinate> roots, Resolution resolution, KmpRedirects kmp)
+    static List<ClosureJar> jars(
+            List<Coordinate> roots,
+            Resolution resolution,
+            KmpRedirects kmp,
+            Function<String, @Nullable List<String>> platformsOf)
             throws IOException, InterruptedException {
         // Dedupe by GAV and classifier so package-id keys of two types don't list one jar twice.
         LinkedHashSet<String> seen = new LinkedHashSet<>();
-        List<Coordinate> out = new ArrayList<>();
+        List<ClosureJar> out = new ArrayList<>();
         for (var resolved : resolution.modules().values()) {
             Coordinate coord = resolved.coordinate();
             if (!seen.add(jarKey(coord))) continue;
             if (kmp.selectionFor(coord.module(), coord.version()).isPresent()) continue;
-            out.add(coord);
+            List<String> platforms = platformsOf.apply(resolved.module());
+            out.add(new ClosureJar(coord, platforms == null ? List.of() : platforms));
         }
         // Ensure declared roots are present even if the solver key form differed.
         for (Coordinate root : roots) {
             if (!seen.add(jarKey(root))) continue;
             if (kmp.selectionFor(root.module(), root.version()).isPresent()) continue;
-            out.add(root);
+            out.add(ClosureJar.everywhere(root));
         }
         return out;
     }

@@ -416,6 +416,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		params := protocol.ResolveParams{
 			Mode: mode, Members: byPack[p], Update: req.Update, Lock: req.Locks[p], Repair: req.Repair, Builds: !req.ResolveOnly, Offline: m.cfg.Offline || req.Offline || req.Request != nil && req.Request.Offline,
+			Force: req.Request != nil && req.Request.Force && mode != protocol.ResolveFrozen,
 		}
 		if mode == protocol.ResolveUpdate {
 			for _, id := range byPack[p] {
