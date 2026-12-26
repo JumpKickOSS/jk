@@ -267,14 +267,19 @@ func TestSweepRefusesTheHomes(t *testing.T) {
 }
 
 func TestSweepSparesWhatIsInUse(t *testing.T) {
-	sleep, err := exec.LookPath("sleep")
+	argv := []string{"sleep", "300"}
+	if runtime.GOOS == "windows" {
+		// Git's sleep would do, but an MSYS program lets its folder be renamed under it.
+		argv = []string{"ping", "-n", "300", "127.0.0.1"}
+	}
+	wait, err := exec.LookPath(argv[0])
 	if err != nil {
-		t.Skip("no sleep command")
+		t.Skipf("no %s command", argv[0])
 	}
 	h := testHost(t, 4)
 	put(t, h.root, "jk-cwd", "x")
 	put(t, h.root, "jk-idle", "x")
-	cmd := exec.Command(sleep, "300")
+	cmd := exec.Command(wait, argv[1:]...)
 	cmd.Dir = filepath.Join(h.root, "jk-cwd")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -282,7 +287,7 @@ func TestSweepSparesWhatIsInUse(t *testing.T) {
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	approve(t, h)
 	out := sweep(t, h, true)
-	if !there(filepath.Join(h.root, "jk-cwd", "x")) || there(filepath.Join(h.root, "jk-idle")) || runtime.GOOS != "windows" && !strings.Contains(out, "in use by ") {
+	if !there(filepath.Join(h.root, "jk-cwd", "x")) || there(filepath.Join(h.root, "jk-idle")) || !strings.Contains(out, "in use by ") {
 		t.Errorf("%s", out)
 	}
 }

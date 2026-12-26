@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"crypto/sha1"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -40,6 +42,13 @@ func failoverEnv(t *testing.T, refuse http.HandlerFunc) (e *env, dir string, cen
 				if p := filepath.Join(m2, filepath.FromSlash(rel)); fileExists(p) {
 					http.ServeFile(w, q, p)
 					return
+				}
+				// A local repository may keep none; a remote one publishes them.
+				if of, sum := strings.CutSuffix(rel, ".sha1"); sum {
+					if b, err := os.ReadFile(filepath.Join(m2, filepath.FromSlash(of))); err == nil {
+						_, _ = fmt.Fprintf(w, "%x", sha1.Sum(b))
+						return
+					}
 				}
 				if b := versionList(m2, rel); b != nil {
 					_, _ = w.Write(b)
