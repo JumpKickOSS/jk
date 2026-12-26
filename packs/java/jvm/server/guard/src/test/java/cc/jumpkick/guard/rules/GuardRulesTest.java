@@ -93,12 +93,12 @@ class GuardRulesTest {
         LoadResult r = load(dir, resource("spring-rules.toml"));
         assertThat(r.errors()).as(messages(r).toString()).isEmpty();
         assertThat(r.warnings()).as("every rule is within the token budget").isEmpty();
-        assertThat(r.rules().ids()).hasSize(15).contains("no-system-out", "layers", "no-agent-trailers");
+        assertThat(r.rules().ids()).hasSize(14).contains("no-system-out", "layers", "no-agent-trailers");
         Rule floors = r.rules().rule("dependency-floors").orElseThrow();
         assertThat(floors.kind()).isEqualTo(Kind.DEPEND);
         assertThat(floors.table().getBoolean("convergence")).isTrue();
-        Rule coverage = r.rules().rule("coverage-floor").orElseThrow();
-        assertThat(coverage.allow()).containsExactly(new Allow("generated-*", "codegen modules"));
+        Rule floor = r.rules().rule("module-floor").orElseThrow();
+        assertThat(floor.allow()).containsExactly(new Allow("generated-*", "codegen modules"));
         assertThat(r.rules().rule("file-size").orElseThrow().baseline()).isTrue();
         assertThat(r.rules().sourceDigests()).containsOnlyKeys("jk-guards.toml");
     }
@@ -129,6 +129,28 @@ class GuardRulesTest {
         assertThat(r.hasErrors()).isTrue();
         assertThat(messages(r).get(0)).contains("unknown kind `forbidden`").contains("forbid, annotate");
         assertThat(r.problems().get(0).line()).isEqualTo(2);
+    }
+
+    /** What no lane of {@code jk guard} reads is no rule: a kind or a measure of it is refused, not accepted and passed over. */
+    @Test
+    void a_rule_over_built_artifacts_or_test_tiers_is_refused(@TempDir Path dir) throws IOException {
+        for (String kind : List.of("output", "tiers")) {
+            LoadResult r = load(dir, "[guards.x]\nkind = \"" + kind + "\"\nwhy = \"w\"\n");
+            assertThat(messages(r))
+                    .singleElement()
+                    .asString()
+                    .startsWith("unknown kind `" + kind + "`; kinds are forbid, annotate");
+        }
+        for (String measure :
+                List.of("coverage.line", "coverage.branch", "jar-size", "native-size", "lint.findings", "matches:")) {
+            LoadResult r =
+                    load(dir, "[guards.x]\nkind = \"metric\"\nmeasure = \"" + measure + "\"\nmin = 1\nwhy = \"w\"\n");
+            assertThat(messages(r))
+                    .singleElement()
+                    .asString()
+                    .startsWith("unknown measure `" + measure + "`; measures are lines, fqcn");
+            assertThat(r.problems().get(0).line()).isEqualTo(3);
+        }
     }
 
     @Test

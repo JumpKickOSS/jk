@@ -44,7 +44,7 @@ class GuardLaneBenchTest {
         Path root = repoRoot();
         Path classes = root.resolve(MODULE).resolve("target/classes");
         Assumptions.assumeTrue(Files.isDirectory(classes), "build " + MODULE + " first");
-        LoadResult load = GuardRules.load(root, new GuardsConfig(true, null, true));
+        LoadResult load = GuardRules.load(root, new GuardsConfig(true, true));
         assertThat(load.hasErrors()).as("%s", load.problems()).isFalse();
         Baseline baseline = BaselineFile.read(GuardsPresence.baselineFile(root));
 

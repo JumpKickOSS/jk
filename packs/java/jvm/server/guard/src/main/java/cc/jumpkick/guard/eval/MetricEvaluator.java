@@ -36,7 +36,7 @@ import org.tomlj.TomlTable;
  * <p>Text measures ({@code lines}, {@code fqcn}, {@code matches:<rule>}, {@code comment-lines}) run
  * in the tree lane over the corpus, every rule of the lane sharing one pass that reads each file
  * once; facts measures ({@code methods}, {@code params}, {@code public-members}, {@code
- * cyclomatic}) run in the module lane over the facts index; output measures are the output lane's.
+ * cyclomatic}) run in the module lane over the facts index.
  */
 final class MetricEvaluator implements BatchEvaluator {
 

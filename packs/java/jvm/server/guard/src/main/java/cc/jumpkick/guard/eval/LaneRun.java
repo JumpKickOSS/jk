@@ -8,7 +8,6 @@ import cc.jumpkick.guard.rules.Rule;
 import cc.jumpkick.guard.rules.RuleSet;
 import cc.jumpkick.guard.schema.Kind;
 import cc.jumpkick.guard.schema.Lane;
-import cc.jumpkick.guard.validate.EngineValidations;
 import cc.jumpkick.run.ParallelMap;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -89,11 +88,11 @@ public final class LaneRun {
     }
 
     /**
-     * Whether lane {@code lane} evaluating {@code rules} reaches a verdict, for its run and its
-     * forecast alike: with no rule and no validation it evaluates nothing and keeps nothing.
+     * Whether a lane evaluating {@code rules} reaches a verdict, for its run and its
+     * forecast alike: with no rule it evaluates nothing and keeps nothing.
      */
-    public static boolean judges(Lane lane, List<Rule> rules) {
-        return !rules.isEmpty() || EngineValidations.applies(lane);
+    public static boolean judges(List<Rule> rules) {
+        return !rules.isEmpty();
     }
 
     /**

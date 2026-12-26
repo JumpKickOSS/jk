@@ -25,8 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A scope floor, and the output lane's packaged-set check, are judged only by a lane whose view
- * covers every module they count: a build scoped to one module leaves the rest unseen, not gone.
+ * A scope floor is judged only by a lane whose view covers every module it counts: a build scoped to one module leaves the rest unseen, not gone.
  */
 class PartialViewScopeTest {
 
