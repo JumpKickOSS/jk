@@ -16,6 +16,7 @@ type slowRecord struct {
 	release  chan struct{}
 }
 
+func (r *slowRecord) NextJob(after int64) (int64, error)      { return after + 1, nil }
 func (r *slowRecord) Begin(*Job) (Recording, error)           { return r, nil }
 func (*slowRecord) BuildNumber() int64                        { return 1 }
 func (*slowRecord) DetailsPath() string                       { return "" }
