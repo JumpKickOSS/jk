@@ -189,7 +189,7 @@ func (d *Descriptor) FromProtocolDiscover(r protocol.DiscoverResult) {
 			found = found || p.Name == n
 		}
 		if !found {
-			d.Discover.OnPath = append(d.Discover.OnPath, PathProbe{Name: n})
+			d.Discover.OnPath = append(d.Discover.OnPath, PathProbe{Name: n, Up: 1}) // <home>/bin/x
 		}
 	}
 }

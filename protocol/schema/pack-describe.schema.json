@@ -387,11 +387,12 @@
         "up": {
           "type": "integer",
           "minimum": 0,
-          "description": "Levels above the directory holding the resolved executable: 1 (the default) for <home>/bin/x, 0 for <home>/x."
+          "description": "Levels above the directory holding the resolved executable: 1 for <home>/bin/x, 0 for <home>/x."
         }
       },
       "required": [
-        "name"
+        "name",
+        "up"
       ],
       "additionalProperties": false
     },

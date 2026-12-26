@@ -157,12 +157,8 @@ func (s *Service) DiscoverFor(ctx context.Context, kind string, hints Hints) ([]
 		if slices.Contains(systemShimDirs[s.platform.OS], filepath.Dir(real)) {
 			continue // the system's forwarding shim, never a toolchain's home
 		}
-		up := pp.Up
-		if up == 0 {
-			up = 1
-		}
 		home := filepath.Dir(real)
-		for range up {
+		for range pp.Up {
 			home = filepath.Dir(home)
 		}
 		cands = append(cands, cand{home, "path:" + pp.Name})

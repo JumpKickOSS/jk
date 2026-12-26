@@ -371,6 +371,46 @@ func TestDiscoverSkipsSystemShims(t *testing.T) {
 	}
 }
 
+// A program on PATH names its home by where it lies: in <home>/bin, or, as Windows' Node does, in
+// the home itself.
+func TestDiscoverOnPathByDepth(t *testing.T) {
+	for _, tc := range []struct {
+		name, exe string
+		up        int
+	}{{"in bin", "bin/rt", 1}, {"in the home itself", "rt", 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			home := filepath.Join(root, "elsewhere", "rt-24")
+			plat := Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
+			exe := filepath.Join(home, filepath.FromSlash(exeName(tc.exe+"{exe}", plat.OS)))
+			writeFile(t, exe, "")
+			if err := os.Chmod(exe, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(home, "VERSION"), "v24.24.0\n")
+			env := map[string]string{"PATH": filepath.Dir(exe)}
+			c := newClock()
+			s, err := New(Config{Sync: noSync, Root: filepath.Join(root, "store"), Platform: plat, Now: c.now, Sleep: c.sleep,
+				Getenv: func(k string) string { return env[k] }, HomeDir: filepath.Join(root, "home")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := Descriptor{Kind: "rt", Identity: "{version}", Discover: Discovery{OnPath: []PathProbe{{Name: "rt", Up: tc.up}}},
+				Inspect: Inspection{Markers: []string{tc.exe + "{exe}"}, VersionFile: &Extract{Path: "VERSION", Version: `^v(\d\S*)`}}}
+			if err := s.Register(d); err != nil {
+				t.Fatal(err)
+			}
+			found, err := s.Discover(context.Background(), "rt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := identities(found); !slices.Equal(got, []string{"24.24.0@path:rt"}) {
+				t.Errorf("found %v", got)
+			}
+		})
+	}
+}
+
 // A home a variable names that is no install of the kind is passed over, and said: RefusedHomes
 // names the variable, the home and what it lacks, and so does the error of a Select that finds
 // nothing. A home that is one (or whose subdirectory is) is not refused.
