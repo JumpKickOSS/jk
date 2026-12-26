@@ -55,7 +55,10 @@ func TestEvictByUse(t *testing.T) {
 		}
 	}
 	age()
-	unlock := s.lock(urlKey(url))
+	unlock, err := s.lock(context.Background(), urlKey(url))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, k := range all {
 		if s.Evict(k, hour) {
 			t.Errorf("%s was removed while its repository is in use", k.Path)

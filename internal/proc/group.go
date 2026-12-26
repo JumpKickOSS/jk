@@ -34,7 +34,7 @@ func StartGroup(cmd *exec.Cmd) (wait func() error, err error) {
 	if cmd.WaitDelay == 0 {
 		cmd.WaitDelay = groupDrain
 	}
-	group := &sysProc{keep: true} // what cmd leaves behind on purpose outlives a good end
+	group := keptGroup()
 	grouped := make(chan struct{})
 	var stopped atomic.Bool
 	if cmd.Cancel != nil {
