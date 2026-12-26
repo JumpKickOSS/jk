@@ -85,7 +85,7 @@ func storeTree(ctx context.Context, c *Cache, spec Spec, dir string) (*Record, e
 	if err != nil {
 		return nil, err
 	}
-	return c.StoreFiles(ctx, spec, dir, files)
+	return c.StoreFiles(ctx, spec, dir, filesAt(files...))
 }
 
 // restoreInto lays r's outputs down under dir (RestoreMapped).
@@ -466,16 +466,16 @@ func TestStoreFiles(t *testing.T) {
 	f := newFixture(t)
 	base := f.tree(filepath.Join(f.dir, "target"), map[string]string{"app.jar": "jar", "lib/a.jar": "a", "unrelated.log": "log"})
 	spec := mustBuild(t, NewKey("package:jar").Task("package-jar@1").Producer("p"))
-	if _, err := f.cache.StoreFiles(ctx, spec, base, []string{filepath.Join(base, "app.jar"), filepath.Join(base, "missing.jar")}); err == nil {
+	if _, err := f.cache.StoreFiles(ctx, spec, base, filesAt(filepath.Join(base, "app.jar"), filepath.Join(base, "missing.jar"))); err == nil {
 		t.Fatal("an artifact the step did not write was recorded")
 	}
 	if r, _ := f.cache.Lookup(ctx, spec.Key, Want{}); r != nil {
 		t.Fatal("a partial store left a record")
 	}
-	if _, err := f.cache.StoreFiles(ctx, spec, base, []string{filepath.Join(f.dir, "elsewhere")}); err == nil {
+	if _, err := f.cache.StoreFiles(ctx, spec, base, filesAt(filepath.Join(f.dir, "elsewhere"))); err == nil {
 		t.Fatal("a file outside the base was recorded")
 	}
-	r, err := f.cache.StoreFiles(ctx, spec, base, []string{filepath.Join(base, "app.jar"), filepath.Join(base, "lib/a.jar")})
+	r, err := f.cache.StoreFiles(ctx, spec, base, filesAt(filepath.Join(base, "app.jar"), filepath.Join(base, "lib/a.jar")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ func TestAnArtifactRestoreCutShortRemovesOnlyItsOwnOutputs(t *testing.T) {
 	f := newFixture(t)
 	base := f.tree(filepath.Join(f.dir, "target"), map[string]string{"a.jar": "a", "b.jar": "b"})
 	spec := mustBuild(t, NewKey("package:jar").Task("p@1").Producer("p"))
-	r, _ := f.cache.StoreFiles(ctx, spec, base, []string{filepath.Join(base, "a.jar"), filepath.Join(base, "b.jar")})
+	r, _ := f.cache.StoreFiles(ctx, spec, base, filesAt(filepath.Join(base, "a.jar"), filepath.Join(base, "b.jar")))
 	f.store.Delete(r.Outputs["b.jar"].Blob)
 	dst := f.tree(filepath.Join(f.dir, "dst"), map[string]string{"other.txt": "o"})
 	if ok, _ := restoreInto(ctx, f.cache, r, dst); ok {
@@ -935,4 +935,38 @@ func TestLastForAsksNoRemote(t *testing.T) {
 	if got, _ := f.cache.LastFor(ctx, r.Task); got != nil || remote.asked != 0 {
 		t.Errorf("LastFor = %v, the remote asked %d times", got, remote.asked)
 	}
+}
+
+// An output whose digest its collection found is stored under that digest and not hashed again; one
+// that no longer holds those bytes when the store takes them fails, so no record names bytes that
+// were never there.
+func TestStoreFilesTakesTheDigestFound(t *testing.T) {
+	f := newFixture(t)
+	dir := f.tree(filepath.Join(f.dir, "out"), map[string]string{"a.txt": "one"})
+	p := filepath.Join(dir, "a.txt")
+	known := File{Path: p, Sum: cas.Sum([]byte("one")), Size: 3}
+	r, err := f.cache.StoreFiles(ctx, f.spec("a"), dir, []File{known})
+	if err != nil || r.Outputs["a.txt"].Blob != known.Sum {
+		t.Fatalf("stored %+v: %v", r, err)
+	}
+	// The store holds the bytes: nothing of the file is read (it has other ones of that size now).
+	f.tree(dir, map[string]string{"a.txt": "two"})
+	if r, err = f.cache.StoreFiles(ctx, f.spec("b"), dir, []File{known}); err != nil || r.Outputs["a.txt"].Blob != known.Sum {
+		t.Errorf("a file whose digest is stored was read again: %+v %v", r, err)
+	}
+	known.Sum = cas.Sum([]byte("six"))
+	if _, err := f.cache.StoreFiles(ctx, f.spec("c"), dir, []File{known}); !errors.Is(err, ErrOutputChanged) {
+		t.Errorf("a file that changed since its digest was found: %v, want ErrOutputChanged", err)
+	}
+	if _, hit := f.cache.Lookup(ctx, f.spec("c").Key, Want{}); hit != nil {
+		t.Error("the changed output was recorded")
+	}
+}
+
+func filesAt(paths ...string) []File {
+	var out []File
+	for _, p := range paths {
+		out = append(out, File{Path: p})
+	}
+	return out
 }

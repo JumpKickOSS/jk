@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/trust"
@@ -675,7 +676,7 @@ func reportDigest(p string) (string, error) {
 		return "", err
 	}
 	if !fi.IsDir() {
-		return sumFile(p, fi)
+		return filesum.Sum(p, fi)
 	}
 	hs := sha256.New()
 	n := 0
@@ -692,7 +693,7 @@ func reportDigest(p string) (string, error) {
 		}
 		var dg string
 		if info.Mode().IsRegular() {
-			dg, err = sumFile(q, info)
+			dg, err = filesum.Sum(q, info)
 		} else { // a link: its target's content, read whole
 			var d cas.Digest
 			d, _, err = cas.SumFile(q)
@@ -824,7 +825,7 @@ func (s *stampSet) settleAfter() time.Duration {
 }
 
 func newStampSet(taken time.Time, skip string) *stampSet {
-	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, copies: map[string]copyStamp{}, holders: map[search]cas.Digest{}, listed: map[string]bool{}, now: time.Now}
+	return &stampSet{taken: taken, window: filesum.RacyWindow(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, copies: map[string]copyStamp{}, holders: map[search]cas.Digest{}, listed: map[string]bool{}, now: time.Now}
 }
 
 // addDecl stamps the declared files and trees for every directory; false when one cannot be.

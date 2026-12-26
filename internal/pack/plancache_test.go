@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/protocol"
 )
@@ -33,7 +34,7 @@ func planCacheWS(t *testing.T, decl string, opts ...wsOpt) (*ws, string) {
 func planCacheWSIdle(t *testing.T, decl string, idleMs int64, opts ...wsOpt) (*ws, string) {
 	t.Helper()
 	// Files the tests write are a moment old; let the cache keep what it read of them.
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	calls := filepath.Join(t.TempDir(), "calls.log")
 	env := []string{"JK_TOY_CALLS=" + calls}
 	if decl != "" {
@@ -72,7 +73,7 @@ func (w *ws) planReq(req PlanRequest) *Plan {
 // A no-op after the host idled out is planned from the cache, with test/collect answers replayed
 // from it too: the host is not started again, and every action is a hit.
 func TestPlanCacheNoHostAfterIdleOut(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	// Both set before the manager's reaper reads them (it runs from New on).
 	w, calls := planCacheWSIdle(t, `{"files":[{"path":"jk.toml"},{"path":"jk-lock.toml","base":"workspace"}]}`, 200,
 		func(_ *ws, c *Config) { c.HostIdle = 0 })
@@ -217,7 +218,7 @@ func TestPlanCacheInvalidation(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			defer setRacyWindow(0)()
+			defer filesum.SetRacyWindow(0)()
 			read := filepath.Join(t.TempDir(), "colour.txt")
 			if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
 				t.Fatal(err)
@@ -377,7 +378,7 @@ func TestPlanCacheRefusesAReadWrittenDuringThePlan(t *testing.T) {
 		{"written before, past the window", 0, false, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			defer setRacyWindow(c.window)()
+			defer filesum.SetRacyWindow(c.window)()
 			read := filepath.Join(t.TempDir(), "colour.txt")
 			if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
 				t.Fatal(err)
@@ -427,7 +428,7 @@ func TestStampSetRacyTreeIsListed(t *testing.T) {
 // file saved by a rename over it (sed -i, most editors) moves its directory's stamp and nothing a
 // tree or listing answers. An entry added, removed or turned into a directory or a link does not.
 func TestStampSetMovedDirectoryIsListed(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	for _, c := range []struct {
 		name  string
 		edit  func(t *testing.T, dir string)
@@ -523,7 +524,7 @@ func TestStampSetMovedDirectoryIsListed(t *testing.T) {
 // a stamp tree's directories are judged by their stamps (git renames a ref into place); and a
 // case-only rename changes the names.
 func TestStampSetListingNeverHidesAChange(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	renameOver := func(t *testing.T, p, body string) {
 		t.Helper()
 		tmp := filepath.Join(filepath.Dir(p), ".tmp-save")
@@ -652,7 +653,7 @@ func TestStampSetListingNeverHidesAChange(t *testing.T) {
 // module-info.java it reads): retargeting the link, or a name added or removed beyond it, moves the
 // tree though the linking directory's own entries keep their names.
 func TestStampSetTreeFollowsLinks(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	for _, c := range []struct {
 		name  string
 		edit  func(t *testing.T, root string)
@@ -731,7 +732,7 @@ func TestStampSetTreeFollowsLinks(t *testing.T) {
 // before plan/actions), as a host planning from the start would be; a replay whose answer differs
 // from the cached one plans everything again without the cache.
 func TestPlanCacheReplaysToARestartedHost(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	read := filepath.Join(t.TempDir(), "colour.txt")
 	if err := os.WriteFile(read, []byte("red\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -818,7 +819,7 @@ func TestPlanCacheKeepsOnlyWhatItCanJudge(t *testing.T) {
 // out of the window; then they are stamped afresh and checked by stat alone. The window is an hour
 // and the check's clock is moved past it: the files' change times are real and nothing waits.
 func TestStampSetRenewsRacyStamps(t *testing.T) {
-	defer setRacyWindow(time.Hour)()
+	defer filesum.SetRacyWindow(time.Hour)()
 	root := t.TempDir()
 	f := filepath.Join(root, "jk.toml")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
@@ -856,7 +857,7 @@ func TestStampSetRenewsRacyStamps(t *testing.T) {
 	if !fresh.taken.Equal(clock) {
 		t.Fatalf("renewed set taken %v, want the check's clock %v", fresh.taken, clock)
 	}
-	if fresh.dirs[root].listed || fresh.files[f].stamp.Racy(fresh.taken, racyWin()) {
+	if fresh.dirs[root].listed || fresh.files[f].stamp.Racy(fresh.taken, filesum.RacyWindow()) {
 		t.Fatal("the renewed set still re-reads")
 	}
 	// The test's clock put the renewed set past the window while the file system's clock has
@@ -898,7 +899,7 @@ func TestStampSetRenewsRacyStamps(t *testing.T) {
 // its countdown, on a clock past the window.
 func TestPlanCacheSettlesRacyInputs(t *testing.T) {
 	const win = time.Hour
-	defer setRacyWindow(win)()
+	defer filesum.SetRacyWindow(win)()
 	root := t.TempDir()
 	f := filepath.Join(root, "jk.toml")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
@@ -1052,7 +1053,7 @@ func TestALockAPackRefusesToBuildFromIsHandedOver(t *testing.T) {
 // changed or added below a subdirectory is not its business; an absent directory that appears is
 // seen; and a tree over a directory first stamped as a listing still walks below it.
 func TestStampSetListings(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	root := t.TempDir()
 	dir := filepath.Join(root, "bin")
 	sub := filepath.Join(dir, "sub")
@@ -1116,7 +1117,7 @@ func TestStampSetListings(t *testing.T) {
 // A reported search holds while the same directories hold the entry, whatever else comes and goes
 // there; a directory that refuses to say is a state of its own. It is the same once kept on disk.
 func TestStampSetHolders(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	closing := func(rel string) func(t *testing.T, root string) {
 		return func(t *testing.T, root string) { closeDir(t, filepath.Join(root, rel)) }
 	}
@@ -1192,7 +1193,7 @@ func TestStampSetHolders(t *testing.T) {
 // A search is not kept when what it found changed during the plan: a directory's own times say it,
 // or a link's, or that the pack found other directories than are there after its answer.
 func TestStampSetHoldersChangedDuringThePlan(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	link := func(t *testing.T, target, at string) {
 		if err := os.Symlink(target, at); err != nil {
 			t.Skipf("no links here: %v", err)
@@ -1254,7 +1255,7 @@ func TestStampSetHoldersChangedDuringThePlan(t *testing.T) {
 
 // A tree with a link back to a directory above it ends, and the tree is still seen to change.
 func TestStampSetTreeLinkCycle(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	for _, to := range []string{"", "sub"} { // from sub/back: the root, and sub itself
 		t.Run("back to /"+to, func(t *testing.T) {
 			root := t.TempDir()
@@ -1283,7 +1284,7 @@ func TestStampSetTreeLinkCycle(t *testing.T) {
 
 // Two links side by side to one directory are no cycle: the tree below each is stamped.
 func TestStampSetTreeSharedByLinks(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	root, shared := t.TempDir(), t.TempDir()
 	if err := os.Mkdir(filepath.Join(shared, "deep"), 0o755); err != nil {
 		t.Fatal(err)
@@ -1319,7 +1320,7 @@ func TestIdentityOf(t *testing.T) {
 
 // A reported tree that is a link made during the plan names a directory whose own times are old.
 func TestStampSetTreeLinkedDuringThePlan(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	elsewhere, at := t.TempDir(), filepath.Join(t.TempDir(), "it")
 	time.Sleep(20 * time.Millisecond)
 	st := newStampSet(time.Now(), "")
@@ -1335,7 +1336,7 @@ func TestStampSetTreeLinkedDuringThePlan(t *testing.T) {
 // A directory that may not be read is stamped as that: the set holds while it refuses, on disk
 // too, and not once it can be read.
 func TestStampSetRefusals(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	for _, how := range []string{"tree", "listing"} {
 		for _, closed := range []string{"data", "data/inner"} {
 			t.Run(how+" "+closed, func(t *testing.T) {
@@ -1393,7 +1394,7 @@ func writeAt(t *testing.T, path, body string) {
 // and an absent one by one stat: a file added, edited or removed is seen, a directory that
 // appears is seen, a file in a subdirectory is not.
 func TestStampSetDirs(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	root := t.TempDir()
 	dir := filepath.Join(root, "scripts")
 	absent := filepath.Join(root, "absent")
@@ -1467,7 +1468,7 @@ func TestStampSetDirs(t *testing.T) {
 // cached member reads to it before jkd asks it a method the plan did not make (ide/model,
 // deps/tree), and a replay the host no longer agrees with is ErrStalePlan.
 func TestPlanCachePrimeReplaysToTheHost(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	w, calls := planCacheWS(t, `{"files":[{"path":"jk.toml"}]}`)
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n", "jk.toml": "[toy]\n"})
 	w.planReq(PlanRequest{Verb: "lock", Members: []Member{lib}, ResolveOnly: true})
@@ -1511,7 +1512,7 @@ func TestPlanCachePrimeReplaysToTheHost(t *testing.T) {
 // the check after that is a stat again; other bytes, or the copy gone, do not. A copy given no
 // digest jkd reads is judged by its stat alone.
 func TestStampSetPackageCopiesByDigest(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	dir := t.TempDir()
 	jar := filepath.Join(dir, "lib-1.0.jar")
 	bare := filepath.Join(dir, "bare-1.0.jar")
@@ -1592,7 +1593,7 @@ func fileURL(path string) string {
 // resolution, its plan) depends on what its member/read reported reading: when that file changes,
 // the plan is asked again with the read, not served from what the earlier read gave it.
 func TestPlanCacheLaterAnswersTakeTheMemberReads(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	read := filepath.Join(t.TempDir(), "catalog.txt")
 	if err := os.WriteFile(read, []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -1651,7 +1652,7 @@ func TestPlanCacheKeepsAReadByTheContentItRead(t *testing.T) {
 // they read: a member's read that names a file which appeared since (empty, so the answer is the
 // same) does not make the plan start again without the cache.
 func TestPlanCacheReplayLeavesTheReadsOut(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	dir := t.TempDir()
 	catalog, colour := filepath.Join(dir, "catalog.txt"), filepath.Join(dir, "colour.txt")
 	if err := os.WriteFile(colour, []byte("red\n"), 0o644); err != nil {
@@ -1689,7 +1690,7 @@ func memberReadOf(mem Member) protocol.MemberReadParams {
 // when a declared input moved, the host is started and asked, as a plan would (JK-XHNTM: 29-30 of
 // a group root's 33-34 host starts in the build after its first were these reads).
 func TestReadMemberThroughThePlanCache(t *testing.T) {
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	w, calls := planCacheWSIdle(t, `{"files":[{"path":"jk.toml"}]}`, 200, func(_ *ws, c *Config) { c.HostIdle = 0 })
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n", "jk.toml": "[toy]\n"})
 	w.plan(lib)

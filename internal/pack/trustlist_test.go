@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/trust"
@@ -137,7 +138,7 @@ func TestATrustListsPermissionPlansAgain(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a mode is no ACL: e2e's TestThirdPartyPlugin opens the list there")
 	}
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	state := t.TempDir()
 	if err := os.Chmod(state, 0o700); err != nil {
 		t.Fatal(err)

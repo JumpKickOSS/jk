@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
 )
@@ -346,7 +347,7 @@ func TestEntryDigestOfLinks(t *testing.T) {
 	if err != nil || !strings.HasPrefix(tok1, "link:real.txt@") || d1 == "" {
 		t.Fatalf("link token %q digest %q: %v", tok1, d1, err)
 	}
-	defer setRacyWindow(0)()
+	defer filesum.SetRacyWindow(0)()
 	if err := os.WriteFile(target, []byte("two!"), 0o644); err != nil {
 		t.Fatal(err)
 	}

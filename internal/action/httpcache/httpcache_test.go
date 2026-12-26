@@ -69,7 +69,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	sp := spec(t, "one")
-	if _, err := a.StoreFiles(action.Uploading(context.Background(), true), sp, out, []string{small, large}); err != nil {
+	if _, err := a.StoreFiles(action.Uploading(context.Background(), true), sp, out, filesAt(small, large)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
