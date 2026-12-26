@@ -73,7 +73,7 @@ Measured on 0.70.0 (2026-12-01, `jk-dist build` of all six platforms here):
 A Go-only user downloads 25–29 MB instead of 132–139 MB. A Java user downloads the same total as
 before, in two parts. A shipped pack must describe itself as the release's version
 (`dist.CheckPackVersion`: the Java pack's `PackHostMain.VERSION`), or the build fails. The
-dashboard's vendored assets add 21.7 MB to `jk` (the daemon's part of it).
+dashboard adds 5 MB to `jk` (`web/embed_test.go` holds its limits).
 
 **What the Java pack's jars need.** They are platform-independent (no native file in `lib/`,
 `plugins/` or `guards/`) and are built once, by the pack host's Java build (`packs/java/assemble.sh`
@@ -275,10 +275,10 @@ is never held up by slow runners:
 - `checks`: `scripts/ci/checks.sh`: `go test -race -short` of every package but e2e (whose jk is
   not race-built, so the detector would check only the test binary) with
   `GORACE=atexit_sleep_ms=0` (a race-built helper otherwise sleeps a second at exit), and beside it
-  gofmt, vet (all three GOOS on Linux), the notices check, shellcheck, an `install.ps1` parse and
-  the Vue dashboard's node suites (`web/test`).
-- `web`: `scripts/ci/gate.sh web` (`scripts/ci/web.sh --test`): the Solid dashboard type-checked,
-  linted, tested and built by the pinned release, then `go test ./web` with it embedded.
+  gofmt, vet (all three GOOS on Linux), the notices check, shellcheck, an `install.ps1` parse.
+- `web`: `scripts/ci/gate.sh web` (`scripts/ci/web.sh --test`): the dashboard type-checked,
+  linted, tested and built by the pinned release, then `go test ./web` with it embedded and
+  `scripts/ci/browser.sh`: the page in the runner's Chrome over a real jkd.
 - `guard`: `scripts/ci/gate.sh guard`: the pinned release's `jk guard` over `packs/java/jvm` (house
   rules, size caps; with `CI` set an unformatted file fails it).
 
@@ -344,14 +344,15 @@ lands on `main` (the merge tier, the default); CI runs single stages of it. The 
 only the stages the change reaches: `scripts/ci/affected.sh` maps the files that differ from the
 merge base with `JK_GATE_BASE` (default `origin/main`), committed or not, to stages by path
 (documents → `checks`, whose unit tests replay from Go's test cache but for those that read the
-changed file; `web/` → `web`, `checks` and `windows`; the Java tree → everything but `windows`; Go code
+changed file; `web/` → `web`, `checks`, `windows` and `browser`; the Java tree → everything but `windows`; Go code
 under `internal/`, `cmd/`, `protocol/` and the hosted packs → everything but `guard` and
 `packtests`; `e2e/` → everything but those and `windows`; a path the map does not name, `go.mod`,
 or the gate itself → everything; a stage that runs against the pack brings `assemble`). Product
 code on the self-host build's hot path (`cmd/jk`, `internal/daemoncmd`, the daemon, pipeline, workspace, pack,
 scheduler, process, action, store, file-stamp, journal, rpc and transport packages, the Java pack
 host and the modules it compiles with, and the tree's `jk.toml` and lock; not their tests; the list
-and why in `affected.sh`) also brings `perf`, which runs in place of `selfhost`. The gate
+and why in `affected.sh`) also brings `perf`, which runs in place of `selfhost`; what answers the
+dashboard's page brings `browser` and `web`. The gate
 prints what it chose and for which file, and lists every stage it skipped with its reason at the
 end; `--all` runs every stage. `scripts/ci/affected-test.sh` (a step of `checks.sh`) holds the
 map to a table of the last twenty merges and a few made-up changes, and checks that each choice

@@ -187,17 +187,6 @@ func newSub(limit int) *Sub {
 // Ready is signalled when frames are queued or the subscription ended.
 func (s *Sub) Ready() <-chan struct{} { return s.ready }
 
-// Deliver queues a frame for this reader alone (presence, snapshot); it is never shed.
-func (s *Sub) Deliver(f Frame) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ended {
-		return
-	}
-	s.queue = append(s.queue, item{Frame: f})
-	s.signal()
-}
-
 // Take moves every queued frame into dst and returns it, with ended reporting that the
 // subscription is over (after these frames) and cut that it ended because the reader fell behind.
 func (s *Sub) Take(dst []Frame) (frames []Frame, ended, cut bool) {

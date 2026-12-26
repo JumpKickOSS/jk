@@ -118,21 +118,6 @@ type Config interface {
 	Config(ctx context.Context) (json.RawMessage, error)
 }
 
-// Toolchains lists the toolchain store: installed and pinned toolchains (`toolchain:<kind>:<identity>`).
-type Toolchains interface {
-	Toolchains(ctx context.Context) (json.RawMessage, error)
-}
-
-// Presence hears about dashboard tabs: each `/api/events` stream is one tab, named by the
-// `stream` of the `presence` frame it receives first; the tab posts how it stands (visible,
-// focused, last input, notification permission) to `/api/events/{stream}`. The daemon uses it to
-// pick where a decision is shown, and answers through [Server.DeliverTo].
-type Presence interface {
-	StreamOpened(stream string)
-	StreamReport(stream string, report json.RawMessage)
-	StreamClosed(stream string)
-}
-
 // Snapshotter stands in for missed history on a dashboard stream that cannot be replayed from the
 // ring (a first connect, or a Last-Event-ID the ring no longer holds).
 type Snapshotter interface {

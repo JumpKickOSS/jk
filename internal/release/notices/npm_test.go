@@ -103,3 +103,16 @@ func TestNpmLicenceNamedAndTextDiffer(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestBareChoice(t *testing.T) {
+	for in, want := range map[string]string{
+		"MIT":                               "MIT",
+		"(MPL-2.0 OR Apache-2.0)":           "MPL-2.0 OR Apache-2.0",
+		"(MIT OR Apache-2.0) AND (0BSD)":    "(MIT OR Apache-2.0) AND (0BSD)",
+		"(MIT OR Apache-2.0) AND CC-BY-4.0": "(MIT OR Apache-2.0) AND CC-BY-4.0",
+	} {
+		if got := bareChoice(in); got != want {
+			t.Errorf("bareChoice(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

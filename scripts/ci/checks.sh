@@ -5,7 +5,7 @@
 # but the end-to-end one), the third-party notices up to date, the release scripts' fixture tests,
 # the merge gate's path map (scripts/ci/affected-test.sh) and its temporary directories
 # (scripts/ci/run-tmp-test.sh), the performance budgets' limit moves
-# (perfgate -moves), the installers' syntax and the dashboard's node suites (where node is on PATH).
+# (perfgate -moves) and the installers' syntax.
 # The race tests run in the foreground; the other steps run beside them, and each one's output is
 # printed whole, in a fixed order, once the tests are done. The script fails when any step failed
 # and names each failed step.
@@ -31,6 +31,7 @@ step_vet() {
     GOOS=windows go vet ./... || return 1
     GOOS=darwin go vet ./... || return 1
     go vet -tags bench ./e2e || return 1 # the measurements behind //go:build bench keep compiling
+    go vet -tags browser ./e2e || return 1 # and so does what scripts/ci/browser.sh runs
   fi
 }
 
@@ -44,7 +45,7 @@ step_notices() {
       echo "NOTICE does not name $f, which carries the Apache Software Foundation's licence header"
       missing=1
     fi
-  done < <(git grep -l -I 'Licensed to the Apache Software Foundatio[n]' -- . ':!web/static/vendor' ':!web/licenses' ':!packs/sql/pgwasm/licenses' ':!THIRD_PARTY_NOTICES.md')
+  done < <(git grep -l -I 'Licensed to the Apache Software Foundatio[n]' -- . ':!web/licenses' ':!packs/sql/pgwasm/licenses' ':!THIRD_PARTY_NOTICES.md')
   [ "$missing" = 0 ]
 }
 
@@ -97,17 +98,8 @@ step_installers() {
   fi
 }
 
-# The dashboard's own suites (web/test): its JavaScript logic, which no Go test reaches.
-step_web() {
-  if command -v node >/dev/null 2>&1; then
-    node --test web/test/*.test.mjs
-  else
-    echo "no node: the dashboard's suites (web/test) not run"
-  fi
-}
-
 # Every step but the tests, in the order their output is printed.
-steps=(gofmt vet notices release_scripts affected run_tmp budgets installers web)
+steps=(gofmt vet notices release_scripts affected run_tmp budgets installers)
 pids=()
 for s in "${steps[@]}"; do
   "step_$s" >"$out/$s.log" 2>&1 </dev/null &

@@ -232,64 +232,14 @@ func TestHeartbeat(t *testing.T) {
 	}
 }
 
-func TestDashboardStreamPresenceAndPublish(t *testing.T) {
-	s, ts, f := testServer(t, nil)
+func TestDashboardStreamPublish(t *testing.T) {
+	s, ts, _ := testServer(t, nil)
 	st := openStream(t, ts, "/api/events", nil)
-	p := st.next(t)
-	if p.event != "presence" || p.id != "" {
-		t.Fatalf("first frame %+v", p)
-	}
-	var pres struct {
-		Stream string `json:"stream"`
-		Every  int64  `json:"every"`
-	}
-	if err := json.Unmarshal([]byte(p.data), &pres); err != nil || pres.Stream == "" || pres.Every <= 0 {
-		t.Fatalf("presence %s", p.data)
-	}
 	waitUntil(t, "watching dashboard stream", s.Watching)
 	id := s.Publish("job-started", json.RawMessage(`{"job":1,"seq":1,"type":"job-started"}`))
 	got := st.next(t)
 	if got.event != "job-started" || got.id != fmt.Sprint(id) {
 		t.Fatalf("published frame %+v (id %d)", got, id)
-	}
-	// The tab's return half.
-	resp := req(t, ts, "POST", "/api/events/"+pres.Stream, `{"visible":true,"focused":true}`, nil)
-	readAll(t, resp)
-	if resp.StatusCode != 200 {
-		t.Fatalf("presence report: %d", resp.StatusCode)
-	}
-	resp = req(t, ts, "POST", "/api/events/nosuchstream", `{}`, nil)
-	readAll(t, resp)
-	if resp.StatusCode != 404 {
-		t.Fatalf("report to an ended stream: %d", resp.StatusCode)
-	}
-	resp = req(t, ts, "POST", "/api/events/"+pres.Stream, `[]`, nil)
-	readAll(t, resp)
-	if resp.StatusCode != 400 {
-		t.Fatalf("report not an object: %d", resp.StatusCode)
-	}
-	// DeliverTo reaches this tab alone.
-	if !s.DeliverTo(pres.Stream, "notify", json.RawMessage(`{"id":"d1"}`)) {
-		t.Fatal("DeliverTo an open stream")
-	}
-	if n := st.next(t); n.event != "notify" || n.id != "" {
-		t.Fatalf("delivered frame %+v", n)
-	}
-	if s.DeliverTo("gone", "notify", nil) {
-		t.Fatal("DeliverTo an unknown stream")
-	}
-	st.cancel()
-	waitUntil(t, "close note of the stream", func() bool {
-		for _, n := range f.notes() {
-			if n == "close:"+pres.Stream {
-				return true
-			}
-		}
-		return false
-	})
-	notes := strings.Join(f.notes(), "\n")
-	if !strings.Contains(notes, "open:"+pres.Stream) || !strings.Contains(notes, `"focused":true`) {
-		t.Fatalf("presence hooks: %s", notes)
 	}
 }
 
@@ -310,9 +260,6 @@ func TestDashboardReplayWithLastEventID(t *testing.T) {
 
 	// A reconnect inside the ring replays what it missed, no snapshot.
 	st := openStream(t, ts, "/api/events", map[string]string{"Last-Event-ID": fmt.Sprint(first)})
-	if p := st.next(t); p.event != "presence" {
-		t.Fatalf("%+v", p)
-	}
 	a, b := st.next(t), st.next(t)
 	if a.id != fmt.Sprint(first+1) || a.event != "step-started" || b.id != fmt.Sprint(first+2) || b.event != "job-finished" {
 		t.Fatalf("replay %+v %+v", a, b)
@@ -323,7 +270,6 @@ func TestDashboardReplayWithLastEventID(t *testing.T) {
 	// A first connect, or an id from another process, gets the snapshot instead.
 	for _, hdr := range []map[string]string{nil, {"Last-Event-ID": "5"}, {"Last-Event-ID": fmt.Sprint(first + 100)}} {
 		st := openStream(t, ts, "/api/events", hdr)
-		st.next(t) // presence
 		if got := st.next(t); got.event != "job-started" || got.id != "" || !strings.Contains(got.data, `"job":8`) {
 			t.Fatalf("snapshot frame %+v", got)
 		}
@@ -333,7 +279,6 @@ func TestDashboardReplayWithLastEventID(t *testing.T) {
 	}
 	// The query spelling works too.
 	st = openStream(t, ts, fmt.Sprintf("/api/events?lastEventId=%d", first+1), nil)
-	st.next(t)
 	if got := st.next(t); got.event != "job-finished" {
 		t.Fatalf("%+v", got)
 	}
@@ -357,7 +302,6 @@ func TestSlowConsumerNeverBlocksPublish(t *testing.T) {
 	waitUntil(t, "subscriber for the stalled reader", func() bool { return s.hub.Subscribers() == 1 })
 
 	fast := openStream(t, ts, "/api/events", nil)
-	fast.next(t) // presence
 	waitUntil(t, "second subscriber", func() bool { return s.hub.Subscribers() == 2 })
 
 	var got sync.WaitGroup
@@ -405,7 +349,7 @@ func TestSlowConsumerNeverBlocksPublish(t *testing.T) {
 
 func TestGracefulShutdownWithOpenStreams(t *testing.T) {
 	f := newFake()
-	s, err := New(Options{Token: testToken, Jobs: f, Heartbeat: time.Hour, PresenceEvery: time.Hour})
+	s, err := New(Options{Token: testToken, Jobs: f, Heartbeat: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

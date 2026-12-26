@@ -36,7 +36,6 @@ func (s *Server) routes() {
 	api("POST /api/cancel", s.absolute(s.cancel, inBody("dir")))
 	m.Handle("GET /api/jobs/{id}/events", s.authed(s.epochGate(s.jobStream), authStream))
 	m.Handle("GET /api/events", s.authed(s.dashboardStream, authStream))
-	api("POST /api/events/{stream}", s.presence)
 	api("GET /api/project", s.absolute(s.project, inQuery("dir")))
 	api("GET /api/project/model", s.absolute(s.projectModel, inQuery("dir")))
 	api("GET /api/project/tree", s.absolute(s.tree, inQuery("dir")))
@@ -46,7 +45,6 @@ func (s *Server) routes() {
 	api("GET /api/history/{id}", s.absolute(s.record, historySegment("id")))
 	api("GET /api/history/{id}/details", s.absolute(s.details, historySegment("id")))
 	api("GET /api/config", s.config)
-	api("GET /api/toolchains", s.toolchains)
 	// Every other /api path: token first (an unknown path tells a tokenless caller nothing), then
 	// 405 with Allow when another method has a route there, else 404.
 	m.Handle("/api/", s.authed(s.apiFallback, authAPI))
@@ -325,14 +323,6 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, r, http.StatusOK, func(ctx context.Context) (json.RawMessage, error) { return s.opt.Config.Config(ctx) })
 }
 
-func (s *Server) toolchains(w http.ResponseWriter, r *http.Request) {
-	if s.opt.Toolchains == nil {
-		unsupported(w)
-		return
-	}
-	s.reply(w, r, http.StatusOK, func(ctx context.Context) (json.RawMessage, error) { return s.opt.Toolchains.Toolchains(ctx) })
-}
-
 // reply runs one backend call and writes its JSON (headers alone for a HEAD).
 func (s *Server) reply(w http.ResponseWriter, r *http.Request, status int, call func(context.Context) (json.RawMessage, error)) {
 	out, err := call(r.Context())
@@ -442,22 +432,6 @@ func jobID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	return id, true
-}
-
-// segment is a path value restricted to one segment of letters, digits, '.', '-', '_' and ':'.
-func segment(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
-	v := r.PathValue(name)
-	ok := v != "" && len(v) <= 200 && v != "." && v != ".."
-	for _, c := range v {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == '_' || c == ':') {
-			ok = false
-			break
-		}
-	}
-	if !ok {
-		writeError(w, http.StatusBadRequest, "malformed "+name, CodeInvalidParams, nil)
-	}
-	return v, ok
 }
 
 // historySegmentID is a history id from the path, as GET /api/history gives it: "<build>@<workspace>",

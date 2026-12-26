@@ -3498,7 +3498,7 @@ Done, each run here:
   `.gitattributes`.
 - **Third-party notices, generated** (`internal/release/notices`, `licenses`):
   - The root `THIRD_PARTY_NOTICES.md` covers every module the shipped commands link on all six
-    platforms, the Go distribution, and every vendored dashboard asset. CI fails while it is stale.
+    platforms, the Go distribution, and every npm package in the dashboard. CI fails while it is stale.
   - The Java pack's notices cover its 123 distinct third-party jars (`packs/java/cmd/jk-pack-notices`, run by
     `assemble.sh`). 46 artifacts state no licence a tool can read; they are named in
     `packs/java/licenses.toml`, each checked against its POM on Maven Central.
@@ -3526,9 +3526,8 @@ Done, each run here:
   - the performance gate: `e2e/perfgate` over the suite's `metric` lines, against
     `e2e/perf-budgets.toml`, each limit with its dated reason; where a job measured the Java-only
     jk's arm, it is printed beside ours and the `against` ratio judges.
-- **The dashboard offline.** Every CDN asset is vendored with its licence, and the CSP names no
-  other origin (`web/static/vendor`; a browser session made no request off loopback).
-  - **Cost: jkd is 21.7 MB larger.**
+- **The dashboard offline.** Its build holds all it needs, and the CSP names no other origin; the
+  browser tests (`web/e2e`) fail on a request to one.
 - **The e2e suite runs its tests in parallel**, in two bounded pools: a general one, and a JVM one
   of 3. `go test`'s own `-parallel` is lifted so queued JVM tests do not hold back the rest.
   `TestRepository`, `TestCodeGraphOnRepository` and `TestReleaseShipsJavaPack` moved behind

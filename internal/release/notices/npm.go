@@ -121,7 +121,7 @@ func Npm(project string) ([]Component, error) {
 			faults = append(faults, fmt.Errorf("%s names the licence %q, its text is %q", p.dir(), p.License, id))
 			continue
 		}
-		out = append(out, Component{Name: p.name, Version: p.Version, License: p.License, Source: p.Resolved, Texts: ts})
+		out = append(out, Component{Name: p.name, Version: p.Version, License: bareChoice(p.License), Source: p.Resolved, Texts: ts})
 	}
 	for _, d := range have {
 		faults = append(faults, fmt.Errorf("%s has a licence text and is not shipped", d))
@@ -130,6 +130,15 @@ func Npm(project string) ([]Component, error) {
 		return nil, fmt.Errorf("%s: %w", filepath.Join(project, npmLicenses), errors.Join(faults...))
 	}
 	return out, nil
+}
+
+// bareChoice is a licence expression without the parentheses npm's authors put around a whole choice
+// ("(MPL-2.0 OR Apache-2.0)").
+func bareChoice(expr string) string {
+	if inner, ok := strings.CutPrefix(expr, "("); ok && strings.IndexByte(inner, ')') == len(inner)-1 {
+		return inner[:len(inner)-1]
+	}
+	return expr
 }
 
 // firstLicense is the licence the texts open with, their package's own: some go on with those of

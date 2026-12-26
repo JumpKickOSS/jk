@@ -3,11 +3,11 @@
 // Every file revalidates (`Cache-Control: no-cache`) against a strong ETag of its bytes, so a new
 // daemon's dashboard shows on the next load and unchanged bytes cost a 304. There is no `max-age`:
 // a still-fresh cached copy would hide a replacement daemon, security fixes included. Files carry
-// their tree's Content-Security-Policy; every answer, 404 and 405 included, carries
-// `X-Frame-Options: DENY` and `nosniff`. Only GET and HEAD are served. A path that names no file
-// and has no extension falls back to `index.html` (the dashboard routes on the fragment, but a
-// bookmarked path must still land on it); a path with `..`, a backslash, a NUL, an encoded slash or
-// a dot segment is a 404, and directories are never listed.
+// [Policy], and the preview's document [PreviewPolicy]; every answer, 404 and 405 included, carries
+// `nosniff` and an `X-Frame-Options`, which is `DENY` for all but that document. Only GET and HEAD
+// are served. A path that names no file and has no extension falls back to `index.html` (the
+// dashboard routes on the fragment, but a bookmarked path must still land on it); a path with `..`,
+// a backslash, a NUL, an encoded slash or a dot segment is a 404, and directories are never listed.
 package static
 
 import (
@@ -31,32 +31,30 @@ const Index = "index.html"
 // dashboard's own build had not run (a plain `go build` in a fresh clone).
 const NotBuilt = "This jk was built without its dashboard. Run `jk build` at the root of jk's source, which builds the dashboard and then a jk that holds it."
 
-// Policy is the Vue dashboard's Content-Security-Policy. Every script, style, font and worker the
-// dashboard loads is one of its own files (the libraries ship in its vendor/ tree), so no source
-// names another origin and the dashboard works with no network. 'unsafe-eval' is Vue's runtime
-// template compiler (the dashboard has no build step); it also covers the WebAssembly the Graphviz
-// preview compiles. Monaco needs `blob:` workers (each language worker is a blob: script that
-// importScripts its vendored bundle) and 'unsafe-inline' styles (it sets style attributes and
-// injects style elements); its codicon font is a data: URL in its stylesheet. Images may come from
-// anywhere: a document preview shows the images the document links. Nothing frames, embeds, is
-// framed or submits a form.
-const Policy = "default-src 'self'; " +
-	"script-src 'self' 'unsafe-eval'; " +
-	"style-src 'self' 'unsafe-inline'; " +
-	"connect-src 'self'; " +
-	"font-src 'self' data:; worker-src 'self' blob:; " +
-	"img-src 'self' blob: data: https: http:; " +
-	"frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
-
-// AppPolicy is the Content-Security-Policy of the application at /next/: its own files alone, and
-// nothing evaluated, for its templates are compiled when it is built. 'unsafe-inline' styles are for
-// the short notices, whose library adds its style element, and for the style attributes that place
-// what floats. What is not named here is refused.
-const AppPolicy = "default-src 'none'; " +
+// Policy is the dashboard's Content-Security-Policy: its own files alone, and nothing evaluated, for
+// its templates are compiled when it is built. 'unsafe-inline' styles are for the short notices,
+// whose library adds its style element, and for the style attributes that place what floats. The
+// one frame is the preview's ([PreviewFrame]), which can lead nowhere but to this origin. What is
+// not named here is refused.
+const Policy = "default-src 'none'; " +
 	"script-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
-	"connect-src 'self'; font-src 'self'; img-src 'self'; " +
+	"connect-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; frame-src 'self'; " +
 	"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+// PreviewFrame is the document that a repository's Markdown and diagrams are drawn in, inside a
+// frame of the dashboard. What it holds is hostile: it runs under [PreviewPolicy].
+const PreviewFrame = "preview/frame.html"
+
+// PreviewPolicy gives the preview's document an origin of its own (`sandbox` without
+// allow-same-origin, whoever opens it), so it reaches neither the page nor its token, and no
+// network at all. Its scripts are inline, as an opaque origin may load none of this server's: the
+// document's own <meta> policy narrows 'unsafe-inline' to the hash of the one that the build put there
+// (web/scripts/preview-frame.ts), and both policies hold. The renderers run in workers, which it
+// makes of scripts that the page hands it.
+const PreviewPolicy = "sandbox allow-scripts; default-src 'none'; " +
+	"script-src 'unsafe-inline'; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; " +
+	"frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
 
 // Types maps a file extension to its Content-Type. A file whose extension is not here is served
 // as application/octet-stream.
@@ -86,10 +84,9 @@ var Types = map[string]string{
 
 // Handler serves files from one tree.
 type Handler struct {
-	fsys   fs.FS
-	policy string
-	mu     sync.Mutex
-	tags   map[string]string // path -> quoted ETag
+	fsys fs.FS
+	mu   sync.Mutex
+	tags map[string]string // path -> quoted ETag
 	// ModTime stamps Last-Modified; zero (an embedded tree has no times) omits it.
 	ModTime time.Time
 	// WriteTimeout is how long one slice of a file may wait on a client that stopped reading
@@ -98,9 +95,9 @@ type Handler struct {
 	WriteTimeout time.Duration
 }
 
-// New serves fsys, whose root holds index.html, under a Content-Security-Policy.
-func New(fsys fs.FS, policy string) *Handler {
-	return &Handler{fsys: fsys, policy: policy, tags: map[string]string{}, WriteTimeout: sse.DefaultWriteLimit}
+// New serves fsys, whose root holds index.html.
+func New(fsys fs.FS) *Handler {
+	return &Handler{fsys: fsys, tags: map[string]string{}, WriteTimeout: sse.DefaultWriteLimit}
 }
 
 // Write writes a large body in slices, each under a write deadline of limit, so a slow client
@@ -146,14 +143,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	tag := h.etag(name, body)
-	hd.Set("Content-Security-Policy", h.policy)
+	if name == PreviewFrame {
+		hd.Set("Content-Security-Policy", PreviewPolicy)
+		hd.Set("X-Frame-Options", "SAMEORIGIN")
+	} else {
+		hd.Set("Content-Security-Policy", Policy)
+	}
 	hd.Set("Cache-Control", "no-cache")
 	hd.Set("ETag", tag)
 	hd.Set("Content-Type", TypeOf(name))
-	if name == "sw.js" {
-		// The service worker's scope is the whole dashboard.
-		hd.Set("Service-Worker-Allowed", "/")
-	}
 	if !h.ModTime.IsZero() {
 		hd.Set("Last-Modified", h.ModTime.UTC().Format(http.TimeFormat))
 	}

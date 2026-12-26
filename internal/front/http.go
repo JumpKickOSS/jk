@@ -35,7 +35,6 @@ var (
 	_ httpapi.Files       = (*httpBackends)(nil)
 	_ httpapi.History     = (*httpBackends)(nil)
 	_ httpapi.Config      = (*httpBackends)(nil)
-	_ httpapi.Toolchains  = (*httpBackends)(nil)
 	_ httpapi.Snapshotter = (*httpBackends)(nil)
 )
 
@@ -280,7 +279,7 @@ func readDetails(ctx context.Context, h daemon.HistoryReader, id string, q httpa
 	return json.Marshal(page)
 }
 
-// ---- config, toolchains ----
+// ---- config ----
 
 func (b *httpBackends) Config(context.Context) (json.RawMessage, error) {
 	return json.Marshal(configRows(b.f.cfg.Home))
@@ -311,18 +310,6 @@ func configRows(home string) map[string]any {
 		map[string]any{"key": "daemon.http-addr", "default": "", "value": st.Addr, "overridden": st.Addr != ""})
 	out["rows"] = rows
 	return out
-}
-
-func (b *httpBackends) Toolchains(ctx context.Context) (json.RawMessage, error) {
-	pl := b.f.cfg.Pipeline
-	if pl == nil {
-		return nil, &httpapi.Error{Code: httpapi.CodeUnsupported, Message: "no toolchain store"}
-	}
-	rows, err := pl.Toolchains(ctx, "", false)
-	if err != nil {
-		return nil, &httpapi.Error{Code: httpapi.CodeRequestFailed, Message: err.Error()}
-	}
-	return json.Marshal(map[string]any{"kinds": pl.ToolchainKinds(), "toolchains": rows})
 }
 
 // ---- snapshot ----

@@ -40,15 +40,11 @@ type Options struct {
 	Files       Files
 	History     History
 	Config      Config
-	Toolchains  Toolchains
-	Presence    Presence
 	Snapshotter Snapshotter
 
-	// Web is the dashboard's file tree (index.html at its root); nil serves no dashboard.
+	// Web is the dashboard's file tree (index.html at its root); nil serves no dashboard. A tree with
+	// no index.html is one that was not built, and its pages say so.
 	Web fs.FS
-	// App is the dashboard that takes over from Web, served under /next/ until it does; nil serves
-	// none. A tree with no index.html is one that was not built, and its pages say so.
-	App fs.FS
 
 	// Hosts are extra names the Host header may carry besides IP literals, `localhost` and this
 	// machine's hostname (os.Hostname). Names only, no ports.
@@ -66,14 +62,12 @@ type Options struct {
 	// requests (default 64); past either the answer is 503 with Retry-After.
 	MaxStreams  int
 	MaxRequests int
-	// Heartbeat is how often a quiet stream writes a comment (default 10 s); PresenceEvery how often a
-	// dashboard stream repeats its presence frame (default 15 s); WriteTimeout how long one write
-	// may block on a client that stopped reading (default 30 s); BodyTimeout how long a request
-	// body may take to arrive (default 30 s).
-	Heartbeat     time.Duration
-	PresenceEvery time.Duration
-	WriteTimeout  time.Duration
-	BodyTimeout   time.Duration
+	// Heartbeat is how often a quiet stream writes a comment (default 10 s); WriteTimeout how long
+	// one write may block on a client that stopped reading (default 30 s); BodyTimeout how long a
+	// request body may take to arrive (default 30 s).
+	Heartbeat    time.Duration
+	WriteTimeout time.Duration
+	BodyTimeout  time.Duration
 	// Hub sizes the dashboard stream's replay ring and per-reader queues.
 	Hub sse.HubOptions
 }
@@ -96,7 +90,6 @@ type Server struct {
 
 	mu      sync.Mutex
 	srv     []*http.Server
-	tabs    map[string]*sse.Sub // dashboard streams by presence id
 	mounted []string
 }
 
@@ -116,9 +109,6 @@ func New(opt Options) (*Server, error) {
 	}
 	if opt.Heartbeat <= 0 {
 		opt.Heartbeat = 10 * time.Second
-	}
-	if opt.PresenceEvery <= 0 {
-		opt.PresenceEvery = 15 * time.Second
 	}
 	if opt.WriteTimeout <= 0 {
 		opt.WriteTimeout = sse.DefaultWriteLimit
@@ -146,7 +136,6 @@ func New(opt Options) (*Server, error) {
 		calls:   make(chan struct{}, opt.MaxRequests),
 		hosts:   map[string]bool{"localhost": true},
 		closing: make(chan struct{}),
-		tabs:    map[string]*sse.Sub{},
 	}
 	if h, err := os.Hostname(); err == nil && h != "" {
 		s.hosts[strings.ToLower(h)] = true
@@ -155,11 +144,10 @@ func New(opt Options) (*Server, error) {
 		s.hosts[strings.ToLower(strings.TrimSpace(h))] = true
 	}
 	s.routes()
-	if opt.App != nil {
-		s.mux.Handle("/next/", http.StripPrefix("/next", s.files(opt.App, static.AppPolicy)))
-	}
 	if opt.Web != nil {
-		s.mux.Handle("/", s.files(opt.Web, static.Policy))
+		h := static.New(opt.Web)
+		h.WriteTimeout = opt.WriteTimeout
+		s.mux.Handle("/", h)
 	} else {
 		s.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Frame-Options", "DENY")
@@ -167,13 +155,6 @@ func New(opt Options) (*Server, error) {
 		}))
 	}
 	return s, nil
-}
-
-// files serves a tree under policy, giving up on a client that stopped reading as every answer does.
-func (s *Server) files(tree fs.FS, policy string) http.Handler {
-	h := static.New(tree, policy)
-	h.WriteTimeout = s.opt.WriteTimeout
-	return h
 }
 
 // Epoch is this process's generation, `version@startedAtMillis`.
@@ -197,23 +178,10 @@ func (s *Server) Mount(prefix string, h http.Handler) {
 }
 
 // Publish sends one frame to every dashboard stream (GET /api/events) and keeps it for replay.
-// The daemon publishes each job event (data = the event object) and the dashboard's own frames
-// (`status`, `decision`, `notice`, ...). It never blocks; it returns the frame's id.
+// The daemon publishes each job event (data = the event object) and the dashboard's own `status`
+// frames. It never blocks; it returns the frame's id.
 func (s *Server) Publish(eventType string, data json.RawMessage) int64 {
 	return s.hub.Publish(eventType, data)
-}
-
-// DeliverTo sends one frame to the dashboard stream a presence id names (a notification for the
-// tab the daemon chose); false when that stream has ended.
-func (s *Server) DeliverTo(stream, eventType string, data json.RawMessage) bool {
-	s.mu.Lock()
-	sub := s.tabs[stream]
-	s.mu.Unlock()
-	if sub == nil {
-		return false
-	}
-	sub.Deliver(sse.Frame{Type: eventType, Data: data})
-	return true
 }
 
 // Watching reports whether any dashboard stream is open (the daemon skips sampling vitals for

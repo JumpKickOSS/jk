@@ -4,8 +4,6 @@ import { defineConfig } from 'vite';
 import { shipsDependenciesOnly } from './scripts/ships-dependencies.ts';
 
 export default defineConfig({
-  // Where jkd serves the application while the Vue dashboard still has "/" (internal/httpapi).
-  base: '/next/',
   // A static single page (never `start: true`): jkd serves the files as they are.
   plugins: [tailwindcss(), solid(), shipsDependenciesOnly()],
   build: {

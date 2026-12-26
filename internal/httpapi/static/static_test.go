@@ -14,7 +14,7 @@ var tree = fstest.MapFS{
 	"app.js":               {Data: []byte("export {}")},
 	"style.css":            {Data: []byte("body{}")},
 	"sw.js":                {Data: []byte("self")},
-	"vendor/vue/vue.js":    {Data: []byte("vue")},
+	"assets/a/a.js":        {Data: []byte("aaa")},
 	"icon.png":             {Data: []byte("png")},
 	"manifest.webmanifest": {Data: []byte("{}")},
 	"blob.bin":             {Data: []byte{0}},
@@ -37,7 +37,7 @@ func get(h http.Handler, method, target string, hdr map[string]string) *httptest
 }
 
 func TestServe(t *testing.T) {
-	h := New(tree, Policy)
+	h := New(tree)
 	cases := []struct {
 		path, ctype, body string
 		want              int
@@ -46,15 +46,15 @@ func TestServe(t *testing.T) {
 		{"/index.html", "text/html; charset=utf-8", "<!doctype html>shell", 200},
 		{"/app.js", "text/javascript; charset=utf-8", "export {}", 200},
 		{"/style.css", "text/css; charset=utf-8", "body{}", 200},
-		{"/vendor/vue/vue.js", "text/javascript; charset=utf-8", "vue", 200},
+		{"/assets/a/a.js", "text/javascript; charset=utf-8", "aaa", 200},
 		{"/icon.png", "image/png", "png", 200},
 		{"/manifest.webmanifest", "application/manifest+json; charset=utf-8", "{}", 200},
 		{"/blob.bin", "application/octet-stream", "\x00", 200},
 		// SPA fallback: an extension-less path that names nothing lands on the shell.
 		{"/project/abc", "text/html; charset=utf-8", "<!doctype html>shell", 200},
-		{"/vendor/", "text/html; charset=utf-8", "<!doctype html>shell", 200}, // a directory is never listed
+		{"/assets/", "text/html; charset=utf-8", "<!doctype html>shell", 200}, // a directory is never listed
 		{"/missing.js", "", "", 404},
-		{"/vendor/vue/missing.css", "", "", 404},
+		{"/assets/a/missing.css", "", "", 404},
 	}
 	for _, c := range cases {
 		w := get(h, "GET", c.path, nil)
@@ -78,13 +78,10 @@ func TestServe(t *testing.T) {
 			t.Errorf("%s: CSP or cache headers", c.path)
 		}
 	}
-	if w := get(h, "GET", "/sw.js", nil); w.Header().Get("Service-Worker-Allowed") != "/" {
-		t.Error("service worker scope")
-	}
 }
 
 func TestETag(t *testing.T) {
-	h := New(tree, Policy)
+	h := New(tree)
 	w := get(h, "GET", "/app.js", nil)
 	tag := w.Header().Get("ETag")
 	if !strings.HasPrefix(tag, `"`) || len(tag) < 10 {
@@ -105,7 +102,7 @@ func TestETag(t *testing.T) {
 }
 
 func TestMethodsAndHead(t *testing.T) {
-	h := New(tree, Policy)
+	h := New(tree)
 	for _, m := range []string{"POST", "PUT", "DELETE", "PATCH"} {
 		w := get(h, m, "/app.js", nil)
 		if w.Code != 405 || w.Header().Get("Allow") != "GET, HEAD" || w.Header().Get("X-Frame-Options") != "DENY" {
@@ -120,7 +117,7 @@ func TestMethodsAndHead(t *testing.T) {
 
 // A tree nothing built has no index.html: every page says so, and a file is still a plain 404.
 func TestNotBuilt(t *testing.T) {
-	h := New(fstest.MapFS{".gitkeep": {}}, Policy)
+	h := New(fstest.MapFS{".gitkeep": {}})
 	for path, want := range map[string]int{"/": 501, "/index.html": 501, "/project/abc": 501, "/assets/index.js": 404} {
 		w := get(h, "GET", path, nil)
 		if w.Code != want || (w.Code == 501) != strings.Contains(w.Body.String(), NotBuilt) {
@@ -130,13 +127,13 @@ func TestNotBuilt(t *testing.T) {
 }
 
 func TestTraversal(t *testing.T) {
-	h := New(tree, Policy)
+	h := New(tree)
 	for _, p := range []string{
 		"/../etc/passwd",
-		"/vendor/../../secret",
+		"/assets/../../secret",
 		"/./app.js",
-		"/vendor//vue/vue.js",
-		"/vendor/..",
+		"/assets//a/a.js",
+		"/assets/..",
 		"/app.js%2f..%2f",
 		"/..%2fapp.js",
 		"/%2e%2e/app.js",
@@ -175,54 +172,45 @@ func directives(policy string) map[string][]string {
 	return out
 }
 
-// A dashboard loads nothing from another origin, so the directives for what it loads name only
-// itself and the keywords it needs. A host, a scheme wildcard or a missing directive (which would
-// fall back to default-src) fails.
-func TestPolicyNamesNoOtherOrigin(t *testing.T) {
-	allowed := map[string]bool{"'self'": true, "'unsafe-eval'": true, "'unsafe-inline'": true, "blob:": true, "data:": true}
-	for name, policy := range map[string]string{"Policy": Policy, "AppPolicy": AppPolicy} {
-		got := directives(policy)
-		for _, d := range []string{"script-src", "style-src", "font-src", "connect-src"} {
-			if len(got[d]) == 0 {
-				t.Errorf("%s has no %s", name, d)
+// The dashboard loads nothing from another origin and evaluates nothing: every source is itself,
+// or one of the keywords named here. These three do not fall back to default-src: left out, they
+// would allow everything.
+func TestPolicy(t *testing.T) {
+	p := directives(Policy)
+	for d, sources := range p {
+		for _, src := range sources {
+			if src != "'none'" && src != "'self'" && (d != "style-src" || src != "'unsafe-inline'") {
+				t.Errorf("%s allows %s", d, src)
 			}
-			for _, src := range got[d] {
-				if !allowed[src] {
-					t.Errorf("%s: %s allows %s", name, d, src)
-				}
-			}
+		}
+	}
+	for _, d := range []string{"default-src", "frame-ancestors", "base-uri", "form-action"} {
+		if !slices.Equal(p[d], []string{"'none'"}) {
+			t.Errorf("%s is %v", d, p[d])
 		}
 	}
 }
 
-// The application's policy allows nothing that the Vue dashboard's does not, and no evaluated code.
-func TestAppPolicyIsNoLooser(t *testing.T) {
-	vue, app := directives(Policy), directives(AppPolicy)
-	sources := func(p map[string][]string, d string) []string {
-		if s, ok := p[d]; ok {
-			return s
-		}
-		return p["default-src"]
+// The preview's document is the one page that may stand in a frame, the dashboard's, and it has an
+// origin of its own and no network, whoever opens it.
+func TestPreviewFrameIsSandboxed(t *testing.T) {
+	h := New(fstest.MapFS{"index.html": {Data: []byte("shell")}, PreviewFrame: {Data: []byte("frame")}})
+	w := get(h, "GET", "/"+PreviewFrame, nil)
+	if w.Code != 200 || w.Header().Get("Content-Security-Policy") != PreviewPolicy || w.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Fatalf("%d %v", w.Code, w.Header())
 	}
-	for d := range app {
-		for _, src := range app[d] {
-			if src != "'none'" && !slices.Contains(sources(vue, d), src) {
-				t.Errorf("%s allows %s, which Policy does not", d, src)
-			}
-		}
+	p := directives(PreviewPolicy)
+	if !slices.Equal(p["sandbox"], []string{"allow-scripts"}) {
+		t.Errorf("sandbox %v: allow-same-origin would hand a repository's file the page's token", p["sandbox"])
 	}
-	for d := range vue {
-		// These do not fall back to default-src: left out, they allow everything.
-		if d == "frame-ancestors" || d == "base-uri" || d == "form-action" {
-			if !slices.Equal(app[d], vue[d]) {
-				t.Errorf("%s is %v, want %v", d, app[d], vue[d])
-			}
+	for d, want := range map[string]string{"default-src": "'none'", "frame-ancestors": "'self'", "base-uri": "'none'", "form-action": "'none'"} {
+		if !slices.Equal(p[d], []string{want}) {
+			t.Errorf("%s is %v, want %s", d, p[d], want)
 		}
 	}
-	if got := app["default-src"]; !slices.Equal(got, []string{"'none'"}) {
-		t.Errorf("default-src is %v", got)
-	}
-	if strings.Contains(AppPolicy, "unsafe-eval") {
-		t.Error("the application needs no evaluated code")
+	for _, d := range []string{"connect-src", "frame-src", "object-src"} {
+		if s, named := p[d]; named {
+			t.Errorf("%s is %v, want default-src's 'none'", d, s)
+		}
 	}
 }
