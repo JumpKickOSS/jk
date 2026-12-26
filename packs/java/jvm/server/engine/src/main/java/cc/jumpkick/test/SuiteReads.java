@@ -397,7 +397,11 @@ public final class SuiteReads {
                 dir.toAbsolutePath().normalize(), workspaceRoot.toAbsolutePath().normalize(), new HashMap<>());
     }
 
-    private static boolean keysListing(Path dir, Path root, Map<Path, Boolean> outputs) {
+    /**
+     * {@link #keysListing(Path, Path)} for a caller that asks of many directories: {@code dir} and
+     * {@code root} absolute and normalized, {@code outputs} the answers so far, one map a run.
+     */
+    public static boolean keysListing(Path dir, Path root, Map<Path, Boolean> outputs) {
         return dir.startsWith(root) && !inGitDir(root.relativize(dir)) && !inBuildOutput(dir, root, outputs);
     }
 

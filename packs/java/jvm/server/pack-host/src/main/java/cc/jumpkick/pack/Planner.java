@@ -79,7 +79,8 @@ final class Planner {
     private final Members members;
     private final Resolutions resolutions;
     private final SiblingGraph graph;
-    private volatile @Nullable String codeDigest;
+    /** {@link #codeDigest}: this process's, whatever workspace a planner is of. */
+    private static volatile @Nullable String codeDigest;
 
     Planner(Members members, Resolutions resolutions) {
         this.members = members;
@@ -1006,7 +1007,7 @@ final class Planner {
      * host's classpath (the workers run the same set), by content, so a rebuilt pack re-keys
      * every action it plans.
      */
-    String codeDigest() {
+    static String codeDigest() {
         String d = codeDigest;
         if (d != null) return d;
         StringBuilder sb = new StringBuilder();
