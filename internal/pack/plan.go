@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/phases"
@@ -191,6 +193,9 @@ func (e *PlanError) Error() string {
 	return "plan: " + strings.Join(parts, "; ")
 }
 
+// readRounds numbers the passes over a workspace's members (MemberReadParams.Round).
+var readRounds atomic.Int64
+
 // Plan reads every member through its pack, resolves where a pack owns resolution, asks each
 // pack to plan its members, validates the actions, and joins them into one graph. Packs whose
 // members depend on another pack's members plan after them and are told those members' outputs
@@ -345,6 +350,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 
 	// member/read
+	round := "p" + strconv.FormatInt(readRounds.Add(1), 10)
 	for _, mem := range req.Members {
 		h := hosts[mem.Pack]
 		params := protocol.MemberReadParams{
@@ -354,8 +360,13 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		var r protocol.MemberReadResult
 		reused, err := m.planCall(ctx, ps, h, descs[mem.Pack], idents[mem.Pack], "member/read", []string{mem.Dir}, params, &r,
-			true, func() bool { return true }, func() (err error) { r, err = h.ReadMember(ctx, params); return err },
-			func() *protocol.PlanReads { return r.Reads })
+			true, func() bool { return true }, func() (err error) {
+				// Not in params, which key the kept answer: a round is this plan's alone.
+				p := params
+				p.Round = round
+				r, err = h.ReadMember(ctx, p)
+				return err
+			}, func() *protocol.PlanReads { return r.Reads })
 		if err != nil {
 			return nil, err
 		}

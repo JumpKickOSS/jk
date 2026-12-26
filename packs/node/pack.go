@@ -89,6 +89,7 @@ type Pack struct {
 	// pending are the source snapshots of test actions planned and not yet collected, by root
 	// and action id: a run that passes records its snapshot as the member's last pass.
 	pending  map[string]*pendingPass
+	names    map[string]roundNames // by root, those of the last round of reads (packageNames)
 	versions versionCache
 	// tsHost is the TypeScript host's program, written under cacheDir at describe ("" with no
 	// cache directory: type-checks then run as their scripts).
@@ -97,6 +98,12 @@ type Pack struct {
 	tsHostErr error
 	// budget is what the daemon's workers may use (pack/describe): it sizes the host's ceiling.
 	budget int64
+}
+
+// roundNames are a workspace's members by package name, as one round of member/read found them.
+type roundNames struct {
+	round string
+	ids   map[string]string
 }
 
 func memberKey(root, id string) string { return root + "\x00" + id }
@@ -136,7 +143,7 @@ func New(opts Options) *Pack {
 	if opts.Index == nil {
 		opts.Index = HTTPIndex{}
 	}
-	return &Pack{opts: opts, members: map[string]*member{}, pending: map[string]*pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
+	return &Pack{opts: opts, members: map[string]*member{}, names: map[string]roundNames{}, pending: map[string]*pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
 // Serve speaks the pack contract on rwc (the daemon's in-process host registration).
@@ -300,7 +307,7 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	if m.label == "" {
 		m.label = filepath.Base(in.Dir)
 	}
-	deps, wsDiag := placeInWorkspace(m, in)
+	deps, wsDiag := p.placeInWorkspace(m, in)
 	if wsDiag != nil {
 		res.Diagnostics = append(res.Diagnostics, *wsDiag)
 	}

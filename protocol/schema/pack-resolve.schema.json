@@ -57,6 +57,10 @@
           },
           "description": "Every member of the workspace, this one included, so the pack can turn a manifest's reference to a sibling into a member id (dependsOn)."
         },
+        "round": {
+          "type": "string",
+          "description": "The pass over the workspace's members this read is one of: the reads of one pass name the same, so a pack may keep under it what it reads of the other members. Absent: a read of its own."
+        },
         "offline": {
           "type": "boolean",
           "description": "The job asked for no network: a fetch reading the manifest needs (a library registry) sends nothing, and jkd refuses fetch/get meanwhile."

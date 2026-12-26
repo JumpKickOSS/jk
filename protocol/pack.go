@@ -747,6 +747,10 @@ type MemberReadParams struct {
 	// Workspace is every member of the workspace, this one included, so a pack can turn a
 	// manifest's reference to a sibling (by name) into a member id for DependsOn.
 	Workspace []WorkspaceMember `json:"workspace,omitempty"`
+	// Round names the pass over the workspace's members this read is one of: the reads of one pass
+	// name the same, so a pack may keep under it what it reads of the other members (their names).
+	// Empty for a read of its own.
+	Round string `json:"round,omitempty"`
 	// Offline: the job asked for no network. A pack that fetches what reading a manifest needs
 	// (the Java pack's library registry) sends nothing, and jkd refuses its fetch/get meanwhile.
 	Offline bool `json:"offline,omitempty"`
