@@ -145,7 +145,7 @@ func (r *run) schedEvent(e sched.Event) {
 		r.hits++
 		r.checked(ref)
 		r.mu.Unlock()
-		r.emit(&protocol.StepFinished{StepRef: sr, Status: "cached", Key: r.x.Key(e.Node.ID), Restored: r.x.Restored(e.Node.ID),
+		r.emit(&protocol.StepFinished{StepRef: sr, Status: "cached", Key: r.x.Key(e.Node.ID), Restored: r.x.Restored(e.Node.ID), Phases: r.x.Phases(e.Node.ID),
 			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds()})
 		r.settled(ref.member, "")
 	case sched.Finished:
@@ -153,7 +153,7 @@ func (r *run) schedEvent(e sched.Event) {
 		r.ran++
 		r.checked(ref)
 		r.mu.Unlock()
-		r.emit(&protocol.StepFinished{StepRef: sr, Status: "succeeded", Key: r.x.Key(e.Node.ID),
+		r.emit(&protocol.StepFinished{StepRef: sr, Status: "succeeded", Key: r.x.Key(e.Node.ID), Phases: r.x.Phases(e.Node.ID),
 			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds(), PredictedMs: r.predicted(e.Node)})
 		r.settled(ref.member, "")
 	case sched.Failed:
@@ -175,12 +175,12 @@ func (r *run) schedEvent(e sched.Event) {
 		if !reported && msg != "" {
 			r.diagnostic(ref.member, ref.step, protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:step"})
 		}
-		r.emit(&protocol.StepFinished{StepRef: sr, Status: "failed", Key: r.x.Key(e.Node.ID),
+		r.emit(&protocol.StepFinished{StepRef: sr, Status: "failed", Key: r.x.Key(e.Node.ID), Phases: r.x.Phases(e.Node.ID),
 			DurationMs: e.Elapsed.Milliseconds(), WaitMs: e.Waited.Milliseconds(), Label: firstLine(msg)})
 		r.settled(sr.Member, "failed")
 	case sched.Cancelled:
 		r.memberStarted(ref.member)
-		r.emit(&protocol.StepFinished{StepRef: sr, Status: "cancelled", DurationMs: e.Elapsed.Milliseconds(), Label: e.Cause})
+		r.emit(&protocol.StepFinished{StepRef: sr, Status: "cancelled", DurationMs: e.Elapsed.Milliseconds(), Label: e.Cause, Phases: r.x.Phases(e.Node.ID)})
 		r.settled(ref.member, "cancelled")
 	case sched.Skipped:
 		r.memberStarted(ref.member)
@@ -267,6 +267,9 @@ func (r *run) packEvent(e protocol.JobEvent) {
 	switch ev := e.(type) {
 	case *protocol.StepLabel:
 		ev.StepRef = r.ref(ev.StepRef)
+		if ev.Phase != "" { // a restore is said before the scheduler says anything of its step
+			r.memberStarted(ev.Member)
+		}
 	case *protocol.Output:
 		ref := r.ref(protocol.StepRef{Member: ev.Member, Step: ev.Step})
 		ev.Member, ev.Step = ref.Member, ref.Step

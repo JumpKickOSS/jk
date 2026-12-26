@@ -137,8 +137,9 @@ type Executor struct {
 	results  map[string]map[string]OutputInfo
 	prepared map[string]*prepared
 	restored map[string]bool
-	workerID map[string]string // "<kind>\x00<home>" -> token, for this run
-	reset    map[string]bool   // actions whose state a forced run has reset
+	phases   map[string][]protocol.StepPhase // stepphases.go
+	workerID map[string]string               // "<kind>\x00<home>" -> token, for this run
+	reset    map[string]bool                 // actions whose state a forced run has reset
 	// left counts the actions of each worker pool ("<pack>/<pool>") this run has not finished, and
 	// process names the worker process each pool ran on ("<pack>/<process>", once one ran): when
 	// a pool has nothing left, its idle workers give memory back now rather than after the idle
@@ -196,7 +197,7 @@ func (m *Manager) Executor(plan *Plan, opts RunOptions) *Executor {
 		}
 	}
 	return &Executor{m: m, plan: plan, opts: opts, results: map[string]map[string]OutputInfo{},
-		prepared: map[string]*prepared{}, restored: map[string]bool{}, workerID: map[string]string{}, reset: map[string]bool{},
+		prepared: map[string]*prepared{}, restored: map[string]bool{}, phases: map[string][]protocol.StepPhase{}, workerID: map[string]string{}, reset: map[string]bool{},
 		left: left, process: process}
 }
 
@@ -611,6 +612,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		// it in its JVM left (a property, a locale, a static field), so a red suite runs again
 		// whole and a failed class never runs alone.
 	}
+	if hasMarked(pa) {
+		x.beginPhase(pa, protocol.PhaseRun, "running "+withoutFlags(pa.Label))
+	}
 	start := time.Now()
 	var produced []protocol.ProducedOutput
 	if pa.Core != nil {
@@ -621,6 +625,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		err = x.runExec(ctx, pa, p, outs, step, ev)
 	}
 	phases.Mark("action.exec", start, "action", pa.ID)
+	if hasMarked(pa) {
+		x.endPhase(pa, protocol.PhaseRun, start, treeCount{})
+	}
 	// What of a kept report is not this run's goes before anything reads or stores it.
 	keptFrom := ev.kept.settle()
 	if kept := x.detachReports(pa, outs, err == nil && ctx.Err() == nil); len(kept) > 0 {
@@ -688,7 +695,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		x.settleTests(pa, watch, prev, key, err, p.leftOut, p.fresh)
 		if err != nil && x.opts.Quarantined != nil {
 			if names, ok := watch.quarantineVerdict(func(c string) bool { return x.opts.Quarantined(pa.Member, c) }); ok {
-				if _, cerr := collect(pa, outs, produced); cerr == nil {
+				if _, cerr := collect(ctx, pa, outs, produced, keeping{}); cerr == nil {
 					x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
 						Severity: protocol.SeverityWarning, Code: CodeQuarantinedFailed,
 						Message: "quarantined flaky test failed, not your change: " + joinNames(names)}})
@@ -705,7 +712,16 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	}
 	kept := keptWork()
 	t := phases.Clock()
-	st, err := collect(pa, outs, produced)
+	saving := time.Now()
+	into := keeping{begin: func(n treeCount) {
+		if n.said() {
+			x.beginPhase(pa, protocol.PhaseSave, "saving "+n.words()+" to cache")
+		}
+	}}
+	if cacheable(pa) && p.uncacheable == "" && p.untreed == "" && notKept == "" && unkept == "" && !quarantined && ctx.Err() == nil {
+		into.cache = x.m.cfg.Cache
+	}
+	st, err := collect(ctx, pa, outs, produced, into)
 	if err != nil {
 		return err
 	}
@@ -779,6 +795,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		}
 		kept, t := keptWork(), phases.Clock()
 		err := x.store(ctx, pa, spec, outs, st)
+		if len(st.trees) > 0 && err == nil {
+			x.endPhase(pa, protocol.PhaseSave, saving, st.kept)
+		}
 		phases.Mark("action.store", t, append([]any{"action", pa.ID}, kept.since()...)...)
 		if err != nil {
 			x.m.logf("action %s: not cached: %v", pa.ID, err)

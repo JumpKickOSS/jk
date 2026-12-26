@@ -49,9 +49,6 @@ func TestRestoreRefusesOutputsThatCollideByCase(t *testing.T) {
 	if ok, _ := restoreInto(ctx, f.cache, r, dst); ok {
 		t.Fatal("restored a record whose outputs collide by case")
 	}
-	if ok, _ := f.cache.RestoreNew(ctx, r, placeUnder(dst)); ok {
-		t.Fatal("restored (new) a record whose outputs collide by case")
-	}
 }
 
 // The same refusal where it matters, on a file system that folds case (macOS, Windows), where the
@@ -71,9 +68,6 @@ func TestRestoreRefusesCaseCollidingRecordFromElsewhere(t *testing.T) {
 	dst := filepath.Join(f.dir, "dst")
 	if ok, _ := restoreInto(ctx, f.cache, r, dst); ok {
 		t.Fatal("restored a record whose outputs collide by case")
-	}
-	if ok, _ := f.cache.RestoreNew(ctx, r, placeUnder(dst)); ok {
-		t.Fatal("restored (new) a record whose outputs collide by case")
 	}
 	if ents, _ := os.ReadDir(dst); len(ents) != 0 {
 		t.Fatalf("a refused restore wrote %d entries", len(ents))

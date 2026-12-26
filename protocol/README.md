@@ -311,8 +311,8 @@ tool that owns it, an installer or an incremental compiler, updates it in place,
 run, under this jk home or another, left it there (refused only when it is a link, or not a
 directory for a `dir` output, not a regular file for a `file` one); for a delegate
 tool that owns its incrementality, this is the mode between "store everything" and "always run"),
-or `marked` (an installer's directory, `node_modules`: kept file by file with its links, Windows
-junctions and empty directories, and judged by one `marker` file in it, a path relative to the
+or `marked` (an installer's directory, `node_modules`: kept whole, its small files in bundles, with
+its links, Windows junctions and empty directories, and judged by one `marker` file in it, a path relative to the
 output's base; a hit whose marker has its stored digest leaves the tree as it is, the builds' own
 caches under it included; any other hit removes it and lays the stored tree down, copied or
 cloned and never hard-linked, the marker last, so another checkout gets the tree its tool made
@@ -363,7 +363,10 @@ from an empty one.
 steps failed, for failing tests, 6 dependency resolution failed, 70 an internal error, 130
 cancelled. Every `step-finished` of a cacheable action carries its action `key`; a cache hit is
 `status: cached`, with `restored: true` when the outputs were laid down from the CAS (absent when
-the outputs on disk already matched).
+the outputs on disk already matched). A step whose output is an installer's tree spends its time
+in its tool and in jk, so its `step-finished` has `phases`: `run`, then `save` with the files and
+bytes kept, or `restore` alone. A `step-label` with a `phase` says that part begins (`save` and
+`restore` only for a tree large enough to be waited for), at most one a tree and phase.
 
 **Diagnostics** may name a dotted key of the member's jk.toml (`manifestKey`) instead of a
 location; jkd turns it into file:line:col before a client sees it. Locations reach clients relative

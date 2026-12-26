@@ -1,0 +1,42 @@
+== ansi: jk build
+exit 0
+-- stdout
+
+\e[1;38;2;0;179;104m✓\e[0m \e[38;2;84;110;122m[\e[0m1 of 1\e[38;2;84;110;122m]\e[0m \e[1;9;38;2;0;179;104mweb\e[0m \e[3;38;2;84;110;122mtook <T>\e[0m
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Build  \e[0m \e[1;38;2;0;179;104mBuild successful\e[0m. Built before, same inputs \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== ansi: jk build
+exit 0
+-- stdout
+
+\e[1;38;2;0;179;104m✓\e[0m \e[38;2;84;110;122m[\e[0m1 of 1\e[38;2;84;110;122m]\e[0m \e[1;9;38;2;0;179;104mweb\e[0m \e[3;38;2;84;110;122mtook <T>\e[0m
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Build  \e[0m \e[1;38;2;0;179;104mBuild successful\e[0m. Built before, same inputs \e[3;38;2;84;110;122mtook <T>\e[0m
+
+== plain: jk build --no-ansi
+exit 0
+-- stdout
+
++ [1 of 1] web - took <T>
+jk: + Build > Build successful. Built before, same inputs - took <T>
+
+== plain: jk build --no-ansi
+exit 0
+-- stdout
+
++ [1 of 1] web - took <T>
+jk: + Build > Build successful. Built before, same inputs - took <T>
+
+== plain -q: jk build --no-ansi -q
+exit 0
+-- stdout
+
++ [1 of 1] web - took <T>
+jk: + Build > Build successful. Built before, same inputs - took <T>
+
+== plain -q: jk build --no-ansi -q
+exit 0
+-- stdout
+
++ [1 of 1] web - took <T>
+jk: + Build > Build successful. Built before, same inputs - took <T>
+

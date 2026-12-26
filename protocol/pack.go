@@ -1574,8 +1574,8 @@ const (
 	// and the tools' later writes under it (a test runner's cache in node_modules) are not a
 	// change of it, to it or to a tree input holding it.
 	StoreDigest = "digest"
-	// StoreMarked: a directory kept file by file, with its links, directory junctions and empty
-	// directories, and judged by one marker file (OutputDecl.Marker) rather than by its whole
+	// StoreMarked: a directory kept whole, its small files in bundles, with its links, directory
+	// junctions and empty directories, and judged by one marker file (OutputDecl.Marker) rather than by its whole
 	// content. A hit whose marker is on disk with the digest it had when stored leaves the tree as
 	// it is (the tools' own later writes under it stay); a hit without it, or with another one,
 	// removes the tree and lays the stored one down, the marker last, so a restore cut short is

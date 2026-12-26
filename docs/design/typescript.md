@@ -325,7 +325,7 @@ files take to run whole (0.31 s); on nest it ran 53 of 364 files in a quarter of
 
 **Restoring `node_modules`** (branch `tk-node-restore`, 2026-12-10, JK-2ZB5B). npm's install
 declares its trees (the root's `node_modules` and each workspace package's own) as store `marked`,
-judged by `node_modules/.package-lock.json`: the core keeps them file by file in the CAS with a
+judged by `node_modules/.package-lock.json`: the core keeps their files in bundles in the CAS (below) with a
 list of their links, junctions and empty directories, and a hit whose marker file is absent or
 different removes the trees and lays the stored ones down, the marker last, so a restore cut short
 is a miss next time. A current marker keeps the tree, the builds' own caches under it included.
@@ -350,11 +350,19 @@ The shape, measured on btrfs (a restore into an empty place; `e2e/BENCH.md`):
 | per-file CAS, each file created in place, directories made once | 0.80–0.93 s | 26–32 ms |
 | the same, cloned | 0.76–0.77 s | 19–39 ms |
 
-The tree is laid down the fourth way (a clone at 1 MiB and over): as fast as hard links, with no
+The tree is laid down the fourth way, from bundles since JK-N31ZT (a clone at 1 MiB and over): as fast as hard links, with no
 byte shared with the cache. A hard link would be: `TestMarkedTreeNeverSharesBytes` shows an edit
 through one rewriting the stored blob, and that the marked restore, under a cache that may link,
-never links. Per-file entries share blobs between locks and between the root and the packages; the
-tar was slower here and 43% larger (`e2e/BENCH.md`, "Big trees").
+never links. The tar was slower here and 43% larger (`e2e/BENCH.md`, "Big trees").
+
+**Bundles** (JK-N31ZT). A blob a file was right for restoring on btrfs and wrong for the first
+install on NTFS, where making and renaming 17,415 blobs took 19 s beside npm's 8.5 s. The files are
+now kept in path order in bundles of about 0.5 to 4 MiB, a file of 512 KiB and over alone (so it is
+still cloned), and an index says which files each holds (`internal/pack/bundles.go`). The tree is
+read once, on eight lanes, and each file is still laid down in its place with no byte shared with the
+cache. Where a bundle ends is decided by the names in it, so two locks' trees share the bundles of
+what they have in common; within one tree a text many packages hold is no longer kept once
+(`e2e/BENCH.md`, "What a first web install costs").
 
 On the TypeScript package below, a fresh checkout's whole `jk build` (install and `lib/` restored,
 tests cached) takes 0.051–0.058 s against npm's own `npm ci` with its warm cache at 0.41–0.44 s

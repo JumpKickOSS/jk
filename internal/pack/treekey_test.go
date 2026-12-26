@@ -139,7 +139,7 @@ func TestDigestTreeJudgedByMarker(t *testing.T) {
 		Store: protocol.StoreDigest, Marker: "node_modules/.modules.yaml", Optional: true}
 	pa := &PlannedAction{Dir: dir, Root: dir, Action: protocol.Action{ID: "web:node:install", Outputs: []protocol.OutputDecl{o}}}
 	outs := map[string]OutputInfo{"modules": {Path: pa.outputPath(o), Kind: o.Kind}}
-	if _, err := collect(pa, outs, nil); err != nil {
+	if _, err := collect(context.Background(), pa, outs, nil, keeping{}); err != nil {
 		t.Fatal(err)
 	}
 	got := outs["modules"]

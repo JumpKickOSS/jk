@@ -31,6 +31,7 @@ import (
 //     through one.
 //   - store "packed": one tar blob of the whole tree, recorded as "@packed/<output name>" and
 //     unpacked on restore.
+//   - store "marked": an installer's tree, its files in bundles (marked.go, bundles.go).
 //   - store "digest": nothing recorded but the digest (DERIVED content:<name>).
 //
 // jkd owns a declared output: it clears it before the action runs (unless store digest, which the
@@ -148,11 +149,23 @@ type storedOutputs struct {
 	files  map[string]action.File
 	packed map[string]string
 	links  map[string][]string
+	// trees are the marked outputs, by name, whose files are in the store already (bundles.go);
+	// refused says why one is not though the run is to be kept.
+	trees   map[string]savedTree
+	kept    treeCount // what trees hold
+	refused error
 	// plain: every file is under the member's output directory (StoreFiles' fast path).
 	plain bool
 	// unrestorable says why a marked output could not be laid down as it is in another checkout:
 	// the run is then not stored ("" when every one could).
 	unrestorable string
+}
+
+// keeping is where a run's outputs are kept: cache is nil when what is known by the end of the run
+// forbids it. begin is told of each marked tree before it is read.
+type keeping struct {
+	cache *action.Cache
+	begin func(treeCount)
 }
 
 // placer maps a record's names back to paths on disk, for the outputs named in only.
@@ -164,8 +177,8 @@ func (pa *PlannedAction) placer(only map[string]bool) func(rel string) string {
 	}
 	slices.SortFunc(roots, func(a, b root) int { return len(b.prefix) - len(a.prefix) })
 	return func(rel string) string {
-		if strings.HasPrefix(rel, recPacked) || strings.HasPrefix(rel, recLinks) {
-			return "" // unpacked, or linked, by the caller
+		if strings.HasPrefix(rel, recPacked) || strings.HasPrefix(rel, recLinks) || strings.HasPrefix(rel, recTree) || strings.HasPrefix(rel, recIndex) {
+			return "" // unpacked, linked or laid down by the caller
 		}
 		for _, r := range roots {
 			if rel != r.prefix && !strings.HasPrefix(rel, r.prefix+"/") {
@@ -276,24 +289,11 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 // made only where nothing is (no file laid down there, under any case), with no link or file on
 // its way from root (osfile.LinkOnTheWay): nothing is written through one.
 func (x *Executor) makeLinks(d cas.Digest, root string) error {
-	b, err := readBlob(x.m.cfg.Cache, d)
+	b, err := x.m.cfg.Cache.ReadBlob(d)
 	if err != nil {
 		return err
 	}
 	return makeLinksFrom(b, root)
-}
-
-// readBlob is the whole of blob d.
-func readBlob(c *action.Cache, d cas.Digest) ([]byte, error) {
-	rd, err := c.OpenBlob(d)
-	if err != nil {
-		return nil, err
-	}
-	b, err := io.ReadAll(rd)
-	if cerr := rd.Close(); err == nil {
-		err = cerr
-	}
-	return b, err
 }
 
 // makeLinksFrom is makeLinks over the blob's bytes b.
@@ -391,9 +391,10 @@ func (pa *PlannedAction) currentOne(decl protocol.OutputDecl, o OutputInfo) bool
 	return err == nil && d == o.Content
 }
 
-// collect digests the declared outputs and their interfaces, and says what the cache keeps.
-func collect(pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.ProducedOutput) (storedOutputs, error) {
-	st := storedOutputs{files: map[string]action.File{}, packed: map[string]string{}, links: map[string][]string{}, plain: true}
+// collect digests the declared outputs and their interfaces, and says what the cache keeps. The
+// files of a marked output go into the cache as they are read.
+func collect(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.ProducedOutput, into keeping) (storedOutputs, error) {
+	st := storedOutputs{files: map[string]action.File{}, packed: map[string]string{}, links: map[string][]string{}, trees: map[string]savedTree{}, plain: true}
 	reported := map[string]protocol.ProducedOutput{}
 	for _, p := range produced {
 		reported[p.Name] = p
@@ -423,7 +424,7 @@ func collect(pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.
 			return st, fmt.Errorf("%s: output %s is declared a %s", pa.ID, o.Name, o.Kind)
 		}
 		if o.Store == protocol.StoreMarked {
-			if err := collectMarked(pa, o, &info, &st); err != nil {
+			if err := collectMarked(ctx, pa, o, &info, &st, into); err != nil {
 				return st, err
 			}
 			outs[o.Name] = info
@@ -491,7 +492,10 @@ func collect(pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.
 // store puts a run's outputs in the cache under spec.
 func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spec, outs map[string]OutputInfo, st storedOutputs) error {
 	c := x.m.cfg.Cache
-	if len(st.files)+len(st.packed)+len(st.links) == 0 {
+	if st.refused != nil {
+		return st.refused
+	}
+	if len(st.files)+len(st.packed)+len(st.links)+len(st.trees) == 0 {
 		_, err := c.StoreVerdict(ctx, spec)
 		return err
 	}
@@ -530,6 +534,17 @@ func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spe
 			return fmt.Errorf("output %s: links: %w", name, err)
 		}
 		blobs[recLinks+name] = d
+	}
+	for _, name := range sortedKeys(st.trees) {
+		tree := st.trees[name]
+		d, err := c.PutBytes(tree.index)
+		if err != nil {
+			return fmt.Errorf("output %s: index: %w", name, err)
+		}
+		blobs[recIndex+name] = d
+		for i, d := range tree.bundles {
+			blobs[bundleName(name, i)] = d
+		}
 	}
 	_, err := c.StoreMixed(ctx, spec, st.files, blobs)
 	return err

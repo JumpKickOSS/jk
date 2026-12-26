@@ -173,6 +173,25 @@ type StepLabel struct {
 	EventHeader
 	StepRef
 	Text string `json:"text"`
+	// Phase, when set, is the part of the step that begins now (StepPhase names them), in jk's
+	// words: the label its tool or pack gave the step stands.
+	Phase string `json:"phase,omitempty"`
+}
+
+// The parts of a step whose output is an installer's tree (OutputDecl store marked).
+const (
+	PhaseRun     = "run"     // its tool ran
+	PhaseSave    = "save"    // jk read the tree and kept it
+	PhaseRestore = "restore" // jk laid the kept tree down; no tool ran
+)
+
+// StepPhase is what one part of a step took.
+type StepPhase struct {
+	Phase      string `json:"phase"`
+	DurationMs int64  `json:"durationMs"`
+	// Files and Bytes are what was kept or laid down.
+	Files int64 `json:"files,omitempty"`
+	Bytes int64 `json:"bytes,omitempty"`
 }
 
 // StepWaiting: a step waits for something.
@@ -197,6 +216,9 @@ type StepFinished struct {
 	Label       string `json:"label,omitempty"`
 	PredictedMs int64  `json:"predictedMs,omitempty"`
 	Rung        string `json:"rung,omitempty"`
+	// Phases are the parts of a step whose output is an installer's tree, in the order they ran:
+	// its tool's time apart from jk's own. Absent when the tree was current.
+	Phases []StepPhase `json:"phases,omitempty"`
 }
 
 // Output is one line of output, a step's or (with no member and step) the job's.

@@ -682,6 +682,7 @@ export interface StepFinished extends EventBase, StepRef {
   durationMs: Millis;
   key?: string;
   label?: string;
+  phases?: StepPhase[];
   predictedMs?: Millis;
   restored?: boolean;
   rung?: string;
@@ -693,8 +694,16 @@ export interface StepFinished extends EventBase, StepRef {
 export type StepKind = string;
 
 export interface StepLabel extends EventBase, StepRef {
+  phase?: 'run' | 'save' | 'restore';
   text: string;
   type: 'step-label';
+}
+
+export interface StepPhase {
+  bytes?: number;
+  durationMs: Millis;
+  files?: number;
+  phase: 'run' | 'save' | 'restore';
 }
 
 export interface StepProgress extends EventBase, StepRef {
@@ -710,6 +719,7 @@ export interface StepRecord {
   holdMs?: Millis;
   kind?: string;
   label?: string;
+  phases?: StepPhase[];
   predictedMs?: Millis;
   rung?: string;
   stage?: string;

@@ -857,52 +857,6 @@ func (c *Cache) RestoreMapped(ctx context.Context, r *Record, place func(rel str
 	return true, nil
 }
 
-// RestoreNew is RestoreMapped for a tree laid down where nothing is: every path place gives must
-// not exist. Each directory is made once, then each file is created in place (cas.MaterializeNew:
-// no staging file, no rename), copied or cloned and never hard-linked, whatever the cache's
-// materialize mode: a tree its tools write in place must not share bytes with the cache. It
-// returns false, with none of the files it laid left behind, when a blob is missing or corrupt
-// or a file cannot be written.
-func (c *Cache) RestoreNew(ctx context.Context, r *Record, place func(rel string) string) (bool, error) {
-	if !c.restorableShape(r) {
-		return false, nil
-	}
-	if !c.fetchMissing(ctx, r) {
-		return false, nil
-	}
-	var rels, targets []string
-	dirs := map[string]bool{}
-	for _, rel := range sortedKeys(r.Outputs) {
-		if t := place(rel); t != "" {
-			rels, targets = append(rels, rel), append(targets, t)
-			dirs[filepath.Dir(t)] = true
-		}
-	}
-	for _, d := range sortedKeys(dirs) {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return false, err
-		}
-	}
-	err := parallel(ctx, len(rels), c.lanes, func(i int) error {
-		d := r.Outputs[rels[i]].Blob
-		s, _, ok := c.local.blobInfo(d)
-		if !ok {
-			return fmt.Errorf("%w: %s", cas.ErrNotFound, d)
-		}
-		_, err := s.MaterializeNew(d, targets[i], cas.MaterializeOptions{Executable: r.IsExec(rels[i]), Verify: true})
-		return err
-	})
-	if err != nil {
-		c.logf("jk: action-cache restore cut short: key=%s cause=%v", r.Key, err)
-		for _, t := range targets {
-			os.Remove(t)
-		}
-		return false, nil
-	}
-	c.restored.Add(1)
-	return true, nil
-}
-
 // OpenBlob opens blob d from the cache's store or an extra store, verifying it as it is read
 // (the reader's last Read fails on a mismatch).
 func (c *Cache) OpenBlob(d cas.Digest) (io.ReadCloser, error) {
@@ -917,6 +871,59 @@ func (c *Cache) OpenBlob(d cas.Digest) (io.ReadCloser, error) {
 func (c *Cache) PutBlob(r io.Reader) (cas.Digest, int64, error) {
 	info, err := c.local.store.Put(r)
 	return info.Digest, info.Size, err
+}
+
+// Admits asks the admission hook whether the cache takes bytes more, for a caller that puts an
+// action's blobs itself (PutBytes, PutFile) before StoreMixed names them.
+func (c *Cache) Admits(bytes int64) bool { return c.admit == nil || c.admit(bytes) }
+
+// PutBytes stores b in the cache's store, unless it is there, and returns its digest.
+func (c *Cache) PutBytes(b []byte) (cas.Digest, error) {
+	info, err := c.local.store.PutBytes(b)
+	return info.Digest, err
+}
+
+// PutFile stores a copy (a clone where the file system can) of the file at path, which its caller
+// found to be size bytes hashing to d, unless it is there. ErrOutputChanged when it no longer is.
+func (c *Cache) PutFile(path string, d cas.Digest, size int64) error {
+	if _, ok := c.local.store.ReuseSize(d, size); ok {
+		return nil
+	}
+	info, err := c.local.store.PutFile(path)
+	if err == nil && info.Digest != d {
+		err = fmt.Errorf("%w: %s", ErrOutputChanged, path)
+	}
+	return err
+}
+
+// FetchBlobs has every blob r names on this disk, fetching what is missing from the remote tier;
+// false when it cannot.
+func (c *Cache) FetchBlobs(ctx context.Context, r *Record) bool { return c.fetchMissing(ctx, r) }
+
+// ReadBlob is the whole of blob d, verified. A corrupt one is deleted, so the next put stores it
+// again.
+func (c *Cache) ReadBlob(d cas.Digest) ([]byte, error) {
+	s, _, ok := c.local.blobInfo(d)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", cas.ErrNotFound, d)
+	}
+	b, err := s.ReadAll(d)
+	if errors.Is(err, cas.ErrCorrupt) {
+		_ = s.Delete(d)
+	}
+	return b, err
+}
+
+// LayNew lays blob d down at path, where nothing is, verified (cas.Store.MaterializeNew): a copy or
+// a clone, never a hard link whatever the cache's materialize mode, for a file its tools write in
+// place.
+func (c *Cache) LayNew(d cas.Digest, path string, exec bool) error {
+	s, _, ok := c.local.blobInfo(d)
+	if !ok {
+		return fmt.Errorf("%w: %s", cas.ErrNotFound, d)
+	}
+	_, err := s.MaterializeNew(d, path, cas.MaterializeOptions{Executable: exec, Verify: true})
+	return err
 }
 
 // restorableShape: every output is a blob at a plain relative path, and no two outputs are one

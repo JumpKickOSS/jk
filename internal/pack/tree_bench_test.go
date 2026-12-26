@@ -138,7 +138,7 @@ func TestBenchBigTree(t *testing.T) {
 		o := protocol.OutputDecl{Name: "modules", Path: "node_modules", Kind: "dir", Base: protocol.BaseWorkspace, Store: mode}
 		pa := &PlannedAction{Action: protocol.Action{ID: "install", Outputs: []protocol.OutputDecl{o}}, Root: src, Dir: src, OutDir: filepath.Join(tmp, "out")}
 		outs := map[string]OutputInfo{"modules": {Path: tree, Kind: "dir"}}
-		st, err := collect(pa, outs, nil)
+		st, err := collect(context.Background(), pa, outs, nil, keeping{})
 		if err != nil {
 			t.Fatal(err)
 		}

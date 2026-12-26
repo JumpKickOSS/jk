@@ -285,11 +285,15 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 		if w.kind == "" {
 			w.kind = ev.Kind
 		}
-		w.state, w.message, w.waiting = rowActive, "", ""
+		w.state, w.message, w.waiting, w.override = rowActive, "", "", ""
 		return changeStep
 	case *protocol.StepLabel:
 		w := r.row(ev.Member, ev.Step)
 		w.message = ev.Text
+		if ev.Phase != "" {
+			w.override = ev.Text
+			return changeStep
+		}
 		if n, ok := runningTestsCount(ev.Text); ok {
 			w.remainingTests = n
 			w.override = runningTests(n)

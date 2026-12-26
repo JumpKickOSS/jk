@@ -1121,6 +1121,9 @@ func (v *view) notes(limit int) (string, int) {
 			lines = append(lines, "- "+clipOneLine(firstLine(n), maxWarningLine)+"\n")
 		}
 	}
+	for _, l := range phaseLines(v.r) {
+		lines = append(lines, "- "+l+"\n")
+	}
 	for _, d := range v.r.Diagnostics {
 		switch d.Diagnostic.Severity {
 		case protocol.SeverityNotice, protocol.SeverityInfo:
@@ -1150,6 +1153,40 @@ func (v *view) notes(limit int) (string, int) {
 	}
 	b.sb.WriteByte('\n')
 	return b.sb.String(), 0
+}
+
+// phaseLines say, a line a step, how the time of a step that kept or restored an installer's tree
+// split between its tool and jk, and that no tool ran when none did.
+func phaseLines(r *Record) []string {
+	var out []string
+	for _, m := range r.Members {
+		for _, s := range m.Steps {
+			var parts []string
+			ran, kept := false, false
+			for _, p := range s.Phases {
+				held := fmt.Sprintf("%s (%.1f MiB)", plural(int(p.Files), "file"), float64(p.Bytes)/(1<<20))
+				switch p.Phase {
+				case protocol.PhaseRun:
+					ran = true
+					parts = append(parts, "its tool ran "+fmtDuration(p.DurationMs))
+				case protocol.PhaseSave:
+					kept = true
+					parts = append(parts, "jk kept "+held+" in "+fmtDuration(p.DurationMs))
+				case protocol.PhaseRestore:
+					kept = true
+					parts = append(parts, "jk restored "+held+" from its cache in "+fmtDuration(p.DurationMs))
+				}
+			}
+			if !kept {
+				continue // the failed step's own lines say what happened
+			}
+			if !ran {
+				parts = append(parts, "its tool did not run")
+			}
+			out = append(out, m.Member+" "+s.Step+": "+strings.Join(parts, "; "))
+		}
+	}
+	return out
 }
 
 func (v *view) membersTable(limit int) (string, int) {
