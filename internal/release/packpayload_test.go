@@ -156,12 +156,17 @@ func TestPackPayloadFirstUse(t *testing.T) {
 	if _, err := os.Stat(copyPath); err != nil {
 		t.Error("the user's copy was removed")
 	}
-	// Pruning keeps what it is told to.
-	if gone := PrunePackPayloads(own(t, home), func(v string) bool { return v == "1.2.3" }); len(gone) != 0 {
-		t.Errorf("pruned %v", gone)
+	// It goes with its version, and with no other.
+	h, err := ownFS(own(t, home))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if gone := PrunePackPayloads(own(t, home), func(string) bool { return false }); len(gone) != 1 {
-		t.Errorf("pruned %v", gone)
+	defer h.close()
+	for _, v := range []string{"1.2.4", "1.2.3"} {
+		h.removePayloads(v)
+		if _, ok := PackPayloadInstalled(home, p); ok != (v != "1.2.3") {
+			t.Errorf("removing %s's payloads: 1.2.3's there %v", v, ok)
+		}
 	}
 }
 

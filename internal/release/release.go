@@ -234,7 +234,7 @@ func (c *Config) fill() {
 	}
 	c.Base = strings.TrimRight(c.Base, "/")
 	if c.Client == nil {
-		c.Client = &http.Client{Timeout: 5 * time.Minute}
+		c.Client = siteClient()
 	}
 	if c.GOOS == "" {
 		c.GOOS = runtime.GOOS
@@ -257,51 +257,22 @@ func (c *Config) getStatus(ctx context.Context, rel string, limit int64) ([]byte
 	if err := CheckSite(c.Base); err != nil {
 		return nil, 0, err
 	}
+	ctx, alive, why, stop := watchStall(ctx)
+	defer stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+"/"+rel, nil)
 	if err != nil {
 		return nil, 0, err
 	}
 	resp, err := c.Client.Do(req)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, why(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return nil, resp.StatusCode, fmt.Errorf("%s: %s", rel, resp.Status)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit))
-	return b, resp.StatusCode, err
-}
-
-// download is get of a release archive with its progress: a first step naming the URL and the
-// size the server gives, then the bytes as they arrive.
-func (c *Config) download(ctx context.Context, rel string, limit int64) ([]byte, error) {
-	if err := CheckSite(c.Base); err != nil {
-		return nil, err
-	}
-	from := c.Base + "/" + rel
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.Client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", rel, resp.Status)
-	}
-	total := max(resp.ContentLength, 0)
-	c.Progress(Step{Phase: "download", Total: total, From: from})
-	pr := &progressWriter{total: total, report: func(done, total int64) {
-		c.Progress(Step{Phase: "download", Done: done, Total: total})
-	}}
-	b, err := io.ReadAll(io.TeeReader(io.LimitReader(resp.Body, limit), pr))
-	if err == nil && pr.last != int64(len(b)) {
-		c.Progress(Step{Phase: "download", Done: int64(len(b)), Total: max(total, int64(len(b)))})
-	}
-	return b, err
+	b, err := io.ReadAll(io.LimitReader(heard{resp.Body, alive}, limit))
+	return b, resp.StatusCode, why(err)
 }
 
 // Resolve is the version to install: the one asked for, else LATEST's, verified (the home c.Home
@@ -483,17 +454,9 @@ func fetch(ctx context.Context, c Config, v string) error {
 	if n, d := installedArchive(c.Home.dir, v); n == name && d == want && VerifyInstalled(c.Home.dir, v, c.Keys) == nil {
 		return nil
 	}
-	archive, err := c.download(ctx, v+"/"+name, 2<<30)
-	if err != nil {
-		return err
-	}
-	c.Progress(Step{Phase: "verify", Done: int64(len(archive)), Total: int64(len(archive))})
-	got := sha256.Sum256(archive)
-	if hex.EncodeToString(got[:]) != want {
-		return fmt.Errorf("%s: sha256 %s, SHA256SUMS says %s", name, hex.EncodeToString(got[:]), want)
-	}
-	// Unpacked through the home's root (no link in it leads the files out), beside its place, then
-	// renamed in.
+	// Everything is written through the home's root (no link in it leads the files out). The archive
+	// is downloaded to a file of the home, under a lock, so that a slow link goes on from where the
+	// last attempt stopped and two fetchers of one home make one download.
 	h, err := ownFS(c.Home)
 	if err != nil {
 		return err
@@ -502,13 +465,60 @@ func fetch(ctx context.Context, c Config, v string) error {
 	if err := h.mkdirAll("versions"); err != nil {
 		return err
 	}
+	unlock, err := lockIn(ctx, h.root, fromSlash("versions/"+downloadLock))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if n, d := installedArchive(c.Home.dir, v); n == name && d == want && VerifyInstalled(c.Home.dir, v, c.Keys) == nil {
+		return nil // another fetch placed it while this one waited
+	}
+	if err := CheckSite(c.Base); err != nil {
+		return err
+	}
+	file := "versions/." + name + downloadSuffix
+	for _, other := range h.glob("versions/.*" + downloadSuffix) {
+		if other != file {
+			_ = h.remove(other) // of a version no longer asked for
+		}
+	}
+	err = download{client: c.Client, url: c.Base + "/" + v + "/" + name, root: h.root, file: fromSlash(file), sha256: want, progress: c.Progress}.fetch(ctx)
+	if err != nil {
+		return fmt.Errorf("%s: %w", v+"/"+name, err)
+	}
+	archive, err := h.root.Open(fromSlash(file))
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+	fi, err := archive.Stat()
+	if err != nil {
+		return err
+	}
+	size := fi.Size()
+	c.Progress(Step{Phase: "verify", Done: size, Total: size})
+	sum := sha256.New()
+	if _, err := io.Copy(sum, archive); err != nil {
+		return err
+	}
+	if got := hex.EncodeToString(sum.Sum(nil)); got != want {
+		archive.Close()
+		_ = h.remove(file) // never resumed from: its bytes are wrong
+		return fmt.Errorf("%s: sha256 %s, SHA256SUMS says %s", name, got, want)
+	}
+	if _, err := archive.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	// Unpacked beside its place, then renamed in.
 	dest := "versions/" + v
-	c.Progress(Step{Phase: "unpack", Done: int64(len(archive)), Total: int64(len(archive))})
+	c.Progress(Step{Phase: "unpack", Done: size, Total: size})
 	tmp := dest + ".part-" + tempSuffix()
-	if err := unpackIn(bytes.NewReader(archive), int64(len(archive)), name, h.root, tmp); err != nil {
+	if err := unpackIn(archive, size, name, h.root, tmp); err != nil {
 		_ = h.removeAll(tmp)
 		return err
 	}
+	archive.Close()
+	_ = h.remove(file)
 	// A release from before forms (no FORM at its archive's root) is never made current (verify
 	// refuses its record): nothing of it is placed, and the refusal says why, not to fetch it again.
 	if !h.exists(tmp + "/" + FormFile) {
@@ -554,6 +564,13 @@ func fetch(ctx context.Context, c Config, v string) error {
 		}
 	}
 }
+
+// A download of a platform archive is versions/.<archive>.download until it is unpacked, held by
+// versions/.download.lock.
+const (
+	downloadSuffix = ".download"
+	downloadLock   = ".download.lock"
+)
 
 // maxUnpacked bounds what one release archive may unpack to, all entries together: a release is a
 // few hundred MiB, and a decompression bomb (a signed archive is checked before this, so it would
