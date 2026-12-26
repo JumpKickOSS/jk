@@ -24,6 +24,7 @@ func (w *ws) runWith(p *Plan, env map[string]string) *sched.Result {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.sayFailures(r)
 	return r
 }
 
