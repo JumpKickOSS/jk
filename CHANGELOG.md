@@ -18,6 +18,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - **TypeScript: a JSX attribute is a use of the prop it sets,** so `jk code usages` and
   `jk code rename` of a prop reach every place that sets it. A property with an empty name no longer
   costs a member its exact facts.
+- **A program selected by `-m` holds the current front end.** `jk run -m`, `jk build -m` and `jk dev -m`
+  build the member whose files the program embeds, instead of taking what its last build left; its
+  tests and checks are not run for it. `jk dev` names only the members it does rebuild.
 
 ## 0.74.3
 

@@ -100,6 +100,61 @@ func (p *Pipeline) unbuiltEmbeds(ctx context.Context, mgr *pack.Manager, w *work
 	return diags
 }
 
+// builtOutside are the members outside the plan whose builds write a file the plan's actions name: a
+// selection that builds a program alone still takes in the page its other member makes, as the whole
+// build does, and never the one an earlier build left there.
+func builtOutside(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace, plan *pack.Plan) ([]string, error) {
+	named := map[string]map[string]bool{} // member outside the plan -> the directories in it of the files named
+	owner := map[string]string{}          // directory -> the member outside the plan that holds it, or ""
+	for _, pa := range plan.Actions {
+		for _, in := range pa.Inputs {
+			if in.Path == "" || in.Tree {
+				continue
+			}
+			base := pa.Dir
+			if in.Base == protocol.BaseWorkspace {
+				base = w.Root
+			}
+			dir := filepath.Dir(filepath.Join(base, filepath.FromSlash(in.Path)))
+			id, seen := owner[dir]
+			if !seen {
+				if id = w.MemberAt(dir); id != "" {
+					if _, planned := plan.Members[id]; planned || w.Member(id).Primary == "" {
+						id = ""
+					}
+				}
+				owner[dir] = id
+			}
+			if id == "" {
+				continue
+			}
+			if named[id] == nil {
+				named[id] = map[string]bool{}
+			}
+			named[id][dir] = true
+		}
+	}
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(named)) {
+		m := w.Member(id)
+		read, err := w.MemberRead(id, m.Primary)
+		if err != nil {
+			return nil, err
+		}
+		r, err := mgr.ReadMember(ctx, m.Primary, read)
+		if err != nil {
+			return nil, fmt.Errorf("member %s: %w", id, err)
+		}
+		if slices.ContainsFunc(r.Builds, func(b protocol.BuiltDir) bool {
+			built := filepath.Join(m.Dir, filepath.FromSlash(b.Dir))
+			return slices.ContainsFunc(slices.Collect(maps.Keys(named[id])), func(dir string) bool { return dirWithin(dir, built) })
+		}) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
 func withRoot(in protocol.MemberReadParams, root string) protocol.MemberReadParams {
 	in.Root = root
 	return in

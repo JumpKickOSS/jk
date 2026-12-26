@@ -455,6 +455,24 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			// tests' own JDK): plan again with it downloaded and bound.
 			continue
 		}
+		if err == nil && round <= 8 {
+			// A planned action takes in what a member nobody selected builds: plan again with it, for
+			// that output alone (its tests and checks are not what was asked for).
+			more, err2 := builtOutside(ctx, mgr, w, plan)
+			if err2 != nil {
+				return protocol.JobOutcome{}, err2
+			}
+			if len(more) > 0 {
+				if want = wanted(); len(want) == 0 {
+					want = ids
+				}
+				ids = w.Graph().Closure(append(slices.Clone(ids), more...))
+				if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
+					return configFailure(emit, err2), nil
+				}
+				continue
+			}
+		}
 		if err == nil {
 			// A release is made only from the lock its commit holds (lockState.held). A verb that
 			// makes none for others (jk test at the tag) runs all the same, planned again as a
