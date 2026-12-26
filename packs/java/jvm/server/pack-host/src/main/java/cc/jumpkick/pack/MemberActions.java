@@ -168,7 +168,7 @@ final class MemberActions {
         boolean modular = TestModules.declared(m.dir().resolve(l.testRoot()));
         List<Planner.SiblingOutput> testSiblings =
                 withCompiledTests(seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, modular, modular));
-        if (fixtures) out.add(compileFixtures(args.main(), release, testSiblings));
+        if (fixtures) compileFixtures(args.main(), release, testSiblings, out);
         if (!testsHere) return out;
         compileTests(args.test(), testRelease, suiteRoots, fixtures, testSiblings, out);
         if (!want.runTests()) return out;
@@ -315,7 +315,7 @@ final class MemberActions {
         BuildLogic.plan(m, prefix, code, toolchain, seams.picked(), ins, out);
         // Kotlin, Groovy or Scala sources beside the Java (Langs): a compile ahead of javac, or a
         // joint Scala compile in its place.
-        Langs.Tool scalaMain = langs(false, release, ins, null, out);
+        Langs.Tool scalaMain = langs(Part.MAIN, release, ins, null, out);
         Map<String, Object> compileAction = J.obj(
                 "id",
                 compile,
@@ -386,7 +386,7 @@ final class MemberActions {
                 J.obj("weight", Weights.compileMain(m)),
                 "state",
                 true);
-        if (scalaMain != null) Langs.scalaCompile(compileAction, m, false, scalaMain, seams.picked());
+        if (scalaMain != null) Langs.scalaCompile(compileAction, m, Part.MAIN, scalaMain, seams.picked());
         out.add(compileAction);
         return packaging;
     }
@@ -519,10 +519,12 @@ final class MemberActions {
 
     /**
      * compile-test-fixtures: main classes and the test compile classpath; the main [java.javac] plugins
-     * (fixtures are production code for the suites that take them).
+     * (fixtures are production code for the suites that take them). Kotlin, Groovy and Scala fixtures
+     * compile as the main sources of those languages do. Added to {@code out}.
      */
-    private Map<String, Object> compileFixtures(
-            List<String> mainArgs, int release, List<Planner.SiblingOutput> testSiblings) {
+    private void compileFixtures(
+            List<String> mainArgs, int release, List<Planner.SiblingOutput> testSiblings, List<Object> out)
+            throws IOException {
         List<Object> ins = new ArrayList<>();
         FixtureRoots roots = Objects.requireNonNull(fixtureRoots(m), "fixtures planned without roots");
         ins.add(J.obj("role", "source", "glob", Planner.sourceGlob(roots.sources())));
@@ -532,7 +534,8 @@ final class MemberActions {
         for (Planner.SiblingOutput s : testSiblings) Planner.classpath(ins, s.action(), s.output(), s.classes());
         Planner.addPackages(ins, r.compileTest(), "classpath");
         processors(ins, r.processors(), false);
-        return J.obj(
+        Langs.Tool scala = langs(Part.FIXTURES, release, ins, compile, out);
+        Map<String, Object> action = J.obj(
                 "id",
                 compileFixtures,
                 "member",
@@ -591,6 +594,8 @@ final class MemberActions {
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
                 "state",
                 true);
+        if (scala != null) Langs.scalaCompile(action, m, Part.FIXTURES, scala, seams.picked());
+        out.add(action);
     }
 
     /** The test compile (and a Kotlin, Groovy or Scala test compile ahead of or in place of it), added to {@code out}. */
@@ -616,7 +621,7 @@ final class MemberActions {
         Planner.addPackages(ins, r.compileTest(), "classpath");
         ins.addAll(provided.testCompile().inputs());
         processors(ins, r.testProcessors(), true);
-        Langs.Tool scalaTest = langs(true, testRelease, ins, compile, out);
+        Langs.Tool scalaTest = langs(Part.TESTS, testRelease, ins, compile, out);
         Map<String, Object> compileTestAction = J.obj(
                 "id",
                 compileTest,
@@ -675,7 +680,7 @@ final class MemberActions {
                 J.obj("weight", Weights.compileTest(CaseLaunches.testSources(m))),
                 "state",
                 true);
-        if (scalaTest != null) Langs.scalaCompile(compileTestAction, m, true, scalaTest, seams.picked());
+        if (scalaTest != null) Langs.scalaCompile(compileTestAction, m, Part.TESTS, scalaTest, seams.picked());
         out.add(compileTestAction);
     }
 
@@ -695,7 +700,7 @@ final class MemberActions {
         for (String root : s.build().build().testExtraSrc()) {
             if (Planner.hasFiles(s.dir(), root, ".java")) return true;
         }
-        return Langs.mix(s, true).any();
+        return Langs.mix(s, Part.TESTS).any();
     }
 
     /**
@@ -722,15 +727,17 @@ final class MemberActions {
     }
 
     /**
-     * Whether {@code s} has test fixtures to compile or copy ({@link FixtureRoots}: Java sources, or
-     * resources alone); their roots are reported as read.
+     * Whether {@code s} has test fixtures to compile or copy ({@link FixtureRoots}: sources of any
+     * language, or resources alone); their roots are reported as read.
      */
     private boolean hasFixtures(Members.Member s) {
         FixtureRoots roots = fixtureRoots(s);
         if (roots == null) return false;
-        seams.picked().readRoot(s.dir(), roots.sources());
+        for (String root : roots.languages()) seams.picked().readRoot(s.dir(), root);
         seams.picked().readRoot(s.dir(), roots.resources());
-        return Planner.hasFiles(s.dir(), roots.sources(), ".java") || Planner.hasFiles(s.dir(), roots.resources(), "");
+        return Planner.hasFiles(s.dir(), roots.sources(), ".java")
+                || Planner.hasFiles(s.dir(), roots.resources(), "")
+                || Langs.mix(s, Part.FIXTURES).any();
     }
 
     /** Says that {@code [java.test] fixtures} names a root that is not there: the tests miss what it was to hold. */
@@ -844,7 +851,7 @@ final class MemberActions {
      * here (its compiler does not resolve, Kotlin compiler plugins) is an error in the diagnostics.
      */
     private Langs.@Nullable Tool langs(
-            boolean test, int release, List<Object> javacInputs, @Nullable String friend, List<Object> out)
+            Part part, int release, List<Object> javacInputs, @Nullable String friend, List<Object> out)
             throws IOException {
         // Offline by the pack's setting (JK_PACK_JAVA_OFFLINE), a closure whose POMs name soft
         // versions with no version listing in the stores asked for one the gate refused (KSP's,
@@ -853,7 +860,7 @@ final class MemberActions {
         List<Object> outHere = new ArrayList<>();
         List<Object> diagsHere = new ArrayList<>();
         List<Object> inputsBefore = new ArrayList<>(javacInputs);
-        Langs.Tool tool = langsHere(test, release, javacInputs, friend, outHere, diagsHere);
+        Langs.Tool tool = langsHere(part, release, javacInputs, friend, outHere, diagsHere);
         if (Resolutions.offlineByEnv()
                 && !SessionContext.current().config().offlineOr(false)
                 && diagsHere.stream().anyMatch(d -> String.valueOf(d).contains("offline: refusing outbound request"))) {
@@ -863,7 +870,7 @@ final class MemberActions {
             try {
                 return SessionContext.where(
                         s.withConfig(s.config().withOffline(true)),
-                        () -> langsHere(test, release, javacInputs, friend, out, diags));
+                        () -> langsHere(part, release, javacInputs, friend, out, diags));
             } catch (IOException | RuntimeException e) {
                 throw e;
             } catch (Exception e) {
@@ -929,14 +936,14 @@ final class MemberActions {
     }
 
     private Langs.@Nullable Tool langsHere(
-            boolean test,
+            Part part,
             int release,
             List<Object> javacInputs,
             @Nullable String friend,
             List<Object> out,
             List<Object> diags)
             throws IOException {
-        Langs.Mix mix = Langs.mix(m, test);
+        Langs.Mix mix = Langs.mix(m, part);
         if (!mix.any()) return null;
         String what = mix.kotlin() ? "Kotlin" : mix.groovy() ? "Groovy" : "Scala";
         try {
@@ -946,12 +953,17 @@ final class MemberActions {
             }
             RepoGroup repos = repositories();
             // The compiler this compile loads, held to the jars the lock pins for it (CompilerPins).
-            boolean ksp = mix.kotlin() && !(test ? r.testProcessors() : r.processors()).isEmpty();
+            boolean ksp = mix.kotlin() && !(part == Part.TESTS ? r.testProcessors() : r.processors()).isEmpty();
             Map<String, Langs.Tool> tools = compilers(mix, ksp, repos);
             for (String warning : held(tools, repos)) diags.add(diagnostic("warning", "java:lock", warning));
             String lang = mix.kotlin() ? "kotlin" : "groovy";
             // The jars the member's plugins provide, as the javac compile after them gets them.
-            PluginProvided.Lane providedHere = test ? provided.testCompile() : provided.compile();
+            PluginProvided.Lane providedHere =
+                    switch (part) {
+                        case MAIN -> provided.compile();
+                        case TESTS -> provided.testCompile();
+                        case FIXTURES -> PluginProvided.Lane.NONE;
+                    };
             // KSP ahead of the Kotlin compile when the member declares processors (Langs.ksp).
             Map<String, Object> kspRound = ksp
                     ? Langs.ksp(
@@ -959,8 +971,8 @@ final class MemberActions {
                             r,
                             Objects.requireNonNull(tools.get("Kotlin")),
                             Objects.requireNonNull(tools.get("KSP")),
-                            test,
-                            prefix + "java:ksp" + (test ? "-test" : ""),
+                            part,
+                            prefix + "java:ksp" + part.after(),
                             code,
                             toolchain,
                             jdk,
@@ -975,8 +987,8 @@ final class MemberActions {
                     tools,
                     repos,
                     mix,
-                    test,
-                    prefix + "java:compile-" + (test ? "test-" : "") + lang,
+                    part,
+                    prefix + "java:compile-" + part.before() + lang,
                     code,
                     toolchain,
                     jdk,
@@ -1001,7 +1013,7 @@ final class MemberActions {
                 out.add(ahead);
                 javacInputs.add(J.obj("role", Langs.ROLE_CLASSES, "action", ahead.get("id"), "output", "classes"));
                 // Their sources, read (not compiled) for the graph facts the javac compile reports (LangFacts).
-                javacInputs.addAll(Langs.globs(m, test, LangFacts.ROLE_SOURCE, mix.kotlin() ? ".kt" : ".groovy"));
+                javacInputs.addAll(Langs.globs(m, part, LangFacts.ROLE_SOURCE, mix.kotlin() ? ".kt" : ".groovy"));
             }
             if (mix.scala()) {
                 what = "Scala";
@@ -1015,7 +1027,13 @@ final class MemberActions {
             diags.add(diagnostic(
                     "error",
                     "java:unsupported",
-                    m.name() + ": not built: " + what + (test ? " tests" : "") + ": " + e.getMessage()));
+                    m.name() + ": not built: " + what
+                            + (switch (part) {
+                                case MAIN -> "";
+                                case TESTS -> " tests";
+                                case FIXTURES -> " test fixtures";
+                            })
+                            + ": " + e.getMessage()));
             return null;
         }
     }

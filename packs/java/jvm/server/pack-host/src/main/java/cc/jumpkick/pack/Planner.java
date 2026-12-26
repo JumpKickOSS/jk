@@ -243,7 +243,7 @@ final class Planner {
             Members.Member m = members.require(
                     J.str(in, "member", "."),
                     Path.of(J.str(in, "dir", ".")).toAbsolutePath().normalize());
-            Langs.Mix mix = Langs.mix(m, false);
+            Langs.Mix mix = Langs.mix(m, Part.MAIN);
             if (mix.groovy() || mix.scala()) continue;
             keep.add(prefix(m) + KIND_COMPILE);
             if (mix.kotlin()) keep.add(prefix(m) + KIND_COMPILE + "-kotlin");

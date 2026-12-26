@@ -2,6 +2,7 @@
 package cc.jumpkick.layout;
 
 import cc.jumpkick.model.BuildBlock;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,6 +20,16 @@ public record FixtureRoots(String sources, String resources, boolean declared) {
         if (BuildBlock.NO_FIXTURES.equals(root)) return null;
         if (root == null) return simpleLayout ? null : at(BuildBlock.DEFAULT_FIXTURES, false);
         return at(root, true);
+    }
+
+    /**
+     * The source root, and beside one named {@code java} those of the other languages, as beside {@code
+     * src/main/java}.
+     */
+    public List<String> languages() {
+        if (!sources.equals("java") && !sources.endsWith("/java")) return List.of(sources);
+        String parent = sources.substring(0, sources.length() - "java".length());
+        return List.of(sources, parent + "kotlin", parent + "groovy", parent + "scala");
     }
 
     private static FixtureRoots at(String root, boolean declared) {

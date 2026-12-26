@@ -808,8 +808,8 @@ final class Members {
      */
     static List<Object> sourceRoots(Member m) {
         Set<String> out = new LinkedHashSet<>();
-        out.addAll(Langs.roots(m, false));
-        out.addAll(Langs.roots(m, true));
+        out.addAll(Langs.roots(m, Part.MAIN));
+        out.addAll(Langs.roots(m, Part.TESTS));
         for (String extra : m.build().build().extraSrc()) out.add(slashed(extra));
         for (String extra : m.build().build().testExtraSrc()) out.add(slashed(extra));
         return new ArrayList<>(out);
@@ -825,7 +825,7 @@ final class Members {
         out.addAll(m.build().build().testExtraSrc());
         FixtureRoots fixtures = FixtureRoots.of(m.build().build(), m.simpleLayout());
         if (fixtures != null && fixtures.declared()) {
-            out.add(fixtures.sources());
+            out.addAll(fixtures.languages());
             out.add(fixtures.resources());
         }
         out.addAll(PluginRoots.of(m, false));
@@ -846,7 +846,7 @@ final class Members {
         Map<String, JavaSources.@Nullable Filter> byRoot = new LinkedHashMap<>();
         for (boolean test : new boolean[] {false, true}) {
             JavaSources.Filter f = JavaSources.Filter.of(m.build().build(), test);
-            Set<String> roots = new LinkedHashSet<>(Langs.roots(m, test));
+            Set<String> roots = new LinkedHashSet<>(Langs.roots(m, Part.of(test)));
             for (String extra :
                     test ? m.build().build().testExtraSrc() : m.build().build().extraSrc()) {
                 roots.add(slashed(extra));
