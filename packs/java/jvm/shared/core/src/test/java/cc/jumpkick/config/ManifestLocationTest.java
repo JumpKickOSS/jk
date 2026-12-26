@@ -357,29 +357,25 @@ class ManifestLocationTest {
     }
 
     @Test
-    void a_refused_member_is_named_from_the_member_jk_ran_in_not_from_the_root_the_request_names(@TempDir Path dir)
-            throws Exception {
+    void a_refused_member_is_named_from_the_member_jk_ran_in(@TempDir Path dir) throws Exception {
         Path root = write(dir, WORKSPACE_OF_APP);
         Path member = Files.createDirectories(dir.resolve("app"));
         Path memberFile = write(member, HEAD + "version = 25\n\n[java.build]\nbogus = 1\n");
 
-        JkBuildParseException e = SessionContext.where(
-                Session.defaults().withWorkingDir(dir),
-                () -> Request.detached().withCallerDir(member).call(() -> memberRefusal(root)));
+        JkBuildParseException e =
+                SessionContext.where(Session.defaults().withWorkingDir(member), () -> memberRefusal(root));
 
         assertThat(e.getMessage()).startsWith("jk.toml:9:1: [java.build] unknown key `bogus`");
         assertThat(e.location()).isEqualTo(new SourceLocation(memberFile.toString(), 9, 1));
     }
 
     @Test
-    void a_refused_member_is_named_from_the_root_jk_ran_in_not_from_the_member_the_request_names(@TempDir Path dir)
-            throws Exception {
+    void a_refused_member_is_named_from_the_root_jk_ran_in(@TempDir Path dir) throws Exception {
         Path member = Files.createDirectories(dir.resolve("app"));
         Path memberFile = write(member, HEAD + "version = 25\n\n[java.build]\nbogus = 1\n");
 
-        JkBuildParseException e = SessionContext.where(
-                Session.defaults().withWorkingDir(member),
-                () -> Request.detached().withCallerDir(dir).call(() -> refusal(memberFile)));
+        JkBuildParseException e =
+                SessionContext.where(Session.defaults().withWorkingDir(dir), () -> refusal(memberFile));
 
         assertThat(e.getMessage()).startsWith("app/jk.toml:9:1: [java.build] unknown key `bogus`");
     }
@@ -390,9 +386,7 @@ class ManifestLocationTest {
         Path member = Files.createDirectories(dir.resolve("app"));
         write(member, HEAD + "version = 25\n");
 
-        JkBuildParseException e = SessionContext.where(
-                Session.defaults().withWorkingDir(dir),
-                () -> Request.detached().withCallerDir(member).call(() -> refusal(root)));
+        JkBuildParseException e = SessionContext.where(Session.defaults().withWorkingDir(member), () -> refusal(root));
 
         assertThat(e.getMessage()).startsWith("../jk.toml:12:1: [java.build] unknown key `bogus`");
         assertThat(e.location()).isEqualTo(new SourceLocation(root.toString(), 12, 1));
@@ -404,9 +398,8 @@ class ManifestLocationTest {
         Path elsewhere = Files.createDirectories(dir.resolve("lib"));
         Path memberFile = write(member, HEAD + "version = 25\n\n[java.build]\nbogus = 1\n");
 
-        JkBuildParseException e = SessionContext.where(
-                Session.defaults().withWorkingDir(dir),
-                () -> Request.detached().withCallerDir(elsewhere).call(() -> refusal(memberFile)));
+        JkBuildParseException e =
+                SessionContext.where(Session.defaults().withWorkingDir(elsewhere), () -> refusal(memberFile));
 
         assertThat(e.getMessage()).startsWith(memberFile + ":9:1: ");
     }

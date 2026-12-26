@@ -29,7 +29,7 @@ class JdkEnsureRequestRootTest {
     @Test
     void the_request_s_jdk_root_wins_over_the_daemon_s(@TempDir Path tmp) throws IOException {
         Path callers = Files.createDirectories(tmp.resolve("callers-jdks"));
-        SessionContext.install(SessionContext.current().withVariant(null, Map.of("JK_JDKS_DIR", callers.toString())));
+        SessionContext.install(SessionContext.current().withClientEnv(Map.of("JK_JDKS_DIR", callers.toString())));
 
         JdkRegistry registry = JdkEnsure.sharedRegistry(null, null);
 
@@ -47,7 +47,7 @@ class JdkEnsureRequestRootTest {
     void an_explicit_override_still_walks_its_one_directory_alone(@TempDir Path tmp) throws IOException {
         Path callers = Files.createDirectories(tmp.resolve("callers-jdks"));
         Path override = Files.createDirectories(tmp.resolve("override"));
-        SessionContext.install(SessionContext.current().withVariant(null, Map.of("JK_JDKS_DIR", callers.toString())));
+        SessionContext.install(SessionContext.current().withClientEnv(Map.of("JK_JDKS_DIR", callers.toString())));
 
         JdkRegistry registry = JdkEnsure.sharedRegistry(override, null);
 
@@ -63,7 +63,7 @@ class JdkEnsureRequestRootTest {
         Files.writeString(JdkFingerprint.javac(home), "#!/fake");
         Files.writeString(home.resolve("release"), "JAVA_VERSION=\"21.0.5\"\nIMPLEMENTOR=\"Eclipse Adoptium\"\n");
         JdkOwnership.mark(home);
-        SessionContext.install(SessionContext.current().withVariant(null, Map.of("JK_JDKS_DIR", callers.toString())));
+        SessionContext.install(SessionContext.current().withClientEnv(Map.of("JK_JDKS_DIR", callers.toString())));
 
         assertThat(JdkEnsure.sharedRegistry(null, null).findBySpec("temurin-21"))
                 .isPresent()

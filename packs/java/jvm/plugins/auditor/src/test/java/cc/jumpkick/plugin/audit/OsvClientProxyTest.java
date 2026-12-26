@@ -41,11 +41,9 @@ class OsvClientProxyTest {
         System.setProperty("jk.env.JK_HOME", home.toString());
         try {
             Session request = Session.defaults()
-                    .withVariant(
-                            null,
-                            Map.of(
-                                    "http_proxy",
-                                    "http://127.0.0.1:" + proxy.getAddress().getPort()));
+                    .withClientEnv(Map.of(
+                            "http_proxy",
+                            "http://127.0.0.1:" + proxy.getAddress().getPort()));
             OsvClient client = new OsvClient(
                     URI.create("http://osv.example.test/v1/querybatch"),
                     URI.create("http://osv.example.test/v1/vulns/"));

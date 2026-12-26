@@ -102,25 +102,6 @@ class SessionPropagationTest {
     }
 
     @Test
-    void per_session_cancel_token_propagates_to_pool_tasks() throws Exception {
-        Session cancelled = sessionAt("/tmp/jk-cancel");
-        cancelled.cancel().cancel(); // signal this session's token before dispatch
-
-        boolean seenCancelled = SessionContext.where(cancelled, () -> CompletableFuture.supplyAsync(
-                        () -> SessionContext.current().cancelled(), JkThreads.platform())
-                .get());
-
-        assertThat(seenCancelled).isTrue();
-
-        // And an un-cancelled session's task does not observe cancellation.
-        Session live = sessionAt("/tmp/jk-live");
-        boolean seenLive = SessionContext.where(live, () -> CompletableFuture.supplyAsync(
-                        () -> SessionContext.current().cancelled(), JkThreads.platform())
-                .get());
-        assertThat(seenLive).isFalse();
-    }
-
-    @Test
     void sessions_built_inside_a_run_share_the_runs_io_ledger() {
         IoLedger run = new IoLedger();
         // What the engine does on a request's runner thread.
@@ -162,16 +143,6 @@ class SessionPropagationTest {
                         .get())
                 .as("a task submitted off a request carries none")
                 .isNull();
-    }
-
-    @Test
-    void a_request_bound_without_a_session_leaves_the_invocations_session_current() throws Exception {
-        Session installed = sessionAt("/tmp/jk-invocation");
-        Session seen = SessionContext.invocation(() -> {
-            SessionContext.install(installed);
-            return Request.detached().call(SessionContext::current);
-        });
-        assertThat(seen).isSameAs(installed);
     }
 
     @Test

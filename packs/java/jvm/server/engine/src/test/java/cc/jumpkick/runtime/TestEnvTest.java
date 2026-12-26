@@ -222,7 +222,7 @@ class TestEnvTest {
     void a_declared_path_overrides_the_machine_seed(@TempDir Path tmp) throws Exception {
         // Declared [test] env still wins — the machine seed is a default, like the sandbox.
         JkBuild project = project(tmp, "[test]\nenv = [{ PATH = \"/only/what/i/named\" }]\n");
-        SessionContext.where(Session.defaults().withVariant(null, Map.of("PATH", "/caller/nvm/bin:/usr/bin")), () -> {
+        SessionContext.where(Session.defaults().withClientEnv(Map.of("PATH", "/caller/nvm/bin:/usr/bin")), () -> {
             var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
                     .extras();
             assertThat(env.get("PATH")).isEqualTo("/only/what/i/named");

@@ -237,8 +237,7 @@ class ProxyEnvironmentTest {
             throws Exception {
         Files.writeString(home.resolve("config.toml"), "");
         System.setProperty("jk.env.JK_HOME", home.toString());
-        Session request =
-                Session.defaults().withVariant(null, Map.of("https_proxy", "http://this-terminal.proxy:3128"));
+        Session request = Session.defaults().withClientEnv(Map.of("https_proxy", "http://this-terminal.proxy:3128"));
         List<Proxy> chosen =
                 SessionContext.where(request, () -> ProxyEnvironment.ambient().select(CENTRAL));
 

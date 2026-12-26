@@ -96,31 +96,4 @@ class SessionScopeTest {
         assertThat(SessionContext.current().workingDir())
                 .isEqualTo(Session.defaults().workingDir());
     }
-
-    @Test
-    void fresh_session_has_a_live_cancel_token() {
-        Session s = Session.defaults();
-
-        assertThat(s.cancelled()).isFalse();
-        s.cancel().cancel();
-        assertThat(s.cancelled()).isTrue();
-    }
-
-    @Test
-    void none_token_is_inert() {
-        assertThat(Session.CancelToken.NONE.cancelled()).isFalse();
-        Session.CancelToken.NONE.cancel(); // no-op
-        assertThat(Session.CancelToken.NONE.cancelled()).isFalse();
-    }
-
-    @Test
-    @SuppressWarnings("NullAway") // the null is deliberate: the constructor must normalise it
-    void null_cancel_normalizes_to_none() {
-        Session s = Session.defaults().withCancel(null);
-
-        assertThat(s.cancel()).isSameAs(Session.CancelToken.NONE);
-        assertThat(s.cancelled()).isFalse();
-        s.cancel().cancel(); // still inert
-        assertThat(s.cancelled()).isFalse();
-    }
 }

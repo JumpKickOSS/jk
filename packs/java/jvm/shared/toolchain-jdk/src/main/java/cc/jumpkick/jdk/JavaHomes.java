@@ -3,7 +3,6 @@ package cc.jumpkick.jdk;
 
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.JavaTable;
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.ChildEnv;
@@ -64,12 +63,12 @@ public final class JavaHomes {
             Function<String, @Nullable String> env = BuildEnv.forModule(projectDir);
             JdkResolution.Request req = new JdkResolution.Request(
                     projectDir,
-                    SessionContext.current().jdkSpec(),
+                    null,
                     null,
                     required,
                     (build != null && build.project() != null) ? build.project().jdk() : null,
                     (build != null && build.project() != null) ? build.project().javaRelease() : 0,
-                    SessionContext.current().javaHome(),
+                    null,
                     env::apply);
             // Non-installing walk of the canonical order — JdkEnsure already
             // installed any pin during sync, so this just locates it. Falls back

@@ -347,7 +347,7 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
     }
 
     /**
-     * Run the fork to its end, or destroy it when the request is cancelled or its output has stood
+     * Run the fork to its end, or destroy it when its output has stood
      * still for the stall window — that refusal opens with {@link PomImporter#BUDGET_EXCEEDED} and
      * names the build and the last line the fork printed.
      */
@@ -359,10 +359,6 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
         long windowNanos = stallWindowMs <= 0 ? 0L : TimeUnit.MILLISECONDS.toNanos(stallWindowMs);
         try {
             while (!process.waitFor(200, TimeUnit.MILLISECONDS)) {
-                if (SessionContext.current().cancelled()) {
-                    Processes.killTree(process);
-                    throw new IOException("import cancelled while Gradle was evaluating " + buildRoot);
-                }
                 long still = clock.nanos() - output.lastAdvanceNanos;
                 if (windowNanos > 0 && still > windowNanos) {
                     Processes.killTree(process);

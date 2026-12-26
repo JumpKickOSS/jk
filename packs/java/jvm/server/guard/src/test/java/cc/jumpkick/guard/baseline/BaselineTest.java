@@ -285,7 +285,7 @@ class BaselineTest {
         assertThat(Baselines.ciMode(k -> "true")).isTrue();
         assertThat(Baselines.ciMode(k -> "false")).isFalse();
         assertThat(Baselines.ciMode(k -> null)).isFalse();
-        Session onCi = Session.defaults().withVariant(null, Map.of("CI", "true"));
+        Session onCi = Session.defaults().withClientEnv(Map.of("CI", "true"));
         assertThat(SessionContext.where(onCi, () -> Baselines.ciMode())).isTrue();
         assertThat(Baselines.freezeRefusal("", false)).contains("-W");
         assertThat(Baselines.freezeRefusal("why", true)).contains("CI");

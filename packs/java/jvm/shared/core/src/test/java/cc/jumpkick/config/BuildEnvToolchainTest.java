@@ -158,47 +158,6 @@ class BuildEnvToolchainTest {
     }
 
     private static Session sessionWith(Map<String, String> clientEnv) {
-        return Session.defaults().withVariant(null, clientEnv);
-    }
-
-    @Test
-    void the_request_carries_graal_home_as_a_typed_field() {
-        // GRAALVM_HOME is a home path, not a spec, so it cannot ride the graal selection — it needs
-        // its own field, and it needs one for the same reason: a getenv inside a resident engine
-        // answers from the shell that started the daemon.
-        Path home = Path.of("/opt/graal-25");
-        Path javaHome = Path.of("/opt/temurin-21");
-        Session session = Session.defaults().withToolchainSpecs("temurin-21", "graal-25", home, javaHome);
-
-        assertThat(session.jdkSpec()).isEqualTo("temurin-21");
-        assertThat(session.graalSpec()).isEqualTo("graal-25");
-        assertThat(session.graalHome()).isEqualTo(home);
-        assertThat(session.javaHome()).isEqualTo(javaHome);
-    }
-
-    @Test
-    void java_home_travels_as_a_typed_field_and_never_on_the_forwarded_environment() {
-        // JAVA_HOME has to reach the JdkResolution tier that names it, and must NOT reach
-        // clientEnv: everything there is merged into every forked test JVM, where a JDK would
-        // change outcomes through a channel no action key can see.
-        Path javaHome = Path.of("/opt/temurin-21");
-        Session session = Session.defaults().withToolchainSpecs(null, null, null, javaHome);
-
-        assertThat(session.javaHome()).isEqualTo(javaHome);
-        assertThat(session.clientEnv()).doesNotContainKey("JAVA_HOME");
-    }
-
-    @Test
-    void a_request_with_no_graal_home_carries_null_rather_than_the_daemons() {
-        // The engine must be able to tell "the caller named none" from "the caller named this", or it
-        // would fall back to its own environment and be right by accident.
-        assertThat(Session.defaults().graalHome()).isNull();
-        assertThat(Session.defaults()
-                        .withToolchainSpecs("temurin-21", null, null, null)
-                        .graalHome())
-                .isNull();
-        assertThat(Session.defaults().javaHome())
-                .as("and the same for JAVA_HOME: absent is not the daemon's")
-                .isNull();
+        return Session.defaults().withClientEnv(clientEnv);
     }
 }

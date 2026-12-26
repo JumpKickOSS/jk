@@ -97,11 +97,7 @@ public sealed class JkBuildParseException extends RuntimeException permits UserC
      * workspace that directory is in ({@code ../jk.toml} from a member), else as given.
      */
     private static String shown(Path file) {
-        Request request = Request.current();
-        Path ranIn = request != null ? request.callerDir() : null;
-        Path cwd = (ranIn != null ? ranIn : SessionContext.current().workingDir())
-                .toAbsolutePath()
-                .normalize();
+        Path cwd = SessionContext.current().workingDir().toAbsolutePath().normalize();
         if (file.equals(cwd)) return file.toString();
         if (file.startsWith(cwd)
                 || WorkspaceScan.findEnclosingWorkspace(cwd)

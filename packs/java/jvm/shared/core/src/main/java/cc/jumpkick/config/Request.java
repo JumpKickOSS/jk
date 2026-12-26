@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import java.nio.file.Path;
-import java.util.IdentityHashMap;
-import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -12,48 +9,18 @@ import org.jspecify.annotations.Nullable;
  * {@link SessionContext} onto every pool task and every thread it starts, beside the session.
  * {@link #current()} is {@code null} off a request.
  *
- * <p>A copy made with a {@code with} method is the same request: {@link RequestScope} keys on
- * {@link #io}, and forked workers register to {@link #id}. A copy under another {@link #id} still
- * serves the same {@link #job}: a compile scope opened inside a job narrows where its forks register,
- * not which request the work belongs to, so the job's derived facts stay cached through it.
+ * <p>A copy made with {@link #withShell} is the same request: {@link RequestScope} keys on
+ * {@link #io}.
  *
- * @param id the scope forks register to and leases are charged to: the job's id for a job, {@code 0}
- *     for a request that is no job (a synchronous read, a command line), negative for a compile scope
- *     the engine owns
- * @param job the engine job this request serves, positive, or {@code 0} for a request that is no job;
- *     kept by {@link #withId}
+ * @param id the job's id, positive, or {@code 0} for a request that is no job (a synchronous read)
  * @param io the run's identity; every {@link Session#defaults()} built under it carries it
  * @param shell the environment of the shell that sent the request, or {@code null} for none
- * @param callerDir the directory {@code jk} ran in, or the one {@code -C} names, absolute; {@code null}
- *     for a request no command line sent
- * @param slots values of types above this module, each under its {@link Slot}
  */
-public record Request(
-        long id,
-        long job,
-        IoLedger io,
-        @Nullable RequestShell shell,
-        @Nullable Path callerDir,
-        Map<Slot<?>, Object> slots) {
+public record Request(long id, IoLedger io, @Nullable RequestShell shell) {
 
     public Request {
         Objects.requireNonNull(io);
-        if (job < 0) throw new IllegalArgumentException("a job id is positive, or 0 for no job: " + job);
-        slots = Map.copyOf(slots);
-    }
-
-    /** A request value of type {@code T}, for a type this module cannot name. Compared by identity. */
-    public static final class Slot<T> {
-        private final String name;
-
-        public Slot(String name) {
-            this.name = name;
-        }
-
-        @Override
-        public String toString() {
-            return name;
-        }
+        if (id < 0) throw new IllegalArgumentException("a job id is positive, or 0 for no job: " + id);
     }
 
     /** Work under a request that answers a value and may throw {@code X}. */
@@ -70,7 +37,7 @@ public record Request(
 
     /** A request with {@code id} and {@code io} and nothing else: job {@code id} when it is positive. */
     public static Request of(long id, IoLedger io) {
-        return new Request(id, Math.max(0, id), io, null, null, Map.of());
+        return new Request(id, io, null);
     }
 
     /** A request that is no job, with a ledger of its own. */
@@ -89,39 +56,13 @@ public record Request(
         return r != null ? r : detached();
     }
 
-    /**
-     * True for a request serving an engine job, under whatever scope its forks register to: its
-     * derived facts are {@link RequestScope request-scoped}.
-     */
+    /** True for a request serving a job: its derived facts are {@link RequestScope request-scoped}. */
     public boolean isJob() {
-        return job > 0;
-    }
-
-    /** {@code slot}'s value, or {@code null} when this request carries none. */
-    @SuppressWarnings("unchecked")
-    public <T> @Nullable T get(Slot<T> slot) {
-        return (T) slots.get(slot);
-    }
-
-    /** This request carrying {@code value} under {@code slot}; a {@code null} removes it. */
-    public <T> Request with(Slot<T> slot, @Nullable T value) {
-        Map<Slot<?>, Object> next = new IdentityHashMap<>(slots);
-        if (value == null) next.remove(slot);
-        else next.put(slot, value);
-        return new Request(id, job, io, shell, callerDir, next);
-    }
-
-    /** This request under another id, the scope forks register to, serving the same job. */
-    public Request withId(long next) {
-        return new Request(next, job, io, shell, callerDir, slots);
+        return id > 0;
     }
 
     public Request withShell(@Nullable RequestShell next) {
-        return new Request(id, job, io, next, callerDir, slots);
-    }
-
-    public Request withCallerDir(@Nullable Path next) {
-        return new Request(id, job, io, shell, next, slots);
+        return new Request(id, io, next);
     }
 
     /** Run {@code body} with this request bound, keeping the session bound now. */
@@ -137,9 +78,9 @@ public record Request(
         });
     }
 
-    /** Names only the id and the slot names: a shell holds the caller's secrets. */
+    /** Names only the id: a shell holds the caller's secrets. */
     @Override
     public String toString() {
-        return "Request[" + id + (job != id ? ", job " + job : "") + ", slots=" + slots.keySet() + "]";
+        return "Request[" + id + "]";
     }
 }
