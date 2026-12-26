@@ -883,11 +883,8 @@ final class LauncherPath {
         private final EventWriter out;
         private final int workerId;
         private final ConcurrentHashMap<String, Long> startNanos = new ConcurrentHashMap<>();
-        /** Where each running test's window of {@link FailureSnapshots} starts. */
-        private final ConcurrentHashMap<String, Long> snapshotMarks = new ConcurrentHashMap<>();
 
         private final AtomicBoolean failed = new AtomicBoolean(false);
-        private final ClassWindows windows = new ClassWindows();
         /** The plan executing now, for the tests under a container the Platform skips whole. */
         private volatile @Nullable TestPlan plan;
 
@@ -968,21 +965,15 @@ final class LauncherPath {
         @Override
         public void executionStarted(TestIdentifier id) {
             startNanos.put(id.getUniqueId(), Clock.SYSTEM.nanos());
-            FailureSnapshots snapshots = FailureSnapshots.current();
-            if (snapshots != null) snapshotMarks.put(id.getUniqueId(), snapshots.mark());
-            // The environment probe attributes each lookup to the class whose tests are running, and
-            // the recording each read to the window of the top-level class it fell in.
-            id.getSource().filter(ClassSource.class::isInstance).ifPresent(src -> {
-                String className = ((ClassSource) src).getClassName();
-                System.setProperty(EnvLookups.CURRENT_TEST, className);
-                if (id.isContainer() && ClassWindows.topLevel(className)) windows.started(id.getUniqueId(), className);
-            });
+            // The environment probe attributes each lookup to the class whose tests are running.
+            id.getSource()
+                    .filter(ClassSource.class::isInstance)
+                    .ifPresent(src -> System.setProperty(EnvLookups.CURRENT_TEST, ((ClassSource) src).getClassName()));
             emit(EventType.STARTED, started(id));
         }
 
         @Override
         public void executionFinished(TestIdentifier id, TestExecutionResult result) {
-            windows.finished(id.getUniqueId());
             // Removed once read: a run of a million cases keeps none of them past its end.
             Long startedAt = startNanos.remove(id.getUniqueId());
             long started = startedAt == null ? Clock.SYSTEM.nanos() : startedAt;
@@ -994,18 +985,7 @@ final class LauncherPath {
             p.put("type", typeName(id));
             p.put("status", result.getStatus().name());
             p.put("duration_ms", durationMs);
-            Long marked = snapshotMarks.remove(id.getUniqueId());
-            long mark = marked == null ? 0L : marked;
-            result.getThrowable().ifPresent(t -> {
-                Map<String, Object> thrown = throwableMap(t);
-                FailureSnapshots snapshots = FailureSnapshots.current();
-                if (snapshots != null && result.getStatus() == TestExecutionResult.Status.FAILED) {
-                    var snapshot =
-                            snapshots.payload(t, mark, Thread.currentThread().getName());
-                    if (snapshot != null) thrown.put("snapshot", snapshot);
-                }
-                p.put("throwable", thrown);
-            });
+            result.getThrowable().ifPresent(t -> p.put("throwable", throwableMap(t)));
             emit(EventType.FINISHED, p);
         }
 

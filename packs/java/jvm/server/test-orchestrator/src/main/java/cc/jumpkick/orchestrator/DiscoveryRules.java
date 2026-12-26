@@ -35,7 +35,7 @@ public final class DiscoveryRules {
 
     private DiscoveryRules() {}
 
-    private static final String SETTINGS = """
+    public static final String SETTINGS = """
             <?xml version="1.0" encoding="UTF-8"?>
             <configuration version="2.0" label="jk suite reads">
               <event name="jdk.FileRead">
@@ -94,33 +94,6 @@ public final class DiscoveryRules {
      * and discovery whenever a recording runs) are off: custom events are on unless a setting says
      * otherwise, and nothing reads them here. guava's test JVMs wrote one per case, 1.7 million.
      */
-
-    /** The events only the engine's class telemetry reads. */
-    private static final String CLASS_EVENTS = """
-              <event name="jdk.NativeLibraryLoad">
-                <setting name="enabled">true</setting>
-                <setting name="stackTrace">false</setting>
-                <setting name="threshold">0 ms</setting>
-              </event>
-              <event name="jk.TestClass">
-                <setting name="enabled">true</setting>
-                <setting name="stackTrace">false</setting>
-                <setting name="threshold">0 ms</setting>
-              </event>
-              <event name="jk.ClassUse">
-                <setting name="enabled">true</setting>
-                <setting name="stackTrace">false</setting>
-              </event>
-            """;
-
-    /**
-     * The JFR settings every suite JVM records under; {@code classEvents} adds each test class's
-     * window ({@code jk.TestClass}), the classes whose code ran in it when the probe marks them
-     * ({@code jk.ClassUse}) and the native libraries loaded.
-     */
-    public static String recordingSettings(boolean classEvents) {
-        return classEvents ? SETTINGS.replace("</configuration>", CLASS_EVENTS + "</configuration>") : SETTINGS;
-    }
 
     /** What a JVM records when its recorder dropped events: its recording is not all that ran. */
     public static final String DATA_LOSS = "jdk.DataLoss";

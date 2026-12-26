@@ -500,7 +500,7 @@ class SuiteReadsTest {
         assertThat(seen.lost()).isFalse();
         seen.event(DiscoveryRules.DATA_LOSS, 2, new String[] {"4096"});
         assertThat(seen.lost()).isTrue();
-        assertThat(DiscoveryRules.recordingSettings(false))
+        assertThat(DiscoveryRules.SETTINGS)
                 .containsPattern("<event name=\"jdk.DataLoss\">\\s*<setting name=\"enabled\">true</setting>");
         assertThat(SuiteReads.recordingFlag(Path.of("/r"))).contains(",maxsize=2048m");
         assertThat(SuiteReads.mayHaveDropped(SuiteReads.MAX_RECORDING_BYTES - SuiteReads.CHUNK_BYTES))
@@ -521,18 +521,15 @@ class SuiteReadsTest {
     /**
      * The JUnit Platform records its own events (a test plan, every test's execution) whenever a
      * recording runs, custom events being on unless a setting says otherwise: the suites' recording
-     * turns them off, with and without the class telemetry (guava: one per case, 1.7 million).
+     * turns them off (guava: one per case, 1.7 million).
      */
     @Test
     void theRecordingLeavesOutTheJUnitPlatformsOwnEvents() {
-        for (boolean classEvents : List.of(false, true)) {
-            String settings = DiscoveryRules.recordingSettings(classEvents);
-            for (String event : List.of("org.junit.TestExecution", "org.junit.TestPlan", "org.junit.SkippedTest")) {
-                assertThat(settings)
-                        .as(event)
-                        .containsPattern("<event name=\"" + Pattern.quote(event)
-                                + "\">\\s*<setting name=\"enabled\">false</setting>");
-            }
+        for (String event : List.of("org.junit.TestExecution", "org.junit.TestPlan", "org.junit.SkippedTest")) {
+            assertThat(DiscoveryRules.SETTINGS)
+                    .as(event)
+                    .containsPattern("<event name=\"" + Pattern.quote(event)
+                            + "\">\\s*<setting name=\"enabled\">false</setting>");
         }
     }
 

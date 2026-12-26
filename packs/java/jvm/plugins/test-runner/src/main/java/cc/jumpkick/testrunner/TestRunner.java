@@ -60,7 +60,6 @@ public final class TestRunner implements Plugin {
         MemberClasses.keep(parsed.nestedClasses);
         // What the heap held at its fullest, said with the peak as the JVM ends (the next run's heap).
         if (!parsed.listOnly) HeapWatch.start();
-        if (!parsed.listOnly) FailureSnapshots.startIfAsked();
         try (var writer = new JsonEventWriter(out)) {
             int exit;
             if (parsed.listOnly) {
@@ -221,13 +220,8 @@ public final class TestRunner implements Plugin {
                     members.add(SuiteMembers.parse(a.substring("--member=".length())));
                 } else if (a.equals("--nested-classes")) {
                     nestedClasses = true;
-                } else if (a.equals("--fail-fast")) {
-                    // accepted but currently a no-op — wired in a follow-up
                 } else {
-                    // A stale installed jk-test-runner driven by a newer engine lands here —
-                    // name the likely cause instead of a bare unknown-arg.
-                    throw new IllegalArgumentException(
-                            "unknown arg: " + a + "; reinstall jk so the test runner matches the engine");
+                    throw new IllegalArgumentException("unknown arg: " + a);
                 }
             }
             if (scan == null) {

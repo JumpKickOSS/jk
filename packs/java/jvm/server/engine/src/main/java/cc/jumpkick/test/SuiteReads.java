@@ -53,15 +53,13 @@ public final class SuiteReads {
 
     /**
      * Empty {@code dir} and write the recording settings into it; returns the flag every suite JVM
-     * takes. Besides what keys the suite, the recording carries each test class's window ({@code
-     * jk.TestClass}, from the test runner), the classes whose code ran in it when the probe marks them
-     * ({@code jk.ClassUse}) and the native libraries loaded, each attributed to the classes.
+     * takes.
      */
     public static String prepare(Path dir) throws IOException {
         PathUtil.deleteRecursively(dir);
         Files.createDirectories(dir);
         Path settings = dir.resolve(SETTINGS);
-        Files.writeString(settings, DiscoveryRules.recordingSettings(TestTelemetry.on()), StandardCharsets.UTF_8);
+        Files.writeString(settings, DiscoveryRules.SETTINGS, StandardCharsets.UTF_8);
         return recordingFlag(dir);
     }
 
