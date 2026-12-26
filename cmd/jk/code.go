@@ -42,8 +42,8 @@ func (c *client) codeCommand() *args.Command {
 		Options: []args.Opt{
 			args.Value("<KINDS>", "Only these declaration kinds (comma-separated: function, type, method, …)", "-t", "--kind").SplitOn(","),
 			args.Value("<VIS>", "Only declarations of this visibility (public, protected, package, private)", "-p", "--visibility"),
-			args.Value("<TYPE>", "Only types that extend this one", "-E", "--extends"),
-			args.Value("<TYPE>", "Only types that implement this one", "-I", "--implements"),
+			args.Value("<TYPE>", "Only the types that extend this one, at any depth, or their members of the name", "-E", "--extends"),
+			args.Value("<TYPE>", "Only the types that implement this one, at any depth, or their members of the name", "-I", "--implements"),
 			args.Value("<ANNOTATION>", "Only declarations annotated with this", "-A", "--annotated"),
 			budget, noFresh,
 		},

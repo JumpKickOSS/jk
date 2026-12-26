@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.pack.LangClasses.Member;
 import cc.jumpkick.pack.LangClasses.Shape;
 import cc.jumpkick.pack.LangSource.Tok;
 import java.util.ArrayDeque;
@@ -155,17 +156,18 @@ final class LangCodeRefs {
         String owner = mi.owner.endsWith(DEFAULT_IMPLS)
                 ? mi.owner.substring(0, mi.owner.length() - DEFAULT_IMPLS.length())
                 : mi.owner;
-        Shape s = cls.shape(owner);
-        if (s == null) return mi;
-        for (MethodNode m : s.methods()) {
-            if (!m.name.equals(name) || (m.access & Opcodes.ACC_SYNTHETIC) != 0) continue;
-            Type[] own = Type.getArgumentTypes(m.desc);
-            int receiver = ctor || (m.access & Opcodes.ACC_STATIC) != 0 ? 0 : 1;
-            int masks = ps.length - 1 - receiver - own.length;
-            if (masks != (own.length + 31) / 32 && !(ctor && masks == 0)) continue;
-            boolean same = true;
-            for (int i = 0; i < own.length && same; i++) same = own[i].equals(ps[receiver + i]);
-            if (same) return new MethodInsnNode(mi.getOpcode(), owner, name, m.desc, mi.itf);
+        for (Shape s : cls.lineage(owner, false)) {
+            for (MethodNode m : s.methods()) {
+                if (!m.name.equals(name) || (m.access & Opcodes.ACC_SYNTHETIC) != 0) continue;
+                Type[] own = Type.getArgumentTypes(m.desc);
+                int receiver = ctor || (m.access & Opcodes.ACC_STATIC) != 0 ? 0 : 1;
+                int masks = ps.length - 1 - receiver - own.length;
+                if (masks != (own.length + 31) / 32 && !(ctor && masks == 0)) continue;
+                boolean same = true;
+                for (int i = 0; i < own.length && same; i++) same = own[i].equals(ps[receiver + i]);
+                if (same) return new MethodInsnNode(mi.getOpcode(), s.name(), name, m.desc, mi.itf);
+            }
+            if (ctor) break; // no class inherits a constructor
         }
         return mi;
     }
@@ -174,9 +176,10 @@ final class LangCodeRefs {
     private void convention(MethodInsnNode mi, int line, @Nullable String from) {
         String name = spelled(mi.name);
         if (!src.kotlin || !CONVENTIONS.matcher(name).matches()) return;
-        Shape owner = cls.shape(mi.owner);
+        Member at = cls.declared(mi.owner, mi.name, mi.desc);
+        Shape owner = cls.shape(at.owner());
         if (owner == null || !owner.origin()[0].isEmpty()) return; // a library's
-        String to = cls.methodId(mi.owner, mi.name, mi.desc);
+        String to = cls.methodId(at.owner(), at.name(), at.desc());
         int start = src.lineStarts[line - 1];
         int end = line < src.lines() ? src.lineStarts[line] - 1 : src.code.length();
         while (start < end && Character.isWhitespace(src.code.charAt(start))) start++;
@@ -244,11 +247,12 @@ final class LangCodeRefs {
                 convention(mi, line, from);
                 return;
             }
-            String to = cls.methodId(mi.owner, mi.name, mi.desc);
+            Member at = cls.declared(mi.owner, mi.name, mi.desc);
+            String to = cls.methodId(at.owner(), at.name(), at.desc());
             if (to != null) src.ref(from, to, "call", src.span(t.start(), t.end()), null, null);
             if (prop != null) {
                 // a property used by its name: also a use of the property (renamed with it)
-                String f = propertySymbol(mi.owner, prop);
+                String f = cls.fieldId(at.owner(), prop); // declared where its accessor is
                 if (f != null)
                     src.ref(
                             from,
@@ -272,7 +276,7 @@ final class LangCodeRefs {
             if (fi.name.contains("$")) return;
             Tok t = take(line, fi.name);
             if (t == null) return;
-            String to = cls.fieldId(fi.owner, fi.name);
+            String to = cls.fieldId(cls.fieldOwner(fi.owner, fi.name), fi.name);
             boolean write = fi.getOpcode() == Opcodes.PUTFIELD || fi.getOpcode() == Opcodes.PUTSTATIC;
             if (to != null) src.ref(from, to, write ? "write" : "read", src.span(t.start(), t.end()), null, null);
             return;
@@ -313,7 +317,7 @@ final class LangCodeRefs {
                     || impl.getName().contains("$lambda")
                     || impl.getName().contains("$")) return;
             Tok t = take(line, impl.getName().equals("<init>") ? cls.simpleName(impl.getOwner()) : impl.getName());
-            String to = cls.methodId(impl.getOwner(), impl.getName(), impl.getDesc());
+            String to = cls.calledId(impl.getOwner(), impl.getName(), impl.getDesc());
             if (t != null && to != null) src.ref(from, to, "call", src.span(t.start(), t.end()), null, null);
             return;
         }
@@ -375,21 +379,19 @@ final class LangCodeRefs {
         List<MethodNode> foundNodes = new ArrayList<>();
         boolean varargsElsewhere = false;
         if (owner != null) {
-            List<Shape> chain = new ArrayList<>();
-            Shape os = cls.shape(owner);
-            if (os != null) chain.add(os);
-            chain.addAll(cls.supertypes(owner));
             Set<String> seen = new HashSet<>();
-            for (Shape s : chain) {
+            for (Shape s : cls.lineage(owner, false)) {
                 for (MethodNode mn : s.methods()) {
                     if (!mn.name.equals(name) || (mn.access & Opcodes.ACC_SYNTHETIC) != 0) continue;
-                    if (onClass && (mn.access & Opcodes.ACC_STATIC) == 0) continue;
+                    boolean stat = (mn.access & Opcodes.ACC_STATIC) != 0;
+                    if (onClass && !stat) continue;
+                    if (stat && s.isInterface() && !s.name().equals(owner)) continue; // not inherited
                     if (Type.getArgumentTypes(mn.desc).length != arity) {
                         if ((mn.access & Opcodes.ACC_VARARGS) != 0) varargsElsewhere = true;
                         continue;
                     }
                     if (!seen.add(mn.desc)) continue;
-                    String id = cls.methodId(s.name(), mn.name, mn.desc);
+                    String id = cls.calledId(s.name(), mn.name, mn.desc);
                     if (id != null) {
                         found.add(id);
                         foundNodes.add(mn);
@@ -484,11 +486,6 @@ final class LangCodeRefs {
     /** Whether {@code m} holds the marker of inline function {@code name}'s copied body. */
     static boolean marks(MethodNode m, String name) {
         return m.localVariables != null && m.localVariables.stream().anyMatch(v -> v.name.equals(INLINE_MARKER + name));
-    }
-
-    private @Nullable String propertySymbol(String owner, String prop) {
-        // A property declared in this compile's sources (a Kotlin or Groovy class): its field id.
-        return cls.fieldId(owner, prop);
     }
 
     private static boolean compilerOwner(String owner) {

@@ -8,7 +8,7 @@ jkd keeps a graph of the workspace: declarations, references between them, files
 | Shell | MCP | Answers |
 |---|---|---|
 | `jk code usages X` (`-t` transitive, `-L` max hops) | `usages(address=X)` | Every use of a symbol or anchor, and whether that list is complete |
-| `jk code find 'Glob*'` (`-t` kind, `-p` visibility, `-E` extends, `-I` implements, `-A` annotated) | `find`\* | Declarations whose name matches a glob |
+| `jk code find 'Glob*'` (`-t` kind, `-p` visibility, `-E` extends, `-I` implements, `-A` annotated) | `find`\* | Declarations whose name matches a glob. `-E` and `-I` take every type below the one named, at any depth, and with a member's name or `-t method` the members of those types; a class is extended, an interface implemented |
 | `jk code read X` (`--view content\|structure\|headline`, `--budget`) | `read`\* | A symbol's source instead of the whole file, ending with the file's `sha` |
 | `jk code query "…"` (`--budget`) | `query`\* | A question answered from the graph in a token budget |
 | `jk code outline <file>` | | A file's declarations and the anchors it names |
@@ -239,6 +239,10 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   functions, with value-class parameters and of accessors are exact. A Java constant that Kotlin
   reads is copied too: its readers are found by the name the source writes and listed as
   `inferred`, so an answer about a constant Kotlin may read is not complete.
+- **An inherited member** used through a subclass, in Kotlin, Groovy or Java, is a use of the class
+  or interface that declares it, the nearest one up the supertypes, as the JVM resolves it; a method
+  the compiler wrote only to pass a call on (`by`, `@Delegate`, a trait's, an interface's default)
+  is read as what it passes the call to.
 - **Anchors**: routes come from OpenAPI documents and from the calls in code that register or
   request them, helper functions followed: a Go route helper in the file that calls it, a client's
   wrapper across files. A Go helper another file declares, and one held in an object or passed as a

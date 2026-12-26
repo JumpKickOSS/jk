@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"jumpkick.build/jk/internal/callform"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -18,6 +18,7 @@ import (
 	"sync"
 	"unicode"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graph/textuse"
@@ -225,7 +226,7 @@ func deref(r *mcp.Result) mcp.Result {
 
 func (s *Set) findTool() mcp.Tool {
 	spec := mcp.Spec{Name: "find", ReadOnly: true,
-		Description: "Declarations by kind, visibility, extends, implements, annotated, name (glob, Owner.member or qualified); each a comma list.",
+		Description: "Declarations by kind, visibility, annotated, name (glob, Owner.member or qualified), extends or implements (every subtype; with a member's name or kind, their members); each a comma list.",
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("name", mcp.String()),
 			mcp.P("kind", mcp.String()),
@@ -247,56 +248,14 @@ func (s *Set) findTool() mcp.Tool {
 		if len(names) == 0 {
 			names = []string{"*"}
 		}
-		kinds, vis := c.List("kind"), c.List("visibility")
-		ext, impl := supertypeSet(g, c.List("extends")), supertypeSet(g, c.List("implements"))
-		var ann map[string]bool
+		f := findFilter{names: names, kinds: c.List("kind"), vis: c.List("visibility"), extends: c.List("extends"), implements: c.List("implements")}
 		if as := c.List("annotated"); len(as) > 0 {
 			for i, a := range as {
 				as[i] = strings.TrimPrefix(a, "@")
 			}
-			ann = supertypeSet(g, as)
+			f.ann = supertypeSet(g, as)
 		}
-		// A filter on supertypes or annotations narrows the declarations to the targets' incoming
-		// edges: no scan of every node (jk's tree: 340,000) for "find implements=X".
-		var among []graph.Node
-		switch {
-		case impl != nil:
-			among = query.Referrers(g, impl, graph.RelImplements)
-		case ext != nil:
-			among = query.Referrers(g, ext, graph.RelInherits)
-		case ann != nil:
-			among = query.Referrers(g, ann, graph.RelReference, graph.RelRead, graph.RelTypeRef)
-		}
-		var merged query.FindResult
-		seen := map[string]bool{}
-		for i, n := range names {
-			var r query.FindResult
-			if impl != nil || ext != nil || ann != nil {
-				r = query.FindAmong(g, n, among)
-			} else {
-				r = query.Find(g, n)
-			}
-			if i == 0 {
-				merged = r
-				merged.Decls, merged.Anchors = nil, nil
-			}
-			for _, a := range r.Anchors {
-				if len(kinds)+len(vis)+len(ext)+len(impl)+len(ann) == 0 && !seen[a.ID] {
-					seen[a.ID] = true
-					merged.Anchors = append(merged.Anchors, a)
-				}
-			}
-			for _, d := range r.Decls {
-				if seen[d.ID] || !keepDecl(g, d, kinds, vis, ext, impl) || ann != nil && !query.Annotated(g, d.ID, ann) {
-					continue
-				}
-				seen[d.ID] = true
-				merged.Decls = append(merged.Decls, d)
-			}
-			for gr := range r.Tally {
-				merged.Tally[gr] = max(merged.Tally[gr], r.Tally[gr])
-			}
-		}
+		merged := f.find(g)
 		merged.Pattern = strings.Join(names, ",")
 		merged.Name, merged.Form = strings.Join(c.List("name"), ","), callform.Of(ctx)
 		for _, k := range []string{"visibility", "extends", "implements", "annotated"} {
@@ -304,11 +263,111 @@ func (s *Set) findTool() mcp.Tool {
 				merged.Filters = append(merged.Filters, callform.Arg{Name: k, Value: v})
 			}
 		}
+		if len(merged.Decls) == 0 && len(f.extends)+len(f.implements) > 0 {
+			merged.Instead = f.instead(g, merged)
+		}
 		slices.SortFunc(merged.Decls, func(a, b graph.Node) int {
 			return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Span.Line(), b.Span.Line()), strings.Compare(a.ID, b.ID))
 		})
 		return withNote(merged.Text(tokenBudget(c)), v, &merged.Coverage), nil
 	}}
+}
+
+// findFilter is what a find call asks for. extends and implements take every type below the ones
+// they name, at any depth, and the members of those types when the kind asks for members or no
+// such type has the name.
+type findFilter struct {
+	names, kinds, vis, extends, implements []string
+	ann                                    map[string]bool
+}
+
+func (f findFilter) find(g *graph.Graph) query.FindResult {
+	var subs map[string]bool
+	if len(f.extends) > 0 {
+		subs, _ = query.Subtypes(g, supertypeSet(g, f.extends))
+	}
+	if len(f.implements) > 0 {
+		_, impl := query.Subtypes(g, supertypeSet(g, f.implements))
+		if subs != nil {
+			maps.DeleteFunc(impl, func(id string, _ bool) bool { return !subs[id] })
+		}
+		subs = impl
+	}
+	if subs != nil {
+		r := f.among(g, query.Below(g, subs, len(f.kinds) > 0))
+		if len(r.Decls) > 0 || len(f.kinds) > 0 || slices.Contains(f.names, "*") {
+			return r
+		}
+		return f.among(g, query.Below(g, subs, true))
+	}
+	if f.ann != nil {
+		return f.among(g, query.Referrers(g, f.ann, graph.RelReference, graph.RelRead, graph.RelTypeRef))
+	}
+	return f.among(g, nil)
+}
+
+// among is the matches in cands (nil: the whole graph, its anchors too when only a name is asked).
+func (f findFilter) among(g *graph.Graph, cands []graph.Node) query.FindResult {
+	narrowed := len(f.extends)+len(f.implements) > 0 || f.ann != nil
+	var merged query.FindResult
+	seen := map[string]bool{}
+	for i, n := range f.names {
+		var r query.FindResult
+		if narrowed {
+			r = query.FindAmong(g, n, cands)
+		} else {
+			r = query.Find(g, n)
+		}
+		if i == 0 {
+			merged = r
+			merged.Decls, merged.Anchors = nil, nil
+		}
+		for _, a := range r.Anchors {
+			if len(f.kinds)+len(f.vis) == 0 && !narrowed && !seen[a.ID] {
+				seen[a.ID] = true
+				merged.Anchors = append(merged.Anchors, a)
+			}
+		}
+		for _, d := range r.Decls {
+			if seen[d.ID] || !keepDecl(d, f.kinds, f.vis) || f.ann != nil && !query.Annotated(g, d.ID, f.ann) {
+				continue
+			}
+			seen[d.ID] = true
+			merged.Decls = append(merged.Decls, d)
+		}
+		for gr := range r.Tally {
+			merged.Tally[gr] = max(merged.Tally[gr], r.Tally[gr])
+		}
+	}
+	return merged
+}
+
+// instead names the call that has matches when r, by extends or implements, has none: a class is
+// extended and an interface implemented, and an agent often knows only that the one is a subtype.
+func (f findFilter) instead(g *graph.Graph, r query.FindResult) string {
+	if len(f.extends) > 0 && len(f.implements) > 0 {
+		return ""
+	}
+	other := f
+	other.extends, other.implements = f.implements, f.extends
+	n := len(other.find(g).Decls)
+	if n == 0 {
+		return ""
+	}
+	filters := slices.Clone(r.Filters)
+	had, has := "implements", "extends"
+	if len(f.extends) > 0 {
+		had, has = has, had
+	}
+	for i := range filters {
+		if filters[i].Name == had {
+			filters[i].Name = has
+		}
+	}
+	if len(f.kinds) > 0 {
+		filters = append(filters, callform.Arg{Name: "kind", Value: strings.Join(f.kinds, ",")})
+	}
+	return fmt.Sprintf("%s has %d where %s has none: %s", has, n, had, r.Form.Find(r.Name, filters...))
 }
 
 // supertypeSet is the ids the names resolve to; nil when none are given.
@@ -327,33 +386,13 @@ func supertypeSet(g *graph.Graph, names []string) map[string]bool {
 	return out
 }
 
-func keepDecl(g *graph.Graph, d graph.Node, kinds, vis []string, ext, impl map[string]bool) bool {
+func keepDecl(d graph.Node, kinds, vis []string) bool {
 	if len(kinds) > 0 && !slices.ContainsFunc(kinds, func(k string) bool {
 		return strings.EqualFold(k, string(d.Kind)) || strings.EqualFold(k, d.Subkind)
 	}) {
 		return false
 	}
-	if len(vis) > 0 && !slices.ContainsFunc(vis, func(v string) bool { return strings.EqualFold(v, d.Visibility) }) {
-		return false
-	}
-	match := func(set map[string]bool, rel string) bool {
-		for _, e := range g.Outgoing(d.ID, rel) {
-			if set[e.To] {
-				return true
-			}
-			if n, ok := g.Node(e.To); ok && set["name:"+strings.ToLower(n.Name)] {
-				return true
-			}
-		}
-		return false
-	}
-	if ext != nil && !match(ext, graph.RelInherits) {
-		return false
-	}
-	if impl != nil && !match(impl, graph.RelImplements) {
-		return false
-	}
-	return true
+	return len(vis) == 0 || slices.ContainsFunc(vis, func(v string) bool { return strings.EqualFold(v, d.Visibility) })
 }
 
 // --- read ---
