@@ -258,15 +258,17 @@ func TestTransfersAreBoundByMovement(t *testing.T) {
 	var length atomic.Int64
 	hold := make(chan struct{})
 	defer close(hold)
-	stopAt := 1 << 30
+	var stopAt atomic.Int64
+	stopAt.Store(1 << 30)
 	x = newTier(t, none, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut {
 			length.Store(r.ContentLength)
 			_, _ = io.Copy(io.Discard, r.Body)
 			return
 		}
-		drip(w, x, stopAt)
-		if stopAt < len(x.large) {
+		at := int(stopAt.Load())
+		drip(w, x, at)
+		if at < len(x.large) {
 			<-hold
 		}
 	})
@@ -291,7 +293,7 @@ func TestTransfersAreBoundByMovement(t *testing.T) {
 	if n, err := read(); err != nil || n != len(x.large) || time.Since(t0) < stall {
 		t.Errorf("a slow transfer that moves: %d bytes, %v, in %s", n, err, time.Since(t0))
 	}
-	stopAt = len(x.large) / 2
+	stopAt.Store(int64(len(x.large) / 2))
 	if _, err := read(); err == nil || !strings.Contains(err.Error(), "nothing moved") || strings.Contains(err.Error(), "made-up") {
 		t.Errorf("a transfer that stopped: %v", err)
 	}
