@@ -340,6 +340,35 @@ func leftLine(ls []LeftLocal) string {
 	return "Left as they are: " + strings.Join(left, ", ") + "."
 }
 
+// unlisted adds to p.Left the uses by a renamed name that no answer lists under a declaration
+// ([graph.Graph.Unlisted]): no build proves one was not of what is renamed.
+func (p *Plan) unlisted(g *graph.Graph) {
+	seen := map[string]bool{}
+	for _, c := range p.Candidates {
+		seen[fmt.Sprintf("%s:%d", c.Path, c.Span.Start.Line)] = true
+	}
+	more, shown := 0, 0
+	for _, rn := range p.Renames {
+		n, _ := g.Node(rn.Old)
+		for _, e := range g.Unlisted(n) {
+			at := fmt.Sprintf("%s:%d", e.File, e.Span.Start.Line)
+			if seen[at] {
+				continue
+			}
+			seen[at] = true
+			if shown == byNameShown {
+				more++
+				continue
+			}
+			shown++
+			p.Left = append(p.Left, LeftLocal{Name: rn.Name, In: at, Why: "a use by name on a value whose type is not known"})
+		}
+	}
+	if more > 0 {
+		p.Left[len(p.Left)-1].Why += fmt.Sprintf("; %d more like it", more)
+	}
+}
+
 // byNameShown is the most sites byNameLine names.
 const byNameShown = 6
 

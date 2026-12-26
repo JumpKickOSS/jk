@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -191,6 +192,119 @@ func TestJavaGraphInheritedMembers(t *testing.T) {
 	}
 	if b := e.jk(dir, "build"); b.code != 0 {
 		t.Errorf("the workspace does not build after the renames:\n%s", tail(b.stdout+b.stderr, 20))
+	}
+}
+
+// Uses whose class does not say where they were written, or of what: a lambda handed to an inline
+// function that keeps it, which kotlinc copies into a class of the function's file, and the
+// properties dynamic Groovy reads and writes by name. Each is listed on its line, held by what it
+// is written in, and an answer that rests on one nobody can place does not say complete.
+func TestJavaGraphUsesWithoutAPlace(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langfactsinherited")
+	defer keepTree(t, e, dir, "langfactsinherited")
+	write := func(p, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const sorted, loose = "app/src/main/kotlin/com/example/Sorted.kt", "gapp/src/main/groovy/com/example/Props.groovy"
+	write(sorted, `package com.example
+
+class Sorted(val ps: List<Named>, val qs: List<Pet>) {
+    fun a() = ps.sortedWith(compareBy { it.name })
+
+    fun b() = qs.sortedWith(compareBy({ it.name }))
+
+    fun c() = qs.map { it.name }
+
+    fun d() = qs.sortedBy { it.name }
+
+    fun e() = ps.sortedBy {
+        it.reset()
+    }
+
+    inline fun by(crossinline f: (Named) -> Boolean) = ps.sortedBy { it.isNew && f(it) }
+
+    fun g() = by { it.tag() == "t" }
+}
+`)
+	write(loose, `package com.example
+
+class Props {
+    void go(q, Part p) {
+        def b = new Bolt()
+        b.code = 'a'
+        println b.code
+        p.code = 'b'
+        q.code = 'c'
+        println q?.code
+        println([b]*.code)
+        [1].each { println p.code }
+        new Part(code: 'n')
+        def m = [other: 1]
+        m.other = 2
+    }
+}
+
+class Other { String other }
+`)
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
+	}
+	usages := func(q string) (map[string]string, map[string]any) {
+		t.Helper()
+		r := e.jk(dir, "code", "usages", q, "-v")
+		t.Logf("jk code usages %s (exit %d):\n%s%s", q, r.code, r.stdout, r.stderr)
+		j := e.jk(dir, "-O", "jsonl", "code", "usages", q)
+		at := map[string]string{}
+		for _, ev := range events(t, j.stdout) {
+			if ev["type"] == "graph-site" {
+				at[fmt.Sprintf("%s:%v", filepath.Base(fmt.Sprint(ev["file"])), ev["line"])] = fmt.Sprint(ev["grade"])
+			}
+		}
+		return at, summaryOf(t, j, "graph-usages")
+	}
+	for _, c := range []struct {
+		address  string
+		sites    map[string]string
+		complete bool
+	}{
+		{"Named.getName", map[string]string{"Sorted.kt:4": "bound", "Sorted.kt:6": "bound", "Sorted.kt:8": "bound", "Sorted.kt:10": "bound", "Uses.kt:12": "bound"}, true},
+		{"Entity.reset", map[string]string{"Sorted.kt:13": "bound", "Uses.kt:6": "bound"}, true},
+		{"Entity.isNew", map[string]string{"Sorted.kt:16": "bound", "Uses.kt:4": "bound", "JavaUses.java:6": "bound"}, true},
+		{"Tagged.tag", map[string]string{"Sorted.kt:18": "bound", "Uses.kt:8": "bound", "Uses.kt:9": "bound", "JavaUses.java:5": "bound"}, true},
+		{"Part.setCode", map[string]string{"Props.groovy:6": "bound", "Props.groovy:8": "inferred", "Props.groovy:9": "inferred", "Props.groovy:13": "bound"}, false},
+		{"Part.getCode", map[string]string{"Props.groovy:7": "bound", "Props.groovy:10": "inferred", "Props.groovy:11": "inferred", "Props.groovy:12": "inferred", "Orders.groovy:11": "bound"}, false},
+		{"Other.other", nil, true}, // a map's key
+	} {
+		at, s := usages(c.address)
+		if !maps.Equal(at, c.sites) || s["complete"] != c.complete {
+			t.Errorf("usages %s: complete %v, sites\n%v\nwant %v\n%v", c.address, s["complete"], at, c.complete, c.sites)
+		}
+	}
+	for _, c := range [][3]string{{"Part.code", "glib/src/main/groovy/com/example/Parts.groovy", "String code"}, {"Entity.reset", "lib/src/main/kotlin/com/example/Model.kt", "fun reset"}} {
+		if r := e.jk(dir, "code", "delete", c[0], "--kind", "field"); r.code == 0 || !strings.Contains(readFile(t, filepath.Join(dir, c[1])), c[2]) {
+			t.Errorf("a delete of %s went through (exit %d):\n%s", c[0], r.code, r.stdout)
+		}
+	}
+	r := e.jk(dir, "code", "rename", "Named.name", "title")
+	t.Logf("jk code rename (exit %d):\n%s%s", r.code, r.stdout, r.stderr)
+	if k := readFile(t, filepath.Join(dir, sorted)); r.code != 0 || strings.Contains(k, "it.name") || strings.Count(k, "it.title") != 4 {
+		t.Errorf("the rename left a use in a lambda:\n%s", k)
+	}
+	// So many declarations of the name that a use by name is listed under none: none is complete.
+	many := "package com.example\n"
+	for _, c := range "ABCDEF" {
+		many += fmt.Sprintf("class Has%c { String code }\n", c)
+	}
+	write("gapp/src/main/groovy/com/example/Many.groovy", many)
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", tail(r.stdout+r.stderr, 30))
+	}
+	if at, s := usages("HasA.setCode"); len(at) != 0 || s["complete"] == true || !strings.Contains(fmt.Sprint(s["completeness"]), "Props.groovy:9") {
+		t.Errorf("usages HasA.setCode: %v %v", at, s)
 	}
 }
 

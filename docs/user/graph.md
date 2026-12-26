@@ -73,6 +73,12 @@ time)". A metaclass change (`Publisher.metaClass.send = …`), a category or ref
 what any compiled code shows; a call on a proven class is bound to that class's method regardless,
 as Java's calls are.
 
+A property dynamic Groovy reads or writes (`b.code`, `b.code = x`, `list*.code`, `b.@code`,
+`new Part(code: x)`) follows the same rules, as a use of the accessor that runs and of the property's
+field; the line then counts "uses" in place of "calls". When a use is on a value whose type is not
+known and more declarations have the name than an answer lists, it is listed under none of them:
+every answer about one says it is not complete and where the use is, and `jk code delete` refuses.
+
 ## Completeness
 
 An answer's second line says whether it is complete. It says `Complete` only when a type checker
@@ -238,7 +244,13 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   `getValue` are listed on their line as `inferred`. Calls with default arguments, of extension
   functions, with value-class parameters and of accessors are exact. A Java constant that Kotlin
   reads is copied too: its readers are found by the name the source writes and listed as
-  `inferred`, so an answer about a constant Kotlin may read is not complete.
+  `inferred`, so an answer about a constant Kotlin may read is not complete. A lambda handed to an
+  inline function that keeps it (`sortedBy { it.name }`, `compareBy { … }`) is compiled into a copy of
+  that function's class; its uses are exact, in the function they are written in. Where the copy
+  does not say which line it came from, they are listed at that function's name as `inferred`.
+- **Groovy** code that names a property only at run time (`b."$name"`), a map coerced to a class
+  (`[code: 'x'] as Part`), and classes compiled without `invokedynamic` give no uses, and the answer
+  does not know it.
 - **An inherited member** used through a subclass, in Kotlin, Groovy or Java, is a use of the class
   or interface that declares it, the nearest one up the supertypes, as the JVM resolves it; a method
   the compiler wrote only to pass a call on (`by`, `@Delegate`, a trait's, an interface's default)

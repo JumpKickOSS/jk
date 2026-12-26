@@ -174,6 +174,8 @@ under `## Unreleased`, which the commit that sets the version renames.
 - `jk code signature` names arguments it no longer evaluates, or evaluates twice.
 - An answer says when uses may be missing, as for Kotlin's inline functions and constants.
 - A Kotlin or Groovy call of an inherited member through a subclass is found.
+- A Kotlin use in `sortedBy { it.name }` or `compareBy { … }` is found, and a dynamic Groovy property
+  use (`b.code = x`) is found or the answer says it is not complete.
 - A type that no code uses, but a string names, is no longer called unused.
 - Routes are found through functions that wrap the call. SQL Server's `[dbo].[orders]` and `GO` are
   read.
