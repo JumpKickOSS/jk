@@ -256,35 +256,6 @@ func TestJavaPluginProtobuf(t *testing.T) {
 	}
 }
 
-// bootPackages are what testdata/javaboot resolves on Spring Boot 4.1.2 (with the JUnit its BOM
-// pins), its packager's tools, and devtools, which a test adds. packs/java/test-seed.sh seeds them.
-var bootPackages = []string{
-	"commons-logging/commons-logging/1.3.6",
-	"io/micrometer/micrometer-commons/1.17.2",
-	"io/micrometer/micrometer-observation/1.17.2",
-	"org/apiguardian/apiguardian-api/1.1.2",
-	"org/jspecify/jspecify/1.0.1",
-	"org/junit/jupiter/junit-jupiter/6.0.3",
-	"org/junit/jupiter/junit-jupiter-api/6.0.3",
-	"org/junit/jupiter/junit-jupiter-engine/6.0.3",
-	"org/junit/jupiter/junit-jupiter-params/6.0.3",
-	"org/junit/platform/junit-platform-commons/6.0.3",
-	"org/junit/platform/junit-platform-engine/6.0.3",
-	"org/junit/platform/junit-platform-launcher/6.0.3",
-	"org/opentest4j/opentest4j/1.3.0",
-	"org/springframework/spring-aop/7.0.10",
-	"org/springframework/spring-beans/7.0.10",
-	"org/springframework/spring-context/7.0.10",
-	"org/springframework/spring-core/7.0.10",
-	"org/springframework/spring-expression/7.0.10",
-	"org/springframework/boot/spring-boot/4.1.2",
-	"org/springframework/boot/spring-boot-autoconfigure/4.1.2",
-	"org/springframework/boot/spring-boot-dependencies/4.1.2",
-	"org/springframework/boot/spring-boot-devtools/4.1.2",
-	"org/springframework/boot/spring-boot-jarmode-tools/4.1.2",
-	"org/springframework/boot/spring-boot-loader/4.1.2",
-}
-
 // springBootEnv is an environment whose stores hold what testdata/javaboot builds from.
 func springBootEnv(t *testing.T) *env {
 	t.Helper()
@@ -296,7 +267,7 @@ func springBootEnv(t *testing.T) *env {
 		t.Skip("the Java pack was assembled without jk's spring-boot plugin")
 	}
 	return javaEnvWith(t, func(dir string) javatest.Stores {
-		s := javatest.Seed(t, dir, bootPackages)
+		s := javatest.Seed(t, dir, javatest.BootPackages)
 		seedComposeStandIn(t, s)
 		seedListings(t, s, nil)
 		return s
