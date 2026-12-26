@@ -2,7 +2,7 @@
 exit 0
 -- stdout
 
-jk: + Agents > Wired claude, cursor, vscode, gemini, opencode, agy, codex, copilot, windsurf, zed, cline, kilo, continue, kiro (22 files)
+jk: + Agents > Wired claude, cursor, vscode, gemini and 10 more (22 files)
   note: Agents ignore AGENTS.md and .mcp.json until you trust this folder
   note: Claude Code may run jk's read, build, test and code verbs unasked
   note: Codex reads .codex/ once trusted; review a new hook in /hooks
@@ -14,7 +14,7 @@ jk: + Agents > Wired claude, cursor, vscode, gemini, opencode, agy, codex, copil
 exit 0
 -- stdout
 
-\e[38;2;255;255;255;48;2;0;125;73m ✓ Agents  \e[0m Already wired: claude, cursor, vscode, gemini, opencode, agy, codex, copilot, windsurf, zed, cline, kilo, continue, kiro
+\e[38;2;255;255;255;48;2;0;125;73m ✓ Agents  \e[0m Already wired: claude, cursor, vscode, gemini and 10 more
   \e[38;2;84;110;122mnote: \e[0mAgents ignore AGENTS.md and .mcp.json until you trust this folder
   \e[38;2;84;110;122mnote: \e[0mClaude Code may run jk's read, build, test and code verbs unasked
   \e[38;2;84;110;122mnote: \e[0mCodex reads .codex/ once trusted; review a new hook in /hooks
@@ -26,7 +26,7 @@ exit 0
 exit 0
 -- stdout
 
-jk: + Agents > Already wired: claude, cursor, vscode, gemini, opencode, agy, codex, copilot, windsurf, zed, cline, kilo, continue, kiro
+jk: + Agents > Already wired: claude, cursor, vscode, gemini and 10 more
 
 == plain: jk wrapper --no-ansi
 exit 0

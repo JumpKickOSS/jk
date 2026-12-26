@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,6 +21,7 @@ import (
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
+	"jumpkick.build/jk/protocol/validate"
 )
 
 // fakeDaemon serves the client contract over an in-memory pipe.
@@ -169,7 +171,7 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 		}))
 	}
 	mux.Register("storage/usage", rpc.Typed(func(context.Context, protocol.StorageParams) (protocol.StorageResult, error) {
-		return protocol.StorageResult{Home: "/h", Parts: []protocol.StoragePart{{Name: "cache/cas", Bytes: 1 << 20, Files: 3}}}, nil
+		return protocol.StorageResult{Home: "/h", Parts: []protocol.StoragePart{{Name: "cache/cas", Bytes: 1 << 20, Files: 3}}, Cache: protocol.CacheAccount{LimitSource: "floor", LimitFrom: "the least jk keeps"}}, nil
 	}))
 	mux.Register("job/cancel", rpc.Typed(func(_ context.Context, p protocol.CancelParams) (protocol.CancelResult, error) {
 		f.mu.Lock()
@@ -333,7 +335,29 @@ func newHarness(t *testing.T, env map[string]string) *harness {
 	return h
 }
 
-func (h *harness) run(argv ...string) int { return h.c.run(context.Background(), argv) }
+// run runs jk, and holds every line it printed under -O jsonl to the published schema of its type.
+func (h *harness) run(argv ...string) int {
+	h.d.t.Helper()
+	before := len(h.out.String())
+	code := h.c.run(context.Background(), argv)
+	if slices.Contains(argv, "jsonl") {
+		v, err := lineValidator()
+		if err != nil {
+			h.d.t.Fatal(err)
+		}
+		for _, l := range strings.Split(h.out.String()[before:], "\n") {
+			if strings.TrimSpace(l) == "" {
+				continue
+			}
+			if err := v.Line([]byte(l)); err != nil {
+				h.d.t.Errorf("jk %s: a line no published schema accepts: %s\n%v", strings.Join(argv, " "), l, err)
+			}
+		}
+	}
+	return code
+}
+
+var lineValidator = sync.OnceValues(validate.New)
 
 // What an agent may run is its host's permission mode to decide, not jk's: -C and -D go anywhere.
 func TestAgentStartedJkIsNotConfined(t *testing.T) {

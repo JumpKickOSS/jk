@@ -22,6 +22,7 @@ checked by `internal/pack/packtest`; `docs/writing-a-pack.md` walks through one.
 | Path | What |
 |---|---|
 | `schema/*.schema.json` | JSON Schema 2020-12, one file per message family (the definition) |
+| `schema/client-output.schema.json` | The lines `jk -O jsonl` prints: a job's events under the envelope (`schema`, `ts`, `type`), and each record of the client's own by its type. Generated from the client's Go types (`go test ./cmd/jk -run TestClientOutputSchema -update-client-output`); not a message of the protocol. `validate.Line` checks a line against it, as every test of `cmd/jk` and `e2e` that reads one does |
 | `*.go` | Go types for every message (package `protocol`) and the method registry `Methods`. The package imports only the standard library and `protocol/schema`, so speaking the protocol costs a binary no schema library and no graph model |
 | `schema/schema.go` | Package `protocol/schema`: the embedded schema files, a dependency-free leaf |
 | `validate/` | Package `protocol/validate`: `Validator` over the schemas (the JSON Schema library lives here only) |

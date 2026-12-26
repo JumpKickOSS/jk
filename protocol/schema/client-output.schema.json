@@ -1,0 +1,4798 @@
+{
+  "$defs": {
+    "JobEventLine": {
+      "description": "A line of a job: its event (client-events.schema.json, JobEvent) with schema and ts beside its own fields. Its seq and job tell it from a record of the client's own.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "ts": {
+          "type": "integer"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "seq"
+      ],
+      "type": "object"
+    },
+    "affected": {
+      "additionalProperties": false,
+      "description": "jk selective resolve: what a change reaches.",
+      "properties": {
+        "diagnostics": {
+          "$ref": "client-ops.schema.json#/$defs/AffectedResult/properties/diagnostics"
+        },
+        "everything": {
+          "$ref": "client-ops.schema.json#/$defs/AffectedResult/properties/everything"
+        },
+        "files": {
+          "$ref": "client-ops.schema.json#/$defs/AffectedResult/properties/files"
+        },
+        "members": {
+          "$ref": "client-ops.schema.json#/$defs/AffectedResult/properties/members"
+        },
+        "note": {
+          "$ref": "client-ops.schema.json#/$defs/AffectedResult/properties/note"
+        },
+        "root": {
+          "$ref": "client-ops.schema.json#/$defs/AffectedResult/properties/root"
+        },
+        "schema": {
+          "const": 1
+        },
+        "tests": {
+          "$ref": "client-ops.schema.json#/$defs/AffectedResult/properties/tests"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "affected"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "root"
+      ],
+      "type": "object"
+    },
+    "agents": {
+      "additionalProperties": false,
+      "description": "jk agents: the wiring written or removed.",
+      "properties": {
+        "changes": {
+          "$ref": "client-agents.schema.json#/$defs/AgentsSetupResult/properties/changes"
+        },
+        "notes": {
+          "$ref": "client-agents.schema.json#/$defs/AgentsSetupResult/properties/notes"
+        },
+        "root": {
+          "$ref": "client-agents.schema.json#/$defs/AgentsSetupResult/properties/root"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "agents"
+        },
+        "warnings": {
+          "$ref": "client-agents.schema.json#/$defs/AgentsSetupResult/properties/warnings"
+        },
+        "wired": {
+          "$ref": "client-agents.schema.json#/$defs/AgentsSetupResult/properties/wired"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "root"
+      ],
+      "type": "object"
+    },
+    "auth": {
+      "additionalProperties": false,
+      "description": "jk auth: a forge's token stored, removed, or where it comes from. Never the token.",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "problem": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "removed": {
+          "type": "boolean"
+        },
+        "replaced": {
+          "type": "boolean"
+        },
+        "schema": {
+          "const": 1
+        },
+        "source": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "auth"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "provider",
+        "host"
+      ],
+      "type": "object"
+    },
+    "cache-clean": {
+      "additionalProperties": false,
+      "description": "jk cache clean.",
+      "properties": {
+        "after": {
+          "$ref": "client-ops.schema.json#/$defs/StorageCleanResult/properties/after"
+        },
+        "before": {
+          "$ref": "client-ops.schema.json#/$defs/StorageCleanResult/properties/before"
+        },
+        "freed": {
+          "$ref": "client-ops.schema.json#/$defs/StorageCleanResult/properties/freed"
+        },
+        "notes": {
+          "$ref": "client-ops.schema.json#/$defs/StorageCleanResult/properties/notes"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "cache-clean"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "before",
+        "after",
+        "freed"
+      ],
+      "type": "object"
+    },
+    "cache-nuke": {
+      "additionalProperties": false,
+      "description": "jk cache nuke.",
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "cache-nuke"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "dir",
+        "files",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "cache-usage": {
+      "additionalProperties": false,
+      "description": "jk cache: one part of the cache.",
+      "properties": {
+        "bytes": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/bytes"
+        },
+        "cache": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/cache"
+        },
+        "files": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/files"
+        },
+        "name": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/name"
+        },
+        "path": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/path"
+        },
+        "reclaimableBytes": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/reclaimableBytes"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "cache-usage"
+        },
+        "what": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/what"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "name",
+        "path",
+        "bytes",
+        "files"
+      ],
+      "type": "object"
+    },
+    "cache-usage-total": {
+      "additionalProperties": false,
+      "description": "jk cache: the parts' total, and the cache against its limit.",
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "cache": {
+          "$ref": "client-ops.schema.json#/$defs/CacheAccount"
+        },
+        "home": {
+          "type": "string"
+        },
+        "journalBytes": {
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "cache-usage-total"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "home",
+        "bytes",
+        "cache",
+        "journalBytes"
+      ],
+      "type": "object"
+    },
+    "cancel": {
+      "additionalProperties": false,
+      "description": "jk cancel's answer.",
+      "properties": {
+        "cancelled": {
+          "$ref": "client-job.schema.json#/$defs/CancelResult/properties/cancelled"
+        },
+        "jobs": {
+          "$ref": "client-job.schema.json#/$defs/CancelResult/properties/jobs"
+        },
+        "note": {
+          "$ref": "client-job.schema.json#/$defs/CancelResult/properties/note"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "cancel"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "cancelled"
+      ],
+      "type": "object"
+    },
+    "clean": {
+      "additionalProperties": false,
+      "description": "jk clean.",
+      "properties": {
+        "bytes": {
+          "$ref": "client-ops.schema.json#/$defs/CleanResult/properties/bytes"
+        },
+        "note": {
+          "$ref": "client-ops.schema.json#/$defs/CleanResult/properties/note"
+        },
+        "removed": {
+          "$ref": "client-ops.schema.json#/$defs/CleanResult/properties/removed"
+        },
+        "root": {
+          "$ref": "client-ops.schema.json#/$defs/CleanResult/properties/root"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "clean"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "root",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "code-delete": {
+      "description": "jk code delete.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-delete"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "code-extract-interface": {
+      "description": "jk code extract-interface.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-extract-interface"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "code-find": {
+      "description": "jk code find with a filter only the tool takes.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-find"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "code-move": {
+      "description": "jk code move.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-move"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "code-pull-up": {
+      "description": "jk code pull-up.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-pull-up"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "code-query": {
+      "description": "jk code query.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-query"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "code-read": {
+      "description": "jk code read.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-read"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "code-rename": {
+      "description": "jk code rename.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-rename"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "code-signature": {
+      "description": "jk code signature.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-signature"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "code-usages": {
+      "description": "jk code usages with a flag only the tool takes.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "code-usages"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "config": {
+      "additionalProperties": false,
+      "description": "jk config: a setting, its value and where it is set.",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "config"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string"
+        },
+        "where": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "key",
+        "value",
+        "origin",
+        "valid"
+      ],
+      "type": "object"
+    },
+    "config-error": {
+      "additionalProperties": false,
+      "description": "A configuration file that was not read.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "config-error"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "error"
+      ],
+      "type": "object"
+    },
+    "daemon-service": {
+      "additionalProperties": false,
+      "description": "jk daemon install and uninstall.",
+      "properties": {
+        "exe": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "home": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "manager": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "removed": {
+          "type": "boolean"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "daemon-service"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "installed",
+        "manager",
+        "name",
+        "file"
+      ],
+      "type": "object"
+    },
+    "daemon-status": {
+      "additionalProperties": false,
+      "description": "jk status: the daemon's status, or running false and what is known without one.",
+      "properties": {
+        "activeRequests": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/activeRequests"
+        },
+        "background": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/background"
+        },
+        "buildId": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/buildId"
+        },
+        "container": {
+          "type": "string"
+        },
+        "drainDeadline": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/drainDeadline"
+        },
+        "draining": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/draining"
+        },
+        "elevated": {
+          "type": "boolean"
+        },
+        "graphs": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/graphs"
+        },
+        "host": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/host"
+        },
+        "http": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/http"
+        },
+        "identity": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/identity"
+        },
+        "jobs": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/jobs"
+        },
+        "log": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/log"
+        },
+        "mcp": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/mcp"
+        },
+        "memory": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/memory"
+        },
+        "network": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/network"
+        },
+        "otherDaemons": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "container": {
+                "type": "string"
+              },
+              "elevated": {
+                "type": "boolean"
+              },
+              "host": {
+                "type": "boolean"
+              },
+              "httpPort": {
+                "type": "integer"
+              },
+              "pid": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "pid",
+              "elevated"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "packs": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/packs"
+        },
+        "pid": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/pid"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "schema": {
+          "const": 1
+        },
+        "service": {
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "manager": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "manager",
+            "name",
+            "file",
+            "state"
+          ],
+          "type": "object"
+        },
+        "startedAt": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/startedAt"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "daemon-status"
+        },
+        "updates": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/updates"
+        },
+        "version": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/version"
+        },
+        "workers": {
+          "$ref": "client-session.schema.json#/$defs/StatusResult/properties/workers"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "running"
+      ],
+      "type": "object"
+    },
+    "deps-edit": {
+      "additionalProperties": false,
+      "description": "jk add, remove and update.",
+      "properties": {
+        "declared": {
+          "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/declared"
+        },
+        "diagnostics": {
+          "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/diagnostics"
+        },
+        "edits": {
+          "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/edits"
+        },
+        "relock": {
+          "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/relock"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "deps-edit"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "deps-member": {
+      "additionalProperties": false,
+      "description": "jk deps and jk why: one member's answer.",
+      "properties": {
+        "member": {
+          "$ref": "deps.schema.json#/$defs/MemberDeps/properties/member"
+        },
+        "pack": {
+          "$ref": "deps.schema.json#/$defs/MemberDeps/properties/pack"
+        },
+        "paths": {
+          "$ref": "deps.schema.json#/$defs/MemberDeps/properties/paths"
+        },
+        "schema": {
+          "const": 1
+        },
+        "tree": {
+          "$ref": "deps.schema.json#/$defs/MemberDeps/properties/tree"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "deps-member"
+        },
+        "updates": {
+          "$ref": "deps.schema.json#/$defs/MemberDeps/properties/updates"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "member"
+      ],
+      "type": "object"
+    },
+    "deps-update": {
+      "additionalProperties": false,
+      "description": "jk outdated: a dependency with a newer version.",
+      "properties": {
+        "compatible": {
+          "$ref": "deps.schema.json#/$defs/DepUpdate/properties/compatible"
+        },
+        "current": {
+          "$ref": "deps.schema.json#/$defs/DepUpdate/properties/current"
+        },
+        "direct": {
+          "$ref": "deps.schema.json#/$defs/DepUpdate/properties/direct"
+        },
+        "latest": {
+          "$ref": "deps.schema.json#/$defs/DepUpdate/properties/latest"
+        },
+        "member": {
+          "type": "string"
+        },
+        "package": {
+          "$ref": "deps.schema.json#/$defs/DepUpdate/properties/package"
+        },
+        "schema": {
+          "const": 1
+        },
+        "scope": {
+          "$ref": "deps.schema.json#/$defs/DepUpdate/properties/scope"
+        },
+        "selector": {
+          "$ref": "deps.schema.json#/$defs/DepUpdate/properties/selector"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "deps-update"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "member",
+        "package",
+        "current"
+      ],
+      "type": "object"
+    },
+    "diagnostic": {
+      "additionalProperties": false,
+      "description": "A diagnostic of a verb that runs no job. A job's is its diagnostic event, which has job and seq.",
+      "properties": {
+        "diagnostic": {
+          "$ref": "common.schema.json#/$defs/Diagnostic"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "diagnostic"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "diagnostic"
+      ],
+      "type": "object"
+    },
+    "doctor-check": {
+      "additionalProperties": false,
+      "description": "jk doctor: one check.",
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "status": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "doctor-check"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "status",
+        "label",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "download": {
+      "additionalProperties": false,
+      "description": "A fetch that ended: phase done with dir, or failed with error.",
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "tookMs": {
+          "type": "integer"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "download"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "id",
+        "title",
+        "phase",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "env": {
+      "additionalProperties": false,
+      "description": "jk env: a variable; a secret's value is a mask.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "shadowed": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "env"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "name",
+        "value",
+        "source",
+        "secret"
+      ],
+      "type": "object"
+    },
+    "error": {
+      "additionalProperties": false,
+      "description": "The verb failed: why, whole, with its remedy.",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "error"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "title",
+        "message"
+      ],
+      "type": "object"
+    },
+    "explain": {
+      "additionalProperties": false,
+      "description": "jk explain: the run the steps are of.",
+      "properties": {
+        "build": {
+          "type": "integer"
+        },
+        "counts": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "explain"
+        },
+        "verb": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "build",
+        "verb",
+        "counts",
+        "note"
+      ],
+      "type": "object"
+    },
+    "explain-step": {
+      "additionalProperties": false,
+      "description": "jk explain: one step and why it ran, or did not.",
+      "properties": {
+        "changes": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/changes"
+        },
+        "durationMs": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/durationMs"
+        },
+        "key": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/key"
+        },
+        "kind": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/kind"
+        },
+        "member": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/member"
+        },
+        "more": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/more"
+        },
+        "outputs": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/outputs"
+        },
+        "reason": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/reason"
+        },
+        "schema": {
+          "const": 1
+        },
+        "since": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/since"
+        },
+        "stage": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/stage"
+        },
+        "status": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/status"
+        },
+        "step": {
+          "$ref": "client-ops.schema.json#/$defs/ExplainedRun/properties/step"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "explain-step"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "member",
+        "step",
+        "status",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "export": {
+      "additionalProperties": false,
+      "description": "jk export.",
+      "properties": {
+        "diagnostics": {
+          "$ref": "export.schema.json#/$defs/ExportResult/properties/diagnostics"
+        },
+        "files": {
+          "$ref": "export.schema.json#/$defs/ExportResult/properties/files"
+        },
+        "format": {
+          "$ref": "export.schema.json#/$defs/ExportResult/properties/format"
+        },
+        "formats": {
+          "$ref": "export.schema.json#/$defs/ExportResult/properties/formats"
+        },
+        "pack": {
+          "$ref": "export.schema.json#/$defs/ExportResult/properties/pack"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "export"
+        },
+        "wrote": {
+          "$ref": "export.schema.json#/$defs/ExportResult/properties/wrote"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "flaky": {
+      "additionalProperties": false,
+      "description": "jk flaky: a flaky or quarantined test.",
+      "properties": {
+        "entry": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest"
+        },
+        "flips": {
+          "type": "integer"
+        },
+        "history": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "quarantined": {
+          "type": "boolean"
+        },
+        "reruns": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "test": {
+          "additionalProperties": false,
+          "properties": {
+            "case": {
+              "type": "string"
+            },
+            "container": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "container"
+          ],
+          "type": "object"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "flaky"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "test",
+        "quarantined",
+        "reruns",
+        "runs"
+      ],
+      "type": "object"
+    },
+    "flaky-issue": {
+      "additionalProperties": false,
+      "description": "jk flaky issue: the entry as it is now.",
+      "properties": {
+        "container": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/container"
+        },
+        "history": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/history"
+        },
+        "issue": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/issue"
+        },
+        "issueUrl": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/issueUrl"
+        },
+        "member": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/member"
+        },
+        "reason": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/reason"
+        },
+        "rerunPasses": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/rerunPasses"
+        },
+        "runs": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/runs"
+        },
+        "schema": {
+          "const": 1
+        },
+        "since": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/since"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "flaky-issue"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "container"
+      ],
+      "type": "object"
+    },
+    "flaky-released": {
+      "additionalProperties": false,
+      "description": "jk flaky release: the entry that was released.",
+      "properties": {
+        "container": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/container"
+        },
+        "history": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/history"
+        },
+        "issue": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/issue"
+        },
+        "issueUrl": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/issueUrl"
+        },
+        "member": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/member"
+        },
+        "reason": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/reason"
+        },
+        "rerunPasses": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/rerunPasses"
+        },
+        "runs": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/runs"
+        },
+        "schema": {
+          "const": 1
+        },
+        "since": {
+          "$ref": "client-history.schema.json#/$defs/QuarantinedTest/properties/since"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "flaky-released"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "container"
+      ],
+      "type": "object"
+    },
+    "form-release": {
+      "additionalProperties": false,
+      "description": "The jk release a project's form chose.",
+      "properties": {
+        "fetched": {
+          "type": "boolean"
+        },
+        "file": {
+          "type": "string"
+        },
+        "form": {
+          "type": "integer"
+        },
+        "installed": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "form-release"
+        },
+        "version": {
+          "type": "string"
+        },
+        "withdrawalsCheckedNow": {
+          "type": "boolean"
+        },
+        "withdrawalsLastChecked": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "file",
+        "form",
+        "version",
+        "installed",
+        "fetched",
+        "withdrawalsCheckedNow",
+        "withdrawalsLastChecked"
+      ],
+      "type": "object"
+    },
+    "form-update": {
+      "additionalProperties": false,
+      "description": "jk updated itself for a project's form.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "form": {
+          "type": "integer"
+        },
+        "from": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "to": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "form-update"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "file",
+        "form",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "graph-anchor": {
+      "additionalProperties": false,
+      "description": "jk code find and outline: an anchor.",
+      "properties": {
+        "file": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/file"
+        },
+        "id": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/id"
+        },
+        "kind": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/kind"
+        },
+        "label": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/label"
+        },
+        "line": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/line"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-anchor"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "graph-decl": {
+      "additionalProperties": false,
+      "description": "jk code find: a declaration.",
+      "properties": {
+        "file": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/file"
+        },
+        "id": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/id"
+        },
+        "kind": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/kind"
+        },
+        "label": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/label"
+        },
+        "line": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSymbol/properties/line"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-decl"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "graph-dependent": {
+      "additionalProperties": false,
+      "description": "jk code impact: what the change reaches.",
+      "properties": {
+        "grade": {
+          "$ref": "client-graph.schema.json#/$defs/GraphDependent/properties/grade"
+        },
+        "hops": {
+          "$ref": "client-graph.schema.json#/$defs/GraphDependent/properties/hops"
+        },
+        "schema": {
+          "const": 1
+        },
+        "symbol": {
+          "$ref": "client-graph.schema.json#/$defs/GraphDependent/properties/symbol"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-dependent"
+        },
+        "via": {
+          "$ref": "client-graph.schema.json#/$defs/GraphDependent/properties/via"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "symbol",
+        "hops",
+        "grade"
+      ],
+      "type": "object"
+    },
+    "graph-find": {
+      "additionalProperties": false,
+      "description": "jk code find's answer, after its rows.",
+      "properties": {
+        "anchors": {
+          "type": "integer"
+        },
+        "askAgainMs": {
+          "type": "integer"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "completeness": {
+          "type": "string"
+        },
+        "coverage": {
+          "$ref": "client-graph.schema.json#/$defs/GraphCoverage"
+        },
+        "decls": {
+          "type": "integer"
+        },
+        "lead": {
+          "type": "string"
+        },
+        "memoryWaitMs": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "passes": {
+          "items": {
+            "$ref": "client-graph.schema.json#/$defs/GraphPass"
+          },
+          "type": "array"
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "tier": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-find"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "pattern",
+        "decls",
+        "anchors",
+        "coverage",
+        "complete",
+        "completeness"
+      ],
+      "type": "object"
+    },
+    "graph-impact": {
+      "additionalProperties": false,
+      "description": "jk code impact's answer, after its rows.",
+      "properties": {
+        "askAgainMs": {
+          "type": "integer"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "completeness": {
+          "type": "string"
+        },
+        "coverage": {
+          "$ref": "client-graph.schema.json#/$defs/GraphCoverage"
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "dependents": {
+          "type": "integer"
+        },
+        "lead": {
+          "type": "string"
+        },
+        "memoryWaitMs": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "passes": {
+          "items": {
+            "$ref": "client-graph.schema.json#/$defs/GraphPass"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": 1
+        },
+        "seeds": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "client-graph.schema.json#/$defs/GraphSymbol"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tally": {
+          "$ref": "client-graph.schema.json#/$defs/GraphTally"
+        },
+        "tier": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-impact"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "seeds",
+        "dependents",
+        "cut",
+        "tally",
+        "coverage",
+        "complete",
+        "completeness"
+      ],
+      "type": "object"
+    },
+    "graph-outline": {
+      "additionalProperties": false,
+      "description": "jk code outline's answer, after its rows.",
+      "properties": {
+        "askAgainMs": {
+          "type": "integer"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "completeness": {
+          "type": "string"
+        },
+        "coverage": {
+          "$ref": "client-graph.schema.json#/$defs/GraphCoverage"
+        },
+        "file": {
+          "type": "string"
+        },
+        "found": {
+          "type": "boolean"
+        },
+        "lead": {
+          "type": "string"
+        },
+        "memoryWaitMs": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "passes": {
+          "items": {
+            "$ref": "client-graph.schema.json#/$defs/GraphPass"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "tier": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-outline"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "file",
+        "found",
+        "rows",
+        "coverage",
+        "complete",
+        "completeness"
+      ],
+      "type": "object"
+    },
+    "graph-outline-row": {
+      "additionalProperties": false,
+      "description": "jk code outline: a declaration.",
+      "properties": {
+        "depth": {
+          "$ref": "client-graph.schema.json#/$defs/GraphOutlineRow/properties/depth"
+        },
+        "schema": {
+          "const": 1
+        },
+        "symbol": {
+          "$ref": "client-graph.schema.json#/$defs/GraphOutlineRow/properties/symbol"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-outline-row"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "symbol"
+      ],
+      "type": "object"
+    },
+    "graph-site": {
+      "additionalProperties": false,
+      "description": "jk code usages: one use.",
+      "properties": {
+        "col": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/col"
+        },
+        "file": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/file"
+        },
+        "grade": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/grade"
+        },
+        "holder": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/holder"
+        },
+        "line": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/line"
+        },
+        "rel": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/rel"
+        },
+        "schema": {
+          "const": 1
+        },
+        "target": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/target"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-site"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "file",
+        "target",
+        "rel",
+        "grade"
+      ],
+      "type": "object"
+    },
+    "graph-status": {
+      "additionalProperties": false,
+      "description": "jk code status.",
+      "properties": {
+        "active": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/active"
+        },
+        "activeUntil": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/activeUntil"
+        },
+        "edges": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/edges"
+        },
+        "exactFiles": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/exactFiles"
+        },
+        "files": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/files"
+        },
+        "indexMs": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/indexMs"
+        },
+        "indexedAt": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/indexedAt"
+        },
+        "members": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/members"
+        },
+        "nodes": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/nodes"
+        },
+        "note": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/note"
+        },
+        "outlineFiles": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/outlineFiles"
+        },
+        "partialFiles": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/partialFiles"
+        },
+        "refreshMs": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/refreshMs"
+        },
+        "refreshedAt": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/refreshedAt"
+        },
+        "schema": {
+          "const": 1
+        },
+        "snapshotPath": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/snapshotPath"
+        },
+        "state": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/state"
+        },
+        "syntacticFiles": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/syntacticFiles"
+        },
+        "tier": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/tier"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-status"
+        },
+        "workspace": {
+          "$ref": "client-graph.schema.json#/$defs/GraphStatusResult/properties/workspace"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "workspace",
+        "state"
+      ],
+      "type": "object"
+    },
+    "graph-usages": {
+      "additionalProperties": false,
+      "description": "jk code usages' answer, after its sites.",
+      "properties": {
+        "askAgainMs": {
+          "type": "integer"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "completeness": {
+          "type": "string"
+        },
+        "coverage": {
+          "$ref": "client-graph.schema.json#/$defs/GraphCoverage"
+        },
+        "lead": {
+          "type": "string"
+        },
+        "memoryWaitMs": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "passes": {
+          "items": {
+            "$ref": "client-graph.schema.json#/$defs/GraphPass"
+          },
+          "type": "array"
+        },
+        "query": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "sites": {
+          "type": "integer"
+        },
+        "tally": {
+          "$ref": "client-graph.schema.json#/$defs/GraphTally"
+        },
+        "targets": {
+          "items": {
+            "$ref": "client-graph.schema.json#/$defs/GraphSymbol"
+          },
+          "type": "array"
+        },
+        "tier": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "graph-usages"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "query",
+        "sites",
+        "tally",
+        "coverage",
+        "complete"
+      ],
+      "type": "object"
+    },
+    "group-finish": {
+      "additionalProperties": false,
+      "description": "A group's run settled.",
+      "properties": {
+        "durationMs": {
+          "type": "integer"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "failed": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "interrupted": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ok": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "schema": {
+          "const": 1
+        },
+        "skipped": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "success": {
+          "type": "boolean"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "group-finish"
+        },
+        "verb": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "verb",
+        "success",
+        "exitCode",
+        "ok",
+        "failed",
+        "interrupted",
+        "skipped",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "group-member": {
+      "additionalProperties": false,
+      "description": "The lines that follow are this member's.",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "group-member"
+        },
+        "verb": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "verb",
+        "member",
+        "dir"
+      ],
+      "type": "object"
+    },
+    "group-skip": {
+      "additionalProperties": false,
+      "description": "A member of a group root left out of the run.",
+      "properties": {
+        "includedBy": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "group-skip"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "member",
+        "reason",
+        "includedBy"
+      ],
+      "type": "object"
+    },
+    "hint": {
+      "additionalProperties": false,
+      "description": "A note beside the answer.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "text": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "hint"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "text"
+      ],
+      "type": "object"
+    },
+    "history-entry": {
+      "additionalProperties": false,
+      "description": "jk history: one run.",
+      "properties": {
+        "begunAt": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/begunAt"
+        },
+        "buildNumber": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/buildNumber"
+        },
+        "commit": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/commit"
+        },
+        "detailsPath": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/detailsPath"
+        },
+        "dir": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/dir"
+        },
+        "durationMs": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/durationMs"
+        },
+        "errors": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/errors"
+        },
+        "exitCode": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/exitCode"
+        },
+        "failedMembers": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/failedMembers"
+        },
+        "finishedAt": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/finishedAt"
+        },
+        "job": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/job"
+        },
+        "members": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/members"
+        },
+        "noop": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/noop"
+        },
+        "origin": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/origin"
+        },
+        "resultsPath": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/resultsPath"
+        },
+        "schema": {
+          "const": 1
+        },
+        "session": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/session"
+        },
+        "startedAt": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/startedAt"
+        },
+        "state": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/state"
+        },
+        "status": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/status"
+        },
+        "suspendedMs": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/suspendedMs"
+        },
+        "tests": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/tests"
+        },
+        "trigger": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/trigger"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "history-entry"
+        },
+        "verb": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/verb"
+        },
+        "warnings": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/warnings"
+        },
+        "workspace": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/workspace"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "workspace",
+        "buildNumber",
+        "verb",
+        "state",
+        "begunAt"
+      ],
+      "type": "object"
+    },
+    "history-record": {
+      "additionalProperties": false,
+      "description": "jk history show: a run's whole record.",
+      "properties": {
+        "args": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/args"
+        },
+        "begunAt": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/begunAt"
+        },
+        "buildNumber": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/buildNumber"
+        },
+        "checks": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/checks"
+        },
+        "client": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/client"
+        },
+        "commit": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/commit"
+        },
+        "diagnostics": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/diagnostics"
+        },
+        "diagnosticsDropped": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/diagnosticsDropped"
+        },
+        "dir": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/dir"
+        },
+        "durationMs": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/durationMs"
+        },
+        "error": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/error"
+        },
+        "errors": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/errors"
+        },
+        "etaMs": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/etaMs"
+        },
+        "events": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/events"
+        },
+        "exitCode": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/exitCode"
+        },
+        "finishedAt": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/finishedAt"
+        },
+        "heldMs": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/heldMs"
+        },
+        "incompleteReason": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/incompleteReason"
+        },
+        "job": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/job"
+        },
+        "lastSeq": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/lastSeq"
+        },
+        "members": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/members"
+        },
+        "noop": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/noop"
+        },
+        "notes": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/notes"
+        },
+        "origin": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/origin"
+        },
+        "outputDropped": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/outputDropped"
+        },
+        "outputLines": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/outputLines"
+        },
+        "owner": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/owner"
+        },
+        "phases": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/phases"
+        },
+        "queuedMs": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/queuedMs"
+        },
+        "request": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/request"
+        },
+        "schema": {
+          "const": 1
+        },
+        "session": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/session"
+        },
+        "shape": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/shape"
+        },
+        "startedAt": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/startedAt"
+        },
+        "state": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/state"
+        },
+        "status": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/status"
+        },
+        "suspendedMs": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/suspendedMs"
+        },
+        "tests": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/tests"
+        },
+        "trigger": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/trigger"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "history-record"
+        },
+        "verb": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/verb"
+        },
+        "version": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/version"
+        },
+        "warning": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/warning"
+        },
+        "warnings": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/warnings"
+        },
+        "workspace": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/workspace"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "workspace",
+        "buildNumber",
+        "verb",
+        "state",
+        "begunAt"
+      ],
+      "type": "object"
+    },
+    "ide": {
+      "additionalProperties": false,
+      "description": "jk ide: the model, and the BSP connection file.",
+      "properties": {
+        "bsp": {
+          "type": "string"
+        },
+        "diagnostics": {
+          "$ref": "ide.schema.json#/$defs/IdeModelResult/properties/diagnostics"
+        },
+        "models": {
+          "$ref": "ide.schema.json#/$defs/IdeModelResult/properties/models"
+        },
+        "schema": {
+          "const": 1
+        },
+        "sync": {
+          "$ref": "ide.schema.json#/$defs/IdeModelResult/properties/sync"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "ide"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "bsp"
+      ],
+      "type": "object"
+    },
+    "import": {
+      "additionalProperties": false,
+      "description": "jk import: what it wrote and could not map, and the agents it wired.",
+      "properties": {
+        "agents": {
+          "$ref": "client-agents.schema.json#/$defs/AgentsSetupResult"
+        },
+        "error": {
+          "$ref": "project.schema.json#/$defs/ImportResult/properties/error"
+        },
+        "exit": {
+          "$ref": "project.schema.json#/$defs/ImportResult/properties/exit"
+        },
+        "issues": {
+          "$ref": "project.schema.json#/$defs/ImportResult/properties/issues"
+        },
+        "notes": {
+          "$ref": "project.schema.json#/$defs/ImportResult/properties/notes"
+        },
+        "pack": {
+          "$ref": "project.schema.json#/$defs/ImportResult/properties/pack"
+        },
+        "report": {
+          "$ref": "project.schema.json#/$defs/ImportResult/properties/report"
+        },
+        "schema": {
+          "const": 1
+        },
+        "source": {
+          "$ref": "project.schema.json#/$defs/ImportResult/properties/source"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "import"
+        },
+        "wrote": {
+          "$ref": "project.schema.json#/$defs/ImportResult/properties/wrote"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "exit"
+      ],
+      "type": "object"
+    },
+    "job": {
+      "additionalProperties": false,
+      "description": "jk jobs: a job the daemon holds.",
+      "properties": {
+        "ahead": {
+          "$ref": "client-session.schema.json#/$defs/JobSummary/properties/ahead"
+        },
+        "dir": {
+          "$ref": "client-session.schema.json#/$defs/JobSummary/properties/dir"
+        },
+        "job": {
+          "$ref": "client-session.schema.json#/$defs/JobSummary/properties/job"
+        },
+        "lastEventAt": {
+          "$ref": "client-session.schema.json#/$defs/JobSummary/properties/lastEventAt"
+        },
+        "schema": {
+          "const": 1
+        },
+        "since": {
+          "$ref": "client-session.schema.json#/$defs/JobSummary/properties/since"
+        },
+        "state": {
+          "$ref": "client-session.schema.json#/$defs/JobSummary/properties/state"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "job"
+        },
+        "verb": {
+          "$ref": "client-session.schema.json#/$defs/JobSummary/properties/verb"
+        },
+        "workers": {
+          "$ref": "client-session.schema.json#/$defs/JobSummary/properties/workers"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "job",
+        "verb",
+        "dir",
+        "state",
+        "since"
+      ],
+      "type": "object"
+    },
+    "job-finished": {
+      "additionalProperties": false,
+      "description": "The end of a job that never began (the daemon refused it, or went away): job is 0, and outcome.error says why. A job's own is its job-finished event.",
+      "properties": {
+        "job": {
+          "type": "integer"
+        },
+        "outcome": {
+          "additionalProperties": false,
+          "properties": {
+            "error": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "integer"
+                },
+                "data": {},
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "exitCode": {
+              "type": "integer"
+            },
+            "job": {
+              "type": "integer"
+            },
+            "status": {
+              "$ref": "client-job.schema.json#/$defs/JobStatus"
+            }
+          },
+          "required": [
+            "job",
+            "status",
+            "exitCode"
+          ],
+          "type": "object"
+        },
+        "schema": {
+          "const": 1
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "job-finished"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "job",
+        "seq",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "lint": {
+      "additionalProperties": false,
+      "description": "jk template lint.",
+      "properties": {
+        "checked": {
+          "$ref": "project.schema.json#/$defs/TemplateLintResult/properties/checked"
+        },
+        "failures": {
+          "$ref": "project.schema.json#/$defs/TemplateLintResult/properties/failures"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "lint"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "checked"
+      ],
+      "type": "object"
+    },
+    "login": {
+      "additionalProperties": false,
+      "description": "A repository's or host's stored login. Never the secret.",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origins": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "login"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "kind",
+        "name",
+        "scheme"
+      ],
+      "type": "object"
+    },
+    "logout": {
+      "additionalProperties": false,
+      "description": "jk repo logout.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "removed": {
+          "type": "boolean"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "logout"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "name",
+        "removed"
+      ],
+      "type": "object"
+    },
+    "message": {
+      "additionalProperties": false,
+      "description": "A line of the verb's answer that has no record of its own.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "stream": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "message"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "stream",
+        "text"
+      ],
+      "type": "object"
+    },
+    "new": {
+      "additionalProperties": false,
+      "description": "jk new: what it wrote, and the agents it wired.",
+      "properties": {
+        "agents": {
+          "$ref": "client-agents.schema.json#/$defs/AgentsSetupResult"
+        },
+        "dir": {
+          "$ref": "project.schema.json#/$defs/NewProjectResult/properties/dir"
+        },
+        "files": {
+          "$ref": "project.schema.json#/$defs/NewProjectResult/properties/files"
+        },
+        "manifest": {
+          "$ref": "project.schema.json#/$defs/NewProjectResult/properties/manifest"
+        },
+        "member": {
+          "$ref": "project.schema.json#/$defs/NewProjectResult/properties/member"
+        },
+        "notes": {
+          "$ref": "project.schema.json#/$defs/NewProjectResult/properties/notes"
+        },
+        "pack": {
+          "$ref": "project.schema.json#/$defs/NewProjectResult/properties/pack"
+        },
+        "schema": {
+          "const": 1
+        },
+        "template": {
+          "$ref": "project.schema.json#/$defs/NewProjectResult/properties/template"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "new"
+        },
+        "workspace": {
+          "$ref": "project.schema.json#/$defs/NewProjectResult/properties/workspace"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "dir"
+      ],
+      "type": "object"
+    },
+    "pack": {
+      "additionalProperties": false,
+      "description": "jk pack list.",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "pack": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "state": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "pack"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "pack",
+        "dir",
+        "state"
+      ],
+      "type": "object"
+    },
+    "pack-install": {
+      "additionalProperties": false,
+      "description": "jk pack install.",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "pack": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "pack-install"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "pack",
+        "version",
+        "dir"
+      ],
+      "type": "object"
+    },
+    "release": {
+      "additionalProperties": false,
+      "description": "jk release: what it does, or did.",
+      "properties": {
+        "bumped": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "git": {
+          "type": "boolean"
+        },
+        "next": {
+          "type": "string"
+        },
+        "outside": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "publish": {
+          "type": "string"
+        },
+        "push": {
+          "type": "boolean"
+        },
+        "schema": {
+          "const": 1
+        },
+        "tag": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "release"
+        },
+        "undone": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "version",
+        "publish",
+        "push",
+        "git"
+      ],
+      "type": "object"
+    },
+    "run": {
+      "additionalProperties": false,
+      "description": "jk jobs: a finished run.",
+      "properties": {
+        "begunAt": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/begunAt"
+        },
+        "buildNumber": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/buildNumber"
+        },
+        "commit": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/commit"
+        },
+        "detailsPath": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/detailsPath"
+        },
+        "dir": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/dir"
+        },
+        "durationMs": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/durationMs"
+        },
+        "errors": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/errors"
+        },
+        "exitCode": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/exitCode"
+        },
+        "failedMembers": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/failedMembers"
+        },
+        "finishedAt": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/finishedAt"
+        },
+        "job": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/job"
+        },
+        "members": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/members"
+        },
+        "noop": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/noop"
+        },
+        "origin": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/origin"
+        },
+        "resultsPath": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/resultsPath"
+        },
+        "schema": {
+          "const": 1
+        },
+        "session": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/session"
+        },
+        "startedAt": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/startedAt"
+        },
+        "state": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/state"
+        },
+        "status": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/status"
+        },
+        "suspendedMs": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/suspendedMs"
+        },
+        "tests": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/tests"
+        },
+        "trigger": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/trigger"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "run"
+        },
+        "verb": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/verb"
+        },
+        "warnings": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/warnings"
+        },
+        "workspace": {
+          "$ref": "client-history.schema.json#/$defs/RunSummary/properties/workspace"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "workspace",
+        "buildNumber",
+        "verb",
+        "state",
+        "begunAt"
+      ],
+      "type": "object"
+    },
+    "self": {
+      "additionalProperties": false,
+      "description": "jk self status.",
+      "properties": {
+        "autoUpdate": {
+          "type": "string"
+        },
+        "current": {
+          "type": "string"
+        },
+        "daemonUpdates": {
+          "type": "string"
+        },
+        "executable": {
+          "type": "string"
+        },
+        "form": {
+          "type": "integer"
+        },
+        "home": {
+          "type": "string"
+        },
+        "lastCheck": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "type": "integer"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at",
+                "ok",
+                "why"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous": {
+          "type": "string"
+        },
+        "refused": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "at": {
+                    "type": "integer"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "version",
+                  "at",
+                  "why"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rollback": {
+          "type": "string"
+        },
+        "rollbackRefused": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "staged": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "self"
+        },
+        "version": {
+          "type": "string"
+        },
+        "versions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "form": {
+                    "type": "integer"
+                  },
+                  "keep": {
+                    "type": "string"
+                  },
+                  "lastUsed": {
+                    "type": "integer"
+                  },
+                  "removedBy": {
+                    "type": "string"
+                  },
+                  "selected": {
+                    "type": "integer"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "version",
+        "form",
+        "current",
+        "previous",
+        "rollback",
+        "rollbackRefused",
+        "staged",
+        "autoUpdate",
+        "daemonUpdates",
+        "lastCheck",
+        "refused",
+        "versions",
+        "executable",
+        "home"
+      ],
+      "type": "object"
+    },
+    "self-check": {
+      "additionalProperties": false,
+      "description": "jk self update --check.",
+      "properties": {
+        "installed": {
+          "type": "string"
+        },
+        "latest": {
+          "type": "string"
+        },
+        "newer": {
+          "type": "boolean"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "self-check"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "installed",
+        "latest",
+        "newer"
+      ],
+      "type": "object"
+    },
+    "self-rollback": {
+      "additionalProperties": false,
+      "description": "jk self rollback.",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "to": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "self-rollback"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "self-update": {
+      "additionalProperties": false,
+      "description": "jk self update.",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "to": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "self-update"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "self-updated": {
+      "additionalProperties": false,
+      "description": "jk updated itself before this command.",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "to": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "self-updated"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "skill": {
+      "additionalProperties": false,
+      "description": "jk skill: a topic's text.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "text": {
+          "$ref": "client-agents.schema.json#/$defs/AgentsSkillResult/properties/text"
+        },
+        "topics": {
+          "$ref": "client-agents.schema.json#/$defs/AgentsSkillResult/properties/topics"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "skill"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "topics"
+      ],
+      "type": "object"
+    },
+    "slowest": {
+      "additionalProperties": false,
+      "description": "jk slowest: a test by its median wall.",
+      "properties": {
+        "lastBuild": {
+          "$ref": "client-history.schema.json#/$defs/SlowTest/properties/lastBuild"
+        },
+        "lastMs": {
+          "$ref": "client-history.schema.json#/$defs/SlowTest/properties/lastMs"
+        },
+        "medianMs": {
+          "$ref": "client-history.schema.json#/$defs/SlowTest/properties/medianMs"
+        },
+        "member": {
+          "$ref": "client-history.schema.json#/$defs/SlowTest/properties/member"
+        },
+        "samples": {
+          "$ref": "client-history.schema.json#/$defs/SlowTest/properties/samples"
+        },
+        "schema": {
+          "const": 1
+        },
+        "test": {
+          "$ref": "client-history.schema.json#/$defs/SlowTest/properties/test"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "slowest"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "member",
+        "test",
+        "medianMs",
+        "lastMs",
+        "samples",
+        "lastBuild"
+      ],
+      "type": "object"
+    },
+    "slowest-step": {
+      "additionalProperties": false,
+      "description": "jk slowest --steps: a step by its median wall.",
+      "properties": {
+        "kind": {
+          "$ref": "client-history.schema.json#/$defs/SlowStep/properties/kind"
+        },
+        "lastMs": {
+          "$ref": "client-history.schema.json#/$defs/SlowStep/properties/lastMs"
+        },
+        "medianMs": {
+          "$ref": "client-history.schema.json#/$defs/SlowStep/properties/medianMs"
+        },
+        "member": {
+          "$ref": "client-history.schema.json#/$defs/SlowStep/properties/member"
+        },
+        "samples": {
+          "$ref": "client-history.schema.json#/$defs/SlowStep/properties/samples"
+        },
+        "schema": {
+          "const": 1
+        },
+        "step": {
+          "$ref": "client-history.schema.json#/$defs/SlowStep/properties/step"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "slowest-step"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "member",
+        "step",
+        "medianMs",
+        "lastMs",
+        "samples"
+      ],
+      "type": "object"
+    },
+    "slowest-tests": {
+      "additionalProperties": false,
+      "description": "A run's slowest containers and cases, before its job-finished, when one took a second or more.",
+      "properties": {
+        "cases": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "case": {
+                "type": "string"
+              },
+              "container": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "integer"
+              },
+              "member": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "member",
+              "container",
+              "durationMs"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "containers": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "case": {
+                "type": "string"
+              },
+              "container": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "integer"
+              },
+              "member": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "member",
+              "container",
+              "durationMs"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "slowest-tests"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type"
+      ],
+      "type": "object"
+    },
+    "stats": {
+      "additionalProperties": false,
+      "description": "jk stats: every project's runs together.",
+      "properties": {
+        "avoidedMs": {
+          "type": "integer"
+        },
+        "cachedSteps": {
+          "type": "integer"
+        },
+        "cachedUnpriced": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "project": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "steps": {
+          "type": "integer"
+        },
+        "succeeded": {
+          "type": "integer"
+        },
+        "tests": {
+          "type": "integer"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "stats"
+        },
+        "upToDate": {
+          "type": "integer"
+        },
+        "wallMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "project",
+        "runs",
+        "succeeded",
+        "failed",
+        "upToDate",
+        "steps",
+        "cachedSteps",
+        "avoidedMs",
+        "wallMs",
+        "tests"
+      ],
+      "type": "object"
+    },
+    "stats-project": {
+      "additionalProperties": false,
+      "description": "jk stats: one project's runs.",
+      "properties": {
+        "avoidedMs": {
+          "type": "integer"
+        },
+        "cachedSteps": {
+          "type": "integer"
+        },
+        "cachedUnpriced": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "project": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "steps": {
+          "type": "integer"
+        },
+        "succeeded": {
+          "type": "integer"
+        },
+        "tests": {
+          "type": "integer"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "stats-project"
+        },
+        "upToDate": {
+          "type": "integer"
+        },
+        "wallMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "project",
+        "runs",
+        "succeeded",
+        "failed",
+        "upToDate",
+        "steps",
+        "cachedSteps",
+        "avoidedMs",
+        "wallMs",
+        "tests"
+      ],
+      "type": "object"
+    },
+    "storage-usage": {
+      "additionalProperties": false,
+      "description": "jk storage: one part of the jk home.",
+      "properties": {
+        "bytes": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/bytes"
+        },
+        "cache": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/cache"
+        },
+        "files": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/files"
+        },
+        "name": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/name"
+        },
+        "path": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/path"
+        },
+        "reclaimableBytes": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/reclaimableBytes"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "storage-usage"
+        },
+        "what": {
+          "$ref": "client-ops.schema.json#/$defs/StoragePart/properties/what"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "name",
+        "path",
+        "bytes",
+        "files"
+      ],
+      "type": "object"
+    },
+    "storage-usage-total": {
+      "additionalProperties": false,
+      "description": "jk storage: the parts' total, and the cache against its limit.",
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "cache": {
+          "$ref": "client-ops.schema.json#/$defs/CacheAccount"
+        },
+        "home": {
+          "type": "string"
+        },
+        "journalBytes": {
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "storage-usage-total"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "home",
+        "bytes",
+        "cache",
+        "journalBytes"
+      ],
+      "type": "object"
+    },
+    "sync": {
+      "additionalProperties": false,
+      "description": "jk sync.",
+      "properties": {
+        "counts": {
+          "$ref": "ide.schema.json#/$defs/SyncResult/properties/counts"
+        },
+        "diagnostics": {
+          "$ref": "ide.schema.json#/$defs/SyncResult/properties/diagnostics"
+        },
+        "lockWritten": {
+          "$ref": "ide.schema.json#/$defs/SyncResult/properties/lockWritten"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "sync"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "counts"
+      ],
+      "type": "object"
+    },
+    "task": {
+      "additionalProperties": false,
+      "description": "jk tasks: a step of the last run's plan.",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stage": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "task"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "member",
+        "step",
+        "kind",
+        "stage",
+        "label",
+        "status"
+      ],
+      "type": "object"
+    },
+    "task-inspect": {
+      "additionalProperties": false,
+      "description": "jk tasks inspect: one step, its last run and why it ran.",
+      "properties": {
+        "build": {
+          "type": "integer"
+        },
+        "durationMs": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "stage": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "task-inspect"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "member",
+        "step",
+        "kind",
+        "stage",
+        "label",
+        "status",
+        "durationMs",
+        "build",
+        "why"
+      ],
+      "type": "object"
+    },
+    "templates": {
+      "additionalProperties": false,
+      "description": "jk template list.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "templates": {
+          "$ref": "project.schema.json#/$defs/TemplatesResult/properties/templates"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "templates"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "templates"
+      ],
+      "type": "object"
+    },
+    "tool": {
+      "additionalProperties": false,
+      "description": "jk tool: an installed one (list, install), or its name and removed (uninstall).",
+      "properties": {
+        "argv": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "argvDefault": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "envDefault": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "identity": {
+          "type": "string"
+        },
+        "launcher": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pack": {
+          "type": "string"
+        },
+        "removed": {
+          "type": "boolean"
+        },
+        "schema": {
+          "const": 1
+        },
+        "spec": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "tool"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "name"
+      ],
+      "type": "object"
+    },
+    "toolchain": {
+      "additionalProperties": false,
+      "description": "jk toolchain: an installed one.",
+      "properties": {
+        "home": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/home"
+        },
+        "identity": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/identity"
+        },
+        "kind": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/kind"
+        },
+        "managed": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/managed"
+        },
+        "problem": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/problem"
+        },
+        "schema": {
+          "const": 1
+        },
+        "source": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/source"
+        },
+        "toolchain": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/toolchain"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "toolchain"
+        },
+        "vendor": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/vendor"
+        },
+        "verified": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/verified"
+        },
+        "version": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/version"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "toolchain",
+        "kind",
+        "identity",
+        "version",
+        "home",
+        "managed"
+      ],
+      "type": "object"
+    },
+    "toolchain-note": {
+      "additionalProperties": false,
+      "description": "jk toolchain: a note beside the answer.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "text": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "toolchain-note"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "text"
+      ],
+      "type": "object"
+    },
+    "toolchain-pin": {
+      "additionalProperties": false,
+      "description": "jk toolchain: a pin of the project's lock.",
+      "properties": {
+        "exact": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainPinRow/properties/exact"
+        },
+        "kind": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainPinRow/properties/kind"
+        },
+        "members": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainPinRow/properties/members"
+        },
+        "problem": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainPinRow/properties/problem"
+        },
+        "request": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainPinRow/properties/request"
+        },
+        "schema": {
+          "const": 1
+        },
+        "toolchain": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainPinRow/properties/toolchain"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "toolchain-pin"
+        },
+        "vendor": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainPinRow/properties/vendor"
+        },
+        "version": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainPinRow/properties/version"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "kind",
+        "toolchain"
+      ],
+      "type": "object"
+    },
+    "toolchain-refused": {
+      "additionalProperties": false,
+      "description": "jk toolchain: a home a variable names that is no install.",
+      "properties": {
+        "home": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainRefused/properties/home"
+        },
+        "kind": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainRefused/properties/kind"
+        },
+        "reason": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainRefused/properties/reason"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "toolchain-refused"
+        },
+        "variable": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainRefused/properties/variable"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "kind",
+        "variable",
+        "home",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "trust": {
+      "additionalProperties": false,
+      "description": "jk trust: a source prefix or plugin trusted, or no longer.",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "changed": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "trust"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "verify": {
+      "additionalProperties": false,
+      "description": "jk verify's answer.",
+      "properties": {
+        "build": {
+          "type": "integer"
+        },
+        "compared": {
+          "type": "integer"
+        },
+        "mismatches": {
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "verify"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "build",
+        "compared",
+        "mismatches"
+      ],
+      "type": "object"
+    },
+    "verify-output": {
+      "additionalProperties": false,
+      "description": "jk verify: one output, as it was and as it was built again.",
+      "properties": {
+        "existing": {
+          "type": "string"
+        },
+        "match": {
+          "type": "boolean"
+        },
+        "member": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "rebuilt": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "step": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "verify-output"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "member",
+        "step",
+        "output",
+        "match"
+      ],
+      "type": "object"
+    },
+    "version-removed": {
+      "additionalProperties": false,
+      "description": "jk cache clean: an installed jk version removed.",
+      "properties": {
+        "dryRun": {
+          "type": "boolean"
+        },
+        "schema": {
+          "const": 1
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "version-removed"
+        },
+        "version": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "version",
+        "why",
+        "dryRun"
+      ],
+      "type": "object"
+    },
+    "warning": {
+      "additionalProperties": false,
+      "description": "Something the person must act on.",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "schema": {
+          "const": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "warning"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "title",
+        "message"
+      ],
+      "type": "object"
+    },
+    "web": {
+      "additionalProperties": false,
+      "description": "jk web: the dashboard's address; the signed address and the token only with -T.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "signedUrl": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "ts": {
+          "description": "When the line was written, in epoch milliseconds.",
+          "type": "integer"
+        },
+        "type": {
+          "const": "web"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "ts",
+        "type",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://jumpkick.build/protocol/client-output.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/JobEventLine"
+    },
+    {
+      "$ref": "#/$defs/affected"
+    },
+    {
+      "$ref": "#/$defs/agents"
+    },
+    {
+      "$ref": "#/$defs/auth"
+    },
+    {
+      "$ref": "#/$defs/cache-clean"
+    },
+    {
+      "$ref": "#/$defs/cache-nuke"
+    },
+    {
+      "$ref": "#/$defs/cache-usage"
+    },
+    {
+      "$ref": "#/$defs/cache-usage-total"
+    },
+    {
+      "$ref": "#/$defs/cancel"
+    },
+    {
+      "$ref": "#/$defs/clean"
+    },
+    {
+      "$ref": "#/$defs/code-delete"
+    },
+    {
+      "$ref": "#/$defs/code-extract-interface"
+    },
+    {
+      "$ref": "#/$defs/code-find"
+    },
+    {
+      "$ref": "#/$defs/code-move"
+    },
+    {
+      "$ref": "#/$defs/code-pull-up"
+    },
+    {
+      "$ref": "#/$defs/code-query"
+    },
+    {
+      "$ref": "#/$defs/code-read"
+    },
+    {
+      "$ref": "#/$defs/code-rename"
+    },
+    {
+      "$ref": "#/$defs/code-signature"
+    },
+    {
+      "$ref": "#/$defs/code-usages"
+    },
+    {
+      "$ref": "#/$defs/config"
+    },
+    {
+      "$ref": "#/$defs/config-error"
+    },
+    {
+      "$ref": "#/$defs/daemon-service"
+    },
+    {
+      "$ref": "#/$defs/daemon-status"
+    },
+    {
+      "$ref": "#/$defs/deps-edit"
+    },
+    {
+      "$ref": "#/$defs/deps-member"
+    },
+    {
+      "$ref": "#/$defs/deps-update"
+    },
+    {
+      "$ref": "#/$defs/diagnostic"
+    },
+    {
+      "$ref": "#/$defs/doctor-check"
+    },
+    {
+      "$ref": "#/$defs/download"
+    },
+    {
+      "$ref": "#/$defs/env"
+    },
+    {
+      "$ref": "#/$defs/error"
+    },
+    {
+      "$ref": "#/$defs/explain"
+    },
+    {
+      "$ref": "#/$defs/explain-step"
+    },
+    {
+      "$ref": "#/$defs/export"
+    },
+    {
+      "$ref": "#/$defs/flaky"
+    },
+    {
+      "$ref": "#/$defs/flaky-issue"
+    },
+    {
+      "$ref": "#/$defs/flaky-released"
+    },
+    {
+      "$ref": "#/$defs/form-release"
+    },
+    {
+      "$ref": "#/$defs/form-update"
+    },
+    {
+      "$ref": "#/$defs/graph-anchor"
+    },
+    {
+      "$ref": "#/$defs/graph-decl"
+    },
+    {
+      "$ref": "#/$defs/graph-dependent"
+    },
+    {
+      "$ref": "#/$defs/graph-find"
+    },
+    {
+      "$ref": "#/$defs/graph-impact"
+    },
+    {
+      "$ref": "#/$defs/graph-outline"
+    },
+    {
+      "$ref": "#/$defs/graph-outline-row"
+    },
+    {
+      "$ref": "#/$defs/graph-site"
+    },
+    {
+      "$ref": "#/$defs/graph-status"
+    },
+    {
+      "$ref": "#/$defs/graph-usages"
+    },
+    {
+      "$ref": "#/$defs/group-finish"
+    },
+    {
+      "$ref": "#/$defs/group-member"
+    },
+    {
+      "$ref": "#/$defs/group-skip"
+    },
+    {
+      "$ref": "#/$defs/hint"
+    },
+    {
+      "$ref": "#/$defs/history-entry"
+    },
+    {
+      "$ref": "#/$defs/history-record"
+    },
+    {
+      "$ref": "#/$defs/ide"
+    },
+    {
+      "$ref": "#/$defs/import"
+    },
+    {
+      "$ref": "#/$defs/job"
+    },
+    {
+      "$ref": "#/$defs/job-finished"
+    },
+    {
+      "$ref": "#/$defs/lint"
+    },
+    {
+      "$ref": "#/$defs/login"
+    },
+    {
+      "$ref": "#/$defs/logout"
+    },
+    {
+      "$ref": "#/$defs/message"
+    },
+    {
+      "$ref": "#/$defs/new"
+    },
+    {
+      "$ref": "#/$defs/pack"
+    },
+    {
+      "$ref": "#/$defs/pack-install"
+    },
+    {
+      "$ref": "#/$defs/release"
+    },
+    {
+      "$ref": "#/$defs/run"
+    },
+    {
+      "$ref": "#/$defs/self"
+    },
+    {
+      "$ref": "#/$defs/self-check"
+    },
+    {
+      "$ref": "#/$defs/self-rollback"
+    },
+    {
+      "$ref": "#/$defs/self-update"
+    },
+    {
+      "$ref": "#/$defs/self-updated"
+    },
+    {
+      "$ref": "#/$defs/skill"
+    },
+    {
+      "$ref": "#/$defs/slowest"
+    },
+    {
+      "$ref": "#/$defs/slowest-step"
+    },
+    {
+      "$ref": "#/$defs/slowest-tests"
+    },
+    {
+      "$ref": "#/$defs/stats"
+    },
+    {
+      "$ref": "#/$defs/stats-project"
+    },
+    {
+      "$ref": "#/$defs/storage-usage"
+    },
+    {
+      "$ref": "#/$defs/storage-usage-total"
+    },
+    {
+      "$ref": "#/$defs/sync"
+    },
+    {
+      "$ref": "#/$defs/task"
+    },
+    {
+      "$ref": "#/$defs/task-inspect"
+    },
+    {
+      "$ref": "#/$defs/templates"
+    },
+    {
+      "$ref": "#/$defs/tool"
+    },
+    {
+      "$ref": "#/$defs/toolchain"
+    },
+    {
+      "$ref": "#/$defs/toolchain-note"
+    },
+    {
+      "$ref": "#/$defs/toolchain-pin"
+    },
+    {
+      "$ref": "#/$defs/toolchain-refused"
+    },
+    {
+      "$ref": "#/$defs/trust"
+    },
+    {
+      "$ref": "#/$defs/verify"
+    },
+    {
+      "$ref": "#/$defs/verify-output"
+    },
+    {
+      "$ref": "#/$defs/version-removed"
+    },
+    {
+      "$ref": "#/$defs/warning"
+    },
+    {
+      "$ref": "#/$defs/web"
+    }
+  ],
+  "description": "Each line of `jk -O jsonl` is one JSON object with schema, ts and type first. A line of a job is the job's event as the daemon sent it (JobEventLine); every other line is a record of the client's own, defined here under its type. Written from the client's Go types by cmd/jk's TestClientOutputSchema (-update-client-output); not a message of the protocol. A reader skips a type it does not know.",
+  "title": "jk -O jsonl: the lines a client prints"
+}
