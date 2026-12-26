@@ -1587,6 +1587,9 @@ type CollectParams struct {
 	Member  string   `json:"member"`
 	Format  string   `json:"format,omitempty"`
 	Reports []string `json:"reports"`
+	// Failed says the run that wrote the reports failed (a non-zero exit, say): it is no pass,
+	// whatever its reports show. Never set for a stored result's.
+	Failed bool `json:"failed,omitempty"`
 }
 
 // CollectResult is native reports translated into the neutral model.

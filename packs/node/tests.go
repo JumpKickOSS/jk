@@ -382,7 +382,7 @@ func (m *member) selector(root, runner, file, cs string) *protocol.TestSelector 
 }
 
 // pendingPass is a planned test action's source snapshot, recorded as the member's last pass
-// when its run's results show no failure.
+// when its run passes.
 type pendingPass struct {
 	file    string // the state file
 	snap    snapshot
@@ -650,8 +650,9 @@ func excluded(rel string, globs []string) bool {
 	return false
 }
 
-// collect answers test/collect: the reports in the neutral model; when the run shows no
-// failure, its snapshot becomes the member's last pass.
+// collect answers test/collect: the reports in the neutral model; when the run passed
+// (it exited 0 and its reports show no failure: a coverage threshold not met, or a crash after the
+// report, leaves only passing cases), its snapshot becomes the member's last pass.
 func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.CollectResult, error) {
 	p.mu.Lock()
 	label, dir := in.Member, ""
@@ -692,7 +693,7 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	case related && !pending:
 		res.Uncacheable = "its tests were planned again while the related ones ran"
 	}
-	if pending && written && (passed(res) || p.ranNone(res, in.Reports, pp)) {
+	if pending && written && !in.Failed && (passed(res) || p.ranNone(res, in.Reports, pp)) {
 		// A related run carries the last pass's other files over; so does its replay from jk's
 		// cache (the same reports), which the next build with nothing changed answers with.
 		report := reportDigest(in.Reports)
