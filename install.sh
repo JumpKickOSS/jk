@@ -118,7 +118,10 @@ main() {
 
   tmp="$(mktemp -d "${TMPDIR:-/var/tmp}/jk-install.XXXXXX")"
   part=""
-  trap 'rm -rf "$tmp" ${part:+"$part"}' EXIT INT TERM
+  trap 'rm -rf "$tmp" ${part:+"$part"}' EXIT
+  # A signal ends the install (and cleans up, by the trap above); it does not go on to the next step.
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   # sshpub KEY: an OpenSSH ssh-ed25519 line for a base64 raw 32-byte key, or failure.
   # The wire form is string "ssh-ed25519" || string <32 bytes>, then base64. 51 bytes encode to
