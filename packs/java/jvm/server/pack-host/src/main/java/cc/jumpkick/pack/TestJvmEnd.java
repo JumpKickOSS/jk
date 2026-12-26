@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -51,11 +52,20 @@ final class TestJvmEnd {
 
     private static final String OOME = "java.lang.OutOfMemoryError";
 
+    private static final String UNCAUGHT = "Exception in thread \"main\" ";
+    private static final String RUNNER = "jk-test-runner: ";
+
+    /** The runner's header for an error: its class name, then its message. */
+    private static final Pattern RUNNER_SAID = Pattern.compile(RUNNER + "[\\w$]+(\\.[\\w$]+)+(: |$)");
+
     /** What HotSpot's report named; null when it printed none. */
     private @Nullable String reported;
 
     /** The message of the JVM's death by OutOfMemoryError: "" for none (starved); null when it said no such death. */
     private @Nullable String died;
+
+    /** What the JVM said it died of when that was no lack of memory ({@link #deathLine}); null when it said nothing. */
+    private @Nullable String deathLine;
 
     /** One line the JVM printed outside the protocol (stdout or stderr: the pumps call this at once). */
     synchronized void line(String line) {
@@ -63,9 +73,29 @@ final class TestJvmEnd {
             reported = line.substring(REPORTED.length()).strip();
             return;
         }
+        if (deathLine == null) deathLine = deathLine(line);
         String message = deathMessage(line);
         // The first death that names its cause; a starved one after it names nothing more.
         if (message != null && (died == null || died.isEmpty())) died = message;
+    }
+
+    /**
+     * What {@code line} says the JVM's runner ended by, when it is such a line and names no lack of memory
+     * (which {@link #kind} reads): an error no one caught on the main thread, or the runner's own line for
+     * one it caught (a service file on the tests' class path that names a class not there, a launcher that does not link). An error on
+     * any other thread is the tests' business and ends nothing.
+     */
+    static @Nullable String deathLine(String line) {
+        if (deathMessage(line) != null) return null;
+        if (line.startsWith(UNCAUGHT)) return line.substring(UNCAUGHT.length()).strip();
+        return RUNNER_SAID.matcher(line).lookingAt()
+                ? line.substring(RUNNER.length()).strip()
+                : null;
+    }
+
+    /** {@link #deathLine} as the end of a sentence; "" when the JVM said nothing of its end. */
+    synchronized String cause() {
+        return deathLine == null ? "" : ": " + deathLine;
     }
 
     /**

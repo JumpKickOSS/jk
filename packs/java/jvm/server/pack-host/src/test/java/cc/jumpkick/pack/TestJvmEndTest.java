@@ -184,4 +184,45 @@ class TestJvmEndTest {
                         .kind(false))
                 .isEqualTo(Kind.NONE);
     }
+
+    /**
+     * A service file that names a class not there ends the JVM before its first case: in the runner's
+     * lookup of its own plugin uncaught, in the launcher's by the runner's word. Either line names the
+     * service and the class, and the trace after it is longer than the lines a run keeps.
+     */
+    @Test
+    void aBrokenServiceFileIsNamed() {
+        String gone = "java.util.ServiceConfigurationError: org.junit.platform.launcher.TestExecutionListener:"
+                + " Provider gone.Gone not found";
+        for (String header : List.of("Exception in thread \"main\" " + gone, "jk-test-runner: " + gone)) {
+            TestJvmEnd end = new TestJvmEnd();
+            LastLines last = new LastLines();
+            for (String line : List.of("a line of the tests", header)) {
+                end.line(line);
+                last.add(line);
+            }
+            for (int i = 0; i < 20; i++) {
+                end.line("\tat java.base/java.util.ServiceLoader.fail(ServiceLoader.java:" + i + ")");
+                last.add("\tat java.base/java.util.ServiceLoader.fail(ServiceLoader.java:" + i + ")");
+            }
+            assertThat(end.cause()).isEqualTo(": " + gone);
+            assertThat(end.kind(false)).isEqualTo(Kind.NONE);
+            assertThat(last.said()).isEqualTo(": " + gone);
+        }
+    }
+
+    /** A test's own thread that died, the runner's other lines and a memory death are no such cause. */
+    @Test
+    void whatEndsNoJvmIsNoCause() {
+        assertThat(ended(
+                                "Exception in thread \"pool-1-thread-1\" java.lang.IllegalStateException: a test's",
+                                "jk-test-runner: ignoring unknown command: PING",
+                                "Exception in thread \"main\" java.lang.OutOfMemoryError: Metaspace")
+                        .cause())
+                .isEmpty();
+        LastLines last = new LastLines();
+        assertThat(last.said()).isEmpty();
+        for (int i = 1; i <= 9; i++) last.add("line " + i);
+        assertThat(last.said()).startsWith(": line 2 | line 3").endsWith(" | line 9");
+    }
 }
