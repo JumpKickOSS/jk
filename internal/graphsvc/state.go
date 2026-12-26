@@ -396,6 +396,8 @@ type wsState struct {
 	envDropped map[string]bool
 	// reports are the build reports of exact facts read so far, by action and path (reports.go).
 	reports map[string]*reportRec
+	// outdated is when facts another build of their pack made were last dropped (View.Outdated).
+	outdated time.Time
 	// covered is coveredBy's index of their lines, nil until asked after one changed.
 	covered map[string][]string
 	// coldLinker: the linker was built for a background refresh, not a question; it is dropped
@@ -2144,6 +2146,7 @@ func (st *wsState) view() View {
 	if len(stale) > 0 {
 		notes = append(notes, staleNote(stale))
 	}
+	v.Outdated = st.outdated
 	if v.Unplanned = st.unplanned(); len(v.Unplanned) > 0 {
 		notes = append(notes, unplannedNote(v.Unplanned))
 	}
@@ -2164,7 +2167,7 @@ func (st *wsState) view() View {
 	}
 	v.rest = v.rest && len(v.Pending) > 0 && len(stale) == 0
 	v.AskAgain = askAgain(v.Passes)
-	v.exactTier, v.notes = len(dirs) > 0 || len(built) > 0, notes
+	v.exactTier, v.notes = len(dirs) > 0 || len(built) > 0 || len(v.Unplanned) > 0, notes
 	v.Note = strings.Join(append([]string{tierLine(v, v.exactTier, false)}, notes...), "; ")
 	return v
 }

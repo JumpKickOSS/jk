@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/secrets"
@@ -81,18 +82,104 @@ var daemonBuild = sync.OnceValue(func() string {
 	return hex.EncodeToString(hs.Sum(nil))
 })
 
-// PackBuild names the build of the code that answers for the registered pack name: jkd's binary for
-// one it hosts, else the files of the pack's directory, by their stamps. "" when it cannot be taken.
+// PackBuild names the build of the code that answers for the registered pack name, by content: the
+// digest of jkd's binary for one it hosts, else of the names and bytes of the files that identify
+// the pack (a pack built again to the same files, or the same release on another machine, is the
+// same build). While a host runs whose files moved since it started, it names the build the host
+// runs, not the one on disk. "" when it cannot be taken. The digests come from jkd's memo
+// (internal/filesum): a pack that did not change costs a stat per file.
 func (m *Manager) PackBuild(name string) string {
 	h, err := m.Host(name)
 	if err != nil {
 		return ""
 	}
 	if h.inproc != nil {
-		return daemonBuild()
+		return daemonSum()
 	}
+	if h.disk == nil {
+		return ""
+	}
+	p := h.live()
+	if p == nil {
+		return packSum(h.dir(), h.disk)
+	}
+	p.mu.Lock()
+	files, build := p.files, p.build
+	p.mu.Unlock()
+	if files != packStamp(p.dir, p.disk) {
+		if build == "" && files != "" {
+			return "moved:" + files // never named while its files stood: by what they were
+		}
+		return build
+	}
+	if build == "" {
+		build = packSum(p.dir, p.disk)
+		p.mu.Lock()
+		if p.files == files {
+			p.build = build
+		}
+		p.mu.Unlock()
+	}
+	return build
+}
+
+// daemonSum is the digest of the binary that runs, "" when it cannot be taken.
+var daemonSum = sync.OnceValue(func() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if r, err := osfile.EvalLinks(exe); err == nil {
+		exe = r
+	}
+	fi, err := os.Stat(exe)
+	if err != nil {
+		return ""
+	}
+	d, err := filesum.Sum(exe, fi)
+	if err != nil {
+		return ""
+	}
+	return d
+})
+
+// packSum digests the names (below dir) and contents of the files that identify the pack in dir;
+// "" when they cannot be taken.
+func packSum(dir string, disk *Descriptor) string {
 	hs := sha256.New()
-	if h.disk == nil || !stampPackFiles(hs, h.dir(), h.disk) {
+	ok := eachPackFile(dir, disk, func(root string) {
+		hs.Write([]byte(packRel(dir, root) + "\x00absent\x00"))
+	}, func(p string) error {
+		fi, err := os.Stat(p)
+		if err != nil {
+			return err
+		}
+		d, err := filesum.Sum(p, fi)
+		if err != nil {
+			return err
+		}
+		hs.Write([]byte(packRel(dir, p) + "\x00" + d + "\x00"))
+		return nil
+	})
+	if !ok {
+		return ""
+	}
+	return hex.EncodeToString(hs.Sum(nil))
+}
+
+func packRel(dir, p string) string {
+	rel, err := filepath.Rel(dir, p)
+	if err != nil {
+		return filepath.ToSlash(p)
+	}
+	return filepath.ToSlash(rel)
+}
+
+// packStamp digests the stamps of the files that identify the pack in dir; "" when they cannot be
+// taken.
+func packStamp(dir string, disk *Descriptor) string {
+	hs := sha256.New()
+	if disk == nil || !stampPackFiles(hs, dir, disk) {
 		return ""
 	}
 	return hex.EncodeToString(hs.Sum(nil))

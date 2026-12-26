@@ -52,8 +52,8 @@ func fileReport(action, dir string) Report {
 
 // fileReportKey is Workspace.ReportKey for one report file: a key naming the file and its content
 // (as a cache record's key changes with what the compile wrote), "" while it is not there.
-func fileReportKey(path string) func(action, output string) string {
-	return func(action, output string) string {
+func fileReportKey(path string) func(action, output, build string) string {
+	return func(action, output, build string) string {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return ""

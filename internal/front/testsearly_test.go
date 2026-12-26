@@ -29,7 +29,7 @@ func (b builtSource) Workspace(context.Context, string) (graphsvc.Workspace, err
 	return graphsvc.Workspace{Root: b.root, Members: []graphsvc.Member{{Dir: "m", Packs: []string{"java"}}, {Dir: "n", Packs: []string{"java"}}},
 		Reports: []graphsvc.Report{{Action: "m:java:compile", Member: "m", Dir: filepath.Join(b.root, "m"), Pack: "java", Output: "graph"}},
 		// The build's record of the report: here the file the test wrote.
-		ReportKey: func(string, string) string { return "built" },
+		ReportKey: func(string, string, string) string { return "built" },
 		OpenReport: func(context.Context, string) (io.ReadCloser, time.Time, error) {
 			fi, err := os.Stat(report)
 			if err != nil {
@@ -132,7 +132,7 @@ func TestTestsCompileDuringTheFirstIndex(t *testing.T) {
 	if !strings.Contains(log.String(), "background test compile started during the first index") {
 		t.Fatalf("the compile did not start during the index; log:\n%s", log.String())
 	}
-	if !strings.Contains(v.Note, "jkd started compiling 1 member no build here compiled yet and the tests of 1 more in the background (") ||
+	if !strings.Contains(v.Note, "jkd started compiling 1 member this jk has not compiled yet and the tests of 1 more in the background (") ||
 		!strings.Contains(v.Note, "to make 2 files exact; ask again in a minute.") {
 		t.Errorf("note %q", v.Note)
 	}

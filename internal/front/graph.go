@@ -60,6 +60,7 @@ func (g *graphs) view(ctx context.Context, dir string, env map[string]string) (g
 	}
 	v, line := g.fresh.bring(ctx, v, func() (graphsvc.View, error) { return g.svc.Answer(graphsvc.WithEnv(ctx, env), dir) })
 	v.AddNote(line)
+	g.tests.outdated(v.Root, v.Outdated)
 	v.AddNote(g.tests.ensureFor(v.Root, v.Uncompiled, v.Unplanned, func() []string { return touchedMembers(ctx, v) }))
 	v.AddNote(g.tests.failedOver(v.Root, v.Unwritten))
 	return v, nil
@@ -222,7 +223,7 @@ func memberStatus(m graphsvc.MemberStatus) protocol.GraphMemberStatus {
 		p.Member = m.Dir
 		ms.Pass = &p
 	case m.Unplanned:
-		ms.Note = "not built here yet: a build of it gives its exact facts (a question that needs them compiles it in the background)"
+		ms.Note = "not built by this jk yet: a build of it gives its exact facts (a question that needs them compiles it in the background)"
 	case len(m.ExactPacks) == 0:
 		ms.Note = "no pack offers exact facts"
 	default:
