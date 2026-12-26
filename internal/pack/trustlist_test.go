@@ -12,6 +12,7 @@ import (
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/trust"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -127,5 +128,36 @@ func TestTrustPluginsIsJkdsCheckedRead(t *testing.T) {
 	}
 	if _, err := h2.last(t); err == nil {
 		t.Fatal("trust/plugins answered with no home")
+	}
+}
+
+// Who may write the plugin trust list is part of an answer that read it: a permission change alone,
+// which moves no byte, plans again, both when it opens the list to others and when it closes it.
+func TestATrustListsPermissionPlansAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a mode is no ACL: e2e's TestThirdPartyPlugin opens the list there")
+	}
+	defer setRacyWindow(0)()
+	state := t.TempDir()
+	if err := os.Chmod(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	list := filepath.Join(state, trust.PluginsFileName)
+	if err := os.WriteFile(list, []byte("plugins = []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, _ := planCacheWS(t, `{}`, withEnv("JK_TOY_READS="+list))
+	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	w.plan(lib)
+	for i, step := range []struct {
+		mode  os.FileMode
+		asked int
+	}{{0o600, 0}, {0o666, 1}, {0o666, 0}, {0o600, 1}, {0o600, 0}} {
+		if err := os.Chmod(list, step.mode); err != nil {
+			t.Fatal(err)
+		}
+		if p := w.plan(lib); p.Asked != step.asked {
+			t.Errorf("plan %d, the list %o: asked the host %d times, want %d", i+1, step.mode, p.Asked, step.asked)
+		}
 	}
 }

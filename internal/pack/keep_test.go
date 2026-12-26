@@ -15,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/secrets"
+	"jumpkick.build/jk/internal/trust"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -301,8 +302,18 @@ func TestKeptStampsRoundTrip(t *testing.T) {
 	if err := os.WriteFile(f, []byte("a"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	list := filepath.Join(dir, trust.PluginsFileName) // a trust list others may write, on Unix
+	if err := os.WriteFile(list, []byte("plugins = []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(list, 0o666); err != nil {
+		t.Fatal(err)
+	}
 	s := newStampSet(time.Now(), "")
 	s.window = -1
+	if !s.addFile(list) || (runtime.GOOS != "windows" && s.files[list].untrusted == "") {
+		t.Fatalf("the trust list others may write: %+v", s.files[list])
+	}
 	if !s.addFile(f) || !s.addTree(dir) || !s.addFile(filepath.Join(dir, "absent")) {
 		t.Fatal("not stamped")
 	}

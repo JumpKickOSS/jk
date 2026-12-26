@@ -260,6 +260,8 @@ type keptFile struct {
 	Exists bool
 	Stamp  fstamp.Stamp
 	Digest cas.Digest
+	// Untrusted is fileStamp.untrusted.
+	Untrusted string
 }
 
 type keptDir struct {
@@ -495,7 +497,7 @@ func keptStampsOf(s *stampSet) *keptStamps {
 	}
 	for _, p := range slices.Sorted(maps.Keys(s.files)) {
 		f := s.files[p]
-		ks.Files = append(ks.Files, keptFile{Path: p, Exists: f.exists, Stamp: f.stamp, Digest: f.digest})
+		ks.Files = append(ks.Files, keptFile{Path: p, Exists: f.exists, Stamp: f.stamp, Digest: f.digest, Untrusted: f.untrusted})
 		win(f.stamp)
 	}
 	for _, p := range slices.Sorted(maps.Keys(s.dirs)) {
@@ -530,7 +532,7 @@ func (ks *keptStamps) set() *stampSet {
 		}
 	}
 	for _, f := range ks.Files {
-		s.files[f.Path] = fileStamp{exists: f.Exists, stamp: f.Stamp, digest: f.Digest}
+		s.files[f.Path] = fileStamp{exists: f.Exists, stamp: f.Stamp, digest: f.Digest, untrusted: f.Untrusted}
 	}
 	for _, d := range ks.Dirs {
 		s.dirs[d.Path] = dirStamp{exists: d.Exists, listed: d.Listed, exact: d.Exact, refused: d.Refused, stamp: d.Stamp, listing: d.Listing}

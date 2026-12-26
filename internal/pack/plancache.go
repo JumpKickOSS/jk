@@ -25,6 +25,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/phases"
+	"jumpkick.build/jk/internal/trust"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -732,6 +733,23 @@ type fileStamp struct {
 	exists bool
 	stamp  fstamp.Stamp
 	digest cas.Digest
+	// untrusted is why jkd refuses the file as a trust list ([trustRefusal]), "" for every other
+	// file and a list it takes.
+	untrusted string
+}
+
+// trustRefusal is why jkd would serve no entry of p, when p is a plugin trust list (trust/plugins),
+// and "" otherwise. An answer over the list depends on who may write it (owner, mode or ACL, its
+// directory's too on Windows) as much as on its bytes, and a permission alone moves neither the
+// bytes nor, for a directory's, the file's stamp: a check asks again each time.
+func trustRefusal(p string) string {
+	if filepath.Base(p) != trust.PluginsFileName {
+		return ""
+	}
+	if _, err := trust.LoadPlugins(filepath.Dir(p)); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 type dirStamp struct {
@@ -970,7 +988,7 @@ func (s *stampSet) addFile(p string) bool {
 	if err != nil {
 		return false
 	}
-	s.files[p] = fileStamp{exists: true, stamp: st, digest: dg}
+	s.files[p] = fileStamp{exists: true, stamp: st, digest: dg, untrusted: trustRefusal(p)}
 	return true
 }
 
@@ -1251,6 +1269,9 @@ func (s *stampSet) moved() string {
 		if errors.Is(err, fs.ErrNotExist) != !f.exists {
 			return "file " + p + " appeared or went"
 		}
+		if err == nil && trustRefusal(p) != f.untrusted {
+			return "who may write the trust list " + p
+		}
 		if err == nil && f.exists && st != f.stamp {
 			if dg, _, err := cas.SumFile(p); err != nil || dg != f.digest {
 				return "file " + p
@@ -1317,7 +1338,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 			}
 			continue
 		}
-		if err != nil || !f.exists || fi.IsDir() {
+		if err != nil || !f.exists || fi.IsDir() || trustRefusal(p) != f.untrusted {
 			return false, nil
 		}
 		if st == f.stamp && !st.Racy(s.taken, s.win(st)) {
@@ -1328,7 +1349,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 			return false, nil
 		}
 		if !st.Racy(now, s.win(st)) {
-			renew().files[p] = fileStamp{exists: true, stamp: st, digest: dg}
+			renew().files[p] = fileStamp{exists: true, stamp: st, digest: dg, untrusted: f.untrusted}
 		}
 	}
 	for h, held := range s.holders {

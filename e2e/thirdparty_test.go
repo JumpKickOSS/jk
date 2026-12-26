@@ -229,18 +229,9 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 	// A trust list another account may write trusts nothing (JK-Q69V6): jkd, not the pack, checks
 	// it (mode on POSIX, ACL on Windows) and hands the pack only what a private list holds, so the
 	// member's next plan is refused naming the file and who may write it; made private again, the
-	// build runs. The manifest is rewritten so the member is planned again (a permission change
-	// moves neither the list's bytes nor its modification time).
+	// build runs. The permission alone plans the member again: no byte of any file changed.
 	trustList := filepath.Join(e.home, "state", "trusted-plugins.toml")
 	openToOthers(t, trustList)
-	replan := func() {
-		b, err := os.ReadFile(manifest)
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(t, manifest, string(b)+"\n")
-	}
-	replan()
 	r = e.jk(consumer, "build")
 	if out := r.stderr + r.stdout; r.code == 0 || !strings.Contains(out, "not trusted") || !strings.Contains(out, trustList) ||
 		!strings.Contains(out, othersPrincipal) || !strings.Contains(out, "jk trusts nothing") {
@@ -253,7 +244,6 @@ func TestJavaThirdPartyPlugin(t *testing.T) {
 		}
 	}
 	privateAgain(t, trustList)
-	replan()
 	if r := e.jk(consumer, "build"); r.code != 0 {
 		t.Fatalf("the trust list private again: %s", r)
 	}
