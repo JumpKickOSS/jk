@@ -42,11 +42,8 @@ func TestJavaQuietPassingBuild(t *testing.T) {
 		central.mu.Lock()
 		_, own := central.files[q.URL.Path]
 		central.mu.Unlock()
-		if rel, ok := strings.CutPrefix(q.URL.Path, "/maven2/"); ok && !own {
-			if p := filepath.Join(m2, filepath.FromSlash(rel)); !strings.Contains(rel, "..") && fileExists(p) {
-				http.ServeFile(w, q, p)
-				return
-			}
+		if rel, ok := strings.CutPrefix(q.URL.Path, "/maven2/"); ok && !own && !strings.Contains(rel, "..") && serveSeeded(w, q, m2, rel) {
+			return
 		}
 		inner.ServeHTTP(w, q)
 	})

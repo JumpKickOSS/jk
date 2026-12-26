@@ -6,7 +6,7 @@
   "discover": {
     "env": ["GOROOT"],
     "dirs": ["{{root}}/usr/local/go", "~/sdk/go*"],
-    "onPath": [{"name": "go"}]
+    "onPath": [{"name": "go", "up": 1}]
   },
   "inspect": {
     "markers": ["bin/go{exe}"],

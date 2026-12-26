@@ -262,8 +262,8 @@ type ToolchainDiscovery struct {
 type PathProbe struct {
 	Name string `json:"name"`
 	// Up is how many levels above the directory holding the resolved executable the home is:
-	// 1 (the default) for <home>/bin/x, 0 for <home>/x.
-	Up int `json:"up,omitempty"`
+	// 1 for <home>/bin/x, 0 for <home>/x.
+	Up int `json:"up"`
 }
 
 // ToolchainInspection says how to tell that a directory is a home and what it holds. The version
