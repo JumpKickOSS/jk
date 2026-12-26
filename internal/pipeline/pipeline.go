@@ -172,7 +172,7 @@ type Pipeline struct {
 // fingerprint changes), its pack manager, and the lock that serialises jobs on it.
 type wsEntry struct {
 	root string
-	run  wsRun // one job at a time per workspace: they share the output tree
+	run  *wsRun // one job at a time per workspace: they share the output tree
 
 	mu     sync.Mutex
 	w      *workspace.Workspace
@@ -683,8 +683,8 @@ func (p *Pipeline) retireManager(e *wsEntry, old *pack.Manager) {
 		_ = old.Shutdown(ctx)
 	}
 	started := p.goBackground(func() {
-		// Close ends the wait for another daemon's job on the workspace (p.bg); a job of this
-		// process holding it is the drain's to end.
+		// Close ends the wait (p.bg): the drain before it ended this daemon's jobs, or gave up on
+		// one that did not settle, whose manager is then shut down with the rest.
 		if e.run.Lock(p.bg, nil) == nil {
 			defer e.run.Unlock()
 		}

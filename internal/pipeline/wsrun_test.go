@@ -15,7 +15,7 @@ import (
 // a wait its context ends gives the workspace back; TryLock (clean, pin) is refused meanwhile.
 func TestWorkspaceRunAcrossDaemons(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "daemon", "workspaces", "w.lock")
-	a, b := &wsRun{path: path}, &wsRun{path: path}
+	a, b := newWSRun(path), newWSRun(path)
 	if err := a.Lock(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -28,10 +28,9 @@ func TestWorkspaceRunAcrossDaemons(t *testing.T) {
 	if err := b.Lock(ctx, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a wait its context ended: %v", err)
 	}
-	if !b.mu.TryLock() {
-		t.Fatal("a wait its context ended kept the workspace's mutex")
+	if len(b.held) != 0 {
+		t.Fatal("a wait its context ended kept the workspace")
 	}
-	b.mu.Unlock()
 
 	var said atomic.Int32
 	got := make(chan error, 1)
@@ -66,17 +65,51 @@ func TestWorkspaceRunAcrossDaemons(t *testing.T) {
 	a.Unlock()
 }
 
-// Without a lock file (none could be made) a job runs under the mutex alone.
+// A job waiting behind another job of the same daemon says so once, ends with its context (Ctrl-C's
+// job/cancel) while the other runs on, and leaves the workspace to the next (JK-715T7).
+func TestAJobQueuedOnItsWorkspaceIsCancelled(t *testing.T) {
+	r := newWSRun(filepath.Join(t.TempDir(), "w.lock"))
+	if err := r.Lock(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	notes := make(chan string, 4)
+	got := make(chan error, 1)
+	go func() { got <- r.Lock(ctx, func(s string) { notes <- s }) }()
+	if s := waitRecv(t, notes, "note of the waiting job"); s != thisDaemonsJob {
+		t.Errorf("note %q", s)
+	}
+	cancel()
+	if err := waitRecv(t, got, "end of the cancelled wait"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled wait: %v", err)
+	}
+	if len(notes) != 0 {
+		t.Errorf("said it waits again: %q", <-notes)
+	}
+	if r.TryLock() {
+		t.Fatal("the cancelled wait took the workspace from the running job")
+	}
+	next := make(chan error, 1)
+	go func() { next <- r.Lock(context.Background(), func(s string) { notes <- s }) }()
+	waitRecv(t, notes, "note of the next job")
+	r.Unlock()
+	if err := waitRecv(t, next, "the next job's turn"); err != nil {
+		t.Fatal(err)
+	}
+	r.Unlock()
+}
+
+// Without a lock file (none could be made) a job is serialised in its process alone.
 func TestWorkspaceRunWithoutLockFile(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"file": "x"})
 	file := filepath.Join(dir, "file")
-	r := &wsRun{path: filepath.Join(file, "under-a-file", "w.lock")}
+	r := newWSRun(filepath.Join(file, "under-a-file", "w.lock"))
 	if err := r.Lock(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if r.TryLock() {
-		t.Fatal("TryLock beside a held mutex")
+		t.Fatal("TryLock beside a running job")
 	}
 	r.Unlock()
 	if !r.TryLock() {
