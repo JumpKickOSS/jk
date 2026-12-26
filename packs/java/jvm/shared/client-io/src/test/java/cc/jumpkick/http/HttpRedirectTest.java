@@ -59,6 +59,17 @@ class HttpRedirectTest {
     }
 
     @Test
+    void a_cross_host_redirect_drops_the_session_token_of_a_signed_request() throws Exception {
+        elsewhere.serve("/cdn/s.jar", "bytes");
+        origin.redirect("/repo/s.jar", elsewhere.base().resolve("/cdn/s.jar"));
+
+        http().get(origin.base().resolve("/repo/s.jar"), Map.of("x-amz-security-token", "made-up"));
+
+        assertThat(elsewhere.headersFor("/cdn/s.jar")).get().satisfies(h -> assertThat(h.toString())
+                .doesNotContain("made-up"));
+    }
+
+    @Test
     void a_same_origin_redirect_keeps_the_authorization_header() throws Exception {
         origin.serve("/store/b.jar", "moved");
         origin.redirect("/repo/b.jar", origin.base().resolve("/store/b.jar"));

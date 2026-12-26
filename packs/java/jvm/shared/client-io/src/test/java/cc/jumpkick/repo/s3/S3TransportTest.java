@@ -23,7 +23,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.DigestInputStream;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -322,7 +324,7 @@ class S3TransportTest {
         });
         URI uri = URI.create("gs://bucket/large.jar");
         var config = new ObjectStoreConfig(null, endpoint.toString(), "GOOGAK", "secret", null);
-        var gcs = S3Transport.forGcs(new Http(), uri, config, new AwsCredentialChain(k -> null, dir), k -> null);
+        var gcs = S3Transport.forGcs(new Http(), config);
         assertThat(gcs.putFile(uri, file, "application/java-archive", RepoCredential.ANONYMOUS))
                 .isEqualTo(200);
         assertThat(request.get())
@@ -356,7 +358,7 @@ class S3TransportTest {
         });
         URI uri = URI.create("gs://bucket/maven-metadata.xml");
         var config = new ObjectStoreConfig(null, endpoint.toString(), "GOOGAK", "secret", null);
-        var gcs = S3Transport.forGcs(new Http(), uri, config, new AwsCredentialChain(k -> null, dir), k -> null);
+        var gcs = S3Transport.forGcs(new Http(), config);
         var previous = gcs.readRevision(uri, RepoCredential.ANONYMOUS);
         assertThat(previous).isPresent();
         assertThat(gcs.putRevision(uri, new byte[] {1}, "application/xml", RepoCredential.ANONYMOUS, previous))
@@ -378,19 +380,8 @@ class S3TransportTest {
             ex.getResponseBody().write(b);
             ex.close();
         });
-        // HMAC keys via the AWS env chain; AWS_ENDPOINT_URL points at our server.
-        var chain = new AwsCredentialChain(
-                k -> switch (k) {
-                    case "AWS_ACCESS_KEY_ID" -> "GOOGAK";
-                    case "AWS_SECRET_ACCESS_KEY" -> "googsk";
-                    default -> null;
-                },
-                Path.of("/nonexistent"));
         var gcs = S3Transport.forGcs(
-                new Http(),
-                URI.create("gs://gcs-bucket/maven/x.jar"),
-                chain,
-                k -> "AWS_ENDPOINT_URL".equals(k) ? endpoint.toString() : null);
+                new Http(), new ObjectStoreConfig(null, endpoint.toString(), "GOOGAK", "googsk", null));
 
         var body = gcs.fetch(URI.create("gs://gcs-bucket/maven/x.jar"), RepoCredential.ANONYMOUS);
         assertThat(body).isPresent();
@@ -411,11 +402,43 @@ class S3TransportTest {
         var cfg = new ObjectStoreConfig("eu-central-1", endpoint.toString(), "CFGAK", "cfgsk", null);
         // Empty chain + empty env: config must supply region/endpoint/creds.
         var chain = new AwsCredentialChain(k -> null, Path.of("/nonexistent"));
-        S3Transport t = S3Transport.forS3(new Http(), URI.create("s3://cfg-bucket/x.jar"), cfg, chain, k -> null);
+        S3Transport t = S3Transport.forS3(new Http(), cfg, chain, k -> null);
 
         assertThat(t.fetch(URI.create("s3://cfg-bucket/x.jar"), RepoCredential.ANONYMOUS))
                 .isPresent();
         assertThat(auth.get()).contains("Credential=CFGAK/").contains("/eu-central-1/s3/aws4_request");
+    }
+
+    /**
+     * A project names the endpoint of its own table, so this machine's keys are not sent there; they sign
+     * what goes to the endpoint the shell names, and never a request to Google's store.
+     */
+    @Test
+    void this_machines_keys_go_only_where_its_shell_says() throws Exception {
+        var seen = new ArrayList<Map<String, List<String>>>();
+        server.createContext("/b/x.jar", ex -> {
+            seen.add(Map.copyOf(ex.getRequestHeaders()));
+            ex.sendResponseHeaders(404, -1);
+            ex.close();
+        });
+        var chain = new AwsCredentialChain(
+                Map.of("AWS_ACCESS_KEY_ID", "AMBIENTAK", "AWS_SECRET_ACCESS_KEY", "made-up", "AWS_SESSION_TOKEN", "sts")
+                        ::get,
+                Path.of("/nonexistent"));
+        var named = new ObjectStoreConfig(null, endpoint.toString(), null, null, null);
+        URI object = URI.create("s3://b/x.jar");
+        S3Transport.forS3(new Http(), named, chain, k -> null).fetch(object, RepoCredential.ANONYMOUS);
+        S3Transport.forGcs(new Http(), named).fetch(URI.create("gs://b/x.jar"), RepoCredential.ANONYMOUS);
+        S3Transport.forS3(
+                        new Http(),
+                        ObjectStoreConfig.EMPTY,
+                        chain,
+                        Map.of("AWS_ENDPOINT_URL", endpoint.toString())::get)
+                .fetch(object, RepoCredential.ANONYMOUS);
+
+        assertThat(seen).hasSize(3);
+        assertThat(seen.subList(0, 2)).allSatisfy(h -> assertThat(h.toString()).doesNotContain("AMBIENTAK", "sts"));
+        assertThat(seen.get(2).toString()).contains("Credential=AMBIENTAK/");
     }
 
     @Test
