@@ -86,7 +86,7 @@ public final class PluginBuild {
             throws IOException, InterruptedException {
         Map<String, Path> out = new LinkedHashMap<>();
         List<PluginContributions.PackagerDep> deps =
-                PluginContributions.packagerDependencies(project, moduleDir, lock.platformPins());
+                PluginContributions.packagerDependencies(project, moduleDir, lock.versionPins());
         if (deps.isEmpty()) return out;
         for (PluginContributions.PackagerDep dep : deps) {
             out.put(

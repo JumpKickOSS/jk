@@ -16,20 +16,20 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The grails-jar packager body, driven over a fake {@link PackageIo} and asserted by reading the
  * jar it wrote. Grails ships a Boot-launcher jar, so it must record the resolved Boot line it
- * was built against, never the {@code boot-version} schema selector.
+ * was built against.
  */
 class GrailsPluginTest {
 
     @Test
     void the_manifest_records_the_resolved_boot_version_and_the_grails_line(@TempDir Path tmp) throws Exception {
-        FakeBuildIo io = fake(tmp, Map.of("version", "8.0.0", "boot-version", "4"));
+        FakeBuildIo io = fake(tmp, Map.of("version", "8.0.0"));
 
         GrailsPlugin.produceJar(io);
 
         try (JarFile jar = new JarFile(io.artifactPath().toFile())) {
             Attributes attrs = jar.getManifest().getMainAttributes();
             assertThat(attrs.getValue("Spring-Boot-Version"))
-                    .as("the Boot version the closure resolved to, not the boot-version selector")
+                    .as("the Boot version the closure resolved to")
                     .isEqualTo("4.1.2");
             assertThat(attrs.getValue("Grails-Version")).isEqualTo("8.0.0");
             assertThat(attrs.getValue("Main-Class")).isEqualTo("org.springframework.boot.loader.launch.JarLauncher");

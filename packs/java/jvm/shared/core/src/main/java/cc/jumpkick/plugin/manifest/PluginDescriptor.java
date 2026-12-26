@@ -375,9 +375,16 @@ public record PluginDescriptor(
         }
     }
 
-    /** Extra packager artifact (fetch-only; not on the project graph). */
+    /**
+     * Extra packager artifact (fetch-only; not on the project graph). With {@code versionOf}, a
+     * {@code group:artifact} of the project's own graph, {@code coordinate} writes no version: the
+     * artifact is the one released with what the lock resolved that module to.
+     */
     public record PackagerDependency(
-            String artifact, String coordinate, @Nullable Condition when) {}
+            String artifact,
+            String coordinate,
+            @Nullable String versionOf,
+            @Nullable Condition when) {}
 
     /**
      * One tool artifact entry — the shape of both {@code [[contribute.step-dependency]]} and

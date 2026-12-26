@@ -612,7 +612,12 @@ public final class PluginDescriptors {
                         where + ": classpath-has cannot gate a packager-dependency (fetch decisions"
                                 + " precede packaging classpath evaluation)");
             }
-            packagerDeps.add(new PluginDescriptor.PackagerDependency(artifact, coordinate, when));
+            String versionOf = t.getString("version-of");
+            if ((versionOf == null ? 3 : 2) != coordinate.split(":").length) {
+                throw new JkBuildParseException(where + ": `coordinate` is group:artifact:version, or group:artifact"
+                        + " with `version-of`; got " + coordinate);
+            }
+            packagerDeps.add(new PluginDescriptor.PackagerDependency(artifact, coordinate, versionOf, when));
         }
         return packagerDeps;
     }
