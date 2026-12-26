@@ -22,7 +22,7 @@ mkdir "$work/$version"
 get SHA256SUMS
 get SHA256SUMS.sig
 while read -r _ name; do get "$name"; done < "$work/$version/SHA256SUMS"
-keys=$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' "$root/install.sh" | tr ' ' ',')
+keys=$("$root/scripts/release/keys.sh" --builtin)
 (cd "$root" && go run ./internal/release/cmd/jk-dist verify -site "$work" -version "$version" -keys "$keys")
 { sed -n '/^#/p' "$pins"; cat "$work/$version/SHA256SUMS"; } > "$work/pins"
 cp "$work/pins" "$pins"

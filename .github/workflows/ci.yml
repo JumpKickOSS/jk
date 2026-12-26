@@ -85,24 +85,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/jdk
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
+      - uses: ./.github/actions/build-home
         id: home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
       - name: Guard
         shell: bash
         env:
@@ -122,15 +106,10 @@ jobs:
       # evicted cache): the daily java-tests job keeps the home fresh, and a push saving a GiB each
       # time would evict everything else.
       - name: Save the build home
-        if: always() && github.event_name == 'push' && steps.home.outputs.cache-matched-key == ''
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && github.event_name == 'push' && steps.home.outputs.restored == ''
+        uses: ./.github/actions/build-home
         with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: ${{ steps.home.outputs.cache-primary-key }}
+          save: ${{ steps.home.outputs.key }}
 
   # The dashboard (web/), built, linted and tested by the pinned jk (scripts/ci/gate.sh web), then
   # compiled into a jk whose tests read it and open it in a browser.
@@ -245,23 +224,7 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/jdk
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # Built from packs/java/jvm by the released jk packs/java/build-jk.sha256 pins, downloaded into
       # a private build home: no installed jk.
       - name: Assemble the Java pack
@@ -311,23 +274,7 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/jdk
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # Built from packs/java/jvm by the released jk packs/java/build-jk.sha256 pins, downloaded into
       # a private build home: no installed jk.
       - name: Assemble the Java pack
@@ -412,24 +359,10 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/jdk
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
+      - uses: ./.github/actions/build-home
         id: home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}-${{ github.run_id }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+          suffix: -${{ github.run_id }}
       - name: The pack's Java suite
         shell: bash
         env:
@@ -449,14 +382,9 @@ jobs:
           retention-days: 7
       - name: Save the build home
         if: always()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/build-home
         with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: ${{ steps.home.outputs.cache-primary-key }}
+          save: ${{ steps.home.outputs.key }}
 
   slow:
     name: slow tests (${{ matrix.part }})
@@ -570,23 +498,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the Java pack
         run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
       # there jkd fetches from Maven Central.
@@ -630,23 +542,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the Java pack
         run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
       # there jkd fetches from Maven Central. --templates fills the home's Maven repository, which
@@ -713,23 +609,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the Java pack
         run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
       # there jkd fetches from Maven Central.

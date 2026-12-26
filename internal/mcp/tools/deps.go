@@ -81,7 +81,7 @@ func (s *Set) depsTool() mcp.Tool {
 // verdict (a lock job with lock's fields); a refusal or a failed lock is isError.
 func (s *Set) afterEdit(ctx context.Context, c *mcp.Call, refusal string, notes []string, changed, preview bool, lock JobSpec) (mcp.Result, error) {
 	if refusal != "" {
-		return mcp.ErrorText(withNewline(refusal)), nil
+		return mcp.ErrorText(mcp.WithNewline(refusal)), nil
 	}
 	head := "unchanged"
 	switch {
@@ -150,7 +150,7 @@ func (s *Set) whyTool() mcp.Tool {
 		if err != nil {
 			return failed(err)
 		}
-		return mcp.Text(withNewline(capLines(text, whyLines, ""))), nil
+		return mcp.Text(mcp.WithNewline(capLines(text, whyLines, ""))), nil
 	}}
 }
 
@@ -251,7 +251,7 @@ func (s *Set) graphTool() mcp.Tool {
 		if len(lines) == 0 {
 			return mcp.Text("no dependencies\n"), nil
 		}
-		return mcp.Text(withNewline(capLines(strings.Join(lines, "\n"), graphLines, "pass members, or why(package=…) for one"))), nil
+		return mcp.Text(mcp.WithNewline(capLines(strings.Join(lines, "\n"), graphLines, "pass members, or why(package=…) for one"))), nil
 	}}
 }
 

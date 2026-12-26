@@ -443,7 +443,8 @@ jobs:
           JK_RELEASE_KEYS: ${{ vars.JK_RELEASE_KEYS }}
         run: |
           set -euo pipefail
-          export JK_RELEASE_KEYS="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
+          JK_RELEASE_KEYS=$(scripts/release/keys.sh)
+          export JK_RELEASE_KEYS
           go run ./internal/release/cmd/jk-dist verify -site "$RUNNER_TEMP/site" -version "$VERSION"
           go run ./internal/release/cmd/jk-dist verify -site "$RUNNER_TEMP/site"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

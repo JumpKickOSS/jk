@@ -154,7 +154,7 @@ func (s *Set) usagesTool() mcp.Tool {
 		text, cov := usagesText(v, address, c.Flag("transitive"), c.Count("max_hops", defaultMaxHops, 1, 50), usagesBudget(c), callform.Of(ctx))
 		if p, ok := strings.CutPrefix(address, "file:"); ok && v.Stale != nil {
 			if lead := v.Stale(lineSuffix().ReplaceAllString(p, "")); lead != "" {
-				text = withNewline(lead) + text
+				text = mcp.WithNewline(lead) + text
 			}
 		}
 		return withNote(text, v, cov), nil
@@ -706,7 +706,7 @@ func sourceLines(root, rel string, from, to int) (shown, error) {
 		return sh, errors.New("the graph names no workspace root to read sources from")
 	}
 	clean := filepath.Clean(filepath.FromSlash(rel))
-	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+	if !filepath.IsLocal(clean) {
 		return sh, fmt.Errorf("%s is outside the workspace", rel)
 	}
 	f, err := os.Open(filepath.Join(root, clean))
@@ -953,7 +953,7 @@ func (s *Set) refactorTool(spec mcp.Spec, op string, fields func(c *mcp.Call) (R
 		if s.refac.Available(op) {
 			res, err := s.refac.Refactor(ctx, req)
 			if err == nil {
-				text := withNewline(res.Text)
+				text := mcp.WithNewline(res.Text)
 				if held := heldSHAs(c, res.Root, res.Files); !res.IsError {
 					if line, _ := shaLine("new_sha", res.Root, held); line != "" {
 						text += line + "\n"

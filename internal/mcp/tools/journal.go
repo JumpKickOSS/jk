@@ -60,7 +60,7 @@ func (s *Set) diagnosticsTool() mcp.Tool {
 		if strings.TrimSpace(text) == "" {
 			text = "0 diagnostics\n"
 		}
-		return mcp.Text(withNewline(text)), nil
+		return mcp.Text(mcp.WithNewline(text)), nil
 	}}
 }
 
