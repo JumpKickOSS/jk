@@ -209,13 +209,21 @@ public final class PackWorkerMain {
         return "test".equals(J.str(J.map(params, "spec"), "op", ""));
     }
 
+    /** The answer for an execution cancelled before it began. */
+    private static Map<String, Object> cancelledResult(Exec x) {
+        return J.obj("exec", x.exec, "status", "cancelled", "exitCode", 130, "outputs", List.of());
+    }
+
     private Map<String, Object> execute(Map<String, Object> p, Rpc.Call call) throws Exception {
         inflight.incrementAndGet();
         started.incrementAndGet();
         Exec x = new Exec(rpc, J.str(p, "exec", ""), p);
         x.cancel = () -> call.cancelled;
         Outcome o;
-        try (KeyedLocks.Held held = ACTIONS.hold(x.key())) {
+        // An action already running here (a job cancelled and started again) is waited for, no
+        // longer than this job wants it.
+        try (KeyedLocks.Held held = ACTIONS.holdUnless(x.key(), x::cancelled)) {
+            if (held == null) return cancelledResult(x);
             Map<String, Object> spec = J.map(p, "spec");
             String op = J.str(spec, "op", "");
             HostSettle.begin(op);

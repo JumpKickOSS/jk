@@ -14,7 +14,7 @@ import java.util.Set;
  * <p>{@code require} and {@code optional} name variables taken from the shell running {@code jk};
  * a required one that is unset fails the module before anything compiles. {@code vars} sets
  * literal values. {@code inherit = true} hands every worker, the compiler included, the caller's
- * whole environment. The declared names' values key the module's suite.
+ * whole environment. The declared names' values key the module's suite and its build-logic scripts.
  *
  * <p>A test JVM sees the caller's whole environment besides: each variable it looks up is fetched
  * from the shell running {@code jk} when it is first read, and the suite is keyed on what it read

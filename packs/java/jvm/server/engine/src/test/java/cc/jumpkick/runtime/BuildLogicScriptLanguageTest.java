@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.engine.plugin.WorkerEnv;
 import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,7 +44,12 @@ class BuildLogicScriptLanguageTest {
         Thread build = new Thread(() -> {
             try {
                 BuildLogicGroovyHost.evaluate(
-                        script, project, out, cancelled::get, () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
+                        script,
+                        project,
+                        out,
+                        WorkerEnv.strict().environment(),
+                        cancelled::get,
+                        () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
             } catch (Throwable t) {
                 outcome.set(t);
             }
@@ -93,6 +99,11 @@ class BuildLogicScriptLanguageTest {
     private static void evaluate(Path dir, String body, Path out) throws Exception {
         Path script = Files.writeString(dir.resolve("after-resources.groovy"), body);
         BuildLogicGroovyHost.evaluate(
-                script, dir, out, () -> false, () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
+                script,
+                dir,
+                out,
+                WorkerEnv.strict().environment(),
+                () -> false,
+                () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
     }
 }

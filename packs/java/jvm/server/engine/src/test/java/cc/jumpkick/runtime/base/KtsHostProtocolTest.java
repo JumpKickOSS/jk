@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.engine.plugin.HostPressure;
 import cc.jumpkick.engine.plugin.PluginProcess;
 import cc.jumpkick.engine.plugin.WorkerCommands;
+import cc.jumpkick.engine.plugin.WorkerEnv;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -83,7 +84,7 @@ class KtsHostProtocolTest {
         AtomicReference<Throwable> outcome = new AtomicReference<>();
         Thread request = new Thread(() -> {
             try {
-                KtsSession.run(slow, project, outA, () -> false);
+                KtsSession.run(slow, project, outA, WorkerEnv.strict().environment(), () -> false, waits -> {});
             } catch (Throwable t) {
                 outcome.set(t);
             }
@@ -130,7 +131,7 @@ class KtsHostProtocolTest {
         Path outA = Files.createDirectories(dir.resolve("a"));
         Path outB = Files.createDirectories(dir.resolve("b"));
 
-        ProcessBuilder pb = KtsSession.hostProcess();
+        ProcessBuilder pb = KtsSession.hostProcess(WorkerEnv.strict().environment());
         try (WorkerCommands toHost = WorkerCommands.open()) {
             toHost.attach(pb);
             Process host = pb.start();
@@ -196,10 +197,10 @@ class KtsHostProtocolTest {
         Path project = Files.createDirectories(dir.resolve("p"));
         Path out = Files.createDirectories(dir.resolve("out"));
 
-        KtsSession.run(reads, project, out, () -> false);
+        KtsSession.run(reads, project, out, WorkerEnv.strict().environment(), () -> false, waits -> {});
         long pid = KtsSession.hostPid();
-        KtsSession.run(forks, project, out, () -> false);
-        KtsSession.run(quick, project, out, () -> false);
+        KtsSession.run(forks, project, out, WorkerEnv.strict().environment(), () -> false, waits -> {});
+        KtsSession.run(quick, project, out, WorkerEnv.strict().environment(), () -> false, waits -> {});
 
         assertThat(out.resolve("read.txt")).as("System.in was at its end").hasContent("0");
         assertThat(out.resolve("child.txt"))

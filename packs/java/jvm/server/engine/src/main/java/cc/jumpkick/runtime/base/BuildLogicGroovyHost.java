@@ -9,6 +9,7 @@ import cc.jumpkick.engine.plugin.PluginProcess;
 import cc.jumpkick.engine.plugin.WorkerAotCache;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.CacheTree;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
@@ -31,6 +32,7 @@ import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -74,19 +76,27 @@ public final class BuildLogicGroovyHost {
     /** How often a run looks at its step's cancel probe while the child evaluates. */
     private static final long CANCEL_POLL_MS = 50;
 
+    /** How long the output of a script that ended may take to end too. */
+    private static final long OUTPUT_GRACE_MS = 2_000;
+
     private BuildLogicGroovyHost() {}
 
     /**
      * Run one script, returning its captured stdout/stderr. See {@link BuildLogicKtsHost#evaluate}.
-     * The child is killed when {@code cancelled} — the owning step's probe, covering a sibling
+     * The child, whose whole environment is {@code env}, is killed when {@code cancelled} — the owning step's probe, covering a sibling
      * step's failure as well as Ctrl-C — flips while it runs, and the run reports as cancelled with
      * the jk prefix rather than as a script failure. The pinned Groovy jars are fetched from {@code
      * repos} on first use.
      */
     public static String evaluate(
-            Path script, Path projectDir, Path outDir, BooleanSupplier cancelled, Supplier<RepoGroup> repos)
+            Path script,
+            Path projectDir,
+            Path outDir,
+            Map<String, String> env,
+            BooleanSupplier cancelled,
+            Supplier<RepoGroup> repos)
             throws Exception {
-        return evaluate(script, projectDir, outDir, cancelled, ensureJars(repos));
+        return evaluate(script, projectDir, outDir, env, cancelled, ensureJars(repos));
     }
 
     /**
@@ -94,8 +104,10 @@ public final class BuildLogicGroovyHost {
      * (jkd's Java pack: the build-logic action's package inputs, fetched by jkd against these
      * digests), in the pins' order.
      */
-    public static String evaluate(Path script, Path projectDir, Path outDir, BooleanSupplier cancelled, Path[] jars)
+    public static String evaluate(
+            Path script, Path projectDir, Path outDir, Map<String, String> env, BooleanSupplier cancelled, Path[] jars)
             throws Exception {
+        if (cancelled.getAsBoolean()) throw cancelled(script);
         String classpath = childClasspath(jars);
         Path compiled = compiledJar(script);
         touch(compiled);
@@ -115,7 +127,8 @@ public final class BuildLogicGroovyHost {
         cmd.add(compiled.toString());
         cmd.add(projectDir.toAbsolutePath().normalize().toString());
         cmd.add(outDir.toAbsolutePath().normalize().toString());
-        ProcessBuilder pb = JavaHomes.underJdk(new ProcessBuilder(cmd), JavaHomes.runningJavaHome());
+        ProcessBuilder pb = ChildEnv.replace(new ProcessBuilder(cmd), env);
+        JavaHomes.underJdk(pb, JavaHomes.runningJavaHome());
         pb.redirectErrorStream(true);
         pb.directory(projectDir.toFile());
         Process p = JobWorkers.start(pb);
@@ -125,20 +138,24 @@ public final class BuildLogicGroovyHost {
         // polls; a blocking read would see the cancel only once the script chose to exit.
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         Thread pump = startPump(p, captured);
-        while (!p.waitFor(CANCEL_POLL_MS, TimeUnit.MILLISECONDS)) {
-            if (cancelled.getAsBoolean()) {
-                p.destroyForcibly();
-                p.waitFor();
-                pump.join();
-                throw new IllegalStateException(
-                        "[java.build] logic: " + script.getFileName() + " cancelled with its build");
+        try {
+            while (!p.waitFor(CANCEL_POLL_MS, TimeUnit.MILLISECONDS)) {
+                if (cancelled.getAsBoolean()) throw cancelled(script);
             }
+        } finally {
+            // Cancelled or interrupted: the script ends with every program it started.
+            if (p.isAlive()) Processes.killTree(p);
         }
-        pump.join();
+        // Bounded: a program the script left running keeps the pipe open for as long as it likes.
+        pump.join(OUTPUT_GRACE_MS);
         String log = captured.toString(StandardCharsets.UTF_8);
         int exit = p.exitValue();
         if (exit != 0) throw new IllegalStateException(failure(exit, log));
         return PickedUpOptions.drop(log);
+    }
+
+    private static IllegalStateException cancelled(Path script) {
+        return new IllegalStateException("[java.build] logic: " + script.getFileName() + " cancelled with its build");
     }
 
     /**

@@ -2,11 +2,13 @@
 package cc.jumpkick.runtime.base;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import cc.jumpkick.engine.plugin.HostPressure;
 import cc.jumpkick.engine.plugin.WarmLinger;
+import cc.jumpkick.engine.plugin.WorkerEnv;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.run.BuildPlan;
 import cc.jumpkick.run.BuildPlanResult;
@@ -17,7 +19,13 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -29,6 +37,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -287,7 +297,7 @@ class KtsSessionTest {
         AtomicReference<Throwable> outcome = new AtomicReference<>();
         Thread build = new Thread(() -> {
             try {
-                KtsSession.run(slow, project, outA, cancelled::get);
+                KtsSession.run(slow, project, outA, WorkerEnv.strict().environment(), cancelled::get, waits -> {});
             } catch (Throwable t) {
                 outcome.set(t);
             }
@@ -344,7 +354,13 @@ class KtsSessionTest {
                         .kind(TaskKind.IO)
                         .execute(ctx -> {
                             try {
-                                BuildLogicKtsHost.evaluate(slow, project, outA, ctx::cancelled);
+                                BuildLogicKtsHost.evaluate(
+                                        slow,
+                                        project,
+                                        outA,
+                                        WorkerEnv.strict().environment(),
+                                        ctx::cancelled,
+                                        waits -> {});
                             } catch (Throwable t) {
                                 outcome.set(t);
                                 throw t;
@@ -416,7 +432,7 @@ class KtsSessionTest {
         AtomicReference<Throwable> outcome = new AtomicReference<>();
         Thread build = new Thread(() -> {
             try {
-                KtsSession.run(stubborn, project, outA, cancelled::get);
+                KtsSession.run(stubborn, project, outA, WorkerEnv.strict().environment(), cancelled::get, waits -> {});
             } catch (Throwable t) {
                 outcome.set(t);
             }
@@ -453,5 +469,110 @@ class KtsSessionTest {
         try (var s = Files.list(cache)) {
             return s.filter(p -> p.getFileName().toString().endsWith(".jar")).count();
         }
+    }
+
+    /**
+     * One script runs at a time, so a build whose script waits for another build's must still end
+     * when it is cancelled, and say meanwhile what it waits for. The script that runs goes on.
+     */
+    @Test
+    void a_build_cancelled_while_its_script_waits_returns_and_the_running_script_goes_on(@TempDir Path dir)
+            throws Exception {
+        KtsSession.cancelGraceForTests(Duration.ofSeconds(30));
+        Path slow = dir.resolve("slow.kts");
+        Files.writeString(slow, """
+                Files.writeString(outDir.resolve("started"), "1")
+                while (!Files.exists(outDir.resolve("go"))) Thread.sleep(20)
+                Files.writeString(outDir.resolve("done"), "1")
+                """);
+        Path quick = Files.writeString(dir.resolve("quick.kts"), "println(1)\n");
+        Path project = Files.createDirectories(dir.resolve("p"));
+        Path out = Files.createDirectories(dir.resolve("a"));
+        Map<String, String> env = WorkerEnv.strict().environment();
+        try (ExecutorService builds = Executors.newFixedThreadPool(2)) {
+            // The slow script ends with the test, whatever the test finds.
+            AtomicBoolean over = new AtomicBoolean();
+            Future<String> first = builds.submit(() -> KtsSession.run(slow, project, out, env, over::get, w -> {}));
+            try {
+                awaitFile(out.resolve("started"));
+
+                List<String> said = new CopyOnWriteArrayList<>();
+                // Cancelled once it has said what it waits for.
+                Future<String> second =
+                        builds.submit(() -> KtsSession.run(quick, project, out, env, () -> !said.isEmpty(), said::add));
+                assertThatThrownBy(() -> second.get(60, TimeUnit.SECONDS))
+                        .hasCauseInstanceOf(KtsSession.Cancelled.class);
+                assertThat(said).singleElement().asString().contains("quick.kts", "waits for", "slow.kts");
+                assertThat(KtsSession.shedIdle(Duration.ZERO))
+                        .as("a host with a script in flight is not idle, and is not waited for")
+                        .isZero();
+                assertThat(first.isDone()).isFalse();
+
+                Files.createFile(out.resolve("go"));
+                first.get(60, TimeUnit.SECONDS);
+            } finally {
+                over.set(true);
+            }
+        }
+        assertThat(out.resolve("done")).exists();
+    }
+
+    /** What a script reads from its environment is its own build's, though the host outlives builds. */
+    @Test
+    void a_script_sees_its_own_builds_environment(@TempDir Path dir) throws Exception {
+        Path script = Files.writeString(
+                dir.resolve("env.kts"),
+                "Files.writeString(outDir.resolve(\"env.txt\"), System.getenv(\"RELEASE\") ?: \"unset\")\n");
+        Path out = Files.createDirectories(dir.resolve("out"));
+        for (String release : List.of("one", "two")) {
+            Map<String, String> env =
+                    WorkerEnv.strict().with(Map.of("RELEASE", release)).environment();
+            KtsSession.run(script, dir, out, env, () -> false, waits -> {});
+            assertThat(out.resolve("env.txt")).hasContent(release);
+        }
+        long pid = KtsSession.hostPid();
+        Map<String, String> tab =
+                WorkerEnv.strict().with(Map.of("RELEASE", "two", "SHLVL", "7")).environment();
+        KtsSession.run(script, dir, out, tab, () -> false, waits -> {});
+        assertThat(KtsSession.hostPid())
+                .as("another terminal of the same shell keeps the host")
+                .isEqualTo(pid);
+        KtsSession.shutdown();
+    }
+
+    /** A JVM that dies says why on stderr, which the failure quotes. */
+    @Test
+    void a_host_that_dies_is_quoted_from_stderr(@TempDir Path dir) throws Exception {
+        Path script = Files.writeString(dir.resolve("dies.kts"), """
+                java.io.FileOutputStream(java.io.FileDescriptor.err).write("no more metaspace for you\\n".toByteArray())
+                Runtime.getRuntime().halt(3)
+                """);
+        assertThatThrownBy(() -> BuildLogicKtsHost.evaluate(script, dir, Files.createDirectories(dir.resolve("out"))))
+                .hasMessageContaining("dies.kts")
+                .hasMessageContaining("no more metaspace for you");
+    }
+
+    /** A cancelled script's own programs end with it, though the host stays for the next script. */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void a_cancelled_scripts_programs_end_too(@TempDir Path dir) throws Exception {
+        KtsSession.cancelGraceForTests(Duration.ofSeconds(30));
+        Path script = Files.writeString(dir.resolve("forks.kts"), """
+                val child = ProcessBuilder("sleep", "600").start()
+                Files.writeString(outDir.resolve("pid.tmp"), child.pid().toString())
+                Files.move(outDir.resolve("pid.tmp"), outDir.resolve("pid"))
+                child.waitFor()
+                """);
+        Path out = Files.createDirectories(dir.resolve("out"));
+        Path pid = out.resolve("pid");
+        Map<String, String> env = WorkerEnv.strict().environment();
+        assertThatThrownBy(() -> KtsSession.run(script, dir, out, env, () -> Files.exists(pid), waits -> {}))
+                .isInstanceOf(KtsSession.Cancelled.class);
+        assertEnds(Long.parseLong(Files.readString(pid)));
+    }
+
+    private static void assertEnds(long pid) throws Exception {
+        Optional<ProcessHandle> child = ProcessHandle.of(pid);
+        if (child.isPresent()) child.get().onExit().get(60, TimeUnit.SECONDS);
     }
 }
