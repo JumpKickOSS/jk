@@ -108,6 +108,26 @@ func TestEnvAsk(t *testing.T) {
 	}
 }
 
+// A daemon that restarts is the same daemon, which a dashboard goes on showing; that of another home
+// is another.
+func TestIdentityIsTheHomes(t *testing.T) {
+	home := t.TempDir()
+	identity := func(home string) string {
+		h := startDaemonOn(t, home, "", nil)
+		id := call[protocol.StatusResult](t, h.dial(), "daemon/status", nil).Identity.ID
+		h.d.Shutdown(ModeNow, 0)
+		h.waitDone()
+		return id
+	}
+	first := identity(home)
+	if again := identity(home); again != first {
+		t.Errorf("the next process of the home is %q, was %q", again, first)
+	}
+	if other := identity(t.TempDir()); other == first {
+		t.Errorf("another home's daemon is %q too", other)
+	}
+}
+
 func TestStatus(t *testing.T) {
 	h := startDaemon(t, func(c *Config) { c.BuildID = "b1"; c.LogPath = "/nonexistent/jkd.log" })
 	c := h.dial()

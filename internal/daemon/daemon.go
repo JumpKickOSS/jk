@@ -2,8 +2,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -206,10 +204,8 @@ func New(cfg Config) (*Daemon, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	idb := make([]byte, 6)
-	_, _ = rand.Read(idb)
 	d := &Daemon{
-		cfg: cfg, log: log, started: cfg.Now(), identity: "jkd-" + hex.EncodeToString(idb),
+		cfg: cfg, log: log, started: cfg.Now(), identity: identityOf(cfg.Listener.Paths()),
 		gate: sched.NewGate(), selftest: SelftestRunner{},
 		sessions: map[*session]struct{}{}, jobs: map[int64]*Job{},
 		stopping: make(chan struct{}), forced: make(chan struct{}), drained: make(chan struct{}),
