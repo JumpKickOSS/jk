@@ -187,7 +187,7 @@ func TestSecretsOfAManifestEditedWhileTheJobWaited(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := p.runVerbOnce(pack.WithSecrets(context.Background(), held), job, "test", protocol.BuildRequest{}, func(protocol.JobEvent) {})
+		_, err := p.runVerbOnce(pack.WithSecrets(context.Background(), held), job, "test", protocol.BuildRequest{}, false, func(protocol.JobEvent) {})
 		done <- err
 	}()
 	time.Sleep(50 * time.Millisecond) // the job has read the workspace and waits
