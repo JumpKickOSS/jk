@@ -194,9 +194,7 @@ public final class TestSuites {
 
     /** Whether a suite of {@code selected} claims tests by tag, from every source the module has. */
     private static boolean everySource(List<String> selected, Map<String, DeclaredSuite> declared) {
-        return selected.stream()
-                .map(declared::get)
-                .anyMatch(suite -> suite != null && !suite.tags().isEmpty());
+        return selected.stream().map(declared::get).anyMatch(suite -> suite != null && suite.claimsTags());
     }
 
     private static boolean isSource(Path file) {

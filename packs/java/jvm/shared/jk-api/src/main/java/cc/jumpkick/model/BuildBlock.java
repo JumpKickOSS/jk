@@ -505,7 +505,7 @@ public record BuildBlock(
      * or, once inherited, its workspace root's) claims tests by tag.
      */
     public boolean routesTiers() {
-        return testSuites.values().stream().anyMatch(suite -> !suite.tags().isEmpty());
+        return testSuites.values().stream().anyMatch(DeclaredSuite::claimsTags);
     }
 
     /** The same block with its {@code [test.suites.<name>]} declared suites set. */

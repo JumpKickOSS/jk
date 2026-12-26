@@ -44,7 +44,7 @@ final class SplitTables {
             StringBuilder jvm = new StringBuilder();
             if (!spec.classes().isEmpty())
                 jvm.append("classes = ").append(list(spec.classes())).append('\n');
-            if (!spec.tags().isEmpty())
+            if (spec.claimsTags())
                 core.append("tags = ").append(list(spec.tags())).append('\n');
             if (!spec.excludeClasses().isEmpty()) {
                 jvm.append("exclude-classes = ")

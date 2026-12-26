@@ -64,13 +64,12 @@ public final class TierPartition {
         Set<String> scheduling = new TreeSet<>();
         try {
             JkBuild build = JkBuildParser.parse(manifest);
-            if (build.build().testSuites().values().stream()
-                    .allMatch(s -> s.tags().isEmpty())) return Table.EMPTY;
+            if (build.build().testSuites().values().stream().noneMatch(DeclaredSuite::claimsTags)) return Table.EMPTY;
             scheduling.addAll(build.build().testSerialTags());
             Set<String> claimed = new LinkedHashSet<>();
             for (Map.Entry<String, DeclaredSuite> e : build.build().runSuites().entrySet()) {
                 DeclaredSuite suite = e.getValue();
-                if (suite.tags().isEmpty()) continue;
+                if (!suite.claimsTags()) continue;
                 claimed.addAll(suite.tags());
                 tiers.add(new Tier(
                         SUITE_TIER + e.getKey(),

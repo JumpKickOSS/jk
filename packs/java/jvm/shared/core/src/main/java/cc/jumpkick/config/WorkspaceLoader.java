@@ -388,7 +388,7 @@ public final class WorkspaceLoader {
     static DeclaredSuite mergeSuite(JkBuild module, String name, DeclaredSuite fromRoot, DeclaredSuite fromMember) {
         List<String> claims = new ArrayList<>();
         if (!fromMember.classes().isEmpty()) claims.add("classes");
-        if (!fromMember.tags().isEmpty()) claims.add("tags");
+        if (fromMember.claimsTags()) claims.add("tags");
         if (!fromMember.excludeClasses().isEmpty()) claims.add("exclude-classes");
         if (!fromMember.excludeTags().isEmpty()) claims.add("exclude-tags");
         if (fromMember.explicit() && !fromRoot.explicit()) claims.add("explicit");
