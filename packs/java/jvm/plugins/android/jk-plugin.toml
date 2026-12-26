@@ -114,21 +114,22 @@ when = { config = "hilt", equals = "true" }
 # Keep on the latest stable AGP tools line (not alpha) — bump with AGP/aapt2 releases.
 [[contribute.step-dependency]]
 artifact   = "aapt2"
-coordinate = "com.android.tools.build:aapt2:9.3.1-15703166:${host.os}"
+coordinate = "com.android.tools.build:aapt2:9.5.3-16666295:${host.os}"
 for-step   = ["android-res-deps", "android-res", "android-test-config"]
 
 # d8 lives in the r8 jar (com.android.tools.r8.D8) — a plain JVM tool. One of the two dex
-# steps is registered per build (R8 when minifying, d8 otherwise).
+# steps is registered per build (R8 when minifying, d8 otherwise). ${r8.version} is jk's one R8 pin,
+# the minified plugin's default too.
 [[contribute.step-dependency]]
 artifact   = "r8"
-coordinate = "com.android.tools:r8:9.2.23"
+coordinate = "com.android.tools:r8:${r8.version}"
 for-step   = ["android-dex", "android-r8"]
 
 # manifest-merger is a JVM library with a real dependency graph — the transitive closure
-# materializes as a lib dir the step forks `java -cp` over. Align with AGP 9.3 tools (32.3.x).
+# materializes as a lib dir the step forks `java -cp` over. Align with AGP 9.5 tools (32.5.x).
 [[contribute.step-dependency]]
 artifact   = "manifest-merger"
-coordinate = "com.android.tools.build:manifest-merger:32.3.1"
+coordinate = "com.android.tools.build:manifest-merger:32.5.3"
 transitive = true
 for-step   = ["android-manifest", "android-test-config"]
 
@@ -156,7 +157,7 @@ dependency = "android-jar"
 # with a real dependency graph, forked over its transitive closure like manifest-merger.
 [[contribute.step-dependency]]
 artifact   = "bundletool"
-coordinate = "com.android.tools.build:bundletool:1.17.2"
+coordinate = "com.android.tools.build:bundletool:1.18.3"
 transitive = true
 for-step   = "aab"
 

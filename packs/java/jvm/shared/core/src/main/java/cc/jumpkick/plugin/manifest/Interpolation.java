@@ -18,13 +18,22 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Closed {@code ${…}} interpolation for manifest contributions: {@code ${config.<key>}},
- * project/kotlin fields, {@code ${host.os}} / {@code ${host.os-arch}}, and inside a
+ * project/kotlin fields, {@code ${host.os}} / {@code ${host.os-arch}}, {@code ${r8.version}}, and inside a
  * {@code per-entry} tool declaration {@code ${entry.name}} / {@code ${entry.<key>}}. Unknown vars
  * fail at {@link #validate} (install time), not mid-build.
  */
 public final class Interpolation {
 
     private static final Pattern VAR = Pattern.compile("\\$\\{([^}]*)}");
+
+    /**
+     * What {@code ${r8.version}} stands for: jk's one R8 pin, which the android and the minified plugin
+     * both run. The newest stable, since the shrinker must parse the newest class files a JDK jk
+     * provisions writes.
+     */
+    static final String R8_VERSION = "9.6.3";
+
+    private static final String R8_VAR = "${r8.version}";
 
     /** The {@code ${entry.name}} variable: an entry's own table name, never one of its keys. */
     static final String ENTRY_NAME = "name";
@@ -93,11 +102,13 @@ public final class Interpolation {
                         "project.name",
                         "project.version",
                         "host.os",
-                        "host.os-arch" -> {}
+                        "host.os-arch",
+                        "r8.version" -> {}
                 default ->
                     throw new JkBuildParseException(where + " references unknown variable ${" + var
                             + "} (known: config.<schema-key>, entry.name, entry.<entry-key>, kotlin.version,"
-                            + " project.group, project.name, project.version, host.os, host.os-arch)");
+                            + " project.group, project.name, project.version, host.os, host.os-arch,"
+                            + " r8.version)");
             }
         }
     }
@@ -157,6 +168,11 @@ public final class Interpolation {
             String os = "darwin".equals(platform.os()) ? "osx" : platform.os();
             return new Host(os, os + "-" + ("arm64".equals(platform.arch()) ? "aarch_64" : "x86_64"));
         }
+    }
+
+    /** A schema key's string default with {@code ${r8.version}} filled in, the one variable a default may name. */
+    static @Nullable String pinnedDefault(@Nullable String value) {
+        return value == null ? null : value.replace(R8_VAR, R8_VERSION);
     }
 
     /** True when {@code template} names {@code ${host.os}} or {@code ${host.os-arch}}: it resolves per platform. */
@@ -318,6 +334,7 @@ public final class Interpolation {
                     case "project.version" -> project.version();
                     case "host.os" -> host.os();
                     case "host.os-arch" -> host.osArch();
+                    case "r8.version" -> R8_VERSION;
                     default -> null; // unreachable: validate() ran at manifest load
                 };
                 if (value == null) {

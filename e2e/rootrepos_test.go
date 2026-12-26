@@ -281,7 +281,7 @@ func TestJavaRootRepositoryServesTools(t *testing.T) {
 			"src/main/java/lib/Main.java":     libMain,
 			"src/test/java/lib/MainTest.java": "package lib;\n\nclass MainTest {\n    @org.junit.jupiter.api.Test\n    void runs() {}\n}\n",
 		}, []string{"test", "-T"}, nil, true},
-		{"minifier", []string{"com.android.tools"}, func(c *claims) { c.module("com.android.tools", "r8", "9.5.28") },
+		{"minifier", []string{"com.android.tools"}, func(c *claims) { c.module("com.android.tools", "r8", "9.6.3") },
 			func(*claims) string { return "[java.application]\nmain = \"lib.Main\"\n" },
 			map[string]string{"src/main/java/lib/Main.java": libMain}, []string{"assemble", "--fat", "--minified"}, nil, true},
 		{"formatter", []string{"com.palantir.javaformat"}, func(*claims) {},
