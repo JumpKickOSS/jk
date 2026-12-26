@@ -42,6 +42,8 @@ reaches) now lives here, in `packs/java/jvm`, and changes here.
    (`scripts/dev/scratch.sh keep <path> --why "..."`, three days at most; only the owner writes a
    longer date); never renew what you are done with. `scripts/dev/scratch.sh` lists what a sweep
    would delete and why. An agent never runs `sweep` and never installs a timer for it: the owner does.
+   Go's build cache has no size limit of its own: `scratch.sh gocache` holds it to 40 GiB, the gate
+   runs it, and anyone may.
 8. **Git.** Never add agent attribution to commits. Stage explicit paths.
 9. **Homes and credentials.** Every `jk`, `jkd`, pack host, worker or JVM you start runs with
    `JK_HOME` (and `HOME`, `user.home`, `GRADLE_USER_HOME`, the store and Maven repository) set to a

@@ -19,6 +19,9 @@
 //
 // "sweep" deletes, and is refused until the host's owner has read a list and made the file it names
 // (approved, beside the keep list). Every deletion is logged there with its size and reason.
+//
+// "gocache" is another rule: Go's build cache, which has no limit of its own, is held to a size
+// (gocache.go). The merge gate runs it.
 package main
 
 import (
@@ -59,7 +62,7 @@ func main() {
 	}
 }
 
-const usage = "usage: scratch.sh [list] | keep PATH --why TEXT [--days N] | sweep"
+const usage = "usage: scratch.sh [list] | keep PATH --why TEXT [--days N] | sweep | gocache [--max GIB]"
 
 func run(args []string, out io.Writer) error {
 	h, err := thisHost()
@@ -76,6 +79,8 @@ func run(args []string, out io.Writer) error {
 	switch verb {
 	case "keep":
 		return h.keep(args, out)
+	case "gocache":
+		return h.goCache(args, out)
 	case "list", "sweep":
 		if len(args) > 0 {
 			return errors.New(usage)
