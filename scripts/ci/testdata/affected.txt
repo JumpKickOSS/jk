@@ -166,7 +166,7 @@ file scripts/ci/checks.sh
 file scripts/remote-check/run.ps1
 file scripts/remote-check/run.sh
 file scripts/session-series.sh
-want assemble checks suites longtmp windows selfhost perf
+want assemble web checks suites longtmp windows selfhost browser perf
 
 case b0a9cd0a (6 commits) bench: the gate's batch tier exercised, the self-host floor after the 
 file .github/workflows/ci.yml
@@ -181,7 +181,7 @@ file scripts/ci/gate.sh
 file scripts/ci/java-pack-tests.sh
 file scripts/ci/selfhost-perf.sh
 file scripts/ci/units.sh
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case 39d61f85 (1 commits) graphsvc: a job's start returns its own done channel to the tests; the
 file internal/graphsvc/service.go
@@ -2827,7 +2827,7 @@ file packs/java/jvm/shared/wire/src/test/java/cc/jumpkick/wire/protocol/WireSpli
 file packs/java/jvm/shared/wire/src/test/java/cc/jumpkick/wire/protocol/WorkspaceFinishRedactionTest.java
 file packs/java/jvm/shared/wire/src/test/java/cc/jumpkick/wire/runtime/EtaSpreadTest.java
 file packs/java/licenses.toml
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case f49630e1 (1 commits) AGENTS.md: the goldens pin what a person sees; the jsonl records are a
 file AGENTS.md
@@ -2977,7 +2977,7 @@ file internal/transport/ready_test.go
 file internal/workspace/locate_test.go
 file internal/workspace/native_test.go
 file scripts/ci/gate.sh
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case 18ae8185 (4 commits) docs: the gate's lanes as they run now, packtests alone after them
 file .github/workflows/ci.yml
@@ -2989,11 +2989,11 @@ file e2e/perf-budgets.toml
 file e2e/selfhost_test.go
 file scripts/ci/gate.sh
 file scripts/ci/selfhost-perf.sh
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case 78dfbce5 (1 commits) ci: gate.sh runs the pack's Java suite after the lanes, alone, since i
 file scripts/ci/gate.sh
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case 05149f50 (6 commits) e2e: TestOutputFlags runs jk agents with JK_AGENTS=none
 file CHANGELOG.md
@@ -3043,7 +3043,7 @@ file packs/java/testselect_test.go
 file packs/java/unsupported_test.go
 file packs/java/vintagesplit_test.go
 file packs/java/weights_test.go
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case 43a9ed0e (13 commits) docs: name the tests that replace or outlive the deleted ones
 file cmd/jk/auth_test.go
@@ -3075,7 +3075,7 @@ file internal/release/notices/notices_test.go
 file protocol/SPIKE-jsonrpc-envelope.md
 file protocol/envelope_bench_test.go
 file web/embed_test.go
-want assemble web checks suites longtmp windows selfhost
+want assemble web checks suites longtmp windows selfhost browser
 
 case 331000e3 (3 commits) ci: gate.sh's longtmp stage leaves out internal/transport, whose short
 file .github/workflows/ci.yml
@@ -3087,7 +3087,7 @@ file internal/toolchain/discover_test.go
 file packs/java/build-home.sh
 file scripts/ci/checks.sh
 file scripts/ci/gate.sh
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case dadb6653 (3 commits) protocol: the package's tests share one validator
 file internal/httpapi/confine_test.go
@@ -3117,7 +3117,7 @@ file internal/journal/journal_test.go
 file internal/journal/recorder.go
 file internal/pipeline/ops.go
 file packs/maven/pack_test.go
-want assemble checks suites longtmp windows selfhost perf
+want assemble web checks suites longtmp windows selfhost browser perf
 
 case a change under internal/pack reaches the Java pack's Go tests and every e2e test
 file internal/pack/host.go
@@ -3129,8 +3129,8 @@ file CHANGELOG.md
 want checks
 
 case the dashboard only
-file web/static/app.js
-want assemble web checks longtmp windows
+file web/src/App.tsx
+want assemble web checks longtmp windows browser
 
 case the Java tree only
 file packs/java/jvm/server/pack-host/src/main/java/build/jumpkick/pack/host/Main.java
@@ -3143,11 +3143,11 @@ want checks
 
 case the gate itself
 file scripts/ci/gate.sh
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case a path the map does not name
 file go.mod
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case the hot path's tests only: no perf
 file internal/pipeline/credsask_test.go
@@ -3193,11 +3193,11 @@ want assemble checks suites longtmp selfhost
 
 case the released jk the pack is built with: every stage
 file packs/java/build-jk.sha256
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case the gate's directory per run: every stage
 file scripts/ci/run-tmp.sh
-want assemble web guard checks suites longtmp windows selfhost packtests perf
+want assemble web guard checks suites longtmp windows selfhost packtests browser perf
 
 case its test: checks
 file scripts/ci/run-tmp-test.sh

@@ -15,19 +15,19 @@
 # merge tier skipped. A passing batch run of the whole tier records its tip in JK_GATE_STATE.
 #
 # Two tiers. merge (the default) is what every merge passes: assemble, web, guard, checks, suites,
-# longtmp, windows (its unit lane), selfhost, packtests, and perf for a change on the self-host
-# build's hot path (affected.sh names the paths). batch runs once per batch of merges and before a
+# longtmp, windows (its unit lane), selfhost, packtests, browser, and perf for a change on the
+# self-host build's hot path (affected.sh names the paths). batch runs once per batch of merges and before a
 # release, on a quiet machine (nothing else building): assemble, web, guard, checks, units, suites with
 # -tags slow (this repository built and graphed by jk, the release shipped with the Java pack),
 # longtmp, windows (its unit and end-to-end lanes), packtests with --rerun (every test runs, none
-# replayed from the build home's cache), starved, and perf. Where perf runs, selfhost does not: perf
+# replayed from the build home's cache), browser, starved, and perf. Where perf runs, selfhost does not: perf
 # runs the same correctness legs. Stages named on the command line run in the tier's way (gate.sh
 # --tier batch suites: the suites with -tags slow). CI's daily run is the nightly tier, in ci.yml's
 # own jobs.
 #
 # The stages run in three phases: assemble, then web (its output is compiled into every jk that a
 # later stage builds); then five lanes side by side (guard, checks then
-# units, suites, longtmp, windows); then packtests, selfhost, starved and perf, each alone. The
+# units, suites, longtmp, windows); then packtests, browser, selfhost, starved and perf, each alone. The
 # pack's Java suite holds tests with their own time limits, which the suites' JVMs beside them ran
 # out; selfhost builds the whole Java tree, and beside the suites took 237 s for its 51 s and held
 # them back by 100 s. Only perf measures anything: the self-host walls and memory, judged against
@@ -41,7 +41,7 @@
 #              formatting), its daemon stopped first; under CI=true an unformatted file fails
 #              it, on a workstation the guard formats the file and the stage fails because
 #              packs/java/jvm changed
-#   checks     scripts/ci/checks.sh (gofmt, vet, race tests but e2e, notices, shellcheck, node)
+#   checks     scripts/ci/checks.sh (gofmt, vet, race tests but e2e, notices, shellcheck)
 #   units      scripts/ci/units.sh: the same packages without -short and without the race detector
 #   suites     go test ./e2e ./packs/java/... (the Go suites, with the assembled pack), in a sandbox
 #              shaped like a CI runner (scripts/ci/sandbox.sh: a host name of its own, an empty
@@ -59,6 +59,8 @@
 #              the house rules that read every module's sources), in the build home; then
 #              packs/java/prove-bootstrap.sh: the pack built by itself is the same bytes, so a
 #              checkout without an assembled pack runs assemble first
+#   browser    scripts/ci/browser.sh: the dashboard that the web stage built, in a real browser over
+#              a real jkd with a Go and a Java project. Where no browser starts it skips and says why
 #   starved    scripts/ci/starved.sh: the unit packages under GOMAXPROCS=2 beside a busy loop per
 #              CPU, -count=3 -shuffle=on (timing races), alone
 #   perf       scripts/ci/selfhost-perf.sh: TestSelfHostJavaTree in its performance mode (the
@@ -133,10 +135,10 @@ while [ $# -gt 0 ]; do
   *) break ;;
   esac
 done
-all=(assemble web guard checks units suites longtmp windows selfhost packtests starved perf)
+all=(assemble web guard checks units suites longtmp windows selfhost packtests browser starved perf)
 case "$tier" in
-merge) tier_stages=(assemble web guard checks suites longtmp windows selfhost packtests perf) ;;
-batch) tier_stages=(assemble web guard checks units suites longtmp windows packtests starved perf) ;;
+merge) tier_stages=(assemble web guard checks suites longtmp windows selfhost packtests browser perf) ;;
+batch) tier_stages=(assemble web guard checks units suites longtmp windows packtests browser starved perf) ;;
 *) echo "gate.sh: unknown tier '$tier' (tiers: merge batch)" >&2; exit 2 ;;
 esac
 stages=("$@")
@@ -244,6 +246,12 @@ stage_guard() {
 stage_checks() { scripts/ci/checks.sh; }
 
 stage_units() { scripts/ci/units.sh; }
+
+# Outside the sandbox, whose empty HOME has no browser of Playwright's.
+stage_browser() {
+  # shellcheck disable=SC2046 # one VAR=value per word is wanted
+  env $(cat "$seedenv") scripts/ci/browser.sh
+}
 
 stage_starved() { scripts/ci/starved.sh; }
 
@@ -353,7 +361,7 @@ run() {
   esac
   wall=$(($(date +%s) - start))
   echo "$rc $wall" >"$logs/$name.status"
-  extra=$(grep -hE '^(guard|java-pack-tests|units|starved): |^remote-windows: rc=|^selfhost-perf: (passed|FAILED|NOT MEASURED)[ :]' "$logs/$name.log" | tr '\n' ' ')
+  extra=$(grep -hE '^(guard|java-pack-tests|units|starved|browser): |^remote-windows: rc=|^selfhost-perf: (passed|FAILED|NOT MEASURED)[ :]' "$logs/$name.log" | tr '\n' ' ')
   printf 'gate: %-9s rc=%d %4d s load %s %s\n' "$name" "$rc" "$wall" "$(load)" "$extra"
 }
 
@@ -399,7 +407,7 @@ if [ -n "$affected_note" ]; then
 fi
 for s in "${all[@]}" seed; do rm -f "$logs/$s.status"; done
 lane assemble web
-if will_run suites || will_run longtmp || will_run selfhost || will_run perf; then
+if will_run suites || will_run longtmp || will_run selfhost || will_run browser || will_run perf; then
   run seed make_seed
   stop_daemon
 fi
@@ -409,12 +417,12 @@ lane suites &
 lane longtmp &
 lane windows &
 wait
-lane packtests selfhost starved perf
+lane packtests browser selfhost starved perf
 stop_daemon
 run_tmp_close
 export TMPDIR="$tmpbase"
 
-# The tests the sandboxed stages skipped, "<tier> <stage> <package> <test>" (subtests too), from
+# The tests the sandboxed stages and the browser stage skipped, "<tier> <stage> <package> <test>" (subtests too), from
 # their -v logs: a package's lines end with its ok or FAIL line.
 skips() {
   [ -f "$logs/$1.log" ] || return 0
@@ -432,7 +440,7 @@ skips() {
 # is brought up to date. JK_GATE_UPDATE_SKIPS=1 writes the list's lines for the stages that ran.
 expected_skips=scripts/ci/expected-skips.txt
 skips_ran=()
-for s in suites longtmp; do
+for s in suites longtmp browser; do
   [ -f "$logs/$s.status" ] || continue
   read -r rc _ <"$logs/$s.status"
   [ "$rc" = skip ] || skips_ran+=("$s")
@@ -482,7 +490,7 @@ for s in seed "${all[@]}"; do
   tail -n "$((n > 30 ? n : 30))" "$logs/$s.log" | sed "s/^/  $s| /"
 done
 # Every failing Go test and package, by stage.
-fails=$(for s in checks units suites longtmp windows selfhost starved perf; do
+fails=$(for s in checks units suites longtmp windows browser selfhost starved perf; do
   [ -f "$logs/$s.log" ] && grep -hE '^[[:space:]]*--- FAIL: |^FAIL[[:space:]]' "$logs/$s.log" | sed "s/^[[:space:]]*/$s: /"
 done)
 if [ -n "$fails" ]; then

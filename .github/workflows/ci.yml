@@ -133,7 +133,7 @@ jobs:
           key: ${{ steps.home.outputs.cache-primary-key }}
 
   # The dashboard (web/), built, linted and tested by the pinned jk (scripts/ci/gate.sh web), then
-  # compiled into a jk whose tests read it.
+  # compiled into a jk whose tests read it and open it in a browser.
   web:
     name: dashboard (linux)
     runs-on: ubuntu-latest
@@ -162,6 +162,12 @@ jobs:
         run: scripts/ci/gate.sh web
       - name: The executable's copy of it
         run: go test ./web
+      # The runner's own Chrome; the Java project is left to the merge gate, there being no pack here.
+      - name: The page in a browser
+        shell: bash
+        env:
+          JK_E2E_BROWSER_OUT: ${{ runner.temp }}/gate-logs/browser
+        run: scripts/ci/browser.sh
       - name: The log
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

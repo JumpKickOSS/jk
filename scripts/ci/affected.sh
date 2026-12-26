@@ -15,9 +15,10 @@
 #   docs/**, a *.md at the top          checks (its unit tests replay from Go's test cache but for
 #                                       those that read the changed file, CHANGELOG.md's version
 #                                       test among them; the tracked-paths and notices checks)
-#   web/**                              assemble web checks longtmp windows (the dashboard's build and tests; the
-#                                       packages that embed it: web, internal/httpapi, internal/front,
-#                                       and through the daemon cmd/jk, which longtmp tests)
+#   web/**                              assemble web checks longtmp windows browser (the dashboard's
+#                                       build and tests; the packages that embed it: web,
+#                                       internal/httpapi, internal/front, and through the daemon
+#                                       cmd/jk, which longtmp tests; the page in a real browser)
 #   packs/java/jvm/**                   assemble guard checks suites longtmp selfhost packtests
 #   packs/java/javatest/*.go            assemble checks suites longtmp windows (as below, and its
 #                                       tests run on Windows)
@@ -30,6 +31,8 @@
 #                                       reaches; every e2e test, the self-host build through jkd)
 #   e2e/{jvmtree,perfgate}/**           assemble checks suites longtmp windows selfhost (as below, and
 #                                       their unit tests run on Windows)
+#   e2e/browser_test.go,
+#   scripts/ci/browser.sh               assemble web checks browser (no other stage builds the test)
 #   e2e/**                              assemble checks suites longtmp selfhost
 #   install.sh, install.ps1             checks suites windows (the installers' tests are e2e)
 #   scripts/ci/remote-windows.*         checks windows
@@ -66,10 +69,14 @@
 # Tests and testdata there do not (they change no build's speed); the graph, the dashboard, MCP,
 # the other packs and the rest of internal/ are off the timed steps' path and wait for the batch
 # tier.
+#
+# browser (scripts/ci/browser.sh) is also needed, with the web stage that builds the page it opens,
+# by a change to what the page is answered from: internal/{front,httpapi,daemon,pipeline,journal} and
+# protocol/, but for their tests.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 
-stages=(assemble web guard checks suites longtmp windows selfhost packtests perf)
+stages=(assemble web guard checks suites longtmp windows selfhost packtests browser perf)
 # why_<stage> holds the first path that needs <stage> (no associative arrays: macOS' bash is 3.2).
 need() {
   local s v
@@ -96,6 +103,15 @@ hot() {
   esac
 }
 
+# answers <path>: the file is part of what answers the dashboard's page.
+answers() {
+  case "$1" in
+  */testdata/* | *_test.go) return 1 ;;
+  internal/front/* | internal/httpapi/* | internal/daemon/* | internal/pipeline/* | internal/journal/* | protocol/*) [[ $1 == *.go ]] ;;
+  *) return 1 ;;
+  esac
+}
+
 case "${1:-}" in
 --files) files=$(cat) ;;
 *..*) files=$(git diff --name-only --no-renames "$1") || { echo "affected: git diff $1 failed" >&2; exit 2; } ;;
@@ -110,12 +126,14 @@ fi
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   if hot "$path"; then need perf; fi
+  if answers "$path"; then need web browser; fi
   if [[ $path == docs/* || ($path == *.md && $path != */*) ]]; then
     need checks
     continue
   fi
   case "$path" in
-  web/*) need assemble web checks longtmp windows ;;
+  web/*) need assemble web checks longtmp windows browser ;;
+  e2e/browser_test.go | scripts/ci/browser.sh) need assemble web checks browser ;;
   packs/java/jvm/*) need assemble guard checks suites longtmp selfhost packtests ;;
   packs/java/javatest/*.go) need assemble checks suites longtmp windows ;;
   packs/java/*.go) need assemble checks suites longtmp ;;
@@ -134,7 +152,7 @@ while IFS= read -r path; do
   esac
 done <<<"$files"
 
-for s in suites longtmp selfhost guard packtests perf; do
+for s in suites longtmp selfhost guard packtests browser perf; do
   if [ -n "$(why "$s")" ] && [ -z "$(why assemble)" ]; then
     path="(the pack, for $s)"
     need assemble
