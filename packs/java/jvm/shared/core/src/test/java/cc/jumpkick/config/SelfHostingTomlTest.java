@@ -31,9 +31,11 @@ class SelfHostingTomlTest {
 
     /**
      * The plugin modules whose classes the pack host runs in its own JVM and which have no worker
-     * entry: the audit (OsvAuditor) and the publish (MavenPublisher, CentralPortal, Sbom).
+     * entry: the audit (OsvAuditor), the Java compiler (ZincJavaCompiler) and the publish
+     * (MavenPublisher, CentralPortal, Sbom).
      */
-    private static final Set<String> IN_HOST_LIBRARIES = Set.of("plugins/auditor", "plugins/publisher");
+    private static final Set<String> IN_HOST_LIBRARIES =
+            Set.of("plugins/auditor", "plugins/java-compiler", "plugins/publisher");
 
     @Test
     void the_root_declares_the_workspace() throws Exception {
