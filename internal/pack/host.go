@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/internal/trust"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -335,7 +337,7 @@ func (h *Host) tokenCall(ctx context.Context, method string, offline bool, param
 		defer c.p.subs.Delete(tok)
 	}
 	defer c.p.off.begin(tok, offline)()
-	defer c.p.off.withEnv(tok, JobEnvOf(ctx))()
+	defer c.p.off.serving(tok, callJob{env: JobEnvOf(ctx), root: h.m.cfg.WorkspaceRoot})()
 	w, end := c.p.watches.begin(tok)
 	defer end()
 	stop := make(chan struct{})
@@ -863,7 +865,7 @@ func (p *hostProc) userFor(root string) *Manager {
 // registryMethods registers what jkd serves a pack's host and workers to reach a package
 // registry under jkd's credentials: fetch/get (Config.Fetch, into the pack's cache directory) and
 // fetch/put (Config.Put), each answered by the manager route names for the request (the workspace
-// whose root a host's fetch/get names). Both are refused, sending nothing, when jkd is offline or
+// whose root it, or the call its token names, has), with that call's job environment for the login. Both are refused, sending nothing, when jkd is offline or
 // the request they serve asked for no network (off: by its token, or while an offline call that
 // carries none is in flight on the connection); a fetch is recorded in watches (nil: nowhere) under
 // its token while it runs. With a Config.Home it also serves trust/plugins:
@@ -876,9 +878,10 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 		if cache := m.packCache(pack); m.cfg.Fetch != nil && cache != nil {
 			dir := filepath.Join(cache.Dir, "fetch")
 			mux.Register("fetch/get", rpc.Typed(func(ctx context.Context, p protocol.FetchParams) (protocol.FetchResult, error) {
-				u := route(p.Root)
+				job := off.jobOf(p.Token)
+				u := route(cmp.Or(p.Root, job.root))
 				if u.cfg.Offline || off.refuses(p.Token) {
-					return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: offline: nothing is sent (the request asked for no network)", redactURL(p.URL))
+					return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: offline: nothing is sent (the request asked for no network)", webreq.Redact(p.URL))
 				}
 				if err := os.MkdirAll(dir, 0o755); err != nil {
 					return protocol.FetchResult{}, err
@@ -886,7 +889,7 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 				defer watches.fetching(p.Token, p.URL)()
 				// The credential path may ask this pack for a login (creds/lookup), with the job's
 				// environment when the request that sent it carried one.
-				return u.cfg.Fetch(WithJobEnv(WithPack(ctx, pack), off.envOf(p.Token)), dir, p)
+				return u.cfg.Fetch(WithJobEnv(WithPack(ctx, pack), job.env), dir, p)
 			}))
 		}
 		if m.cfg.Home != "" {
@@ -908,11 +911,12 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 		}
 		if m.cfg.Put != nil {
 			mux.Register("fetch/put", rpc.Typed(func(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error) {
-				u := route("")
-				if u.cfg.Offline {
-					return protocol.PutResult{}, fmt.Errorf("fetch/put: jkd is offline; nothing is sent")
+				job := off.jobOf(p.Token)
+				u := route(job.root)
+				if u.cfg.Offline || off.refuses(p.Token) {
+					return protocol.PutResult{}, fmt.Errorf("fetch/put %s: offline: nothing is sent (the request asked for no network)", webreq.Redact(p.URL))
 				}
-				return u.cfg.Put(ctx, p)
+				return u.cfg.Put(WithJobEnv(WithPack(ctx, pack), job.env), p)
 			}))
 		}
 	}

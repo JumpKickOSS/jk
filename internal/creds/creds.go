@@ -51,6 +51,7 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/webreq"
 )
 
 // Credential is one login: what goes in a request's Authorization header.
@@ -119,7 +120,7 @@ func (s Store) Lookup(realm, rawURL string) (c Credential, ok bool, err error) {
 	if err != nil || u.Host == "" {
 		return Credential{}, false, nil
 	}
-	origin := originOf(u)
+	origin := webreq.Origin(u)
 	var errs []error
 	if realm != "" && safeName().MatchString(realm) {
 		c, ok, err := s.read(filepath.Join(s.Dir, "repo", realm), "", origin)
@@ -167,12 +168,12 @@ func (s Store) read(path, bound, origin string) (Credential, bool, error) {
 	}
 	for i, o := range origins {
 		if u, err := url.Parse(o); err == nil && u.Host != "" {
-			origins[i] = originOf(u)
+			origins[i] = webreq.Origin(u)
 		}
 	}
 	if len(origins) == 0 && bound != "" {
 		if u, err := url.Parse(bound); err == nil {
-			origins = []string{originOf(u)}
+			origins = []string{webreq.Origin(u)}
 		}
 	}
 	if !slices.Contains(origins, origin) {
@@ -202,20 +203,6 @@ func (s Store) read(path, bound, origin string) (Credential, bool, error) {
 	return Credential{}, false, fmt.Errorf("credential %s: scheme %q (bearer or basic)", path, scheme)
 }
 
-// originOf is scheme://host[:port], lower-cased, the default port dropped.
-func originOf(u *url.URL) string {
-	scheme := strings.ToLower(u.Scheme)
-	host := strings.ToLower(u.Hostname())
-	port := u.Port()
-	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
-		port = ""
-	}
-	if port != "" {
-		host += ":" + port
-	}
-	return scheme + "://" + host
-}
-
 // ---- writing logins (jk repo login / logout) ----
 
 // Login is a credential to store: Username and a password (basic), or a token alone (bearer).
@@ -243,13 +230,14 @@ func FromLogin(l Login) (Credential, error) {
 		return Credential{}, errors.New("a username or secret holds a line break")
 	}
 	if l.Username != "" {
-		return Credential{scheme: "basic", header: "Basic " + base64.StdEncoding.EncodeToString([]byte(l.Username+":"+l.Secret))}, nil
+		enc := base64.StdEncoding.EncodeToString([]byte(l.Username + ":" + l.Secret))
+		return Credential{scheme: "basic", header: "Basic " + enc, token: enc}, nil
 	}
 	tok := strings.TrimSpace(l.Secret)
 	if tok == "" {
 		return Credential{}, errors.New("no secret")
 	}
-	return Credential{scheme: "bearer", header: "Bearer " + tok}, nil
+	return Credential{scheme: "bearer", header: "Bearer " + tok, token: tok}, nil
 }
 
 // RepoPath is where realm's login lives; an error for a realm no file may be named after.
@@ -278,7 +266,7 @@ func Record(l Login, urls []string) ([]byte, []string, error) {
 		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 			return nil, nil, fmt.Errorf("%q is not an http(s) URL", raw)
 		}
-		if o := originOf(u); !slices.Contains(origins, o) {
+		if o := webreq.Origin(u); !slices.Contains(origins, o) {
 			origins = append(origins, o)
 		}
 	}

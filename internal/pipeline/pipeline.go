@@ -808,7 +808,7 @@ func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]In
 		Logf:    func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
 		PackDir: p.packDir,
 	})
-	registry.asker = newCredsAsker(mgr)
+	registry.logins = p.loginsOf(mgr)
 	inproc := map[string]InProcessHost{}
 	for _, ip := range p.cfg.InProcess {
 		dir := ip.Dir

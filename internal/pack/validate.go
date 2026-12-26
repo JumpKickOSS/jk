@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -110,7 +111,7 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		case l.Realm == "":
 			v.bad(a.ID, "a login names no realm")
 		case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "":
-			v.bad(a.ID, "login %s: %s is not an http(s) URL", l.Realm, redactURL(l.URL))
+			v.bad(a.ID, "login %s: %s is not an http(s) URL", l.Realm, webreq.Redact(l.URL))
 		case u.User != nil:
 			v.bad(a.ID, "login %s: the URL carries user information, which a plan never holds", l.Realm)
 		}
