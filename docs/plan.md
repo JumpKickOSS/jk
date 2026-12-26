@@ -1493,8 +1493,8 @@ Quarkus, Helidon, JavaFX, Grails, Hibernate, Android,
 IntelliJ, lint, minified, jenkins-test, schema-registry and plugin commands (third-party
 `[plugins]` run since branch `pluginspi`, below); within a carried plugin, a step that reads the compiled classes, contributes classes or
 feeds the tests is warned and not run (Spring Boot's `spring-aot`, named by its manifest's
-`native-image-step`, runs for `jk native` alone: `Plugins.nativeStep`), and runtime entries, secrets,
-repositories and source roots are not handed to a step. The plugin worker is a fresh fork per step
+`native-image-step`, runs for `jk native` alone: `Plugins.nativeStep`), and runtime entries,
+repositories and source roots are not handed to a step (a secret of its table is, as `env:NAME`). The plugin worker is a fresh fork per step
 (jk's own posture for build plugins), not a pooled jkd worker: nothing is kept warm.
 
 **Third-party build plugins and `jk trust plugin` (branch `pluginspi`, 2026-12-01).** A member

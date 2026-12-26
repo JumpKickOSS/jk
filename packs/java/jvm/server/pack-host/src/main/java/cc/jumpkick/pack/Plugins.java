@@ -477,7 +477,7 @@ final class Plugins {
                 try {
                     extras = stepTools(tools, m, b, id, step, r.lock(), repos, picked, keyed);
                     probe = KeyProbes.plan(
-                            m, id, a.config().env(), code, step, extras, in.ins(), toolchain, forkHome, packCode);
+                            m, id, a.config(), code, step, extras, in.ins(), toolchain, forkHome, packCode);
                 } catch (IOException | RuntimeException e) {
                     errors.add("[" + a.manifest().path() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
@@ -932,7 +932,9 @@ final class Plugins {
                 "entries",
                 in.entries().isEmpty() ? null : in.entries(),
                 "repositories",
-                in.repositories().isEmpty() ? null : in.repositories());
+                in.repositories().isEmpty() ? null : in.repositories(),
+                StepSecrets.SPEC,
+                StepSecrets.named(a.config()));
         if (more != null) spec.putAll(more);
         return J.obj(
                 "id",
@@ -963,9 +965,14 @@ final class Plugins {
                                 "tools",
                                 String.join("\n", keyed),
                                 "more",
-                                more == null ? null : MiniJson.write(more)),
+                                more == null ? null : MiniJson.write(more),
+                                StepSecrets.SPEC,
+                                StepSecrets.keyed(a.config())),
                         "spec",
                         a.config().env()),
+                // The worker reads the secrets the step names from it.
+                "jobEnv",
+                a.config().secrets().isEmpty() ? null : true,
                 "cost",
                 J.obj("childBytes", STEP_CHILD_BYTES),
                 "reports",

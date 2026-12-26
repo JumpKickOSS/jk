@@ -172,12 +172,13 @@ final class PluginFork {
             @Nullable Consumer<String> onLabel,
             @Nullable Consumer<String> onDiagnostic,
             BooleanSupplier cancelled,
-            @Nullable ChildPeak peak)
+            @Nullable ChildPeak peak,
+            Map<String, String[]> secrets)
             throws IOException, InterruptedException {
         String why = declaredRefusal(id, trustKey, cp);
         if (why != null) return new Result(1, List.of(), why, List.of());
-        // A declared plugin is never handed a login.
-        return fork(id, cp, true, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak, Map.of());
+        // A declared plugin is never handed a login; the secrets its own table names are its own.
+        return fork(id, cp, true, prefix, spec, javaHome, onLabel, onDiagnostic, cancelled, peak, secrets);
     }
 
     /**
@@ -225,7 +226,7 @@ final class PluginFork {
             Map<String, String[]> logins)
             throws IOException, InterruptedException {
         if (cp.isEmpty()) throw new IOException("plugin " + id + " has no classpath");
-        if (declared && !logins.isEmpty())
+        if (declared && !logins.keySet().stream().allMatch(k -> k.startsWith(StepLogins.SECRET + "\n")))
             throw new IOException("plugin " + id + ": a declared plugin is not handed logins");
         List<String> cmd = new ArrayList<>();
         cmd.add(JdkFingerprint.java(Path.of(javaHome)).toString());
@@ -444,6 +445,12 @@ final class PluginFork {
         }
         String refused = RepositoryLogins.refusal(id, stepName, declared, handed);
         if (refused != null) return failed(x, refused);
+        StepSecrets secrets;
+        try {
+            secrets = StepSecrets.of(x, spec);
+        } catch (IllegalStateException unset) {
+            return failed(x, "plugin " + id + " step " + stepName + ": " + unset.getMessage());
+        }
         Path specFile =
                 Files.createTempFile(scratch.getParent() == null ? scratch : scratch.getParent(), ".step-", ".jsonl");
         Files.write(specFile, lines, StandardCharsets.UTF_8);
@@ -452,8 +459,9 @@ final class PluginFork {
         Path report = x.optionalOutput(Plugins.DIAGNOSTICS);
         List<String> diags = new ArrayList<>();
         try (ChildPeak peak = new ChildPeak(true)) {
-            Consumer<String> onLabel = label -> x.event("label", J.obj("text", label));
-            Consumer<String> onDiag = diag -> {
+            Consumer<String> onLabel = label -> x.event("label", J.obj("text", secrets.mask(label)));
+            Consumer<String> onDiag = said -> {
+                String diag = secrets.mask(said);
                 if (report == null) x.event("diagnostic", J.obj("diagnostic", diagnostic(diag)));
                 else diags.add(MiniJson.write(diagnostic(diag)));
             };
@@ -466,7 +474,17 @@ final class PluginFork {
                     "plugin " + id + " step " + stepName,
                     () -> declared
                             ? runDeclared(
-                                    id, cp, trustKey, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak)
+                                    id,
+                                    cp,
+                                    trustKey,
+                                    prefix,
+                                    specFile,
+                                    javaHome,
+                                    onLabel,
+                                    onDiag,
+                                    x::cancelled,
+                                    peak,
+                                    secrets.beside(Map.of()))
                             : run(
                                     id,
                                     prefix,
@@ -476,7 +494,8 @@ final class PluginFork {
                                     onDiag,
                                     x::cancelled,
                                     peak,
-                                    handed.logins()));
+                                    secrets.beside(handed.logins())));
+            r = secrets.mask(r);
             // What the step's processes held together: jkd leases that for them next time.
             x.childPeak.set(peak.peakBytes());
         } finally {

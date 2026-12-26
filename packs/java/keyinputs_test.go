@@ -254,6 +254,7 @@ var keyedElsewhere = map[string]struct{ test, why string }{
 	"key m2":                    {why: "jk install is never cached"},
 	"key jacoco":                {why: "a coverage report is never cached"},
 	"key probe":                 {test: "TestJavaJooqLiveSchema"},
+	"key secrets":               {why: "the variables a step's secrets are read from, never their values", test: "TestJavaStepSecretReachesTheToolAlone"},
 	"probe output":              {test: "TestJavaJooqLiveSchema"},
 	"assets output":             {test: "TestNodeFrontEnd"},
 	"provided digest *":         {test: "aCompileAheadOfJavacIsKeyedOnTheProvidedToolsToo"},

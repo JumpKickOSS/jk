@@ -10,6 +10,7 @@ import cc.jumpkick.host.ToolJars;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.plugin.build.KeyProbe;
 import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.runtime.TaskDecl;
@@ -21,10 +22,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -58,15 +59,15 @@ final class KeyProbes {
     static final int MAX_LINE = 64 << 10;
 
     /**
-     * The action that runs the probe of {@code plugin}'s {@code step}, whose config took the caller's
-     * variables {@code env}, over the plugin's code and the fetched {@code
+     * The action that runs the probe of {@code plugin}'s {@code step}, whose {@code config} may name secrets the probe
+     * reads, over the plugin's code and the fetched {@code
      * tools} the step has, with the step's input on its answer added to {@code stepInputs}; null
      * for a step without a probe.
      */
     static @Nullable Map<String, Object> plan(
             Members.Member m,
             String plugin,
-            Collection<String> env,
+            PluginConfig config,
             PluginCode code,
             TaskDecl step,
             Map<String, Object> tools,
@@ -112,9 +113,13 @@ final class KeyProbes {
                                 plugin + "@" + code.digest(),
                                 "probe",
                                 MiniJson.write(
-                                        J.obj("main", probe.main(), "args", new ArrayList<Object>(probe.args())))),
+                                        J.obj("main", probe.main(), "args", new ArrayList<Object>(probe.args()))),
+                                StepSecrets.SPEC,
+                                StepSecrets.keyed(config)),
                         "probe",
-                        env),
+                        config.env()),
+                "jobEnv",
+                config.secrets().isEmpty() ? null : true,
                 "cost",
                 J.obj("childBytes", Plugins.STEP_CHILD_BYTES),
                 "run",
@@ -142,7 +147,11 @@ final class KeyProbes {
                                         "javaHome",
                                         javaHome,
                                         "moduleDir",
-                                        m.dir().toString()))));
+                                        m.dir().toString(),
+                                        StepSecrets.SPEC,
+                                        StepSecrets.named(config),
+                                        "secretEnv",
+                                        new TreeMap<String, Object>(probe.secretEnv())))));
     }
 
     /** The worker's side: runs the probe and writes its answer. */
@@ -182,15 +191,22 @@ final class KeyProbes {
             }
             ChildEnv.replace(pb, kept);
         }
+        StepSecrets secrets;
+        try {
+            secrets = StepSecrets.of(x, spec);
+        } catch (IllegalStateException unset) {
+            return PluginFork.failed(x, who + ": " + unset.getMessage());
+        }
+        ChildEnv.putAll(pb, secrets.env(J.map(spec, "secretEnv")));
         Answer answer;
         try (ChildPeak peak = new ChildPeak(true)) {
             answer = ask(pb, LIMIT_MS, x::cancelled, peak);
             x.childPeak.set(peak.peakBytes());
         }
-        if (answer.problem() != null) return PluginFork.failed(x, who + " " + answer.problem());
+        if (answer.problem() != null) return PluginFork.failed(x, who + " " + secrets.mask(answer.problem()));
         Path out = x.output(ROLE);
         Files.createDirectories(out.getParent());
-        Files.writeString(out, answer.line() + "\n");
+        Files.writeString(out, secrets.mask(answer.line()) + "\n");
         return new PackWorkerMain.Outcome("succeeded", 0, List.of(J.obj("name", ROLE)), 0);
     }
 

@@ -48,6 +48,12 @@ final class VariantPick {
         return sel.toString();
     }
 
+    /** {@code m}, which declares no variants, with its plugins' secrets apart from their values. */
+    static Members.Member secretsApart(Members.Member m) {
+        JkBuild apart = VariantApply.secretsApart(m.build(), m.dir());
+        return apart.equals(m.build()) ? m : m.withBuild(apart);
+    }
+
     /**
      * {@code m} with the request's selection folded in; {@code m} itself when it declares no
      * variants. A selection that cannot build it (an unselected dimension with no default, a value
@@ -56,7 +62,7 @@ final class VariantPick {
     static Members.Member apply(
             Members.Member m, String verb, Map<String, Object> request, @Nullable Map<String, String> env) {
         JkBuild b = m.build();
-        if (b.variants().isEmpty()) return m;
+        if (b.variants().isEmpty()) return secretsApart(m);
         Variants.Selection selection = Variants.Selection.parse(selector(J.strs(request, "variants")))
                 .withFirstUnselected("guard".equals(verb));
         JkBuild applied = VariantApply.apply(b, m.dir(), selection, env == null ? Map.of() : env);

@@ -655,7 +655,9 @@ public final class BuildPluginHarness {
 
         @Override
         public Optional<String> secret(String key) {
-            return Optional.ofNullable(spec.secrets().get(key));
+            // The worker hands a step's at run time; its spec, a file, holds none.
+            return Optional.ofNullable(StepLogins.secret(key))
+                    .or(() -> Optional.ofNullable(spec.secrets().get(key)));
         }
 
         @Override

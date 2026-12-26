@@ -452,6 +452,8 @@ final class Planner {
                 return;
             }
             r = resolutions.selected(m, r);
+        } else {
+            m = VariantPick.secretsApart(m);
         }
         String toolchain = bound.getOrDefault(id, "");
         String home = homes.getOrDefault(id, "");
