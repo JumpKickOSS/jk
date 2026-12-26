@@ -480,7 +480,7 @@ its own daemon files in `<home>/daemon` (`jkd.*`, `jkd-elevated.*`: endpoint, to
 HTTP token and port, child registry), so one user may run two daemons on one home; the elevated one
 serves only elevated clients (its tokens carry the High label with no read-up, and its client reads
 a token only with that label), and an elevated client never uses the unelevated one. `jk daemon
-status`, `start` and `stop` act on the caller's and name the other when it runs (`otherDaemon` in
+status`, `start` and `stop` act on the caller's and name the other when it runs (`otherDaemons` in
 `-O jsonl`); an installed service's daemon runs unelevated and is not an elevated jk's; `jk cache
 nuke` refuses while the other runs. What the two share is protected across processes: the store,
 action cache and plan files by content addressing and atomic renames, the journal and toolchains by
@@ -491,10 +491,25 @@ writes keeps the owner its token gives (BUILTIN\Administrators under UAC, the us
 runner) and inherits an entry granting the user full control, so either side reads, replaces and
 deletes it (`TestHomeSharedAcrossElevations`). A repository an elevated terminal made is still
 refused by git to an unelevated jk's jkd, and `jk selective` names the `icacls /setowner` remedy.
-Not shared and not merged: each daemon's journal index sees the other's runs only from its start,
-and a fixed `http-port` serves HTTP from the first of the two. Unix is unchanged. The Windows lane
-runs three of the four tests it left out (`TestNodeModulesAfterNewHome`, `TestHousekeepingVerbs`,
+Job ids are the home's, and each daemon's journal index follows the other's runs. A fixed
+`http-port` serves HTTP from the first of the two, and the other's status and doctor say who has it
+and to leave the setting out. The Windows lane runs three of the four tests it left out (`TestNodeModulesAfterNewHome`, `TestHousekeepingVerbs`,
 `TestMCPHousekeepingTools`) and `TestElevationsOwnDaemons`.
+
+**A container that shares a home has its own daemon (2026-12-26).** A daemon runs a build with its
+own programs, files and limits, and a container that mounts its host's home reached the host's.
+Each environment now has its own: the host's files stay directly in `<home>/daemon`, a container's
+are the same names in `<home>/daemon/container-<id>`, the id being its root file system in this
+boot (`internal/transport/doc.go`, "Containers"). Services, sandboxes and editors with a mount
+namespace of their own on the host still use the host's; a home on the container's own file system
+(WSL, a CI container) is shared with nobody and uses the plain files. A pid is only ever judged or
+signalled among the processes that share its numbers (`proc.Owner.Here`); an owner from elsewhere is
+judged by the lock a daemon holds while it runs (`<home>/daemon/alive`). `jk daemon status` and
+`jk doctor` name the container of the daemon that answers and the home's others; the files of a
+container go a week after its daemon last ran. Store, action cache, journal and workspace locks are
+shared as between elevations, the worker-lease ledger and the graph state are not. Tried between
+containers of one kernel only: where a home crosses a virtual machine (Docker Desktop), file locks
+may not hold between the sides, and a `JK_HOME` of the container's own is the remedy.
 
 **Batch files get their arguments whole on Windows, branch `tk-cmd-quoting` (2026-12-10).** Go
 runs a `.cmd` or `.bat` as it runs any program, and CreateProcess hands it to cmd.exe with Go's
@@ -2906,7 +2921,7 @@ survives crashes"). Done, each with a test that failed before:
   pressure sheds idle hosts and workers and holds jobs at a machine gate. Containment is installed and reaches hosts, workers and exec actions (score-only on
   this host: the terminal's cgroup has other processes, so children run at `oom_score_adj` 800;
   the cgroup mode is unit-tested only); the lease ledger is shared through
-  `<home>/daemon/worker-leases` by the daemons of one home; jobs pass heap admission against the
+  `<home>/daemon/worker-leases` by the daemons of one home (a container's daemon has its own); jobs pass heap admission against the
   soft memory limit; `daemon/status` says the mode and the jobs waiting.
 - *Smaller.* A connection that sends no hello is closed after 10 s; a job keeps at most 8 MiB of
   output events in memory; the log rolls while jkd runs; a plain-http toolchain archive needs its

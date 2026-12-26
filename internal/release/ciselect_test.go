@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/proc"
 )
 
 // Which release a CI runs for a project's form: the newest whose range holds it, a withdrawn one
@@ -359,7 +361,7 @@ func TestSelectedIsInUse(t *testing.T) {
 	if !dirExists(filepath.Join(home, "versions", "1.0.0")) {
 		t.Fatal("1.0.0 is gone while in use")
 	}
-	if err := os.Remove(filepath.Join(home, "versions", inUseDir, strconv.Itoa(os.Getpid()))); err != nil {
+	if err := os.Remove(filepath.Join(home, "versions", inUseDir, proc.CurrentOwner().FileName())); err != nil {
 		t.Fatal(err)
 	}
 	if gone, err := Retain(own(t, home), ro, false); err != nil || len(gone) != 1 || gone[0].Version != "1.0.0" {

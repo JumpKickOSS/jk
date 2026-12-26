@@ -1,6 +1,6 @@
 // Package transport connects jk clients to the jkd daemon of a jk home: where its files live,
-// how it is found, started, authenticated and replaced. A home has one daemon, and on Windows one
-// per elevation (see Windows elevation).
+// how it is found, started, authenticated and replaced. A home has one daemon, on Windows one per
+// elevation (see Windows elevation), and on Linux one per environment (see Containers).
 //
 // # Files
 //
@@ -54,7 +54,7 @@
 // transport. Its client in turn reads a token only with that label (checkSecret): the user's
 // unelevated processes may write in the daemon directory, and one that wrote the elevated
 // daemon's endpoint and token would otherwise be handed the elevated client's requests.
-// OtherDaemon tells a client of the other elevation's daemon when it runs (jk daemon status,
+// OtherDaemons tells a client of the other elevation's daemon when it runs (jk daemon status,
 // start and stop say so), by a connect to its endpoint that reads no token.
 //
 // What else the two daemons of one home share (the store, the action cache, the journal,
@@ -68,7 +68,40 @@
 // wrote. The daemon directory, and the directories a spawn makes on its way there (the home
 // included), the user owns: transport refuses daemon files it does not.
 //
-// Unix has no such split: root is another user with another home, and a home has one daemon.
+// Unix has no such split: root is another user with another home.
+//
+// # Containers
+//
+// A container that mounts its host's home directory reaches the host's socket. A daemon runs what
+// it is asked with its own programs, files and limits, so each environment that shares a home has a
+// daemon of its own: the host's files are those directly in <home>/daemon, a container's the same
+// names in <home>/daemon/container-<id>. Paths picks this process's, and neither side ever uses,
+// stops or judges the other's daemon.
+//
+// An environment is its root file system: the device and path mounted at "/", in one boot. It is
+// the same for every process of the host or of one container, whatever mount namespace a service
+// manager or a sandboxed editor put it in, and another in every container, also one that shares the
+// host's process IDs (Toolbox, Distrobox). A process is the host's when that is also the root of
+// the first process it can see among the host's, or, where its PID namespace hides them (a
+// sandbox), the one the host's daemon recorded. A home that lies on the environment's own root
+// file system is shared with nobody, and its daemon uses the plain files: WSL, a virtual machine,
+// a system container, a CI job in a container.
+//
+// A pid says nothing across that line. proc.Owner names the space its pid counts in, a daemon
+// holds a lock in <home>/daemon/alive for as long as it runs (proc.HoldLife), and whoever finds an
+// owner from elsewhere (in the journal, a child registry, a lease ledger, an in-use mark) asks for
+// that lock; it signals nothing. jkd.environment, beside the pid file, says who serves there, so
+// OtherDaemons can name the home's others.
+//
+// The environments share what the two elevations share, below the same locks; a workspace is
+// serialised when both see it at one path. Each has its own worker-lease ledger and graph state:
+// the limits a container runs under are its own, and memory pressure is what they feel of each
+// other. SweepGone removes the files of a container whose daemon has not run for a week and whose
+// election nobody holds.
+//
+// All of it stands on file locks both sides see, which containers of one kernel have. A home that
+// crosses a virtual machine (Docker Desktop's file sharing) may not have them; nothing here has
+// been tried there, and a JK_HOME of the container's own is the remedy.
 //
 // # Dial, spawn and takeover
 //

@@ -111,7 +111,8 @@ type HostLeases struct {
 
 // HostLeasesConfig builds a HostLeases. Zero fields take this process's defaults.
 type HostLeasesConfig struct {
-	// Dir holds the shared file. Callers choose one per user and memory budget.
+	// Dir holds the shared file. Callers choose one per user and memory budget: daemons that do
+	// not share a machine's limits (a container's and its host's) do not share a file.
 	Dir string
 	// Self is this process; CurrentOwner by default.
 	Self Owner
@@ -326,7 +327,7 @@ func (h *HostLeases) readLocked() (hostFile, error) {
 			changed = true
 			continue
 		}
-		if owner.PID == h.self.PID {
+		if owner == h.self {
 			if selfAt < 0 {
 				selfAt = len(kept)
 				kept = append(kept, "")

@@ -17,6 +17,7 @@ import (
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -122,6 +123,14 @@ func (o mcpOps) AffectedTests(ctx context.Context, dir, since string, limit int)
 	return out, nil
 }
 
+// where names the container this daemon serves, when the home is shared.
+func (o mcpOps) where() string {
+	if name := transport.Paths(o.m.f.cfg.Home).Container; name != "" {
+		return ", of container " + name
+	}
+	return ""
+}
+
 // Doctor is the rows an agent needs to tell a broken setup from a broken build.
 func (o mcpOps) Doctor(ctx context.Context, dir string) (map[string]any, error) {
 	var rows []map[string]any
@@ -133,10 +142,16 @@ func (o mcpOps) Doctor(ctx context.Context, dir string) (map[string]any, error) 
 		rows = append(rows, map[string]any{"check": check, "status": status, "detail": detail})
 	}
 	st := o.m.d().Status()
-	row("daemon", "ok", "jkd "+st.Version+", pid "+itoa(st.PID)+", "+mib(st.Memory.RSSBytes)+" resident")
+	row("daemon", "ok", "jkd "+st.Version+", pid "+itoa(st.PID)+", "+mib(st.Memory.RSSBytes)+" resident"+o.where())
+	for _, x := range transport.OtherDaemons(o.m.f.cfg.Home) {
+		row("other daemon", "ok", x.String())
+	}
+	if o.m.f.url == "" && !o.m.f.cfg.Settings.Disabled {
+		row("http", "warn", o.m.f.err)
+	}
 	if home := o.m.f.cfg.Home; home != "" {
-		// A name of its own: another daemon of the home (Windows: an elevated jk's beside the
-		// unelevated one's) may probe at the same moment.
+		// A name of its own: another daemon of the home (the other elevation's, a container's) may
+		// probe at the same moment.
 		if f, err := os.CreateTemp(filepath.Join(home, "daemon"), ".doctor-probe-*"); err != nil {
 			row("home", "fail", home+" is not writable: "+err.Error())
 		} else {

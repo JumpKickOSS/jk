@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -12,6 +13,11 @@ const pidMax = 1<<32 - 1
 // process is not mistaken for the one recorded. Start is the start instant as the OS itself keeps
 // it, an opaque word two readings of one process always agree on, compared for equality only: it
 // does not move when the system clock is stepped (startWord). Empty when the OS did not say.
+//
+// A pid means one process only among the processes that see each other: another boot's, or those
+// of another PID namespace (a container that shares the jk home), use the same numbers for others.
+// On Linux Start names that space too, and only an owner of this process's own (Here) is ever
+// judged by its pid or signalled; one from elsewhere is judged by the lock it holds (AliveIn).
 type Owner struct {
 	PID   int
 	Start string
@@ -36,10 +42,31 @@ func ParseOwner(s string) (Owner, bool) {
 	return Owner{PID: n, Start: start}, true
 }
 
-// Alive reports whether a process with o's pid runs and, when o records a start and the OS reports
-// one, is the one that started then.
+// spaceOf is the space start words name: what precedes a word's last dot, "" where the OS has one.
+func spaceOf(start string) string {
+	i := strings.LastIndexByte(start, '.')
+	return start[:max(i, 0)]
+}
+
+// Here reports whether o's pid is one of the processes this process sees: the same boot and the
+// same PID namespace. An owner whose start is unknown is taken for one.
+func (o Owner) Here() bool { return o.Start == "" || spaceOf(o.Start) == ownSpace() }
+
+// FileName is o as the name of a file: "<pid>-<start>".
+func (o Owner) FileName() string { return strings.Replace(o.String(), ":", "-", 1) }
+
+// ParseOwnerName reads what FileName wrote.
+func ParseOwnerName(name string) (Owner, bool) {
+	return ParseOwner(strings.Replace(name, "-", ":", 1))
+}
+
+// LivesDir is the directory of the jk home where its daemons hold their locks (HoldLife).
+func LivesDir(home string) string { return filepath.Join(home, "daemon", "alive") }
+
+// Alive reports, of an owner from here, whether a process with o's pid runs and, when o records a start and the OS reports
+// one, is the one that started then. An owner from elsewhere is not alive here (see AliveIn).
 func (o Owner) Alive() bool {
-	if o.PID <= 0 || o.PID > pidMax || !ProcessAlive(o.PID) {
+	if o.PID <= 0 || o.PID > pidMax || !o.Here() || !ProcessAlive(o.PID) {
 		return false
 	}
 	if o.Start == "" {

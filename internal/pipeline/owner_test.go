@@ -12,7 +12,7 @@ import (
 // The journal must be told which daemons are alive, or a successor recovers (and corrupts) the
 // runs of a predecessor still draining them (review C9).
 func TestJournalOptionsTellALivePredecessor(t *testing.T) {
-	o := journalOptions()
+	o := journalOptions(t.TempDir())
 	if o.OwnerAlive == nil {
 		t.Fatal("no OwnerAlive: a successor would recover a live predecessor's runs")
 	}

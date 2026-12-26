@@ -15,8 +15,10 @@ import (
 // The child registry: a daemon that dies without stopping its children (a kill -9, a crash, an
 // OOM kill) leaves their process groups running with nobody to stop them. Each daemon that calls
 // TrackChildren keeps the groups it started in <dir>/<pid>-<start>, and the next one to start
-// kills the groups a dead daemon left. On Linux children also get a parent-death signal, so
-// they rarely outlive the daemon at all; on macOS the registry is the only net. Windows needs
+// kills the groups a dead daemon left. It kills only what its own pids name: a daemon of an earlier
+// boot, or of a PID namespace that is gone, left numbers that are other processes' here
+// (Owner.Here). On Linux children also get a parent-death signal, so they rarely outlive the daemon
+// at all; on macOS the registry is the only net. Windows needs
 // neither: the daemon is in a job object of its own (holdTree), which holds every process it
 // starts and their descendants, also those started without this package, and kills them when the
 // daemon dies; StopTracking ends what is left before a clean exit (endTree).
@@ -31,19 +33,20 @@ type childRegistry struct {
 }
 
 // TrackChildren records every process group this process starts from now on under dir, and
-// first kills the groups that daemons no longer alive recorded there. It returns how many groups
-// it killed. The record is removed by StopTracking. On Windows it records nothing: it puts this
+// first kills the groups that daemons no longer alive recorded there. lives is
+// where a daemon from elsewhere holds its lock (Owner.AliveIn). It returns how many groups it
+// killed. The record is removed by StopTracking. On Windows it records nothing: it puts this
 // process in a job object of its own, which every process it starts from now on joins.
-func TrackChildren(dir string) (reaped int, err error) {
+func TrackChildren(dir, lives string) (reaped int, err error) {
 	if !groupsSupported {
 		return 0, holdTree()
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return 0, err
 	}
-	reaped = reapDead(dir)
+	reaped = reapDead(dir, lives)
 	self := CurrentOwner()
-	r := &childRegistry{path: filepath.Join(dir, ownerName(self)), live: map[int]string{}}
+	r := &childRegistry{path: filepath.Join(dir, self.FileName()), live: map[int]string{}}
 	if err := r.write(); err != nil {
 		return reaped, err
 	}
@@ -58,12 +61,6 @@ func StopTracking() {
 	if r := registry.Swap(nil); r != nil {
 		_ = os.Remove(r.path)
 	}
-}
-
-func ownerName(o Owner) string { return strings.Replace(o.String(), ":", "-", 1) }
-
-func parseOwnerName(name string) (Owner, bool) {
-	return ParseOwner(strings.Replace(name, "-", ":", 1))
 }
 
 func (r *childRegistry) add(pgid int) {
@@ -99,18 +96,18 @@ func (r *childRegistry) write() error {
 }
 
 // reapDead kills the groups recorded by daemons that are gone and removes their records.
-func reapDead(dir string) int {
+func reapDead(dir, lives string) int {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
 	}
-	killed := 0
+	killed, self := 0, CurrentOwner()
 	for _, e := range entries {
 		if cas.IsStagingName(e.Name()) {
 			continue
 		}
-		o, ok := parseOwnerName(e.Name())
-		if !ok || o.PID == selfPID() || o.Alive() {
+		o, ok := ParseOwnerName(e.Name())
+		if !ok || o == self || o.AliveIn(lives) {
 			continue
 		}
 		p := filepath.Join(dir, e.Name())
@@ -120,7 +117,7 @@ func reapDead(dir string) int {
 		}
 		for _, line := range strings.Split(string(b), "\n") {
 			leader, ok := ParseOwner(strings.TrimSpace(line))
-			if !ok || leader.PID <= 1 {
+			if !ok || leader.PID <= 1 || !o.Here() {
 				continue
 			}
 			if killLeftGroup(leader) {

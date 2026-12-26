@@ -25,3 +25,6 @@ func startWord(int) string { return "" }
 
 // ProcessStart is unknown on this OS.
 func ProcessStart(int) (time.Time, bool) { return time.Time{}, false }
+
+// ownSpace is "": the processes of this OS see each other by one set of numbers.
+func ownSpace() string { return "" }

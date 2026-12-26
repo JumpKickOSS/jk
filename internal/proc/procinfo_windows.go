@@ -74,3 +74,6 @@ func killTree(pid int) error {
 const groupsSupported = false
 
 func killGroup(int) bool { return false }
+
+// ownSpace is "": the processes of this OS see each other by one set of numbers.
+func ownSpace() string { return "" }

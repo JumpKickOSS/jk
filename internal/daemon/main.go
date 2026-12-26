@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/term"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
@@ -107,6 +108,13 @@ func Main(ctx context.Context, o Options) (err error) {
 		return err
 	}
 	defer ln.Close()
+	// Held past the services' close: until then this daemon's runs, leases and children are its
+	// own to settle, which a daemon of another container can tell by nothing else.
+	endLife, err := proc.HoldLife(paths.Alive)
+	if err != nil {
+		return fmt.Errorf("daemon: %w", err)
+	}
+	defer endLife()
 
 	logFile, err := newRollingLog(paths.Log)
 	if err != nil {
@@ -128,6 +136,10 @@ func Main(ctx context.Context, o Options) (err error) {
 			err = fmt.Errorf("jkd panic: %v", p)
 		}
 	}()
+
+	if gone := transport.SweepGone(paths.Home, time.Now()); len(gone) > 0 {
+		log.Info("removed the daemon files of containers that are gone", "dirs", gone)
+	}
 
 	var maintain func(context.Context)
 	var atIdle func() bool

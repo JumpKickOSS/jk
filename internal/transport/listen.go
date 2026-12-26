@@ -76,12 +76,9 @@ func Listen(o ListenOptions) (Listener, error) {
 	if err := elevatedTransport(kind); err != nil {
 		return nil, err
 	}
-	if err := ensurePrivateDir(p.Dir); err != nil {
-		return nil, fmt.Errorf("transport: daemon directory: %w", err)
-	}
-	lockFile, ok, err := tryLock(p.Lock)
+	lockFile, ok, err := elect(p)
 	if err != nil {
-		return nil, fmt.Errorf("transport: election lock: %w", err)
+		return nil, fmt.Errorf("transport: daemon directory %s: %w", p.Dir, err)
 	}
 	if !ok {
 		return nil, ErrAlreadyRunning
@@ -168,6 +165,10 @@ func (l *listener) bind() error {
 	if err := writeFileAtomic(p.PID, []byte(strconv.Itoa(os.Getpid())+"\n")); err != nil {
 		l.ln.Close()
 		return fmt.Errorf("transport: pid file: %w", err)
+	}
+	if err := l.record(); err != nil {
+		l.ln.Close()
+		return fmt.Errorf("transport: environment file: %w", err)
 	}
 	return nil
 }
@@ -268,6 +269,9 @@ func (l *listener) Close() error {
 func (l *listener) release() {
 	for _, f := range []string{l.paths.Endpoint, l.paths.Token, l.paths.PID} {
 		_ = os.Remove(f)
+	}
+	if now := time.Now(); l.paths.ContainerID != "" {
+		_ = os.Chtimes(l.paths.Record, now, now) // SweepGone counts from here
 	}
 	if l.lock != nil {
 		unlock(l.lock)

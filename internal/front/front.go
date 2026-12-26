@@ -14,8 +14,10 @@
 //	                               bookmarked dashboard URL keeps working
 //
 // On Windows the daemon an elevated jk uses has its own, jkd-elevated.http-token (minted for its
-// life, readable by elevated processes only) and jkd-elevated.http-port (transport.Paths). With a
-// fixed http-port the second of the two to start finds it taken and serves no HTTP.
+// life, readable by elevated processes only) and jkd-elevated.http-port; on Linux the daemon of a
+// container that shares the home has its own in the container's directory (transport.Paths). With
+// a fixed http-port the second of them to start finds it taken and serves no HTTP, and status and
+// doctor say which daemon has it.
 //
 // daemon/status reports both endpoints: http {url, tokenPath} (the dashboard; a browser signs in
 // with the token in the URL fragment, `<url>#t=<token>`) and mcp {url, tokenPath} (`<url>mcp`).
@@ -337,8 +339,10 @@ func Start(cfg Config) (*Front, error) {
 	f := &Front{cfg: cfg, log: log, jobs: newJobTracker(), stop: make(chan struct{})}
 	if cfg.GraphSource != nil {
 		as := anchors.NewService(cfg.StateDir)
-		var key string
-		if transport.Paths(cfg.Home).Elevated {
+		// The daemons of one home each keep a graph state of their own.
+		files := transport.Paths(cfg.Home)
+		key := files.ContainerID
+		if files.Elevated {
 			key = graphsvc.ElevatedKey
 		}
 		budget, maxLoaded, ttl := cfg.Settings.Graph.ServiceConfig(cfg.MemoryLimit)
@@ -471,7 +475,7 @@ func (f *Front) listen(paths transport.DaemonPaths) (net.Listener, error) {
 		}
 		ln, err = httpapi.Listen(addr, false)
 		if err != nil {
-			return nil, err
+			return nil, portTaken(err, addr, transport.OtherDaemons(f.cfg.Home))
 		}
 	} else {
 		if b, rerr := os.ReadFile(portFile); rerr == nil {
@@ -490,6 +494,18 @@ func (f *Front) listen(paths transport.DaemonPaths) (net.Listener, error) {
 	host, _, _ := net.SplitHostPort(ln.Addr().String())
 	f.url = "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/"
 	return ln, nil
+}
+
+// portTaken is err, a failure to listen on the fixed addr, said plainly when it is one of the
+// home's others that serves on that port.
+func portTaken(err error, addr string, others []transport.Other) error {
+	_, port, _ := net.SplitHostPort(addr)
+	for _, o := range others {
+		if o.HTTPPort != 0 && strconv.Itoa(o.HTTPPort) == port {
+			return fmt.Errorf("http-port %s is taken: %s. Leave http-port out of config.toml and each daemon takes a port of its own", port, o)
+		}
+	}
+	return err
 }
 
 // Status adds the endpoints to daemon/status.

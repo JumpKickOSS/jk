@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -45,25 +46,45 @@ func processAlive(pid int, signal func(int) error, stat func(int) ([]string, str
 	return answers()
 }
 
-// startWord is pid's start in clock ticks since the boot, after the boot's id: "" when unknown.
-// Both stand still when the clock is stepped (a VM's resume, WSL after the host slept), as the boot
-// time ProcessStart adds the ticks to does not.
-func startWord(pid int) string { return startWordIn("/proc", pid) }
+// startWord is pid's start in clock ticks since the boot, after the space its number counts in
+// (spaceIn): "" when unknown. Both stand still when the clock is stepped (a VM's resume, WSL after
+// the host slept), as the boot time ProcessStart adds the ticks to does not.
+func startWord(pid int) string { return startWordIn("/proc", ownSpace(), pid) }
 
-func startWordIn(proc string, pid int) string {
-	b, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
-	if err != nil {
-		return ""
-	}
-	fields, _, ok := parseStat(string(b))
-	if !ok || len(fields) < 20 {
-		return ""
-	}
+// ownSpace is this process's space, which it never leaves.
+var ownSpace = sync.OnceValue(func() string { return spaceIn("/proc") })
+
+// spaceIn names the processes proc shows, whose pids are apart from every other's: the boot's id,
+// the PID namespace's number and the start of its first process, for the kernel gives the number
+// of a namespace that is gone to a new one. "" when unknown.
+func spaceIn(proc string) string {
 	boot, err := os.ReadFile(filepath.Join(proc, "sys/kernel/random/boot_id"))
 	if err != nil {
 		return ""
 	}
-	return strings.ReplaceAll(strings.TrimSpace(string(boot)), "-", "") + "." + fields[19]
+	ns, _ := os.Readlink(filepath.Join(proc, "self/ns/pid")) // "pid:[4026531836]"
+	first := "0"
+	if f := statOf(proc, 1); len(f) >= 20 {
+		first = f[19]
+	}
+	return strings.ReplaceAll(strings.TrimSpace(string(boot)), "-", "") + "." + strings.Trim(ns, "pid:[]") + "." + first
+}
+
+// statOf is /proc/<pid>/stat's fields after the command name (statFields); nil when unreadable.
+func statOf(proc string, pid int) []string {
+	b, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return nil
+	}
+	fields, _, _ := parseStat(string(b))
+	return fields
+}
+
+func startWordIn(proc, space string, pid int) string {
+	if fields := statOf(proc, pid); space != "" && len(fields) >= 20 {
+		return space + "." + fields[19]
+	}
+	return ""
 }
 
 // ProcessStart reports when pid started, by the clock as it is now set.

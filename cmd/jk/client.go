@@ -91,8 +91,10 @@ type client struct {
 	// the home's elevated daemon, and an installed service's daemon, which runs unelevated, is not
 	// its own.
 	elevated bool
-	// otherDaemon stands in for transport.OtherDaemon (tests); nil asks the home.
-	otherDaemon func(home string) (transport.Other, bool)
+	// otherDaemons stands in for transport.OtherDaemons, and container for the container of
+	// transport.Paths (tests); nil asks the home.
+	otherDaemons func(home string) []transport.Other
+	container    func(home string) string
 	// daemonAlive stands in for proc.Owner.Alive on the daemon a stop waits out (tests).
 	daemonAlive func(proc.Owner) bool
 

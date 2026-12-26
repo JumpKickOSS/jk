@@ -213,7 +213,7 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 	con := c.console(d)
 	defer con.Close()
 	conn, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeProbe})
-	other, hasOther := c.otherOf()
+	others, container := c.others(), c.containerName()
 	if err != nil {
 		unit := c.unitStatus(ctx)
 		if d.Machine {
@@ -221,11 +221,14 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 			if c.elevated {
 				fields = append(fields, output.F("elevated", true))
 			}
+			if container != "" {
+				fields = append(fields, output.F("container", container))
+			}
 			if unit != nil {
 				fields = append(fields, output.F("service", unit))
 			}
-			if hasOther {
-				fields = append(fields, output.F("otherDaemon", other))
+			if len(others) > 0 {
+				fields = append(fields, output.F("otherDaemons", others))
 			}
 			_ = output.NewPrinter(c.stdout).Emit("daemon-status", fields...)
 			return tui.ExitFailure
@@ -240,7 +243,7 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 			lines = append(lines, tui.DetailRow(t, "Service", unit.text()))
 		}
 		con.Out(lines...)
-		c.otherHint(con, other, hasOther)
+		otherHints(con, others)
 		return tui.ExitFailure
 	}
 	defer conn.Close()
@@ -251,60 +254,66 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 	}
 	unit := c.unitStatus(ctx)
 	if d.Machine {
-		row := statusRow{Running: true, Elevated: c.elevated, Service: unit, StatusResult: s}
-		if hasOther {
-			row.Other = &other
-		}
+		row := statusRow{Running: true, Elevated: c.elevated, Container: container, Service: unit, Others: others, StatusResult: s}
 		_ = output.NewPrinter(c.stdout).EmitObject("daemon-status", row)
 		return tui.ExitOK
 	}
 	c.printStatus(con, hello, &s, unit)
-	c.otherHint(con, other, hasOther)
+	otherHints(con, others)
 	return tui.ExitOK
 }
 
 // statusRow is the daemon-status line: running, then the daemon's own fields. Elevated is the
-// daemon of an elevated jk on Windows; Other the home's daemon of the other elevation, when one
-// runs.
+// daemon of an elevated jk on Windows, Container the container this jk's daemon serves when the
+// home is shared with others, and Others the home's daemons that serve them, those that run.
 type statusRow struct {
-	Running  bool             `json:"running"`
-	Elevated bool             `json:"elevated,omitempty"`
-	Service  *serviceStatus   `json:"service,omitempty"`
-	Other    *transport.Other `json:"otherDaemon,omitempty"`
+	Running   bool              `json:"running"`
+	Elevated  bool              `json:"elevated,omitempty"`
+	Container string            `json:"container,omitempty"`
+	Service   *serviceStatus    `json:"service,omitempty"`
+	Others    []transport.Other `json:"otherDaemons,omitempty"`
 	protocol.StatusResult
 }
 
-// otherOf is the live daemon of the home's other elevation (Windows: an elevated jk's and the
-// unelevated one's are two, and neither serves the other's clients).
-func (c *client) otherOf() (transport.Other, bool) {
+// others are the live daemons of the home that serve others than this jk (the other elevation on
+// Windows; the host and other containers on Linux), which its status, start and stop do not touch.
+func (c *client) others() []transport.Other {
 	home := c.jkHome()
-	if c.otherDaemon != nil {
-		return c.otherDaemon(home)
+	if c.otherDaemons != nil {
+		return c.otherDaemons(home)
 	}
-	return transport.OtherDaemon(home)
+	return transport.OtherDaemons(home)
 }
 
-// otherHint says that the home's daemon of the other elevation runs, which this jk's status,
-// start and stop do not touch.
-func (c *client) otherHint(con *tui.Console, o transport.Other, ok bool) {
-	if ok {
-		con.Hint(otherDaemonHint(o))
+// containerName is the container whose own daemon this jk uses, "" when it uses the host's or the
+// home is shared with nobody.
+func (c *client) containerName() string {
+	home := c.jkHome()
+	if c.container != nil {
+		return c.container(home)
+	}
+	return transport.Paths(home).Container
+}
+
+// maxOtherHints is how many of the home's other daemons a person is told of one by one.
+const maxOtherHints = 3
+
+// otherHints names the home's other daemons.
+func otherHints(con *tui.Console, others []transport.Other) {
+	for i, o := range others {
+		if i == maxOtherHints {
+			con.Hint(moreOthersHint(len(others) - i))
+			return
+		}
+		con.Hint(o.String())
 	}
 }
 
-// noteOther is otherHint of the home's daemon of the other elevation, asked now.
-func (c *client) noteOther(con *tui.Console) {
-	o, ok := c.otherOf()
-	c.otherHint(con, o, ok)
-}
-
-// otherDaemonHint is that note's text.
-func otherDaemonHint(o transport.Other) string {
-	who, whose := "an unelevated", "unelevated"
-	if o.Elevated {
-		who, whose = "an elevated", "elevated"
+func moreOthersHint(n int) string {
+	if n == 1 {
+		return "1 more container has a jkd of its own on this home"
 	}
-	return fmt.Sprintf("%s jkd (pid %d) serves this home for %s jk", who, o.PID, whose)
+	return fmt.Sprintf("%d more containers have a jkd of their own on this home", n)
 }
 
 func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *protocol.StatusResult, unit *serviceStatus) {
@@ -334,6 +343,9 @@ func (c *client) printStatus(con *tui.Console, hello *protocol.HelloResult, s *p
 	}
 	if c.elevated {
 		row("Elevated", "yes: it serves elevated jk only")
+	}
+	if name := c.containerName(); name != "" {
+		row("Container", name+": it serves jk in this container only")
 	}
 	row("Uptime", tui.Uptime(now.UnixMilli()-s.StartedAt))
 	if unit != nil {
@@ -549,7 +561,7 @@ func (c *client) cmdStart(ctx context.Context, inv *args.Invocation) int {
 		msg += ", service " + u.Name
 	}
 	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Daemon", msg))
-	c.noteOther(con)
+	otherHints(con, c.others())
 	return tui.ExitOK
 }
 
@@ -751,7 +763,7 @@ func (c *client) cmdStop(ctx context.Context, inv *args.Invocation) int {
 	default:
 		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Daemon", r.msg))
 	}
-	c.noteOther(con)
+	otherHints(con, c.others())
 	return tui.ExitOK
 }
 

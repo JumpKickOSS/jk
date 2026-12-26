@@ -523,13 +523,25 @@ func (c *client) checkHome() doctorCheck {
 	return doctorCheck{checkOK, "home", home}
 }
 
-// checkDaemon probes the daemon without starting one.
+// checkDaemon probes the daemon without starting one, and names the home's others.
 func (c *client) checkDaemon(ctx context.Context) []doctorCheck {
+	out := c.checkOwnDaemon(ctx)
+	for _, o := range c.others() {
+		out = append(out, doctorCheck{checkOK, "other daemon", o.String()})
+	}
+	return out
+}
+
+func (c *client) checkOwnDaemon(ctx context.Context) []doctorCheck {
+	where := ""
+	if name := c.containerName(); name != "" {
+		where = " · of container " + name
+	}
 	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	d, hello, err := c.dial(pctx, DialRequest{Purpose: protocol.PurposeProbe})
 	if errors.Is(err, ErrNotRunning) {
-		return []doctorCheck{{checkWarn, "daemon", "not running (starts on the next command that needs it)"}}
+		return []doctorCheck{{checkWarn, "daemon", "not running (starts on the next command that needs it)" + where}}
 	}
 	if err != nil {
 		return []doctorCheck{{checkFail, "daemon", "not answering: " + err.Error() + "; `jk daemon stop -n` stops it"}}
@@ -541,7 +553,7 @@ func (c *client) checkDaemon(ctx context.Context) []doctorCheck {
 		return []doctorCheck{{checkFail, "daemon", "listening but not answering: " + errText(err)}}
 	}
 	rtt := c.clock()().Sub(start)
-	detail := describe(hello.Version, hello.BuildID) + " · pid " + strconv.Itoa(hello.PID) + " · answered in " + roundTrip(rtt)
+	detail := describe(hello.Version, hello.BuildID) + " · pid " + strconv.Itoa(hello.PID) + " · answered in " + roundTrip(rtt) + where
 	out := []doctorCheck{}
 	switch {
 	case s.Draining:

@@ -1140,7 +1140,7 @@ func (s *Service) stateDirOf(root string) string {
 }
 
 // ElevatedKey is the Config.StateKey of an elevated daemon (Windows), whose graph state is its
-// own beside the unelevated daemon's of the same home.
+// own beside the unelevated daemon's of the same home. (A container's is the container's id.)
 const ElevatedKey = "elevated"
 
 // memberOf is the member (by Dir) holding the slash path p: the longest Dir that is "." or a

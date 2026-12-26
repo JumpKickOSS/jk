@@ -259,9 +259,12 @@ func New(cfg Config) (*Pipeline, error) {
 	// The ledger is shared with every daemon of this home through a file beside its socket: a
 	// predecessor still draining and its successor lease from one budget, and the workers of a
 	// daemon that died are stopped by the next to read the file.
-	_ = os.MkdirAll(filepath.Join(cfg.Home, "daemon"), 0o700) // jkd's transport made it already
-	host := proc.NewHostLeases(proc.HostLeasesConfig{Dir: filepath.Join(cfg.Home, "daemon"),
-		Log: func(s string) { log.Info(s) }})
+	// A container has limits of its own, and so a file of its own (transport.Paths).
+	files := transport.Paths(cfg.Home)
+	_ = os.MkdirAll(files.Dir, 0o700) // jkd's transport made it already
+	host := proc.NewHostLeases(proc.HostLeasesConfig{Dir: files.Dir,
+		Alive: func(o proc.Owner) bool { return o.AliveIn(files.Alive) },
+		Log:   func(s string) { log.Info(s) }})
 	if cfg.Pressure == nil {
 		cfg.Pressure = proc.LivePressure{}
 	}
@@ -304,7 +307,7 @@ func New(cfg Config) (*Pipeline, error) {
 	if p.tools, err = toolchain.New(toolchain.Config{Root: filepath.Join(cfg.Home, "toolchains"), Getenv: getenv}); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
-	if p.journal, err = journal.Open(filepath.Join(cfg.Home, "journal"), journalOptions()); err != nil {
+	if p.journal, err = journal.Open(filepath.Join(cfg.Home, "journal"), journalOptions(cfg.Home)); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
 	// What a host or worker process held is the daemon's: one process serves every workspace.
@@ -336,12 +339,14 @@ func New(cfg Config) (*Pipeline, error) {
 }
 
 // journalOptions ties running records to this process: a successor daemon leaves the runs of a
-// predecessor still draining alone until that process (pid and start instant) is gone.
-func journalOptions() journal.Options {
+// predecessor still draining alone until that process (pid and start instant) is gone, and those of
+// a daemon in another container until it lets go of its lock.
+func journalOptions(home string) journal.Options {
+	alive := transport.Paths(home).Alive
 	return journal.Options{
 		ProcessStart: proc.CurrentOwner().Start,
 		OwnerAlive: func(o journal.Owner) bool {
-			return proc.Owner{PID: o.PID, Start: o.Start}.Alive()
+			return proc.Owner{PID: o.PID, Start: o.Start}.AliveIn(alive)
 		},
 	}
 }

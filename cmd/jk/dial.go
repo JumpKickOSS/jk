@@ -15,8 +15,8 @@ import (
 
 // dialDaemon is the one use of internal/transport: everything else talks to a Daemon. When the
 // home's daemon is installed as a service, a dial that finds none starts the unit (startUnit),
-// unless this jk runs elevated on Windows: the unit's daemon runs unelevated, and an elevated jk
-// uses the home's elevated daemon (transport.Paths).
+// unless this jk uses another daemon than the unit's (transport.Paths): one that runs elevated on
+// Windows, or in a container that shares the home.
 func dialDaemon(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error) {
 	home, err := transport.DefaultHome()
 	if err != nil {
@@ -25,7 +25,7 @@ func dialDaemon(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResu
 	paths := transport.Paths(home)
 	home = paths.Home
 	var units *service.Manager
-	if r.Spawn && !osfile.IsElevated() {
+	if r.Spawn && !osfile.IsElevated() && paths.ContainerID == "" {
 		units, _ = service.ForHost()
 	}
 	var spawnArgs []string

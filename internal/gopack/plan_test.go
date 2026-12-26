@@ -617,6 +617,32 @@ func TestPlanKeysTheEffectiveGoEnv(t *testing.T) {
 	}
 }
 
+// The host and a container that share a cache may each have a C compiler of their own under one
+// path: what one built with cgo is not the other's result.
+func TestAnotherCompilerUnderThePathIsAnotherKey(t *testing.T) {
+	cc := filepath.Join(t.TempDir(), "cc")
+	key := func(compiler string) string {
+		if err := os.WriteFile(cc, []byte(compiler), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		res, _ := planFixtureEnv(t, "build", nil, "", nil, map[string]string{"CGO_ENABLED": "1", "CC": cc})
+		a := actionByID(res, "planmod:go:build")
+		if a == nil {
+			t.Fatalf("no link in %v", ids(res))
+		}
+		for _, m := range a.Key.Material {
+			if m.Name == "cc" {
+				return *m.Value
+			}
+		}
+		t.Fatalf("the C compiler is not keyed: %+v", a.Key.Material)
+		return ""
+	}
+	if host, container := key("the host's"), key("the container's own"); host == container {
+		t.Errorf("one key for two compilers: %s", host)
+	}
+}
+
 // The key item that holds the effective go environment names the variables of the job's it took a
 // value from: not a setting go env -w or a default gives, one that keys nothing, or an empty one.
 func TestTheGoEnvItemNamesTheJobsVariables(t *testing.T) {
