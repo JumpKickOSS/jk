@@ -195,7 +195,7 @@ func TestJavaCIWritesNoLockByItself(t *testing.T) {
 	held := read(t, lock)
 	warned := func(name, state string, r result) {
 		t.Helper()
-		want := "warning: Core:lock: jk-lock.toml is " + state + ", and jk writes no lock by itself on a CI (CI is set)"
+		want := "warning: Lock: jk-lock.toml is " + state + ", and jk writes no lock by itself on a CI (CI is set)"
 		if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, "jk-lock.toml") != 1 || !strings.Contains(out, want) || !strings.Contains(out, "run jk lock and commit the file") {
 			t.Errorf("%s: want one warning %q: %s", name, want, r)
 		}

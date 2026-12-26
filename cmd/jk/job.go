@@ -112,7 +112,7 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 		if verb == "run" && code == tui.ExitOK && c.program != nil {
 			// The build's console and the daemon connection are closed: the program gets the
 			// terminal to itself.
-			return c.runProgram(c.program, inv.Positionals())
+			return c.runProgram(inv, c.program, inv.Positionals())
 		}
 		return code
 	}
@@ -483,12 +483,16 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 		params.Env["JK_TOOLCHAIN_DOWNLOAD"] = s.Value.Raw
 	}
 	if t := params.Build.Tests; t != nil && t.Debug != "" {
-		addr, opts, _ := strings.Cut(t.Debug, ",")
+		addr, how, _ := strings.Cut(t.Debug, ",")
 		line := "Debugger listening on " + addr
-		if !strings.Contains(opts, "suspend=n") {
+		if !strings.Contains(how, "suspend=n") {
 			line += " - the test JVM waits for a debugger to attach"
 		}
-		fmt.Fprintln(c.stderr, line)
+		if d.Machine {
+			_ = opts.Printer.Emit("hint", output.F("text", line))
+		} else {
+			fmt.Fprintln(c.stderr, line) // now, though an agent's lines are held: the JVM waits
+		}
 	}
 	if verb == "run" {
 		if pos := inv.Positionals(); len(pos) > 0 {
@@ -531,8 +535,7 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	if verb == "run" && code == tui.ExitOK {
 		c.program = outcome.Run
 		if c.program == nil {
-			_, _ = io.WriteString(c.stderr, "jk: the daemon built nothing to run\n")
-			return tui.ExitFailure
+			return c.failAlone(inv, "Run", "the daemon built nothing to run", tui.ExitFailure)
 		}
 	}
 	return code

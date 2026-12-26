@@ -621,13 +621,11 @@ func (c *client) publishTag(ctx context.Context, inv *args.Invocation, git gitRu
 	safe := regexp.MustCompile(`[^A-Za-z0-9._-]`).ReplaceAllString(tag, "_")
 	checkout := filepath.Join(c.jkHome(), "cache", "release-checkouts", filepath.Base(top)+"-"+safe)
 	if err := os.MkdirAll(filepath.Dir(checkout), 0o755); err != nil {
-		fmt.Fprintln(c.stderr, "jk release: "+err.Error())
-		return tui.ExitFailure
+		return c.failAlone(inv, "Release", err.Error(), tui.ExitFailure)
 	}
 	_ = git.run("worktree", "remove", "--force", checkout)
 	if err := git.run("worktree", "add", "--detach", checkout, tag); err != nil {
-		fmt.Fprintln(c.stderr, "jk release: could not check out "+tag+" to publish it: "+err.Error())
-		return tui.ExitConfig
+		return c.failAlone(inv, "Release", "could not check out "+tag+" to publish it: "+err.Error(), tui.ExitConfig)
 	}
 	defer func() { _ = git.run("worktree", "remove", "--force", checkout) }()
 	rel, err := filepath.Rel(top, dir)

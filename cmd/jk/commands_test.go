@@ -230,9 +230,9 @@ func TestJournalVerbs(t *testing.T) {
 		want   []string
 		stdout string // exact stdout, when set
 	}{
-		{argv: []string{"history"}, want: []string{"Build history", "| ! | 27 | shop    | test  | cli      | 3.1s  | 2m ago | 1 failed |", "| + | 26 | shop    | build | mcp - s1 | 812ms | 2h ago |"}},
+		{argv: []string{"history"}, want: []string{"Build history", "| x | 27 | shop    | test  | cli      | 3.1s  | 2m ago | 1 failed |", "| + | 26 | shop    | build | mcp - s1 | 812ms | 2h ago |"}},
 		{argv: []string{"history", "list", "-O", "jsonl"}, want: []string{`"type":"history-entry","workspace":"/w/shop","buildNumber":27`}},
-		{argv: []string{"history", "show", "27"}, code: 1, want: []string{"Build 27", "  status:   failed (exit 4)", "  tests:    3 total, 2 passed, 1 failed, 0 skipped", "Members:", "  ! shop-app  3.0s", "  cached  shop-app compile  3ms  - cached", "  [error] test: MainTest.fails() -- expected 4"}},
+		{argv: []string{"history", "show", "27"}, code: 1, want: []string{"Build 27", "  status:   failed (exit 4)", "  tests:    3 total, 2 passed, 1 failed, 0 skipped", "Members:", "  x shop-app  3.0s", "  cached  shop-app compile  3ms  - cached", "  [error] test: MainTest.fails() -- expected 4"}},
 		{argv: []string{"history", "show", "x"}, code: 1},
 		{argv: []string{"history", "show", "99"}, code: 1},
 		{argv: []string{"results"}, stdout: "# Build 27\nfailed\n"},

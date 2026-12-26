@@ -404,7 +404,7 @@ func TestStatus(t *testing.T) {
 	if code := h.run("status"); code != 1 {
 		t.Errorf("exit %d", code)
 	}
-	if h.out.String() != "\njk: x Daemon > Daemon is not running\n\n" {
+	if h.out.String() != "\njk: o Daemon > Daemon is not running\n\n" {
 		t.Errorf("not running %q", h.out.String())
 	}
 	h = newHarness(t, nil)
@@ -458,7 +458,7 @@ func TestDaemonLifecycle(t *testing.T) {
 		t.Errorf("start again %d %q", code, h.out.String())
 	}
 	h.out.b.Reset()
-	if code := h.run("daemon", "stop", "-n"); code != 0 || !strings.Contains(h.out.String(), "jk: x Daemon > Daemon stopped. Ran for 1m 0s.") {
+	if code := h.run("daemon", "stop", "-n"); code != 0 || !strings.Contains(h.out.String(), "jk: o Daemon > Daemon stopped. Ran for 1m 0s.") {
 		t.Errorf("stop %d %q", code, h.out.String())
 	}
 	if len(h.d.shutdowns) != 1 || h.d.shutdowns[0].Mode != "now" {
@@ -503,9 +503,9 @@ func TestBuildRendersTheStream(t *testing.T) {
 	out := h.out.String()
 	for _, want := range []string{
 		"+ [1 of 2] lib - took 631ms\n",
-		"! [2 of 2] app -- failed\n",
+		"x [2 of 2] app -- failed\n",
 		"Test Failure in app > 1 test failed\n",
-		"\njk: ! Build > Failed to build app - took 2.6s\n\n",
+		"\njk: x Build > Failed to build app - took 2.6s\n\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -557,7 +557,7 @@ func TestSubmitRefused(t *testing.T) {
 	if code := h.run("test"); code != 70 {
 		t.Errorf("exit %d", code)
 	}
-	if h.out.String() != "\njk: ! Test > Failed to test test jobs are not implemented yet\n\n" {
+	if h.out.String() != "\njk: x Test > Failed to test test jobs are not implemented yet\n\n" {
 		t.Errorf("%q", h.out.String())
 	}
 	if !h.d.submits[0].Build.TestOnly {

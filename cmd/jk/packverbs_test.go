@@ -34,10 +34,10 @@ func TestProgramVerbRunsThroughToolResolve(t *testing.T) {
 		return code, h.out.String() + h.err.String()
 	}
 	// No daemon answers here: the call reaching tool/resolve's dial is the proof of the dispatch.
-	if code, out := run("greet", "-q", "--help"); code == 0 || !strings.Contains(out, "tool run") {
+	if code, out := run("greet", "-q", "--help"); code == 0 || !strings.Contains(out, "tool/resolve") {
 		t.Errorf("jk greet: exit %d %q, want it run through jk tool run", code, out)
 	}
-	if code, out := run("nosuch", "-q"); code == 0 || strings.Contains(out, "tool run") {
+	if code, out := run("nosuch", "-q"); code == 0 || strings.Contains(out, "tool/resolve") {
 		t.Errorf("jk nosuch: exit %d %q, want an unknown command", code, out)
 	}
 }

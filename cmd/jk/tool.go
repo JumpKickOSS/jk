@@ -87,7 +87,7 @@ type installedTool struct {
 func (c *client) toolsDir() string { return filepath.Join(c.jkHome(), "tools") }
 func (c *client) binDir() string   { return filepath.Join(c.jkHome(), "bin") }
 
-// errUntrusted is a URL no trusted prefix covers (exit 2, as the Java jk's usage error).
+// errUntrusted is a URL no trusted prefix covers (exit 2, a usage error).
 var errUntrusted = errors.New("is not a trusted source")
 
 var launcherName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`) })
@@ -116,7 +116,7 @@ func (c *client) resolveTool(ctx context.Context, inv *args.Invocation, spec str
 	err = conn.Call(ctx, "tool/resolve", protocol.ToolResolveParams{Spec: spec, With: with, Main: main, Dir: dir,
 		Offline: c.boolSetting(inv, "offline")}, &r)
 	if err != nil && trust.IsURL(spec) && strings.Contains(err.Error(), "no pack knows") {
-		return r, "", errors.New("running a tool from a URL is not built in this jk (the trust gate is; the Java jk's jar and script URLs are not): " + spec)
+		return r, "", errors.New("running a tool from a URL is not built in this jk (only the trust gate for one is): " + spec)
 	}
 	if err != nil {
 		return r, "", errors.New(journalError("tool/resolve", err))
@@ -136,19 +136,19 @@ func (c *client) cmdToolRun(ctx context.Context, inv *args.Invocation) int {
 	}
 	r, _, err := c.resolveTool(ctx, inv, pos[0], inv.Values("with"), value(inv, "main"))
 	if err != nil {
-		fmt.Fprintln(c.stderr, "jk: tool run: "+err.Error())
+		exit := tui.ExitFailure
 		if errors.Is(err, errUntrusted) {
-			return 2
+			exit = 2
 		}
-		return tui.ExitFailure
+		return c.failAlone(inv, "Tool", err.Error(), exit)
 	}
-	return c.startTool(installedTool{Name: r.Name, Argv: r.Argv, Env: r.Env, EnvDefault: r.EnvDefault, ArgvDefault: r.ArgvDefault}, pos[1:])
+	return c.startTool(inv, installedTool{Name: r.Name, Argv: r.Argv, Env: r.Env, EnvDefault: r.EnvDefault, ArgvDefault: r.ArgvDefault}, pos[1:])
 }
 
-// startTool runs t with args, its defaults taken where this environment leaves them.
-func (c *client) startTool(t installedTool, args []string) int {
+// startTool runs t with extra after its own arguments, its defaults taken where this environment leaves them.
+func (c *client) startTool(inv *args.Invocation, t installedTool, extra []string) int {
 	argv := withArgvDefaults(t.Argv, t.ArgvDefault, os.LookupEnv)
-	return c.runProgramEnv(&protocol.RunCommand{Program: t.Name, Argv: argv}, args, withEnvDefaults(t.Env, t.EnvDefault, os.LookupEnv))
+	return c.runProgramEnv(inv, &protocol.RunCommand{Program: t.Name, Argv: argv}, extra, withEnvDefaults(t.Env, t.EnvDefault, os.LookupEnv))
 }
 
 // cmdToolExec is what a launcher runs: the program of the tool.json it names.
@@ -166,10 +166,9 @@ func (c *client) cmdToolExec(_ context.Context, inv *args.Invocation) int {
 		err = errors.New("it names no program")
 	}
 	if err != nil {
-		fmt.Fprintf(c.stderr, "jk: tool: %s: %v (install the tool again: jk tool install)\n", pos[0], err)
-		return tui.ExitFailure
+		return c.failAlone(inv, "Tool", fmt.Sprintf("%s: %v (install the tool again: jk tool install)", pos[0], err), tui.ExitFailure)
 	}
-	return c.startTool(t, pos[1:])
+	return c.startTool(inv, t, pos[1:])
 }
 
 func (c *client) cmdToolInstall(ctx context.Context, inv *args.Invocation) int {
@@ -345,8 +344,7 @@ func (c *client) cmdToolDir(_ context.Context, inv *args.Invocation) int {
 	if pos := inv.Positionals(); len(pos) == 1 {
 		dir = filepath.Join(dir, pos[0])
 		if _, err := os.Stat(filepath.Join(dir, "tool.json")); err != nil {
-			fmt.Fprintln(c.stderr, "jk: tool dir: no tool named '"+pos[0]+"' is installed (jk tool list)")
-			return tui.ExitFailure
+			return c.failAlone(inv, "Tool", "no tool named '"+pos[0]+"' is installed (jk tool list)", tui.ExitFailure)
 		}
 	}
 	fmt.Fprintln(c.stdout, dir)

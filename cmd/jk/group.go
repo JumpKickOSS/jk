@@ -257,8 +257,7 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 			}
 			run := mc.memberVerb(verb)
 			if run == nil {
-				r.code = tui.ExitFailure
-				_, _ = fmt.Fprintf(mc.stderr, "jk: no verb %s\n", verb)
+				r.code = mc.failAlone(inv, title, "no verb "+verb, tui.ExitFailure)
 				return
 			}
 			r.code = run(mctx, inv)

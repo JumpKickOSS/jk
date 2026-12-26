@@ -354,8 +354,7 @@ func (c *client) cmdShell(ctx context.Context, inv *args.Invocation) int {
 		if ee, ok := err.(*exec.ExitError); ok {
 			return ee.ExitCode()
 		}
-		fmt.Fprintln(c.stderr, "jk shell: "+err.Error())
-		return tui.ExitFailure
+		return c.failAlone(inv, "Shell", err.Error(), tui.ExitFailure)
 	}
 	return tui.ExitOK
 }
