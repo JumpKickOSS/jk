@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
@@ -12,7 +13,10 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
+import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.repo.MavenMetadataCache;
+import cc.jumpkick.repo.MavenRepo;
+import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.RepoTransport;
 import cc.jumpkick.testing.DeadEndpoint;
 import java.io.ByteArrayOutputStream;
@@ -437,6 +441,33 @@ class JkdFetchTest {
         assertThat(fetch.fetch(sha256, anon)).as("remembered").isEmpty();
         fetch.forgetMiss(jar, Instant.now().plusSeconds(1));
         assertThat(fetch.fetch(sha256, anon)).isPresent();
+    }
+
+    /**
+     * A repository that publishes no {@code .sha256} is asked for one the first time only: each later
+     * lock, by a host process of its own, reads the jar the store holds.
+     */
+    @Test
+    void anArtifactInTheStoreIsNotAskedForTheChecksumItsRepositoryLacks(@TempDir Path tmp) throws Exception {
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        Coordinate lib = Coordinate.of("g", "a", "1");
+        URI base = URI.create("https://repo.example.org/");
+        String jar = base + "g/a/1/a-1.jar";
+        for (String suffix : List.of(".sha256", ".sha1", ".md5")) jkd.missing.add(jar + suffix);
+        List<String> first = List.of();
+        for (int lock = 0; lock < 3; lock++) {
+            RepoGroup.clearProcessFetchCache();
+            JkdFetch fetch =
+                    new JkdFetch(jkd, "r", RepoTransport.class.cast(null), tmp.resolve("metadata"), noMirror(tmp));
+            RepoGroup group = RepoGroup.of(MavenRepo.overTransport(
+                    "r", base, fetch, new Cas(tmp.resolve("cas")), RepoCredential.ANONYMOUS, null, false, true, false));
+            group.forgetMiss(lib, Instant.now().plusSeconds(1));
+            assertThat(group.tryPublishedSha256(lib)).isEmpty();
+            assertThat(group.tryFetchArtifact(lib)).isPresent();
+            if (lock == 0) first = List.copyOf(jkd.asked);
+        }
+        assertThat(first).contains(jar, jar + ".sha256");
+        assertThat(jkd.asked).as("nothing after the first lock").isEqualTo(first);
     }
 
     /** jkd's 401 and 403 keep their status; any other failure is one that says nothing of the file. */
