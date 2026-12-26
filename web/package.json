@@ -16,10 +16,12 @@
     "test": "eslint . --max-warnings 0 && vitest run"
   },
   "dependencies": {
+    "@fontsource/jetbrains-mono": "6.0.0",
     "@kobalte/core": "2.1.2",
     "@solidjs/router": "2.0.1",
     "@solidjs/web": "2.0.6",
     "solid-js": "2.0.6",
+    "solid-sonner": "1.0.0",
     "tailwindcss": "4.3.5"
   },
   "devDependencies": {

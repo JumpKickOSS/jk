@@ -158,7 +158,7 @@ func TestIntegrityPinsMatchTheFiles(t *testing.T) {
 }
 
 func TestServedThroughStatic(t *testing.T) {
-	h := static.New(Static())
+	h := static.New(Static(), static.Policy)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `<div id="app"`) {

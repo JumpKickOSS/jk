@@ -3,6 +3,7 @@ package static
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -36,7 +37,7 @@ func get(h http.Handler, method, target string, hdr map[string]string) *httptest
 }
 
 func TestServe(t *testing.T) {
-	h := New(tree)
+	h := New(tree, Policy)
 	cases := []struct {
 		path, ctype, body string
 		want              int
@@ -83,7 +84,7 @@ func TestServe(t *testing.T) {
 }
 
 func TestETag(t *testing.T) {
-	h := New(tree)
+	h := New(tree, Policy)
 	w := get(h, "GET", "/app.js", nil)
 	tag := w.Header().Get("ETag")
 	if !strings.HasPrefix(tag, `"`) || len(tag) < 10 {
@@ -104,7 +105,7 @@ func TestETag(t *testing.T) {
 }
 
 func TestMethodsAndHead(t *testing.T) {
-	h := New(tree)
+	h := New(tree, Policy)
 	for _, m := range []string{"POST", "PUT", "DELETE", "PATCH"} {
 		w := get(h, m, "/app.js", nil)
 		if w.Code != 405 || w.Header().Get("Allow") != "GET, HEAD" || w.Header().Get("X-Frame-Options") != "DENY" {
@@ -119,7 +120,7 @@ func TestMethodsAndHead(t *testing.T) {
 
 // A tree nothing built has no index.html: every page says so, and a file is still a plain 404.
 func TestNotBuilt(t *testing.T) {
-	h := New(fstest.MapFS{".gitkeep": {}})
+	h := New(fstest.MapFS{".gitkeep": {}}, Policy)
 	for path, want := range map[string]int{"/": 501, "/index.html": 501, "/project/abc": 501, "/assets/index.js": 404} {
 		w := get(h, "GET", path, nil)
 		if w.Code != want || (w.Code == 501) != strings.Contains(w.Body.String(), NotBuilt) {
@@ -129,7 +130,7 @@ func TestNotBuilt(t *testing.T) {
 }
 
 func TestTraversal(t *testing.T) {
-	h := New(tree)
+	h := New(tree, Policy)
 	for _, p := range []string{
 		"/../etc/passwd",
 		"/vendor/../../secret",
@@ -163,25 +164,65 @@ func TestTypeOf(t *testing.T) {
 	}
 }
 
-// The dashboard loads nothing from another origin, so the directives for what it loads name only
-// itself and the keywords Vue and Monaco need. A host, a scheme wildcard or a missing directive
-// (which would fall back to default-src) fails.
+// directives are a policy's sources, by directive.
+func directives(policy string) map[string][]string {
+	out := map[string][]string{}
+	for _, d := range strings.Split(policy, ";") {
+		if f := strings.Fields(d); len(f) > 0 {
+			out[f[0]] = f[1:]
+		}
+	}
+	return out
+}
+
+// A dashboard loads nothing from another origin, so the directives for what it loads name only
+// itself and the keywords it needs. A host, a scheme wildcard or a missing directive (which would
+// fall back to default-src) fails.
 func TestPolicyNamesNoOtherOrigin(t *testing.T) {
 	allowed := map[string]bool{"'self'": true, "'unsafe-eval'": true, "'unsafe-inline'": true, "blob:": true, "data:": true}
-	want := map[string]bool{"script-src": true, "style-src": true, "font-src": true, "connect-src": true, "worker-src": true}
-	for _, d := range strings.Split(Policy, ";") {
-		f := strings.Fields(d)
-		if len(f) == 0 || !want[f[0]] {
-			continue
-		}
-		delete(want, f[0])
-		for _, src := range f[1:] {
-			if !allowed[src] {
-				t.Errorf("%s allows %s", f[0], src)
+	for name, policy := range map[string]string{"Policy": Policy, "AppPolicy": AppPolicy} {
+		got := directives(policy)
+		for _, d := range []string{"script-src", "style-src", "font-src", "connect-src"} {
+			if len(got[d]) == 0 {
+				t.Errorf("%s has no %s", name, d)
+			}
+			for _, src := range got[d] {
+				if !allowed[src] {
+					t.Errorf("%s: %s allows %s", name, d, src)
+				}
 			}
 		}
 	}
-	for d := range want {
-		t.Errorf("the policy has no %s", d)
+}
+
+// The application's policy allows nothing that the Vue dashboard's does not, and no evaluated code.
+func TestAppPolicyIsNoLooser(t *testing.T) {
+	vue, app := directives(Policy), directives(AppPolicy)
+	sources := func(p map[string][]string, d string) []string {
+		if s, ok := p[d]; ok {
+			return s
+		}
+		return p["default-src"]
+	}
+	for d := range app {
+		for _, src := range app[d] {
+			if src != "'none'" && !slices.Contains(sources(vue, d), src) {
+				t.Errorf("%s allows %s, which Policy does not", d, src)
+			}
+		}
+	}
+	for d := range vue {
+		// These do not fall back to default-src: left out, they allow everything.
+		if d == "frame-ancestors" || d == "base-uri" || d == "form-action" {
+			if !slices.Equal(app[d], vue[d]) {
+				t.Errorf("%s is %v, want %v", d, app[d], vue[d])
+			}
+		}
+	}
+	if got := app["default-src"]; !slices.Equal(got, []string{"'none'"}) {
+		t.Errorf("default-src is %v", got)
+	}
+	if strings.Contains(AppPolicy, "unsafe-eval") {
+		t.Error("the application needs no evaluated code")
 	}
 }

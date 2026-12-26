@@ -3,7 +3,7 @@
 // Every file revalidates (`Cache-Control: no-cache`) against a strong ETag of its bytes, so a new
 // daemon's dashboard shows on the next load and unchanged bytes cost a 304. There is no `max-age`:
 // a still-fresh cached copy would hide a replacement daemon, security fixes included. Files carry
-// the shell's Content-Security-Policy; every answer, 404 and 405 included, carries
+// their tree's Content-Security-Policy; every answer, 404 and 405 included, carries
 // `X-Frame-Options: DENY` and `nosniff`. Only GET and HEAD are served. A path that names no file
 // and has no extension falls back to `index.html` (the dashboard routes on the fragment, but a
 // bookmarked path must still land on it); a path with `..`, a backslash, a NUL, an encoded slash or
@@ -31,7 +31,7 @@ const Index = "index.html"
 // dashboard's own build had not run (a plain `go build` in a fresh clone).
 const NotBuilt = "This jk was built without its dashboard. Run `jk build` at the root of jk's source, which builds the dashboard and then a jk that holds it."
 
-// Policy is the shell's Content-Security-Policy. Every script, style, font and worker the
+// Policy is the Vue dashboard's Content-Security-Policy. Every script, style, font and worker the
 // dashboard loads is one of its own files (the libraries ship in its vendor/ tree), so no source
 // names another origin and the dashboard works with no network. 'unsafe-eval' is Vue's runtime
 // template compiler (the dashboard has no build step); it also covers the WebAssembly the Graphviz
@@ -47,6 +47,16 @@ const Policy = "default-src 'self'; " +
 	"font-src 'self' data:; worker-src 'self' blob:; " +
 	"img-src 'self' blob: data: https: http:; " +
 	"frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+
+// AppPolicy is the Content-Security-Policy of the application at /next/: its own files alone, and
+// nothing evaluated, for its templates are compiled when it is built. 'unsafe-inline' styles are for
+// the short notices, whose library adds its style element, and for the style attributes that place
+// what floats. What is not named here is refused.
+const AppPolicy = "default-src 'none'; " +
+	"script-src 'self'; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"connect-src 'self'; font-src 'self'; img-src 'self'; " +
+	"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // Types maps a file extension to its Content-Type. A file whose extension is not here is served
 // as application/octet-stream.
@@ -76,16 +86,17 @@ var Types = map[string]string{
 
 // Handler serves files from one tree.
 type Handler struct {
-	fsys fs.FS
-	mu   sync.Mutex
-	tags map[string]string // path -> quoted ETag
+	fsys   fs.FS
+	policy string
+	mu     sync.Mutex
+	tags   map[string]string // path -> quoted ETag
 	// ModTime stamps Last-Modified; zero (an embedded tree has no times) omits it.
 	ModTime time.Time
 }
 
-// New serves fsys, whose root holds index.html.
-func New(fsys fs.FS) *Handler {
-	return &Handler{fsys: fsys, tags: map[string]string{}}
+// New serves fsys, whose root holds index.html, under a Content-Security-Policy.
+func New(fsys fs.FS, policy string) *Handler {
+	return &Handler{fsys: fsys, policy: policy, tags: map[string]string{}}
 }
 
 // ServeHTTP implements [http.Handler].
@@ -117,7 +128,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	tag := h.etag(name, body)
-	hd.Set("Content-Security-Policy", Policy)
+	hd.Set("Content-Security-Policy", h.policy)
 	hd.Set("Cache-Control", "no-cache")
 	hd.Set("ETag", tag)
 	hd.Set("Content-Type", TypeOf(name))

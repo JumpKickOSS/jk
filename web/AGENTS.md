@@ -12,6 +12,15 @@ Two dashboards live here while the second takes over from the first:
 The rules below are the application's. Solid 2 is not Solid 1: read `node_modules/solid-js/skills/`
 before writing a component.
 
+Inside `src/`:
+
+| Path | What |
+|---|---|
+| `protocol/wire.ts` | The daemon's types, generated from `protocol/schema` (below) |
+| `jobs/` | A job as a `Run`: folded from its events (`fold.ts`), then settled by its record (`history.ts`); what its figures and texts are (`outcome`, `countdown`, `label`, `failure`) |
+| `core/` | The daemon behind the page: `dashboard.ts` (its state, for every component, through `DashboardContext`), the API client, the stream, the token, the clock, the addresses |
+| `ui/`, `shell/`, `screens/` | Pieces any screen uses; what every screen stands in; one lazy component for each route of `App.tsx` |
+
 ## Rules
 
 1. **Never destructure props.** `props.name` is read inside JSX or another tracked scope; `merge`
@@ -31,6 +40,19 @@ before writing a component.
    (one timer, only on screen, only while the window shows), and the others join it. An idle page
    draws nothing.
 7. **Nothing from another origin.** Fonts, scripts and styles come out of the bundle.
+
+8. **The token is in memory and in the `Authorization` header, nowhere else**: no storage, no log,
+   no address but the fragment that `jk web` opens and `core/token.ts` clears.
+9. **A build's text is untrusted**: it is text in JSX, never `innerHTML`.
+10. **Colours, sizes and corners are the tokens of `styles.css`**; Tailwind's own scales are off.
+11. **A link to anything but a route of the page has `rel="external"`**: the router takes every other
+    link of this origin for one of its own.
+
+## The daemon's types
+
+`go run ./web/cmd/wiretypes`, from the root, writes `src/protocol/wire.ts` after a change in
+`protocol/schema`; `TestWireTypesUpToDate` fails until it is run, and the type check then names what
+the change broke. Never write a type of the wire by hand.
 
 ## Packages
 

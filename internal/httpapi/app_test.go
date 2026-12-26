@@ -34,3 +34,13 @@ func TestAppServedBesideTheDashboard(t *testing.T) {
 		}
 	}
 }
+
+// Each dashboard has its own policy: the application's never gets the one Vue needs.
+func TestEachDashboardHasItsPolicy(t *testing.T) {
+	srv, _, _ := testServer(t, func(o *Options) { o.App = fstest.MapFS{"index.html": {Data: []byte("the application")}} })
+	for path, want := range map[string]string{"/": static.Policy, "/next/": static.AppPolicy, "/next/project": static.AppPolicy} {
+		if got := serve(srv, "GET", path, "").Header().Get("Content-Security-Policy"); got != want {
+			t.Errorf("%s: policy %q, want %q", path, got, want)
+		}
+	}
+}

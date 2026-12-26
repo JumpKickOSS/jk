@@ -156,10 +156,10 @@ func New(opt Options) (*Server, error) {
 	}
 	s.routes()
 	if opt.App != nil {
-		s.mux.Handle("/next/", http.StripPrefix("/next", static.New(opt.App)))
+		s.mux.Handle("/next/", http.StripPrefix("/next", static.New(opt.App, static.AppPolicy)))
 	}
 	if opt.Web != nil {
-		s.mux.Handle("/", static.New(opt.Web))
+		s.mux.Handle("/", static.New(opt.Web, static.Policy))
 	} else {
 		s.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Frame-Options", "DENY")
