@@ -243,7 +243,6 @@ func TestJavaKeyInputs(t *testing.T) {
 var keyedElsewhere = map[string]struct{ test, why string }{
 	"key code":                  {why: "the pack's own code: a constant of the pack a test runs"},
 	"key report":                {why: "the format of the report jk writes: a constant"},
-	"key reads":                 {why: "always null: jkd keys a run by what it read", test: "TestTestResultsKeyWhatTheTestsRead"},
 	"key root":                  {why: "the workspace's own place, the same for every plan in it"},
 	"groovy package":            {why: "the Groovy that runs a script: a constant of the pack"},
 	"key root-script":           {why: "the script's language, which its file's name says", test: "TestJavaBuildLogicRoot"},
