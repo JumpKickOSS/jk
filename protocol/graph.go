@@ -279,8 +279,11 @@ type GraphStatusResult struct {
 	SyntacticFiles int    `json:"syntacticFiles,omitempty"`
 	// OutlineFiles were read by the outline tier only (a file format's scanner: declarations and
 	// structure, no references); not in SyntacticFiles.
-	OutlineFiles int                 `json:"outlineFiles,omitempty"`
-	PartialFiles int                 `json:"partialFiles,omitempty"`
+	OutlineFiles int `json:"outlineFiles,omitempty"`
+	PartialFiles int `json:"partialFiles,omitempty"`
+	// StoppedFiles are those of PartialFiles whose parse a limit stopped, in path order: what they
+	// hold is missing from answers until a later parse reads them whole.
+	StoppedFiles []string            `json:"stoppedFiles,omitempty"`
 	Nodes        int                 `json:"nodes,omitempty"`
 	Edges        int                 `json:"edges,omitempty"`
 	Members      []GraphMemberStatus `json:"members,omitempty"`
@@ -290,8 +293,9 @@ type GraphStatusResult struct {
 	RefreshMs    int64               `json:"refreshMs,omitempty"`
 	SnapshotPath string              `json:"snapshotPath,omitempty"`
 	Note         string              `json:"note,omitempty"`
-	// Tier is what a question would be answered from now (see GraphAnswerTier); absent before
-	// the first index.
+	// Tier is what the code files' facts are now: exact when every one has a type checker's for its
+	// current content and no pass is pending or failed, syntactic when none has, else mixed; absent
+	// before the first index.
 	Tier string `json:"tier,omitempty"`
 	// Active says the workspace is graph-active: a graph question, a refactoring or an agent's
 	// MCP session used its graph lately. Only then do builds refresh it and name what an edit

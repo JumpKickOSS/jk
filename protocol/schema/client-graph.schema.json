@@ -801,6 +801,13 @@
           "type": "integer",
           "minimum": 0
         },
+        "stoppedFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Those of partialFiles whose parse a limit stopped, in path order: what they hold is missing from answers until a later parse reads them whole."
+        },
         "nodes": {
           "type": "integer",
           "minimum": 0

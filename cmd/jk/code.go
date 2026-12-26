@@ -415,6 +415,10 @@ func (c *client) cmdCodeImpact(ctx context.Context, inv *args.Invocation) int {
 	return tui.ExitOK
 }
 
+// statusStopped is how many of the files a parse limit stopped the status names; the machine
+// output has them all.
+const statusStopped = 10
+
 func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
 	var r protocol.GraphStatusResult
 	d, con, code, ok := c.codeCall(ctx, inv, "Graph", "graph/status", func(dir string) any {
@@ -448,6 +452,13 @@ func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
 		row("State", "not indexed yet: --refresh or any graph question indexes it")
 	} else {
 		row("Files", strconv.Itoa(r.Files)+" ("+strconv.Itoa(r.ExactFiles)+" with exact facts, "+strconv.Itoa(r.SyntacticFiles)+" syntactic only, "+strconv.Itoa(r.OutlineFiles)+" outline only, "+strconv.Itoa(r.PartialFiles)+" partial)")
+		if n := len(r.StoppedFiles); n > 0 {
+			list := strings.Join(r.StoppedFiles[:min(n, statusStopped)], ", ")
+			if n > statusStopped {
+				list += " and " + strconv.Itoa(n-statusStopped) + " more"
+			}
+			row("Stopped", "a parse stopped at its limit in "+list+": what is past it is missing from answers")
+		}
 		row("Graph", strconv.Itoa(r.Nodes)+" nodes, "+strconv.Itoa(r.Edges)+" edges")
 		if r.Tier != "" {
 			row("Tier", r.Tier)

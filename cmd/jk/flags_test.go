@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -150,6 +151,31 @@ func TestFlagDisciplineHintsShow(t *testing.T) {
 		if !strings.Contains(h.out.String(), tc.note) {
 			t.Errorf("%v -O jsonl lacks %q:\n%s", verb, tc.note, h.out.String())
 		}
+	}
+}
+
+// jk code status names the files a parse limit stopped, not only their number: the first ten for a
+// person, all of them for a machine; and its tier is the files', not the passes'.
+func TestCodeStatusNamesStoppedFiles(t *testing.T) {
+	var files []string
+	for i := range 12 {
+		files = append(files, fmt.Sprintf("gen/f%02d.ts", i))
+	}
+	run := func(args ...string) string {
+		h := newHarness(t, nil)
+		h.d.answers = map[string]any{"graph/status": protocol.GraphStatusResult{Workspace: "/ws", State: "ready", Files: 20, SyntacticFiles: 20, PartialFiles: 12, StoppedFiles: files, Tier: "syntactic"}}
+		ws := t.TempDir()
+		h.c.getwd = func() (string, error) { return ws, nil }
+		if code := h.run(append([]string{"code", "status"}, args...)...); code != 0 {
+			t.Fatalf("%v: exit %d: %s", args, code, h.err.String())
+		}
+		return strings.Join(strings.Fields(term.StripANSI(h.out.String())), " ")
+	}
+	if out := run("--no-ansi"); !strings.Contains(out, "a parse stopped at its limit in gen/f00.ts, ") || !strings.Contains(out, "gen/f09.ts and 2 more") || strings.Contains(out, "gen/f10.ts") || !strings.Contains(out, "Tier syntactic") {
+		t.Errorf("text: %s", out)
+	}
+	if out := run("-O", "jsonl"); !strings.Contains(out, `"gen/f11.ts"]`) {
+		t.Errorf("jsonl: %s", out)
 	}
 }
 

@@ -331,7 +331,7 @@ var exampleResults = map[string][]any{
 		Anchors: []GraphSymbol{{ID: "env:JK_HOME", Label: "env:JK_HOME", Kind: "anchor"}}, Coverage: GraphCoverage{Files: 1}, Complete: true, Text: "store.go", Note: "n", GraphAnswerTier: GraphAnswerTier{Tier: "syntactic", Passes: []GraphPass{{Member: "app", First: true}}}}},
 	"graph/impact": {&GraphImpactResult{Seeds: []GraphSymbol{exGraphSym}, Dependents: []GraphDependent{{Symbol: exGraphSym, Hops: 1, Grade: "bound", Via: exGraphSym.ID}},
 		Cut: true, Tally: GraphTally{Bound: 5}, Coverage: GraphCoverage{Files: 3}, Complete: false, Text: "3 dependents", Note: "n"}},
-	"graph/status": {&GraphStatusResult{Workspace: "/work", State: "ready", Files: 900, ExactFiles: 300, SyntacticFiles: 600, PartialFiles: 1,
+	"graph/status": {&GraphStatusResult{Workspace: "/work", State: "ready", Files: 900, ExactFiles: 300, SyntacticFiles: 600, PartialFiles: 1, StoppedFiles: []string{"gen/big.ts"},
 		Nodes: 20000, Edges: 90000, Members: []GraphMemberStatus{{Member: ".", Packs: []string{"go"}, Exact: true, Note: "n"},
 			{Member: "tools", Packs: []string{"go"}, Note: "exact pass running 1.2s of about 4.1s", Pass: &GraphPass{Member: "tools", Running: true, ElapsedMs: 1200, ExpectedMs: 4100}}},
 		IndexedAt: 1767225600000, RefreshedAt: 1767225605000, IndexMs: 2400, RefreshMs: 12, SnapshotPath: "/state/graph/work-0123/snapshot", Note: "n", Tier: "mixed"}},
