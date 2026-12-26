@@ -46,7 +46,7 @@ type Cache struct {
 	mode    cas.Mode
 	extra   []*cas.Store
 	lanes   int
-	remMiss sync.Map // Key -> struct{}: remote misses already asked this Cache's lifetime
+	remMiss misses
 	slots   sync.Map // stable Key -> map[Key][]byte: read-set slots a remote miss answered, until taken
 	nslots  atomic.Int64
 	up      *uploader // WithUploads; nil uploads nothing
@@ -279,7 +279,7 @@ func (c *Cache) lookupRemote(ctx context.Context, key Key, want Want) *Record {
 	if c.remote == nil {
 		return nil
 	}
-	if _, missed := c.remMiss.Load(key); missed {
+	if c.remMiss.known(key, c.now()) {
 		return nil
 	}
 	lookup := Lookup{Keys: append([]Key{key}, slotKeys(key)...), Platform: c.platform(want)}
@@ -304,7 +304,7 @@ func (c *Cache) lookupRemote(ctx context.Context, key Key, want Want) *Record {
 func (c *Cache) takeRemote(key Key, texts map[Key][]byte, want Want) *Record {
 	text, ok := texts[key]
 	if !ok {
-		c.remMiss.Store(key, struct{}{})
+		c.remMiss.add(key, c.now())
 		return nil
 	}
 	r, err := Parse(text, key)
@@ -314,7 +314,7 @@ func (c *Cache) takeRemote(key Key, texts map[Key][]byte, want Want) *Record {
 	if err != nil {
 		c.refused.Add(1)
 		c.logf("jk: remote action record refused: key=%s cause=%v", key, err)
-		c.remMiss.Store(key, struct{}{})
+		c.remMiss.add(key, c.now())
 		return nil
 	}
 	if !want.accepts(r) || !forPlatform(r.Target, c.platform(want)) {
@@ -347,7 +347,7 @@ func (c *Cache) RestorableAmong(ctx context.Context, keys []Key, want Want) (*Re
 	}
 	var ask []Key
 	for _, k := range keys {
-		if _, missed := c.remMiss.Load(k); !missed {
+		if !c.remMiss.known(k, c.now()) {
 			ask = append(ask, k)
 		}
 	}
