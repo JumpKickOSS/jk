@@ -178,16 +178,4 @@ class StampedMemoTest {
             throw new UncheckedIOException(e);
         }
     }
-
-    @Test
-    void every_memo_joins_the_trim_registry_when_it_is_made() {
-        StampedMemo<Path, String, String> memo = StampedMemo.create();
-        assertThat(TrimRegistry.joined(memo)).isTrue();
-        memo.get(Path.of("/w/kept/a"), "s", () -> "x");
-        memo.get(Path.of("/w/gone/a"), "s", () -> "y");
-
-        assertThat(memo.trimOutside(Path.of("/w/kept"))).isEqualTo(1);
-        assertThat(memo.size()).isEqualTo(1);
-        assertThat(memo.trimOutside(null)).isEqualTo(1);
-    }
 }

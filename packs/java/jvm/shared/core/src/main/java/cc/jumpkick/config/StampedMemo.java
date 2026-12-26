@@ -44,9 +44,6 @@ import org.jspecify.annotations.Nullable;
  * whatever its stamp; and {@link #getDiscovered} takes the stamp from the value, for an answer whose
  * inputs are only known once it is computed (a glob's members).
  *
- * <p>Every memo joins the {@link TrimRegistry} when it is made, so the engine's idle trim gives
- * back its entries — those not under the workspace built last — without a hand-kept list.
- *
  * <p>Thread-safe. A concurrent miss on the same key may compute twice; the last write wins and both
  * results are equal by construction, so no reader can observe the difference.
  *
@@ -54,7 +51,7 @@ import org.jspecify.annotations.Nullable;
  * @param <S> staleness stamp, compared by {@link Object#equals}
  * @param <V> memoized value; {@code null} is a value, so "this file says nothing" is memoized too
  */
-public final class StampedMemo<K, S, V extends @Nullable Object> implements TrimRegistry.Trimmable {
+public final class StampedMemo<K, S, V extends @Nullable Object> {
 
     private final ConcurrentHashMap<K, Entry<S, V>> entries = new ConcurrentHashMap<>();
 
@@ -82,7 +79,6 @@ public final class StampedMemo<K, S, V extends @Nullable Object> implements Trim
         this.maxEntries = maxEntries;
         this.worthKeeping = worthKeeping;
         this.ttlNanos = ttlNanos;
-        TrimRegistry.join(this);
     }
 
     /** A fresh, empty memo with no entry bound. */
@@ -184,31 +180,9 @@ public final class StampedMemo<K, S, V extends @Nullable Object> implements Trim
         return dropped;
     }
 
-    /**
-     * Drop every entry whose key {@code keep} rejects and say how many went: the idle trim keeps the
-     * workspace built last warm and returns the rest.
-     */
-    public int retain(Predicate<K> keep) {
-        int dropped = 0;
-        for (K key : entries.keySet()) {
-            if (!keep.test(key) && entries.remove(key) != null) dropped++;
-        }
-        return dropped;
-    }
-
     /** How many keys are memoized. */
     public int size() {
         return entries.size();
-    }
-
-    /**
-     * The idle trim: keep the entries whose key is a path under {@code keep}, drop the rest; drop
-     * everything when {@code keep} is null.
-     */
-    @Override
-    public int trimOutside(@Nullable Path keep) {
-        if (keep == null) return clear();
-        return retain(k -> k instanceof Path p && p.startsWith(keep));
     }
 
     /**
