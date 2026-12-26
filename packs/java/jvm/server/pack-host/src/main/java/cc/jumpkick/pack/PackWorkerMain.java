@@ -231,7 +231,7 @@ public final class PackWorkerMain {
             String op = J.str(spec, "op", "");
             HostSettle.begin(op);
             try {
-                o = run(op, x, spec, call);
+                o = Notices.to(d -> x.event("diagnostic", J.obj("diagnostic", d)), () -> run(op, x, spec, call));
             } finally {
                 HostSettle.end(op);
             }

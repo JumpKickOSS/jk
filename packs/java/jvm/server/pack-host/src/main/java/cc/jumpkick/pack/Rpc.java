@@ -343,7 +343,7 @@ final class Rpc {
         SilentCall silent = token != null && SilentCall.watches(name) ? SilentCall.of(name, silentAfter, log) : null;
         if (silent != null) watched.put(token, silent);
         try {
-            writeResult(call.id, scoped(params, () -> h.handle(params, call)));
+            writeResult(call.id, scoped(params, () -> Notices.answering(name, () -> h.handle(params, call))));
             long ms = (Clock.SYSTEM.nanos() - t0) / 1_000_000;
             if (TIMINGS) log.println("pack-host: " + name + " took " + ms + " ms");
         } catch (Failure f) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -333,7 +334,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	var problems []string
 	diag := func(pack, phase string, ds []protocol.Diagnostic) {
 		for _, d := range ds {
-			plan.Diagnostics = append(plan.Diagnostics, PackDiagnostic{Pack: pack, Phase: phase, Diagnostic: d})
+			plan.Diagnostics = appendNew(plan.Diagnostics, PackDiagnostic{Pack: pack, Phase: phase, Diagnostic: d})
 		}
 	}
 	tally := func(reused bool) {
@@ -1086,4 +1087,15 @@ func unmatchedTests(sofar, call []string, first bool) []string {
 		return slices.Clone(call)
 	}
 	return slices.DeleteFunc(sofar, func(c string) bool { return !slices.Contains(call, c) })
+}
+
+// appendNew is ds with d, unless the pack said d in an earlier phase: resolving and planning both
+// read a member, and each answer says what is wrong with it.
+func appendNew(ds []PackDiagnostic, d PackDiagnostic) []PackDiagnostic {
+	if slices.ContainsFunc(ds, func(e PackDiagnostic) bool {
+		return e.Pack == d.Pack && e.Phase != d.Phase && reflect.DeepEqual(e.Diagnostic, d.Diagnostic)
+	}) {
+		return ds
+	}
+	return append(ds, d)
 }
