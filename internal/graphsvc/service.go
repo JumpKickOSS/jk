@@ -521,7 +521,11 @@ type Status struct {
 	StoppedFiles []string
 	// OutlineFiles counts the files only the outline tier read (graph.Outline).
 	OutlineFiles int
-	Members      []MemberStatus
+	// UncheckedFiles counts the code files that lack the exact facts a type checker here gives
+	// their language (query.Unchecked): not those no build compiles, nor those of a language no
+	// checker of this workspace reads.
+	UncheckedFiles int
+	Members        []MemberStatus
 	// IndexedAt and IndexWall are the first full index (from an empty table).
 	IndexedAt time.Time
 	IndexWall time.Duration

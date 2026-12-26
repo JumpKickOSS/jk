@@ -310,9 +310,10 @@ type GraphStatusResult struct {
 	RefreshMs    int64               `json:"refreshMs,omitempty"`
 	SnapshotPath string              `json:"snapshotPath,omitempty"`
 	Note         string              `json:"note,omitempty"`
-	// Tier is what the code files' facts are now: exact when every one has a type checker's for its
-	// current content and no pass is pending or failed, syntactic when none has, else mixed; absent
-	// before the first index.
+	// Tier is what the code files' facts are now: exact when every one a type checker here reads
+	// has the checker's for its current content and no pass is pending or failed, syntactic when
+	// none has, else mixed; absent before the first index. SyntacticFiles beside exact are files no
+	// build compiles, or of a language no checker of the workspace reads.
 	Tier string `json:"tier,omitempty"`
 	// Active says the workspace is graph-active: a graph question, a refactoring or an agent's
 	// MCP session used its graph lately. Only then do builds refresh it and name what an edit

@@ -1158,6 +1158,54 @@ func (n *neverBuiltSource) extract(ctx context.Context, pack string, p protocol.
 	return graphwire.Result(frags, nil)
 }
 
+// The status counts the code files a checker here should have read: another language's are none of
+// them in a member with no checker for it, and are when a checker of theirs landed with nothing.
+func TestStatusCountsUncheckedFiles(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		web  bool // a member of its own, whose pack's pass gives nothing
+		want int
+	}{{"no checker for it", false, 0}, {"its checker gave nothing", true, 2}} {
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{
+			"go.mod":              "module example.com/m\n\ngo 1.27\n",
+			"a.go":                "package m\n\nfunc A() { x := 1; _ = x }\n",
+			"testdata/fixture.go": "package fixture\n\nfunc Fixture() {}\n",
+			"web/a.ts":            "export function a(): number { const x = 1; return x }\n",
+			"web/b.config.ts":     "export default {}\n",
+			"web/README.md":       "# Web\n",
+		})
+		src := &webSource{neverBuiltSource{root: root}, c.web}
+		s := newService(t, t.TempDir(), src, nil)
+		if _, err := s.Settled(context.Background(), root); err != nil {
+			t.Fatal(err)
+		}
+		if st := mustStatus(t, s, root); st.UncheckedFiles != c.want || st.Members[0].ExactFiles != 2 {
+			t.Errorf("%s: %d unchecked, want %d: %+v", c.name, st.UncheckedFiles, c.want, st.Members)
+		}
+	}
+}
+
+// webSource is neverBuiltSource, with web as a member of its own pack when own.
+type webSource struct {
+	neverBuiltSource
+	own bool
+}
+
+func (w *webSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
+	ws, err := w.neverBuiltSource.Workspace(ctx, dir)
+	ws.Extract = func(ctx context.Context, pack string, p protocol.ExtractParams) (protocol.ExtractResult, error) {
+		if pack != "go" {
+			return protocol.ExtractResult{}, nil
+		}
+		return w.extract(ctx, pack, p)
+	}
+	if w.own {
+		ws.Members, ws.ExactPacks = append(ws.Members, Member{Dir: "web", Packs: []string{"node"}}), append(ws.ExactPacks, "node")
+	}
+	return ws, err
+}
+
 // wsOf is the service's state of root.
 func wsOf(s *Service, root string) *wsState {
 	s.mu.Lock()

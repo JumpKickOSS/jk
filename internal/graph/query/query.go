@@ -26,6 +26,7 @@ import (
 	"unsafe"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/outline"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -524,6 +525,39 @@ func Warm(g *graph.Graph) bool {
 	computed := false
 	g.Memo(codeFilesKey, func() any { computed = true; return codeFiles(scanCodeFiles(g)) })
 	return computed
+}
+
+// Unchecked is g's code files that lack the exact facts a type checker here gives their language,
+// in id order: one that names a symbol of a language some exact file names a symbol of, or, naming
+// none, has such a file's extension, as an answer about those symbols counts them
+// ([graph.Coverage.Syntactic]); and one silent reports, of a member whose checker gave no file any
+// facts. Files no build compiles are not among them, nor are those of a language no checker here
+// reads (a source fixture of another language): what their parser read is all there is to have.
+func Unchecked(g *graph.Graph, silent func(path string) bool) []string {
+	files := codeFilesOf(g)
+	langs, exts := map[string]bool{}, map[string]bool{}
+	for _, f := range files {
+		if f.tier != graph.Exact {
+			continue
+		}
+		for _, s := range f.schemes {
+			langs[s] = true
+		}
+		exts[path.Ext(f.path)] = true
+	}
+	delete(langs, "local") // no language's: any file may have these two
+	delete(langs, outline.Scheme)
+	var out []string
+	for _, f := range files {
+		if f.tier == graph.Exact || g.NoBuild(f.path) {
+			continue
+		}
+		if silent(f.path) || slices.ContainsFunc(f.schemes, func(s string) bool { return langs[s] }) ||
+			exts[path.Ext(f.path)] && !slices.ContainsFunc(f.schemes, func(s string) bool { return s != "local" && s != outline.Scheme }) {
+			out = append(out, f.path)
+		}
+	}
+	return out
 }
 
 // codeFile is a code file node with its schemes, the packages of its declarations (own) and of
