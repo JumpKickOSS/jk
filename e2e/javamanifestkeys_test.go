@@ -34,6 +34,7 @@ func TestJavaUnknownPackKey(t *testing.T) {
 			"[workspace.java] unknown key `dependncies` (did you mean `dependencies`?)", "[workspace.java.dependncies]"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := fixture(t, c.fixture)
 			write(t, filepath.Join(dir, "jk.toml"), c.manifest)
 			// The key's line: a table's header, where the file names the table.

@@ -125,6 +125,7 @@ public class Gen extends AbstractProcessor {
 		{"the order of two dependencies", order, "app/jk.toml", "one.workspace = true\ntwo.workspace = true", "two.workspace = true\none.workspace = true", true, "app/Main.class"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := t.TempDir()
 			writeTree(t, dir, c.files)
 			if r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build"); r.code != 0 {

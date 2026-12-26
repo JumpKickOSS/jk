@@ -50,6 +50,7 @@ func TestJavaOfflineCompilersAskNothing(t *testing.T) {
 	asked := offlineProxy(t, e)
 	for _, fx := range []string{"langmixed", "langgroovymix"} {
 		t.Run(fx, func(t *testing.T) {
+			e := e.sub(t)
 			dir := fixture(t, fx)
 			r := e.jk(dir, "build")
 			if r.code != 0 {

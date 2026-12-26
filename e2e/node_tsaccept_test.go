@@ -82,6 +82,7 @@ func TestNodeTSAndJSAcceptance(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := acceptProject(t, seed, c.name, `"typecheck": "tsc --noEmit -p `+c.config+`", "test": "node --test"`, c.config, c.options, c.files)
 			r := e.jk(dir, "test", "-O", "jsonl")
 			if got := casesIn(t, r.stdout); r.code != 0 || !slices.Equal(got, []string{c.name + " " + c.test}) {
