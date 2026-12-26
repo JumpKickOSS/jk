@@ -177,6 +177,25 @@ class BaselineTest {
                 .hasSize(1);
     }
 
+    /** Shrinks each under the floor's tolerance never add up: a tightening keeps the recorded population. */
+    @Test
+    void tightening_never_lowers_the_population_floor() {
+        RuleBaseline before =
+                RuleBaseline.of(Map.of("classes", 100L), List.of(new Entry.Site("a", "r"), new Entry.Site("b", "r")));
+        RuleBaseline once = Reconciliation.of(
+                        "m", before, List.of(Observation.site("a", null, 0, "")), Map.of("classes", 85L))
+                .tightened();
+        assertThat(once.population("")).containsEntry("classes", 100L);
+        assertThat(Reconciliation.of("m", once, List.of(), Map.of("classes", 75L))
+                        .red())
+                .as("a quarter of the classes has gone in two steps")
+                .isTrue();
+        RuleBaseline grown = Reconciliation.of(
+                        "m", before, List.of(Observation.site("a", null, 0, "")), Map.of("classes", 120L))
+                .tightened();
+        assertThat(grown.population("")).containsEntry("classes", 120L);
+    }
+
     @Test
     void a_floor_metric_is_red_below_its_entry_and_tightens_upward_beyond_the_band() {
         Tolerance floor = new Tolerance(true, 0.5);

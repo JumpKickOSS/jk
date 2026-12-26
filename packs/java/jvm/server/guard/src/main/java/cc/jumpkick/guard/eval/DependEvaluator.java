@@ -31,6 +31,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.Toml;
 import org.tomlj.TomlParseResult;
@@ -51,16 +52,12 @@ import org.tomlj.TomlTable;
  */
 final class DependEvaluator implements Evaluator {
 
-    /** One module's declared dependencies, by scope, and the parsed manifest that places them. */
-    record Manifest(
-            String module,
-            Map<Scope, List<Dependency>> byScope,
-            @Nullable TomlParseResult toml) {
+    /** One module's declared dependencies, by scope, and the manifest that places them, parsed when a site is. */
+    record Manifest(String module, Map<Scope, List<Dependency>> byScope, Supplier<TomlParseResult> toml) {
 
         /** The 1-based line of {@code d} in its {@code [scope]} table; 0 when it cannot be placed. */
         int line(Scope scope, Dependency d) {
-            if (toml == null) return 0;
-            TomlPosition at = toml.inputPositionOf(List.of(JavaTable.NAME, scope.tomlSection(), d.library()));
+            TomlPosition at = toml.get().inputPositionOf(List.of(JavaTable.NAME, scope.tomlSection(), d.library()));
             return at == null ? 0 : at.line();
         }
     }
@@ -69,12 +66,10 @@ final class DependEvaluator implements Evaluator {
     public Evaluation evaluate(Rule rule, EvalContext ctx) throws IOException {
         List<Manifest> manifests = new ArrayList<>();
         Path rootManifest = ManifestPaths.manifestIn(ctx.root());
-        if (Files.isRegularFile(rootManifest))
-            manifests.add(manifest("", JkBuildParser.parse(rootManifest), Files.readString(rootManifest)));
+        if (Files.isRegularFile(rootManifest)) manifests.add(manifest("", rootManifest));
         for (Path m : ctx.modules()) {
             Path f = ManifestPaths.manifestIn(m);
-            if (Files.isRegularFile(f))
-                manifests.add(manifest(WorkspaceModel.rel(ctx.root(), m), JkBuildParser.parse(f), Files.readString(f)));
+            if (Files.isRegularFile(f)) manifests.add(manifest(WorkspaceModel.rel(ctx.root(), m), f));
         }
         return judge(rule, manifests, readsLock(rule) ? HeldLock.get() : null);
     }
@@ -99,8 +94,9 @@ final class DependEvaluator implements Evaluator {
         return evaluate(rule, read, readsLock(rule) ? lock : null);
     }
 
-    static Manifest manifest(String module, JkBuild build, String text) {
-        return new Manifest(module, build.dependencies().byScope(), Toml.parse(text));
+    private static Manifest manifest(String module, Path file) throws IOException {
+        JkBuild build = JkBuildParser.parse(file);
+        return new Manifest(module, build.dependencies().byScope(), EvalContext.lazy(() -> Toml.parse(file)));
     }
 
     static Evaluation evaluate(Rule rule, List<Manifest> manifests, @Nullable Lockfile lock) {

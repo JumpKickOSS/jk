@@ -4,6 +4,8 @@ package cc.jumpkick.guard.eval;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.guard.baseline.Observation;
+import cc.jumpkick.guard.baseline.Reconciliation;
+import cc.jumpkick.guard.baseline.RuleBaseline;
 import cc.jumpkick.guard.extract.FactsIndexing;
 import cc.jumpkick.guard.extract.ModuleIndexes;
 import cc.jumpkick.guard.extract.WorkspaceFacts;
@@ -90,6 +92,36 @@ class CyclesAndSplitPackageTest {
                 .isEqualTo(Outcome.CLEAN);
         Evaluation blind = module(dir, rule(dir, "cycles", "matching = \"p.(**)\"\n"), index(cls("q/z/Z")));
         assertThat(blind.outcome()).as("no slice matched the pattern").isEqualTo(Outcome.BLIND);
+    }
+
+    /** One slice out of a baselined cycle and another in leaves its size alone: the newcomer is new. */
+    @Test
+    void a_slice_that_takes_another_s_place_in_a_baselined_cycle_is_new(@TempDir Path dir) throws Exception {
+        Rule rule = rule(dir, "cycles", "matching = \"p.(**)\"\nbaseline = true\n");
+        Evaluation was = module(
+                dir, rule, index(cls("p/a/A", "p/b/B"), cls("p/b/B", "p/c/C"), cls("p/c/C", "p/a/A"), cls("p/d/D")));
+        RuleBaseline frozen = Reconciliation.of("r", RuleBaseline.EMPTY, was.observations(), was.population())
+                .frozen("being cut", false);
+        assertThat(Reconciliation.of("r", frozen, was.observations(), was.population())
+                        .red())
+                .isFalse();
+
+        Evaluation now = module(
+                dir, rule, index(cls("p/a/A", "p/b/B"), cls("p/b/B", "p/d/D"), cls("p/d/D", "p/a/A"), cls("p/c/C")));
+
+        assertThat(Reconciliation.of("r", frozen, now.observations(), now.population())
+                        .fresh())
+                .extracting(Observation::key)
+                .containsExactly("m:a | d");
+    }
+
+    @Test
+    void a_chain_of_thousands_of_nodes_is_walked() {
+        Map<String, Set<String>> edges = new LinkedHashMap<>();
+        int n = 200_000;
+        for (int i = 0; i < n; i++) edges.put("n" + i, Set.of("n" + (i + 1) % n));
+        assertThat(CyclesEvaluator.Tarjan.components(edges)).singleElement().satisfies(c -> assertThat(c)
+                .hasSize(n));
     }
 
     @Test
