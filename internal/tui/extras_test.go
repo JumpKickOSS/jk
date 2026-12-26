@@ -108,6 +108,42 @@ func TestSlowestRanking(t *testing.T) {
 	}
 }
 
+// A live terminal gets the settle line with no ranking above it, for one project and for a
+// workspace; under -v, which appends, it has the block. (The record is TestSlowestInRenderers'.)
+func TestSlowestNotOnALiveTerminal(t *testing.T) {
+	for _, members := range [][]string{{"app"}, {"app", "lib"}} {
+		for _, verbose := range []bool{false, true} {
+			var out bytes.Buffer
+			th := Theme{ANSI: true, Color: true}
+			c := NewConsole(&out, &out, th, th)
+			r := NewRenderer(Options{Verb: "test", Verbose: verbose, Console: c, Now: newClock().Now, NoTicker: true,
+				Decision: output.Decision{Out: output.Caps{Mode: output.Interactive, Terminal: true, ANSI: true, Color: true, Live: true, Width: 100}},
+				Size:     func() term.Window { return term.Window{Rows: 30, Cols: 100} }})
+			if _, live := r.(*liveRenderer); live == verbose {
+				t.Fatalf("verbose %v: live is %v", verbose, live)
+			}
+			plan := &protocol.Plan{}
+			for _, m := range members {
+				plan.Members = append(plan.Members, protocol.PlanMember{Member: m, Name: m})
+			}
+			events := []protocol.JobEvent{&protocol.JobStarted{Origin: "o", Dir: "/w"}, plan}
+			for _, m := range members {
+				events = append(events, &protocol.TestContainer{StepRef: protocol.StepRef{Member: m, Step: "test"},
+					Result: protocol.TestContainerResult{Container: []string{"pkg"}, Tests: 3, DurationMs: 2500}})
+			}
+			for i, e := range events {
+				r.Event(protocol.Stamp(e, 7, int64(i+1)))
+			}
+			r.Finish(&protocol.JobOutcome{Job: 7, Status: protocol.JobSucceeded}, nil)
+			c.Close()
+			got := term.StripANSI(out.String())
+			if strings.Contains(got, "Slowest tests") != verbose || !strings.Contains(got, "Test") {
+				t.Errorf("%d members, verbose %v:\n%s", len(members), verbose, got)
+			}
+		}
+	}
+}
+
 // The slowest-tests line precedes the terminal job-finished line under -O jsonl, and the block
 // precedes the settle line on a pipe.
 func TestSlowestInRenderers(t *testing.T) {

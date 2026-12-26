@@ -103,6 +103,9 @@ func AgentVerdict(rec *Record, tr *TestReport, form callform.Form) string {
 	for _, w := range v.notices(reason) {
 		sb.WriteString(w + "\n")
 	}
+	if l := v.slowLine(); l != "" {
+		sb.WriteString(l + "\n")
+	}
 	if !v.ok() {
 		sb.WriteString(v.body(agentOptions{next: nextAll, limit: AgentMaxProblems, form: form}))
 		sb.WriteString(v.notRunLines())
@@ -120,6 +123,37 @@ const formCode = "core:form"
 // snapshotCode is the warning of a run at a release tag that built a snapshot all the same
 // (pipeline.SnapshotCode): a test that asserts the version fails for it, so the verdict carries it.
 const snapshotCode = "core:snapshot"
+
+// inputChangedCode is the warning of a step whose input was edited while it ran (pack.
+// CodeInputChanged): the result may be of either content, so the verdict tells the agent to run
+// again.
+const inputChangedCode = "core:input-changed"
+
+// agentSlowTop caps each half of the verdict's slowest-tests line; jk-results.md has slowTop.
+const agentSlowTop = 3
+
+// slowLine ranks the tests this run timed at slowMs or more, in one line: the containers, then the
+// cases. "" when none took so long.
+func (v *agentView) slowLine() string {
+	conts, cases := v.ranking()
+	var halves []string
+	for _, rs := range [][]slowRow{conts, cases} {
+		var items []string
+		for _, r := range rs[:min(agentSlowTop, len(rs))] {
+			items = append(items, fmtDuration(r.ms)+" "+r.name)
+		}
+		if len(rs) > agentSlowTop {
+			items = append(items, fmt.Sprintf("+%d more", len(rs)-agentSlowTop))
+		}
+		if len(items) > 0 {
+			halves = append(halves, strings.Join(items, ", "))
+		}
+	}
+	if len(halves) == 0 {
+		return ""
+	}
+	return "note: slowest tests: " + v.one(strings.Join(halves, "; "))
+}
 
 // agentMaxNotRun caps the N lines: one per cause.
 const agentMaxNotRun = 3
@@ -430,8 +464,14 @@ func (v *agentView) reason() (reason string, decided int) {
 // notices are the run's notes that say it went without something, on every verdict.
 func (v *agentView) notices(reason string) []string {
 	var out []string
+	moved := 0 // steps whose input moved while they ran: one edit moves the input of many
 	for _, d := range v.r.Diagnostics {
-		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode &&
+		if d.Diagnostic.Code == inputChangedCode {
+			if moved++; moved > 1 {
+				continue
+			}
+		}
+		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != inputChangedCode && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode &&
 			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, guardsNotRunSuffix) && !strings.HasSuffix(d.Diagnostic.Code, suiteUnreadableSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
 			continue
 		}
@@ -452,6 +492,9 @@ func (v *agentView) notices(reason string) []string {
 			}
 			out = append(out, mark+v.one(line))
 		}
+	}
+	if moved > 1 {
+		out = append(out, fmt.Sprintf("W the same of %s: jk results", plural(moved-1, "more step")))
 	}
 	return out
 }

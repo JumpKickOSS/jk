@@ -159,7 +159,7 @@ what the worker reported they held (`childPeakBytes` in the result, scaled by `c
 `childBytes` in `worker/execute` says what jkd leased for them. A pool's `memory.outOfMemory`
 (`exitCodes`, `signals`, `lines`) says how its runtime dies of memory: an execution such a death cut
 short runs again on a worker twice the size, at most three times and never past the budget, each
-retry a `core:memory-retry` warning on the step, and the size that worked is where the pool's next
+retry a `core:memory-retry` info diagnostic on the step, and the size that worked is where the pool's next
 workers start. Its `limits` (`name`, `lines`, `remedy`, `arg`) are the runtime's limits apart from
 that size, read first: a death one names runs again once with the launch's own `arg` doubled when
 exactly one launch argument sets it, else fails the step naming the limit and the remedy. An exec action's `outOfMemory` does the same for its process and `${memoryBytes}`

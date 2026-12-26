@@ -178,6 +178,12 @@ their findings without starting a tool. Beside the test JVMs they run one at a t
 
 `jk slowest` ranks tests by their median recent wall (`--steps` for build steps).
 
+A run whose tests took a second or more ranks them as well. Plain output (a pipe, a CI log,
+`--no-ansi`) prints a `Slowest tests` block above the result line; a live terminal prints it only
+under `-v`. Agents always have it: a `slowest-tests` line under `-O jsonl`, a section of
+`jk-results.md`, and one `note: slowest tests: …` line in the MCP verdict. Tests answered from the
+cache were not timed and are not ranked.
+
 `jk flaky list|show|issue|release`. A test container that failed and then passed under the same
 action key is marked `passedOnRerun`, and the run warns. With `[test] quarantine` (by default two
 re-run passes in twenty runs since the last release), it is added to `.jk/test/quarantine.toml`

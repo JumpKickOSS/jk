@@ -30,6 +30,9 @@ E src/web/server.x:3:8 undefined: handler
 - `T <test>`: a failed test, with its expectation and `at path:line`.
 - `W …`: a notice the run went without something. A `W` that an input moved while it ran means
   rerun.
+- `note: slowest tests: …`: the containers, then the cases, that took a second or more in this run,
+  three of each. `jk-results.md` has the longer table. The run's other notes are in `jk-results.md`
+  and the details, not in the verdict.
 - `FIX …`: an edit the diagnostic itself names.
 - Under a problem: two spaces, the line number, `|`, a tab, then the source line verbatim. Drop
   everything up to the tab and you have an Edit tool's `old_string`, indentation included.

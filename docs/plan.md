@@ -2979,7 +2979,7 @@ children's leases), scaled by its size and plus 15 % (at least 64 MiB); an actio
 peak its worker reported (`childPeakBytes`, scaled by `cost.scale`); remembered in the journal's
 `<workspace>/memory.json`, 30 days. A worker or exec action that died the way its pack says
 (`outOfMemory`: exit codes, signals, stderr texts) runs again on twice the ceiling, three times at
-most and never past the budget, each a `core:memory-retry` warning, the build green; the ceiling
+most and never past the budget, each a `core:memory-retry` info diagnostic, the build green; the ceiling
 that worked is where the pool's next workers start (a floor on the whole worker, its slots not
 added again). The Java pack declares how its JVMs die (exit 3, `killed`, `OutOfMemoryError`),
 reports its test JVMs' peak (read every 0.2 s) and starts a suite on the heap-ladder rung jkd
