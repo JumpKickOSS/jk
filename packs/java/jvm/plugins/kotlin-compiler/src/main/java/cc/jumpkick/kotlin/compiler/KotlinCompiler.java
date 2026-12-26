@@ -123,6 +123,16 @@ public final class KotlinCompiler implements Plugin {
         };
     }
 
+    /**
+     * The Build Tools API on the class path is the project's Kotlin's, 2.4.10 or later, and
+     * {@code applyCommandLineArguments}, which replaces this call, is only in 2.5.0's. Kotlin 2.7.0
+     * takes this one away: from then on the floor must be 2.5.0 or later.
+     */
+    @SuppressWarnings("deprecation")
+    private static void applyArguments(JvmCompilationOperation.Builder op, List<String> args) {
+        op.getCompilerArguments().applyArgumentStrings(args);
+    }
+
     static int compile(CompileSpec spec, CompilerProtocol proto) throws Exception {
         spec.outputDir.mkdirs();
 
@@ -141,7 +151,7 @@ public final class KotlinCompiler implements Plugin {
             JvmCompilationOperation.Builder op = jvm.jvmCompilationOperationBuilder(sources, spec.outputDir.toPath());
             // Destination is a first-class builder param above; everything else jk
             // controls as raw kotlinc arguments parsed into the typed argument model.
-            op.getCompilerArguments().applyArgumentStrings(buildArgs(spec));
+            applyArguments(op, buildArgs(spec));
             if (!spec.plugins.isEmpty()) {
                 // Compiler plugins must go through the typed COMPILER_PLUGINS argument —
                 // raw -Xplugin/-P strings are silently ignored by the BTA execution path.
