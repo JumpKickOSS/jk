@@ -69,5 +69,25 @@ func (c *Counter) Add(d int64) {
 // Load is the count so far.
 func (c *Counter) Load() int64 { return c.n.Load() }
 
+// Since adds the time since t, a Clock's, in nanoseconds.
+func (c *Counter) Since(t time.Time) {
+	if path != "" {
+		c.n.Add(int64(time.Since(t)))
+	}
+}
+
+// Clock is the time now when phases are traced, else the zero time, which costs nothing to read.
+func Clock() time.Time {
+	if path == "" {
+		return time.Time{}
+	}
+	return time.Now()
+}
+
+// Kept is the work of keeping outputs in the store, in nanoseconds over every goroutine that did
+// it (so over a parallel stretch it is more than its wall): opening and reading files, hashing
+// them, asking whether the store holds a blob, and writing a blob to its place.
+var Kept struct{ Read, Hash, Lookup, Write Counter }
+
 // Hashed counts the files a jkd hashed by content (Files) and their bytes (Bytes).
 var Hashed struct{ Files, Bytes Counter }

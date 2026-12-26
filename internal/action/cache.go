@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/phases"
 )
 
 // ReadRefresh is how old a record's mtime may grow before a hit refreshes it: the window a
@@ -531,10 +532,13 @@ func (c *Cache) StoreMixed(ctx context.Context, spec Spec, files map[string]File
 	for i, rel := range rels {
 		from[i] = files[rel]
 	}
+	t := phases.Clock()
 	outputs, execs, err := c.deposit(ctx, rels, from)
 	if err != nil {
 		return nil, err
 	}
+	phases.Mark("store.blobs", t, "task", spec.Task, "files", len(files))
+	defer phases.Mark("store.publish", phases.Clock(), "task", spec.Task)
 	for rel, d := range blobs {
 		if !IsSafeRelative(rel) {
 			return nil, fmt.Errorf("action cache: output name %q is not a safe relative path", rel)
@@ -623,7 +627,9 @@ func (c *Cache) deposit(ctx context.Context, rels []string, files []File) (map[s
 	}
 	err := parallel(ctx, len(rels), c.lanes, func(i int) error {
 		path, d, size := files[i].Path, files[i].Sum, files[i].Size
+		t := phases.Clock()
 		fi, err := os.Stat(path)
+		phases.Kept.Read.Since(t)
 		if err != nil {
 			return err
 		}
@@ -633,7 +639,10 @@ func (c *Cache) deposit(ctx context.Context, rels []string, files []File) (map[s
 				return err
 			}
 		}
-		if _, ok := c.local.store.ReuseSize(d, size); !ok {
+		t = phases.Clock()
+		_, ok := c.local.store.ReuseSize(d, size)
+		phases.Kept.Lookup.Since(t)
+		if !ok {
 			info, err := c.local.store.PutFile(path)
 			if err != nil {
 				return err

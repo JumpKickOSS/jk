@@ -620,6 +620,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	} else {
 		err = x.runExec(ctx, pa, p, outs, step, ev)
 	}
+	phases.Mark("action.exec", start, "action", pa.ID)
 	// What of a kept report is not this run's goes before anything reads or stores it.
 	keptFrom := ev.kept.settle()
 	if kept := x.detachReports(pa, outs, err == nil && ctx.Err() == nil); len(kept) > 0 {
@@ -702,10 +703,13 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if err != nil {
 		return err
 	}
+	kept := keptWork()
+	t := phases.Clock()
 	st, err := collect(pa, outs, produced)
 	if err != nil {
 		return err
 	}
+	phases.Mark("action.collect", t, append([]any{"action", pa.ID, "files", len(st.files)}, kept.since()...)...)
 	if st.unrestorable != "" && p.uncacheable == "" {
 		p.uncacheable = st.unrestorable
 	}
@@ -773,7 +777,10 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 				spec.Derived["marker:"+name] = o.Marker
 			}
 		}
-		if err := x.store(ctx, pa, spec, outs, st); err != nil {
+		kept, t := keptWork(), phases.Clock()
+		err := x.store(ctx, pa, spec, outs, st)
+		phases.Mark("action.store", t, append([]any{"action", pa.ID}, kept.since()...)...)
+		if err != nil {
 			x.m.logf("action %s: not cached: %v", pa.ID, err)
 			if last != nil {
 				last.Why = "it could not be stored"
@@ -789,6 +796,20 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		}
 	}
 	return nil
+}
+
+// keptAt is phases.Kept at one moment, for a phase to report its change.
+type keptAt struct{ read, hash, lookup, write int64 }
+
+func keptWork() keptAt {
+	k := &phases.Kept
+	return keptAt{k.Read.Load(), k.Hash.Load(), k.Lookup.Load(), k.Write.Load()}
+}
+
+func (a keptAt) since() []any {
+	b := keptWork()
+	us := func(from, to int64) int64 { return (to - from) / 1000 }
+	return []any{"readUs", us(a.read, b.read), "hashUs", us(a.hash, b.hash), "lookupUs", us(a.lookup, b.lookup), "writeUs", us(a.write, b.write)}
 }
 
 func emptyDir(p string) bool {

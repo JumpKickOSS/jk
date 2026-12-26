@@ -34,12 +34,17 @@ func SumReader(r io.Reader) (Digest, int64, error) {
 
 // SumFile returns the digest and size of the file at path.
 func SumFile(path string) (Digest, int64, error) {
+	t := phases.Clock()
 	f, err := os.Open(path)
+	phases.Kept.Read.Since(t)
 	if err != nil {
 		return Digest{}, 0, err
 	}
 	defer f.Close()
-	d, n, err := SumReader(f)
+	h := sha256.New()
+	n, err := copyTraced(h, f, &phases.Kept.Hash)
+	var d Digest
+	h.Sum(d[:0])
 	phases.Hashed.Files.Add(1)
 	phases.Hashed.Bytes.Add(n)
 	return d, n, err
