@@ -37,6 +37,7 @@ type daemon struct {
 	srv    *httptest.Server
 	mu     sync.Mutex
 	reqs   []request
+	ended  []string // the sessions a DELETE ended, with the token it carried
 	handle func(w http.ResponseWriter, r *http.Request, body string)
 }
 
@@ -44,6 +45,13 @@ func newDaemon(t *testing.T, handle func(w http.ResponseWriter, r *http.Request,
 	t.Helper()
 	d := &daemon{handle: handle}
 	d.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp" && r.Method == http.MethodDelete {
+			d.mu.Lock()
+			d.ended = append(d.ended, r.Header.Get(sessionHeader)+" "+r.Header.Get("Authorization"))
+			d.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.URL.Path != "/mcp" || r.Method != http.MethodPost {
 			http.Error(w, "unexpected", http.StatusMethodNotAllowed)
 			return
@@ -856,6 +864,53 @@ func TestRunEnds(t *testing.T) {
 	t.Run("required fields", func(t *testing.T) {
 		if err := Run(context.Background(), Config{}); err == nil {
 			t.Error("Run with an empty Config succeeded")
+		}
+	})
+}
+
+// The bridge ends its session with the daemon when it is done, however it is done; one that
+// opened none asks nothing, and starts no daemon to say so (JK-GNZ4F).
+func TestRunEndsItsSession(t *testing.T) {
+	hello := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`
+	open := func(w http.ResponseWriter, _ *http.Request, body string) {
+		if parseMessage(body).method == "initialize" {
+			w.Header().Set(sessionHeader, "s1")
+		}
+		writeJSON(w, http.StatusOK, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	}
+	want := []string{"s1 Bearer t0k"}
+	t.Run("stdin ends", func(t *testing.T) {
+		d := newDaemon(t, open)
+		serve(t, Config{Discover: d.discover}, hello)
+		if !slices.Equal(d.ended, want) {
+			t.Errorf("ended %q, want %q", d.ended, want)
+		}
+	})
+	t.Run("interrupted", func(t *testing.T) {
+		d := newDaemon(t, open)
+		r, w := io.Pipe()
+		defer w.Close()
+		out := newLineQueue()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- Run(ctx, Config{In: r, Out: out, Discover: d.discover}) }()
+		send(t, w, hello)
+		out.next(t)
+		cancel()
+		<-done
+		if !slices.Equal(d.ended, want) {
+			t.Errorf("ended %q, want %q", d.ended, want)
+		}
+	})
+	t.Run("no session opened", func(t *testing.T) {
+		d := newDaemon(t, open)
+		serve(t, Config{Discover: d.discover}, `{"jsonrpc":"2.0","id":1,"method":"ping"}`)
+		serve(t, Config{Discover: func(context.Context) (Endpoint, error) {
+			t.Error("the daemon was looked for to end no session")
+			return Endpoint{}, errors.New("unused")
+		}})
+		if len(d.ended) != 0 {
+			t.Errorf("ended %q", d.ended)
 		}
 	})
 }

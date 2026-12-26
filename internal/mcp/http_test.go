@@ -256,6 +256,55 @@ func TestHTTPIdleSessionsUnloadWithAStore(t *testing.T) {
 	}
 }
 
+// Without a store (as jkd serves), clients that went without a word do not fill the table: one
+// more session takes the place of the least recently used quiet one, or of every expired one, and
+// a client whose session made room is told to open another. Only sessions in use refuse a new one
+// (JK-GNZ4F).
+func TestHTTPQuietSessionsMakeRoom(t *testing.T) {
+	const most = 3
+	now := time.Unix(1_000_000, 0)
+	s := newServer(t, newHarness(), mcp.Options{MaxSessions: most, SessionExpiry: time.Hour, Now: func() time.Time { return now }})
+	_, h := mcptest.NewHTTP(t, s)
+	open := func() (int, string) {
+		status, hdr, _ := h.Post(initBody, nil)
+		return status, hdr.Get(mcp.SessionHeader)
+	}
+	ping := func(id string) int {
+		status, _, _ := h.Post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{mcp.SessionHeader: id})
+		return status
+	}
+	var ids []string
+	for i := range most {
+		status, id := open()
+		if status != 200 {
+			t.Fatalf("session %d: %d", i, status)
+		}
+		ids = append(ids, id)
+	}
+	if status, _ := open(); status != 503 {
+		t.Fatalf("a session past %d in use: %d, want 503", most, status)
+	}
+	now = now.Add(time.Minute)
+	if status := ping(ids[0]); status != 200 { // ids[1] is now the least recently used
+		t.Fatal(status)
+	}
+	if status, _ := open(); status != 200 {
+		t.Fatalf("a new session beside quiet ones: %d", status)
+	}
+	for i, want := range []int{200, 404, 200} {
+		if status := ping(ids[i]); status != want {
+			t.Errorf("session %d after one made room: %d, want %d", i, status, want)
+		}
+	}
+	now = now.Add(2 * time.Hour)
+	if status, _ := open(); status != 200 {
+		t.Fatalf("a new session beside expired ones: %d", status)
+	}
+	if c := s.Counts(); c.Loaded != 1 {
+		t.Errorf("%d sessions loaded, want the new one: the rest expired", c.Loaded)
+	}
+}
+
 func TestHTTPSessionExpiry(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	var mu sync.Mutex

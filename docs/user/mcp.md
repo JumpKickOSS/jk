@@ -23,7 +23,10 @@ The protocol code is `internal/mcp`; the tools are `internal/mcp/tools`.
   `Jk-Env` is refused on a request with an `Origin` header, and bounded (4096 variables, 256 KiB).
 
 Revisions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25 are spoken. At most 256 sessions are
-loaded; a session idle for 24 hours ends.
+loaded. A session ends when its client says so (`jk mcp` does when the agent closes it), after 24
+idle hours, or, when the table is full, to make room for a new one: the least recently used session
+quiet for 30 seconds goes, and its client's next request is answered 404, on which `jk mcp` opens a
+new session by itself. With 256 sessions all in use, `initialize` is answered 503.
 
 ## The default list
 
@@ -135,10 +138,8 @@ Prompts are one-line playbooks: `learn-jumpkick`, `fix-failing-build`, `setup-ci
 - `extract_interface` has a card but jkd's refactoring engine does not serve it, so it is not
   listed. No instance move.
 - `affected_tests` answers from the graph's impact; for Java it knows no resource a test reads.
-- `[mcp] tools = "all"` and `[mcp] max-sessions` are named in the code's comments and messages,
-  but jkd's front builds the server with default options (`internal/front/front.go`); not
-  verified that any configuration sets them.
-- No session store is wired, so a full session table answers `initialize` with 503.
+- `[mcp] tools = "all"` is named in the code's comments, but jkd's front builds the server with
+  default options (`internal/front/front.go`); not verified that any configuration sets it.
 - Library and `dep:` graph addresses are not supported.
 - Dynamic list promotion (`list_changed`) is deliberately not used; off-list tools go through
   `skill`.
