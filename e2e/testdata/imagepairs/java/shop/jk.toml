@@ -1,0 +1,13 @@
+name = "java-shop"
+
+[java]
+group = "com.example"
+version = 25
+
+# The backend with the static front end inside.
+[java.application]
+main = "api.Main"
+
+[java.dependencies]
+java-api.workspace = true
+site.workspace = true

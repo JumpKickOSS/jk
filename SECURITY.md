@@ -143,6 +143,11 @@ scripts), whose digest is kept as a value's is; jk's own packs do, and a third-p
 not is not covered. The settings of an installed Maven or Gradle itself are keyed by plain digest:
 keep logins out of them.
 
+**Image registries.** `jk image` finds a registry's login in jkd's store, then where `docker login` and
+`podman login` keep theirs, credential helpers included (`docker-credential-<name>`, run from your
+`PATH`). It goes to that registry and to the token service the registry names, over HTTPS, and never
+where a redirect leads. It is masked like any secret of the run, and is in no key or record.
+
 **Repository logins.** A repository's login (jkd's store, `<home>/creds`, then what the Java pack
 looks up: the user configuration's inline credential, `JK_REPO_<ID>_*` from the shell that ran
 `jk`, jk's login store, `settings.xml`, the forge's token) goes to that repository's origin with

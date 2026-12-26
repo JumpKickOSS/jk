@@ -29,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  *       it claims.
  *   <li>{@code [publish]} with {@code [java.publish]}: the root's whole table for a member that
  *       writes none, its {@code skip} excepted.
- *   <li>{@code [java.image]}: the registry facts (registry, base, labels), never the image's name,
+ *   <li>{@code [image]}: the registry facts (registry, base, labels), never the image's name,
  *       entry point or ports.
  *   <li>{@code [env] scope}: the names a suite's environment is keyed on for a shared result, the
  *       root's for a member that names none. The Java jk's {@code [env] strict} went with the

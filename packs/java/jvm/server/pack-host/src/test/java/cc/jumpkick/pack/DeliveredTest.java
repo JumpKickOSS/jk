@@ -27,7 +27,6 @@ class DeliveredTest {
 
     @ParameterizedTest
     @CsvSource({
-        "image, image",
         "native, native",
         "assemble, assemble",
         "assemble, minified",

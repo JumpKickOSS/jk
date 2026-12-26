@@ -386,7 +386,7 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 	}
 	const mainTable = "[java.application]\nmain = \"sb.App\"\n"
 	shipped := withCompose(string(declared)) + "devtools = { group = \"org.springframework.boot\", name = \"spring-boot-devtools\" }\n" +
-		"\n[java.manifest]\nImplementation-Version = \"1.0.0-e2e\"\n\n[java.image]\nbase = \"" + reg.host() + "/e2e/base:25-jre\"\n"
+		"\n[java.manifest]\nImplementation-Version = \"1.0.0-e2e\"\n\n[image]\nbase = \"" + reg.host() + "/e2e/base:25-jre\"\n"
 	for _, c := range []struct{ name, toml string }{
 		{"with a declared main", shipped},
 		{"with the main class found", strings.Replace(shipped, mainTable, "", 1)},
@@ -398,9 +398,9 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 		}
 		files := layerFiles(t, archive)
 		names := slices.Sorted(maps.Keys(files))
-		app := files["app/classpath/sb_1.0.0-SNAPSHOT.jar"]
+		app := files["app/sb.jar"]
 		if app == nil {
-			t.Fatalf("the image %s has no app/classpath/sb_1.0.0-SNAPSHOT.jar: %v", c.name, names)
+			t.Fatalf("the image %s has no app/sb.jar: %v", c.name, names)
 		}
 		if m := zipEntries(t, app); m["sb/App.class"] == "" || !strings.Contains(m["META-INF/MANIFEST.MF"], "Implementation-Version: 1.0.0-e2e") {
 			t.Errorf("the image's jar %s: %v", c.name, m["META-INF/MANIFEST.MF"])

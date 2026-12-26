@@ -18,7 +18,8 @@ import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /**
- * The {@code [java.image]} table → {@link ImageTable}. A table parser, not a reader: the project
+ * The {@code [image]} table, what any language's image has, with {@code [java.image]}, what only a
+ * JVM's has → {@link ImageTable}. A table parser, not a reader: the project
  * document comes from {@link JkBuildParser}, which carries the result as {@link JkBuild#image()},
  * and the user-global one from {@link GlobalConfig#image()}; each owns its file's read and error
  * policy.
@@ -51,7 +52,6 @@ public final class ManifestImage {
                 nonBlank(project.dockerExecutable()) != null ? project.dockerExecutable() : global.dockerExecutable();
         String dockerFile = nonBlank(project.dockerFile()) != null ? project.dockerFile() : global.dockerFile();
         Boolean aotCache = project.aotCache() != null ? project.aotCache() : global.aotCache();
-        String kind = nonBlank(project.kind()) != null ? project.kind() : global.kind();
         Boolean referrers = project.referrers() != null ? project.referrers() : global.referrers();
         Boolean sigstore = project.sigstore() != null ? project.sigstore() : global.sigstore();
         return new ImageTable(
@@ -69,7 +69,6 @@ public final class ManifestImage {
                 dockerExecutable,
                 dockerFile,
                 aotCache,
-                kind,
                 referrers,
                 sigstore);
     }
@@ -77,7 +76,7 @@ public final class ManifestImage {
     /**
      * A workspace member's table over the root's shared keys. The root answers for what is a
      * workspace fact — {@code base}, {@code user}, {@code registry}, {@code tag}, {@code env}, {@code training-env},
-     * {@code labels}, {@code platforms}, {@code docker-executable}, {@code aot-cache}, {@code
+     * {@code labels}, {@code platforms}, {@code engine}, {@code aot-cache}, {@code
      * referrers}, {@code sigstore} — and the member's own value wins per key, as it does over the user-global table.
      * What names one image never flows down: {@code name}, {@code main}, {@code ports} and {@code
      * docker-file} stay the member's, so two members cannot inherit one image name and push over
@@ -102,7 +101,6 @@ public final class ManifestImage {
                 root.dockerExecutable(),
                 null,
                 nodeModule ? null : root.aotCache(),
-                null,
                 root.referrers(),
                 root.sigstore());
         return merge(member, shared);
@@ -112,66 +110,78 @@ public final class ManifestImage {
         return (s != null && !s.isBlank()) ? s : null;
     }
 
+    /** The keys of {@code [image]}: every language's. {@code files} is the core's to read. */
     static final List<String> KEYS = List.of(
             "base",
             "name",
             "user",
             "ports",
             "env",
-            "training-env",
             "labels",
             "registry",
             "tag",
             "platforms",
-            "main",
-            "docker-executable",
-            "docker-file",
-            "aot-cache",
-            "kind",
-            "referrers",
-            "sigstore");
+            "engine",
+            "files",
+            "referrers");
 
-    /** {@link ImageTable#EMPTY} when the document has no {@code [java.image]} table. */
-    static ImageTable parse(TomlTable java) {
-        TomlTable image = optionalTable(java, "image", "`java.image`");
-        if (image == null) return ImageTable.EMPTY;
-        rejectUnknownKeys(image, KEYS, "[java.image]");
-        return new ImageTable(
-                string(image, "base"),
-                string(image, "name"),
-                string(image, "user"),
-                optionalIntList(image, "ports"),
-                optionalStringMap(image, "env"),
-                optionalStringMap(image, "training-env"),
-                optionalStringMap(image, "labels"),
-                string(image, "registry"),
-                string(image, "tag"),
-                optionalStringList(image, "platforms"),
-                string(image, "main"),
-                string(image, "docker-executable"),
-                string(image, "docker-file"),
-                optionalBool(image, "aot-cache", "java.image.aot-cache"),
-                kind(image),
-                optionalBool(image, "referrers", "java.image.referrers"),
-                optionalBool(image, "sigstore", "java.image.sigstore"));
-    }
+    /** The keys of {@code [java.image]}: a JVM image's alone. */
+    static final List<String> JAVA_KEYS = List.of("main", "aot-cache", "training-env", "docker-file", "sigstore");
 
-    private static @Nullable String string(TomlTable image, String key) {
-        return optionalString(image, key, "java.image." + key);
-    }
-
-    /** {@code image.kind}: unset for the module's own image, {@code "static"} for an nginx image of a node build. */
-    private static @Nullable String kind(TomlTable image) {
-        String kind = string(image, "kind");
-        if (kind != null && !kind.equals(ImageTable.KIND_STATIC)) {
-            throw new JkBuildParseException(
-                    "[java.image] kind must be \"" + ImageTable.KIND_STATIC + "\" or unset, got `" + kind + "`");
+    /** {@link ImageTable#EMPTY} when the document has neither table. */
+    static ImageTable parse(TomlTable root) {
+        TomlTable image = optionalTable(root, "image", "`image`");
+        TomlTable java = optionalTable(JavaTable.of(root), "image", "`java.image`");
+        if (image == null && java == null) return ImageTable.EMPTY;
+        if (java != null) {
+            refuseCoreKeys(java);
+            rejectUnknownKeys(java, JAVA_KEYS, "[java.image]");
         }
-        return kind;
+        if (image != null) rejectUnknownKeys(image, KEYS, "[image]");
+        TomlTable core = image == null ? JavaTable.EMPTY : image;
+        TomlTable jvm = java == null ? JavaTable.EMPTY : java;
+        return new ImageTable(
+                optionalString(core, "base", "image.base"),
+                optionalString(core, "name", "image.name"),
+                user(core),
+                optionalIntList(core, "ports"),
+                optionalStringMap(core, "env", "image.env"),
+                optionalStringMap(jvm, "training-env", "java.image.training-env"),
+                optionalStringMap(core, "labels", "image.labels"),
+                optionalString(core, "registry", "image.registry"),
+                optionalString(core, "tag", "image.tag"),
+                optionalStringList(core, "platforms"),
+                optionalString(jvm, "main", "java.image.main"),
+                optionalString(core, "engine", "image.engine"),
+                optionalString(jvm, "docker-file", "java.image.docker-file"),
+                optionalBool(jvm, "aot-cache", "java.image.aot-cache"),
+                optionalBool(core, "referrers", "image.referrers"),
+                optionalBool(jvm, "sigstore", "java.image.sigstore"));
+    }
+
+    /** A key every language's image has is written under {@code [image]}. */
+    private static void refuseCoreKeys(TomlTable java) {
+        for (String key : java.keySet()) {
+            String core = key.equals("docker-executable") ? "engine" : key;
+            if (KEYS.contains(core)) {
+                throw JkBuildParseException.at(
+                        java,
+                        key,
+                        "[java.image] `" + key + "`: every language's image has it; write `" + core
+                                + "` under [image]");
+            }
+        }
+    }
+
+    /** {@code image.user}: a name, or a number as TOML writes one. */
+    private static @Nullable String user(TomlTable image) {
+        return image.get(List.of("user")) instanceof Long uid
+                ? uid.toString()
+                : optionalString(image, "user", "image.user");
     }
 
     private static List<String> optionalStringList(TomlTable table, String key) {
-        TomlArray arr = optionalArray(table, key, "java.image." + key);
+        TomlArray arr = optionalArray(table, key, "image." + key);
         if (arr == null) return List.of();
         List<String> result = new ArrayList<>(arr.size());
         for (int i = 0; i < arr.size(); i++) {
@@ -185,7 +195,7 @@ public final class ManifestImage {
     }
 
     private static List<Integer> optionalIntList(TomlTable table, String key) {
-        TomlArray arr = optionalArray(table, key, "java.image." + key);
+        TomlArray arr = optionalArray(table, key, "image." + key);
         if (arr == null) return List.of();
         List<Integer> result = new ArrayList<>(arr.size());
         for (int i = 0; i < arr.size(); i++) {
@@ -198,8 +208,8 @@ public final class ManifestImage {
         return List.copyOf(result);
     }
 
-    private static Map<String, String> optionalStringMap(TomlTable parent, String key) {
-        TomlTable t = optionalTable(parent, key, "java.image." + key);
+    private static Map<String, String> optionalStringMap(TomlTable parent, String key, String path) {
+        TomlTable t = optionalTable(parent, key, path);
         if (t == null) return Map.of();
         Map<String, String> out = new LinkedHashMap<>();
         for (String k : t.keySet()) {

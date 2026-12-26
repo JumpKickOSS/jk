@@ -26,6 +26,7 @@ const (
 	KindTest    = "node:test"
 	KindStage   = "node:stage"
 	KindCheck   = "node:check"
+	KindImage   = "node:image"
 )
 
 // StepKinds are the kinds the pack's plans use.
@@ -35,6 +36,7 @@ var StepKinds = []protocol.StepKindDecl{
 	{Kind: KindCheck, Label: "type-check", Stage: "check"},
 	{Kind: KindTest, Label: "test", Stage: "test"},
 	{Kind: KindStage, Label: "stage", Stage: "package"},
+	{Kind: KindImage, Label: "image", Stage: "package"},
 }
 
 // BakedEnv are the variables a front end's build bakes into what it writes (the frameworks'

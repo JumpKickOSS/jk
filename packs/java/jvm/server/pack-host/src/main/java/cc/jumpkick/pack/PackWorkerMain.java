@@ -291,8 +291,9 @@ public final class PackWorkerMain {
             default -> {
                 // The quality lanes: audit, deny, guard (Quality).
                 if (QualityOps.OPS.contains(op)) yield QualityOps.run(x, op, spec);
-                // The war and the OCI image (Bundles).
+                // The war (Bundles), and what an image holds (Images).
                 if (BundleOps.OPS.contains(op)) yield BundleOps.run(x, op, spec);
+                if (ImageOps.OPS.contains(op)) yield ImageOps.run(x, op, spec);
                 // What a member ships beside its jar, jk install and jk publish (Shipping).
                 if (!ShipOps.OPS.contains(op)) throw new Rpc.Failure(Rpc.INVALID_PARAMS, pool + ": unknown op " + op);
                 yield ShipOps.run(x, op, spec);

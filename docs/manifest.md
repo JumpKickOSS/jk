@@ -80,6 +80,7 @@ What `internal/workspace` reads (`doc.go` has the field-level detail):
 | `[test]` | the neutral half of testing (below) |
 | `[publish]` | the neutral half of publishing (below) |
 | `[format]` | the neutral half of formatting (below) |
+| `[image]` | container images, for every language (below) |
 | `[guards]`, `[release]`, `[graph]`, `[run]`, `[dev]`, `[audit]` | lanes: core-owned tables kept whole for the subsystem that runs them |
 
 `[workspace] modules` is refused with a message to write `members`. Any other top-level name is an
@@ -123,7 +124,7 @@ and folds the root's catalog, BOMs and managed pins into its solve; from the roo
 `jk.toml` it merges, by `WorkspaceLoader`'s rules (`packs/java/.../RootInheritance`),
 the root's profiles (`[profiles.<n>]` with `[profiles.<n>.java]`; same-named ones merge), its
 `[test.suites.<n>]` (a member adds settings, never claims), its `[publish]` with `[java.publish]`
-(for a member that writes none; `skip` excepted), its `[java.image]` registry facts and its `[env]
+(for a member that writes none; `skip` excepted), its `[image]` with `[java.image]` and its `[env]
 scope` (for a member that names none).
 
 ## The Java table
@@ -331,9 +332,58 @@ JVM pack's.
 |---|---|
 | `style` (the cross-language preset), `enforce`, `ratchet-from`, `exclude` | `java`, `kotlin` (each language's style), `optimize-imports`, `import-order`, `remove-unused-imports` |
 
+**`[image]`** keeps what any program's container image has; what only a JVM has is the JVM pack's.
+
+| Core `[image]` | `[java.image]` |
+|---|---|
+| `base`, `name`, `registry`, `tag`, `user`, `ports`, `env`, `labels`, `platforms`, `engine`, `referrers`, `files` (below) | `main` (the class to start), `aot-cache` and `training-env`, `docker-file`, `sigstore` |
+
+A core key written under `[java.image]` is refused with the place to write it.
+
 The core checks the keys of each split table: a key outside its half is an error that names the
 pack halves it can go in (``[test] holds what every language has (…); `jvm-args` is a language's
 setting: write it under [java.test]``). Other lanes are opaque to the core.
+
+## Images
+
+`jk image` makes a container image of every program, and of every front end that ships in no other
+program (`docs/design/images.md` has the reasons and the default bases). `[image]` is optional: each
+language has a base and a way to start.
+
+```toml
+[image]
+registry  = "ghcr.io/acme"                  # where it is pushed; none: loaded into the local engine
+platforms = ["linux/amd64", "linux/arm64"]
+
+[image.env]
+LOG_LEVEL = "info"
+
+[image.files]
+"web"            = "/srv/web"               # what the member web builds
+"conf/app.conf"  = "/etc/app/app.conf"      # a file or directory of this member's own
+```
+
+| Key | What | Unwritten |
+|---|---|---|
+| `base` | the image it is built on. `{…}` stands for what the pack answers: `{java-major-version}`, `{node-major-version}` | the pack's |
+| `name` | the image's name, below the registry | the program's name when the member has several, else the member's |
+| `registry` | host and path: `ghcr.io/acme`, `docker.io/acme` | not pushed |
+| `tag` | | the version for a release, its snapshot otherwise, `latest` with no version |
+| `user` | who it runs as, a name or `uid[:gid]` | the pack's, never root |
+| `ports` | the ports it listens on, for whoever runs it (a declaration, not a setting of the server) | the pack's |
+| `env`, `labels` | tables of strings | |
+| `platforms` | `os/architecture`; several make one image of many platforms | `["linux/amd64"]` |
+| `engine` | the engine it is loaded into: `docker`, `podman`, `nerdctl`, or a program's path | the first on `PATH` |
+| `files` | more files: a workspace member (its build output) or a path below this directory, and where each goes | |
+
+A member takes the root's `registry`, `tag`, `platforms`, `engine`, `env` and `labels` (the last two
+name by name, its own winning). The root's `base` and `user` reach the members of the root's own
+language; where the root has none, every member when all are of one language, and otherwise they are an
+error, since no base runs two. `name`, `ports` and `files` are never inherited.
+
+The command line's `--registry`, `--tag`, `--main` and `--engine` win over the table; `--tarball`
+writes a file in place of a push or a load. A Go member with several programs names those that get
+an image in `[go.image] programs`.
 
 ## Judgement calls
 
@@ -348,9 +398,9 @@ Each is a place the rule needed a decision; the owner may move any of them.
   `command`, `cwd`, `env`, the three probe keys, `front-door`, `run-before`, `restart`); `jk dev`
   reads it (`internal/devloop`, `docs/user/dev.md`) and
   refuses any other key by name. No other verb reads it, and it is never part of a key.
-- `[image]` is Java's whole (base JRE image, main class, JVM AOT cache, `JAVA_OPTS`), though its
-  registry, tag, ports and platforms are neutral: a candidate to split when a second pack builds
-  images. The same holds for `[deny]` (license and source policy over Maven coordinates).
+- `[image]` was split when a second pack made images. `aot-cache` is the
+  JVM pack's, and `sigstore` until the core signs images.
+- `[deny]` (license and source policy over Maven coordinates) is Java's whole.
 - `[publish] url`, `licenses`, `developers`, `scm` are project metadata any registry could use; they
   sit in `[java.publish]` because today they are POM fields (the owner's call).
 - `[test] coverage`, `locale`, `timezone`, `workers` and `serial-tags` are core: the Java pack

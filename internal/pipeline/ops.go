@@ -205,6 +205,7 @@ var storageWhat = map[string]string{
 	"cache/cas":      "build outputs and downloads, by content",
 	"cache/actions":  "action records: what each step produced",
 	"cache/packages": "package files laid down for builds",
+	"cache/images":   "base images held for jk image, by name",
 	"cache/packs":    "the packs' own caches",
 	"cache/go":       "the go command's cache index",
 	"cache/git":      "git dependencies: repositories and sources",
@@ -389,6 +390,9 @@ func maintainNotes(rep MaintainReport) []string {
 		a.DeletedRecords, a.DeletedBlobs, a.SweptBlobs, humanBytes(a.FreedBytes+a.SweptBytes))}
 	if rep.Packages > 0 {
 		notes = append(notes, fmt.Sprintf("removed %d laid-down packages unused for 30 days", rep.Packages))
+	}
+	if rep.Images > 0 {
+		notes = append(notes, fmt.Sprintf("removed %d base images unused for 30 days", rep.Images))
 	}
 	if rep.GitSources > 0 {
 		notes = append(notes, fmt.Sprintf("removed %d git repositories and sources unused for 30 days", rep.GitSources))

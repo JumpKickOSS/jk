@@ -171,11 +171,12 @@ macOS have no performance limits yet.
 | `internal/srctree` | A project's files as jk shows them: the ignore files' rules, and the read-only, root-confined tree the file routes serve |
 | `internal/graphsvc` | The graph per workspace in jkd: walk, CAS-cached fragments, exact passes through the packs, snapshot, incremental refresh |
 | `internal/graphapi` | The `graph/*` client methods over a graph (query results in wire form) |
+| `internal/image` | Container images: layers, configuration, archives, the registry client and its logins, held bases (`docs/design/images.md`); knows no language and no manifest |
 | `internal/anchors` | What a hand edit left under an old name: the stale record and the lines a passing verdict ends with |
 | `internal/term`, `internal/tui`, `internal/cli/args`, `internal/cli/output` | Terminal layer; rendering of job events; argument parsing and dispatch; output-mode selection |
 | `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests) |
 | `packs/node` | The node pack, hosted in jkd as the Go pack is: npm's install, build and test scripts as keyed actions on a Node from discovery or jk's store (catalog from nodejs.org's index), JUnit reports, `jk run` of Node servers; the first slice of the TypeScript/JavaScript harness (`docs/design/typescript.md`) |
-| `packs/java/jvm` | The Java pack's JVM source: the 46 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the released jk `packs/java/build-jk.sha256` pins, no `.go` file in it |
+| `packs/java/jvm` | The Java pack's JVM source: the 45 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the released jk `packs/java/build-jk.sha256` pins, no `.go` file in it |
 | `scripts/dev` | Tools for whoever works on jk: `scratch.sh`, the three-day rule for `/var/tmp` (rule 7) |
 | `e2e` | Go tests driving the real `jk` binary, client and daemon (fixtures, this repository; `BENCH.md`) |
 | `docs/spikes/` | Measured answers to the open questions in the plan |
@@ -191,7 +192,9 @@ GOOS=windows go vet ./... && GOOS=darwin go vet ./...
 
 Also in `go.mod`: `github.com/pelletier/go-toml/v2`, `golang.org/x/tools` (`go/packages` for the
 Go pack's exact facts), `github.com/odvcencio/gotreesitter` (import grammar packages one by one; see
-`docs/spikes/tree-sitter.md`), `github.com/ulikunitz/xz` (`.tar.xz` toolchain archives, registered
+`docs/spikes/tree-sitter.md`), `github.com/google/go-containerregistry` (image references, manifests and configurations for
+`internal/image`: `name`, `v1` and `v1/types` only; its `remote` and `authn` bring the Docker CLI's
+packages), `github.com/ulikunitz/xz` (`.tar.xz` toolchain archives, registered
 in `internal/toolchain`; the SQL harness's compressed WebAssembly module),
 `github.com/tetratelabs/wazero` (runs PostgreSQL's parser as WebAssembly in `packs/sql/pgwasm`).
 

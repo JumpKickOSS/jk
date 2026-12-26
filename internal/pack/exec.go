@@ -612,7 +612,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	}
 	start := time.Now()
 	var produced []protocol.ProducedOutput
-	if pa.Run.Worker != nil {
+	if pa.Core != nil {
+		err = pa.Core(ctx, &CoreRun{p: p, outs: outs, ev: ev})
+	} else if pa.Run.Worker != nil {
 		produced, err = x.runWorker(ctx, pa, p, mats, outs, step, ev)
 	} else {
 		err = x.runExec(ctx, pa, p, outs, step, ev)

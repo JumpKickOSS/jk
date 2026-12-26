@@ -534,7 +534,7 @@ class NewProjectOpsTest {
                 Path toml = project.resolve("jk.toml");
                 var build = JkBuildParser.parseLocal(toml);
                 assertThat(build.project().javaRelease()).as(name).isEqualTo(level);
-                assertThat(build.image()).as("%s has a [java.image]", name).isNotEqualTo(ImageTable.EMPTY);
+                assertThat(build.image()).as("%s has an [image]", name).isNotEqualTo(ImageTable.EMPTY);
                 String base = ImageBaseJava.resolve(
                         build.image().base(), build.project().javaRelease());
                 assertThat(ImageBaseJava.javaMajor(base))

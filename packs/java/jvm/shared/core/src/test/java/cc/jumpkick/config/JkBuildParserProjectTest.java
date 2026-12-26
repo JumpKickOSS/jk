@@ -351,9 +351,9 @@ class JkBuildParserProjectTest {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
                 [java.build]
-                test-plugin-jars = ["publisher", "image-builder"]
+                test-plugin-jars = ["publisher", "auditor"]
                 """);
-        assertThat(parsed.build().testPluginJars()).containsExactly("publisher", "image-builder");
+        assertThat(parsed.build().testPluginJars()).containsExactly("publisher", "auditor");
         assertThat(parsed.build().orderAfter()).isEmpty();
     }
 

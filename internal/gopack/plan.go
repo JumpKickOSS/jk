@@ -81,11 +81,12 @@ func (p *Pack) plan(ctx context.Context, in protocol.PlanParams) (protocol.PlanR
 	p.mu.Unlock()
 	sel := &selectionMatch{matched: map[string]bool{}}
 	for _, m := range in.Members {
-		acts, diags, err := p.planMember(ctx, in, m, bound[m.Member], reqSec, offline, sel)
+		acts, images, diags, err := p.planMember(ctx, in, m, bound[m.Member], reqSec, offline, sel)
 		if err != nil {
 			return out, err
 		}
 		out.Actions = append(out.Actions, acts...)
+		out.Images = append(out.Images, images...)
 		out.Diagnostics = append(out.Diagnostics, diags...)
 	}
 	out.UnmatchedTests = sel.unmatched(in.Request)
@@ -151,19 +152,19 @@ func environ(env map[string]string) []string {
 	return out
 }
 
-func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protocol.PlanInput, b protocol.BoundToolchain, reqSec RequestSection, offline bool, sel *selectionMatch) ([]protocol.Action, []protocol.Diagnostic, error) {
+func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protocol.PlanInput, b protocol.BoundToolchain, reqSec RequestSection, offline bool, sel *selectionMatch) ([]protocol.Action, []protocol.ImagePlan, []protocol.Diagnostic, error) {
 	p.mu.Lock()
 	st := p.members[m.Member]
 	p.mu.Unlock()
 	if st == nil || st.dir != m.Dir {
 		_, s, err := p.readMember(in.Root, m.Member, m.Dir, Config{})
 		if err != nil {
-			return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: err.Error(), Code: "go:member"}}, nil
+			return nil, nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: err.Error(), Code: "go:member"}}, nil
 		}
 		st = s
 	}
 	if st.mod.Module == "" {
-		return nil, nil, nil // a go.work member: its modules plan themselves
+		return nil, nil, nil, nil // a go.work member: its modules plan themselves
 	}
 	pc := &planCtx{
 		member: m.Member, dir: m.Dir, config: st.config, req: reqSec, request: in.Request,
@@ -177,7 +178,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 		req, _, _ := MemberRequest(st.mod, st.config.Toolchain)
 		inst := p.defaultInstall(req)
 		if inst == nil {
-			return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:toolchain",
+			return nil, nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:toolchain",
 				Message: fmt.Sprintf("member %s: no Go toolchain satisfies %q and none was bound", m.Member, req.String())}}, nil
 		}
 		pc.toolchain, goBin = inst.Toolchain, goExe(inst.Home)
@@ -185,7 +186,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	if v, _, ok := ParseToken(pc.toolchain); ok && BelowFloor(v) {
 		// Selection never binds one (Select); a toolchain bound some other way is refused here,
 		// before go runs, rather than failing on go build's "flag provided but not defined: -json".
-		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:toolchain",
+		return nil, nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:toolchain",
 			Message: fmt.Sprintf("member %s: %v", m.Member, floorError("the bound toolchain is Go "+v, "install Go "+Floor+" or newer, or let jk download one (not --offline)"))}}, nil
 	}
 	pc.root = in.Root
@@ -198,30 +199,45 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	}
 	p.planBins[m.Member] = goBin // the exact graph pass uses it too, so it shares the build's cache keys
 	p.mu.Unlock()
-	// go env and go list run in the job's environment, as the build will (PlanParams.env: the
-	// descriptor asks for all of it, since the go command reads what it likes).
-	env := append(environ(in.Env), golist.GoEnv(offline)...)
-	t0 := time.Now()
-	ge, err := p.goenvs.resolve(ctx, p.opts.Runner, goBin, m.Dir, env)
-	if err != nil {
-		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:env", Message: err.Error()}}, nil
+	if _, err := os.Stat(filepath.Join(m.Dir, "go.sum")); err == nil {
+		pc.hasGoSum = true
 	}
-	phases.Mark("go.env", t0, "member", m.Member, "toolchain", pc.toolchain)
+	if in.Verb == "image" {
+		if m.Image == nil {
+			return nil, nil, nil, nil
+		}
+		return p.image(ctx, pc, in, *m.Image, goBin)
+	}
+	diags, err := p.load(ctx, pc, goBin, pc.listsTests(in.Verb))
+	if err != nil || pc.goenv == nil || pc.pkgs == nil && len(diags) > 0 {
+		return nil, nil, diags, err
+	}
+	return pc.actions(in.Verb), nil, diags, nil
+}
+
+// load asks the go command for pc's environment and packages, in the job's environment, as the build
+// will run (PlanParams.env: the descriptor asks for all of it, since the go command reads what it
+// likes). A diagnostic with no packages is why there are none.
+func (p *Pack) load(ctx context.Context, pc *planCtx, goBin string, tests bool) ([]protocol.Diagnostic, error) {
+	env := append(environ(pc.jobEnv), golist.GoEnv(pc.offline)...)
+	t0 := time.Now()
+	ge, err := p.goenvs.resolve(ctx, p.opts.Runner, goBin, pc.dir, env)
+	if err != nil {
+		return []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:env", Message: err.Error()}}, nil
+	}
+	phases.Mark("go.env", t0, "member", pc.member, "toolchain", pc.toolchain)
 	pc.goenv = ge
 	t0 = time.Now()
-	pc.modules = moduleFiles(m.Dir, ge)
-	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, m.Dir, ge.listKey+"\x00"+strings.Join(golist.GoEnv(offline), "\x00"), env, pc.modules, pc.listsTests(in.Verb))
-	phases.Mark("go.list", t0, "member", m.Member, "packages", len(pkgs))
+	pc.modules = moduleFiles(pc.dir, ge)
+	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, pc.dir, ge.listKey+"\x00"+strings.Join(golist.GoEnv(pc.offline), "\x00"), env, pc.modules, tests)
+	phases.Mark("go.list", t0, "member", pc.member, "packages", len(pkgs))
 	if err != nil {
-		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:list", Message: err.Error()}}, nil
+		return []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:list", Message: err.Error()}}, nil
 	}
 	pc.pkgs = pkgs
 	pc.byID = map[string]*golist.Package{}
 	for _, pk := range pkgs {
 		pc.byID[pk.ImportPath] = pk
-	}
-	if _, err := os.Stat(filepath.Join(m.Dir, "go.sum")); err == nil {
-		pc.hasGoSum = true
 	}
 	var diags []protocol.Diagnostic
 	for _, pk := range pkgs {
@@ -232,7 +248,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 			diags = append(diags, listDiagnostic(pk.ImportPath, pk.Error))
 		}
 	}
-	return pc.actions(in.Verb), diags, nil
+	return diags, nil
 }
 
 func listDiagnostic(ip string, e *golist.PackageError) protocol.Diagnostic {

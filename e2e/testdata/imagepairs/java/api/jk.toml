@@ -1,0 +1,8 @@
+name = "java-api"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.application]
+main = "api.Main"

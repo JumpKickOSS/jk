@@ -12,7 +12,7 @@ import (
 )
 
 // TestJavaQuietPassingBuild is the three audiences' contract on a passing Java build that has
-// plenty to say (AGENTS.md, "Output: three audiences"; epic JK-31JT1): an [java.image] table
+// plenty to say (AGENTS.md, "Output: three audiences"; epic JK-31JT1): an [image] table
 // (jk image's artifact, nothing a build lacks), the tests' JDK chosen (an info diagnostic), the
 // lock written on the way (an operational note) and a registry that answers HTTP 429 before it
 // serves (a network note). A person sees the settled Build line and nothing else, on a terminal
@@ -86,7 +86,7 @@ func TestJavaQuietPassingBuild(t *testing.T) {
 			central.publish(t, "com.fake", artifact, "com/fake/"+strings.ToUpper(artifact[:1])+artifact[1:])
 			write(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "[java.dependencies]\n",
 				"[java.dependencies]\n"+artifact+" = \"com.fake:"+artifact+":1.0\"\n", 1)+
-				"\n[java.image]\nbase = \"eclipse-temurin:25-jre\"\n")
+				"\n[image]\nbase = \"eclipse-temurin:25-jre\"\n")
 			_ = os.Remove(filepath.Join(dir, "jk-lock.toml"))
 			_ = os.Remove(results)
 			before := refused.Load()
@@ -151,9 +151,9 @@ func TestJavaQuietPassingBuild(t *testing.T) {
 					t.Errorf("%s mode with escapes %v:\n%q", mode.name, strings.Contains(r.stdout, "\x1b["), r.stdout)
 				}
 			}
-			// [java.image] is jk image's: no channel says the build lacks it.
+			// [image] is jk image's: no channel says the build lacks it.
 			for _, s := range []string{md, r.stdout, r.stderr} {
-				if strings.Contains(s, "without image") || strings.Contains(s, "[java.image]") {
+				if strings.Contains(s, "without image") || strings.Contains(s, "[image]") {
 					t.Errorf("a channel speaks of the image the build was not asked for:\n%s", s)
 				}
 			}

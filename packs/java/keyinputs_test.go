@@ -134,8 +134,7 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key javaRoots", edit: job{files: kts}},
 		{kind: "key groovy", edit: job{files: script}},
 		{kind: "lang-source files", edit: job{files: groovy}},
-		{kind: "key spec", on: job{table: main}, edit: job{verb: "image"}},
-		{kind: "key tarball", on: job{table: main}, edit: job{verb: "image", req: `{"image":{"archive":true,"tarball":"/x.tar"}}`}},
+		{kind: "key spec", on: job{verb: "image", table: main}, edit: job{verb: "image", table: main + "\n[java.image]\nmain = \"com.example.Other\"\n"}},
 		{kind: "toolchain", edit: job{jdk: "toolchain:jdk:other-25"}},
 	}
 	root, wsRoot := t.TempDir(), t.TempDir()
@@ -260,11 +259,13 @@ var keyedElsewhere = map[string]struct{ test, why string }{
 	"compile-classpath package": {why: "written with runtime-classpath package, by one method"},
 
 	"added output":          {why: "unproved: needs Spring Boot's AOT step"},
-	"app-tree output":       {why: "unproved: needs Quarkus"},
+	"tree output":           {why: "unproved: needs Quarkus"},
+	"libs output":           {test: "TestJavaPluginSpringBoot", why: "a layer: jkd keys an image's own steps; unproved for the AOT cache's"},
+	"sbom output":           {test: "TestJavaImage", why: "attached to a pushed image: in no key"},
+	"cache output":          {test: "TestJavaImageAotCache", why: "a layer: jkd keys an image's own steps"},
 	"entry output":          {why: "unproved: needs a plugin's packager"},
 	"entry package":         {why: "unproved: needs a plugin's packager"},
 	"key packager":          {why: "unproved: needs a plugin's packager"},
-	"key scanMain":          {why: "unproved: needs a plugin's packager"},
 	"key unshipped":         {why: "unproved: needs a plugin's packager"},
 	"generated *":           {why: "unproved: needs a generator beside Kotlin"},
 	"key graal":             {why: "unproved: needs a GraalVM"},

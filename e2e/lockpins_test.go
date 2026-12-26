@@ -255,7 +255,7 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 	repo := newLoopbackRepo(t)
 	reg := newOCIRegistry(t)
 	reg.seedBase(t, "e2e/base", "25-jre")
-	dir := bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n\n[java.image]\nbase = \""+reg.host()+"/e2e/base:25-jre\"\n")
+	dir := bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n\n[image]\nbase = \""+reg.host()+"/e2e/base:25-jre\"\n")
 	manifest, lock := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
 	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
 	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {

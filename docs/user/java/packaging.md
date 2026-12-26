@@ -52,7 +52,7 @@ each other's outputs: an action's key covers where its outputs go. `TestJavaSnap
 | `jk docs` (alias `jk javadoc`) | The API documentation archive of every library, no tests | `TestJavaDocsVerb` |
 | `jk assemble` (`--fat`, `--minified`) | One bundled archive of every runtime dependency; `--minified` also shrinks it (R8) | `TestJavaAssemble`, `TestJavaMinified` |
 | `jk native` | The native executable of every program asked for, with GraalVM `native-image` (the member's JDK if it is a GraalVM, else your shell's `GRAALVM_HOME`, else its `PATH`; `jk toolchain install jdk "=graalvm-ce-25"` installs one, the `=` making the vendor bind). The GraalVM must be of the code's Java level or later. A `GRAALVM_HOME` without `native-image` is passed over with a warning, and a version manager's shim is refused: jk cannot tell which GraalVM it runs, so set `GRAALVM_HOME`. Takes GraalVM's reachability metadata for the runtime packages and what the member's framework needs (Micronaut's: its options and the application's own resources), then `[java.native] args`. For a Spring Boot application it runs Spring's ahead-of-time step first (below). Refused for Grails, Quarkus and JavaFX applications. A program needs no `[java.native]` table; its libraries ship inside it. A library alone, or nothing runnable, fails naming what to set; `[java.native] enabled = false` leaves a program out. Minutes and gigabytes | `TestJavaNativeWorkspace`, `TestJavaNativeSpringBoot`, `TestJavaNativeFindsGraalVM`, `TestJavaNativeImage` (opt-in) |
-| `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` docker executable) | A container image with Jib: pushed, loaded into a local engine, or written as an archive. In a workspace, one per member that is a program; the libraries ship inside them. With no program it fails, naming the members. A Spring Boot member's image holds its runtime jars and a jar of its classes, whose manifest has `[java.manifest]`'s attributes, not the boot jar | `TestJavaImage`, `TestJavaImageWorkspace`, `TestJavaPluginSpringBoot` (loopback registry) |
+| `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` engine) | A container image ([images](../images.md)): pushed, loaded into a local engine, or written as an archive. No Docker is needed. In a workspace, one per member that is a program; the libraries ship inside them. With no program it fails, naming the members. The program runs as `java -jar` in `/app`, its libraries in layers of their own. A Spring Boot member's image holds its runtime jars and a jar of its classes, whose manifest has `[java.manifest]`'s attributes, not the boot jar. `[java.image] aot-cache = true` trains a startup cache with the base's JVM | `TestJavaImage`, `TestJavaImageWorkspace`, `TestJavaImageAotCache`, `TestJavaPluginSpringBoot` (loopback registry) |
 | `jk release` (`--major\|--minor\|--patch`, `--publish ci\|local\|none`, `--no-push`, `--dry-run`, `--undo`) | Build, test and install the declared version, tag it, move `jk.toml` to the next version in its own commit after relocking, push, and publish when this machine publishes. A step that fails, or Ctrl-C before the commit, takes back what jk wrote and leaves what you did. A `jk-lock.toml` that does not parse stops it before anything is installed or published, with git or without. Where git itself fails meanwhile, it says so and `--undo` finishes. `--undo` takes back a release `jk release` cut in this checkout and neither pushed nor began to upload, or one a kill cut off | `TestJavaRelease`, `TestJavaReleaseCutOff` (throwaway git repositories, a loopback repository, a fake Portal) |
 
 \* off the default MCP list.
@@ -109,13 +109,10 @@ digest (`TestJavaVerify`).
 
 ## What is missing
 
-- **Sigstore**: no keyless signing. `jk image --sigstore` is a flag, but Sigstore is listed as not
-  done (`docs/plan.md`) and the harness leaves out jk-sigstore's client; not verified what the flag
-  does.
+- **Sigstore**: no keyless signing. `jk image --sigstore` is refused.
 - `jk install --destination jk` and launcher shims are not done.
 - Native image: no heap retries; running with the reachability metadata flags is not done.
-- Images: no Dockerfile images, no AOT training, no digest pin of the base image, no registry logins
-  held by jkd.
+- Images: no Dockerfile images.
 - `jk release` does not infer a local publish and does not check a remote claim. It and the Portal
   upload were tested only against fakes.
 - `jk verify` may refresh your cache records with the rebuild's.

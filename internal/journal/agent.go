@@ -155,6 +155,10 @@ func (v *agentView) slowLine() string {
 	return "note: slowest tests: " + v.one(strings.Join(halves, "; "))
 }
 
+// imageCode is what jk image's steps say (pipeline.ImageCode): the verdict carries where the image went
+// and its digest, the answer the agent asked for.
+const imageCode = "core:image"
+
 // agentMaxNotRun caps the N lines: one per cause.
 const agentMaxNotRun = 3
 
@@ -471,7 +475,7 @@ func (v *agentView) notices(reason string) []string {
 				continue
 			}
 		}
-		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != inputChangedCode && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode &&
+		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != inputChangedCode && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode && d.Diagnostic.Code != imageCode &&
 			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, guardsNotRunSuffix) && !strings.HasSuffix(d.Diagnostic.Code, suiteUnreadableSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
 			continue
 		}

@@ -447,9 +447,27 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	releases := v.Checkout != "" && effect != takesBack
 	var plan *pack.Plan
+	var imgs *images // a jk image job's
+	if verb == "image" {
+		imgs = p.newImages(ctx, w, mgr, req, picked, env.vars)
+		more, err := imgs.takes() // what goes into an image is built with it
+		if err != nil {
+			return configFailure(emit, err), nil
+		}
+		if ids = w.Graph().Closure(append(slices.Clone(ids), more...)); len(more) > 0 {
+			if members, bind.requests, err = packMembers(w, ids, func(protocol.JobEvent) {}); err != nil {
+				return configFailure(emit, err), nil
+			}
+		}
+	}
 	for round := 0; ; round++ {
 		// jk lock -F asks every pack again: no resolution is answered from the plan cache.
-		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
+		var planner pack.ImagePlanner
+		if imgs != nil {
+			imgs.w = w
+			planner = imgs
+		}
+		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Images: planner, Members: members, Request: &req, Bind: bind,
 			Locks: locks, ResolveModes: modes, Update: req.Update, Moving: moving, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
 			Repair:  wholeLock,
 			NoCache: verb == "lock" && req.Force, Early: early, Want: wanted()})
@@ -457,6 +475,24 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			// The plan runs a stage whose toolchain role nothing installed satisfied (the
 			// tests' own JDK): plan again with it downloaded and bound.
 			continue
+		}
+		if err == nil && round <= 8 {
+			// A planned action takes in what a member nobody selected builds: plan again with it, for
+			// that output alone (its tests and checks are not what was asked for).
+			more, err2 := builtOutside(ctx, mgr, w, plan)
+			if err2 != nil {
+				return protocol.JobOutcome{}, err2
+			}
+			if len(more) > 0 {
+				if want = wanted(); len(want) == 0 {
+					want = ids
+				}
+				ids = w.Graph().Closure(append(slices.Clone(ids), more...))
+				if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
+					return configFailure(emit, err2), nil
+				}
+				continue
+			}
 		}
 		if err == nil {
 			// A release is made only from the lock its commit holds (lockState.held). A verb that
@@ -625,6 +661,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		}
 		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
 	}
+	if imgs != nil {
+		for _, l := range imgs.rode {
+			emit(&protocol.Note{Text: l})
+		}
+	}
 	for _, d := range p.unbuiltEmbeds(ctx, mgr, w, plan) {
 		r.diagnostic("", "", d)
 	}
@@ -687,6 +728,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if out.Status == protocol.JobSucceeded && asked != nil && !r.ranTests() {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked), Code: "core:test-selection"})
 		out.Status, out.ExitCode, out.Errors, out.Noop = protocol.JobFailed, protocol.ExitConfig, r.errorCount(), ""
+	}
+	if imgs != nil && out.Status == protocol.JobSucceeded {
+		imgs.say(x.Outputs, r)
 	}
 	if verb == "run" && out.Status == protocol.JobSucceeded {
 		cmd, err := program(plan, restrict, x.Outputs, func(token string) string {

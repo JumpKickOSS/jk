@@ -239,7 +239,7 @@ func within(dir, base string) bool {
 
 // placeInWorkspace sets where m's packages are installed and the workspace members it builds
 // on: the install root's member (its own install, or another member's, which it depends on),
-// the members its package.json's dependencies name by package name, and, for an install root,
+// the members its package.json's dependencies are linked to (linksTo), and, for an install root,
 // the packages installed through it. A lock file in a directory no member holds is an error with
 // the remedy.
 func placeInWorkspace(m *member, in protocol.MemberReadParams) (dependsOn []string, diag *protocol.Diagnostic) {
@@ -260,13 +260,13 @@ func placeInWorkspace(m *member, in protocol.MemberReadParams) (dependsOn []stri
 			Message:  fmt.Sprintf("%s: its packages are installed at %s (the workspace's install root), which is no member of the workspace; list %q in the root jk.toml's [workspace] members", m.label, dir, filepath.ToSlash(rel)),
 			Location: &protocol.Location{File: filepath.Join(dir, filePackageJSON)}}
 	}
-	names := map[string]string{} // package name -> member id
+	named := map[string]protocol.WorkspaceMember{} // by package name
 	for _, w := range in.Workspace {
 		if w.Member == in.Member {
 			continue
 		}
 		if pj, err := readPackageJSON(w.Dir); err == nil && pj.Name != "" {
-			names[pj.Name] = w.Member
+			named[pj.Name] = w
 		}
 		if m.installer == m.id && within(w.Dir, in.Dir) && isFile(filepath.Join(w.Dir, filePackageJSON)) && filepath.Clean(installRootDir(w.Dir, in.Root)) == filepath.Clean(in.Dir) {
 			rel, _ := filepath.Rel(in.Dir, w.Dir)
@@ -275,14 +275,36 @@ func placeInWorkspace(m *member, in protocol.MemberReadParams) (dependsOn []stri
 	}
 	sort.Strings(m.installs)
 	for _, dep := range m.pj.dependencyNames() {
-		if id, ok := names[dep]; ok && !slices.Contains(m.uses, id) {
-			m.uses = append(m.uses, id)
-			if !slices.Contains(dependsOn, id) {
-				dependsOn = append(dependsOn, id)
+		if w, ok := named[dep]; ok && !slices.Contains(m.uses, w.Member) && m.pj.linksTo(dep, w.Dir, in) {
+			m.uses = append(m.uses, w.Member)
+			if !slices.Contains(dependsOn, w.Member) {
+				dependsOn = append(dependsOn, w.Member)
 			}
 		}
 	}
 	return dependsOn, nil
+}
+
+// linksTo reports whether an install links the package's dependency dep, a member's package name, to
+// that member at dir: where both are installed by one root, or a range says so. Any other range is the
+// registry's package of the same name.
+func (p *PackageJSON) linksTo(dep, dir string, in protocol.MemberReadParams) bool {
+	if root := installRootDir(in.Dir, in.Root); root != "" && root == installRootDir(dir, in.Root) {
+		return true
+	}
+	for _, m := range []map[string]string{p.Dependencies, p.DevDependencies, p.PeerDependencies, p.OptionalDependencies} {
+		kind, at, _ := strings.Cut(m[dep], ":")
+		switch kind {
+		case "workspace":
+			return true
+		case "file", "link", "portal":
+			if at = filepath.FromSlash(at); !filepath.IsAbs(at) {
+				at = filepath.Join(in.Dir, at)
+			}
+			return filepath.Clean(at) == filepath.Clean(dir)
+		}
+	}
+	return false
 }
 
 // dependencyNames are the package's dependencies of every kind, sorted.

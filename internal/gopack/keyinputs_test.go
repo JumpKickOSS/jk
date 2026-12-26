@@ -270,6 +270,7 @@ func TestGoKeyInputs(t *testing.T) {
 			kinds.Moved(t, items(c.before), items(c.after), c.kind)
 		}) && whole
 	}
+	kinds.Cover(t, "app output") // an image's layer reads the linked program: jkd's step (internal/pipeline TestImage…)
 	if whole {
 		kinds.Done(t)
 	}

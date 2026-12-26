@@ -73,7 +73,7 @@ func (c *client) jobCommand(verb, title, help string) *args.Command {
 			args.Value("<REGISTRY>", "Push to this registry over the manifest's", "-U", "--registry"),
 			args.Value("<TAG>", "Tag the image so over the manifest's", "-W", "--tag"),
 			args.Value("<PATH>", "Write the image as an archive instead of pushing it (here, else beside the member's outputs)", "-Z", "--tarball").WithFallback(""),
-			args.Value("<EXE>", "Load into this local container engine (when neither --registry nor --tarball)", "-X", "--docker-executable"),
+			args.Value("<EXE>", "Load into this local container engine (when neither --registry nor --tarball)", "-X", "--engine"),
 			args.Flag("Sign the pushed image", "--sigstore"))
 	}
 	if verb == "format" {
@@ -194,7 +194,7 @@ func (c *client) buildRequest(inv *args.Invocation) *protocol.BuildRequest {
 				r.Image.Tarball = absPath(c, inv, strings.TrimSpace(v))
 			}
 		}
-		if v, ok := inv.Value("docker-executable"); ok {
+		if v, ok := inv.Value("engine"); ok {
 			r.Image.Engine = strings.TrimSpace(v)
 		}
 	}

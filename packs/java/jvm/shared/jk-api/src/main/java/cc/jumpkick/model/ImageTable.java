@@ -8,7 +8,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code [java.image]} table: what {@code jk image} builds and where it pushes. Every field is
+ * The {@code [image]} and {@code [java.image]} tables: what {@code jk image} builds and where it pushes. Every field is
  * unset in {@link #EMPTY}; the user-global table under {@code ~/.jk/config.toml} fills the gaps.
  */
 public record ImageTable(
@@ -25,26 +25,21 @@ public record ImageTable(
         @Nullable String tag,
         List<String> platforms,
         @Nullable String main,
-        /** {@code image.docker-executable} — override for the docker/podman CLI. */
+        /** {@code image.engine} — the container engine an image is loaded into. */
         @Nullable String dockerExecutable,
-        /** {@code image.docker-file} — relative path to a Dockerfile; enables Dockerfile mode. */
+        /** {@code java.image.docker-file} — relative path to a Dockerfile; enables Dockerfile mode. */
         @Nullable String dockerFile,
-        /** {@code image.aot-cache} — train a JVM AOT cache into the image. */
+        /** {@code java.image.aot-cache} — train a JVM AOT cache into the image. */
         @Nullable Boolean aotCache,
-        /** {@code image.kind} — {@value #KIND_STATIC} serves a node build's output from nginx; unset is the module's own image. */
-        @Nullable String kind,
         /** {@code image.referrers} — attach the SBOM and provenance to a push; unset is on. */
         @Nullable Boolean referrers,
-        /** {@code image.sigstore} — sign a push's provenance with Sigstore keyless; unset is off. */
+        /** {@code java.image.sigstore} — sign a push's provenance with Sigstore keyless; unset is off. */
         @Nullable Boolean sigstore) {
 
-    /** {@code image.kind} for an nginx image of a node build's static output. */
-    public static final String KIND_STATIC = "static";
-
-    /** No {@code [java.image]} table — every field unset. */
+    /** No {@code [image]} table — every field unset. */
     public static final ImageTable EMPTY = new ImageTable(
             null, null, null, List.of(), Map.of(), Map.of(), Map.of(), null, null, List.of(), null, null, null, null,
-            null, null, null);
+            null, null);
 
     public ImageTable {
         ports = ports == null ? List.of() : List.copyOf(ports);

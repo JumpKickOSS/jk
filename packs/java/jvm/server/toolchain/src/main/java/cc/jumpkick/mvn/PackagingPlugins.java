@@ -72,8 +72,8 @@ final class PackagingPlugins {
         JkBuild.NativeConfig nativeConfig = active(em, NATIVE, "no [java.native] table", report)
                 .map(plugin -> mapNative(plugin, mainClass))
                 .orElse(null);
-        ImageTable image = active(em, "jib-maven-plugin", "no [java.image] table", report)
-                .or(() -> active(em, "docker-maven-plugin", "no [java.image] table", report))
+        ImageTable image = active(em, "jib-maven-plugin", "no [image] table", report)
+                .or(() -> active(em, "docker-maven-plugin", "no [image] table", report))
                 .map(plugin -> mapImage(plugin, report))
                 .orElse(ImageTable.EMPTY);
         // Packaging decides: a parent's <build><plugins> declaration of the war plugin is inherited
@@ -355,7 +355,7 @@ final class PackagingPlugins {
                         + ": skipped; the Boot jar nests every runtime dependency");
             }
             if (config.getChild("image") != null) {
-                report.warning("spring-boot-maven-plugin <image>: skipped; use jk image and [java.image]");
+                report.warning("spring-boot-maven-plugin <image>: skipped; use jk image and [image]");
             }
         }
         @Nullable String managed = PluginFacts.managedVersion(model, "org.springframework.boot", "spring-boot");
@@ -438,7 +438,7 @@ final class PackagingPlugins {
 
     /**
      * Jib's {@code <from><image>} / {@code <to><image>} (and the Docker plugins' {@code <from>} /
-     * {@code <baseImage>} and {@code <imageName>} / {@code <name>}) as the {@code [java.image]} table's
+     * {@code <baseImage>} and {@code <imageName>} / {@code <name>}) as the {@code [image]} table's
      * {@code base}, {@code registry}, {@code name} and {@code tag}: jk builds the image from the
      * module itself, so the table is the whole configuration and a row points at the keys the
      * plugin's other settings land in.
@@ -466,7 +466,7 @@ final class PackagingPlugins {
             }
         }
         ImageReference reference = target == null ? new ImageReference(null, null, null) : ImageReference.parse(target);
-        report.warning(plugin.getArtifactId() + " <from>/<to> became [java.image]; build with jk image"
+        report.warning(plugin.getArtifactId() + " <from>/<to> became [image]; build with jk image"
                 + (base == null && target == null ? ". Neither image is named; fill in base and name" : "")
                 + ". Ports, env, labels: docs/user/images.md");
         return new ImageTable(
@@ -485,11 +485,10 @@ final class PackagingPlugins {
                 null,
                 null,
                 null,
-                null,
                 null);
     }
 
-    /** {@code registry/name:tag} split into the {@code [java.image]} keys, each set only when the reference carries it. */
+    /** {@code registry/name:tag} split into the {@code [image]} keys, each set only when the reference carries it. */
     record ImageReference(
             @Nullable String registry,
             @Nullable String name,

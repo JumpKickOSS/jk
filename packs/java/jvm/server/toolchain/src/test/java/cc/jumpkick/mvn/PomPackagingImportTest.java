@@ -17,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Where the packaging plugins land: Shade and {@code jar-with-dependencies} in {@code [java.application]
  * assembly}, Boot in {@code [java.spring-boot]}, Quarkus in {@code [java.quarkus]}, native-image in {@code
- * [java.native]}, Jib and the Docker plugins in {@code [java.image]}, and a war in a Tier-3 row.
+ * [java.native]}, Jib and the Docker plugins in {@code [image]}, and a war in a Tier-3 row.
  */
 class PomPackagingImportTest {
 
@@ -438,7 +438,7 @@ class PomPackagingImportTest {
         assertThat(image.name()).isEqualTo("ex/fastcli");
         assertThat(image.tag()).isEqualTo("1.0.0");
         assertThat(messages)
-                .anyMatch(m -> m.startsWith("jib-maven-plugin <from>/<to> became [java.image]; build with jk image"))
+                .anyMatch(m -> m.startsWith("jib-maven-plugin <from>/<to> became [image]; build with jk image"))
                 .noneMatch(m -> m.contains("paste"))
                 .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
 
@@ -447,7 +447,7 @@ class PomPackagingImportTest {
                 .contains(
                         "[java.native]\nname       = \"fastcli\"\nargs       = [\"--no-fallback\", \"-H:+ReportExceptionStackTraces\"]\n")
                 .contains(
-                        "\n[java.image]\nbase = \"eclipse-temurin:21-jre\"\nname = \"ex/fastcli\"\nregistry = \"ghcr.io\"\n"
+                        "\n[image]\nbase = \"eclipse-temurin:21-jre\"\nname = \"ex/fastcli\"\nregistry = \"ghcr.io\"\n"
                                 + "tag = \"1.0.0\"\n");
         JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(reparsed.image()).isEqualTo(image);

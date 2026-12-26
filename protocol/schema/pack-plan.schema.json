@@ -83,11 +83,252 @@
         "dir": {
           "type": "string",
           "minLength": 1
+        },
+        "image": {
+          "$ref": "#/$defs/ImageSettings"
         }
       },
       "required": [
         "member",
         "dir"
+      ],
+      "additionalProperties": false
+    },
+    "ImageSettings": {
+      "type": "object",
+      "description": "The member's [image] settings with the request's over them, for a verb that makes images.",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImagePlatform"
+          }
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Port"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "asked": {
+          "type": "boolean",
+          "description": "The member is to have an image whatever ships what it makes."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ImagePlatform": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+/[a-z0-9]+$"
+    },
+    "Port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "ImagePlan": {
+      "type": "object",
+      "description": "A container image the pack describes and jkd makes (docs/design/images.md).",
+      "properties": {
+        "member": {
+          "$ref": "common.schema.json#/$defs/Member"
+        },
+        "program": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string",
+          "description": "The pack's default base image; {name} stands for vars[name], here and in the project's own."
+        },
+        "vars": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImageLayer"
+          },
+          "minItems": 1
+        },
+        "entrypoint": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workingDir": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "user": {
+          "type": "string"
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Port"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "$ref": "#/$defs/Input",
+          "description": "What the image of another member takes when its [image.files] names this one."
+        },
+        "rides": {
+          "type": "boolean",
+          "description": "What the member makes may ship inside another member's program: jkd makes no image of it when another member's action takes it in, unless asked."
+        },
+        "onBase": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImageBaseUse"
+          },
+          "description": "Actions planned beside this image that read its base image: jkd gives each an input of role image-base, a directory with base.json ({\"image\", \"platform\"}: the base by its digest) and, where this machine runs the platform's programs, the base's files below root. Left out of the plan when the image is not made."
+        },
+        "attach": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImageDocument"
+          },
+          "description": "Documents about what the image holds, attached to it in the registry it is pushed to, beside jkd's own statement of how it was built."
+        }
+      },
+      "required": [
+        "member"
+      ],
+      "additionalProperties": false
+    },
+    "ImageBaseUse": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "platform": {
+          "$ref": "#/$defs/ImagePlatform"
+        }
+      },
+      "required": [
+        "action",
+        "platform"
+      ],
+      "additionalProperties": false
+    },
+    "ImageDocument": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[^/ ]+/[^/ ]+$",
+          "description": "The document's media type."
+        },
+        "input": {
+          "$ref": "#/$defs/Input"
+        }
+      },
+      "required": [
+        "type",
+        "input"
+      ],
+      "additionalProperties": false
+    },
+    "ImageLayer": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "platform": {
+          "$ref": "#/$defs/ImagePlatform"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImageEntry"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "name",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "ImageEntry": {
+      "type": "object",
+      "description": "One source and the absolute path it is put at in the image.",
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/Input"
+        },
+        "text": {
+          "type": "string",
+          "description": "The file's content itself, for a file the pack writes."
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "sub": {
+          "type": "string"
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "served": {
+          "type": "boolean",
+          "description": "Files a web server sends: each one's time comes from its content."
+        }
+      },
+      "required": [
+        "to"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "input"
+          ]
+        },
+        {
+          "required": [
+            "text"
+          ]
+        }
       ],
       "additionalProperties": false
     },
@@ -151,6 +392,13 @@
           "items": {
             "$ref": "#/$defs/Action"
           }
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImagePlan"
+          },
+          "description": "The container images of the members planned, for jkd to make."
         },
         "diagnostics": {
           "type": "array",
@@ -251,7 +499,9 @@
         },
         "secrets": {
           "type": "array",
-          "items": {"type": "string"},
+          "items": {
+            "type": "string"
+          },
           "description": "The jk secrets this step reads from its environment or jobEnv (JK_GPG_PASSPHRASE for a step that signs what it publishes). jkd takes every one of jk's own secrets out of each action's processes and jobEnv; one named here is left in only when the job's verb publishes."
         },
         "logins": {
@@ -325,11 +575,22 @@
       "description": "One registry an action's execution may ask jkd for the login of: the realm jkd keeps it under (a repository's id) and the URL the step's client opens. withheld: the step runs code its user did not vouch for with a login, so jkd says only whether one exists and never hands it.",
       "type": "object",
       "properties": {
-        "realm": {"type": "string", "minLength": 1},
-        "url": {"type": "string", "pattern": "^https?://[^@/]+(/.*)?$"},
-        "withheld": {"type": "boolean"}
+        "realm": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://[^@/]+(/.*)?$"
+        },
+        "withheld": {
+          "type": "boolean"
+        }
       },
-      "required": ["realm", "url"],
+      "required": [
+        "realm",
+        "url"
+      ],
       "additionalProperties": false
     },
     "Program": {
@@ -875,7 +1136,10 @@
         },
         "locks": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "description": "Names the action holds exclusively while it runs: two actions naming one lock, in any job, never run at once (a pack's memory-heavy tools kept one at a time off the job's critical path). Not keyed."
         }
       },
@@ -915,7 +1179,9 @@
       "properties": {
         "containers": {
           "type": "object",
-          "additionalProperties": { "$ref": "#/$defs/ContainerTimes" }
+          "additionalProperties": {
+            "$ref": "#/$defs/ContainerTimes"
+          }
         }
       },
       "additionalProperties": false
@@ -926,9 +1192,14 @@
       "properties": {
         "wallsMs": {
           "type": "array",
-          "items": { "type": "integer", "minimum": 0 }
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
         },
-        "cut": { "type": "boolean" }
+        "cut": {
+          "type": "boolean"
+        }
       },
       "additionalProperties": false
     },

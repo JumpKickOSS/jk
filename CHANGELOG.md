@@ -7,6 +7,13 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **`jk image` for every language,** with no Dockerfile, Docker or JVM: a Go program, a Next.js, Nuxt or
+  SvelteKit server, and a static site (Vite, Angular) each get a small image that does not run as root.
+  It is pushed, loaded into Docker or Podman, or written to a file. The same sources give the same digest
+  on any machine (`docs/user/images.md`). Java images are built as before.
+- **`[java.image]` is split.** What every image has moves to `[image]`: `base`, `name`, `registry`, `tag`,
+  `user`, `ports`, `env`, `labels`, `platforms`, and `docker-executable`, now `engine`. A key in the old place
+  is refused with the new one named. `jk image --docker-executable` is `--engine`.
 - **A new dashboard, at the same address** (`jk web`), dark only for now. It shows projects, a run as
   it happens with its failures, a project's files with highlighting, and the daemon's figures and
   settings. Markdown and Mermaid diagrams are drawn in a frame that can reach nothing else; AsciiDoc
@@ -19,6 +26,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **TypeScript: a JSX attribute is a use of the prop it sets,** so `jk code usages` and
   `jk code rename` of a prop reach every place that sets it. A property with an empty name no longer
   costs a member its exact facts.
+- **A program selected by `-m` holds the current front end.** `jk run -m`, `jk build -m` and `jk dev -m`
+  build the member whose files the program embeds, instead of taking what its last build left; its
+  tests and checks are not run for it. `jk dev` names only the members it does rebuild.
 
 ## 0.74.3
 

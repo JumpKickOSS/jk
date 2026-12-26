@@ -26,11 +26,9 @@ import java.util.List;
  * {@code lib/modules} never sits in memory.
  *
  * <p><b>Why this is on the host leaf</b> ({@code shared/host}, package {@code cc.jumpkick.jdk} —
- * "reach before discipline"). The launcher path is needed by everything that forks a JVM, and three
- * of those callers — {@code TaskExec} in {@code :plugin-sdk}, {@code plugins/android} and
- * {@code plugins/image-builder} — cannot see {@code :toolchain-jdk}, which {@code api}-depends on
- * {@code :core} and so would drag tomlj onto a thin worker's classpath. Two of the three were the
- * live Windows bugs. The package name is kept so the move costs no import churn; the rest of
+ * "reach before discipline"). The launcher path is needed by everything that forks a JVM, and
+ * {@code TaskExec} in {@code :plugin-sdk} cannot see {@code :toolchain-jdk}, which {@code api}-depends on
+ * {@code :core} and so would drag tomlj onto a thin worker's classpath. The package name is kept so the move costs no import churn; the rest of
  * {@code cc.jumpkick.jdk} (inventory, registry, resolution) stays in {@code :toolchain-jdk}. Nothing
  * here reaches past the JDK and {@code cc.jumpkick.host}, which is what the leaf's rule requires.
  */

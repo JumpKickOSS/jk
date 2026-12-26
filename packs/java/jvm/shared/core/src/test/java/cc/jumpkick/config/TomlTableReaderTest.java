@@ -40,9 +40,9 @@ class TomlTableReaderTest {
             value = {
                 "[java.manifest]|Foo = 1; java.manifest.Foo must be a string",
                 "[java.variants.flavor]|default = 1|[java.variants.flavor.free]; [java.variants.flavor].default must be a string",
-                "[java.image]|base = 1; java.image.base must be a string",
+                "[image]|base = 1; image.base must be a string",
                 "[java.image]|aot-cache = 'yes'; java.image.aot-cache must be true or false",
-                "[java.image]|ports = 1; java.image.ports must be an array",
+                "[image]|ports = 1; image.ports must be an array",
                 "[java.build]|lint = 'no'; [java.build].lint must be true or false",
                 "[java.build]|extra-src = 'x'; [java.build].extra-src must be an array",
                 "[test]|workers = '2'; [test].workers must be an integer >= 0",
@@ -73,6 +73,7 @@ class TomlTableReaderTest {
                 "^test = 1; `test` must be a table",
                 "dependencies = 1; [java.dependencies] must be a table",
                 "[java.image]|bogus = 1; [java.image] unknown key `bogus`",
+                "[image]|bogus = 1; [image] unknown key `bogus`",
                 "[test]|bogus = 1; [test] unknown key `bogus`",
             })
     void a_mistyped_or_unknown_key_is_a_parse_error(String body, String message) throws Exception {
@@ -153,7 +154,7 @@ class TomlTableReaderTest {
 
     @Test
     void a_refusal_is_located_at_the_key() throws Exception {
-        Path f = manifest("[java.image]\nname = \"app\"\nbase = 1\n");
+        Path f = manifest("[image]\nname = \"app\"\nbase = 1\n");
         assertThatThrownBy(() -> JkBuildParser.parse(f))
                 .isInstanceOfSatisfying(JkBuildParseException.class, e -> assertThat(e.location())
                         .isEqualTo(SourceLocation.at(8, 1).in(f)));

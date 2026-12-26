@@ -13,8 +13,8 @@ import java.util.stream.Collectors;
  * <p>The table is <strong>total</strong>: the engine's retention pass reclaims any top-level entry
  * no constant here names. That cuts both ways, and the second way is why this enum is in the host
  * leaf rather than beside the pass that reads it. A tier is written by one process and reclaimed,
- * measured and wiped by others — {@code base-jre} by the image-builder worker, {@code format/stamps}
- * by the formatter worker, {@code sha256} by the CAS, all three by {@code jk cache} in the native
+ * measured and wiped by others — {@code format/stamps} by the formatter
+ * worker, {@code sha256} by the CAS, both by {@code jk cache} in the native
  * client — so a name spelled at the producer and re-spelled at the reclaimer is a rename that
  * half-lands: the producer keeps filling a directory the sweep now calls residue, or the sweep
  * bounds a directory nothing writes. Both were live. Naming the entry here, where every jk process
@@ -58,21 +58,6 @@ public enum CacheTree {
 
     /** Hard-link aliases {@code jk jshell} builds a stable classpath out of. */
     JSHELL_CP("jshell-cp"),
-
-    /** An extracted JRE per base image digest, written by the image-builder worker. */
-    BASE_JRE("base-jre"),
-
-    /**
-     * Jib's base-image layer cache, which the image-builder worker points here rather than at
-     * Jib's default {@code ~/.cache/google-cloud-tools-java}, which nothing bounds.
-     */
-    JIB_LAYERS("jib-layers"),
-
-    /**
-     * Image layers kept across builds, one tree per layer key: the compressed layer Jib built, and
-     * for release jars a copy of the jars it was built from, written by the image-builder worker.
-     */
-    IMAGE_LAYERS("image-layers"),
 
     /** A materialized Maven repo per path-dependency, keyed by source path then by fingerprint. */
     PATH_ARTIFACTS("path-artifacts"),

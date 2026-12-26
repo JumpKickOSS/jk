@@ -291,3 +291,29 @@ func TestMemberReadBuilds(t *testing.T) {
 		}
 	}
 }
+
+// A dependency of the name of a member is that member only where the install links it: under one
+// install root, or by a range that says so. The registry has packages of any name.
+func TestMembersOfTheirOwnInstalls(t *testing.T) {
+	for _, c := range []struct {
+		name, versions string
+		linked         bool
+	}{
+		{"the registry's", "^8.0.0", false},
+		{"a directory", "file:../vite", true},
+		{"a linked directory", "link:../vite/", true},
+		{"another directory", "file:../other", false},
+		{"its workspace's", "workspace:*", true},
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{
+			"vite/package.json": `{"name":"vite"}`, "vite/package-lock.json": "{}",
+			"web/package.json": `{"name":"web","devDependencies":{"vite":"` + c.versions + `"}}`, "web/package-lock.json": "{}",
+		})
+		ws := []protocol.WorkspaceMember{{Member: "vite", Dir: filepath.Join(dir, "vite")}, {Member: "web", Dir: filepath.Join(dir, "web")}}
+		got := readWorkspace(t, New(Options{}), dir, ws)["web"].DependsOn
+		if want := map[bool][]string{true: {"vite"}}[c.linked]; !slices.Equal(got, want) {
+			t.Errorf("%s: web depends on %v, want %v", c.name, got, want)
+		}
+	}
+}

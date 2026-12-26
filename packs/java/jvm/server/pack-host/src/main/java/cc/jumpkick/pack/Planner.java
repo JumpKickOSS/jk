@@ -365,6 +365,8 @@ final class Planner {
         return J.obj(
                 "actions",
                 actions,
+                "images",
+                picked.imagePlans,
                 "diagnostics",
                 diags,
                 "appliedTests",
@@ -690,6 +692,9 @@ final class Planner {
         /** The members {@code jk image} builds an image of ({@link Images#choose}). */
         final Set<String> images = new TreeSet<>();
 
+        /** What goes into each of those images (PlanResult.images), as jkd makes them. */
+        final List<Object> imagePlans = new ArrayList<>();
+
         /** The members {@code jk native} builds an executable of ({@link Natives#choose}). */
         final Set<String> natives = new TreeSet<>();
 
@@ -808,14 +813,17 @@ final class Planner {
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
         RepoGroup repos = resolutions.repositories(m);
         try {
-            // The native executable (Natives), then the minified jar, the war and the OCI image (Bundles).
+            // The native executable (Natives), then the minified jar and the war (Bundles).
             if (picked.natives.contains(m.id())) Natives.plan(c, members, repos, request, diags, out);
-            out.addAll(Bundles.actions(
-                    c,
-                    new Bundles.Seams(members, repos, m.dir(), picked.images.contains(m.id())),
-                    verb,
-                    request,
-                    diags));
+            out.addAll(Bundles.actions(c, new Bundles.Seams(members, repos, m.dir()), diags));
+            if (picked.images.contains(m.id())) {
+                Images.plan(
+                        c,
+                        members,
+                        Images.settings(p, m.id()),
+                        J.map(request, "image"),
+                        new Images.Into(out, picked.imagePlans, diags));
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("planning " + m.name() + "'s bundles");
