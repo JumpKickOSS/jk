@@ -552,7 +552,7 @@ public final class PackWorkerMain {
             generated.sort(null);
             sources.addAll(generated);
         }
-        for (String outside : J.strs(spec, "extraSources")) sources.add(Path.of(outside));
+        for (String outside : J.strs(spec, "extraSources")) sources.add(PathUtil.ofUtf8(outside));
         return sources;
     }
 
@@ -600,7 +600,7 @@ public final class PackWorkerMain {
     static void copyFrontEnds(Exec x, Path classes) throws IOException {
         for (Map<String, Object> in : J.maps(x.params, "inputs")) {
             if (!MemberActions.ROLE_ASSETS.equals(J.str(in, "role"))) continue;
-            Path dir = Path.of(J.str(in, "path", ""));
+            Path dir = PathUtil.ofUtf8(J.str(in, "path", ""));
             String under = J.str(in, "name", MemberActions.ASSETS_ROOT);
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes.resolve(under));
         }
@@ -611,7 +611,7 @@ public final class PackWorkerMain {
         List<Path> out = new ArrayList<>();
         for (Map<String, Object> in : J.maps(x.params, "inputs")) {
             if ("classpath".equals(J.str(in, "role")) && J.str(in, "digest") != null) {
-                out.add(Path.of(J.str(in, "path", "")));
+                out.add(PathUtil.ofUtf8(J.str(in, "path", "")));
             }
         }
         return out;
@@ -860,7 +860,8 @@ public final class PackWorkerMain {
      * is not formatted again.
      */
     private Outcome format(Exec x, Map<String, Object> spec) throws Exception {
-        Path root = Path.of(J.str(spec, "root", x.cwd().toString()));
+        String rootText = J.str(spec, "root");
+        Path root = rootText == null ? x.cwd() : PathUtil.ofUtf8(rootText);
         boolean check = J.bool(spec, "check");
         FormatStyles.Resolved styles = new FormatStyles.Resolved(
                 J.str(spec, "javaStyle"),
@@ -1003,13 +1004,13 @@ public final class PackWorkerMain {
             for (Map<String, Object> o : J.maps(params, "outputs")) {
                 String path = J.str(o, "path");
                 if (path != null && !path.isBlank())
-                    return Path.of(path).toAbsolutePath().normalize();
+                    return PathUtil.ofUtf8(path).toAbsolutePath().normalize();
             }
             return Path.of(exec);
         }
 
         Path cwd() {
-            return Path.of(J.str(params, "cwd", ".")).toAbsolutePath();
+            return PathUtil.ofUtf8(J.str(params, "cwd", ".")).toAbsolutePath();
         }
 
         /** The caller's values of the variables the action keys on (an unset one is not here). */
@@ -1060,21 +1061,21 @@ public final class PackWorkerMain {
         @Nullable
         Path stateDir() {
             String d = J.str(params, "stateDir");
-            return d == null || d.isBlank() ? null : Path.of(d);
+            return d == null || d.isBlank() ? null : PathUtil.ofUtf8(d);
         }
 
         /** The path of a declared output, or null when the action declares none of that name. */
         @Nullable
         Path optionalOutput(String name) {
             for (Map<String, Object> o : J.maps(params, "outputs")) {
-                if (name.equals(J.str(o, "name"))) return Path.of(J.str(o, "path", ""));
+                if (name.equals(J.str(o, "name"))) return PathUtil.ofUtf8(J.str(o, "path", ""));
             }
             return null;
         }
 
         /** The path of the first declared output among these names. */
         Path output(String... names) {
-            return Path.of(J.str(outputDecl(names), "path", ""));
+            return PathUtil.ofUtf8(J.str(outputDecl(names), "path", ""));
         }
 
         String outputName(String... names) {
