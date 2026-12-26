@@ -1,5 +1,5 @@
 import { useParams, useSearchParams } from '@solidjs/router';
-import { For, Loading, Match, Show, Switch, createEffect, createMemo, useContext } from 'solid-js';
+import { For, Loading, Match, Show, Switch, createEffect, createMemo, createSignal, lazy, useContext } from 'solid-js';
 import { ApiError, type FileResult } from '../core/api';
 import { DashboardContext } from '../core/dashboard';
 import { filePlace, projectHref, type FilePlace, type Query } from '../core/routes';
@@ -8,10 +8,13 @@ import { pathTail, projectsOf } from '../jobs/projects';
 import { CodeView } from '../files/CodeView';
 import { TreeView } from '../files/TreeView';
 import { createFileTree } from '../files/tree';
+import { previewOf } from '../preview/kinds';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { ScreenHead } from '../ui/ScreenHead';
 import { createCopy } from '../ui/copy';
+
+const Preview = lazy(() => import('../preview/Preview'));
 
 /** A project's files, and the one its address names, open at the line it names. */
 export default function Files() {
@@ -55,7 +58,7 @@ function Browser(props: { id: string; dir: string; place: FilePlace }) {
         <Show when={props.place.path} fallback={<Nothing />}>
           {(path) => (
             <Loading fallback={<p class="p-4 text-muted">Loading…</p>} on={path()}>
-              <OpenFile dir={props.dir} path={path()} place={props.place} />
+              <OpenFile id={props.id} dir={props.dir} path={path()} place={props.place} />
             </Loading>
           )}
         </Show>
@@ -74,7 +77,7 @@ function Nothing() {
   );
 }
 
-function OpenFile(props: { dir: string; path: string; place: FilePlace }) {
+function OpenFile(props: { id: string; dir: string; path: string; place: FilePlace }) {
   const { api, failed } = useContext(DashboardContext);
   const from = createMemo(() => `${props.dir}\n${props.path}`);
   const answer = createMemo(async (): Promise<FileResult | string> => {
@@ -89,6 +92,10 @@ function OpenFile(props: { dir: string; path: string; place: FilePlace }) {
     const a = answer();
     return typeof a === 'string' ? undefined : a;
   };
+  const kind = () => previewOf(file()?.path ?? '');
+  // The person's choice, for the file it was made on. A link to a line is to the text.
+  const [chosen, setChosen] = createSignal<{ path: string; drawn: boolean }>();
+  const drawn = () => kind() !== undefined && (chosen()?.path === props.path ? chosen()?.drawn === true : props.place.line === 0);
   return (
     <>
       <div class="flex items-end gap-2.5 border-b border-neon/22 bg-linear-to-b from-neon/5 to-transparent px-2.5 pt-2">
@@ -102,12 +109,36 @@ function OpenFile(props: { dir: string; path: string; place: FilePlace }) {
           {(f) => (
             <div class="mb-1.5 ml-auto flex shrink-0 items-center gap-2">
               <span class="text-xs text-dim">{bytes(f().size)}</span>
+              <Show when={kind()}>
+                <Button
+                  onClick={() => {
+                    setChosen({ path: props.path, drawn: !drawn() });
+                  }}
+                >
+                  <Icon name={drawn() ? 'code' : 'file'} />
+                  {drawn() ? 'Source' : 'Preview'}
+                </Button>
+              </Show>
               <Copy text={f().content} />
             </div>
           )}
         </Show>
       </div>
       <Switch fallback={<p class="flex-1 bg-console p-4 whitespace-pre-wrap text-muted">{answer() as string}</p>}>
+        <Match when={drawn() && file()}>
+          {/* Keyed on the file: a preview is one text's. */}
+          <For each={[file()]}>
+            {(f) => (
+              <Preview
+                kind={kind() ?? 'markdown'}
+                text={f?.content ?? ''}
+                path={f?.path ?? ''}
+                raw={(path) => api.raw(props.dir, path)}
+                hrefOf={(path) => projectHref({ id: props.id, dir: props.dir, file: { path } })}
+              />
+            )}
+          </For>
+        </Match>
         <Match when={file()}>{(f) => <CodeView text={f().content} place={props.place} />}</Match>
       </Switch>
       <Show when={file() && props.place.note && props.place.line > (file()?.content.split('\n').length ?? 0)}>

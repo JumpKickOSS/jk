@@ -5,8 +5,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  // static/ and test/ are the Vue dashboard's.
-  globalIgnores(['dist/', 'static/', 'test/']),
+  globalIgnores(['dist/']),
   js.configs.recommended,
   tseslint.configs.strict,
   { files: ['src/**/*.{ts,tsx}'], ...solid },

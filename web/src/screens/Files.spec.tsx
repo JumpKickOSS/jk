@@ -91,3 +91,18 @@ it('says so when the line of a link is past the end', async () => {
   page = openPage(`#project/${ID}/files/src/data.xyz?line=9&err=true&msg=boom`);
   expect(await screen.findByText(/Line 9 is no longer there/)).toHaveTextContent('It said: boom');
 });
+
+it('draws a document in a frame of no origin, and shows its source on demand or at a line', async () => {
+  TEXT['README.md'] = '# Hello';
+  page = openPage(`#project/${ID}/files/README.md`);
+  const frame = await screen.findByTitle('Preview of README.md');
+  expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  expect(frame).toHaveAttribute('src', '/preview/frame.html');
+  fireEvent.click(screen.getByRole('button', { name: 'Source' }));
+  expect(await screen.findByRole('region', { name: 'README.md' })).toHaveTextContent('# Hello');
+  expect(screen.queryByTitle('Preview of README.md')).toBeNull();
+  window.location.hash = `#project/${ID}/files/README.md?line=1`;
+  await waitFor(() => {
+    expect(screen.getByRole('region', { name: 'README.md' }).querySelector('[aria-current=location]')).toHaveTextContent('# Hello');
+  });
+});

@@ -1,4 +1,4 @@
-/* Class names are read from src/ alone, not from the Vue dashboard beside it. */
+/* Class names are read from src/ alone. */
 @import 'tailwindcss' source('.');
 /* The one typeface. Its other alphabets are fetched by nobody, so they are not built in. */
 @import '@fontsource/jetbrains-mono/latin-400.css';
