@@ -19,15 +19,16 @@ protocol-prefix = "##JKLINT:"
 sources        = { type = "string-list", default = ["src/main/java"], hint = "the module-relative Java source roots the Java tools read; add src/test/java to lint the tests too" }
 kotlin-sources = { type = "string-list", default = ["src/main/kotlin"], hint = "the module-relative Kotlin source roots detekt reads" }
 checkstyle-sources = { type = "string-list", example = "[\"src/main/java\", \"src/test/java\"]", hint = "Checkstyle's own source roots, in place of sources (maven-checkstyle-plugin's <includeTestSourceDirectory> where PMD reads the main roots alone)" }
+checkstyle-includes = { type = "string-list", default = ["**/*.java"], example = "[\"**\"]", hint = "module-relative Ant-style path globs of the files Checkstyle reads under its source roots (maven-checkstyle-plugin's <includes>): the Java sources when unset, [\"**\"] for every file" }
 pmd-sources    = { type = "string-list", example = "[\"src/main/java\", \"src/test/java\"]", hint = "PMD's own source roots, in place of sources (maven-pmd-plugin's <includeTests>)" }
 spotbugs-sources = { type = "string-list", example = "[\"src/main/java\"]", hint = "the source roots SpotBugs maps its findings to, in place of sources" }
 exclude        = { type = "string-list", default = [], example = "[\"**/generated/**\"]", hint = "module-relative Ant-style path globs Checkstyle and detekt leave out; PMD excludes through its ruleset, SpotBugs through spotbugs-exclude" }
 run-on         = { type = "string", one-of = ["guard", "build"], example = "build", hint = "the verbs the tools run in: guard (unset: jk guard and jk test -g judge the code, jk build and jk test do not lint) or build (every verb that builds the jar as well, as jk 0.70 did)" }
-fail-on        = { type = "string", default = "error", hint = "the finding severity that fails a step: error (the default), warning, or never — findings render as diagnostics either way; a tool's own <tool>-fail-on takes precedence" }
-checkstyle-fail-on = { type = "string", example = "warning", hint = "Checkstyle's own threshold, in place of fail-on: error, warning or never" }
-pmd-fail-on    = { type = "string", example = "warning", hint = "PMD's own threshold, in place of fail-on: error, warning or never" }
-spotbugs-fail-on = { type = "string", example = "warning", hint = "SpotBugs's own threshold, in place of fail-on: error, warning or never" }
-detekt-fail-on = { type = "string", example = "warning", hint = "detekt's own threshold, in place of fail-on: error, warning or never" }
+fail-on        = { type = "string", one-of = ["error", "warning", "never"], default = "error", hint = "the finding severity that fails a step: error (the default), warning, or never — findings render as diagnostics either way; a tool's own <tool>-fail-on takes precedence" }
+checkstyle-fail-on = { type = "string", one-of = ["error", "warning", "never"], example = "warning", hint = "Checkstyle's own threshold, in place of fail-on: error, warning or never" }
+pmd-fail-on    = { type = "string", one-of = ["error", "warning", "never"], example = "warning", hint = "PMD's own threshold, in place of fail-on: error, warning or never" }
+spotbugs-fail-on = { type = "string", one-of = ["error", "warning", "never"], example = "warning", hint = "SpotBugs's own threshold, in place of fail-on: error, warning or never" }
+detekt-fail-on = { type = "string", one-of = ["error", "warning", "never"], example = "warning", hint = "detekt's own threshold, in place of fail-on: error, warning or never" }
 checkstyle     = { type = "string", example = "config/checkstyle.xml", hint = "enable Checkstyle with this module-relative configuration file, with the rule set at an http(s) URL, fetched once into the store, or with a resource inside a checkstyle-classpath jar" }
 checkstyle-suppressions = { type = "string", example = "config/checkstyle-suppressions.xml", hint = "a module-relative suppressions file, one at an http(s) URL, or a checkstyle-classpath resource, applied as Maven applies <suppressionsLocation>: a suppression filter over every check, whether or not the rule set names one, and the checkstyle.suppressions.file property a rule set's own SuppressionFilter reads" }
 checkstyle-header = { type = "string", example = "config/checkstyle-header.txt", hint = "a header file — module-relative, at an http(s) URL, or a checkstyle-classpath resource — handed to the rule set as Maven's <headerLocation> is: the checkstyle.header.file property a Header check reads" }
@@ -39,8 +40,8 @@ pmd-exclude    = { type = "string", example = "pmd-exclude.properties", hint = "
 pmd-version    = { type = "string", default = "7.30.0", hint = "the PMD release; a bare version is exact" }
 spotbugs       = { type = "bool", default = false, hint = "enable SpotBugs over the compiled classes" }
 spotbugs-exclude = { type = "string-list", default = [], example = "[\"config/spotbugs-exclude.xml\"]", hint = "module-relative SpotBugs filter files of findings to leave out; a finding any of them matches is left out" }
-spotbugs-effort = { type = "string", default = "default", hint = "the analysis effort: min, less, default, more or max" }
-spotbugs-threshold = { type = "string", default = "medium", hint = "the lowest confidence SpotBugs reports: high, medium (SpotBugs's and the Maven plugin's default) or low" }
+spotbugs-effort = { type = "string", one-of = ["min", "less", "default", "more", "max"], default = "default", hint = "the analysis effort: min, less, default, more or max" }
+spotbugs-threshold = { type = "string", one-of = ["high", "medium", "low"], default = "medium", hint = "the lowest confidence SpotBugs reports: high, medium (SpotBugs's and the Maven plugin's default) or low" }
 spotbugs-max-rank = { type = "int", example = "15", hint = "the scariest bug rank SpotBugs reports, 1 to 20; every rank when unset, as the Maven plugin's <maxRank>" }
 spotbugs-omit-visitors = { type = "string-list", default = [], example = "[\"ConstructorThrow\", \"FindReturnRef\"]", hint = "detectors SpotBugs leaves out, by class name, as the Maven plugin's <omitVisitors>" }
 spotbugs-visitors = { type = "string-list", default = [], example = "[\"FindNullDeref\"]", hint = "the only detectors SpotBugs runs, by class name, as the Maven plugin's <visitors>" }
@@ -63,9 +64,10 @@ checkstyle-header = { type = "string", example = "config/header.txt", hint = "th
 checkstyle-properties = { type = "string-map", example = "{ \"checkstyle.build.directory\" = \"target\" }", hint = "properties the run's rule set reads, as the table's checkstyle-properties" }
 checkstyle-classpath = { type = "string-list", example = "[\"io.spring.nohttp:nohttp-checkstyle:0.0.11\"]", hint = "coordinates whose jars join this run's Checkstyle classpath, as the table's checkstyle-classpath" }
 checkstyle-version = { type = "string", inherit = true, example = "12.1.2", hint = "the Checkstyle release this run forks; the table's checkstyle-version unless written" }
-sources        = { type = "string-list", default = ["src/main/java"], hint = "the module-relative roots this run reads; \".\" for every file of the module" }
+sources        = { type = "string-list", default = ["src/main/java"], hint = "the module-relative roots this run reads; \".\" for the whole module, of which checkstyle-includes picks the files" }
+checkstyle-includes = { type = "string-list", default = ["**/*.java"], example = "[\"**\"]", hint = "module-relative Ant-style path globs of the files this run reads, as the table's checkstyle-includes" }
 exclude        = { type = "string-list", default = [], hint = "module-relative Ant-style path globs this run leaves out" }
-fail-on        = { type = "string", default = "error", hint = "the finding severity that fails this run: error, warning or never" }
+fail-on        = { type = "string", one-of = ["error", "warning", "never"], default = "error", hint = "the finding severity that fails this run: error, warning or never" }
 
 # One tool per step, each with its runtime closure and read only by the step that forks it; a
 # table that leaves a tool off registers no step for it, so its tool is never fetched.

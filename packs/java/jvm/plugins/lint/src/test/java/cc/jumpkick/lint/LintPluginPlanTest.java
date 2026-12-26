@@ -78,7 +78,7 @@ class LintPluginPlanTest {
                 .containsExactly(
                         In.projectFiles("src/main/java"),
                         In.projectFiles("src/test/java"),
-                        In.projectFiles("config/checkstyle.xml"),
+                        In.projectFiles("config"),
                         In.projectFiles("config/suppressions.xml"),
                         In.classes(),
                         In.config());
@@ -136,7 +136,7 @@ class LintPluginPlanTest {
         assertThat(spec.declaredInputs())
                 .containsExactly(
                         In.projectFiles("."),
-                        In.projectFiles("config/nohttp-checkstyle.xml"),
+                        In.projectFiles("config"),
                         In.projectFiles("config/nohttp-suppressions.xml"),
                         In.classes(),
                         In.config());
@@ -175,7 +175,19 @@ class LintPluginPlanTest {
         assertThat(spec.name()).isEqualTo("lint-pmd");
         assertThat(spec.declaredInputs())
                 .containsExactly(
-                        In.projectFiles("src/main/java"), In.projectFiles("config/pmd.xml"), In.classes(), In.config());
+                        In.projectFiles("src/main/java"),
+                        In.projectFiles("config"),
+                        In.classes(),
+                        In.compileClasspath(),
+                        In.config());
+    }
+
+    /** A rule set names others beside it: an edit of one runs the tool again. */
+    @Test
+    void the_files_beside_a_rule_set_are_keyed() {
+        assertThat(LintPlugin.configFiles(
+                        LintTool.PMD, new PluginConfig("lint", Map.of("pmd", List.of("pmd.xml", "config/a/b.xml")))))
+                .containsExactly("pmd.xml", "*.xml", "config/a");
     }
 
     /** SpotBugs analyses classes against the compile classpath. */
@@ -226,6 +238,6 @@ class LintPluginPlanTest {
                                 "checkstyle.build.directory", "target")));
 
         assertThat(LintPlugin.configFiles(LintTool.CHECKSTYLE, config))
-                .containsExactly("config/checkstyle.xml", "config/import-control.xml");
+                .containsExactly("config", "config/import-control.xml");
     }
 }

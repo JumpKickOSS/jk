@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import static cc.jumpkick.mvn.TestImporters.messages;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
@@ -323,6 +324,7 @@ class PomLintImportTest {
                         "checkstyle",
                         "https://raw.githubusercontent.com/spring-cloud/spring-cloud-build/master/nohttp-checkstyle.xml")
                 .containsEntry("sources", List.of("."))
+                .containsEntry("checkstyle-includes", List.of("**/*"))
                 .containsEntry("exclude", List.of("**/.idea/**/*", "**/.git/**/*", "**/target/**/*", "**/*.log"))
                 .containsEntry(
                         "checkstyle-classpath",
@@ -339,6 +341,27 @@ class PomLintImportTest {
                 JkBuildParser.parse(rendered).pluginConfig("lint").orElseThrow();
         assertThat(reparsed.entries()).containsOnlyKeys("no-http-checkstyle-validation");
         assertThat(reparsed.stringMap("checkstyle-properties")).containsEntry("checkstyle.build.directory", "target");
+    }
+
+    /** A severity the table does not know is refused where it is written, not read as another one. */
+    @Test
+    void a_misspelt_severity_or_level_is_refused() {
+        String table = "name = \"a\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n\n[java.lint]\n";
+        for (String key : List.of(
+                "fail-on",
+                "checkstyle-fail-on",
+                "pmd-fail-on",
+                "spotbugs-fail-on",
+                "detekt-fail-on",
+                "spotbugs-effort",
+                "spotbugs-threshold")) {
+            assertThatThrownBy(() -> JkBuildParser.parse(table + key + " = \"warn\"\n"))
+                    .as(key)
+                    .hasMessageContaining("must be one of");
+        }
+        assertThatThrownBy(() -> JkBuildParser.parse(
+                        table + "\n[java.lint.nohttp]\ncheckstyle = \"n.xml\"\nfail-on = \"warnings\"\n"))
+                .hasMessageContaining("must be one of");
     }
 
     /** An execution Maven skips ({@code <skip>true</skip>}) is no run: a row says so, and the table carries the other. */
