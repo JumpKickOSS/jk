@@ -2884,7 +2884,7 @@ survives crashes"). Done, each with a test that failed before:
   The election is still released at the start of a drain, and a drain has no deadline.
 - *Retention.* At an idle boundary (10 s after the last job, and after start), jkd runs the
   cache's windows: action records by the reference policy (30 days, memos 90 days or 20,000,
-  heavy outputs 12 h and 2 GiB), the gocacheprog index after Go's own 5 days unused, laid-down
+  another jk version's 3 days, heavy outputs 12 h and 2 GiB), the gocacheprog index after Go's own 5 days unused, laid-down
   package files after 30 days, the plan cache and digest files (`cache/plan`, `cache/digests`)
   after 30 days unwritten and past 256 MiB each, graphs after 14 days not active, toolchains jk
   installed after 60 days unused. Then one limit over everything rebuildable in the home

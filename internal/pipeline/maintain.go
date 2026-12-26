@@ -348,7 +348,8 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 				// takes nothing for the target; the holders' entries are those the first walk
 				// listed; the grace holds as in every pass.
 				sweep := pol
-				sweep.Target, sweep.ActionWindow, sweep.MemoWindow, sweep.MemoMaxEntries, sweep.Heavy = 0, 0, 0, 0, nil
+				sweep.Target, sweep.Heavy = 0, nil
+				sweep.ActionWindow, sweep.MemoWindow, sweep.MemoMaxEntries, sweep.ForeignWindow = 0, 0, 0, 0
 				sweep.Holders = []action.Holder{
 					{Name: TierGo, Entries: func(context.Context) ([]action.HeldEntry, error) { return goHeld, nil }},
 					{Name: TierPackages, Entries: func(context.Context) ([]action.HeldEntry, error) { return pkgHeld, nil }},

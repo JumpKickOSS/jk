@@ -714,7 +714,7 @@ cache, probed by `e2e/twoversions_test.go` (JK-VBE95): a missing blob is a miss 
 never an error, and the prune keeps what another version's records name. A record of another
 format (its `FORMAT` line names another) is neither read nor taken for junk, as it was until
 JK-VBE95 (the other version's whole cache went an hour after each prune): it goes by age alone,
-once unused for the longest window by its mtime, which its own version's hits refresh, and until
+once unused for three days by its mtime, which its own version's hits refresh, and until
 then every 64-hex word it spells roots its blob or read set, found without reading its format
 (over-rooting is the safe error), outside the action budget. That is the simpler of the two sound
 designs: a shared root list every version writes would be a format all of them must read

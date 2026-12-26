@@ -38,6 +38,10 @@ type Policy struct {
 	Target         int64
 	MemoWindow     time.Duration // <= 0: no window
 	MemoMaxEntries int           // <= 0: no cap
+	// ForeignWindow is for the records of another jk version that shares the home, which this one
+	// does not read: they go, and the blobs only they hold, after so long without use. That version
+	// refreshes a record's time as it uses it. <= 0: no window.
+	ForeignWindow time.Duration
 	// Heavy, when set, holds heavy outputs (a large binary, an image) to their own short window
 	// and budget: expensive to keep and rarely asked for again after a day.
 	Heavy *HeavyPolicy
@@ -92,13 +96,14 @@ type HeavyPolicy struct {
 }
 
 // DefaultPolicy is the reference engine's policy: actions 30 days, memos 90 days and 20,000 records,
-// heavy outputs (32 MiB or more) 12 hours and 2 GiB, no target (the daemon sets one from the
-// cache limit).
+// another version's records 3 days, heavy outputs (32 MiB or more) 12 hours and 2 GiB, no target
+// (the daemon sets one from the cache limit).
 func DefaultPolicy() Policy {
 	return Policy{
 		ActionWindow:   30 * 24 * time.Hour,
 		MemoWindow:     90 * 24 * time.Hour,
 		MemoMaxEntries: 20_000,
+		ForeignWindow:  3 * 24 * time.Hour,
 		Heavy:          &HeavyPolicy{Bytes: 32 << 20, Window: 12 * time.Hour, Budget: 2 << 30},
 		Grace:          cas.MinAgeForSweep,
 	}
@@ -112,7 +117,7 @@ type PruneReport struct {
 	SweptBlobs     int   // blobs no record named
 	SweptBytes     int64
 	JunkRecords    int   // records of this format that no longer parse, past the grace
-	ForeignRecords int   // records of another format unused for the longest window
+	ForeignRecords int   // records of another format unused for ForeignWindow
 	SweptTemps     int   // staging files a killed writer left
 	FinalBytes     int64 // records, pointers and blobs left; may exceed the budget under the grace
 	ReadSets       int   // read-set files no record leads to any more (reads/), past the grace
@@ -262,9 +267,9 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 		if r == nil && otherFormat(data) {
 			// Another version's record (two versions share a home: CI runs the release a
 			// project's form chooses). It is neither read nor taken as junk: it goes only once
-			// unused for the longest window, by its mtime, which its own version's hits refresh,
-			// and until then every digest it spells stays rooted, blobs and read sets alike.
-			if window := max(p.ActionWindow, p.MemoWindow); window > 0 && now.Sub(fi.ModTime()) >= max(window, p.Grace) {
+			// unused for ForeignWindow, by its mtime, which its own version's hits refresh, and
+			// until then every digest it spells stays rooted, blobs and read sets alike.
+			if p.ForeignWindow > 0 && now.Sub(fi.ModTime()) >= max(p.ForeignWindow, p.Grace) {
 				if !p.DryRun {
 					os.Remove(path)
 				}
