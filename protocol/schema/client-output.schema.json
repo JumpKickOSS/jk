@@ -857,6 +857,9 @@
       "additionalProperties": false,
       "description": "jk add, remove and update.",
       "properties": {
+        "changed": {
+          "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/changed"
+        },
         "declared": {
           "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/declared"
         },
@@ -955,6 +958,9 @@
         },
         "selector": {
           "$ref": "deps.schema.json#/$defs/DepUpdate/properties/selector"
+        },
+        "table": {
+          "$ref": "deps.schema.json#/$defs/DepUpdate/properties/table"
         },
         "ts": {
           "description": "When the line was written, in epoch milliseconds.",
@@ -2620,6 +2626,9 @@
         },
         "issues": {
           "$ref": "project.schema.json#/$defs/ImportResult/properties/issues"
+        },
+        "network": {
+          "$ref": "project.schema.json#/$defs/ImportResult/properties/network"
         },
         "notes": {
           "$ref": "project.schema.json#/$defs/ImportResult/properties/notes"

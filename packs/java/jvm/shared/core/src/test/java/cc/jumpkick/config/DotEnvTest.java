@@ -71,7 +71,10 @@ class DotEnvTest {
                         Map.entry("C", "say \"hi\""),
                         Map.entry("D", "it's"));
         // Not a quoted value: it stays as written.
-        assertThat(parse("A=\"open", "B=\"a\" b", "C=\"")).containsEntry("A", "\"open").containsEntry("B", "\"a\" b").containsEntry("C", "\"");
+        assertThat(parse("A=\"open", "B=\"a\" b", "C=\""))
+                .containsEntry("A", "\"open")
+                .containsEntry("B", "\"a\" b")
+                .containsEntry("C", "\"");
     }
 
     @Test
