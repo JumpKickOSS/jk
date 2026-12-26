@@ -194,7 +194,9 @@ A declaration is the file's language's. One written in another language's form (
 says how it was read (`Read "ctx: context.Context" as "ctx context.Context"`); one that reads two
 ways (`Count n` in TypeScript) is refused with both, and the call to make.
 
-An old parameter no item names is removed, with its argument at every call. The function's
+An old parameter no item names is removed, with its argument at every call; an argument that may do
+something when evaluated (a call, an increment) and is now evaluated no more, or more than once, is
+named in the answer. The function's
 overrides and implementations (an interface method and the methods that implement or satisfy it)
 change with it, and every call of any of them. A use that is no call it can rewrite is not edited
 and is listed as not done: the function passed or assigned as a value, a call through `call`,

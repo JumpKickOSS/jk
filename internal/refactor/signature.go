@@ -209,7 +209,11 @@ type sigPlan struct {
 	// stillPassing is, by a dropped parameter's name, the functions whose calls passed their own
 	// parameter of that name: they still declare it, and their callers still pass it.
 	stillPassing map[string][]string
-	unplaced     []sigChoice
+	// evals is the arguments that may do something when evaluated and that the calls now evaluate
+	// another number of times than the once they did: their parameter is gone, or its name stands
+	// more than once in a new argument.
+	evals    []sigEval
+	unplaced []sigChoice
 	// namesakes is, by id, the uses in each file the change edits of every declaration named as a
 	// new parameter: the proof holds them, so a new parameter that took the place of a name a
 	// function read (a module's variable) fails it.
@@ -1551,6 +1555,69 @@ func renameFirst(decl, from, to string) string {
 	return decl
 }
 
+// sigEval is an argument a call passed, evaluated times times now.
+type sigEval struct {
+	path  string
+	line  int
+	text  string
+	times int
+}
+
+// mayAct reports whether evaluating the expression s of file path may do something besides giving
+// a value: outside its strings it holds a call, a block, an assignment, an increment, a receive.
+// A literal, a name, a field path or arithmetic over them does not.
+func mayAct(path, s string) bool {
+	code := codeMask(s, syntactic.Substitutes(path))
+	if strings.ContainsAny(code, "({") || strings.Contains(code, "++") || strings.Contains(code, "--") || strings.Contains(code, "<-") {
+		return true
+	}
+	for i := 0; i < len(code); i++ {
+		if code[i] == '=' {
+			before, after := byte(' '), byte(' ')
+			if i > 0 {
+				before = code[i-1]
+			}
+			if i+1 < len(code) {
+				after = code[i+1]
+			}
+			if after == '=' || after == '>' {
+				for i+1 < len(code) && code[i+1] == '=' {
+					i++
+				}
+				continue
+			}
+			if before != '!' && before != '<' && before != '>' {
+				return true
+			}
+		}
+	}
+	return slices.ContainsFunc(strings.FieldsFunc(code, func(r rune) bool { return r >= 0x80 || !isWordByte(byte(r)) }), func(w string) bool {
+		return w == "new" || w == "await" || w == "yield"
+	})
+}
+
+// evalLines name the arguments evaluated another number of times than before, as the answer lists
+// them.
+func (p *sigPlan) evalLines() []string {
+	var gone, more []string
+	for _, e := range p.evals {
+		at := fmt.Sprintf("%s:%d %s", e.path, e.line, clip(strings.Join(strings.Fields(e.text), " "), 60))
+		if e.times == 0 {
+			gone = append(gone, at)
+		} else {
+			more = append(more, fmt.Sprintf("%s (%d times)", at, e.times))
+		}
+	}
+	var out []string
+	if len(gone) > 0 {
+		out = append(out, "No longer evaluated, as the parameter it was passed for is gone: "+p.rec.names("Arguments no longer evaluated", gone, threadedShown)+".")
+	}
+	if len(more) > 0 {
+		out = append(out, "Evaluated more than once now, as a new argument names its parameter again: "+p.rec.names("Arguments evaluated more than once", more, threadedShown)+".")
+	}
+	return out
+}
+
 // newArgs is a call's new arguments, or why the call is not edited, or the argument it sees
 // nothing to pass for (miss). argText is an argument's text with the edits inside it already
 // made; site is what the call sees.
@@ -1586,9 +1653,11 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 	}
 	var out []slot
 	var chosen []sigChoice
+	evals := make([]int, n) // how often the new arguments evaluate what was passed for each
 	for k, it := range t.items {
 		if !it.hasArg {
 			as := passed[it.from]
+			evals[it.from]++
 			if it.reshape {
 				var texts []string
 				for _, a := range as {
@@ -1624,6 +1693,7 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 		if it.declared && len(passed[it.from]) > 0 {
 			// Declared already, and this call passes it: left as it is, whatever it passes.
 			out = append(out, slot{text: argText(passed[it.from][0].Range)})
+			evals[it.from]++
 			continue
 		}
 		arg, how, ok := p.choose(t, it, site)
@@ -1634,6 +1704,7 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 			encl: site.enclLabel, entry: site.entry, inPlan: site.inPlan >= 0, fixed: site.fixed, literal: syntactic.Literal(site.path, arg), enclOff: site.enclOff})
 		if r := restAlone(arg, t.names, old); r >= 0 && !it.variadic {
 			// The rest parameter's arguments, alone where one value goes: them as one list.
+			evals[r]++
 			var texts []string
 			for _, a := range passed[r] {
 				texts = append(texts, argText(a.Range))
@@ -1658,9 +1729,14 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 			v.absent = len(passed[i]) == 0 && !prm.Variadic
 			vals[t.names[i]] = v
 		}
-		text, why := substitute(site.path, arg, vals)
+		text, named, why := substitute(site.path, arg, vals)
 		if why != "" {
 			return nil, why, nil
+		}
+		for i, name := range t.names {
+			if _, ok := vals[name]; ok {
+				evals[i] += named[name]
+			}
 		}
 		out = append(out, slot{text: text})
 	}
@@ -1677,6 +1753,13 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 		texts[i] = s.text
 	}
 	p.choices = append(p.choices, chosen...)
+	for i, as := range passed {
+		for _, a := range as {
+			if text := argText(a.Range); evals[i] != 1 && mayAct(site.path, text) {
+				p.evals = append(p.evals, sigEval{path: site.path, line: site.line, text: text, times: evals[i]})
+			}
+		}
+	}
 	p.noteStillPassing(t, passed, argText, site)
 	return texts, "", nil
 }
@@ -1754,9 +1837,11 @@ type sigVal struct {
 // member's name after a dot, replaced by what the call passed for it: in parentheses unless that
 // is a single term or the whole argument, and for a parameter that took the rest of the
 // arguments all of them separated by commas (dots of a spread written with the name are
-// dropped). It refuses a name the call passed nothing for, and one that took a spread list.
-func substitute(path, tmpl string, vals map[string]sigVal) (string, string) {
+// dropped). named is how often each name was replaced. It refuses a name the call passed nothing
+// for, and one that took a spread list.
+func substitute(path, tmpl string, vals map[string]sigVal) (text string, named map[string]int, why string) {
 	var b strings.Builder
+	named = map[string]int{}
 	whole := strings.TrimSpace(tmpl)
 	code := codeMask(tmpl, syntactic.Substitutes(path))
 	for i := 0; i < len(tmpl); {
@@ -1785,11 +1870,12 @@ func substitute(path, tmpl string, vals map[string]sigVal) (string, string) {
 				i = j
 				continue
 			}
+			named[word]++
 			switch {
 			case v.absent:
-				return "", "passes no argument for " + word + ", which its new argument uses"
+				return "", nil, "passes no argument for " + word + ", which its new argument uses"
 			case v.spread:
-				return "", "spreads a list into " + word
+				return "", nil, "spreads a list into " + word
 			case v.variadic:
 				if strings.HasSuffix(before, "...") {
 					s := b.String()
@@ -1811,7 +1897,7 @@ func substitute(path, tmpl string, vals map[string]sigVal) (string, string) {
 			i++
 		}
 	}
-	return b.String(), ""
+	return b.String(), named, ""
 }
 
 func isWordStart(c byte) bool {
@@ -2128,6 +2214,7 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 		}
 		out = append(out, fmt.Sprintf("Generated file%s edited (declarations and what forwards their parameters; regenerate to match the rest): %s.", plural(n), names))
 	}
+	out = append(out, p.evalLines()...)
 	if len(p.notDone) > 0 {
 		out = append(out, p.notDoneLines("Not done: edit these by hand")...)
 	}
@@ -2148,6 +2235,9 @@ func (p *sigPlan) done() string {
 	var left []string
 	if len(p.notDone) > 0 {
 		left = append(left, fmt.Sprintf("the %d use%s under Not done above", len(p.notDone), plural(len(p.notDone))))
+	}
+	if n := len(p.evals); n > 0 {
+		left = append(left, fmt.Sprintf("whether anything relied on the %d argument%s named above being evaluated once, as the compiler does not say", n, plural(n)))
 	}
 	if n := p.fallbacks(); n > 0 {
 		left = append(left, fmt.Sprintf("the %d fallback call%s above in functions that could take the parameter (the call above gives it them)", n, plural(n)))

@@ -399,12 +399,12 @@ func TestSubstitute(t *testing.T) {
 		{"[many]", "", "spreads a list into many"},
 	}
 	for _, tc := range tests {
-		got, why := substitute("a.ts", tc.tmpl, vals)
+		got, _, why := substitute("a.ts", tc.tmpl, vals)
 		if got != tc.want || !strings.HasPrefix(why, tc.why) || (tc.why == "") != (why == "") {
 			t.Errorf("substitute(%q) = %q, %q; want %q, %q", tc.tmpl, got, why, tc.want, tc.why)
 		}
 	}
-	if got, _ := substitute("a.go", "`${a}`", vals); got != "`${a}`" {
+	if got, _, _ := substitute("a.go", "`${a}`", vals); got != "`${a}`" {
 		t.Errorf("a Go raw string's text was substituted: %s", got)
 	}
 }
@@ -898,5 +898,45 @@ func TestSpreadPositions(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("%q: %q, %v; want %q", tc.in, got, err, tc.want)
 		}
+	}
+}
+
+// A change that drops an argument, or writes it more than once, says so where evaluating it may do
+// something (a call, an increment, an assignment): the compiler cannot tell. A literal, a name or
+// a field path is not named.
+func TestSignatureNamesEvaluationsItChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name, arg string // what the call passes for sep
+		params    []string
+		want      string
+	}{
+		{"dropped", "it.next()", []string{"parts"}, "No longer evaluated, as the parameter it was passed for is gone: src/use.ts:10 it.next()."},
+		{"written twice", "it.next()", []string{"sep", "n: number <- sep.length", "parts"},
+			"Evaluated more than once now, as a new argument names its parameter again: src/use.ts:10 it.next() (2 times)."},
+		{"an increment dropped", "i++", []string{"parts"}, "src/use.ts:10 i++."},
+		{"kept", "it.next()", []string{"parts: string[] <- [parts]", "sep"}, ""},
+		{"a literal dropped", `", (x)"`, []string{"parts"}, ""},
+		{"a field path dropped", "a.b.c", []string{"parts"}, ""},
+		{"a comparison dropped", "a === b.c", []string{"parts"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, _ := sigTree(t)
+			use := strings.Replace(sigUseSrc, `join(", "`, `join(`+tc.arg, 1)
+			writeFiles(t, tr.root, map[string]string{"src/use.ts": use})
+			p, err := planSignature(tr.graph(), tr.root, "Joiner.join", tc.params, noneBuilt, nil, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := strings.Join(p.summaryLines(nil), "\n")
+			if tc.want == "" {
+				if strings.Contains(out, "valuated") || !strings.HasPrefix(p.done(), "Nothing is left") {
+					t.Errorf("says:\n%s\n%s", out, p.done())
+				}
+				return
+			}
+			if !strings.Contains(out, tc.want) || !strings.HasPrefix(p.done(), "Left: whether anything relied on the 1 argument named above") {
+				t.Errorf("lacks %q:\n%s\n%s", tc.want, out, p.done())
+			}
+		})
 	}
 }
