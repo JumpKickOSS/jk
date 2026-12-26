@@ -29,8 +29,8 @@ public interface TaskContribution {
     TaskContribution requires(String... taskNames);
 
     /**
-     * Product stage wire name ({@code generate}, {@code compile}, {@code test}, …). Matches
-     * BuildStage; omit to let the engine infer from contributions / name.
+     * Product stage wire name ({@code generate}, {@code compile}, {@code test}, …);
+     * omit to let the engine infer from contributions / name.
      */
     TaskContribution stage(@Nullable String stageWire);
 
@@ -70,7 +70,9 @@ public interface TaskContribution {
      * and before the module's own {@code [java.test] jvm-args}, so a flag the module sets wins. How a
      * TEST-window step hands a framework's bootstrap a file it wrote ({@code
      * -Dframework.model.path=…}) or the limits that framework's tests need. Its lines name paths as
-     * {@link #contributesTestClasspath}'s do.
+     * {@link #contributesTestClasspath}'s do, and the run's own temporary directory, empty when the
+     * tests start, as <code>${test.tmp}</code>: where state a test JVM reads and rewrites belongs,
+     * since a suite that reads what an earlier run left is run again each time.
      */
     TaskContribution contributesTestJvmArgs(String relFile);
 

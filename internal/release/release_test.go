@@ -357,3 +357,8 @@ func TestCheckSite(t *testing.T) {
 		}
 	}
 }
+
+// openSSHPublic is the one-line public key ssh-keygen -Y verify's allowed_signers file takes.
+func openSSHPublic(pub ed25519.PublicKey) string {
+	return sshEd25519 + " " + base64.StdEncoding.EncodeToString(ed25519Wire(pub))
+}

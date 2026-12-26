@@ -3,9 +3,9 @@ package cc.jumpkick.guard.house;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.guard.api.Blank;
-import cc.jumpkick.guard.api.Text;
+import cc.jumpkick.host.CodeText;
 import cc.jumpkick.model.Variants;
+import cc.jumpkick.testing.RepoText;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +40,7 @@ class PluginConfigKeysTest {
 
     @Test
     void every_config_key_a_plugin_reads_is_declared_in_its_schema() {
-        Text text = HouseTree.checkout();
+        RepoText text = HouseTree.checkout();
         assertThat(descriptors(text)).as("plugin descriptors").hasSizeGreaterThan(15);
         assertThat(undeclared(text)).as("declare the key under [schema]").isEmpty();
     }
@@ -79,19 +79,19 @@ class PluginConfigKeysTest {
                         "plugins/demo: quiet (Demo.java)");
     }
 
-    private static List<String> descriptors(Text text) {
+    private static List<String> descriptors(RepoText text) {
         return text.files("plugins/*/jk-plugin.toml");
     }
 
-    private static List<String> undeclared(Text text) {
+    private static List<String> undeclared(RepoText text) {
         List<String> out = new ArrayList<>();
         for (String descriptor : descriptors(text)) {
             String module = descriptor.substring(0, descriptor.lastIndexOf('/'));
-            String raw = text.blanked(descriptor, Blank.NONE);
+            String raw = text.blanked(descriptor, CodeText.Blank.NONE);
             Set<String> declared = declared(raw);
             TreeMap<String, String> reads = new TreeMap<>();
             for (String rel : text.files(module + "/src/main/java/**/*.java"))
-                collect(CONFIG_READ, text.blanked(rel, Blank.COMMENTS), rel, reads);
+                collect(CONFIG_READ, text.blanked(rel, CodeText.Blank.COMMENTS), rel, reads);
             String live = COMMENT.matcher(raw).replaceAll("");
             collect(CONDITION, live, descriptor, reads);
             collect(INTERPOLATION, live, descriptor, reads);

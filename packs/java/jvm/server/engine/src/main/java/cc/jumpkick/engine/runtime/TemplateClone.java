@@ -2,7 +2,6 @@
 package cc.jumpkick.engine.runtime;
 
 import cc.jumpkick.config.BuildEnv;
-import cc.jumpkick.engine.plugin.JobWorkers;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Processes;
 import java.io.IOException;
@@ -31,7 +30,7 @@ final class TemplateClone {
         Map<String, String> env = ChildEnv.copyOf(BuildEnv.callerEnv());
         env.put("GIT_TERMINAL_PROMPT", "0");
         ChildEnv.replace(pb, env);
-        Processes.Captured c = Processes.capture(pb, JobWorkers.start(pb), timeout);
+        Processes.Captured c = Processes.capture(pb, ChildEnv.start(pb), timeout);
         if (c.timedOut()) throw new IOException("git clone timed out after " + timeout.toSeconds() + "s");
         return new Result(c.exit(), c.output());
     }

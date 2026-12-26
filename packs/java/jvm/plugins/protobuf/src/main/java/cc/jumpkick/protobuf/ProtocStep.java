@@ -60,13 +60,14 @@ final class ProtocStep {
     }
 
     /**
-     * The {@code [java.protobuf] exclude} globs as matchers over a proto's path relative to its root.
+     * The globs of {@code [java.protobuf]}'s {@code key} ({@code exclude} for the main protos, {@code
+     * test-exclude} for the test ones) as matchers over a proto's path relative to its root.
      * {@code *legacy.proto} names files of the root itself, {@code **&#47;*legacy.proto} those of
      * every directory, the root included, as Maven's {@code <excludes>} read them.
      */
-    static List<PathMatcher> excluded(PluginConfig config, FileSystem fs) {
+    static List<PathMatcher> excluded(PluginConfig config, String key, FileSystem fs) {
         List<PathMatcher> matchers = new ArrayList<>();
-        for (String glob : config.stringList("exclude")) {
+        for (String glob : config.stringList(key)) {
             if (glob.isBlank()) continue;
             matchers.add(fs.getPathMatcher("glob:" + glob));
             if (glob.startsWith("**/")) matchers.add(fs.getPathMatcher("glob:" + glob.substring(3)));
@@ -81,7 +82,8 @@ final class ProtocStep {
     static void run(TaskExec exec) throws Exception {
         List<Path> protoDirs = new ArrayList<>();
         List<Path> protos = new ArrayList<>();
-        List<PathMatcher> excluded = excluded(exec.config(), exec.moduleDir().getFileSystem());
+        List<PathMatcher> excluded =
+                excluded(exec.config(), "exclude", exec.moduleDir().getFileSystem());
         for (String root : roots(exec.config())) {
             Path protoDir = exec.moduleDir().resolve(root);
             protoDirs.add(protoDir);
@@ -98,16 +100,18 @@ final class ProtocStep {
 
     /**
      * The test protos into {@link #TEST_GEN}, the test compile's sources: every {@code .proto} under
-     * {@code test-src}, which may import the main protos (their roots follow on the include path),
-     * as protobuf-maven-plugin's {@code test-compile} goal runs.
+     * {@code test-src} that no {@code test-exclude} glob names, which may import the main protos
+     * (their roots follow on the include path), as protobuf-maven-plugin's {@code test-compile} goal runs.
      */
     static void runTests(TaskExec exec) throws Exception {
         List<Path> protoDirs = new ArrayList<>();
         List<Path> protos = new ArrayList<>();
+        List<PathMatcher> excluded =
+                excluded(exec.config(), "test-exclude", exec.moduleDir().getFileSystem());
         for (String root : testRoots(exec.config())) {
             Path protoDir = exec.moduleDir().resolve(root);
             protoDirs.add(protoDir);
-            protos.addAll(protoFiles(protoDir, List.of()));
+            protos.addAll(protoFiles(protoDir, excluded));
         }
         for (String root : roots(exec.config())) protoDirs.add(exec.moduleDir().resolve(root));
         protoc(exec, protoDirs, protos, exec.outputDir(TEST_GEN));

@@ -26,7 +26,10 @@ import cc.jumpkick.wire.protocol.IdeWireModel;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -127,8 +130,9 @@ public final class IdeOps {
             Lockfile lock = sources.lock(me.getKey(), me.getValue());
             if (lock != null) locks.put(me.getKey(), lock);
         }
+        Siblings siblings = new Siblings(modules.values());
         for (Map.Entry<Path, JkBuild> me : allModules.entrySet()) {
-            collectLibDefs(locks.get(me.getKey()), me.getValue(), modules, sources, allLibs);
+            collectLibDefs(locks.get(me.getKey()), me.getValue(), siblings, sources, allLibs);
         }
         // A battery's provided jars are libraries too, provided scope (test scope when only the
         // test classpaths carry them), one per jar as the lock's rows are.
@@ -159,7 +163,7 @@ public final class IdeOps {
                 defaultSdkRef(wsRoot, rootBuild, sdkRefs, sources, jdkRegistry, pointer, sdkEntries, seenSdk);
 
         List<Path> dirs = new ArrayList<>(allModules.keySet());
-        Edges edges = edges(dirs, allModules, modules, allLibs, providedEntries, locks, sources);
+        Edges edges = edges(dirs, allModules, modules, siblings, allLibs, providedEntries, locks, sources);
         ModuleColumns m = moduleColumns(dirs, allModules, sdkRefs, locks, sources);
         LibColumns libs = libColumns(allLibs);
         List<String> scalaJars = scalaJars(dirs, m.scalaVersions(), cas);
@@ -309,6 +313,7 @@ public final class IdeOps {
             List<Path> dirs,
             Map<Path, JkBuild> allModules,
             Map<Path, JkBuild> modules,
+            Siblings siblings,
             Map<String, String[]> allLibs,
             Map<Path, List<String[]>> providedEntries,
             Map<Path, Lockfile> locks,
@@ -323,13 +328,13 @@ public final class IdeOps {
             for (String[] mr : sources.siblings(dir, module, modules)) {
                 siblingRefs.add(i + "|" + mr[0] + "|" + mr[1]);
             }
-            for (String[] le : moduleLibEntries(locks.get(dir), module, modules, allLibs)) {
+            for (String[] le : moduleLibEntries(locks.get(dir), module, siblings, allLibs)) {
                 libEntries.add(i + "|" + le[0] + "|" + le[1]);
             }
             for (String[] le : providedEntries.getOrDefault(dir, List.of())) {
                 libEntries.add(i + "|" + le[0] + "|" + le[1]);
             }
-            for (String jar : processorLibFiles(locks.get(dir), module, modules, allLibs)) {
+            for (String jar : processorLibFiles(locks.get(dir), module, siblings, allLibs)) {
                 processorJars.add(i + "|" + jar);
             }
         }
@@ -497,11 +502,11 @@ public final class IdeOps {
     private static void collectLibDefs(
             @Nullable Lockfile lock,
             JkBuild module,
-            Map<Path, JkBuild> modules,
+            Siblings siblings,
             Sources sources,
             Map<String, String[]> allLibs) {
         if (lock == null) return;
-        Set<String> siblingCoords = siblingCoordinates(module, modules);
+        Set<String> siblingCoords = siblings.of(module);
 
         for (Lockfile.Artifact pkg : lock.artifacts()) {
             if (pkg.checksum() == null) continue; // path/git dep
@@ -529,12 +534,9 @@ public final class IdeOps {
 
     /** External library references for one module as {@code {libName, "MAIN,TEST"}} — processor-only deps excluded. */
     private static List<String[]> moduleLibEntries(
-            @Nullable Lockfile lock,
-            @Nullable JkBuild module,
-            Map<Path, JkBuild> allModules,
-            Map<String, String[]> allLibs) {
+            @Nullable Lockfile lock, @Nullable JkBuild module, Siblings siblings, Map<String, String[]> allLibs) {
         if (lock == null) return List.of();
-        Set<String> siblingCoords = siblingCoordinates(module, allModules);
+        Set<String> siblingCoords = siblings.of(module);
 
         List<String[]> result = new ArrayList<>();
         for (Lockfile.Artifact pkg : lock.artifacts()) {
@@ -556,12 +558,9 @@ public final class IdeOps {
 
     /** The processor-scoped dependency JARs of a module — fed into the IDE's annotation-processing config. */
     private static List<String> processorLibFiles(
-            @Nullable Lockfile lock,
-            @Nullable JkBuild module,
-            Map<Path, JkBuild> modules,
-            Map<String, String[]> allLibs) {
+            @Nullable Lockfile lock, @Nullable JkBuild module, Siblings siblings, Map<String, String[]> allLibs) {
         if (lock == null) return List.of();
-        Set<String> siblingCoords = siblingCoordinates(module, modules);
+        Set<String> siblingCoords = siblings.of(module);
         List<String> out = new ArrayList<>();
         for (Lockfile.Artifact pkg : lock.artifacts()) {
             if (pkg.checksum() == null) continue;
@@ -584,7 +583,6 @@ public final class IdeOps {
         return true;
     }
 
-    /** Coordinates of all workspace siblings that this module could declare as deps. */
     /**
      * Lock rows are keyed by full package id ({@code g:a:type:classifier}) while sibling coords
      * are plain {@code group:artifact} — a raw contains(name()) never matches.
@@ -594,14 +592,26 @@ public final class IdeOps {
                 || siblingCoords.contains(pkg.moduleGroup() + ":" + pkg.moduleArtifact());
     }
 
-    private static Set<String> siblingCoordinates(@Nullable JkBuild module, Map<Path, JkBuild> allModules) {
-        Set<String> coords = new LinkedHashSet<>();
-        for (JkBuild sib : allModules.values()) {
-            if (sib != module) {
-                coords.add(sib.project().group() + ":" + sib.project().name());
-            }
+    /** Each module's siblings by coordinate, worked out once for the export and not once per module and use. */
+    private static final class Siblings {
+        private final Map<String, Integer> modules = new HashMap<>();
+
+        Siblings(Collection<JkBuild> all) {
+            for (JkBuild m : all) modules.merge(coordinate(m), 1, Integer::sum);
         }
-        return coords;
+
+        /** The coordinates of every module but {@code module}; its own too when another has it. */
+        Set<String> of(@Nullable JkBuild module) {
+            String own = module == null ? null : coordinate(module);
+            if (own == null || modules.getOrDefault(own, 0) != 1) return modules.keySet();
+            Set<String> out = new HashSet<>(modules.keySet());
+            out.remove(own);
+            return out;
+        }
+
+        private static String coordinate(JkBuild m) {
+            return m.project().group() + ":" + m.project().name();
+        }
     }
 
     /** Library filename (no extension). Replaces non-safe chars with underscores. */

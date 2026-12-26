@@ -10,6 +10,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ToolchainSpec;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -139,31 +140,35 @@ class JkBuildParserJdkTest {
                 .hasMessageContaining("jdk = {");
     }
 
+    /** The jdk table's three keys and rules: a table suggests, {@code required} binds. */
     @Test
-    void parses_graal_spec_variants() {
-        assertThat(JkBuildParser.parse(graal("\"graalvm-25\"")).graal()).isEqualTo("graalvm-25");
-        assertThat(JkBuildParser.parse(graal("25")).graal()).isEqualTo("25");
-        assertThat(JkBuildParser.parse(graal("\"native\"")).graal()).isEqualTo("native");
-        // [java.native] declared, graal key omitted → defaults to the "graalvm" spec.
-        assertThat(JkBuildParser.parse(PROJECT + "\n[java.native]\n").graal()).isEqualTo("graalvm");
-        // No [java.native] table at all → null.
-        assertThat(JkBuildParser.parse(PROJECT).graal()).isNull();
+    void a_graal_table_pins_the_images_graalvm_apart_from_the_jdk() {
+        assertThat(nativeGraal("{ vendor = \"graalvm-ce\", version = \"25\" }"))
+                .isEqualTo(new ToolchainSpec("graalvm-ce", "25", "", ""));
+        assertThat(nativeGraal("{ vendor = \"Mandrel\", version = \">=25.0.2\", required = true }"))
+                .isEqualTo(new ToolchainSpec("", "", "mandrel", ">=25.0.2"));
+        JkBuild unset = JkBuildParser.parse(PROJECT + "\n[java.native]\n");
+        assertThat(unset.nativeConfigOpt().orElseThrow().graal()).isEqualTo(ToolchainSpec.NONE);
     }
 
     @Test
-    void accepts_a_graal_point_release_as_a_suggestion() {
-        JkBuild parsed = JkBuildParser.parse(graal("\"graalvm-25.0.3\""));
-        ToolchainSpec spec = parsed.nativeConfigOpt().orElseThrow().graalSpec();
-        assertThat(spec.suggestedVendor()).isEqualTo("graalvm");
-        assertThat(spec.suggestedVersion()).isEqualTo("25.0.3");
-        assertThat(spec.requiredVersion()).isEmpty();
+    void a_graal_table_is_refused_as_the_jdk_table_is_naming_its_own_keys() {
+        for (String[] c : List.of(
+                new String[] {"\"graalvm-25\"", "java.native.graal must be a table: graal = {"},
+                new String[] {"{ vendor = \"graalvm\", pin = true }", "java.native.graal takes vendor"},
+                new String[] {"{ version = \">=25\" }", "java.native.graal.version = \">=25\" spans Java majors"},
+                new String[] {"{ version = \">=25.0.2\" }", "java.native.graal.version = \">=25.0.2\" is a patch floor"
+                },
+                new String[] {"{ vendor = \"25\" }", "java.native.graal.vendor = \"25\" must name a vendor"})) {
+            assertThatThrownBy(() -> nativeGraal(c[0]))
+                    .isInstanceOf(JkBuildParseException.class)
+                    .hasMessageContaining(c[1]);
+        }
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[java.native]\ngraal-version = 25\n"))
+                .hasMessageContaining("unknown key `graal-version`");
     }
 
-    @Test
-    void an_equals_graal_spec_is_required() {
-        JkBuild parsed = JkBuildParser.parse(graal("\"=25.2.4-graalce\""));
-        ToolchainSpec spec = parsed.nativeConfigOpt().orElseThrow().graalSpec();
-        assertThat(spec.requiredVendor()).isEqualTo("graalce");
-        assertThat(spec.requiredVersion()).isEqualTo("25.2.4");
+    private static ToolchainSpec nativeGraal(String table) {
+        return JkBuildParser.parse(graal(table)).nativeConfigOpt().orElseThrow().graal();
     }
 }

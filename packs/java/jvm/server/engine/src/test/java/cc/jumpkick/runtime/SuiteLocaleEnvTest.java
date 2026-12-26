@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.RequestShell;
-import cc.jumpkick.engine.plugin.WorkerEnv;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.runtime.base.TestEnv;
@@ -56,11 +55,8 @@ class SuiteLocaleEnvTest {
     }
 
     private Map<String, String> jvmEnv(JkBuild project, Map<String, String> shell) throws Exception {
-        return WorkerEnv.withEngineEnvironment(
-                Map.of("PATH", "/engine/bin", "TERM", "xterm-256color"),
-                () -> RequestShell.where(
-                        shell, () -> TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                                .environment()));
+        return RequestShell.where(shell, () -> TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project))
+                .extras());
     }
 
     private JkBuild project(String tables) throws Exception {

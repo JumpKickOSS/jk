@@ -218,6 +218,8 @@ export PATH
 unset JK_HOME JK_STORE_DIR JK_M2_LOCAL
 
 load() { cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || uptime 2>/dev/null || true; }
+# Go never limits its build cache's size, and the gate's test builds are what fills it.
+scripts/dev/scratch.sh gocache || echo "gate: Go's build cache was not trimmed" >&2
 stop_daemon() { packs/java/build-home.sh "$home" --stop >/dev/null 2>&1 || true; }
 
 stage_assemble() { packs/java/assemble.sh; }

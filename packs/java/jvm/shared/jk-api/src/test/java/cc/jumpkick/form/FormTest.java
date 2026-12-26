@@ -206,62 +206,6 @@ class FormTest {
                 .hasMessageContaining("source of 't' (/x?q={a}) names 'a', which is not an earlier field");
     }
 
-    @Test
-    void a_source_expands_earlier_answers_url_encoded() {
-        Field template = field(sample(), "template");
-
-        assertThat(template.sourceFor(Map.of("lang", "c++ & co"))).isEqualTo("/api/templates?lang=c%2B%2B+%26+co");
-        assertThat(template.sourceFor(Map.of())).isEqualTo("/api/templates?lang=");
-    }
-
-    @Test
-    void rev_is_stable_for_equal_content_and_moves_with_any_change() {
-        String rev = sample().rev();
-
-        assertThat(rev).hasSize(16).matches("[0-9a-f]+").isEqualTo(sample().rev());
-        Form relabelled = new Form(sample().id(), "New project!", sample().steps());
-        assertThat(relabelled.rev()).isNotEqualTo(rev);
-        Form reordered = Form.of(
-                "new-project",
-                "New project",
-                sample().steps().get(0),
-                sample().steps().get(1));
-        assertThat(reordered.rev()).isEqualTo(rev);
-    }
-
-    @Test
-    void json_round_trips_to_an_equal_form_with_the_same_rev() {
-        Form form = sample();
-        String json = form.toJson();
-
-        Form back = Form.fromJson(json);
-
-        assertThat(back).isEqualTo(form);
-        assertThat(back.rev()).isEqualTo(form.rev());
-        assertThat(back.toJson()).isEqualTo(json);
-        assertThat(json)
-                .startsWith("{\"id\":\"new-project\",\"title\":\"New project\",\"rev\":\"" + form.rev() + "\"")
-                .contains("\"options\":[{\"id\":\"java\",\"label\":\"Java\",\"help\":\"The JVM's own\"},\"kotlin\"]")
-                .contains("\"from\":\"git-email\"")
-                .contains("\"when\":\"database != 'none'\"")
-                .contains("\"advanced\":true")
-                .contains("\"default\":[\"web\"]");
-    }
-
-    @Test
-    void decoding_refuses_a_rev_that_disagrees_and_names_where_a_field_is_wrong() {
-        String json = sample().toJson();
-
-        assertThatThrownBy(() -> Form.fromJson(json.replace(sample().rev(), "0000000000000000")))
-                .hasMessageContaining("does not match its content");
-        assertThatThrownBy(() -> Form.fromJson(json.replace("\"kind\":\"path\"", "\"kind\":\"date\"")))
-                .hasMessageContaining("unknown kind 'date'");
-        assertThatThrownBy(() -> Form.fromJson("{\"id\":\"f\",\"title\":\"F\",\"steps\":[{\"id\":\"s\",\"title\":\"S\","
-                        + "\"fields\":[{\"label\":\"L\",\"kind\":\"bool\"}]}]}"))
-                .hasMessage("steps[0].fields[0]: key is missing");
-        assertThatThrownBy(() -> Form.fromJson("{")).hasMessageContaining("does not parse");
-    }
-
     private static Field field(Form form, String key) {
         return Objects.requireNonNull(form.field(key), key);
     }

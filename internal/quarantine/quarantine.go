@@ -48,17 +48,6 @@ func (e Entry) Holds(member, container string) bool {
 	return e.Container == container && (e.Member == "" || e.Member == member)
 }
 
-// IssueLabel is the entry's issue: its id, then its URL; the one it has; "" for none.
-func (e Entry) IssueLabel() string {
-	switch {
-	case e.Issue != "" && e.IssueURL != "":
-		return e.Issue + "  " + e.IssueURL
-	case e.Issue != "":
-		return e.Issue
-	}
-	return e.IssueURL
-}
-
 // Quarantine is a workspace's quarantine file, its entries sorted by member then container.
 type Quarantine struct {
 	Entries []Entry

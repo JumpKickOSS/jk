@@ -10,14 +10,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const isWindows = false
-
 func platformBootstrap()        {}
 func platformRestoreCodePages() {}
-
-// WindowsConsoleAttended reports whether a person can type into this process's Windows console.
-// Always true off Windows.
-func WindowsConsoleAttended() bool { return true }
 
 // probeNativeSize asks /dev/tty, then whichever of stdout, stderr and stdin is a terminal.
 func probeNativeSize() (Window, bool) {

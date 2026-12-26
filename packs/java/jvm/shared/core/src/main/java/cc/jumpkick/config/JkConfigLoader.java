@@ -3,10 +3,7 @@ package cc.jumpkick.config;
 
 import java.util.List;
 
-/**
- * Merges file layers and {@code JK_*} env into a {@link JkConfig}. CLI flags are applied by the
- * caller. Reads only the {@code [config]} table.
- */
+/** The keys a {@code [config]} table takes. */
 public final class JkConfigLoader {
 
     private JkConfigLoader() {}

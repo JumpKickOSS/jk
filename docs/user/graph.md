@@ -212,7 +212,7 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
 
 - **Extract interface** is a `jk code` verb and an MCP tool card, but jkd's engine does not serve
   it (`internal/refactor/engine.go`, `Available`): it answers that it is not available. No
-  instance method moves through a field or parameter (`jk code move --via` is refused).
+  instance method moves through a field or parameter.
 - **Kotlin, Groovy and Scala** have no syntactic extractor in `internal/graph/extract/syntactic`
   (Go, Java, TS, TSX, JS only): Kotlin's and Groovy's facts come from the classes their compile
   wrote, and an edited file is unread until the next build; Scala has none. A Groovy field another

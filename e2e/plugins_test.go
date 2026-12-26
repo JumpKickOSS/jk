@@ -256,35 +256,6 @@ func TestJavaPluginProtobuf(t *testing.T) {
 	}
 }
 
-// bootPackages are what testdata/javaboot resolves on Spring Boot 4.1.2 (with the JUnit its BOM
-// pins), its packager's tools, and devtools, which a test adds. packs/java/test-seed.sh seeds them.
-var bootPackages = []string{
-	"commons-logging/commons-logging/1.3.6",
-	"io/micrometer/micrometer-commons/1.17.2",
-	"io/micrometer/micrometer-observation/1.17.2",
-	"org/apiguardian/apiguardian-api/1.1.2",
-	"org/jspecify/jspecify/1.0.1",
-	"org/junit/jupiter/junit-jupiter/6.0.3",
-	"org/junit/jupiter/junit-jupiter-api/6.0.3",
-	"org/junit/jupiter/junit-jupiter-engine/6.0.3",
-	"org/junit/jupiter/junit-jupiter-params/6.0.3",
-	"org/junit/platform/junit-platform-commons/6.0.3",
-	"org/junit/platform/junit-platform-engine/6.0.3",
-	"org/junit/platform/junit-platform-launcher/6.0.3",
-	"org/opentest4j/opentest4j/1.3.0",
-	"org/springframework/spring-aop/7.0.10",
-	"org/springframework/spring-beans/7.0.10",
-	"org/springframework/spring-context/7.0.10",
-	"org/springframework/spring-core/7.0.10",
-	"org/springframework/spring-expression/7.0.10",
-	"org/springframework/boot/spring-boot/4.1.2",
-	"org/springframework/boot/spring-boot-autoconfigure/4.1.2",
-	"org/springframework/boot/spring-boot-dependencies/4.1.2",
-	"org/springframework/boot/spring-boot-devtools/4.1.2",
-	"org/springframework/boot/spring-boot-jarmode-tools/4.1.2",
-	"org/springframework/boot/spring-boot-loader/4.1.2",
-}
-
 // springBootEnv is an environment whose stores hold what testdata/javaboot builds from.
 func springBootEnv(t *testing.T) *env {
 	t.Helper()
@@ -296,7 +267,7 @@ func springBootEnv(t *testing.T) *env {
 		t.Skip("the Java pack was assembled without jk's spring-boot plugin")
 	}
 	return javaEnvWith(t, func(dir string) javatest.Stores {
-		s := javatest.Seed(t, dir, bootPackages)
+		s := javatest.Seed(t, dir, javatest.BootPackages)
 		seedComposeStandIn(t, s)
 		seedListings(t, s, nil)
 		return s
@@ -369,6 +340,21 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 	write(t, app, strings.Replace(source, `" param=" + param`, `" compose=" + (App.class.getResource("/compose-stand-in") != null || App.class.getResource("/org/springframework/boot/docker/compose/lifecycle/DockerComposeListener.class") != null)`, 1))
 	if r = e.run(dir, []string{"SPRING_DOCKER_COMPOSE_ENABLED=false"}, filepath.Join(bin, exe("jk")), "run", "--", "ada"); r.code != 0 || !strings.Contains(r.stdout, "hello ada compose=true") {
 		t.Fatalf("jk run with Docker Compose support: %s", r)
+	}
+	write(t, table, plain)
+
+	// Devtools as a development dependency is beside the program jk run starts, and not in the jar.
+	write(t, table, strings.Replace(plain, "[java.application]\n", "[java.application]\njvm-args = [\"-Dspring.devtools.restart.enabled=false\"]\n", 1)+
+		"\n[java.dev-dependencies]\ndevtools = { group = \"org.springframework.boot\", name = \"spring-boot-devtools\" }\n")
+	write(t, app, strings.Replace(source, `" param=" + param`, `" devtools=" + (App.class.getResource("/org/springframework/boot/devtools/restart/Restarter.class") != null)`, 1))
+	if r = e.jk(dir, "run", "--", "ada"); r.code != 0 || !strings.Contains(r.stdout, "hello ada devtools=true") {
+		t.Fatalf("jk run with devtools as a development dependency: %s", r)
+	}
+	if r = e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("jk build with devtools as a development dependency: %s", r)
+	}
+	if b, err := os.ReadFile(jar); err != nil || strings.Contains(string(b), "BOOT-INF/lib/spring-boot-devtools") {
+		t.Errorf("the boot jar ships the development dependency (%v)", err)
 	}
 	write(t, table, plain)
 	write(t, app, source)

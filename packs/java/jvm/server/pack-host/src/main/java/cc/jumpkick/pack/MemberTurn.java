@@ -122,7 +122,9 @@ record MemberTurn(
                         "realm",
                         k.realm(),
                         "mirrors",
-                        Resolutions.mirrors(k.url()));
+                        Resolutions.mirrors(k.url()),
+                        "unavailable",
+                        k.unavailable());
                 if (!files.contains(f)) files.add(f);
                 @SuppressWarnings("unchecked")
                 List<Object> mem = (List<Object>) rp.get("members");

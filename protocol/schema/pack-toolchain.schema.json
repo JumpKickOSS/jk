@@ -52,6 +52,10 @@
       "description": "toolchain/catalog (jkd → pack, request), for a kind whose catalog says fromPack.",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "kind": {
           "$ref": "common.schema.json#/$defs/ToolchainKind"
         },

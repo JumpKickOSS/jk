@@ -156,9 +156,26 @@ public final class Http {
 
     private static final Set<String> DENIED_BY_ENV = Set.copyOf(deniedHosts(ProcessEnv.get(DENY_HOSTS_ENV)));
 
-    /** A client whose requests go through {@link ProxyEnvironment#ambient()}. */
+    /** Sends every request of this process's clients in place of the network ({@link #sendThrough}). */
+    private static volatile @Nullable HttpClient sender;
+
+    /**
+     * From now on, every client {@link #Http()} makes sends over {@code client} instead of the
+     * network: for a process whose requests another one makes under its own logins, proxies and
+     * offline setting (the Java pack's, through jkd). Null: straight to the network again.
+     */
+    public static void sendThrough(@Nullable HttpClient client) {
+        sender = client;
+    }
+
+    /** This process's client: the network through {@link ProxyEnvironment#ambient()}, or what {@link #sendThrough} named. */
     public Http() {
-        this(ProxyEnvironment.ambient(), backoffs());
+        this(sender);
+    }
+
+    /** No retry ladder over a sender: that sender retries. */
+    private Http(@Nullable HttpClient sender) {
+        this(sender == null ? standardClient() : sender, sender == null ? backoffs() : new Duration[0]);
     }
 
     /**
@@ -222,15 +239,6 @@ public final class Http {
      */
     public static Http failFast() {
         return new Http(standardClient(), new Duration[0]);
-    }
-
-    /**
-     * Every request sent over {@code client} instead of the network's: for a process whose
-     * requests another one makes under its own logins, proxies and offline setting (the Java
-     * pack's, through jkd). No retry ladder here: that sender retries.
-     */
-    public static Http over(HttpClient client) {
-        return new Http(client, new Duration[0]);
     }
 
     /** Visible for tests — lets the caller shrink the backoff schedule. */
@@ -665,30 +673,6 @@ public final class Http {
                 null);
     }
 
-    /**
-     * As {@link #post} for a request that is not safe to repeat, such as an upload that creates a
-     * deployment: one attempt, so a 5xx or a reset after the server acted never makes it act twice.
-     * The body is a publisher so an upload can stream from a file rather than the heap.
-     */
-    public HttpResponse<byte[]> postOnce(URI uri, HttpRequest.BodyPublisher body, Map<String, String> headers)
-            throws IOException, InterruptedException {
-        Http once = new Http(
-                client,
-                new Duration[0],
-                centralMirror,
-                cooldown,
-                clock,
-                proxies,
-                deniedHosts,
-                requestTimeout,
-                false,
-                authorization,
-                bodyIdle,
-                bodyLimit,
-                addressGuard);
-        return once.sendWithRetry("POST", uri, postRequest(uri, body, headers), cappedBytes(uri), null);
-    }
-
     private HttpRequest postRequest(URI uri, HttpRequest.BodyPublisher body, Map<String, String> headers)
             throws IOException {
         checkOffline(uri);
@@ -733,11 +717,6 @@ public final class Http {
     public HttpResponse<byte[]> putFile(URI uri, Path file, Map<String, String> headers)
             throws IOException, InterruptedException {
         return put(uri, FileBody.of(file), headers);
-    }
-
-    /** DELETE with caller-supplied headers and the standard retry policy. */
-    public HttpResponse<byte[]> delete(URI uri, Map<String, String> headers) throws IOException, InterruptedException {
-        return sendUpload("DELETE", uri, HttpRequest.BodyPublishers.noBody(), headers);
     }
 
     private HttpResponse<byte[]> sendUpload(
@@ -901,7 +880,8 @@ public final class Http {
                 }
                 lastStatus = status;
                 answered = true;
-            } catch (RedirectRefusedException
+            } catch (OfflineException
+                    | RedirectRefusedException
                     | InFlightRequests.Aborted
                     | CentralMirror.BlockedException
                     | NotOnTheMirrorException
@@ -1018,8 +998,6 @@ public final class Http {
         URI uri = request.uri();
         checkDenied(uri);
         checkAddress(uri);
-        if (RepositorySpec.isCentralHost(uri.getHost()))
-            SessionContext.current().io().centralRequest();
         if (!PhaseTrace.on()) return exchange(request, handler);
         long start = PhaseTrace.start();
         int status = -1;

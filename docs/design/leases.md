@@ -111,7 +111,7 @@ reads it (112); the busiest JVM, the Java compiler, learns nothing.
   charged against the budget, `Demand.Ceiling` is the most the process may grow to and held
   ceilings stay under `Ceiling(budget)` (2 ×, 1.5 × cautious); `Sample` (1012-1065) charges each
   watched process `max(Bytes, tree RSS)` every 2 s (`internal/pipeline/pipeline.go:189`), and
-  records `peak`, which nothing reads. `HeapLease` is the old `Xmx + max(160 MiB, 12 %)`.
+  records `peak`, which nothing reads.
 - **Sizing** (`internal/pack/sizing.go:offerFor`): a worker is offered up to its pool's
   concurrency in slots, sized `defaultBytes + (n−1) × perSlotBytes`, held to `maxBytes`, slots cut
   to fit the pool's budget (`JK_WORKER_MEMORY`), free memory less `max(2 GiB, 10 %)`, and half the

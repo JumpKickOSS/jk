@@ -23,7 +23,12 @@ public final class AwsCredentialChain {
     private final Path awsDir;
 
     public AwsCredentialChain() {
-        this(BuildEnv.ambient(), defaultAwsDir());
+        this(BuildEnv.ambient());
+    }
+
+    /** As above, over {@code env} in the caller's shell's place. */
+    public AwsCredentialChain(Function<String, @Nullable String> env) {
+        this(env, defaultAwsDir());
     }
 
     public AwsCredentialChain(Function<String, @Nullable String> env, Path awsDir) {

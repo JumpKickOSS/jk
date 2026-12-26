@@ -283,8 +283,6 @@ func (c *client) memberForm(ctx context.Context, inv *args.Invocation) (int, boo
 	return 0, false
 }
 
-// formRecord is formRecordAt for inv's start directory, over the project file the client's
-// settings search found (configFor, which the verb's output decision reads anyway, so the climb
 // memberPath is the member inv runs in as the person passes it to -C from where they stand: relative
 // to the working directory when inside it, else its absolute path.
 func (c *client) memberPath(inv *args.Invocation) string {
@@ -297,6 +295,8 @@ func (c *client) memberPath(inv *args.Invocation) string {
 	return dir
 }
 
+// formRecord is formRecordAt for inv's start directory, over the project file the client's
+// settings search found (configFor, which the verb's output decision reads anyway, so the climb
 // is done once per invocation). --config-file and --no-config do not change where the project is.
 func (c *client) formRecord(inv *args.Invocation) formRecord {
 	start := c.startDir(inv)

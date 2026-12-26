@@ -335,7 +335,8 @@ class PomProtobufImportTest {
 
     /**
      * hadoop-common's shape: the {@code compile} execution excludes a proto another generation
-     * covers, while the {@code test-compile} execution's excludes are the test protos' business.
+     * covers, and the {@code test-compile} execution's excludes are the test protos' ({@code
+     * test-exclude}).
      */
     @Test
     void the_compile_executions_excludes_are_the_tables_exclude_list(@TempDir Path tempDir) throws Exception {
@@ -343,6 +344,9 @@ class PomProtobufImportTest {
         Path protoDir = Files.createDirectories(tempDir.resolve("project/src/main/proto"));
         Files.writeString(protoDir.resolve("ProtobufRpcEngine.proto"), "syntax = \"proto3\";\nmessage Rpc {}\n");
         Files.writeString(protoDir.resolve("ProtobufRpcEngine2.proto"), "syntax = \"proto3\";\nmessage Rpc {}\n");
+        Path testDir = Files.createDirectories(tempDir.resolve("project/src/test/proto"));
+        Files.writeString(testDir.resolve("test.proto"), "syntax = \"proto3\";\nmessage T {}\n");
+        Files.writeString(testDir.resolve("test_legacy.proto"), "syntax = \"proto3\";\nmessage T {}\n");
         String plugin = """
                 <plugin>
                   <groupId>org.xolstice.maven.plugins</groupId>
@@ -372,6 +376,7 @@ class PomProtobufImportTest {
         assertThat(protobuf.stringList("exclude"))
                 .as("the compile execution's excludes, not the test-compile execution's")
                 .containsExactly("ProtobufRpcEngine.proto");
+        assertThat(protobuf.stringList("test-exclude")).containsExactly("*legacy.proto");
         assertThat(messages(result)).noneMatch(m -> m.contains("<excludes>"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("exclude = [\"ProtobufRpcEngine.proto\"]");

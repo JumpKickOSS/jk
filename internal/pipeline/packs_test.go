@@ -210,6 +210,10 @@ func TestPackageFetcher(t *testing.T) {
 	if want := "maven:x:a 1.0 (f-1.0.jar) is not on this machine and its pack plans offline: build once with the network to fetch it"; err == nil || err.Error() != want {
 		t.Errorf("no URL: %v, want %q", err, want)
 	}
+	_, err = f.Fetch(ctx, pkg, protocol.PackageFile{Name: "g-1.0.jar", Digest: digestOf([]byte("g")), Unavailable: "repository `corp` is blocked"})
+	if want := "maven:x:a 1.0 (g-1.0.jar) is not on this machine: repository `corp` is blocked"; err == nil || err.Error() != want {
+		t.Errorf("no URL for a reason: %v, want %q", err, want)
+	}
 	if hits.Load() != before {
 		t.Errorf("a file with no URL made %d requests", hits.Load()-before)
 	}
@@ -389,6 +393,9 @@ func TestPackIDCollisions(t *testing.T) {
 	_, err := New(Config{Home: filepath.Join(root, "home"), Packs: []string{first}, InProcess: []InProcessPack{fakeInProcess("acme")}})
 	if err == nil || !strings.Contains(err.Error(), `named "acme"`) || !strings.Contains(err.Error(), filepath.Join(first, "acme")) {
 		t.Fatalf("an on-disk pack named as a built-in one: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(root, "home", "state", "tmp", "*")); len(left) > 0 {
+		t.Errorf("a pipeline that did not open left %v", left)
 	}
 	p, err := New(Config{Home: filepath.Join(root, "home2"), Packs: []string{first, second}})
 	if err != nil {

@@ -43,7 +43,8 @@ class ModuleLayoutPluginsTest {
                         tmp.resolve("missing"),
                         tmp.resolve("shared-tests/java"),
                         tmp.resolve("one/Parser.java"),
-                        tmp.resolve("fixtures/java"));
+                        tmp.resolve("fixtures/java"),
+                        tmp.resolve("fixtures/resources"));
     }
 
     /** A build-logic task keys on each input once: the layout's trees, then the declared roots outside them. */

@@ -20,8 +20,8 @@
 //   - [RegionPainter] repaints a live region in place, writing only the cells that changed.
 //
 // Which output mode a stream gets (ANSI, plain, JSONL) is decided elsewhere; this package supplies
-// the facts that decision needs ([StdoutIsTTY], [StderrIsTTY], [ControllingIsTTY],
-// [DetectColorDepth], [CurrentSize]) and the primitives it renders with.
+// the facts that decision needs ([StderrIsTTY], [DetectColorDepth], [CurrentSize]) and the primitives
+// it renders with.
 //
 // [Memory] is an in-memory session for tests, and the vtscreen sub-package is a small virtual
 // terminal that turns written bytes back into the cells a person would see.

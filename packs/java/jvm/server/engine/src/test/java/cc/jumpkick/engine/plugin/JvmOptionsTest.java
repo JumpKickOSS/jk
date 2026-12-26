@@ -5,24 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import cc.jumpkick.config.AvailableCpus;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.PluginTuning;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.host.HostProcessors;
 import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PreferIpv4;
-import cc.jumpkick.host.Processes;
-import com.sun.management.OperatingSystemMXBean;
-import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -46,175 +38,36 @@ class JvmOptionsTest {
         List<String> out = new ArrayList<>(List.of("-XX:MaxMetaspaceSize=256m"));
         if (namedCollector) out.add("-XX:ActiveProcessorCount=" + cores(concurrency));
         out.addAll(List.of("-Xss512k", PreferIpv4.JVM_FLAG));
-        if (TMPDIR != null) out.add(TMPDIR);
+        out.add(TMPDIR);
         out.add("-XX:+ExitOnOutOfMemoryError");
         return out;
     }
 
-    /** jk's own forks keep their temporary files on disk ({@link HostTemp}); null off Linux. */
-    private static final @Nullable String TMPDIR = HostTemp.jvmFlag();
-
-    private static boolean collectorFlag(String flag) {
-        return flag.startsWith("-XX:+Use") && flag.endsWith("GC");
-    }
+    /** jk's own forks keep their temporary files where this JVM does ({@link HostTemp}). */
+    private static final String TMPDIR = HostTemp.jvmFlag();
 
     @Test
-    void default_flags_are_50_percent_and_the_jvms_own_collector() {
-        // No -XX:+Use*GC and no dedup by default: workers ride the JVM's default collector
-        // (G1 on server-class machines) — see the DEFAULT_GC javadoc for why ZGC was abandoned.
-        List<String> expected = new ArrayList<>(List.of("-XX:MaxRAMPercentage=50"));
-        expected.addAll(hardening(1, false));
+    void default_flags_are_50_percent_and_the_parallel_collector() {
+        List<String> expected = new ArrayList<>(List.of("-XX:MaxRAMPercentage=50", "-XX:+UseParallelGC"));
+        expected.addAll(hardening(1, true));
         assertThat(JvmOptions.flags(PluginTuning.NONE, 1)).containsExactlyElementsOf(expected);
-    }
-
-    @Test
-    void suite_flags_keep_the_platform_thread_stack_metaspace_and_out_of_memory_handling() {
-        // Test suites run on the JVM's default stack, metaspace and IP stacks, as Surefire's and
-        // Gradle's forks do; the batch reserve, the metaspace cap, the IPv4 preference and
-        // exit-on-OOM are for compilers and plugin tools. A test may provoke an OutOfMemoryError
-        // and catch it.
-        List<String> suite = JvmOptions.suiteFlags(1, List.of());
-        assertThat(suite)
-                .noneMatch(f -> f.startsWith("-Xss"))
-                .noneMatch(f -> f.startsWith("-XX:MaxMetaspaceSize"))
-                .noneMatch(f -> f.contains("OnOutOfMemoryError"));
-        List<String> expected = new ArrayList<>(JvmOptions.workerFlags(1));
-        expected.remove("-Xss512k");
-        expected.remove("-XX:MaxMetaspaceSize=256m");
-        expected.remove("-XX:+ExitOnOutOfMemoryError");
-        expected.remove(PreferIpv4.JVM_FLAG);
-        if (TMPDIR != null) expected.remove(TMPDIR);
-        assertThat(suite).containsExactlyElementsOf(expected);
-    }
-
-    @Test
-    void a_suite_jvm_survives_a_caught_out_of_memory_error_and_a_batch_worker_exits_on_it(@TempDir Path dir)
-            throws Exception {
-        Path program = dir.resolve("CatchesOom.java");
-        Files.writeString(program, """
-                public class CatchesOom {
-                    public static void main(String[] args) {
-                        try {
-                            long[] huge = new long[Integer.MAX_VALUE];
-                            System.exit(huge.length == 0 ? 1 : 2);
-                        } catch (OutOfMemoryError e) {
-                            System.exit(0);
-                        }
-                    }
-                }
-                """);
-        assertThat(fork(JvmOptions.suiteFlags(1, List.of()), program)).isZero();
-        assertThat(fork(JvmOptions.workerFlags(1), program)).isEqualTo(WorkerFate.EXIT_ON_OUT_OF_MEMORY);
-    }
-
-    private static int fork(List<String> flags, Path program) throws Exception {
-        List<String> command = new ArrayList<>();
-        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-        command.addAll(flags);
-        command.add(program.toString());
-        Process process = new ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .start();
-        return process.waitFor();
     }
 
     @Test
     void a_batch_fork_with_the_jvm_default_collector_gets_no_cpu_share() {
         // ActiveProcessorCount=1 makes HotSpot pick SerialGC, so a share on a fork whose collector
         // jk leaves to the JVM would choose its GC. A named collector, jk's or the user's, keeps it.
-        assertThat(JvmOptions.flags(PluginTuning.NONE, 64)).noneMatch(f -> f.startsWith("-XX:ActiveProcessorCount"));
+        PluginTuning jvmDefault = new PluginTuning(null, "default", null, List.of());
+        assertThat(JvmOptions.flags(jvmDefault, 64)).noneMatch(f -> f.startsWith("-XX:ActiveProcessorCount"));
         assertThat(JvmOptions.batchFlags(64)).contains("-XX:+UseParallelGC", "-XX:ActiveProcessorCount=" + cores(64));
-        PluginTuning userGc = new PluginTuning(null, null, null, List.of("-XX:+UseShenandoahGC"));
+        PluginTuning userGc = new PluginTuning(null, "default", null, List.of("-XX:+UseShenandoahGC"));
         assertThat(JvmOptions.flags(userGc, 64)).contains("-XX:ActiveProcessorCount=" + cores(64));
-    }
-
-    @Test
-    void a_suite_jvm_names_no_collector_and_no_cpu_share_whatever_the_jvm_table_says() {
-        try {
-            installTuning(new PluginTuning(null, "parallel", true, List.of()));
-            assertThat(JvmOptions.suiteFlags(8, List.of()))
-                    .noneMatch(JvmOptionsTest::collectorFlag)
-                    .noneMatch(f -> f.startsWith("-XX:ActiveProcessorCount"))
-                    .noneMatch(f -> f.equals("-XX:+UseStringDeduplication"));
-            HeapPlan.Plan plan = new HeapPlan.Plan(8, 64L << 20, 512L << 20, 800L << 20, null);
-            PluginTuning zgc = new PluginTuning(null, "zgc", true, List.of());
-            assertThat(JvmOptions.suiteAbsoluteFlags(plan, zgc, List.of()))
-                    .containsExactly("-Xms64m", "-Xmx800m", "-XX:SoftMaxHeapSize=512m");
-        } finally {
-            SessionContext.reset();
-        }
-    }
-
-    /**
-     * A test JVM keeps both IP stacks, as Surefire's and Gradle's do: under {@code
-     * java.net.preferIPv4Stack} a Micronaut test's call to the {@code HOSTNAME} the shell exports
-     * never connected where that name resolves to IPv6 alone. jk's batch forks keep the preference,
-     * and the module's own flag still reaches its test JVM.
-     */
-    @Test
-    void a_suite_jvm_keeps_both_ip_stacks_and_a_batch_fork_prefers_ipv4() {
-        HeapPlan.Plan plan = new HeapPlan.Plan(2, 64L << 20, 512L << 20, 800L << 20, null);
-        assertThat(JvmOptions.suiteFlags(2, List.of())).noneMatch(f -> f.contains(PreferIpv4.PROPERTY));
-        assertThat(JvmOptions.suiteAbsoluteFlags(plan, PluginTuning.NONE, List.of()))
-                .noneMatch(f -> f.contains(PreferIpv4.PROPERTY));
-        assertThat(JvmOptions.flags(PluginTuning.NONE, 2)).contains(PreferIpv4.JVM_FLAG);
-        assertThat(JvmOptions.batchFlags(2)).contains(PreferIpv4.JVM_FLAG);
-        PluginTuning own = new PluginTuning(null, null, null, List.of(PreferIpv4.JVM_FLAG));
-        assertThat(JvmOptions.suiteAbsoluteFlags(plan, own, List.of()))
-                .as("the module's [java.jvm] args still pass")
-                .containsOnlyOnce(PreferIpv4.JVM_FLAG);
-    }
-
-    @Test
-    void a_suite_jvm_whose_test_jvm_args_pin_a_heap_gets_no_heap_flag_from_jk() {
-        HeapPlan.Plan plan = new HeapPlan.Plan(1, 64L << 20, 512L << 20, 521L << 20, null);
-        for (String pin : List.of("-Xmx6g", "-XX:MaxHeapSize=6g", "-XX:MaxRAMPercentage=40", "-Xms1g")) {
-            assertThat(JvmOptions.suiteAbsoluteFlags(plan, PluginTuning.NONE, List.of(pin)))
-                    .as(pin)
-                    .isEmpty();
-            assertThat(JvmOptions.suiteFlags(1, List.of("-ea", pin))).as(pin).noneMatch(JvmOptions::pinsHeap);
-        }
-        assertThat(JvmOptions.suiteAbsoluteFlags(plan, PluginTuning.NONE, List.of("-Dprobe=1")))
-                .contains("-Xms64m", "-Xmx521m", "-XX:SoftMaxHeapSize=512m");
     }
 
     @Test
     void a_heap_pinned_in_the_jvm_table_args_leaves_out_the_ram_percentage() {
         PluginTuning pinned = new PluginTuning(null, null, null, List.of("-Xmx2g"));
         assertThat(JvmOptions.flags(pinned, 1)).noneMatch(f -> f.startsWith("-XX:MaxRAMPercentage"));
-    }
-
-    /**
-     * A suite JVM forked with jk's planned flags runs the JVM's own default collector: G1 on a host
-     * with at least two CPUs and the memory HotSpot calls server-class.
-     */
-    @Test
-    @Tag("integration")
-    void a_forked_suite_jvm_runs_g1(@TempDir Path dir) throws Exception {
-        // This JVM's own count may be pinned by whoever forked it; the child sees the host and its quota.
-        int quota = AvailableCpus.quota();
-        int cpus = quota > 0 ? Math.min(quota, HostProcessors.count()) : HostProcessors.count();
-        assumeTrue(cpus >= 2, "HotSpot picks SerialGC on one CPU");
-        long total = ((OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean()).getTotalMemorySize();
-        assumeTrue(total >= 2L << 30, "HotSpot picks SerialGC below about 1.8 GiB");
-        Path program = dir.resolve("NamesCollectors.java");
-        Files.writeString(program, """
-                import java.lang.management.ManagementFactory;
-                public class NamesCollectors {
-                    public static void main(String[] args) {
-                        for (var gc : ManagementFactory.getGarbageCollectorMXBeans()) System.out.println(gc.getName());
-                    }
-                }
-                """);
-        List<String> command = new ArrayList<>();
-        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-        command.addAll(JvmOptions.suiteFlags(4, List.of()));
-        command.add(program.toString());
-        Processes.Captured run = Processes.capture(command, Duration.ofMinutes(1));
-        String out = run.output();
-        assertThat(run.exit()).as(out).isZero();
-        assertThat(out).contains("G1 Young Generation");
     }
 
     @Test
@@ -279,31 +132,15 @@ class JvmOptionsTest {
                         "-XX:+CrashOnOutOfMemoryError");
     }
 
-    @org.junit.jupiter.api.BeforeEach
-    void resetSharedPlan() {
-        // Earlier tests in this JVM run real plans whose test step may size the shared heap
-        // plan (JvmOptions.planAndApply); these assertions compare against unplanned defaults.
-        JvmOptions.resetSharedPlanForTests();
-    }
-
-    @Test
-    void batch_flags_default_to_parallel_gc_but_worker_flags_do_not() {
-        // jk-owned batch forks (compilers, plugin tools) pin the throughput collector; test
-        // workers ride the JVM's own default so user code sees the GC every other runner gives it.
-        assertThat(JvmOptions.batchFlags(1)).contains("-XX:+UseParallelGC");
-        assertThat(JvmOptions.workerFlags(1)).noneMatch(f -> f.startsWith("-XX:+Use") && f.endsWith("GC"));
-    }
-
     @Test
     void batch_flags_acknowledge_jep498_unsafe_memory_access() {
         // Compilers host Lombok / KSP and friends; without allow, HotSpot dumps a four-line
-        // terminal-deprecation banner on every compile. Test workers stay strict (user code).
+        // terminal-deprecation banner on every compile.
         // Flag only exists on JDK 23+ — gate by host feature so older pins do not abort.
         assumeTrue(
                 Runtime.version().feature() >= JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_MIN_FEATURE,
                 "running JDK must be ≥ 23 for the default overload to emit the flag");
         assertThat(JvmOptions.batchFlags(1)).contains(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
-        assertThat(JvmOptions.workerFlags(1)).doesNotContain(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
     }
 
     @Test
@@ -337,25 +174,11 @@ class JvmOptionsTest {
             installTuning(new PluginTuning(80.0, "g1", false, List.of()));
             List<String> expected = new ArrayList<>(List.of("-XX:MaxRAMPercentage=80", "-XX:+UseG1GC"));
             expected.addAll(hardening(1, true));
-            assertThat(JvmOptions.workerFlags(1)).containsExactlyElementsOf(expected);
+            assertThat(JvmOptions.batchFlags(1, 17)).containsExactlyElementsOf(expected);
             // Concurrency still divides the resolved cap.
-            assertThat(JvmOptions.workerFlags(4)).contains("-XX:MaxRAMPercentage=20");
+            assertThat(JvmOptions.batchFlags(4, 17)).contains("-XX:MaxRAMPercentage=20");
         } finally {
             SessionContext.reset(); // don't leak into other tests
-        }
-    }
-
-    @Test
-    void auto_heap_disabled_when_user_pins_a_heap_flag() {
-        try {
-            installTuning(new PluginTuning(null, null, null, List.of("-Xmx2g")));
-            assertThat(JvmOptions.autoHeapEnabled()).isFalse();
-            installTuning(new PluginTuning(50.0, null, null, List.of()));
-            assertThat(JvmOptions.autoHeapEnabled()).isFalse();
-            installTuning(PluginTuning.NONE);
-            assertThat(JvmOptions.autoHeapEnabled()).isTrue();
-        } finally {
-            SessionContext.reset();
         }
     }
 

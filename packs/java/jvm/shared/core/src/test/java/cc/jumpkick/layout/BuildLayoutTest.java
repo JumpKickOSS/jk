@@ -60,7 +60,6 @@ class BuildLayoutTest {
         assertThat(layout.generatedSourcesDir("annotations", "fixtures"))
                 .isEqualTo(dir.resolve("target/generated-sources/annotations-fixtures"));
         assertThat(layout.jacocoExec()).isEqualTo(dir.resolve("target/jacoco.exec"));
-        assertThat(layout.jacocoReportDir()).isEqualTo(dir.resolve("target/site/jacoco"));
     }
 
     /** Every build but a release names its artifacts -SNAPSHOT, whichever manifest view it reads. */

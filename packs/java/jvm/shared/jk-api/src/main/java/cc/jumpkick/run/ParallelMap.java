@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * A function over a list on {@link JkThreads#cpu()}, results in input order. The caller takes items
  * too, and the helpers it hands to the pool carry its {@link ContextPropagator carried values}, so
- * the work sees the caller's request and step whichever thread runs it. Short lists stay on the
+ * the work sees the caller's request whichever thread runs it. Short lists stay on the
  * calling thread, where a fan-out costs more than it saves.
  */
 public final class ParallelMap {
@@ -23,12 +23,6 @@ public final class ParallelMap {
     @FunctionalInterface
     public interface Fn<T, R extends @Nullable Object, X extends Exception> {
         R apply(T t) throws X;
-    }
-
-    /** An action on one item that may throw {@code X}. */
-    @FunctionalInterface
-    public interface Action<T, X extends Exception> {
-        void accept(T t) throws X;
     }
 
     private ParallelMap() {}
@@ -57,14 +51,6 @@ public final class ParallelMap {
         @SuppressWarnings("unchecked")
         List<R> results = (List<R>) Collections.unmodifiableList(Arrays.asList(out));
         return results;
-    }
-
-    /** {@code action} on every item, fanned out once there are {@code threshold} of them. */
-    public static <T, X extends Exception> void forEach(List<T> items, int threshold, Action<T, X> action) throws X {
-        map(items, threshold, t -> {
-            action.accept(t);
-            return null;
-        });
     }
 
     /**

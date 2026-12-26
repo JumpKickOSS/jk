@@ -50,7 +50,8 @@ class LibraryRegistryTest {
                 String method,
                 @Nullable String bodyPath,
                 @Nullable String contentType,
-                @Nullable String ifNoneMatch)
+                @Nullable String ifNoneMatch,
+                Map<String, String> signed)
                 throws IOException {
             held.add(ifNoneMatch);
             if (ifNoneMatch != null && ifNoneMatch.equals(etag)) return J.obj("notModified", true, "etag", etag);

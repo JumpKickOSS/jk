@@ -97,11 +97,11 @@ func badHost(desc protocol.Descriptor, actions []protocol.Action, answerUnknown 
 		mux.Register("plan/actions", rpc.Typed(func(context.Context, protocol.PlanParams) (protocol.PlanResult, error) {
 			return protocol.PlanResult{Actions: actions}, nil
 		}))
-		mux.RegisterFunc("pack/shutdown", func(_ context.Context, req *rpc.Request) (any, error) {
+		mux.Register("pack/shutdown", rpc.HandlerFunc(func(_ context.Context, req *rpc.Request) (any, error) {
 			c := req.Conn()
 			go func() { _ = c.Shutdown(context.Background()) }()
 			return struct{}{}, nil
-		})
+		}))
 		if answerUnknown {
 			mux.Fallback(rpc.HandlerFunc(func(context.Context, *rpc.Request) (any, error) { return struct{}{}, nil }))
 		}

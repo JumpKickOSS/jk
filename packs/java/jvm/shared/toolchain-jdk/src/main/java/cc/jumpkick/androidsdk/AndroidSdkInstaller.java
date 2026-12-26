@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.androidsdk;
 
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
@@ -9,7 +8,6 @@ import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.task.TransferBoard;
 import cc.jumpkick.util.PoolUse;
 import java.io.IOException;
 import java.io.InputStream;
@@ -141,7 +139,7 @@ public final class AndroidSdkInstaller {
         Path target = Files.createTempFile(downloads, "jk-sdk-", ".zip");
         boolean whole = false;
         try {
-            download(URI.create(AndroidRepoFeed.REPOSITORY_BASE + archive.url()), archive, componentPath, target);
+            download(URI.create(AndroidRepoFeed.REPOSITORY_BASE + archive.url()), archive, target);
             whole = true;
             return target;
         } finally {
@@ -150,7 +148,7 @@ public final class AndroidSdkInstaller {
         }
     }
 
-    private void download(URI uri, AndroidRepoFeed.Archive archive, String componentPath, Path target)
+    private void download(URI uri, AndroidRepoFeed.Archive archive, Path target)
             throws IOException, InterruptedException {
         HttpResponse<InputStream> response = http.getStream(uri);
         if (response.statusCode() != 200) {
@@ -160,42 +158,14 @@ public final class AndroidSdkInstaller {
             throw new IOException("Android SDK download " + uri + " returned " + response.statusCode());
         }
         MessageDigest sha1 = Hashing.newDigest("SHA-1");
-        receive(response.body(), Http.declaredLength(response), archive, componentPath, sha1, target);
+        try (DigestInputStream in = new DigestInputStream(response.body(), sha1);
+                OutputStream out = Files.newOutputStream(target)) {
+            in.transferTo(out);
+        }
         String actual = Hashing.hex(sha1.digest());
         if (!actual.equalsIgnoreCase(archive.sha1())) {
             throw new IOException("Android SDK download " + uri + " checksum mismatch: expected " + archive.sha1()
                     + ", got " + actual);
-        }
-    }
-
-    /**
-     * Stream {@code body} into {@code target} through {@code sha1}, reporting it to the run's {@link
-     * TransferBoard} so the archive shows beside every other download of the run. The feed states
-     * each archive's size, which stands in when the server declared no length ({@code declared} is
-     * {@code -1}).
-     */
-    static void receive(
-            InputStream body,
-            long declared,
-            AndroidRepoFeed.Archive archive,
-            String componentPath,
-            MessageDigest sha1,
-            Path target)
-            throws IOException {
-        try (DigestInputStream in = new DigestInputStream(body, sha1);
-                OutputStream out = Files.newOutputStream(target);
-                TransferBoard.Transfer transfer =
-                        SessionContext.current().io().transfers().open("Android SDK " + componentPath)) {
-            transfer.started(declared >= 0 ? declared : archive.size() > 0 ? archive.size() : -1L);
-            byte[] buf = new byte[64 * 1024];
-            long read = 0;
-            for (int n; (n = in.read(buf)) >= 0; ) {
-                if (n == 0) continue;
-                out.write(buf, 0, n);
-                read += n;
-                transfer.advanced(read);
-            }
-            transfer.finished();
         }
     }
 

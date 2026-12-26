@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 class KeyProbesTest {
 
     @Test
-    void the_describe_line_carries_the_probe_and_a_step_without_one_has_none() {
+    void the_describe_line_carries_the_probe() {
         PluginDeclarations decls = PluginDeclarations.decode(
                 List.of(
                         "{\"t\":\"task\",\"name\":\"generate-jooq\",\"inputs\":[\"config\"],\"outputs\":[\"generated/jooq\"],"
@@ -32,7 +32,5 @@ class KeyProbesTest {
                         List.of("--schema-digest", "--jdbc-url", "jdbc:h2:mem:x"),
                         Map.of("JOOQ_JDBC_PASSWORD", "jdbc-password")));
         assertThat(decls.steps().get(1).keyProbe()).isNull();
-        assertThat(PlannerPlugin.cachedForecast(decls.steps().get(0)).text()).contains("probed when the step runs");
-        assertThat(PlannerPlugin.cachedForecast(decls.steps().get(1)).text()).isEmpty();
     }
 }

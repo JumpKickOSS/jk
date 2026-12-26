@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
  * "25.0.4.1"}) or a floor within one major ({@code ">=25.0.5"}); {@code required} (default false)
  * binds them for the build and the cache, where by default they are a suggestion. "Any JDK at or
  * above a level" is what {@code [java] version = N} means, so a range across majors is refused here.
+ * {@code [java.native]}'s {@code graal} is a table of the same shape: the GraalVM of the image.
  */
 public final class JdkTable {
 
@@ -28,16 +29,22 @@ public final class JdkTable {
      *     without {@code required} (a floor that binds nothing says nothing)
      */
     public static ToolchainSpec spec(@Nullable String vendor, @Nullable String version, boolean required) {
+        return spec("java.jdk", vendor, version, required);
+    }
+
+    /** {@link #spec(String, String, boolean)} of the table at {@code label}, which its errors name. */
+    public static ToolchainSpec spec(
+            String label, @Nullable String vendor, @Nullable String version, boolean required) {
         String v = version == null ? "" : version.strip().replace(" ", "");
         String ven = vendor == null ? "" : vendor.strip().toLowerCase(Locale.ROOT);
         if (!ven.isEmpty() && Character.isDigit(ven.charAt(0))) {
             throw new IllegalArgumentException(
-                    "java.jdk.vendor = \"" + vendor + "\" must name a vendor, not a version");
+                    label + ".vendor = \"" + vendor + "\" must name a vendor, not a version");
         }
-        if (!v.isEmpty() && major(v) <= 0) throw badVersion(v);
+        if (!v.isEmpty() && major(v) <= 0) throw badVersion(label, v);
         boolean floor = v.startsWith(">=");
         if (floor && !required) {
-            throw new IllegalArgumentException("java.jdk.version = \"" + v + "\" is a patch floor, which only binds:"
+            throw new IllegalArgumentException(label + ".version = \"" + v + "\" is a patch floor, which only binds:"
                     + " add required = true, or write version = \"" + major(v) + "\" for a suggestion");
         }
         if (required) return new ToolchainSpec("", "", ven, v);
@@ -112,15 +119,15 @@ public final class JdkTable {
         return Integer.parseInt(v.contains(".") ? v.substring(0, v.indexOf('.')) : v);
     }
 
-    private static IllegalArgumentException badVersion(String v) {
+    private static IllegalArgumentException badVersion(String label, String v) {
         if (v.contains(",") || v.contains("<") || v.contains("[") || v.contains("(") || v.matches(">=\\s*\\d+")) {
             return new IllegalArgumentException(
-                    "java.jdk.version = \"" + v + "\" spans Java majors: \"any JDK at or above a"
+                    label + ".version = \"" + v + "\" spans Java majors: \"any JDK at or above a"
                             + " level\" is what [java] version = N means, and cache hits across majors are [cache] jdk-match = \"level\";"
-                            + " jdk.version is a major (\"21\"), an exact build (\"25.0.4.1\") or a floor within one major"
+                            + " the version is a major (\"21\"), an exact build (\"25.0.4.1\") or a floor within one major"
                             + " (\">=25.0.5\")");
         }
-        return new IllegalArgumentException("java.jdk.version = \"" + v + "\" must be a major (\"21\"), an exact build"
+        return new IllegalArgumentException(label + ".version = \"" + v + "\" must be a major (\"21\"), an exact build"
                 + " (\"25.0.4.1\") or a floor within one major (\">=25.0.5\")");
     }
 
@@ -138,23 +145,23 @@ public final class JdkTable {
         }
         boolean required =
                 !spec.requiredVendor().isEmpty() || !spec.requiredVersion().isEmpty();
-        return render(spec.vendor(), spec.version(), required);
+        return render("jdk", spec.vendor(), spec.version(), required);
     }
 
-    /** The table a parsed {@link ToolchainSpec} came from; null for {@link ToolchainSpec#NONE}. */
-    public static @Nullable String render(ToolchainSpec spec) {
+    /** The table a parsed {@link ToolchainSpec} came from, written as {@code key}; null for {@link ToolchainSpec#NONE}. */
+    public static @Nullable String render(String key, ToolchainSpec spec) {
         if (spec.isEmpty()) return null;
         boolean required =
                 !spec.requiredVendor().isEmpty() || !spec.requiredVersion().isEmpty();
-        return render(spec.vendor(), spec.version(), required);
+        return render(key, spec.vendor(), spec.version(), required);
     }
 
-    /** {@code jdk = { vendor = "…", version = "…", required = true }}, each part only when given. */
-    public static String render(@Nullable String vendor, @Nullable String version, boolean required) {
+    /** {@code key = { vendor = "…", version = "…", required = true }}, each part only when given. */
+    private static String render(String key, @Nullable String vendor, @Nullable String version, boolean required) {
         List<String> parts = new ArrayList<>();
         if (vendor != null && !vendor.isBlank()) parts.add("vendor = \"" + vendor + "\"");
         if (version != null && !version.isBlank()) parts.add("version = \"" + version + "\"");
         if (required) parts.add("required = true");
-        return "jdk = { " + String.join(", ", parts) + " }";
+        return key + " = { " + String.join(", ", parts) + " }";
     }
 }

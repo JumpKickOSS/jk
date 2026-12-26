@@ -4,7 +4,6 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.config.StampedMemo;
-import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
@@ -27,12 +26,12 @@ import cc.jumpkick.runtime.LockClosures;
 import cc.jumpkick.runtime.PluginBuild;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
+import cc.jumpkick.task.FileHashMemo;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -323,6 +322,7 @@ final class Plugins {
             List<Object> actions,
             List<Object> compileInputs,
             List<Object> testCompileInputs,
+            List<Object> testSourceDirs,
             List<Object> testJvmInputs,
             StepJvmArgs.Tools testJvmTools,
             boolean oneTestJvm,
@@ -331,6 +331,7 @@ final class Plugins {
             List<String> nativeOnly,
             List<String> errors) {
         static final Planned NONE = new Planned(
+                List.of(),
                 List.of(),
                 List.of(),
                 List.of(),
@@ -399,6 +400,7 @@ final class Plugins {
         List<Object> actions = new ArrayList<>();
         List<Object> compileIns = new ArrayList<>();
         List<Object> testCompileIns = new ArrayList<>();
+        List<Object> testSourceDirs = new ArrayList<>();
         List<Object> testJvmIns = new ArrayList<>();
         StepJvmArgs.Tools testJvmTools = new StepJvmArgs.Tools();
         boolean oneTestJvm = false;
@@ -474,7 +476,7 @@ final class Plugins {
                 try {
                     extras = stepTools(tools, m, b, id, step, r.lock(), repos, picked, keyed);
                     probe = KeyProbes.plan(
-                            m, id, a.config().env(), code, step, extras, in.ins(), toolchain, forkHome, packCode);
+                            m, id, a.config(), code, step, extras, in.ins(), toolchain, forkHome, packCode);
                 } catch (IOException | RuntimeException e) {
                     errors.add("[" + a.manifest().path() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
@@ -514,6 +516,7 @@ final class Plugins {
                 for (String rel : step.contributesTestSources()) {
                     testCompileIns.add(
                             J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
+                    testSourceDirs.add(outputPath(step, rel));
                 }
             }
         }
@@ -521,6 +524,7 @@ final class Plugins {
                 actions,
                 compileIns,
                 testCompileIns,
+                testSourceDirs,
                 testJvmIns,
                 testJvmTools,
                 oneTestJvm,
@@ -890,7 +894,7 @@ final class Plugins {
         String id = a.manifest().id();
         List<Object> outs = new ArrayList<>();
         for (String out : step.outputs()) {
-            outs.add(J.obj("name", outputName(out), "path", "plugin/" + step.name() + "/" + out, "kind", "dir"));
+            outs.add(J.obj("name", outputName(out), "path", outputPath(step, out), "kind", "dir"));
         }
         // A step's findings (a check's every one) go to a report jkd reads after the run and on a
         // cache hit, as a compile's do, so a warning below the step's threshold is said again.
@@ -927,7 +931,9 @@ final class Plugins {
                 "entries",
                 in.entries().isEmpty() ? null : in.entries(),
                 "repositories",
-                in.repositories().isEmpty() ? null : in.repositories());
+                in.repositories().isEmpty() ? null : in.repositories(),
+                StepSecrets.SPEC,
+                StepSecrets.named(a.config()));
         if (more != null) spec.putAll(more);
         return J.obj(
                 "id",
@@ -958,9 +964,14 @@ final class Plugins {
                                 "tools",
                                 String.join("\n", keyed),
                                 "more",
-                                more == null ? null : MiniJson.write(more)),
+                                more == null ? null : MiniJson.write(more),
+                                StepSecrets.SPEC,
+                                StepSecrets.keyed(a.config())),
                         "spec",
                         a.config().env()),
+                // The worker reads the secrets the step names from it.
+                "jobEnv",
+                a.config().secrets().isEmpty() ? null : true,
                 "cost",
                 J.obj("childBytes", STEP_CHILD_BYTES),
                 "reports",
@@ -1035,6 +1046,11 @@ final class Plugins {
         return null;
     }
 
+    /** Where a step's output lies below the member's outputs. */
+    private static String outputPath(TaskDecl step, String rel) {
+        return "plugin/" + step.name() + "/" + rel;
+    }
+
     /** An output's action-output name: its path with {@code /} spelled {@code -}. */
     static String outputName(String rel) {
         return rel.replace('/', '-').replace('\\', '-');
@@ -1091,27 +1107,21 @@ final class Plugins {
         return out;
     }
 
-    /**
-     * By path and, for a file, its stamp: a jar replaced in place is another tool. A directory's
-     * stamp says nothing (each use touches it), and its content is what its name says it is.
-     */
-    private static final StampedMemo<Path, Object, String> TOOL_DIGESTS = StampedMemo.bounded(4_096);
+    /** By path alone: a directory's stamp says nothing (each use touches it), and its name says its content. */
+    private static final StampedMemo<Path, String, String> DIRECTORY_DIGESTS = StampedMemo.bounded(4_096);
 
     /** A fetched tool by content: a file's sha256, a directory's (a closure, an unpacked archive) tree. */
     static String toolDigest(Path p) throws IOException {
-        boolean dir = Files.isDirectory(p);
-        FileStamp stamp = dir ? null : FileStamp.of(p);
-        if (!dir && stamp == null) throw new NoSuchFileException(p.toString());
+        if (!Files.isDirectory(p)) return FileHashMemo.contentHash(p);
         try {
-            return TOOL_DIGESTS.get(p, dir ? "directory" : stamp, () -> readToolDigest(p, dir));
+            return DIRECTORY_DIGESTS.get(p, "directory", () -> directoryDigest(p));
         } catch (UncheckedIOException e) {
             throw e.getCause();
         }
     }
 
-    private static String readToolDigest(Path p, boolean dir) {
+    private static String directoryDigest(Path p) {
         try {
-            if (!dir) return Hashing.sha256Hex(p);
             Set<String> lines = new TreeSet<>();
             PathUtil.forEachRegularFile(
                     p, (f, attrs) -> lines.add(p.relativize(f).toString().replace('\\', '/') + "=" + attrs.size()));

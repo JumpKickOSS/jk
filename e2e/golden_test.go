@@ -46,7 +46,6 @@ var (
 	modeQuiet = outMode{name: "plain -q", args: []string{"--no-ansi", "-q"}}
 	modeJSONL = outMode{name: "jsonl", args: []string{"-O", "jsonl"}}
 	modePipe  = outMode{name: "pipe"} // no flag: a pipe is plain
-	allModes  = []outMode{modeANSI, modePlain, modeJSONL}
 	// humanModes are the modes a golden pins: a person's, at a terminal and in plain output.
 	humanModes = []outMode{modeANSI, modePlain}
 )

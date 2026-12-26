@@ -131,6 +131,14 @@ class JavaTableTest {
                         "[java]\ngroup = \"g\"\n[workspace]\nmodules = [\"a\"]\n",
                         "[workspace] unknown key `modules`",
                         4),
+                Arguments.of(
+                        "[java.dependencies]\nlib = { git = \"https://example.com/l.git\", tag = \"v1\", submodules = true }\n",
+                        "java.dependencies.lib unknown key `submodules`",
+                        2),
+                Arguments.of(
+                        "[java]\ngroup = \"g\"\n[profiles.ci.java]\njvm-arg = [\"-ea\"]\n",
+                        "[profiles.ci.java] unknown key `jvm-arg` (did you mean `jvm-args`?)",
+                        4),
                 Arguments.of("java = 25\n", "`java` must be a table", 1));
     }
 

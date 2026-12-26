@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.util;
 
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
@@ -118,6 +119,12 @@ public final class TestHomes {
     /** {@code <slot>/.holds/<pid>-<n>}, body {@code <pid> <start epoch millis>}: one per live launch. */
     private static final String HOLDS = ".holds";
 
+    /** {@code <root>/.lock}: held while a hold is taken and while an unheld slot is renamed away. */
+    private static final String LOCK = ".lock";
+
+    /** In the name of a slot taken away and not yet deleted. */
+    private static final String GONE = ".gone-";
+
     /** A launch this soon after a pass that found nothing to reap, under the cap, skips its own. */
     static final long REAP_EVERY_MILLIS = 10L * 60 * 1000;
 
@@ -167,17 +174,23 @@ public final class TestHomes {
     /**
      * {@code <slot>/tmp}: the temp root this module's test JVMs get. Outside the project like the
      * home, beside it rather than inside it so the sandboxed product layout never sees it, and taken
-     * with the slot by the reaper and {@code jk clean}. The slot's real spelling once it exists, so
-     * a temp path never differs from its canonical form. Pure: the launcher creates and empties it.
+     * with the slot by the reaper and {@code jk clean}. In its real spelling, before the slot exists as
+     * after, so a temp path never differs from its canonical form. Pure: the launcher creates and
+     * empties it.
      */
     public static Path tmpFor(Path moduleDir) {
-        Path slot = slotFor(moduleDir);
+        return real(slotFor(moduleDir)).resolve(TMP);
+    }
+
+    /** {@code path}'s real spelling, of its nearest directory that exists. */
+    private static Path real(Path path) {
         try {
-            slot = slot.toRealPath();
+            return path.toRealPath();
         } catch (IOException notYetOnDisk) {
-            // The configured spelling until the slot exists.
+            Path parent = path.getParent();
+            Path name = path.getFileName();
+            return parent == null || name == null ? path : real(parent).resolve(name);
         }
-        return slot.resolve(TMP);
     }
 
     /** {@link #pathFor} with the directory created and the slot stamped, stale slots reaped first. */
@@ -240,10 +253,7 @@ public final class TestHomes {
      */
     public static boolean discard(Path moduleDir) {
         Path slot = slotFor(moduleDir);
-        if (!Files.isDirectory(slot) || held(slot)) return false;
-        TestHomeEngines.stop(slot);
-        PathUtil.deleteRecursively(slot);
-        return !Files.exists(slot);
+        return Files.isDirectory(slot) && delete(slot);
     }
 
     /** Whether {@code path} lies inside a test-home slot: one of its names is {@value #DIR}. */
@@ -364,10 +374,12 @@ public final class TestHomes {
         List<Path> files = new ArrayList<>();
         for (Path slot : slots) {
             try {
-                Path dir = Files.createDirectories(slot.resolve(HOLDS));
-                Path file = dir.resolve(self.pid() + "-" + Long.toString(HOLD_SEQ.incrementAndGet(), 36));
-                Files.writeString(file, body);
-                files.add(file);
+                files.add(FileLocks.withLock(slot.resolveSibling(LOCK), () -> {
+                    Path dir = Files.createDirectories(slot.resolve(HOLDS));
+                    Path file = dir.resolve(self.pid() + "-" + Long.toString(HOLD_SEQ.incrementAndGet(), 36));
+                    Files.writeString(file, body);
+                    return file;
+                }));
             } catch (IOException | RuntimeException e) {
                 Log.debug("hold: A missing hold leaves the slot to the stamp's hold window, never a failed build", e);
             }
@@ -462,7 +474,8 @@ public final class TestHomes {
                         .map(st -> st.lastModifiedTime().toMillis())
                         .orElseGet(() -> attrs.lastModifiedTime().toMillis());
                 boolean inUse = held(slot);
-                if ((used <= cutoff || moduleGone(slot)) && !inUse) {
+                boolean leftover = slot.getFileName().toString().contains(GONE);
+                if (leftover || (used <= cutoff || moduleGone(slot)) && !inUse) {
                     stale.add(slot);
                 } else {
                     fresh.add(new Slot(slot, used, size(slot, used), inUse));
@@ -504,10 +517,22 @@ public final class TestHomes {
         return new Pass(nowMillis, total, removed);
     }
 
+    /**
+     * Take {@code slot} away unless a live launch holds it: renamed under the root's lock, so a
+     * launch takes its hold before this looks or finds no slot after, and deleted beside.
+     */
     private static boolean delete(Path slot) {
+        Path gone = slot.resolveSibling(
+                slot.getFileName() + GONE + ProcessHandle.current().pid() + "-" + HOLD_SEQ.incrementAndGet());
         try {
-            TestHomeEngines.stop(slot);
-            PathUtil.deleteRecursivelyOrThrow(slot);
+            boolean taken = FileLocks.withLock(slot.resolveSibling(LOCK), () -> {
+                if (held(slot)) return false;
+                TestHomeEngines.stop(slot);
+                AtomicWrites.publish(slot, gone);
+                return true;
+            });
+            if (!taken) return false;
+            PathUtil.deleteRecursivelyOrThrow(gone);
             return true;
         } catch (IOException | RuntimeException heldOrDenied) {
             // Held by a concurrent run, or a permission we do not have. Next time.

@@ -12,7 +12,6 @@ const (
 	GlyphPending   = "□"
 	GlyphPlay      = "▶"
 	GlyphStop      = "■"
-	GlyphBullet    = "•"
 	GlyphMenu      = "≡"
 	GlyphPulse     = "●"
 	GlyphWaiting   = "○"
@@ -23,23 +22,19 @@ const (
 	// what was cancelled: o.
 	PlainCross     = "x"
 	PlainBang      = "!"
-	PlainUp        = "^"
 	PlainCancelled = "o"
-	PlainPending   = "[ ]"
 	PlainPlay      = ">"
 	PlainStop      = "o"
 	PlainBullet    = "-"
 	PlainMenu      = "="
 	PlainPulse     = "*"
-	PlainWaiting   = "o"
 	PlainHold      = "#"
 
-	// The four private-use codepoints jk paints: the powerline triangles (wedge axis) and the
+	// The three private-use codepoints jk paints: the powerline triangles (wedge axis) and the
 	// half circles (pill axis).
-	SegmentEndNerd  = ""
-	SegmentBackNerd = ""
-	PillLeftNerd    = ""
-	PillRightNerd   = ""
+	SegmentEndNerd = ""
+	PillLeftNerd   = ""
+	PillRightNerd  = ""
 
 	barFullPlain  = '#'
 	barEmptyPlain = '-'
@@ -106,7 +101,6 @@ var (
 	IconCheck     = Icon{Unicode: GlyphCheck, ASCII: PlainCheck}
 	IconCross     = Icon{Unicode: GlyphCross, ASCII: PlainCross}
 	IconBang      = Icon{Unicode: GlyphBang, ASCII: PlainBang}
-	IconUp        = Icon{Unicode: GlyphUp, ASCII: PlainUp}
 	IconCancelled = Icon{Unicode: GlyphCancelled, ASCII: PlainCancelled}
 	IconPlay      = Icon{Unicode: GlyphPlay, ASCII: PlainPlay}
 	IconStop      = Icon{Unicode: GlyphStop, ASCII: PlainStop}

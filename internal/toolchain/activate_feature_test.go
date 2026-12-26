@@ -91,7 +91,7 @@ func TestFeatureAndSupplementActivation(t *testing.T) {
 		t.Fatalf("select plain-25: sel=%+v err=%v", sel, err)
 	}
 	act := s1.Activation(*sel.Installed)
-	sup, supHomes := s1.SupplementActivation(ctx, *sel.Installed, "25", nil)
+	sup, supHomes := s1.SupplementActivation(ctx, *sel.Installed, "25", nil, nil)
 	merged := MergeEnv(act, sup)
 	if merged.Set["RT_HOME"] != plain25 {
 		t.Fatalf("RT_HOME = %q, want %q", merged.Set["RT_HOME"], plain25)
@@ -113,7 +113,7 @@ func TestFeatureAndSupplementActivation(t *testing.T) {
 	if err := s2.Register(Descriptor(decl)); err != nil {
 		t.Fatal(err)
 	}
-	sup, supHomes = s2.SupplementActivation(ctx, *sel.Installed, "25", nil)
+	sup, supHomes = s2.SupplementActivation(ctx, *sel.Installed, "25", nil, nil)
 	merged = MergeEnv(act, sup)
 	if merged.Set["RT_HOME"] != plain25 {
 		t.Fatalf("RT_HOME = %q, want %q", merged.Set["RT_HOME"], plain25)
@@ -135,7 +135,7 @@ func TestFeatureAndSupplementActivation(t *testing.T) {
 	if actOwn.Set["RT_HOME"] != native21 || actOwn.Set["NATIVE_HOME"] != native21 {
 		t.Fatalf("own activation = %v, want both RT_HOME and NATIVE_HOME = %s", actOwn.Set, native21)
 	}
-	supOwn, supOwnHomes := s2.SupplementActivation(ctx, instNative21, "21", nil)
+	supOwn, supOwnHomes := s2.SupplementActivation(ctx, instNative21, "21", nil, nil)
 	if len(supOwn.Set) != 0 || len(supOwnHomes) != 0 {
 		t.Fatalf("expected empty supplement when selected already has feature: %+v %v", supOwn, supOwnHomes)
 	}

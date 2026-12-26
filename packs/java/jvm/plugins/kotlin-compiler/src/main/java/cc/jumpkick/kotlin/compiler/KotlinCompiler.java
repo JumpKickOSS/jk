@@ -4,6 +4,7 @@ package cc.jumpkick.kotlin.compiler;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ToolJars;
 import cc.jumpkick.model.command.Exit;
@@ -105,7 +106,7 @@ public final class KotlinCompiler implements Plugin {
         CompilationResult result;
         // The compiler's plugin loader skips a classpath entry not named .jar, so an extensionless
         // plugin jar is aliased here; a served worker compiles again, so the aliases go after it.
-        Path aliasDir = spec.plugins.isEmpty() ? null : Files.createTempDirectory("jk-kotlin-plugin-");
+        Path aliasDir = spec.plugins.isEmpty() ? null : HostTemp.directory("kotlin-plugin");
         try (KotlinToolchains.BuildSession session = toolchains.createBuildSession()) {
             ExecutionPolicy policy = toolchains.createInProcessExecutionPolicy();
             KcLogger logger = new KcLogger(proto, sources);

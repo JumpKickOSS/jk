@@ -42,9 +42,7 @@ public final class KeepRuleEmitter {
                 if (cls == null) yield null;
                 if (entry.members().isEmpty()) yield "-keep class " + cls + " { *; }";
                 // A member spec needs a type: `*** name;` is any field of that name, and
-                // `*** name(...);` any method. Tagged members (`f:`/`m:`) emit the one form they
-                // name; an untagged name (older surface JSON) does not say which, so emit both
-                // rather than guess and drop the one that mattered.
+                // `*** name(...);` any method. A member's tag (`f:`/`m:`) says which it is.
 
                 // Initializers are the exception — they have no return type, and Graal's
                 // reflect-config lists constructors under `methods` as `<init>`.
@@ -54,14 +52,9 @@ public final class KeepRuleEmitter {
                         members.add("*** " + member.substring(2) + ";");
                         continue;
                     }
-                    boolean method = member.startsWith("m:");
-                    String name = method ? member.substring(2) : member;
-                    if (name.equals("<init>") || name.equals("<clinit>")) {
-                        members.add(name + "(...);");
-                        continue;
-                    }
-                    if (!method) members.add("*** " + name + ";");
-                    members.add("*** " + name + "(...);");
+                    String name = member.substring(2);
+                    boolean initializer = name.equals("<init>") || name.equals("<clinit>");
+                    members.add((initializer ? "" : "*** ") + name + "(...);");
                 }
                 yield "-keep class " + cls + " { " + members + " }";
             }

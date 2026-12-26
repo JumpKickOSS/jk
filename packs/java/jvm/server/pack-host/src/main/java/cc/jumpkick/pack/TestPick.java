@@ -12,6 +12,7 @@ import cc.jumpkick.model.SuiteSettings;
 import cc.jumpkick.orchestrator.SuiteChoice;
 import cc.jumpkick.orchestrator.TestClassMatch;
 import cc.jumpkick.test.ForkSpec;
+import cc.jumpkick.test.SourceClassNames;
 import cc.jumpkick.test.SuiteFilter;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -338,12 +339,11 @@ final class TestPick {
      * Whether a test source of {@code m} may declare a class the {@code --class} patterns select:
      * true when the selection names no class, or a pattern names a nested class ({@code $}), which
      * sources do not show. A false answer lets the plan leave the member's suite out, as jk's
-     * engine skips a module whose compiled classes no pattern matches. {@code roots} are the
-     * layout's and the suites' test roots; the member's {@code [java.test] extra-src} roots, which
-     * its test compile reads too (guava-tests' tests are all in {@code test/}), are scanned beside
-     * them.
+     * engine skips a module whose compiled classes no pattern matches. {@code sources} are the
+     * member's test sources ({@link CaseLaunches#testSourceRoots}), directories and single files: a
+     * file below a Java root is named by its path, any other by the classes it declares.
      */
-    boolean mayMatch(Members.Member m, TestSelection sel, List<String> roots) throws IOException {
+    boolean mayMatch(Members.Member m, TestSelection sel, List<String> sources) throws IOException {
         List<String> patterns = sel.classes();
         if (patterns.isEmpty()) return true;
         for (String p : patterns) {
@@ -351,23 +351,32 @@ final class TestPick {
         }
         Predicate<String> selects = SuiteFilter.selects(patterns);
         Path dir = m.dir().toAbsolutePath().normalize();
-        List<String> scanned = new ArrayList<>(roots);
-        scanned.addAll(m.build().build().testExtraSrc());
-        for (String root : scanned) {
-            Path r = dir.resolve(root);
-            if (!Files.isDirectory(r)) continue;
-            boolean[] hit = {false};
-            PathUtil.anyRegularFile(r, d -> false, f -> {
-                if (hit[0] || !f.toString().endsWith(".java")) return false;
-                String rel = r.relativize(f).toString().replace('\\', '/');
-                hit[0] = selects.test(
-                        rel.substring(0, rel.length() - ".java".length()).replace('/', '.'));
-                return hit[0];
-            });
-            if (hit[0]) return true;
+        for (String source : sources) {
+            Path r = dir.resolve(source).normalize();
+            boolean one = Files.isRegularFile(r);
+            if (one ? declaresOne(r.getParent(), r, selects) : declaresOneBelow(r, selects)) return true;
         }
         return false;
     }
+
+    private static boolean declaresOneBelow(Path root, Predicate<String> selects) throws IOException {
+        if (!Files.isDirectory(root)) return false;
+        return PathUtil.anyRegularFile(root, d -> false, f -> {
+            if (!f.toString().endsWith(".java")) return declaresOne(root, f, selects);
+            String rel = root.relativize(f).toString().replace('\\', '/');
+            return selects.test(
+                    rel.substring(0, rel.length() - ".java".length()).replace('/', '.'));
+        });
+    }
+
+    private static boolean declaresOne(Path root, Path file, Predicate<String> selects) {
+        String name = file.toString();
+        if (SOURCES.stream().noneMatch(name::endsWith)) return false;
+        return SourceClassNames.of(root, file).stream().anyMatch(selects);
+    }
+
+    /** The sources a test compile reads, by suffix. */
+    private static final List<String> SOURCES = List.of(".java", ".kt", ".groovy", ".scala");
 
     /** What {@code tests} names that no member of the request matched: the patterns, as jk says it. */
     static String noMatch(List<String> patterns) {

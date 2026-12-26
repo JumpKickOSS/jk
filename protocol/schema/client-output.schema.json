@@ -4130,6 +4130,9 @@
       "additionalProperties": false,
       "description": "jk toolchain: an installed one.",
       "properties": {
+        "features": {
+          "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/features"
+        },
         "home": {
           "$ref": "client-ops.schema.json#/$defs/ToolchainInstall/properties/home"
         },

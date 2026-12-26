@@ -327,3 +327,85 @@ func TestCredentialsOfAnIncludedProjectAreTheJobs(t *testing.T) {
 		})
 	}
 }
+
+const testListedCredentialTest = `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import org.junit.jupiter.api.Test;
+
+class RepoTest {
+    @Test
+    void hasTheListedOnesAlone() {
+        System.out.println("suite is " + System.getenv("JK_REPO_SUITE_TOKEN"));
+        System.out.println("module is " + System.getenv("JK_REPO_MODULE_PASSWORD"));
+        assertEquals("16/18", length("JK_REPO_SUITE_TOKEN") + "/" + length("JK_REPO_MODULE_PASSWORD"));
+        assertNull(System.getenv("JK_REPO_OTHER_TOKEN"));
+    }
+
+    private static int length(String name) {
+        String value = System.getenv(name);
+        return value == null ? -1 : value.length();
+    }
+}
+`
+
+// TestTestsGetTheRepositoryLoginsTheirModuleLists: one of jk's own credentials that [test] env or
+// [env] optional lists by name reaches the test JVM, and no other does. Its value is nowhere else: not in
+// what the run says, the transcript, a record, a plan or jkd's log, here or on a remote cache. With
+// another value the tests run again; with the name unlisted they do not have it.
+func TestTestsGetTheRepositoryLoginsTheirModuleLists(t *testing.T) {
+	srv := cachetest.New()
+	defer srv.Close()
+	srv.Seed, srv.SeedID = []byte(strings.Repeat("team seed ", 4)), "s1"
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_WRITE=1")
+	dir := fixture(t, "javaapp")
+	manifest := filepath.Join(dir, "jk.toml")
+	plain := read(t, manifest)
+	write(t, manifest, plain+"\n[test]\nenv = [\"JK_REPO_SUITE_TOKEN\"]\n\n[env]\noptional = [\"JK_REPO_MODULE_PASSWORD\"]\n")
+	writeAll(t, filepath.Join(dir, "src/test/java/com/example/RepoTest.java"), testListedCredentialTest)
+	const suite, module, other, moved = "fake-suite-tok-1", "fake-module-pass-2", "fake-other-tok-3", "fake-moved-tok-4"
+	caller := []string{"JK_REPO_SUITE_TOKEN=" + suite, "JK_REPO_MODULE_PASSWORD=" + module, "JK_REPO_OTHER_TOKEN=" + other}
+	clean := func(what, text string) {
+		t.Helper()
+		for _, v := range []string{suite, module, other, moved} {
+			if i := strings.Index(text, v); i >= 0 {
+				t.Errorf("%s holds %s: …%s", what, v, text[max(0, i-120):min(len(text), i+60)])
+			}
+		}
+	}
+	run := func(what, want string) string {
+		t.Helper()
+		r := firstJavaBuildEnv(t, e, dir, caller, "-O", "jsonl", "test")
+		clean(what, r.stdout+r.stderr)
+		if st := stepStatuses(t, r.stdout)[". app:java:test"]; st != want {
+			t.Fatalf("%s: java:test %q, want %q: %s", what, st, want, tail(r.String(), 20))
+		}
+		return r.stdout
+	}
+	if out := run("the first run", "succeeded"); !strings.Contains(out, "suite is ***") || !strings.Contains(out, "module is ***") {
+		t.Errorf("the first run does not say what the tests had, masked: %s", tail(out, 20))
+	}
+	run("the replay", "cached")
+	caller[0] = "JK_REPO_SUITE_TOKEN=" + moved
+	run("another value", "succeeded")
+	write(t, manifest, plain)
+	if out := run("no name listed", "failed"); !strings.Contains(out, "-1/-1") {
+		t.Errorf("a login no manifest lists reached the tests: %s", tail(out, 20))
+	}
+
+	e.stopDaemon() // flushes the uploads
+	_ = filepath.WalkDir(e.home, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if b, err := os.ReadFile(p); err == nil {
+				clean(p, string(b))
+			}
+		}
+		return nil
+	})
+	for _, k := range srv.RecordKeys() {
+		clean("the remote cache's record", srv.Record(k))
+	}
+}

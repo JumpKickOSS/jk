@@ -4,7 +4,6 @@ package cc.jumpkick.http;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.config.JkConfig;
 import cc.jumpkick.config.SessionContext;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
@@ -107,7 +106,7 @@ class HttpTest {
     @Test
     void offline_short_circuits_with_offline_exception() {
         var prev = SessionContext.current().config();
-        SessionContext.installConfig(prev.mergedWith(JkConfig.empty().withOffline(true)));
+        SessionContext.installConfig(prev.withOffline(true));
         try {
             assertThatThrownBy(() -> http().get(base.resolve("/anything")))
                     .isInstanceOf(OfflineException.class)
@@ -142,7 +141,7 @@ class HttpTest {
     @Test
     void the_offline_refusal_carries_no_credential() {
         var prev = SessionContext.current().config();
-        SessionContext.installConfig(prev.mergedWith(JkConfig.empty().withOffline(true)));
+        SessionContext.installConfig(prev.withOffline(true));
         try {
             assertThatThrownBy(() -> http().get(URI.create("https://alice:s3cr3t-token@nexus.example.com/a.jar")))
                     .isInstanceOf(OfflineException.class)

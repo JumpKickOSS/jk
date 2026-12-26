@@ -327,3 +327,10 @@ func TestEnvIdentityIsTheResolvedGoEnv(t *testing.T) {
 		})
 	}
 }
+
+func exeName(n string) string {
+	if runtime.GOOS == "windows" {
+		return n + ".exe"
+	}
+	return n
+}

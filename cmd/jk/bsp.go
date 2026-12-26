@@ -20,8 +20,6 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-const bspVersion = bsp.Version
-
 func (c *client) bspCommand() *args.Command {
 	return &args.Command{
 		Name: "bsp", Help: "Build Server Protocol server for IDEs: serve on stdio (default), or install .bsp/jk.json",

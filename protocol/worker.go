@@ -10,7 +10,7 @@ import (
 const MemoryBudgetEnv = "JK_MEMORY_BUDGET_BYTES"
 
 // WorkerLaunch says how to start a worker of one pool. argv and env values may use ${toolchain},
-// ${pack}, ${memoryBytes}, ${memoryMiB} and the platform's ${exe}, ${os}, ${arch} and
+// ${pack}, ${memoryBytes}, ${memoryMiB}, ${tmp} and the platform's ${exe}, ${os}, ${arch} and
 // ${pathListSep}. The worker's environment is jkd's base environment with its toolchain's
 // activation applied, then env.
 type WorkerLaunch struct {

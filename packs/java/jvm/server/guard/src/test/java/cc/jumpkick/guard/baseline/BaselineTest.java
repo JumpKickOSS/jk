@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -278,16 +277,15 @@ class BaselineTest {
     }
 
     @Test
-    void orphans_and_ci_policy() throws Exception {
+    void without_and_ci_policy() throws Exception {
         Baseline b = Baseline.EMPTY
                 .with("kept", RuleBaseline.of(Map.of(), List.of(new Entry.Site("a", "r"))))
                 .with("removed", RuleBaseline.of(Map.of(), List.of(new Entry.Site("b", "r"))));
-        assertThat(b.orphans(Set.of("kept"))).containsExactly("removed");
         assertThat(b.without("removed").rules()).containsOnlyKeys("kept");
         assertThat(Baselines.ciMode(k -> "true")).isTrue();
         assertThat(Baselines.ciMode(k -> "false")).isFalse();
         assertThat(Baselines.ciMode(k -> null)).isFalse();
-        Session onCi = Session.defaults().withVariant(null, Map.of("CI", "true"));
+        Session onCi = Session.defaults().withClientEnv(Map.of("CI", "true"));
         assertThat(SessionContext.where(onCi, () -> Baselines.ciMode())).isTrue();
         assertThat(Baselines.freezeRefusal("", false)).contains("-W");
         assertThat(Baselines.freezeRefusal("why", true)).contains("CI");

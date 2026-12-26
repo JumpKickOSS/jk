@@ -176,8 +176,8 @@ class FactsFormatTest {
                 .as("forty-nine extra owner strings of at least twenty bytes each")
                 .isGreaterThan(49 * 20);
         assertThat(FactsFormat.read(new ByteArrayInputStream(FactsFormat.toBytes(shared)))
-                        .calls())
-                .hasSize(50);
+                        .classes())
+                .isEqualTo(shared.classes());
     }
 
     private static List<MethodFacts> fiftyCalls(IntFunction<String> owner) {

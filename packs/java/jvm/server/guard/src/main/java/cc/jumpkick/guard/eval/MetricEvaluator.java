@@ -13,7 +13,6 @@ import cc.jumpkick.host.CodeText;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.run.ParallelMap;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -63,11 +62,6 @@ final class MetricEvaluator implements BatchEvaluator {
                         TextRun run = matchesRun(rule, ctx, measure.substring("matches:".length()), per, bound);
                         if (run.failure != null) out.put(rule.id(), Evaluation.failed(run.failure));
                         else runs.add(run);
-                    } else if (measure.startsWith("coverage.")
-                            || measure.startsWith("lint.")
-                            || measure.equals("jar-size")
-                            || measure.equals("native-size")) {
-                        out.put(rule.id(), single(rule, () -> outputMeasure(rule, ctx, measure, bound)));
                     } else {
                         out.put(rule.id(), Evaluation.failed("unknown measure `" + measure + "`"));
                     }
@@ -494,129 +488,6 @@ final class MetricEvaluator implements BatchEvaluator {
             }
         }
         return finish(rule, units, out, allowUsed, ctx.facts(), ctx);
-    }
-
-    // ---- output -------------------------------------------------------------------------------
-
-    /**
-     * {@code jar-size} / {@code native-size} in bytes, {@code coverage.line} / {@code coverage.branch}
-     * in percent and {@code lint.findings} / {@code lint.<tool>} as a count, one unit per module,
-     * read from what the build packaged and the coverage and lint XML it left. A module with no
-     * artefact is skipped; no artefact anywhere is {@code not-evaluated}, naming the path looked
-     * for, so a missing report can never read as a passing floor.
-     */
-    private Evaluation outputMeasure(Rule rule, EvalContext ctx, String measure, Bound bound) throws IOException {
-        Double limit = bound.limitFor("");
-        if (limit == null) return Evaluation.failed("output measures take a scalar cap or min");
-        List<OutputArtifacts.Module> modules = OutputArtifacts.judgedBy(
-                rule,
-                OutputArtifacts.of(
-                        ctx.root(), ctx.modules(), ctx.rules().config().coverageReport()));
-        List<Observation> out = new ArrayList<>();
-        Map<Allow, Boolean> allowUsed = new LinkedHashMap<>();
-        for (Allow a : rule.allow()) allowUsed.put(a, false);
-        long units = 0;
-        String lookedFor = "";
-        for (OutputArtifacts.Module m : modules) {
-            Allow allow = allowing(rule.allow(), m.label());
-            if (allow != null) allowUsed.put(allow, true);
-            Path file;
-            double value;
-            String what;
-            switch (measure) {
-                case "jar-size" -> {
-                    file = m.existingJar();
-                    if (file == null) {
-                        lookedFor = rel(ctx, m.jar());
-                        continue;
-                    }
-                    value = Files.size(file);
-                    what = "jar-size = " + number(value) + " bytes";
-                }
-                case "native-size" -> {
-                    file = m.existingNative();
-                    if (file == null) {
-                        lookedFor = rel(ctx, m.nativeBinary());
-                        continue;
-                    }
-                    value = Files.size(file);
-                    what = "native-size = " + number(value) + " bytes";
-                }
-                default -> {
-                    if (measure.startsWith("lint.")) {
-                        LintCount count = lintFindings(ctx, m, measure.substring("lint.".length()));
-                        if (count.file == null) {
-                            lookedFor = count.lookedFor;
-                            continue;
-                        }
-                        file = count.file;
-                        value = count.findings;
-                        what = measure + " = " + number(value);
-                        break;
-                    }
-                    file = m.existingCoverage();
-                    if (file == null) {
-                        lookedFor = rel(ctx, m.coverage());
-                        continue;
-                    }
-                    Double pct = CoverageReport.percent(file, measure.substring("coverage.".length()));
-                    if (pct == null) {
-                        // A report with no counter of this kind is a module with nothing to cover
-                        // — a resources-only module's JaCoCo XML has no classes and no counters.
-                        lookedFor = rel(ctx, file) + " (no " + measure.substring("coverage.".length()) + " counter)";
-                        continue;
-                    }
-                    value = pct;
-                    what = measure + " = " + number(value) + "%";
-                }
-            }
-            units++;
-            if (allow == null && bound.breached(value, limit)) {
-                out.add(Observation.metric(
-                        m.label(),
-                        value,
-                        rel(ctx, file),
-                        what + " in " + m.label() + " (" + bound.describe(limit) + ")"));
-            }
-        }
-        if (units == 0) {
-            String what = measure.startsWith("coverage.")
-                    ? "coverage report"
-                    : measure.startsWith("lint.") ? "lint report" : "artefact";
-            return Evaluation.notEvaluated("no " + what + " this build; looked for "
-                    + (lookedFor.isEmpty() ? "a module manifest" : lookedFor));
-        }
-        return finish(rule, units, out, allowUsed);
-    }
-
-    /** One module's lint count: the file it was read from (the first report, for the sum), or what was looked for. */
-    private record LintCount(@Nullable Path file, double findings, String lookedFor) {}
-
-    /**
-     * {@code lint.findings} sums every tool's report the module has; {@code lint.<tool>} reads that
-     * tool's alone — every Checkstyle run's, the table's own and each {@code [java.lint.<name>]}
-     * entry's. A module with no report is skipped, naming the first report looked for.
-     */
-    private static LintCount lintFindings(EvalContext ctx, OutputArtifacts.Module m, String which) throws IOException {
-        List<String> tools = which.equals("findings") ? OutputArtifacts.LINT_TOOLS : List.of(which);
-        Path first = null;
-        double total = 0;
-        for (String tool : tools) {
-            for (Path report : m.existingLintReports(tool)) {
-                Integer count = LintReport.findings(report);
-                if (count == null) {
-                    throw new IOException(rel(ctx, report) + " is not a report of " + tool + "'s");
-                }
-                if (first == null) first = report;
-                total += count;
-            }
-        }
-        return new LintCount(first, total, rel(ctx, m.lintReport(tools.getFirst())));
-    }
-
-    /** {@code file} as a note names it: from the workspace root, since another checkout may replay the verdict. */
-    private static String rel(EvalContext ctx, Path file) {
-        return OutputArtifacts.rel(ctx.root(), file);
     }
 
     // ---- shared -------------------------------------------------------------------------------

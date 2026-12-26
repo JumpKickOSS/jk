@@ -10,22 +10,9 @@ import java.util.Objects;
  */
 public sealed interface GitRefSpec {
 
-    /** Token suitable for embedding in canonical lockfile/source strings. */
-    String token();
-
-    /** Whether the spec is intrinsically reproducible (a full SHA). */
-    default boolean isPin() {
-        return false;
-    }
-
     record Tag(String name) implements GitRefSpec {
         public Tag {
             Objects.requireNonNull(name, "name");
-        }
-
-        @Override
-        public String token() {
-            return "tag=" + name;
         }
     }
 
@@ -33,26 +20,11 @@ public sealed interface GitRefSpec {
         public Branch {
             Objects.requireNonNull(name, "name");
         }
-
-        @Override
-        public String token() {
-            return "branch=" + name;
-        }
     }
 
     record Rev(String sha) implements GitRefSpec {
         public Rev {
             Objects.requireNonNull(sha, "sha");
-        }
-
-        @Override
-        public String token() {
-            return "rev=" + sha;
-        }
-
-        @Override
-        public boolean isPin() {
-            return true;
         }
     }
 }

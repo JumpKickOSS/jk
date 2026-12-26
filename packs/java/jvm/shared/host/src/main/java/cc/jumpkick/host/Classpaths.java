@@ -25,11 +25,6 @@ import org.jspecify.annotations.Nullable;
  *       first entry that carries it.
  * </ul>
  *
- * <p>One caller keeps a rule of its own and is right to: {@code MicronautPlugin.joinCp} throws when
- * an entry does not exist, because a Micronaut AOT run that "succeeds" with half its optimizers missing is
- * worse than one that fails. That is a policy about which classpaths are acceptable, not about how
- * one is spelled, so it stays there and calls {@link #join} for the spelling.
- *
  * <p>Not covered: {@code PATH}. It uses the same separator character and is a different vocabulary
  * — an executable search path, not a class search path — so it belongs to {@link SearchPath} and
  * must not borrow this owner.

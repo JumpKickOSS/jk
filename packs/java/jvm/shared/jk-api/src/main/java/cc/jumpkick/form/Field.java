@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.form;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -91,20 +88,6 @@ public record Field(
         Matcher m = PLACEHOLDER.matcher(source);
         while (m.find()) out.add(m.group(1));
         return out;
-    }
-
-    /** {@code source} with each placeholder replaced by its URL-encoded value; an absent value is empty. */
-    public String sourceFor(Map<String, ?> values) {
-        if (source == null) throw new FormException(key + ": not a search field");
-        Matcher m = PLACEHOLDER.matcher(source);
-        StringBuilder out = new StringBuilder();
-        while (m.find()) {
-            Object value = values.get(m.group(1));
-            String text = value == null ? "" : URLEncoder.encode(Values.text(value), StandardCharsets.UTF_8);
-            m.appendReplacement(out, Matcher.quoteReplacement(text));
-        }
-        m.appendTail(out);
-        return out.toString();
     }
 
     /**
@@ -210,11 +193,6 @@ public record Field(
 
         public Builder defaultFrom(String from) {
             this.defaultValue = new FieldDefault.Derived(from);
-            return this;
-        }
-
-        public Builder defaultTo(@Nullable FieldDefault value) {
-            this.defaultValue = value;
             return this;
         }
 

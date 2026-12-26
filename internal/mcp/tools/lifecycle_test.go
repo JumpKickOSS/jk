@@ -58,7 +58,7 @@ func TestNewStaysInTheWorkspace(t *testing.T) {
 	var made []NewProject
 	r.b.Lifecycle = recordingLifecycle{fakeLifecycle{map[string]bool{"new": true}}, &made}
 	outside := t.TempDir()
-	cl, _ := r.client(t, "http", nil)
+	cl, _ := r.client(t, nil)
 	for _, args := range []map[string]any{
 		{"name": filepath.Join(outside, "evil")},
 		{"name": "../evil"},
@@ -96,7 +96,7 @@ func TestImportRuns(t *testing.T) {
 	r := newRig(t)
 	calls := 0
 	r.b.Lifecycle = recordingImports{fakeLifecycle{map[string]bool{"import": true}}, &calls}
-	cl, _ := r.client(t, "http", nil)
+	cl, _ := r.client(t, nil)
 	for _, preview := range []bool{true, false} {
 		if res := cl.Tool("import", map[string]any{"dir": r.dir, "preview": preview}); res.IsError {
 			t.Errorf("preview %v: %q", preview, res.Text)

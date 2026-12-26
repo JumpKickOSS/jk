@@ -28,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  * version, the {@code source} it came from and its sha256, whoever publishes it. The loader locates
  * the jar offline through that pin, refuses bytes that are not the pinned ones, and unpacks it once
  * per sha under {@code
- * target/jk-guards/guard-packs/<artifact>/}, where the loader reads it as the {@code PACK} layer and
+ * target/jk-guards/guard-packs/<group>/<artifact>/}, where the loader reads it as the {@code PACK} layer and
  * {@code jk guard test} finds its fixtures.
  */
 public final class GuardPacks {
@@ -92,11 +92,15 @@ public final class GuardPacks {
         return "pack " + c.gav() + " is not unpacked at the bytes jk-lock.toml pins for it; run jk build";
     }
 
-    /** Where a pack's fragment and fixtures live once unpacked. */
+    /**
+     * Where a pack's fragment and fixtures live once unpacked: its group's and its artifact's, for
+     * two groups each publish a {@code library}.
+     */
     public static Path unpackedDir(Path root, Coordinate c) {
         return root.resolve(BuildLayout.TARGET)
                 .resolve("jk-guards")
                 .resolve("guard-packs")
+                .resolve(c.group())
                 .resolve(c.artifact());
     }
 

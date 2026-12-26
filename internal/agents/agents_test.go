@@ -356,11 +356,6 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-func quote(s string) string {
-	b := compact(s)
-	return string(b)
-}
-
 func TestLoadPack(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "section.md", "- a line\r\n")

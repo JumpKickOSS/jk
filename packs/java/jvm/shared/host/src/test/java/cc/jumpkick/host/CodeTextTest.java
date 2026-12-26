@@ -4,7 +4,6 @@ package cc.jumpkick.host;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.CodeText.Blank;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class CodeTextTest {
@@ -93,24 +92,6 @@ class CodeTextTest {
         assertThat(CodeText.blank(js, Blank.COMMENTS_AND_STRINGS, true)).startsWith("const s =  ");
         // Without template literals the `/*` opens a comment that never closes.
         assertThat(CodeText.blank(js, Blank.COMMENTS, false)).isEqualTo("const s = `a                        ");
-    }
-
-    @Test
-    void squash_drops_whitespace_between_tokens_but_not_inside_literals() {
-        assertThat(CodeText.squashBetweenLiterals("foo(\n  \"a b\",\n  'c')")).isEqualTo("foo(\"a b\",'c')");
-    }
-
-    @Test
-    void guardText_drops_imports_and_comments_then_squashes() {
-        assertThat(CodeText.guardText(SRC)).startsWith("classT{Strings=\"quoted // not a comment /* nor this */\";");
-    }
-
-    @Test
-    void stringLiterals_skips_comments_and_char_literals_and_keeps_escapes() {
-        List<String> lits = CodeText.stringLiterals(SRC);
-        assertThat(lits).hasSize(2);
-        assertThat(lits.get(0)).isEqualTo("quoted // not a comment /* nor this */");
-        assertThat(lits.get(1)).contains("text \\\"\"\" block");
     }
 
     @Test

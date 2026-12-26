@@ -169,6 +169,25 @@ func TestLookManager(t *testing.T) {
 	}
 }
 
+// A manager that did not answer (a busy machine) is asked again; one that did is not.
+func TestVersionCacheForgetsNoAnswer(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "pnpm")
+	if err := os.WriteFile(exe, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	answers := []string{"", "12.28.0\n", "13.0.0\n"}
+	c := versionCache{run: func(string, map[string]string) string {
+		a := answers[0]
+		answers = answers[1:]
+		return a
+	}}
+	for i, want := range []string{"", "12.28.0", "12.28.0"} {
+		if got := c.version(exe, nil); got != want {
+			t.Errorf("ask %d: version %q, want %q", i, got, want)
+		}
+	}
+}
+
 func TestRunAndExecArgs(t *testing.T) {
 	cases := []struct {
 		m         Manager

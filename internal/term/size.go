@@ -20,9 +20,6 @@ var (
 	cachedSize     atomic.Pointer[Window]
 	sizeGeneration atomic.Uint64
 	resizeOnce     sync.Once
-	watchMu        sync.Mutex
-	watchers       = map[int]func(){}
-	nextWatcher    int
 
 	// sizeProbe finds the size: the terminal, then $LINES/$COLUMNS, then 24x80. A test seam.
 	sizeProbe = probeSize
@@ -43,51 +40,15 @@ func CurrentSize() Window {
 	return w
 }
 
-// RefreshSize probes again and caches the answer: at a plan's start, never on a paint path.
-func RefreshSize() Window {
-	ensureResizeWatch()
-	gen := sizeGeneration.Load()
-	w := sizeProbe()
-	if sizeGeneration.Load() == gen {
-		cachedSize.Store(&w)
-	}
-	return w
-}
-
 // SizeGeneration counts the resizes seen so far. A painter that saw it change invalidates its
 // region, since every row was clipped to the old width.
 func SizeGeneration() uint64 { return sizeGeneration.Load() }
 
-// OnResize records a resize: the cache is dropped and every watcher is told. The platform calls
+// OnResize records a resize: the cache is dropped. The platform calls
 // it on SIGWINCH (POSIX) or when the console's window changes (Windows).
 func OnResize() {
 	sizeGeneration.Add(1)
 	cachedSize.Store(nil)
-	watchMu.Lock()
-	fns := make([]func(), 0, len(watchers))
-	for _, fn := range watchers {
-		fns = append(fns, fn)
-	}
-	watchMu.Unlock()
-	for _, fn := range fns {
-		fn()
-	}
-}
-
-// WatchResize calls fn after each resize, on a goroutine of the package's, until stop is called.
-// fn must not block.
-func WatchResize(fn func()) (stop func()) {
-	ensureResizeWatch()
-	watchMu.Lock()
-	id := nextWatcher
-	nextWatcher++
-	watchers[id] = fn
-	watchMu.Unlock()
-	return func() {
-		watchMu.Lock()
-		delete(watchers, id)
-		watchMu.Unlock()
-	}
 }
 
 func ensureResizeWatch() { resizeOnce.Do(func() { startResizeWatch(OnResize) }) }

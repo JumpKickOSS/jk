@@ -3,26 +3,20 @@ package cc.jumpkick.config;
 
 import cc.jumpkick.run.ContextPropagator;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Ambient holder for the current {@link Session} and {@link Request}. {@link #current()} prefers a
  * per-thread {@link ScopedValue} binding ({@link #where}/{@link #runWhere}) so concurrent in-JVM
- * builds each see their own session; then the session of the enclosing CLI invocation
- * ({@link #invocation}); otherwise a process-wide static.
+ * builds each see their own session; otherwise a process-wide static.
  *
  * <p>One {@link ScopedValue} carries both the session and the request, registered with {@link
  * ContextPropagator} so that binding follows work onto {@link cc.jumpkick.run.JkThreads} workers and
  * onto the threads {@link #startPlatform} starts. A bare thread sees
- * neither: it reads the invocation's or the static session and no request.
+ * neither: it reads the static session and no request.
  *
- * <p>{@link #install}/{@link #installConfig} write the invocation's session when one is open, so
- * two invocations in one JVM never see each other's flags, and the static fallback otherwise;
- * {@link #reset} touches only the static. A {@code where} binding is immutable for the life of its
+ * <p>{@link #install}/{@link #installConfig} and {@link #reset} write the static fallback. A
+ * {@code where} binding is immutable for the life of its
  * scope — nest {@code where} to change it. Engine code should take an explicit {@code Session}
  * parameter rather than ambient lookup.
  */
@@ -30,29 +24,19 @@ public final class SessionContext {
 
     /**
      * The session and request bound on this thread. A {@code null} session is a request bound without
-     * pinning one: {@link #current()} then falls through to the invocation's or the static session.
+     * pinning one: {@link #current()} then falls through to the static session.
      */
     private record Bound(
             @Nullable Session session, @Nullable Request request) {}
 
     private static final ScopedValue<Bound> SCOPED = ScopedValue.newInstance();
 
-    /** One CLI invocation's session and facts, bound for that invocation's extent. */
-    private static final ScopedValue<Invocation> INVOCATION = ScopedValue.newInstance();
-
-    /** The session an invocation installs into, and what it read once for its whole extent. */
-    private record Invocation(AtomicReference<Session> session, ConcurrentMap<Object, Object> facts) {
-        Invocation() {
-            this(new AtomicReference<>(Session.defaults()), new ConcurrentHashMap<>());
-        }
-    }
-
-    /** Process-wide fallback for code outside any invocation or binding. */
+    /** Process-wide fallback for code outside any binding. */
     private static volatile Session current = Session.defaults();
 
     static {
-        // Carried pinned: a worker reads the submitter's session even when it came from the
-        // invocation or the static, and a submitter off a request hands the worker no request.
+        // Carried pinned: a worker reads the submitter's session even when it came from
+        // the static, and a submitter off a request hands the worker no request.
         ContextPropagator.carry(SCOPED, SessionContext::capture);
     }
 
@@ -63,49 +47,9 @@ public final class SessionContext {
 
     private SessionContext() {}
 
-    /** Install {@code session} for the open invocation, or onto the process-static fallback. */
+    /** Install {@code session} onto the process-static fallback. */
     public static void install(Session session) {
-        Session s = (session == null) ? Session.defaults() : session;
-        if (INVOCATION.isBound()) INVOCATION.get().session().set(s);
-        else current = s;
-    }
-
-    /**
-     * Run {@code body} as one CLI invocation: it starts from {@link Session#defaults()}, and what it
-     * installs is its own, invisible to any other invocation running in the same JVM.
-     */
-    public static <T> T invocation(Callable<T> body) throws Exception {
-        return ScopedValue.where(INVOCATION, new Invocation()).<T, Exception>call(body::call);
-    }
-
-    /**
-     * {@code compute}'s value for {@code key}, read once per CLI invocation: every later ask in the
-     * same invocation gets the first answer until its {@link #nextPass}, and the next invocation in the
-     * same JVM reads afresh.
-     * Outside an invocation it is computed on every ask, which is uncached but never stale. Two
-     * threads racing on one key may both compute; the first value stored is the one every caller
-     * gets.
-     */
-    @SuppressWarnings("unchecked")
-    public static <T> T perInvocation(Object key, Supplier<T> compute) {
-        if (!INVOCATION.isBound()) return compute.get();
-        ConcurrentMap<Object, Object> facts = INVOCATION.get().facts();
-        Object known = facts.get(key);
-        if (known != null) return (T) known;
-        T computed = compute.get();
-        Object prior = facts.putIfAbsent(key, computed);
-        return prior != null ? (T) prior : computed;
-    }
-
-    /**
-     * The open invocation starts its next pass: every {@link #perInvocation} fact is read again on its
-     * next ask. A long-lived command ({@code jk watch}, {@code jk dev}) is one invocation for its whole
-     * life, and each change it rebuilds for is a pass; without this, a login rotated or
-     * removed while it runs would not reach the requests it sends. Outside an invocation there is
-     * nothing to forget.
-     */
-    public static void nextPass() {
-        if (INVOCATION.isBound()) INVOCATION.get().facts().clear();
+        current = (session == null) ? Session.defaults() : session;
     }
 
     /** Convenience: install the config slice onto the current session (keeps the other fields). */
@@ -115,15 +59,15 @@ public final class SessionContext {
 
     /**
      * The current session (never null; {@link Session#defaults()} before install). Prefers the
-     * {@link ScopedValue} binding of the calling thread when one is bound, then the open invocation's
-     * session, else the process static.
+     * {@link ScopedValue} binding of the calling thread when one is bound, else the
+     * process static.
      */
     public static Session current() {
         if (SCOPED.isBound()) {
             Session s = SCOPED.get().session();
             if (s != null) return s;
         }
-        return INVOCATION.isBound() ? INVOCATION.get().session().get() : current;
+        return current;
     }
 
     /** The request bound on this thread, or {@code null}; read through {@link Request#current()}. */

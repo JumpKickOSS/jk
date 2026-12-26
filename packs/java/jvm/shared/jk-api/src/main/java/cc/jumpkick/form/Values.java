@@ -4,7 +4,6 @@ package cc.jumpkick.form;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -14,13 +13,6 @@ import org.jspecify.annotations.Nullable;
 public final class Values {
 
     private Values() {}
-
-    public static String text(Object value) {
-        if (value instanceof List<?> list) {
-            return list.stream().map(String::valueOf).collect(Collectors.joining(","));
-        }
-        return String.valueOf(value);
-    }
 
     /**
      * A command-line answer ({@code -p key=value}, an MCP string) as the field's type: a {@code bool}

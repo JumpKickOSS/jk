@@ -27,20 +27,40 @@ import (
 
 // withHostDownloads is a pack's describe answer with the builds its host.toolchainDownloads lists
 // added to the inline catalog of the host's kind: `jk toolchain install <kind> <request>` and the
-// host's own start find them without the host. URLs are resolved in jkd's environment (getenv: a
-// mirror's base URL).
-func withHostDownloads(st protocol.Descriptor, d pack.Descriptor, getenv func(string) string) protocol.Descriptor {
+// host's own start find them without the host.
+func withHostDownloads(st protocol.Descriptor, d pack.Descriptor) protocol.Descriptor {
 	if d.HostDownloads == nil {
 		return st
 	}
 	ts := slices.Clone(st.Toolchains)
 	for i := range ts {
 		if ts[i].Kind == d.Host.Toolchain {
-			ts[i].Catalog.Entries = append(slices.Clone(ts[i].Catalog.Entries), d.HostDownloads.Resolved(getenv)...)
+			ts[i].Catalog.Entries = append(slices.Clone(ts[i].Catalog.Entries), d.HostDownloads.Resolved()...)
 		}
 	}
 	st.Toolchains = ts
 	return st
+}
+
+// mirror says where the downloads a pack lists for kind's host come from on ctx's behalf: a mirror
+// the job's environment names, else jkd's.
+func (p *Pipeline) mirror(ctx context.Context, kind string) func(url string) string {
+	d := p.hostBoot[kind]
+	if d == nil {
+		return nil
+	}
+	return func(url string) string { return d.HostDownloads.Mirrored(url, p.jobLookup(ctx)) }
+}
+
+// jobLookup reads a variable from the environment of the job ctx carries, else from jkd's.
+func (p *Pipeline) jobLookup(ctx context.Context) func(string) (string, bool) {
+	job := pack.JobEnvOf(ctx)
+	return func(k string) (string, bool) {
+		if v, ok := job[k]; ok {
+			return v, true
+		}
+		return p.cfg.LookupEnv(k)
+	}
 }
 
 type consentKey struct{}
@@ -57,6 +77,10 @@ func withConsent(ctx context.Context) context.Context {
 // what to install instead.
 const ToolchainDownloadKey = "toolchain-download"
 
+// ToolchainDownloadFrom is the variable a client sends beside JK_TOOLCHAIN_DOWNLOAD when it read
+// the setting from a file: the file and line a refusal names, since the user set no variable.
+const ToolchainDownloadFrom = "JK_TOOLCHAIN_DOWNLOAD_FROM"
+
 // downloadsOff says whether a toolchain download on ctx's behalf is refused, and why: the job is
 // offline, or the user turned automatic downloads off (the job's environment, else jkd's, then
 // <home>/config.toml). An explicit install (withConsent) is never refused here; offline still is.
@@ -64,13 +88,7 @@ func (p *Pipeline) downloadsOff(ctx context.Context) (bool, string) {
 	if pack.OfflineOf(ctx) {
 		return true, "the build is offline"
 	}
-	job := pack.JobEnvOf(ctx)
-	lookup := func(k string) (string, bool) {
-		if v, ok := job[k]; ok {
-			return v, true
-		}
-		return p.cfg.LookupEnv(k)
-	}
+	lookup := p.jobLookup(ctx)
 	cfg, err := workspace.LoadConfig(workspace.ConfigOptions{UserFile: filepath.Join(p.cfg.Home, "config.toml"), Env: lookup})
 	if err != nil {
 		return false, ""
@@ -83,6 +101,9 @@ func (p *Pipeline) downloadsOff(ctx context.Context) (bool, string) {
 		return false, ""
 	}
 	if s, ok := cfg.Lookup(ToolchainDownloadKey); ok && !cfg.Bool(ToolchainDownloadKey) {
+		if from, _ := lookup(ToolchainDownloadFrom); from != "" && s.Layer == workspace.LayerEnv {
+			s.Source = from
+		}
 		return true, "automatic toolchain downloads are off (" + ToolchainDownloadKey + " = " + s.Value + ", " + s.Source + ")"
 	}
 	return false, ""
@@ -120,6 +141,7 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 		return sel.Installed.Home, nil // held by its caller (ResolveHost)
 	}
 	e := *sel.Download
+	e.URL = p.mirror(ctx, kind)(e.URL)
 	td, _ := p.tools.Descriptor(kind)
 	label := td.Label
 	if label == "" {

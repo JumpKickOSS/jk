@@ -10,7 +10,6 @@ import (
 // The palette (the earlier client's JkDarkTheme). Values derived there with darker/brighter are precomputed.
 var (
 	rgbPrimary       = term.RGB{R: 0x3D, G: 0x9B, B: 0xFF}
-	rgbPrimaryDark   = term.RGB{R: 0x12, G: 0x4A, B: 0x8C}
 	rgbForeground    = term.RGB{R: 0xCF, G: 0xD8, B: 0xDC}
 	rgbNormalRed     = term.RGB{R: 0xFF, G: 0x33, B: 0x66}
 	rgbNormalGreen   = term.RGB{R: 0x00, G: 0xB3, B: 0x68}

@@ -4,7 +4,6 @@ package cc.jumpkick.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
-import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.http.Http;
@@ -23,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.jspecify.annotations.Nullable;
@@ -84,9 +84,9 @@ class ReachabilityMetadataTest {
 
         // A nuke: the whole cache root, exactly as CacheCommand.removeCacheRoot leaves it.
         Path extracted = ReachabilityMetadata.repositoryRoot(f.store, pinned);
-        assertThat(CacheTree.cachedUnder(f.cache))
-                .as("no cache tier may contain the extracted repository")
-                .noneMatch(extracted::startsWith);
+        assertThat(extracted.startsWith(f.cache))
+                .as("the cache does not contain the extracted repository")
+                .isFalse();
         PathUtil.deleteRecursively(f.cache);
         // …and the remote is gone too, so anything that re-resolves fails rather than silently
         // re-fetching.
@@ -207,6 +207,28 @@ class ReachabilityMetadataTest {
                 l -> {});
         assertThat(configs).containsExactly(new ReachabilityMetadata.Config("com.acme", "widgets", null, true));
         assertThat(ReachabilityMetadata.dirs(configs)).isEmpty();
+    }
+
+    /** A build stopped or out of disk mid-unpack leaves no half-written tree: a random name nobody would find. */
+    @Test
+    void an_extract_that_fails_leaves_nothing_behind(@TempDir Path tmp) throws Exception {
+        Fixture f = new Fixture(tmp);
+        // An entry below one that is a file: the unpack fails after it has written the first.
+        f.publishIndex("1.2.3", "[]", List.of("4.5.6", "4.5.6/reachability-metadata.json"));
+
+        List<String> log = new ArrayList<>();
+        assertThat(configDirs(
+                        f.store,
+                        f.repos(),
+                        pin("1.2.3", f.sha("1.2.3")),
+                        List.of(artifact("com.acme:widgets", "4.5.6")),
+                        log::add))
+                .isEmpty();
+        assertThat(log).anySatisfy(l -> assertThat(l).contains("building without reachability metadata"));
+        try (Stream<Path> kept = Files.walk(f.store)) {
+            assertThat(kept.filter(p -> p.getFileName().toString().contains(".extract-")))
+                    .isEmpty();
+        }
     }
 
     // ---- fixture -------------------------------------------------------------

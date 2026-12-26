@@ -225,15 +225,8 @@ func NewJava(o Options) graph.Extractor { return newExtractor(langJava, o) }
 // NewTypeScript is the TypeScript extractor: *.ts, *.mts and *.cts files.
 func NewTypeScript(o Options) graph.Extractor { return newExtractor(langTS, o) }
 
-// NewTSX is the TSX extractor: *.tsx files.
-func NewTSX(o Options) graph.Extractor { return newExtractor(langTSX, o) }
-
 // NewJavaScript is the JavaScript extractor: *.js, *.jsx, *.mjs and *.cjs.
 func NewJavaScript(o Options) graph.Extractor { return newExtractor(langJS, o) }
-
-// NewVue is the single-file component extractor: *.vue files, their scripts read as TypeScript or
-// JavaScript in place (sfc.go).
-func NewVue(o Options) graph.Extractor { return newExtractor(langVue, o) }
 
 // Register adds the Go, Java, TypeScript, TSX, JavaScript and component extractors to r with
 // their file rules.

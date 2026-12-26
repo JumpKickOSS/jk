@@ -3,28 +3,14 @@ package cc.jumpkick.host;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** jk's own processes keep temporary files on disk: /var/tmp on Linux, where /tmp is often RAM. */
 class HostTempTest {
-
-    @Test
-    void linux_with_a_writable_var_tmp_moves_to_it() {
-        assertThat(HostTemp.override(true, p -> true, p -> true)).isEqualTo("/var/tmp");
-    }
-
-    @Test
-    void other_systems_keep_the_jvm_default() {
-        assertThat(HostTemp.override(false, p -> true, p -> true)).isNull();
-    }
-
-    @Test
-    void a_missing_or_read_only_var_tmp_keeps_the_jvm_default() {
-        assertThat(HostTemp.override(true, p -> false, p -> true)).isNull();
-        assertThat(HostTemp.override(true, p -> true, p -> false)).isNull();
-    }
 
     @Test
     void a_tmpdir_the_caller_names_is_theirs() {
@@ -35,13 +21,22 @@ class HostTempTest {
     }
 
     @Test
-    void the_flag_names_the_directory_the_process_uses() {
-        String flag = HostTemp.jvmFlag();
-        if (flag == null) {
-            assertThat(HostTemp.override(Os.isLinux(), Files::isDirectory, Files::isWritable))
-                    .isNull();
-        } else {
-            assertThat(flag).isEqualTo("-Djava.io.tmpdir=" + HostTemp.dir());
+    void entries_lie_in_the_processs_directory_under_names_the_sweep_knows() throws IOException {
+        Path dir = HostTemp.directory("zinc");
+        Path file = HostTemp.file("plugin", ".spec");
+        try {
+            assertThat(dir.getParent()).isEqualTo(HostTemp.dir());
+            assertThat(dir.getFileName().toString()).startsWith("jk-zinc-");
+            assertThat(file.getParent()).isEqualTo(HostTemp.dir());
+            assertThat(file.getFileName().toString()).startsWith("jk-plugin-").endsWith(".spec");
+        } finally {
+            Files.deleteIfExists(dir);
+            Files.deleteIfExists(file);
         }
+    }
+
+    @Test
+    void a_forked_jvm_takes_the_directory_the_process_uses() {
+        assertThat(HostTemp.jvmFlag()).isEqualTo("-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"));
     }
 }

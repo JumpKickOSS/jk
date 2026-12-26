@@ -9,12 +9,15 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
+import cc.jumpkick.model.PomMetadata;
 import cc.jumpkick.model.Project;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.wire.runtime.ModuleOutcome;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,7 +50,8 @@ class ShippingTest {
                 shipped("org.postgresql:postgresql", "42.7.15", Scope.PROVIDED),
                 shipped("org.junit.jupiter:junit-jupiter", "6.1.3", Scope.TEST));
         Resolutions.Resolved resolved = new Resolutions.Resolved(
-                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
+                false);
         Members.Member app = members.get("app");
 
         String snapPom = Shipping.pom(members.shipped(app), resolved, members.siblingCoordinates());
@@ -140,7 +144,8 @@ class ShippingTest {
         Members members = workspaceMembers(dir);
         Lockfile lock = LockRows.lock(shipped("com.zaxxer:HikariCP", "7.1.1", Scope.MAIN, Scope.RUNTIME));
         Resolutions.Resolved resolved = new Resolutions.Resolved(
-                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
+                false);
         String pom = Shipping.pom(members.shipped(members.get("app")), resolved, members.siblingCoordinates());
         String declared = pom.substring(pom.indexOf("  <dependencies>\n", pom.indexOf("</dependencyManagement>")));
         assertThat(declared)
@@ -244,6 +249,25 @@ class ShippingTest {
         Map<String, Object> r =
                 members.read(J.obj("member", name, "dir", d.toString(), "version", "1.2.0", "workspace", workspace));
         assertThat(J.maps(r, "diagnostics")).as("%s", r.get("diagnostics")).isEmpty();
+    }
+
+    /** An object store is refused when the publish is planned, not at the first upload. */
+    @Test
+    void aPublishTargetThatIsNotHttpIsRefused(@TempDir Path dir) throws Exception {
+        Members.Member core = workspaceMembers(dir).get("core");
+        List<RepositorySpec> repos = List.of(new RepositorySpec("bucket", URI.create("s3://corp/releases/")));
+        for (String repository : List.of("s3://corp/releases/", "gs://corp/releases/", "bucket")) {
+            for (boolean dryRun : List.of(true, false)) {
+                assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, repository, dryRun)
+                                .refusal())
+                        .as(repository)
+                        .startsWith("--repository `" + repository + "` publishes to ")
+                        .endsWith("jk publishes over http(s) only");
+            }
+        }
+        assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, "https://repo.example.com/releases", false)
+                        .refusal())
+                .isNull();
     }
 
     @Test

@@ -282,6 +282,11 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		if o.Marker != "" && o.Store != protocol.StoreMarked && o.Store != protocol.StoreDigest {
 			v.bad(a.ID, "output %s: a marker is store marked's or store digest's", o.Name)
 		}
+		for _, s := range o.Scratch {
+			if o.Kind != "dir" || inPlace(o) || !action.IsSafeRelative(s) {
+				v.bad(a.ID, "output %s: scratch %q is a relative path below a directory output that jkd clears (store files or packed)", o.Name, s)
+			}
+		}
 		if o.KeepTimes && o.Store != protocol.StorePacked {
 			v.bad(a.ID, "output %s: keepTimes needs store packed (the archive holds the times)", o.Name)
 		}

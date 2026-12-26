@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
-import cc.jumpkick.changes.ChangeActor;
-import cc.jumpkick.config.Request;
 import cc.jumpkick.config.UserConfigEditor;
 import cc.jumpkick.gradle.GradleBuildImport;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.OwnerOnlyFiles;
@@ -245,7 +244,7 @@ public final class ProjectImport {
                 staged.rollBack();
                 throw e;
             }
-            report = machineCredentials(report, c.machineCredentials(), JkDirs.userConfigFile(), wrote, source);
+            report = machineCredentials(report, c.machineCredentials(), JkDirs.userConfigFile(), wrote);
             return Staged.of(new Written(c, wrote, report));
         } catch (IOException e) {
             return Staged.stopped(Outcome.failed(1, e.getMessage()));
@@ -404,20 +403,13 @@ public final class ProjectImport {
      * table left out because the file already declares a repository of that name.
      */
     static ImportReport machineCredentials(
-            ImportReport report,
-            List<UserConfigEditor.CredentialTable> tables,
-            Path configFile,
-            List<Path> wrote,
-            Path source)
+            ImportReport report, List<UserConfigEditor.CredentialTable> tables, Path configFile, List<Path> wrote)
             throws IOException {
         if (tables.isEmpty()) return report;
         ImportReport.Builder out = rebuilt(report);
         boolean written = false;
-        // The machine's config changes on the import's behalf: its entry names the build it came from.
-        ChangeActor importer =
-                ChangeActor.importOf(source.toAbsolutePath().normalize().toString());
         for (UserConfigEditor.CredentialTable table : tables) {
-            if (Request.actingAs(importer, () -> UserConfigEditor.addCredential(configFile, table))) {
+            if (UserConfigEditor.addCredential(configFile, table)) {
                 written = true;
             } else if (!UserConfigEditor.declaresRepositoryAt(configFile, table)) {
                 out.warning(table.name() + ": ~/.jk/config.toml has another table by that name; left it");
@@ -438,7 +430,7 @@ public final class ProjectImport {
         Path dir = Objects.requireNonNull(out.toAbsolutePath().getParent());
         if (!single || out.getFileName().toString().equals(ManifestPaths.MANIFEST))
             return raised(report, raise, dir, progress);
-        Path scratch = Files.createTempDirectory("jk-import-");
+        Path scratch = HostTemp.directory("import");
         try {
             Path manifest = Files.copy(out, scratch.resolve(ManifestPaths.MANIFEST));
             ImportReport checked = raised(report, raise, scratch, progress);

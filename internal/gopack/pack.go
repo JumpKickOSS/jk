@@ -154,11 +154,6 @@ func (p *Pack) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
 	return packsdk.ServeHost(ctx, rwc, p.Host())
 }
 
-// Serve runs a new pack with opts on rwc (see Pack.Serve).
-func Serve(ctx context.Context, rwc io.ReadWriteCloser, opts Options) error {
-	return New(opts).Serve(ctx, rwc)
-}
-
 // Host is the pack's handlers, for packsdk.
 func (p *Pack) Host() packsdk.Host {
 	return packsdk.Host{
@@ -1006,16 +1001,4 @@ func quoteField(s, sub string) string {
 		return `"` + s + `"`
 	}
 	return "'" + s + "'"
-}
-
-func exeName(n string) string {
-	if runtime.GOOS == "windows" {
-		return n + ".exe"
-	}
-	return n
-}
-
-func isFile(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && !fi.IsDir()
 }

@@ -634,7 +634,7 @@ func TestFlakyAndSlowestTests(t *testing.T) {
 	}
 }
 
-func TestStepHistoryForTheEtaModel(t *testing.T) {
+func TestStepRunsForTheEtaModel(t *testing.T) {
 	t.Parallel()
 	j, clk, tmp := openTest(t, Options{StepHistoryRuns: 3})
 	meta := testMeta(tmp)
@@ -657,13 +657,6 @@ func TestStepHistoryForTheEtaModel(t *testing.T) {
 	}
 	if fmt.Sprint(runs[0].Frontier) != "[lib]" || runs[0].Shape != "forced" || runs[1].Shape != "default" {
 		t.Errorf("frontier %v shapes %q %q", runs[0].Frontier, runs[0].Shape, runs[1].Shape)
-	}
-	got := j.StepHistory(meta.Workspace, StepQuery{Member: "lib", Kind: "test:compile", Status: []string{"succeeded"}, Shape: "default", Limit: 2})
-	if len(got) != 2 || got[0].Build != 7 || got[1].Build != 5 || got[0].DurationMs != 100 || got[0].Step != "compile" {
-		t.Fatalf("history: %+v", got)
-	}
-	if got := j.StepHistory(meta.Workspace, StepQuery{Step: "compile", Status: []string{"cached"}}); len(got) != 1 || got[0].Build != 8 {
-		t.Errorf("cached: %+v", got)
 	}
 	slow := j.SlowestSteps(meta.Workspace, SlowQuery{MinMs: 1})
 	if len(slow) != 2 || slow[0].MedianMs != 100 {

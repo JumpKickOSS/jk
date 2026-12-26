@@ -4,7 +4,6 @@ package cc.jumpkick.guard.extract;
 import cc.jumpkick.config.RequestScope;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StatIdentity;
-import cc.jumpkick.run.StepScope;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -16,21 +15,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Every class file's stamp under a classes directory, walked once per request for as long as no
- * step has ended: the forecast, a module lane and the workspace lane all ask about the same trees,
- * and only a step writes one. A walk taken before a step ended is walked again, so a compile that
- * lands between two asks is always seen. Off a request every ask walks.
+ * Every class file's stamp under a classes directory, walked once per request: a module lane and
+ * the workspace lane ask about the same trees, and a guard run writes none. Off a request every
+ * ask walks.
  */
 final class ClassStamps {
 
     /** Heap the remembered stamps of one request may take; past it a tree is walked on every ask. */
     static final long MAX_BYTES = 8L << 20;
 
-    private record Walked(long steps, Map<String, String> stamps, long bytes) {}
-
     /** One request's walks; charged to {@link #MAX_BYTES}, not to the scope's own budget. */
     static final class Memo {
-        private final ConcurrentHashMap<Path, Walked> trees = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<Path, Map<String, String>> trees = new ConcurrentHashMap<>();
         private final AtomicLong bytes = new AtomicLong();
         private final AtomicInteger walks = new AtomicInteger();
     }
@@ -50,9 +46,8 @@ final class ClassStamps {
     static Map<String, String> of(Path classesDir) throws IOException {
         Path root = classesDir.toAbsolutePath().normalize();
         Memo memo = memo();
-        long steps = StepScope.closed();
-        Walked had = memo.trees.get(root);
-        if (had != null && had.steps() == steps) return had.stamps();
+        Map<String, String> had = memo.trees.get(root);
+        if (had != null) return had;
         memo.walks.incrementAndGet();
         SortedMap<String, String> stamps = Collections.unmodifiableSortedMap(walk(root));
         long bytes = 64L * stamps.size();
@@ -62,9 +57,10 @@ final class ClassStamps {
             memo.bytes.addAndGet(-bytes);
             return stamps;
         }
-        Walked previous = memo.trees.put(root, new Walked(steps, stamps, bytes));
-        if (previous != null) memo.bytes.addAndGet(-previous.bytes());
-        return stamps;
+        Map<String, String> first = memo.trees.putIfAbsent(root, stamps);
+        if (first == null) return stamps;
+        memo.bytes.addAndGet(-bytes);
+        return first;
     }
 
     private static TreeMap<String, String> walk(Path root) throws IOException {

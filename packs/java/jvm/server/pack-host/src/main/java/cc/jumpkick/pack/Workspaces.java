@@ -38,10 +38,11 @@ final class Workspaces {
         final Exports exports;
         final IdeModels ideModels;
         private final AtomicInteger inflight = new AtomicInteger();
-        private volatile long lastUsedNanos = Clock.SYSTEM.nanos();
+        private volatile long lastUsedNanos;
 
         Workspace(Path root, JkdFetch.@Nullable Caller through, @Nullable Path cache, Clock clock) {
             this.root = root;
+            this.lastUsedNanos = clock.nanos();
             this.manifests = new Manifests(clock);
             this.members = new Members(manifests::stamp);
             this.resolutions = new Resolutions(members);
@@ -89,7 +90,7 @@ final class Workspaces {
     private volatile JkdFetch.@Nullable Caller through;
     private volatile @Nullable Path cache;
 
-    /** The now each workspace's {@link Manifests} judges a racy stamp against. */
+    /** The now each workspace's {@link Manifests} judges a racy stamp against, and its last use. */
     private final Clock clock;
 
     Workspaces() {
@@ -131,9 +132,21 @@ final class Workspaces {
         try {
             return body.run(w);
         } finally {
-            w.lastUsedNanos = Clock.SYSTEM.nanos();
+            w.lastUsedNanos = clock.nanos();
             w.inflight.decrementAndGet();
+            evictIdle();
         }
+    }
+
+    /**
+     * The settle's {@link #evict} as a request ends with more than the kept workspaces held: a host
+     * that only plans never compiles, so no settle of the compiler's follows. Left to that settle
+     * while anything runs here, whose workspace may be in no request.
+     */
+    private void evictIdle() {
+        int keep = keep();
+        if (byRoot.size() <= keep) return;
+        HostSettle.ifNothingRuns(() -> true, () -> evict(keep, DROP_IDLE_NANOS));
     }
 
     /** The root {@code p} names; a request about a workspace that names none is refused. */
@@ -170,7 +183,7 @@ final class Workspaces {
     int evict(int keep, long idleNanos) {
         List<Workspace> all = new ArrayList<>(byRoot.values());
         all.sort(Comparator.comparingLong((Workspace w) -> w.lastUsedNanos).reversed());
-        long now = Clock.SYSTEM.nanos();
+        long now = clock.nanos();
         int dropped = 0;
         for (int i = keep; i < all.size(); i++) {
             Workspace w = all.get(i);

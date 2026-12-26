@@ -397,13 +397,6 @@ func (a *Admission) QueuedJobs() []QueuedJob {
 	return out
 }
 
-// AdmittedCount is how many jobs hold a share.
-func (a *Admission) AdmittedCount() int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return len(a.admitted)
-}
-
 // Counts is what admission has done so far.
 func (a *Admission) Counts() AdmissionCounts {
 	a.mu.Lock()

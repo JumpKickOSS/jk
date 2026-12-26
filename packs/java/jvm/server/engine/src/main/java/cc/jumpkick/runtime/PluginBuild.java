@@ -3,7 +3,6 @@ package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.compile.ClasspathResolver;
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.lock.Lockfile;
@@ -20,7 +19,6 @@ import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.PlatformBomVersions;
 import cc.jumpkick.runtime.base.SdkComponents;
-import cc.jumpkick.task.TransferBoard;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -86,7 +84,7 @@ public final class PluginBuild {
             throws IOException, InterruptedException {
         Map<String, Path> out = new LinkedHashMap<>();
         List<PluginContributions.PackagerDep> deps =
-                PluginContributions.packagerDependencies(project, moduleDir, lock.platformPins());
+                PluginContributions.packagerDependencies(project, moduleDir, lock.versionPins());
         if (deps.isEmpty()) return out;
         for (PluginContributions.PackagerDep dep : deps) {
             out.put(
@@ -276,20 +274,19 @@ public final class PluginBuild {
             }
         }
         if (coords.size() < 2) return;
-        TransferBoard board = SessionContext.current().io().transfers();
         List<ArtifactFanOut.Fetch<Boolean>> fetches = new ArrayList<>(coords.size());
         for (Coordinate coord : coords) {
             fetches.add(() -> {
                 try {
                     fetchPinned(repos, coord, lock);
-                    return board.claimLanding(coord.toString());
+                    return true;
                 } catch (IOException | RuntimeException e) {
                     return false;
                 }
             });
         }
         try {
-            ArtifactFanOut.all(fetches, Boolean::booleanValue);
+            ArtifactFanOut.all(fetches);
         } catch (IOException e) {
             Log.debug("plugin tools: prefetch failed, fetched one by one", e);
         }

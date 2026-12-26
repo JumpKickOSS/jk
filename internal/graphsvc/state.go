@@ -542,15 +542,6 @@ func (st *wsState) loadLocked() {
 	}
 }
 
-// hasGraph reports whether the workspace has a graph, in memory or on disk. Caller holds st.mu.
-func (st *wsState) hasGraph() bool {
-	if st.graph != nil {
-		return true
-	}
-	_, err := os.Stat(filepath.Join(st.dir, "table.json"))
-	return err == nil
-}
-
 // onDisk reports whether the table and snapshot on disk are the current state. Caller holds st.mu.
 func (st *wsState) onDisk() bool {
 	st.pmu.Lock()

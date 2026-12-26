@@ -28,31 +28,23 @@ class TestSuitesGuardNotASuiteTest {
     }
 
     @Test
-    void the_guard_suite_is_not_discovered_and_its_sources_are_its_own() throws Exception {
+    void the_guard_suite_is_not_discovered() throws Exception {
         src("test", "SomeTest.java");
         src("guard", "HouseRules.java");
         src("integration", "WireIT.java");
         assertThat(TestSuites.discover(module, false)).containsExactly(TestSuites.DEFAULT, "integration");
-        assertThat(TestSuites.collectJavaSources(module, false, TestSuites.discover(module, false)))
-                .noneSatisfy(p -> assertThat(module.relativize(p).toString()).contains("guard"));
         assertThat(TestSuites.hasGuardSuite(module, false)).isTrue();
-        assertThat(TestSuites.guardSources(module, false))
-                .singleElement()
-                .satisfies(p -> assertThat(p.getFileName().toString()).isEqualTo("HouseRules.java"));
         assertThat(TestSuites.hasGuardSuite(module.resolve("elsewhere"), false)).isFalse();
     }
 
     @Test
-    void asking_for_the_guard_suite_by_name_says_where_it_runs() throws Exception {
+    void asking_for_the_guard_suite_by_name_finds_none() throws Exception {
         src("test", "SomeTest.java");
         src("guard", "HouseRules.java");
         TestSelection.Resolved r = TestSelection.of(List.of(TestSuites.GUARD), false, List.of(), List.of())
                 .resolve(TestSuites.discover(module, false));
         assertThat(r.ok()).isFalse();
-        assertThat(r.missingMessage())
-                .contains("jk runs no guard tests")
-                .contains("jk-guards.toml")
-                .doesNotContain("unknown test suite");
+        assertThat(r.missing()).containsExactly(TestSuites.GUARD);
         TestSelection.Resolved all =
                 TestSelection.of(List.of(), true, List.of(), List.of()).resolve(TestSuites.discover(module, false));
         assertThat(all.suites()).containsExactly(TestSuites.DEFAULT);

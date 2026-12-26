@@ -108,22 +108,20 @@ func mustAcquire(t *testing.T, l *Leases, d Demand) *Grant {
 	return g
 }
 
-func TestHeapLeaseIsTheLargerOfTheFloorAndTwelvePercent(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		heap, want int64
-	}{
-		{0, 160 * MiB},
-		{128 * MiB, 288 * MiB},
-		{1 * GiB, 1*GiB + 160*MiB},
-		{4 * GiB, 4*GiB + 515396075}, // 12% of 4 GiB, truncated
-		{-5, 160 * MiB},
+// admitsNow reports whether d would be granted now without waiting. Nothing is granted.
+func (l *Leases) admitsNow(d Demand) bool {
+	l.refresh()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w := &leaseWaiter{d: d}
+	w.d.Bytes = max(1, min(w.d.Bytes, max(1, l.CapacityBytes())))
+	if w.d.Ceiling < w.d.Bytes {
+		w.d.Ceiling = w.d.Bytes
 	}
-	for _, tt := range tests {
-		if got := HeapLease(tt.heap); got != tt.want {
-			t.Errorf("HeapLease(%s) = %d, want %d", FormatBytes(tt.heap), got, tt.want)
-		}
+	if len(l.queue) > 0 || w.d.Ceiling > l.ceiling(l.CapacityBytes()) {
+		return false
 	}
+	return l.admit(w, l.others())
 }
 
 func TestCeilingAndHeadroom(t *testing.T) {
@@ -261,24 +259,6 @@ func TestASmallLeaseDoesNotJumpTheQueue(t *testing.T) {
 	pending(t, small)
 	b.Release()
 	granted(t, small).Release()
-}
-
-func TestCancellingAGroupDropsItsQueuedLease(t *testing.T) {
-	t.Parallel()
-	l, _ := newLedger(GiB, 8)
-	held := mustAcquire(t, l, job(1, GiB))
-	defer held.Release()
-	waiting := acquireAsync(l, job(7, GiB))
-	other := acquireAsync(l, job(8, MiB))
-	awaitQueued(t, l, 2)
-	l.CancelGroup(7)
-	if err := refused(t, waiting); !errors.Is(err, ErrLeaseCancelled) {
-		t.Fatalf("err %v", err)
-	}
-	if l.Queued() != 1 {
-		t.Fatalf("queued %d", l.Queued())
-	}
-	pending(t, other)
 }
 
 func TestALeaseWhoseContextEndsLeavesTheQueueAndTheNextIsGranted(t *testing.T) {
@@ -637,7 +617,7 @@ func TestOverbookGrantsPastTheBudgetWhileTheHostHasRoomButNeverPastTwiceIt(t *te
 					overBytes += b
 				}
 			}
-			if ok := l.AdmitsNow(Demand{Bytes: tt.next, Owner: "next"}); ok != tt.granted {
+			if ok := l.admitsNow(Demand{Bytes: tt.next, Owner: "next"}); ok != tt.granted {
 				t.Fatalf("admits %v, want %v", ok, tt.granted)
 			}
 			if !tt.granted {
@@ -669,7 +649,7 @@ func TestOverbookedGrantsSpendTheSample(t *testing.T) {
 	defer a.Release()
 	b := mustAcquire(t, l, Demand{Bytes: 2 * GiB, Owner: "b"}) // 4 GiB free covers 2 + 1 headroom
 	defer b.Release()
-	if l.AdmitsNow(Demand{Bytes: 2 * GiB, Owner: "c"}) {
+	if l.admitsNow(Demand{Bytes: 2 * GiB, Owner: "c"}) {
 		t.Fatal("a second overbook counted the free memory the first one spent")
 	}
 }
@@ -756,10 +736,10 @@ func TestAReservationBelowItsCeiling(t *testing.T) {
 	worker := mustAcquire(t, l, Demand{Bytes: GiB, Ceiling: 5 * GiB, Owner: "compiler"})
 	pid := selfPID()
 	worker.Watch(pid)
-	if !l.AdmitsNow(Demand{Bytes: 6 * GiB, Owner: "tests"}) {
+	if !l.admitsNow(Demand{Bytes: 6 * GiB, Owner: "tests"}) {
 		t.Fatal("6 GiB beside a 1 GiB reservation under a 5 GiB ceiling, on 8 GiB: refused")
 	}
-	if l.AdmitsNow(Demand{Bytes: 6 * GiB, Ceiling: 12 * GiB, Owner: "tests"}) {
+	if l.admitsNow(Demand{Bytes: 6 * GiB, Ceiling: 12 * GiB, Owner: "tests"}) {
 		t.Fatal("ceilings past twice the budget together: admitted")
 	}
 	rss.rss[pid] = 3 * GiB
@@ -767,7 +747,7 @@ func TestAReservationBelowItsCeiling(t *testing.T) {
 	if got := l.Snapshot().Charged; got != 3*GiB {
 		t.Errorf("charged %s, want the resident 3.0 GiB", FormatBytes(got))
 	}
-	if l.AdmitsNow(Demand{Bytes: 6 * GiB, Owner: "tests"}) {
+	if l.admitsNow(Demand{Bytes: 6 * GiB, Owner: "tests"}) {
 		t.Error("6 GiB beside 3 GiB resident, on 8 GiB: admitted")
 	}
 	child := mustAcquire(t, l, Demand{Bytes: GiB, Owner: "children", Parent: worker})

@@ -17,12 +17,16 @@ import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import jdk.jfr.consumer.RecordedEvent;
+import jdk.jfr.consumer.RecordingFile;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -360,7 +364,17 @@ class SuiteReadsTest {
     }
 
     @Test
-    void a_recorded_jvm_names_the_host_past_this_one_it_talked_to(@TempDir Path tmp) throws Exception {
+    void a_host_past_this_one_is_the_network(@TempDir Path tmp) {
+        DiscoveryRules.Recording seen = new DiscoveryRules.Recording(tmp, tmp, f -> true);
+        seen.event("jdk.SocketWrite", 1, new String[] {"repo.example", "192.0.2.7"});
+        seen.event("jdk.SocketRead", 2, new String[] {"localhost", "127.0.0.1"});
+        assertThat(seen.hosts()).containsExactly("repo.example");
+    }
+
+    /** What the host's own name resolves to: a suite calling its own server by it reaches no other host. */
+    @Test
+    void a_recorded_jvm_that_called_an_address_of_its_own_host_did_not_reach_the_network(@TempDir Path tmp)
+            throws Exception {
         String address = nonLoopbackAddress();
         Assumptions.assumeTrue(address != null, "this host has no address but loopback");
         Path probe = Files.writeString(tmp.resolve("Probe.java"), """
@@ -388,9 +402,18 @@ class SuiteReadsTest {
                 Duration.ofMinutes(2));
         assertThat(run.exit()).as(run.output()).isZero();
 
+        Set<String> recorded = new HashSet<>();
+        try (Stream<Path> files = Files.list(recordings)) {
+            for (Path f : files.filter(p -> p.toString().endsWith(".jfr")).toList()) {
+                for (RecordedEvent e : RecordingFile.readAllEvents(f)) {
+                    if (e.getEventType().getName().startsWith("jdk.Socket")) recorded.add(e.getString("address"));
+                }
+            }
+        }
+        assertThat(recorded).as("the calls were recorded").contains(address);
         SuiteReads.Observed seen = SuiteReads.collect(recordings, tmp);
-        assertThat(seen.network()).isTrue();
-        assertThat(seen.hosts()).contains(address);
+        assertThat(seen.network()).isFalse();
+        assertThat(seen.hosts()).isEmpty();
     }
 
     /** An address of an interface that is up and not loopback, or null when there is none. */
@@ -500,7 +523,7 @@ class SuiteReadsTest {
         assertThat(seen.lost()).isFalse();
         seen.event(DiscoveryRules.DATA_LOSS, 2, new String[] {"4096"});
         assertThat(seen.lost()).isTrue();
-        assertThat(DiscoveryRules.recordingSettings(false))
+        assertThat(DiscoveryRules.SETTINGS)
                 .containsPattern("<event name=\"jdk.DataLoss\">\\s*<setting name=\"enabled\">true</setting>");
         assertThat(SuiteReads.recordingFlag(Path.of("/r"))).contains(",maxsize=2048m");
         assertThat(SuiteReads.mayHaveDropped(SuiteReads.MAX_RECORDING_BYTES - SuiteReads.CHUNK_BYTES))
@@ -521,18 +544,15 @@ class SuiteReadsTest {
     /**
      * The JUnit Platform records its own events (a test plan, every test's execution) whenever a
      * recording runs, custom events being on unless a setting says otherwise: the suites' recording
-     * turns them off, with and without the class telemetry (guava: one per case, 1.7 million).
+     * turns them off (guava: one per case, 1.7 million).
      */
     @Test
     void theRecordingLeavesOutTheJUnitPlatformsOwnEvents() {
-        for (boolean classEvents : List.of(false, true)) {
-            String settings = DiscoveryRules.recordingSettings(classEvents);
-            for (String event : List.of("org.junit.TestExecution", "org.junit.TestPlan", "org.junit.SkippedTest")) {
-                assertThat(settings)
-                        .as(event)
-                        .containsPattern("<event name=\"" + Pattern.quote(event)
-                                + "\">\\s*<setting name=\"enabled\">false</setting>");
-            }
+        for (String event : List.of("org.junit.TestExecution", "org.junit.TestPlan", "org.junit.SkippedTest")) {
+            assertThat(DiscoveryRules.SETTINGS)
+                    .as(event)
+                    .containsPattern("<event name=\"" + Pattern.quote(event)
+                            + "\">\\s*<setting name=\"enabled\">false</setting>");
         }
     }
 

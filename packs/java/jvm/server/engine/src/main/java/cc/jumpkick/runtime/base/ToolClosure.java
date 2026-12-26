@@ -3,6 +3,7 @@ package cc.jumpkick.runtime.base;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.VersionSelector;
@@ -10,7 +11,6 @@ import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.PubGrubResolver;
 import cc.jumpkick.resolver.Resolution;
-import cc.jumpkick.util.ToolUse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -48,7 +48,6 @@ final class ToolClosure {
         if (!refresh) {
             List<Path> cached = readCachedClosure(cacheFile, cas);
             if (cached != null) {
-                stamp(cas, tool, entry);
                 return cached;
             }
         }
@@ -73,7 +72,6 @@ final class ToolClosure {
                     + ":" + version);
         }
         writeCachedClosure(cacheFile, shas);
-        stamp(cas, tool, entry);
         return jars;
     }
 
@@ -89,12 +87,6 @@ final class ToolClosure {
 
     /** What parts a version from the name of the claims it was resolved under. */
     static final String CLAIMED = "-claims-";
-
-    /** Record a use of {@code tool}'s {@code version} so the tools collector can age it by use. */
-    static void stamp(Cas cas, String tool, String version) {
-        Path toolsRoot = cas.root().resolve("tools");
-        ToolUse.record(toolsRoot, tool, toolsRoot.resolve(tool).resolve(version));
-    }
 
     /**
      * Fetch one exact artifact into the CAS and return its path. Already in the CAS after
@@ -131,8 +123,11 @@ final class ToolClosure {
     }
 
     /** Record the closure's content hashes for a future warm build. */
+    /**
+     * Records the closure whole: a record cut at a line's end reads as a shorter classpath, and another
+     * daemon on this store may read while this one writes.
+     */
     static void writeCachedClosure(Path cacheFile, List<String> shas) throws IOException {
-        Files.createDirectories(cacheFile.getParent());
-        Files.write(cacheFile, shas, StandardCharsets.UTF_8);
+        AtomicWrites.replace(cacheFile, String.join("\n", shas) + "\n");
     }
 }

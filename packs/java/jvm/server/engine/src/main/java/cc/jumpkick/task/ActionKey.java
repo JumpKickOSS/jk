@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * <p>The action key for a javac invocation is a stable hash of:
  *
  * <ul>
- * <li>the task identifier ({@link #qualifiedTaskId}: the base name plus a location-free tag)
+ * <li>the task identifier ({@link #taskTag}: the base name plus a location-free tag)
  * <li>jk version
  * <li>{@code --release}, the pinned source encoding, and any extra javac options
  * <li>the compiling JDK's toolchain token: vendor, version and build, never its OS or path
@@ -34,22 +34,10 @@ public final class ActionKey {
     private ActionKey() {}
 
     /**
-     * Qualify a base task id (e.g. {@code compile-main}) with a tag naming the output within its
-     * project: the project's durable id ({@link ProjectIdCache}) and {@code outputDir}'s path relative
-     * to the workspace root, hashed to 12 hex characters. Every checkout of one project spells the
-     * same tag for the same output, so the {@code task:} line of a key and the action cache's
-     * {@code tasks/<taskId>} pointer are shared across worktrees, while two modules or two projects
-     * with identical inputs keep distinct pointers. No absolute path enters; a directory under no
-     * project at all falls back to {@link #checkoutTag}.
-     */
-    public static String qualifiedTaskId(String base, @Nullable Path outputDir) {
-        return base + "@" + taskTag(outputDir);
-    }
-
-    /**
-     * The 12-hex-char tag {@link #qualifiedTaskId} appends after {@code @}. Exposed so cache
-     * maintenance ({@code jk clean -F}) can recompute the tags for a project's output dirs and
-     * match every {@code tasks/<base>@<tag>} pointer that belongs to it.
+     * A tag naming {@code outputDir} within its project: the project's durable id ({@link
+     * ProjectIdCache}) and the path relative to the workspace root, hashed to 12 hex characters.
+     * Every checkout of one project spells the same tag for the same output. No absolute path
+     * enters; a directory under no project at all falls back to {@link #checkoutTag}.
      */
     public static String taskTag(@Nullable Path outputDir) {
         Path p = (outputDir == null ? Path.of("") : outputDir).toAbsolutePath().normalize();
@@ -85,8 +73,7 @@ public final class ActionKey {
 
     /**
      * The incremental compiler state dir for {@code base} writing {@code outputDir}, under {@code
-     * incrementalRoot} ({@code ActionTree.INCREMENTAL_JAVA} or {@code INCREMENTAL_KOTLIN} under the
-     * actions tree): {@code <base>@<checkoutTag>}. Per checkout, unlike the task pointer.
+     * incrementalRoot}: {@code <base>@<checkoutTag>}. Per checkout, unlike the task pointer.
      */
     public static Path stateDir(Path incrementalRoot, String base, @Nullable Path outputDir) {
         return incrementalRoot.resolve(base + "@" + checkoutTag(outputDir));

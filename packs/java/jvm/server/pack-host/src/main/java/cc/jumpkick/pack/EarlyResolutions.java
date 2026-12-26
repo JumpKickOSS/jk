@@ -72,7 +72,9 @@ final class EarlyResolutions {
         try {
             if (!m.build().variants().isEmpty() || !eff.plugins().isEmpty() || Plugins.anyActive(eff, m.dir())) return;
             Resolutions.Resolved r = rows.get();
-            if (r.declaredProcessors() || !r.processors().isEmpty()) return;
+            if (r.declaredProcessors()
+                    || r.declaredTestProcessors()
+                    || !r.processors().isEmpty()) return;
             kept.put(m.id(), r);
             Map<String, Map<String, Object>> pkgs = new LinkedHashMap<>();
             MemberTurn.list(pkgs, m.id(), List.of(r.compileMain()));

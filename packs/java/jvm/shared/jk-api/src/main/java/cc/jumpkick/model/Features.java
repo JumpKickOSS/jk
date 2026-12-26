@@ -44,11 +44,6 @@ public record Features(Map<String, Feature> byName, List<String> defaults) {
         return false;
     }
 
-    /** The handles of the optional dependencies the default features activate, in activation order. */
-    public List<String> defaultDepNames() {
-        return requestedDepNames(activate(Set.of(), true));
-    }
-
     /** Transitive activation set; {@code withDefaults} includes the default list. */
     public Set<String> activate(Set<String> requested, boolean withDefaults) {
         Objects.requireNonNull(requested, "requested");

@@ -8,6 +8,10 @@
       "description": "member/read (jkd → pack, request).",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "root": {
           "type": "string",
           "minLength": 1,
@@ -56,6 +60,10 @@
             "$ref": "#/$defs/WorkspaceMember"
           },
           "description": "Every member of the workspace, this one included, so the pack can turn a manifest's reference to a sibling into a member id (dependsOn)."
+        },
+        "round": {
+          "type": "string",
+          "description": "The pass over the workspace's members this read is one of: the reads of one pass name the same, so a pack may keep under it what it reads of the other members. Absent: a read of its own."
         },
         "offline": {
           "type": "boolean",
@@ -219,6 +227,10 @@
       "description": "tool/resolve (client → jkd, and jkd → pack, request): a tool by what the user wrote (jkx <spec>, jk tool run <spec>), resolved to a program; jkd asks each pack that serves the method until one claims the spec.",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "spec": {
           "type": "string",
           "minLength": 1,
@@ -426,6 +438,14 @@
           "type": "string",
           "description": "The language level the member targets."
         },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The kind's features the install must have."
+        },
         "role": {
           "type": "string",
           "minLength": 1,
@@ -615,6 +635,11 @@
             "minLength": 1
           },
           "description": "Other http(s) URLs serving the same bytes, asked first in order (a public registry's mirror): the digest vouches for what they answer, the realm's login is not sent to them, and url is asked when none answers."
+        },
+        "unavailable": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why a file with no url has none, for a person (the registry it is locked to is blocked here). Absent, the pack plans offline."
         }
       },
       "required": [
@@ -688,6 +713,16 @@
         "ifNoneMatch": {
           "type": "string",
           "description": "GET: the ETag of the copy the pack holds; notModified answers that it is current."
+        },
+        "signed": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^([Aa]uthorization|[Xx]-[A-Za-z0-9-]+)$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "GET: the headers of a request the pack signed itself (an object store's): sent as they are, with no login of jkd's, past no redirect, and said in no error and no log."
         }
       },
       "required": [
@@ -756,6 +791,14 @@
             "bearer"
           ],
           "description": "Send the login as a bearer token: a token as stored, a username and password as the base64 of user:password."
+        },
+        "token": {
+          "type": "string",
+          "description": "The request or execution the upload serves, as FetchParams.token."
+        },
+        "root": {
+          "type": "string",
+          "description": "The root of the workspace the upload is for, as FetchParams.root."
         }
       },
       "required": [
@@ -907,6 +950,43 @@
         }
       },
       "required": ["forge", "host"],
+      "additionalProperties": false
+    },
+    "JobEnvParams": {
+      "description": "job/env (pack → jkd, request): variables of the environment of the job or request token names, by name.",
+      "type": "object",
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "token": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": ["names"],
+      "additionalProperties": false
+    },
+    "JobEnvResult": {
+      "description": "The names that are set. unknown: jkd holds no environment for the call.",
+      "type": "object",
+      "properties": {
+        "vars": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "unknown": {
+          "type": "boolean"
+        }
+      },
       "additionalProperties": false
     },
     "FetchErrorData": {

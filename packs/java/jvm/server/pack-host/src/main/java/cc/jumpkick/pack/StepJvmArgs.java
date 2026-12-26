@@ -26,7 +26,8 @@ import org.jspecify.annotations.Nullable;
  * output that input resolved to, in the order the plan gave them. They come after the module's
  * own {@code [java.test] jvm-args}, as jk's engine adds them. A line names one of the step's tools
  * as <code>${extra:&lt;artifact&gt;}</code>: where it lies is this machine's, and the file may have
- * been written on another. A file the plan names and the step did
+ * been written on another; and the run's own temporary directory, new and empty for each run, as
+ * {@value #RUN_TMP}. A file the plan names and the step did
  * not write fails the run: a test JVM without its model would bootstrap a different application.
  */
 final class StepJvmArgs {
@@ -35,6 +36,9 @@ final class StepJvmArgs {
 
     /** The spec key of the tools' paths. */
     static final String SPEC = "stepTools";
+
+    /** The run's temporary directory, as a line names it. */
+    static final String RUN_TMP = "${test.tmp}";
 
     private static final Pattern EXTRA = Pattern.compile("\\$\\{extra:([A-Za-z0-9._-]+)}");
 
@@ -67,12 +71,14 @@ final class StepJvmArgs {
 
     /**
      * The spec's {@code jvmArgs} (the plan's), then what the member's plugin steps hand every test
-     * JVM, then the module path its carried plugins ask for on the classpath {@code cp} ({@link
-     * JvmModules#testArgs}).
+     * JVM ({@code tmp} its temporary directory), then the module path its carried plugins ask for on
+     * the classpath {@code cp} ({@link JvmModules#testArgs}).
      */
-    static List<String> after(Map<String, Object> spec, PackWorkerMain.Exec x, Collection<String> cp) {
+    static List<String> after(Map<String, Object> spec, PackWorkerMain.Exec x, Collection<String> cp, Path tmp) {
         List<String> out = new ArrayList<>(J.strs(spec, "jvmArgs"));
-        out.addAll(lines(x, spec, Plugins.ROLE_TEST_JVM_ARGS, "arguments"));
+        for (String line : lines(x, spec, Plugins.ROLE_TEST_JVM_ARGS, "arguments")) {
+            out.add(line.replace(RUN_TMP, tmp.toString()));
+        }
         out.addAll(JvmModules.testArgs(spec, cp));
         return out;
     }

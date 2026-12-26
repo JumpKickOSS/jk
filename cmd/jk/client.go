@@ -101,10 +101,9 @@ type client struct {
 	nerdOnce sync.Once
 	nerdCaps output.NerdCaps
 
-	hubOnce   sync.Once
-	mu        sync.Mutex
-	onSignal  func(os.Signal)
-	signalled bool
+	hubOnce  sync.Once
+	mu       sync.Mutex
+	onSignal func(os.Signal)
 	// held, when set, is a verb's stretch that an interrupt does not end (holdInterrupts).
 	held *interruptHold
 
@@ -358,7 +357,6 @@ func (c *client) startHub() {
 			for s := range c.interrupts {
 				c.mu.Lock()
 				h := c.onSignal
-				c.signalled = true
 				c.mu.Unlock()
 				if h != nil {
 					h(s)

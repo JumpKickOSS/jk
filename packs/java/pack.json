@@ -110,6 +110,7 @@
     "name": "jk-java",
     "argv": [
       "${toolchain}/bin/java",
+      "-Djava.io.tmpdir=${tmp}",
       "-Xlog:disable",
       "-Xlog:all=warning:stderr",
       "-XX:MaxRAM=${memoryBytes}",

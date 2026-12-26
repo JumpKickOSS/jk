@@ -28,6 +28,7 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)) |
 | `[java.managed-dependencies]`, `[java.repositories]` | Managed versions, repositories |
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |
+| `[java.nullness]` | Null checks at compile time (JSpecify, Error Prone, NullAway). Sources a build step wrote are not checked, so a generator needs no `exclude` |
 | `[java.build]` | `extra-src` (more source roots), `include-src` and `exclude-src` (which main sources compile, below) |
 | `[java.jar]` | `exclude`: globs over entry names the jar leaves out (the jar plugin's `<excludes>`, Gradle's `jar { exclude(…) }`) |
 | `[java.application]` | `main` (what `jk run` starts), `jvm-args`, `assembly`, `lib-dir` |
@@ -88,6 +89,5 @@ group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versio
   `[guards]` and `[audit]`. The core reads one lane key itself, `[format] enforce`.
 - No harness applies `[profiles.<name>]` yet: `-p` is checked against the root and sent, nothing
   more.
-- `[java.application] lib-versions = false` is not applied.
 - Error positions from the Java harness's model refer to its internal translated text, not your
   file (`docs/manifest.md`, "The Java pack's edge").

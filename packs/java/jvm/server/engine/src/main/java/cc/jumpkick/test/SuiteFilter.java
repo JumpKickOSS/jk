@@ -4,7 +4,6 @@ package cc.jumpkick.test;
 import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.SuiteSettings;
-import cc.jumpkick.orchestrator.ClassTags;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -16,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -42,7 +40,7 @@ public final class SuiteFilter {
      * compiled class is the run's and belongs to {@link TestSuites#DEFAULT}.
      */
     public static final SuiteFilter NONE =
-            new SuiteFilter(Map.of(), List.of(TestSuites.DEFAULT), Map.of(), Set.of(), null, null, name -> null);
+            new SuiteFilter(Map.of(), List.of(TestSuites.DEFAULT), Map.of(), Set.of(), null, null);
 
     private final Map<String, DeclaredSuite> declared;
     /** The resolved suites, in selection order. */
@@ -56,23 +54,19 @@ public final class SuiteFilter {
     /** The selected suites this filter runs, when it is one {@link #only} launch of several; null for all of them. */
     private final @Nullable Set<String> runs;
 
-    private final Function<String, @Nullable ClassTags> tags;
-
     private SuiteFilter(
             Map<String, DeclaredSuite> declared,
             List<String> selected,
             Map<String, String> directoryClasses,
             Set<String> groups,
             @Nullable String part,
-            @Nullable Set<String> runs,
-            Function<String, @Nullable ClassTags> tags) {
+            @Nullable Set<String> runs) {
         this.declared = declared;
         this.selected = selected;
         this.directoryClasses = directoryClasses;
         this.groups = groups;
         this.part = part;
         this.runs = runs;
-        this.tags = tags;
     }
 
     /**
@@ -101,8 +95,7 @@ public final class SuiteFilter {
                 Collections.unmodifiableMap(directoryClasses),
                 Collections.unmodifiableSet(groups),
                 null,
-                null,
-                name -> null);
+                null);
     }
 
     /**
@@ -112,7 +105,7 @@ public final class SuiteFilter {
      */
     public @Nullable SuiteFilter part(String directorySuite) {
         if (running().stream().noneMatch(suite -> contributes(suite, directorySuite))) return null;
-        return new SuiteFilter(declared, selected, directoryClasses, groups, directorySuite, runs, tags);
+        return new SuiteFilter(declared, selected, directoryClasses, groups, directorySuite, runs);
     }
 
     /**
@@ -125,7 +118,7 @@ public final class SuiteFilter {
             if (suites.contains(suite) && (part == null || contributes(suite, part))) kept.add(suite);
         }
         if (kept.isEmpty()) return null;
-        return new SuiteFilter(declared, selected, directoryClasses, groups, part, Set.copyOf(kept), tags);
+        return new SuiteFilter(declared, selected, directoryClasses, groups, part, Set.copyOf(kept));
     }
 
     /** One set of the selection's suites that run in the same test JVMs, under {@code settings}. */
@@ -171,24 +164,6 @@ public final class SuiteFilter {
         return only == null
                 ? selected
                 : selected.stream().filter(only::contains).toList();
-    }
-
-    /**
-     * The suite {@code className} (a binary name; nested classes go with their outer class) runs in:
-     * the first selected declared suite that claims it, else the directory suite whose sources
-     * declare it, else the default suite, else the first selected suite.
-     */
-    public String suiteOf(String className) {
-        String directory = directoryOwner(className);
-        ClassTags known = tags.apply(outer(className));
-        for (String name : declared.keySet()) {
-            if (selected.contains(name)
-                    && claims(name, className, directory, known)
-                    && !excludes(name, className, known)) return name;
-        }
-        if (directory != null && !declared.containsKey(directory) && selected.contains(directory)) return directory;
-        if (directory == null && selected.contains(TestSuites.DEFAULT)) return TestSuites.DEFAULT;
-        return selected.isEmpty() ? TestSuites.DEFAULT : selected.getFirst();
     }
 
     /**
@@ -361,46 +336,6 @@ public final class SuiteFilter {
         if (groups.size() != 1) return null;
         String only = groups.iterator().next();
         return TestSuites.DEFAULT.equals(only) ? null : only;
-    }
-
-    /** Whether declared suite {@code name} claims {@code className}, by directory, class pattern or a tag {@code known} holds. */
-    private boolean claims(String name, String className, @Nullable String directory, @Nullable ClassTags known) {
-        DeclaredSuite spec = declared.get(name);
-        if (spec == null) return false;
-        if (name.equals(directory)) return true;
-        if (directory == null && matches(spec.classes(), className)) return true;
-        if (known == null) return false;
-        for (String tag : spec.tags()) {
-            if (known.all().contains(tag)) return true;
-        }
-        return false;
-    }
-
-    /** Whether declared suite {@code name}'s exclusions leave {@code className} out whole. */
-    private boolean excludes(String name, String className, @Nullable ClassTags known) {
-        DeclaredSuite spec = declared.get(name);
-        if (spec == null) return false;
-        if (matches(spec.excludeClasses(), className)) return true;
-        if (known == null) return false;
-        for (String tag : spec.excludeTags()) {
-            if (known.classLevel().contains(tag)) return true;
-        }
-        return false;
-    }
-
-    private @Nullable String directoryOwner(String className) {
-        return directoryClasses.get(outer(className));
-    }
-
-    private static String outer(String className) {
-        int nested = className.indexOf('$');
-        return nested < 0 ? className : className.substring(0, nested);
-    }
-
-    private static boolean matches(List<String> patterns, String className) {
-        String body = JUnitClassFilter.excludeBody(patterns);
-        return body != null
-                && Pattern.compile("^(?:" + body + ")$").matcher(className).matches();
     }
 
     private static String quotedWithNested(Set<String> names) {

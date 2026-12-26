@@ -227,6 +227,75 @@ func TestDiscoverProbeTimeout(t *testing.T) {
 	}
 }
 
+// A probe that ran out of time says nothing of the home: it is not asked again for a moment, never
+// written down as no install, and asked again after it.
+func TestDiscoverProbeSilenceIsForgotten(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "rt")
+	exe := installProbe(t, home, "bin/rt{exe}", "version 1.0\n", "")
+	s, clock := newSvc(t, hostOS, map[string]string{"RT_HOME": home})
+	s.Register(probeDescriptor("bin/rt{exe}", Extract{Version: `version (\S+)`}, "", 60_000))
+	real, err := realPath(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.descriptor("rt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.unanswered(real, s.stamp(d, real), &noAnswer{exe, context.DeadlineExceeded}, s.cacheFor("rt"))
+	find := func(s *Service) int {
+		t.Helper()
+		found, err := s.Discover(context.Background(), "rt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(found)
+	}
+	if n := find(s); n != 0 {
+		t.Fatalf("asked again at once: %d found", n)
+	}
+	if r := s.RefusedHomes(context.Background(), "rt", nil); len(r) != 1 || !strings.Contains(r[0].Reason, "probe") {
+		t.Errorf("the refusal does not say the probe did not answer: %+v", r)
+	}
+	clock.advance(silentFor + time.Second)
+	if n := find(s); n != 1 {
+		t.Fatalf("not asked again once the minute is over: %d found", n)
+	}
+}
+
+// A probe that hangs, or does not start, leaves nothing on disk that calls the home no install.
+func TestDiscoverProbeNoAnswerIsNotWrittenDown(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		spoil func(t *testing.T, exe string)
+	}{
+		{"it hangs", func(t *testing.T, exe string) { writeFile(t, exe+".sleep", "") }},
+		{"it does not start", func(t *testing.T, exe string) {
+			// Another file: this one may be a link to a program that runs.
+			if err := os.Remove(exe); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(exe, []byte("\x00no program"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			home := filepath.Join(t.TempDir(), "rt")
+			tt.spoil(t, installProbe(t, home, "bin/rt{exe}", "version 1.0\n", ""))
+			s, _ := newSvc(t, hostOS, map[string]string{"RT_HOME": home})
+			s.Register(probeDescriptor("bin/rt{exe}", Extract{Version: `version (\S+)`}, "", 300))
+			found, err := s.Discover(context.Background(), "rt")
+			if err != nil || len(found) != 0 {
+				t.Fatalf("found %v %v", found, err)
+			}
+			if c := s.cacheFor("rt"); len(c.entries) != 0 || len(c.silent) != 1 {
+				t.Errorf("remembered %v, silent %v", c.entries, c.silent)
+			}
+		})
+	}
+}
+
 func TestDescriptorValidation(t *testing.T) {
 	bad := []string{
 		`{"kind":"Bad"}`,
@@ -368,6 +437,46 @@ func TestDiscoverSkipsSystemShims(t *testing.T) {
 		if len(found) != tc.want {
 			t.Errorf("%s: found %v, want %d", tc.p.OS, identities(found), tc.want)
 		}
+	}
+}
+
+// A program on PATH names its home by where it lies: in <home>/bin, or, as Windows' Node does, in
+// the home itself.
+func TestDiscoverOnPathByDepth(t *testing.T) {
+	for _, tc := range []struct {
+		name, exe string
+		up        int
+	}{{"in bin", "bin/rt", 1}, {"in the home itself", "rt", 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			home := filepath.Join(root, "elsewhere", "rt-24")
+			plat := Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
+			exe := filepath.Join(home, filepath.FromSlash(exeName(tc.exe+"{exe}", plat.OS)))
+			writeFile(t, exe, "")
+			if err := os.Chmod(exe, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(home, "VERSION"), "v24.24.0\n")
+			env := map[string]string{"PATH": filepath.Dir(exe)}
+			c := newClock()
+			s, err := New(Config{Sync: noSync, Root: filepath.Join(root, "store"), Platform: plat, Now: c.now, Sleep: c.sleep,
+				Getenv: func(k string) string { return env[k] }, HomeDir: filepath.Join(root, "home")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := Descriptor{Kind: "rt", Identity: "{version}", Discover: Discovery{OnPath: []PathProbe{{Name: "rt", Up: tc.up}}},
+				Inspect: Inspection{Markers: []string{tc.exe + "{exe}"}, VersionFile: &Extract{Path: "VERSION", Version: `^v(\d\S*)`}}}
+			if err := s.Register(d); err != nil {
+				t.Fatal(err)
+			}
+			found, err := s.Discover(context.Background(), "rt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := identities(found); !slices.Equal(got, []string{"24.24.0@path:rt"}) {
+				t.Errorf("found %v", got)
+			}
+		})
 	}
 }
 

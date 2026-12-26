@@ -194,8 +194,6 @@ public final class MavenMetadataCache {
             if (status == 200) {
                 RepoMisses.CATALOGS.forget(uri);
                 store(body, meta, resp);
-                // A fresh index off the network — a 304 revalidation costs no payload, so isn't metered.
-                SessionContext.current().io().remoteDown(body);
                 return resp.body();
             }
             if (status == 404) {

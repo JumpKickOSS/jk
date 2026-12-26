@@ -482,7 +482,7 @@ func TestJavaRenameOnTree(t *testing.T) {
 		e.vars = append(e.vars, "JK_PHASES="+p) // where each step's wall goes (internal/phases), jkd's too
 	}
 	lockTree(t, e, tree)
-	rtGitInit(t, tree, e.vars) // the edits each rename makes, counted by git
+	gitInitCopy(t, tree, e.vars) // the edits each rename makes, counted by git
 	coldStart := time.Now()
 	if r := e.jk(tree, "-O", "jsonl", "build", "-S"); r.code != 0 {
 		t.Fatalf("cold build: %s", errorLines(r.stdout+r.stderr))

@@ -289,17 +289,17 @@ func (g gitRunner) exec(args ...string) (string, string, error) {
 	}
 	cmd := proc.CommandContext(ctx, "git", append([]string{"-C", g.dir}, args...)...)
 	cmd.Env = g.env
-	if g.apart {
-		proc.OwnGroup(cmd)
-	} else {
-		cmd.Cancel = func() error {
-			return cmd.Process.Signal(syscall.SIGTERM) // never on Windows (interruptHold.waits)
-		}
-	}
 	// A hook or a filter may leave a process behind that keeps git's output open.
 	cmd.WaitDelay = 2 * time.Second
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	if g.apart {
+		err := proc.RunGroup(cmd)
+		return out.String(), errb.String(), err
+	}
+	cmd.Cancel = func() error {
+		return cmd.Process.Signal(syscall.SIGTERM) // never on Windows (interruptHold.waits)
+	}
 	err := cmd.Run()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil

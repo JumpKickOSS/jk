@@ -410,7 +410,6 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if ls.lock != nil {
 		bind.pins = ls.lock.Toolchains
 	}
-	ctx = bind.warmCatalogs(ctx, mgr, members)
 	procs := newProcGroup()
 	job.SetControl(procs.control)
 	defer job.SetControl(nil)
@@ -470,6 +469,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			Locks: locks, ResolveModes: modes, Update: req.Update, Moving: moving, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
 			Repair:  wholeLock,
 			NoCache: verb == "lock" && req.Force, Early: early, Want: wanted()})
+		if err == nil && round <= 8 && bind.takeNeeds(plan) {
+			continue
+		}
 		if err == nil && round <= 8 && bind.fetchStaged(plan) {
 			// The plan runs a stage whose toolchain role nothing installed satisfied (the
 			// tests' own JDK): plan again with it downloaded and bound.
@@ -514,7 +516,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			// A member builds a project outside the workspace from source: include it, and plan
 			// again with its members, the lock read for the workspace that holds them.
 			srcs := &sourceFetch{lock: ls.lock, update: freshen, names: req.Update, held: pe.HeldIncludes,
-				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources}
+				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources,
+				warn: func(s string) {
+					r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:submodules", Message: s})
+				}}
 			w2, err2 := p.include(ctx, e, w, pe.Includes, srcs)
 			if err2 == nil && w2 == w {
 				// Included already, yet asked for again: the pack found none of its members.
@@ -538,6 +543,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			if ls.lock != nil {
 				bind.pins = ls.lock.Toolchains
 			}
+			continue
+		}
+		if err != nil && round <= 8 && errors.As(err, &pe) && pe.Planned != nil && bind.takeNeeds(pe.Planned) {
+			// A pack's plan needs a toolchain only this verb does, and says as an error what is
+			// wrong without it: bound, the error goes.
 			continue
 		}
 		if err != nil && round <= 8 && errors.As(err, &pe) && pe.Planned != nil && bind.fetchStaged(pe.Planned) {
@@ -725,7 +735,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	out = r.outcome(ctx, res)
 	if out.Status == protocol.JobSucceeded && asked != nil && !r.ranTests() {
-		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked), Code: "core:test-selection"})
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked, r.skippedFor()), Code: "core:test-selection"})
 		out.Status, out.ExitCode, out.Errors, out.Noop = protocol.JobFailed, protocol.ExitConfig, r.errorCount(), ""
 	}
 	if imgs != nil && out.Status == protocol.JobSucceeded {

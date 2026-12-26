@@ -259,15 +259,6 @@ func (v *linkView) build() *Graph {
 	return b.finish()
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // ovCache is the last overlay the linker built, kept so the next one costs
 // only the files changed since (the others' edges and node versions are
 // carried over from its segment).
@@ -552,15 +543,6 @@ func (l *Linker) winnerFile(s uint32) uint32 {
 		}
 	}
 	return best
-}
-
-// dedupeEdges sorts one file's edges by site and keeps the strongest of
-// edges equal but for grade, as a base build does.
-func dedupeEdges(es []Edge) []Edge {
-	slices.SortFunc(es, func(a, b Edge) int {
-		return cmpOr(cmpEdgeSite(a, b), int(a.Grade)-int(b.Grade))
-	})
-	return slices.CompactFunc(es, func(a, b Edge) bool { return cmpEdgeSite(a, b) == 0 })
 }
 
 func cmpOr(c ...int) int {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
-import cc.jumpkick.util.ToolUse;
+import cc.jumpkick.util.PoolUse;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -99,15 +99,15 @@ public final class ToolRegistry {
         if (dist.installKey() == null) return find(dist.tool(), dist.version());
         Path dir = installDir(dist);
         if (!Files.isDirectory(dir)) return Optional.empty();
-        ToolUse.record(toolsRoot, wrapperFamily(dist.tool()), dir);
+        PoolUse.touch(toolsRoot.resolve(wrapperFamily(dist.tool())), dir);
         return Optional.of(new InstalledTool(dist.tool(), dist.version(), dir));
     }
 
-    /** The install of {@code tool} at {@code version}, recorded as in use ({@link ToolUse}). */
+    /** The install of {@code tool} at {@code version}, recorded as in use ({@link PoolUse}). */
     public Optional<InstalledTool> find(BuildTool tool, String version) {
         Path dir = installDir(tool, version);
         if (!Files.isDirectory(dir)) return Optional.empty();
-        ToolUse.record(toolsRoot, tool.slug(), dir);
+        PoolUse.touch(toolsRoot.resolve(tool.slug()), dir);
         return Optional.of(new InstalledTool(tool, version, dir));
     }
 }

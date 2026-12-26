@@ -43,7 +43,12 @@ class BuildLogicScriptLanguageTest {
         Thread build = new Thread(() -> {
             try {
                 BuildLogicGroovyHost.evaluate(
-                        script, project, out, cancelled::get, () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
+                        script,
+                        project,
+                        out,
+                        System.getenv(),
+                        cancelled::get,
+                        () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
             } catch (Throwable t) {
                 outcome.set(t);
             }
@@ -93,6 +98,11 @@ class BuildLogicScriptLanguageTest {
     private static void evaluate(Path dir, String body, Path out) throws Exception {
         Path script = Files.writeString(dir.resolve("after-resources.groovy"), body);
         BuildLogicGroovyHost.evaluate(
-                script, dir, out, () -> false, () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
+                script,
+                dir,
+                out,
+                System.getenv(),
+                () -> false,
+                () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
     }
 }

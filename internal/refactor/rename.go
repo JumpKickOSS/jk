@@ -671,6 +671,9 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 	if err != nil {
 		return "", err
 	}
+	if len(chosen) == 0 {
+		return "", refuse("Nothing was edited: of the uses the rename listed, none is left to apply for %s.", r.Also)
+	}
 	fs := newFiles(v.Root)
 	edits := map[string][]Edit{}
 	var applied, changed []string

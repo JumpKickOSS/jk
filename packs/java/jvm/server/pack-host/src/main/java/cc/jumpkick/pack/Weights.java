@@ -25,7 +25,7 @@ final class Weights {
     /** The main compile's weight: its Java sources under the member's main roots. */
     static long compileMain(Members.Member m) {
         Set<Path> roots = new LinkedHashSet<>();
-        for (String r : Langs.roots(m, false)) roots.add(m.dir().resolve(r).normalize());
+        for (String r : Langs.roots(m, Part.MAIN)) roots.add(m.dir().resolve(r).normalize());
         long n = 0;
         for (Path root : roots) n += CaseLaunches.countFiles(root, ".", ".java");
         return Math.max(1, n * COMPILE_MS_PER_SOURCE);

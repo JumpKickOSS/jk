@@ -22,9 +22,12 @@ declare module 'node:fs' {
   export function writeFileSync(path: string, text: string): void;
 }
 declare module 'node:fs/promises' {
+  export function mkdir(path: string): Promise<void>;
   export function mkdtemp(prefix: string): Promise<string>;
+  export function readdir(path: string): Promise<string[]>;
   export function readFile(path: string | URL, encoding: 'utf8'): Promise<string>;
   export function rm(path: string, options: { recursive: true; force: true }): Promise<void>;
+  export function writeFile(path: string, text: string): Promise<void>;
 }
 declare module 'node:os' {
   export function tmpdir(): string;

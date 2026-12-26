@@ -16,7 +16,7 @@ class ProcessMemoryTest {
     @Test
     void this_process_has_a_resident_set_no_larger_than_its_peak() {
         Assumptions.assumeTrue(Os.isLinux() || Os.isWindows() || Os.isDarwin());
-        ProcessMemory.Usage self = ProcessMemory.self();
+        ProcessMemory.Usage self = ProcessMemory.of(ProcessHandle.current().pid());
         assertThat(self.residentBytes()).as("resident").isGreaterThan(8L << 20);
         assertThat(self.peakBytes()).as("peak").isGreaterThanOrEqualTo(self.residentBytes());
     }
@@ -41,10 +41,6 @@ class ProcessMemoryTest {
             ProcessMemory.Usage usage = ProcessMemory.of(child.pid());
             assertThat(usage.residentBytes()).as("resident").isGreaterThan(200L << 20);
             assertThat(usage.peakBytes()).as("peak").isGreaterThanOrEqualTo(usage.residentBytes());
-            long self = ProcessMemory.self().residentBytes();
-            ProcessMemory.Usage tree =
-                    new ProcessMemory.Trees().read(ProcessHandle.current().pid());
-            assertThat(tree.residentBytes()).as("this process and its child").isGreaterThan(self + (200L << 20));
         } finally {
             child.destroyForcibly();
             child.waitFor(10, TimeUnit.SECONDS);

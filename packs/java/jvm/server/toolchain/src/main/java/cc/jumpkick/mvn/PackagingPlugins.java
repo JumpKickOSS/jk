@@ -8,6 +8,7 @@ import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.ImageTable;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
+import cc.jumpkick.model.ToolchainSpec;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -433,7 +434,13 @@ final class PackagingPlugins {
         }
         // [java.application] main already names the entry point; [java.native] main is for a different one.
         if (main != null && main.equals(applicationMain)) main = null;
-        return new JkBuild.NativeConfig(main, name, args, null, JkBuild.NativeMode.SUPPORTED, null);
+        return new JkBuild.NativeConfig(
+                main,
+                name,
+                args,
+                ToolchainSpec.NONE,
+                JkBuild.NativeMode.SUPPORTED,
+                JkBuild.NativeConfig.METADATA_REPOSITORY_DEFAULT);
     }
 
     /**

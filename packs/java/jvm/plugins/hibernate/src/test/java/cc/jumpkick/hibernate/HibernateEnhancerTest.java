@@ -4,6 +4,7 @@ package cc.jumpkick.hibernate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.net.URL;
@@ -114,17 +115,18 @@ class HibernateEnhancerTest {
         Files.writeString(src.resolve("Plain.java"), PLAIN);
         Path classes = Files.createDirectories(dir.resolve("classes"));
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
+        ByteArrayOutputStream said = new ByteArrayOutputStream();
         int exit = javac.run(
                 null,
-                null,
-                null,
+                said,
+                said,
                 "-d",
                 classes.toString(),
                 "-cp",
                 System.getProperty("java.class.path"),
                 src.resolve("Person.java").toString(),
                 src.resolve("Plain.java").toString());
-        assertThat(exit).isZero();
+        assertThat(exit).as("javac: " + said).isZero();
         return classes;
     }
 

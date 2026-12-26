@@ -93,14 +93,6 @@ func TestGraphServiceConfig(t *testing.T) {
 	}
 }
 
-func abs(p string) string {
-	a, err := filepath.Abs(p)
-	if err != nil {
-		panic(err)
-	}
-	return a
-}
-
 func TestHistoryIDs(t *testing.T) {
 	for _, tc := range []struct {
 		id    string

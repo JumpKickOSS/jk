@@ -32,21 +32,6 @@ public record Form(String id, String title, List<Step> steps) {
         return new Form(id, title, List.of(steps));
     }
 
-    /** The content hash: 16 hex digits of the SHA-256 of the canonical JSON, without the rev itself. */
-    public String rev() {
-        return FormJson.rev(this);
-    }
-
-    /** The wire shape, {@code rev} included. */
-    public String toJson() {
-        return FormJson.encode(this);
-    }
-
-    /** Reads {@link #toJson}'s shape; a {@code rev} that disagrees with the content is refused. */
-    public static Form fromJson(String json) {
-        return FormJson.decode(json);
-    }
-
     /** Every field, in form order. */
     public List<Field> fields() {
         List<Field> out = new ArrayList<>();

@@ -1,6 +1,6 @@
 // Package action keys actions, writes and reads their records, and caches their outputs in a
 // cas.Store: lookup by key, then record, then outputs restored from the CAS; store after a run;
-// retention for the cache and for every other tier under a cache root.
+// retention for the cache.
 //
 // Nothing here knows a language. A pack supplies a step kind (java:compile, go:link), its
 // producer version, its toolchains (toolchain:<kind>:<identity>), its inputs and, when its outputs
@@ -116,19 +116,14 @@
 // Cache.Prune is Java's ActionCachePrune: the sweep of unreferenced blobs, leaked temps and junk
 // records first, then the action window, memo window and cap, the heavy pass and the action byte
 // budget, least recently used first, with every record and blob re-read before it goes and
-// nothing younger than the grace taken. Retention applies a Tiers table to a cache root, as Java's
-// CacheTier and CacheRetention did: each top-level entry has a Bound (files, subtrees, nested
-// subtrees, delegated, or unbounded with a reason) of a window and a cap (count, reset over
-// bytes, reset always); an entry the table does not name is residue and is reclaimed. Go cannot
-// make the table total at compile time as Java's switch did; reclaiming residue gives the same
-// guarantee at run time: a tier cannot grow without a bound.
+// nothing younger than the grace taken. It bounds the action records and the blobs they root;
+// what else lies under a cache root is its owner's to bound (internal/pipeline's outer tiers).
 //
 // Differences: no Zinc (incremental-compiler) tier inside the action prune, which was JVM
-// specific (a pack's incremental state is a Subtrees tier in the table); no per-checkout
-// generation lists for "Class-C" tasks (the heavy pass with a pack's IsHeavy covers their
-// retention); no clamp of the heavy budget to a share of the volume; a record that no longer
-// parses is deleted once past the grace (Java kept a record without a TASK line forever, rooting
-// its blobs); and variants need no index file, since they sit in the key's shard.
+// specific; no per-checkout generation lists for "Class-C" tasks (the heavy pass with a pack's
+// IsHeavy covers their retention); no clamp of the heavy budget to a share of the volume; a record
+// that no longer parses is deleted once past the grace (Java kept a record without a TASK line
+// forever, rooting its blobs); and variants need no index file, since they sit in the key's shard.
 //
 // # Benchmarks
 //

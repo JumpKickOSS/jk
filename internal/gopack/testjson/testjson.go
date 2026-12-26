@@ -280,11 +280,37 @@ func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
 				Test:     &protocol.TestID{Container: []string{p.path}},
 				Stack:    trimOutput(p.output.String()),
 			})
+		} else if said, crashed := besideTests(p.output.String()); p.action == "fail" && said != "" {
+			// Beside its failed tests: what TestMain or a goroutine printed, in no case's output.
+			d := protocol.Diagnostic{Severity: protocol.SeverityInfo, Message: "package " + p.path + " printed outside its tests",
+				Key: "go:test:" + p.path, Test: &protocol.TestID{Container: []string{p.path}}, Stack: trimOutput(said)}
+			if crashed {
+				d.Severity, d.Message = protocol.SeverityError, "package "+p.path+" failed outside its tests too"
+			}
+			res.Diagnostics = append(res.Diagnostics, d)
 		}
 		c.FromCache = p.cached
 		res.Containers = append(res.Containers, c)
 	}
 	return res, nil
+}
+
+// besideTests is what a failed package printed outside its tests, without go test's own lines about
+// it, and whether its program ended otherwise than failed tests end it (exit status 1).
+func besideTests(output string) (said string, crashed bool) {
+	var b strings.Builder
+	for l := range strings.Lines(output) {
+		text := strings.TrimRight(l, "\r\n")
+		switch {
+		case text == "exit status 1", text == "FAIL", strings.HasPrefix(text, "FAIL\t"), strings.HasPrefix(text, "coverage: "),
+			strings.HasPrefix(text, "-test.shuffle "), text == "" && b.Len() == 0:
+			continue
+		case strings.HasPrefix(text, "exit status "), strings.HasPrefix(text, "signal: "):
+			crashed = true
+		}
+		b.WriteString(l)
+	}
+	return b.String(), crashed
 }
 
 type buildState struct {

@@ -15,12 +15,8 @@ func TestAnsiConstructorsAlwaysEmit(t *testing.T) {
 		{TaskbarClear, "\x1b]9;4;0\a"},
 		{WindowTitle("hi\nthere\a\x1b"), "\x1b]0;hi there\x1b\\"},
 		{WindowTitleClear, "\x1b]0;\x1b\\"},
-		{Hyperlink("https://x", "t"), "\x1b]8;;https://x\at\x1b]8;;\a"},
 		{DesktopNotify("JumpKick Build", "hello\tworld\x07"), "\x1b]99;i=jk:d=0;JumpKick Build\x1b\\\x1b]99;i=jk:d=1:p=body;hello world\x1b\\"},
 		{DesktopNotify("\x01", ""), ""},
-		{CursorUp(3) + CursorDown(1) + CursorForward(2) + CursorBack(4) + CursorToColumn(5) + CursorPrevLine(6),
-			"\x1b[3A\x1b[1B\x1b[2C\x1b[4D\x1b[5G\x1b[6F"},
-		{SGR(BoldFgBody(1, 2, 3)), "\x1b[1;38;2;1;2;3m"},
 	}
 	for _, tt := range tests {
 		if tt.got != tt.want {

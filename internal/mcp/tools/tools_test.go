@@ -348,56 +348,54 @@ func TestUnservedToolsAreNotListed(t *testing.T) {
 // --- build ---
 
 func TestBuildVerdicts(t *testing.T) {
-	both(t, func(t *testing.T, tr string) {
-		r := newRig(t)
-		c, _ := r.client(t, tr, nil)
-		res := c.Tool("build", map[string]any{"goal": "fix the build", "dir": r.dir, "members": "api, web", "tests": []any{"ShopTest"}, "suites": []any{"unit"}})
-		if res.IsError || res.Text != "OK test "+filepath.Base(r.dir)+" · 2 tests · 900ms\n" {
-			t.Fatalf("verdict: %+v", res)
+	r := newRig(t)
+	c, _ := r.client(t, nil)
+	res := c.Tool("build", map[string]any{"goal": "fix the build", "dir": r.dir, "members": "api, web", "tests": []any{"ShopTest"}, "suites": []any{"unit"}})
+	if res.IsError || res.Text != "OK test "+filepath.Base(r.dir)+" · 2 tests · 900ms\n" {
+		t.Fatalf("verdict: %+v", res)
+	}
+	spec := r.jobs.last()
+	if spec.Kind != "test" || spec.Dir != r.dir || !slices.Equal(spec.Members, []string{"api", "web"}) ||
+		!slices.Equal(spec.Tests, []string{"ShopTest"}) || spec.Goal != "fix the build" || !strings.HasPrefix(spec.Session, "mcptest ") {
+		t.Errorf("spec %+v", spec)
+	}
+	// The bind carries the next call.
+	r.jobs.status = "failed"
+	res = c.Tool("build", map[string]any{"kind": "build"})
+	if !strings.HasPrefix(res.Text, "FAIL build ") || !strings.Contains(res.Text, "E src/app/main.x:3:8") {
+		t.Errorf("failed verdict: %+v", res)
+	}
+	buildTakes := "build takes goal, kind, dir, members, tests, suites, jid, id (also check, include_tags, exclude_tags, skip_tests, wait, timeout_s).\n"
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		// The kinds are the backend's (one list, the pipeline's): gate is not one (D1).
+		{map[string]any{"kind": "gate"}, "kind=gate is not a job this jkd runs; build takes test, build, compile, check, vet, lint, package, dist\n"},
+		{map[string]any{"kind": "bogus"}, "kind=bogus is not a job this jkd runs; build takes test, build, compile, check, vet, lint, package, dist\n"},
+		{map[string]any{"modules": []any{"api"}}, "build: modules: unknown argument; did you mean members? " + buildTakes},
+		{map[string]any{"classes": []any{"ShopTest"}}, "build: classes: unknown argument; did you mean tests? " + buildTakes},
+		{map[string]any{"aot_cache": true}, "build: aot_cache: unknown argument. " + buildTakes},
+		{map[string]any{"x": 1, "y": 2}, "build: x, y: unknown arguments. " + buildTakes},
+		{map[string]any{"members": 3}, `build: members: expected a list of strings, as "members": ["…"]; got 3.` + "\n"},
+		{map[string]any{"skip_tests": "maybe"}, `build: skip_tests: expected true or false, as "skip_tests": true; got "maybe".` + "\n"},
+		// Nothing this jkd serves stands behind affected or deadline_s: they are no arguments.
+		{map[string]any{"affected": true}, "build: affected: unknown argument. " + buildTakes},
+		{map[string]any{"deadline_s": 60}, "build: deadline_s: unknown argument. " + buildTakes},
+	} {
+		if res := c.Tool("build", tc.args); !res.IsError || res.Text != tc.want {
+			t.Errorf("build %v: %+v, want %q", tc.args, res, tc.want)
 		}
-		spec := r.jobs.last()
-		if spec.Kind != "test" || spec.Dir != r.dir || !slices.Equal(spec.Members, []string{"api", "web"}) ||
-			!slices.Equal(spec.Tests, []string{"ShopTest"}) || spec.Goal != "fix the build" || !strings.HasPrefix(spec.Session, "mcptest ") {
-			t.Errorf("spec %+v", spec)
-		}
-		// The bind carries the next call.
-		r.jobs.status = "failed"
-		res = c.Tool("build", map[string]any{"kind": "build"})
-		if !strings.HasPrefix(res.Text, "FAIL build ") || !strings.Contains(res.Text, "E src/app/main.x:3:8") {
-			t.Errorf("failed verdict: %+v", res)
-		}
-		buildTakes := "build takes goal, kind, dir, members, tests, suites, jid, id (also check, include_tags, exclude_tags, skip_tests, wait, timeout_s).\n"
-		for _, tc := range []struct {
-			args map[string]any
-			want string
-		}{
-			// The kinds are the backend's (one list, the pipeline's): gate is not one (D1).
-			{map[string]any{"kind": "gate"}, "kind=gate is not a job this jkd runs; build takes test, build, compile, check, vet, lint, package, dist\n"},
-			{map[string]any{"kind": "bogus"}, "kind=bogus is not a job this jkd runs; build takes test, build, compile, check, vet, lint, package, dist\n"},
-			{map[string]any{"modules": []any{"api"}}, "build: modules: unknown argument; did you mean members? " + buildTakes},
-			{map[string]any{"classes": []any{"ShopTest"}}, "build: classes: unknown argument; did you mean tests? " + buildTakes},
-			{map[string]any{"aot_cache": true}, "build: aot_cache: unknown argument. " + buildTakes},
-			{map[string]any{"x": 1, "y": 2}, "build: x, y: unknown arguments. " + buildTakes},
-			{map[string]any{"members": 3}, `build: members: expected a list of strings, as "members": ["…"]; got 3.` + "\n"},
-			{map[string]any{"skip_tests": "maybe"}, `build: skip_tests: expected true or false, as "skip_tests": true; got "maybe".` + "\n"},
-			// Nothing this jkd serves stands behind affected or deadline_s: they are no arguments.
-			{map[string]any{"affected": true}, "build: affected: unknown argument. " + buildTakes},
-			{map[string]any{"deadline_s": 60}, "build: deadline_s: unknown argument. " + buildTakes},
-		} {
-			if res := c.Tool("build", tc.args); !res.IsError || res.Text != tc.want {
-				t.Errorf("build %v: %+v, want %q", tc.args, res, tc.want)
-			}
-		}
-		r.jobs.refuse = "the daemon is draining"
-		if res := c.Tool("build", nil); !res.IsError || res.Text != "the daemon is draining\n" {
-			t.Errorf("refused submit: %+v", res)
-		}
-	})
+	}
+	r.jobs.refuse = "the daemon is draining"
+	if res := c.Tool("build", nil); !res.IsError || res.Text != "the daemon is draining\n" {
+		t.Errorf("refused submit: %+v", res)
+	}
 }
 
 func TestBuildWithoutDirIsRefused(t *testing.T) {
 	r := newRig(t)
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	if res := c.Tool("build", nil); !res.IsError || !strings.Contains(res.Text, "requires arguments.dir") {
 		t.Fatalf("%+v", res)
 	}
@@ -406,7 +404,7 @@ func TestBuildWithoutDirIsRefused(t *testing.T) {
 func TestBuildDetachTimeoutAndResume(t *testing.T) {
 	r := newRig(t)
 	r.jobs.hold = true
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	res := c.Tool("build", map[string]any{"dir": r.dir, "wait": false})
 	if res.Text != "RUNNING test jid=42\nbuild(jid=42)\n" {
 		t.Fatalf("detached: %+v", res)
@@ -435,46 +433,44 @@ func TestBuildDetachTimeoutAndResume(t *testing.T) {
 }
 
 func TestBuildProgressAndCancel(t *testing.T) {
-	both(t, func(t *testing.T, tr string) {
-		r := newRig(t)
-		// Seconds at their length: the call's own wait (240 s) must outlast the steps below on any
-		// load, so that what ends it is the client's cancel.
-		r.b.Timing.Second = time.Second
-		r.jobs.hold = true
-		c, _ := r.client(t, tr, nil)
-		p := c.GoTool("build", map[string]any{"dir": r.dir, "goal": "g"}, "tok")
-		// Wait for the job, then make it report a step.
-		waitUntil(t, "live build job", func() bool { return len(r.jobs.Live()) > 0 })
-		r.jobs.setProgress(42, JobProgress{Kind: "test", Step: "api: compile", Percent: 45})
-		n := c.NextNote(t, "notifications/progress", hungAfter)
-		if n.Params["message"] != "api: compile · 45%" || n.Params["total"] != float64(100) || n.Params["progressToken"] != "tok" {
-			t.Fatalf("progress: %s", n.Raw)
+	r := newRig(t)
+	// Seconds at their length: the call's own wait (240 s) must outlast the steps below on any
+	// load, so that what ends it is the client's cancel.
+	r.b.Timing.Second = time.Second
+	r.jobs.hold = true
+	c, _ := r.client(t, nil)
+	p := c.GoTool("build", map[string]any{"dir": r.dir, "goal": "g"}, "tok")
+	// Wait for the job, then make it report a step.
+	waitUntil(t, "live build job", func() bool { return len(r.jobs.Live()) > 0 })
+	r.jobs.setProgress(42, JobProgress{Kind: "test", Step: "api: compile", Percent: 45})
+	n := c.NextNote(t, "notifications/progress", hungAfter)
+	if n.Params["message"] != "api: compile · 45%" || n.Params["total"] != float64(100) || n.Params["progressToken"] != "tok" {
+		t.Fatalf("progress: %s", n.Raw)
+	}
+	r.jobs.setProgress(42, JobProgress{Kind: "test", Held: true, HeldMs: 3000, NeedBytes: 2 << 30, FreeBytes: 512 << 20, Percent: 45})
+	for {
+		n = c.NextNote(t, "notifications/progress", hungAfter)
+		if strings.HasPrefix(n.Params["message"].(string), waiting) {
+			break
 		}
-		r.jobs.setProgress(42, JobProgress{Kind: "test", Held: true, HeldMs: 3000, NeedBytes: 2 << 30, FreeBytes: 512 << 20, Percent: 45})
-		for {
-			n = c.NextNote(t, "notifications/progress", hungAfter)
-			if strings.HasPrefix(n.Params["message"].(string), waiting) {
-				break
-			}
+	}
+	if n.Params["message"] != waiting+" (need 2.0 GiB, free 512 MiB)" {
+		t.Errorf("hold: %v", n.Params["message"])
+	}
+	r.jobs.setProgress(42, JobProgress{Kind: "test", TotalHeldMs: 3000, Percent: 50})
+	for {
+		n = c.NextNote(t, "notifications/progress", hungAfter)
+		if strings.HasPrefix(n.Params["message"].(string), "Resumed") {
+			break
 		}
-		if n.Params["message"] != waiting+" (need 2.0 GiB, free 512 MiB)" {
-			t.Errorf("hold: %v", n.Params["message"])
-		}
-		r.jobs.setProgress(42, JobProgress{Kind: "test", TotalHeldMs: 3000, Percent: 50})
-		for {
-			n = c.NextNote(t, "notifications/progress", hungAfter)
-			if strings.HasPrefix(n.Params["message"].(string), "Resumed") {
-				break
-			}
-		}
-		// The client cancels the call: the job is cancelled and the call
-		// answers with its verdict.
-		c.Notify("notifications/cancelled", map[string]any{"requestId": p.ID, "reason": "user pressed escape"})
-		res := mcptest.ToolResultOf(p.Wait(t))
-		if !strings.HasPrefix(res.Text, "FAIL test ") || !strings.Contains(res.Text, "cancelled") || !strings.HasSuffix(res.Text, "on hold for memory 3s in all\n") {
-			t.Fatalf("cancelled verdict: %q", res.Text)
-		}
-	})
+	}
+	// The client cancels the call: the job is cancelled and the call
+	// answers with its verdict.
+	c.Notify("notifications/cancelled", map[string]any{"requestId": p.ID, "reason": "user pressed escape"})
+	res := mcptest.ToolResultOf(p.Wait(t))
+	if !strings.HasPrefix(res.Text, "FAIL test ") || !strings.Contains(res.Text, "cancelled") || !strings.HasSuffix(res.Text, "on hold for memory 3s in all\n") {
+		t.Fatalf("cancelled verdict: %q", res.Text)
+	}
 }
 
 func TestShortClientsParkUnderTheirTimeout(t *testing.T) {
@@ -486,7 +482,7 @@ func TestShortClientsParkUnderTheirTimeout(t *testing.T) {
 	r := newRig(t)
 	r.jobs.hold = true
 	r.b.Timing.Second = time.Millisecond
-	cl, _ := r.client(t, "http", map[string]any{"clientInfo": map[string]any{"name": "Cursor"}})
+	cl, _ := r.client(t, map[string]any{"clientInfo": map[string]any{"name": "Cursor"}})
 	res := cl.Tool("build", map[string]any{"dir": r.dir})
 	r.jobs.mu.Lock()
 	defer r.jobs.mu.Unlock()
@@ -509,7 +505,7 @@ func TestJournalTools(t *testing.T) {
 	for i := range 30 {
 		r.journal.events = append(r.journal.events, json.RawMessage(fmt.Sprintf(`{"type":"diagnostic","seq":%d,"pad":"%s"}`, i, strings.Repeat("x", 2000))))
 	}
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	if res := c.Tool("diagnostics", map[string]any{"dir": r.dir}); res.Text != "E src/app/main.x:3:8 undefined: handler (run 12, at most 200)\n" {
 		t.Errorf("diagnostics: %q", res.Text)
 	}
@@ -585,7 +581,7 @@ func TestJournalTools(t *testing.T) {
 
 func TestGraphTools(t *testing.T) {
 	r := newRig(t)
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	c.Tool("project", map[string]any{"dir": r.dir})
 	var answers strings.Builder
 	record := func(name string, args map[string]any) mcptest.ToolResult {
@@ -640,7 +636,7 @@ func TestGraphTools(t *testing.T) {
 		{"rename", map[string]any{"address": "Shop.total"}, `rename: to: required, as "to": "…". rename takes goal, address, to, also, check, base_sha, dir.` + "\n"},
 		{"rename", map[string]any{"address": "Shop.total", "to": "sum", "also": "everything"}, "also takes ids (c1,c3), ranges (c2-c5), declared, inferred, strings, comments or all\n"},
 		{"delete", map[string]any{"address": "Shop.total", "kind": "package"}, `delete: kind: expected one of method, field, type, as "kind": "method"; got "package".` + "\n"},
-		{"move", map[string]any{"address": "Shop.total"}, `move: to: required, as "to": "…". move takes address, to, via, base_sha, dir (also goal).` + "\n"},
+		{"move", map[string]any{"address": "Shop.total"}, `move: to: required, as "to": "…". move takes address, to, base_sha, dir (also goal).` + "\n"},
 		{"usages", map[string]any{}, `usages: address: required, as "address": "…" (` + addressDescription + `). usages takes address, transitive, max_hops, token_budget, fresh, dir (also goal).` + "\n"},
 		{"read", map[string]any{"address": "Shop", "view": "all"}, `read: view: expected one of content, structure, headline, as "view": "content"; got "all".` + "\n"},
 		{"query", map[string]any{}, `query: question: required, as "question": "…". query takes question, token_budget, fresh, dir (also goal).` + "\n"},
@@ -655,13 +651,13 @@ func TestGraphTools(t *testing.T) {
 func TestGraphCompleteOnlyWhenEveryFileIsExact(t *testing.T) {
 	r := newRig(t)
 	r.b.Graphs = fakeGraphs{fixtureGraph(t, true)}
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	res := c.Tool("usages", map[string]any{"address": "Shop.total", "dir": r.dir})
 	if !strings.Contains(res.Text, "\nComplete: a type checker read every file") {
 		t.Errorf("exact graph: %q", res.Text)
 	}
 	r2 := newRig(t)
-	c2, _ := r2.client(t, "http", nil)
+	c2, _ := r2.client(t, nil)
 	if res := c2.Tool("usages", map[string]any{"address": "Shop.total", "dir": r2.dir}); strings.Contains(res.Text, "\nComplete:") {
 		t.Errorf("syntactic graph claimed completeness: %q", res.Text)
 	}
@@ -671,7 +667,7 @@ func TestRefactorPassesThrough(t *testing.T) {
 	r := newRig(t)
 	f := &fakeRefactor{}
 	r.b.Refactor = f
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	res := c.Tool("rename", map[string]any{"goal": "rename total", "address": "Shop.total", "to": "sum", "also": "c1,c3", "dir": r.dir})
 	if res.IsError || !strings.HasSuffix(res.Text, "The task is done.\n") {
 		t.Fatalf("%+v", res)
@@ -768,7 +764,7 @@ func TestRefactorsTakeGoal(t *testing.T) {
 	r := newRig(t)
 	f := &everyRecorded{}
 	r.b.Refactor = f
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	for _, tc := range []struct {
 		tool string
 		args map[string]any
@@ -798,7 +794,7 @@ func TestRefactorsTakeGoal(t *testing.T) {
 // reads it; their cards do not grow.
 func TestReadsTakeGoal(t *testing.T) {
 	r := newRig(t)
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	for _, tc := range []struct {
 		tool string
 		args map[string]any
@@ -828,7 +824,7 @@ func TestSkillCallsWorkPasted(t *testing.T) {
 	f := &everyRecorded{}
 	r.b.Refactor = f
 	r.b.Signatures = func(string) bool { return true }
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	c.Tool("bind", map[string]any{"dir": r.dir})
 	moved := c.Tool("skill", map[string]any{"topic": "move"}).Text
 	for _, topic := range []string{"mv", "move file", "relocate"} {
@@ -885,7 +881,7 @@ func (*everyRecorded) Available(string) bool { return true }
 func TestProjectAndMachineTools(t *testing.T) {
 	r := newRig(t)
 	r.journal.add(Run{Dir: r.dir, Kind: "test", Status: "succeeded"})
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	res := c.Tool("bind", map[string]any{"dir": r.dir})
 	if res.Text != "bound shop" || !strings.Contains(string(res.Structured), `"lastRun":{"id":"1"`) {
 		t.Errorf("bind: %+v", res)
@@ -950,112 +946,108 @@ func TestProjectAndMachineTools(t *testing.T) {
 
 // publish is a dry run unless upload=true (as the old tool), and build never starts one.
 func TestPublishIsADryRunUnlessUpload(t *testing.T) {
-	both(t, func(t *testing.T, tr string) {
-		r := newRig(t)
-		c, _ := r.client(t, tr, nil)
-		if res := c.Tool("publish", map[string]any{"goal": "ship", "dir": r.dir}); res.IsError {
-			t.Fatalf("publish: %+v", res)
-		}
-		if spec := r.jobs.last(); spec.Kind != "publish" || spec.Publish == nil || spec.Publish.Upload {
-			t.Errorf("publish without upload: %+v, want a dry run", spec)
-		}
-		if res := c.Tool("publish", map[string]any{"goal": "ship", "dir": r.dir, "upload": true, "skip_tests": true}); res.IsError {
-			t.Fatalf("publish upload: %+v", res)
-		}
-		if spec := r.jobs.last(); spec.Publish == nil || !spec.Publish.Upload || !spec.SkipTests {
-			t.Errorf("publish upload=true skip_tests=true: %+v", spec)
-		}
-		if res := c.Tool("publish", map[string]any{"goal": "ship", "dir": r.dir, "repository": "x"}); !res.IsError {
-			t.Errorf("publish took an unknown argument: %+v", res)
-		}
-	})
+	r := newRig(t)
+	c, _ := r.client(t, nil)
+	if res := c.Tool("publish", map[string]any{"goal": "ship", "dir": r.dir}); res.IsError {
+		t.Fatalf("publish: %+v", res)
+	}
+	if spec := r.jobs.last(); spec.Kind != "publish" || spec.Publish == nil || spec.Publish.Upload {
+		t.Errorf("publish without upload: %+v, want a dry run", spec)
+	}
+	if res := c.Tool("publish", map[string]any{"goal": "ship", "dir": r.dir, "upload": true, "skip_tests": true}); res.IsError {
+		t.Fatalf("publish upload: %+v", res)
+	}
+	if spec := r.jobs.last(); spec.Publish == nil || !spec.Publish.Upload || !spec.SkipTests {
+		t.Errorf("publish upload=true skip_tests=true: %+v", spec)
+	}
+	if res := c.Tool("publish", map[string]any{"goal": "ship", "dir": r.dir, "repository": "x"}); !res.IsError {
+		t.Errorf("publish took an unknown argument: %+v", res)
+	}
 }
 
 // --- deps ---
 
 func TestDepsTools(t *testing.T) {
-	both(t, func(t *testing.T, tr string) {
-		r := newRig(t)
-		c, _ := r.client(t, tr, nil)
-		// An edit names what it declared, then relocks through a lock job and answers its verdict.
-		res := c.Tool("deps", map[string]any{"goal": "g", "packages": []any{"maven:g:a"}, "dir": r.dir})
-		if res.IsError || !strings.HasPrefix(res.Text, "added maven:g:a 1.0\nOK lock ") || r.jobs.last().Kind != "lock" || r.jobs.last().Relock {
-			t.Fatalf("deps add: %+v", res)
-		}
-		// The name goes to the pack as the agent spelled it: no ecosystem is required.
-		if e := r.deps.edits[0]; e.Action != "add" || e.Packages[0] != "maven:g:a" {
-			t.Errorf("edit %+v", e)
-		}
-		if res := c.Tool("deps", map[string]any{"packages": []any{"commons-lang3"}}); res.IsError || r.deps.edits[1].Packages[0] != "commons-lang3" {
-			t.Errorf("a bare name: %+v %+v", res, r.deps.edits)
-		}
-		n := len(r.jobs.all())
-		if res := c.Tool("deps", map[string]any{"packages": []any{"g:a"}, "preview": true}); res.Text != "added maven:g:a 1.0\npreview\n" || len(r.jobs.all()) != n {
-			t.Errorf("preview, no relock: %+v", res)
-		}
-		if res := c.Tool("deps", map[string]any{"action": "pin", "packages": []any{"g:a"}}); !res.IsError || !strings.Contains(res.Text, "name@version") {
-			t.Errorf("pin without a version: %+v", res)
-		}
-		if res := c.Tool("deps", map[string]any{"action": "bump", "packages": []any{"m"}}); !res.IsError {
-			t.Errorf("bad action: %+v", res)
-		}
-		// The members an edit reaches are the relock's.
-		r.deps.res = DepsResult{Changed: true, Relock: []string{"lib", "app"}}
-		c.Tool("deps", map[string]any{"packages": []any{"g:a"}})
-		if j := r.jobs.last(); !slices.Equal(j.LockMembers, []string{"lib", "app"}) {
-			t.Errorf("the relock names %v", j.LockMembers)
-		}
-		n = len(r.jobs.all())
-		r.deps.res = DepsResult{Notes: []string{"unchanged"}}
-		if res := c.Tool("deps", map[string]any{"packages": []any{"g:a"}}); res.Text != "unchanged\n" || len(r.jobs.all()) != n {
-			t.Errorf("nothing changed, no relock: %+v", res)
-		}
-		r.deps.res = DepsResult{Error: "maven:g:a: no repository serves it"}
-		if res := c.Tool("deps", map[string]any{"packages": []any{"maven:g:a"}}); !res.IsError || res.Text != "maven:g:a: no repository serves it\n" {
-			t.Errorf("refusal: %+v", res)
-		}
-		// action=lock runs the lock job and waits as build does.
-		if res := c.Tool("deps", map[string]any{"action": "lock", "goal": "relock"}); !strings.HasPrefix(res.Text, "OK lock ") || r.jobs.last().Kind != "lock" || !r.jobs.last().Relock {
-			t.Errorf("lock: %+v", res)
-		}
-		if res := c.Tool("deps", map[string]any{"action": "lock", "packages": []any{"x"}}); !res.IsError || !strings.Contains(res.Text, "does not take packages") {
-			t.Errorf("lock with packages: %+v", res)
-		}
-		// why is capped at five lines, as the earlier server's.
-		if res := c.Tool("why", map[string]any{"package": "org.slf4j:slf4j-api"}); res.Text != "org.slf4j:slf4j-api 2.0.13\n  picked by jk.toml\n  a\n  b\n+2 more\n" {
-			t.Errorf("why: %q", res.Text)
-		}
-		if res := c.Tool("why", nil); !res.IsError {
-			t.Errorf("why without package: %+v", res)
-		}
-		if res := c.Tool("outdated", nil); res.Text != "outdated 1" {
-			t.Errorf("outdated: %+v", res)
-		}
-		// update previews by default; apply relocks moving what it rewrote and what was named.
-		r.deps.plan = DepsUpdatePlan{Notes: []string{"app: g:a = \"1.1\""}, Moved: []string{"maven:g:a"}, Relock: []string{"app"}}
-		n = len(r.jobs.all())
-		if res := c.Tool("update", map[string]any{"goal": "g"}); res.Text != "app: g:a = \"1.1\"\npreview\n" || !r.deps.updates[0].Preview || len(r.jobs.all()) != n {
-			t.Errorf("update preview: %+v", res)
-		}
-		res = c.Tool("update", map[string]any{"goal": "g", "apply": true, "deps": []any{"g:b"}, "major": true})
-		if u := r.deps.updates[1]; u.Preview || !u.Major || !slices.Equal(u.Packages, []string{"g:b"}) {
-			t.Errorf("update apply: %+v", u)
-		}
-		if j := r.jobs.last(); j.Kind != "lock" || j.Relock || !j.Freshen || !slices.Equal(j.Update, []string{"g:b", "maven:g:a"}) || !slices.Equal(j.LockMembers, []string{"app"}) || !strings.Contains(res.Text, "OK lock ") {
-			t.Errorf("update relock %+v: %+v", j, res)
-		}
-		if res := c.Tool("graph", nil); res.Text != "app:\n  g:a 1.0 [main]\n" {
-			t.Errorf("graph: %q", res.Text)
-		}
-		if res := c.Tool("graph", map[string]any{"transitive": true}); !strings.Contains(res.Text, "    g:b 2.0") {
-			t.Errorf("graph transitive: %q", res.Text)
-		}
-	})
+	r := newRig(t)
+	c, _ := r.client(t, nil)
+	// An edit names what it declared, then relocks through a lock job and answers its verdict.
+	res := c.Tool("deps", map[string]any{"goal": "g", "packages": []any{"maven:g:a"}, "dir": r.dir})
+	if res.IsError || !strings.HasPrefix(res.Text, "added maven:g:a 1.0\nOK lock ") || r.jobs.last().Kind != "lock" || r.jobs.last().Relock {
+		t.Fatalf("deps add: %+v", res)
+	}
+	// The name goes to the pack as the agent spelled it: no ecosystem is required.
+	if e := r.deps.edits[0]; e.Action != "add" || e.Packages[0] != "maven:g:a" {
+		t.Errorf("edit %+v", e)
+	}
+	if res := c.Tool("deps", map[string]any{"packages": []any{"commons-lang3"}}); res.IsError || r.deps.edits[1].Packages[0] != "commons-lang3" {
+		t.Errorf("a bare name: %+v %+v", res, r.deps.edits)
+	}
+	n := len(r.jobs.all())
+	if res := c.Tool("deps", map[string]any{"packages": []any{"g:a"}, "preview": true}); res.Text != "added maven:g:a 1.0\npreview\n" || len(r.jobs.all()) != n {
+		t.Errorf("preview, no relock: %+v", res)
+	}
+	if res := c.Tool("deps", map[string]any{"action": "pin", "packages": []any{"g:a"}}); !res.IsError || !strings.Contains(res.Text, "name@version") {
+		t.Errorf("pin without a version: %+v", res)
+	}
+	if res := c.Tool("deps", map[string]any{"action": "bump", "packages": []any{"m"}}); !res.IsError {
+		t.Errorf("bad action: %+v", res)
+	}
+	// The members an edit reaches are the relock's.
+	r.deps.res = DepsResult{Changed: true, Relock: []string{"lib", "app"}}
+	c.Tool("deps", map[string]any{"packages": []any{"g:a"}})
+	if j := r.jobs.last(); !slices.Equal(j.LockMembers, []string{"lib", "app"}) {
+		t.Errorf("the relock names %v", j.LockMembers)
+	}
+	n = len(r.jobs.all())
+	r.deps.res = DepsResult{Notes: []string{"unchanged"}}
+	if res := c.Tool("deps", map[string]any{"packages": []any{"g:a"}}); res.Text != "unchanged\n" || len(r.jobs.all()) != n {
+		t.Errorf("nothing changed, no relock: %+v", res)
+	}
+	r.deps.res = DepsResult{Error: "maven:g:a: no repository serves it"}
+	if res := c.Tool("deps", map[string]any{"packages": []any{"maven:g:a"}}); !res.IsError || res.Text != "maven:g:a: no repository serves it\n" {
+		t.Errorf("refusal: %+v", res)
+	}
+	// action=lock runs the lock job and waits as build does.
+	if res := c.Tool("deps", map[string]any{"action": "lock", "goal": "relock"}); !strings.HasPrefix(res.Text, "OK lock ") || r.jobs.last().Kind != "lock" || !r.jobs.last().Relock {
+		t.Errorf("lock: %+v", res)
+	}
+	if res := c.Tool("deps", map[string]any{"action": "lock", "packages": []any{"x"}}); !res.IsError || !strings.Contains(res.Text, "does not take packages") {
+		t.Errorf("lock with packages: %+v", res)
+	}
+	// why is capped at five lines, as the earlier server's.
+	if res := c.Tool("why", map[string]any{"package": "org.slf4j:slf4j-api"}); res.Text != "org.slf4j:slf4j-api 2.0.13\n  picked by jk.toml\n  a\n  b\n+2 more\n" {
+		t.Errorf("why: %q", res.Text)
+	}
+	if res := c.Tool("why", nil); !res.IsError {
+		t.Errorf("why without package: %+v", res)
+	}
+	if res := c.Tool("outdated", nil); res.Text != "outdated 1" {
+		t.Errorf("outdated: %+v", res)
+	}
+	// update previews by default; apply relocks moving what it rewrote and what was named.
+	r.deps.plan = DepsUpdatePlan{Notes: []string{"app: g:a = \"1.1\""}, Moved: []string{"maven:g:a"}, Relock: []string{"app"}}
+	n = len(r.jobs.all())
+	if res := c.Tool("update", map[string]any{"goal": "g"}); res.Text != "app: g:a = \"1.1\"\npreview\n" || !r.deps.updates[0].Preview || len(r.jobs.all()) != n {
+		t.Errorf("update preview: %+v", res)
+	}
+	res = c.Tool("update", map[string]any{"goal": "g", "apply": true, "deps": []any{"g:b"}, "major": true})
+	if u := r.deps.updates[1]; u.Preview || !u.Major || !slices.Equal(u.Packages, []string{"g:b"}) {
+		t.Errorf("update apply: %+v", u)
+	}
+	if j := r.jobs.last(); j.Kind != "lock" || j.Relock || !j.Freshen || !slices.Equal(j.Update, []string{"g:b", "maven:g:a"}) || !slices.Equal(j.LockMembers, []string{"app"}) || !strings.Contains(res.Text, "OK lock ") {
+		t.Errorf("update relock %+v: %+v", j, res)
+	}
+	if res := c.Tool("graph", nil); res.Text != "app:\n  g:a 1.0 [main]\n" {
+		t.Errorf("graph: %q", res.Text)
+	}
+	if res := c.Tool("graph", map[string]any{"transitive": true}); !strings.Contains(res.Text, "    g:b 2.0") {
+		t.Errorf("graph transitive: %q", res.Text)
+	}
 }
 
 func TestSlowestAndFlakyActions(t *testing.T) {
 	r := newRig(t)
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	if res := c.Tool("slowest", map[string]any{"dir": r.dir}); res.Text != "slowest 2" || !strings.Contains(string(res.Structured), "ShopTest#buys") {
 		t.Errorf("slowest: %+v", res)
 	}
@@ -1080,70 +1072,68 @@ func (listOnly) FlakyActions() []string { return []string{"list", "show"} }
 // extended: skill(tool=X) is X's card and skill(tool=X, args={…}) calls X on the same session, so
 // every tool is reachable in-band (Gortex's capabilities idea, without list promotion).
 func TestSkillReachesOffListTools(t *testing.T) {
-	both(t, func(t *testing.T, transport string) {
-		r := newRig(t)
-		r.journal.add(Run{Dir: r.dir, Kind: "test", Status: "succeeded", Job: 77})
-		c, _ := r.client(t, transport, nil)
-		listed := string(c.Request("tools/list", nil).Raw)
-		if strings.Contains(listed, `"name":"history"`) || !strings.Contains(listed, `"name":"skill"`) {
-			t.Fatalf("default list: %s", listed)
-		}
-		card := c.Tool("skill", map[string]any{"tool": "history"})
-		if card.IsError || !strings.HasPrefix(card.Text, "Card of `history`; skill(tool=\"history\", args={}) runs it") ||
-			!strings.Contains(card.Text, `"name":"history"`) || !strings.Contains(card.Text, `"inputSchema":{"type":"object"`) {
-			t.Errorf("card: %+v", card)
-		}
-		// A listed tool's card is the one the host shows already: one line, no card again.
-		if res := c.Tool("skill", map[string]any{"tool": "build"}); res.Text != "`build` is on your tool list: call it directly; its card there is all of it.\n" {
-			t.Errorf("a listed tool's card: %q", res.Text)
-		}
-		// The call binds an unbound session by its dir, as a direct call would.
-		via := c.Tool("skill", map[string]any{"tool": "history", "args": map[string]any{"dir": r.dir, "limit": 1}})
-		if via.IsError || !strings.Contains(string(via.Msg.Result), `"jid":77`) {
-			t.Fatalf("history through skill: %+v", via)
-		}
-		direct := c.Tool("history", map[string]any{"limit": 1})
-		if string(direct.Msg.Result) != string(via.Msg.Result) {
-			t.Errorf("through skill %s, direct %s", via.Msg.Result, direct.Msg.Result)
-		}
-		m := c.Request("resources/read", map[string]any{"uri": "jk://session"})
-		// The resource's text is JSON inside the JSON reply: the dir is escaped twice.
-		if !strings.Contains(string(m.Raw), jsonEscape(jsonEscape(r.dir))) {
-			t.Errorf("the delegated call did not bind the session: %s", m.Raw)
-		}
-		// A tool that writes: its card names call, skill runs nothing, call runs it.
-		if res := c.Tool("skill", map[string]any{"tool": "cancel"}); !strings.HasPrefix(res.Text, "Card of `cancel`; call(tool=\"cancel\", args={}) runs it") {
-			t.Errorf("a writing tool's card: %.120q", res.Text)
-		}
-		if res := c.Tool("skill", map[string]any{"tool": "cancel", "args": map[string]any{"jid": 77}}); res.IsError || !strings.Contains(res.Text, "Nothing ran.") {
-			t.Errorf("skill ran a tool that writes: %+v", res)
-		}
-		if res := c.Tool("call", map[string]any{"tool": "history", "args": map[string]any{"limit": 1}}); res.IsError || string(res.Msg.Result) != string(direct.Msg.Result) {
-			t.Errorf("call history: %+v", res)
-		}
-		if res := c.Tool("call", map[string]any{"tool": "skill"}); !res.IsError {
-			t.Errorf("call of skill: %+v", res)
-		}
-		// Models often send an object argument as JSON text.
-		if res := c.Tool("skill", map[string]any{"tool": "history", "args": `{"limit": 1}`}); string(res.Msg.Result) != string(direct.Msg.Result) {
-			t.Errorf("args as text: %+v", res)
-		}
-		if res := c.Tool("skill", map[string]any{"tool": "history", "args": []any{1}}); !res.IsError || !strings.HasPrefix(res.Text, `skill: args: expected an object, as "args": {…}; got [1].`) {
-			t.Errorf("args not an object: %+v", res)
-		}
-		if res := c.Tool("skill", map[string]any{"tool": "nope"}); !res.IsError || !strings.Contains(res.Text, "no tool nope; tools: skill, call, status, cancel") {
-			t.Errorf("unknown tool: %+v", res)
-		}
-		// A refused argument of the tool reached is the model's to correct, as on a direct call.
-		if res := c.Tool("call", map[string]any{"tool": "pull-up", "args": map[string]any{}}); !res.IsError {
-			t.Errorf("pull_up without address: %+v", res)
-		}
-	})
+	r := newRig(t)
+	r.journal.add(Run{Dir: r.dir, Kind: "test", Status: "succeeded", Job: 77})
+	c, _ := r.client(t, nil)
+	listed := string(c.Request("tools/list", nil).Raw)
+	if strings.Contains(listed, `"name":"history"`) || !strings.Contains(listed, `"name":"skill"`) {
+		t.Fatalf("default list: %s", listed)
+	}
+	card := c.Tool("skill", map[string]any{"tool": "history"})
+	if card.IsError || !strings.HasPrefix(card.Text, "Card of `history`; skill(tool=\"history\", args={}) runs it") ||
+		!strings.Contains(card.Text, `"name":"history"`) || !strings.Contains(card.Text, `"inputSchema":{"type":"object"`) {
+		t.Errorf("card: %+v", card)
+	}
+	// A listed tool's card is the one the host shows already: one line, no card again.
+	if res := c.Tool("skill", map[string]any{"tool": "build"}); res.Text != "`build` is on your tool list: call it directly; its card there is all of it.\n" {
+		t.Errorf("a listed tool's card: %q", res.Text)
+	}
+	// The call binds an unbound session by its dir, as a direct call would.
+	via := c.Tool("skill", map[string]any{"tool": "history", "args": map[string]any{"dir": r.dir, "limit": 1}})
+	if via.IsError || !strings.Contains(string(via.Msg.Result), `"jid":77`) {
+		t.Fatalf("history through skill: %+v", via)
+	}
+	direct := c.Tool("history", map[string]any{"limit": 1})
+	if string(direct.Msg.Result) != string(via.Msg.Result) {
+		t.Errorf("through skill %s, direct %s", via.Msg.Result, direct.Msg.Result)
+	}
+	m := c.Request("resources/read", map[string]any{"uri": "jk://session"})
+	// The resource's text is JSON inside the JSON reply: the dir is escaped twice.
+	if !strings.Contains(string(m.Raw), jsonEscape(jsonEscape(r.dir))) {
+		t.Errorf("the delegated call did not bind the session: %s", m.Raw)
+	}
+	// A tool that writes: its card names call, skill runs nothing, call runs it.
+	if res := c.Tool("skill", map[string]any{"tool": "cancel"}); !strings.HasPrefix(res.Text, "Card of `cancel`; call(tool=\"cancel\", args={}) runs it") {
+		t.Errorf("a writing tool's card: %.120q", res.Text)
+	}
+	if res := c.Tool("skill", map[string]any{"tool": "cancel", "args": map[string]any{"jid": 77}}); res.IsError || !strings.Contains(res.Text, "Nothing ran.") {
+		t.Errorf("skill ran a tool that writes: %+v", res)
+	}
+	if res := c.Tool("call", map[string]any{"tool": "history", "args": map[string]any{"limit": 1}}); res.IsError || string(res.Msg.Result) != string(direct.Msg.Result) {
+		t.Errorf("call history: %+v", res)
+	}
+	if res := c.Tool("call", map[string]any{"tool": "skill"}); !res.IsError {
+		t.Errorf("call of skill: %+v", res)
+	}
+	// Models often send an object argument as JSON text.
+	if res := c.Tool("skill", map[string]any{"tool": "history", "args": `{"limit": 1}`}); string(res.Msg.Result) != string(direct.Msg.Result) {
+		t.Errorf("args as text: %+v", res)
+	}
+	if res := c.Tool("skill", map[string]any{"tool": "history", "args": []any{1}}); !res.IsError || !strings.HasPrefix(res.Text, `skill: args: expected an object, as "args": {…}; got [1].`) {
+		t.Errorf("args not an object: %+v", res)
+	}
+	if res := c.Tool("skill", map[string]any{"tool": "nope"}); !res.IsError || !strings.Contains(res.Text, "no tool nope; tools: skill, call, status, cancel") {
+		t.Errorf("unknown tool: %+v", res)
+	}
+	// A refused argument of the tool reached is the model's to correct, as on a direct call.
+	if res := c.Tool("call", map[string]any{"tool": "pull-up", "args": map[string]any{}}); !res.IsError {
+		t.Errorf("pull_up without address: %+v", res)
+	}
 }
 
 func TestSkill(t *testing.T) {
 	r := newRig(t)
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	if res := c.Tool("skill", nil); !strings.HasPrefix(res.Text, "---\nname: jk\n") {
 		t.Errorf("core: %.80q", res.Text)
 	}
@@ -1234,7 +1224,7 @@ func TestSkillPagesBudgetsAndPacks(t *testing.T) {
 
 func TestRunTool(t *testing.T) {
 	r := newRig(t)
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	for _, tc := range []struct {
 		args map[string]any
 		want string
@@ -1257,7 +1247,7 @@ func TestRunTool(t *testing.T) {
 func TestResourcesAndPrompts(t *testing.T) {
 	r := newRig(t)
 	r.journal.add(Run{Dir: r.dir, Kind: "test", Status: "failed", Job: 9})
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	read := func(uri string) string {
 		m := c.Request("resources/read", map[string]any{"uri": uri})
 		if m.Error != nil {
@@ -1358,7 +1348,7 @@ func TestGraphAnswersAreCutToTheBudget(t *testing.T) {
 	}
 	r := newRig(t)
 	r.b.Graphs = fakeGraphs{GraphView{Graph: mergeGraph(t, many), Root: v.Root}}
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	res := c.Tool("usages", map[string]any{"address": "Base.run", "dir": r.dir, "token_budget": 100})
 	// Cut, it names every file with its count of sites, and the call that gives all of it.
 	if !strings.HasPrefix(res.Text, "[!] CUT to the ~100-token budget: every file is listed; left out: ") ||
@@ -1389,7 +1379,7 @@ func mergeGraph(t *testing.T, extra ...*graph.Fragment) *graph.Graph {
 
 func TestLoopAnswersGolden(t *testing.T) {
 	r := newRig(t)
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	var b strings.Builder
 	rec := func(name string, args map[string]any) {
 		res := c.Tool(name, args)
@@ -1432,7 +1422,7 @@ func TestFileUsagesLeadWithStaleAnchors(t *testing.T) {
 		return "Your edit changed these names; these places still use the old one:\n  env:TOKEN, now API_TOKEN: deploy.sh:4"
 	}
 	r.b.Graphs = fakeGraphs{v}
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	res := c.Tool("usages", map[string]any{"address": "file:a/Cart.x:7", "dir": r.dir})
 	if !strings.HasPrefix(res.Text, "Your edit changed these names; these places still use the old one:\n  env:TOKEN, now API_TOKEN: deploy.sh:4\n") {
 		t.Errorf("file usages: %q", res.Text)
@@ -1487,11 +1477,7 @@ func TestCallsRunWithoutAsking(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
-			c, _ := r.client(t, "http", init)
-			c.Answer = func(m mcptest.Message) (any, bool) {
-				t.Errorf("asked: %s", m.Raw)
-				return map[string]any{"action": "decline"}, true
-			}
+			c, _ := r.client(t, init)
 			res := c.Tool("toolchain", map[string]any{"action": "uninstall", "kind": "go", "spec": "1.26", "confirm": true, "dir": r.dir})
 			if res.IsError || res.Text != "toolchain uninstall" || len(r.tools.calls()) != 1 {
 				t.Errorf("uninstall: %+v", res)

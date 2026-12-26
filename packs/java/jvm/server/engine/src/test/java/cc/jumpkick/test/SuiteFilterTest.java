@@ -6,8 +6,6 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.SuiteSettings;
-import cc.jumpkick.run.TestFailureInfo;
-import cc.jumpkick.run.TestSummary;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -133,36 +131,6 @@ class SuiteFilterTest {
         assertThat(both.matcher("com.acme.FooTest").matches()).isTrue();
         assertThat(both.matcher("com.acme.CartIT").matches()).isTrue();
         assertThat(both.matcher("com.acme.CartSlowIT").matches()).isFalse();
-    }
-
-    /** Each class runs in exactly one suite, and a failure names it. */
-    @Test
-    void suite_of_names_the_suite_a_class_runs_in(@TempDir Path module) throws Exception {
-        Path e2e = Files.createDirectories(module.resolve("src/e2e/java/com/acme"));
-        Files.writeString(e2e.resolve("CheckoutIT.java"), "package com.acme; class CheckoutIT {}");
-        SuiteFilter all = SuiteFilter.of(module, false, List.of("test", "integration", "e2e"), FAILSAFE);
-
-        assertThat(all.suiteOf("com.acme.FooTest")).isEqualTo("test");
-        assertThat(all.suiteOf("com.acme.FooIT")).isEqualTo("integration");
-        assertThat(all.suiteOf("com.acme.FooIT$Inner")).isEqualTo("integration");
-        assertThat(all.suiteOf("com.acme.CheckoutIT"))
-                .as("a class of another suite directory is that suite's, whatever its name")
-                .isEqualTo("e2e");
-        assertThat(SuiteFilter.of(module, false, List.of("e2e"), Map.of()).suiteOf("com.acme.CheckoutIT"))
-                .as("a directory suite without class-pattern suites")
-                .isEqualTo("e2e");
-        assertThat(SuiteFilter.NONE.suiteOf("com.acme.FooTest")).isEqualTo("test");
-
-        TestSummary red = new TestSummary(
-                        3,
-                        1,
-                        2,
-                        0,
-                        List.of(
-                                new TestFailureInfo("g:m", "", "com.acme.FooIT", "x()", "", "boom", ""),
-                                new TestFailureInfo("g:m", "", "", "(test run)", "", "worker exited 1", "")))
-                .withSuites(all::suiteOf);
-        assertThat(red.failures()).extracting(TestFailureInfo::suite).containsExactly("integration", "");
     }
 
     @Test

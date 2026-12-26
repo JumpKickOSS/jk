@@ -84,7 +84,8 @@ final class Shipping {
      * The parts of one member's plan the shipping actions read. {@code env} is the caller's
      * environment; what a plan looks at in the machine's own places (a GraalVM, jk's store) goes to
      * {@code picked}, so a kept plan is made again when one moves. {@code runtimeDeps} is the runtime class
-     * path that ships, the member itself apart.
+     * path that ships, the member itself apart; {@code provided} the jars its plugins gave the main
+     * compile.
      */
     record Context(
             Members.Member m,
@@ -102,6 +103,7 @@ final class Shipping {
             Map<String, String> skippedSiblings,
             List<Object> testGates,
             List<Object> siblingClasspath,
+            PluginProvided.Lane provided,
             Map<String, String> env,
             Planner.Picked picked) {
 
@@ -123,6 +125,7 @@ final class Shipping {
                     skippedSiblings,
                     testGates,
                     siblingClasspath,
+                    provided,
                     env,
                     picked);
         }
@@ -300,6 +303,7 @@ final class Shipping {
         // The siblings' classes the main compile read: a member's javadoc resolves its types too.
         ins.addAll(c.siblingClasspath());
         Planner.addPackages(ins, c.r().compileMain(), "classpath");
+        ins.addAll(c.provided().inputs());
         List<String> options = JavadocTool.options(
                 docMode,
                 m.release(),
@@ -333,6 +337,8 @@ final class Shipping {
                         "javadoc",
                         "javaHome",
                         c.jdk().home(),
+                        PluginProvided.SPEC,
+                        c.provided().spec(),
                         "roots",
                         absolute(roots),
                         // The sources the main compile takes from each root ([java.build] include-src,
@@ -690,6 +696,10 @@ final class Shipping {
         } else if (!dryRun) {
             return Target.refused("no repository to publish to; set [java.publish] repository in jk.toml"
                     + " or pass --repository <name|url>");
+        }
+        if (url != null && !"https".equalsIgnoreCase(url.getScheme()) && !"http".equalsIgnoreCase(url.getScheme())) {
+            return Target.refused(
+                    source + " `" + repository + "` publishes to " + url + ", and jk publishes over http(s) only");
         }
         Path keyFile = null;
         if (meta.sign() && meta.keyFile() != null && !meta.keyFile().isEmpty()) {

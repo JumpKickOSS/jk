@@ -192,6 +192,16 @@ public record Lockfile(
     }
 
     /**
+     * What a plugin's tools are versioned by: every {@code group:artifact} this lock resolves, and its
+     * {@link #platformPins}, each with its version.
+     */
+    public Map<String, String> versionPins() {
+        Map<String, String> out = platformPins();
+        for (Artifact a : artifacts) out.putIfAbsent(a.moduleGroup() + ":" + a.moduleArtifact(), a.version());
+        return out;
+    }
+
+    /**
      * Every {@code group:artifact} this lock resolves, beside each row's full package key: what a
      * {@code classpath-has} condition and the processor-dependency check read. Rows are keyed by
      * package id ({@code g:a:type:classifier}), and those readers speak plain {@code group:artifact}.

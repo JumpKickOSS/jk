@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.host.GraalLauncher;
+import cc.jumpkick.model.JdkTable;
+import cc.jumpkick.model.ToolchainSpec;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,15 +28,14 @@ class NativeToolTest {
     @Test
     void theCallersGraalvmHomeSuppliesTheLauncher() throws Exception {
         Path graal = graal("graal", "one");
-        NativeTool.Found found = NativeTool.find(jdk(), Map.of("GRAALVM_HOME", graal.toString(), "PATH", ""), reads);
+        NativeTool.Found found = find(jdk(), Map.of("GRAALVM_HOME", graal.toString(), "PATH", ""));
         assertThat(found.launcher()).isEqualTo(launcher(graal));
     }
 
     @Test
     void theCallersPathSuppliesTheLauncher() throws Exception {
         Path graal = graal("graal", "one");
-        NativeTool.Found found =
-                NativeTool.find(jdk(), Map.of("PATH", graal.resolve("bin").toString()), reads);
+        NativeTool.Found found = find(jdk(), Map.of("PATH", graal.resolve("bin").toString()));
         assertThat(found.launcher()).isEqualTo(launcher(graal));
     }
 
@@ -42,8 +43,7 @@ class NativeToolTest {
     void theMembersOwnGraalComesFirst() throws Exception {
         Path own = graal("own", "one");
         Path other = graal("other", "two");
-        assertThat(NativeTool.find(own, Map.of("GRAALVM_HOME", other.toString()), reads)
-                        .launcher())
+        assertThat(find(own, Map.of("GRAALVM_HOME", other.toString())).launcher())
                 .isEqualTo(launcher(own));
     }
 
@@ -51,7 +51,7 @@ class NativeToolTest {
     void withNoneTheErrorNamesTheHomesAndCommandsThatInstallOne() throws Exception {
         Path jdk = jdk();
         Path wrong = Files.createDirectories(dir.resolve("wrong"));
-        assertThatThrownBy(() -> NativeTool.find(jdk, Map.of("GRAALVM_HOME", wrong.toString(), "PATH", ""), reads))
+        assertThatThrownBy(() -> find(jdk, Map.of("GRAALVM_HOME", wrong.toString(), "PATH", "")))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining(jdk.toString())
                 .hasMessageContaining(wrong.toString())
@@ -65,10 +65,10 @@ class NativeToolTest {
     void anotherGraalvmIsAnotherImage() throws Exception {
         Path graal = graal("graal", "one");
         Map<String, String> env = Map.of("GRAALVM_HOME", graal.toString());
-        String before = NativeTool.find(jdk(), env, reads).identity();
+        String before = find(jdk(), env).identity();
         assertThat(reads).contains(graal.resolve("release").toRealPath().toString());
         Files.writeString(graal.resolve("release"), "two");
-        assertThat(NativeTool.find(jdk(), env, reads).identity()).isNotEqualTo(before);
+        assertThat(find(jdk(), env).identity()).isNotEqualTo(before);
     }
 
     /** A version manager's shim runs what its own settings name that day: it is no answer to key an image on. */
@@ -79,8 +79,7 @@ class NativeToolTest {
                     .resolve(GraalLauncher.filenames().getFirst());
             Files.writeString(shim, "#!/bin/sh\n");
             Path jdk = jdk();
-            assertThatThrownBy(() ->
-                            NativeTool.find(jdk, Map.of("PATH", shim.getParent().toString()), reads))
+            assertThatThrownBy(() -> find(jdk, Map.of("PATH", shim.getParent().toString())))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining(shim.toString())
                     .hasMessageContaining("set GRAALVM_HOME");
@@ -92,15 +91,84 @@ class NativeToolTest {
         Path graal = graal("graal", "one");
         Path wrong = Files.createDirectories(dir.resolve("wrong"));
         String path = graal.resolve("bin").toString();
-        assertThat(NativeTool.find(jdk(), Map.of("GRAALVM_HOME", wrong.toString(), "PATH", path), reads)
+        assertThat(find(jdk(), Map.of("GRAALVM_HOME", wrong.toString(), "PATH", path))
                         .passedOver())
-                .contains("GRAALVM_HOME=" + wrong + " has no native-image", graal.toRealPath() + ", found on PATH");
-        assertThat(NativeTool.find(jdk(), Map.of("PATH", path), reads).passedOver())
-                .isNull();
-        assertThat(NativeTool.find(graal, Map.of("GRAALVM_HOME", wrong.toString()), reads)
-                        .passedOver())
+                .containsExactly("GRAALVM_HOME=" + wrong + " has no native-image (looked in bin, lib/svm/bin)");
+        assertThat(find(jdk(), Map.of("PATH", path)).passedOver()).isEmpty();
+        assertThat(find(graal, Map.of("GRAALVM_HOME", wrong.toString())).passedOver())
                 .as("the JDK the member builds with comes first, so the variable is not asked")
-                .isNull();
+                .isEmpty();
+    }
+
+    /** jkd's binding comes last, and what the caller named that does not serve is said beside it. */
+    @Test
+    void theBoundGraalvmServesWhenTheCallersDoNot() throws Exception {
+        Path old = graal("old", release("GraalVM Community", "21.0.2"));
+        Path bound = graal("bound", release("GraalVM Community", "25.0.2"));
+        NativeTool.Found found = NativeTool.find(
+                jdk(),
+                Map.of("GRAALVM_HOME", old.toString()),
+                bound,
+                new NativeTool.Ask(ToolchainSpec.NONE, 25),
+                reads);
+        assertThat(found.launcher()).isEqualTo(launcher(bound));
+        assertThat(found.name()).isEqualTo("graalvm-ce-25.0.2");
+        assertThat(found.passedOver())
+                .containsExactly("GRAALVM_HOME=" + old + " is Java 21, and the code is compiled for Java 25");
+        Path env = graal("env", release("GraalVM Community", "25.0.1"));
+        assertThat(NativeTool.find(
+                                jdk(),
+                                Map.of("GRAALVM_HOME", env.toString()),
+                                bound,
+                                new NativeTool.Ask(ToolchainSpec.NONE, 25),
+                                reads)
+                        .launcher())
+                .as("the caller's own comes before jkd's")
+                .isEqualTo(launcher(env));
+    }
+
+    /** A suggestion takes what the machine has; a required table takes nothing but what it names. */
+    @Test
+    void onlyARequiredTableRefusesAnotherGraalvm() throws Exception {
+        Path oracle = graal("oracle", release("Oracle Corporation", "25.0.3"));
+        Map<String, String> env = Map.of("GRAALVM_HOME", oracle.toString());
+        assertThat(find(env, JdkTable.spec("mandrel", "25", false)).name()).isEqualTo("graalvm-25.0.3");
+        assertThat(find(env, JdkTable.spec("graal", ">=25.0.2", true)).name()).isEqualTo("graalvm-25.0.3");
+        for (ToolchainSpec other : List.of(
+                JdkTable.spec("mandrel", "25", true),
+                JdkTable.spec("graalvm", "25.0.2", true),
+                JdkTable.spec(null, ">=25.0.4", true)))
+            assertThatThrownBy(() -> find(env, other))
+                    .as(other.toString())
+                    .isInstanceOf(NativeTool.None.class)
+                    .hasMessageContaining("is graalvm-25.0.3, and [java.native] graal requires ");
+    }
+
+    @Test
+    void whatJkdIsAskedForFollowsTheTable() {
+        assertThat(request(ToolchainSpec.NONE)).isEqualTo("graalvm-ce >=17");
+        assertThat(request(JdkTable.spec("graalvm", null, false))).isEqualTo("graalvm >=17");
+        assertThat(request(JdkTable.spec(null, "25", false))).isEqualTo("graalvm-ce-25");
+        assertThat(request(JdkTable.spec(null, "25", true))).isEqualTo("=25");
+        assertThat(request(JdkTable.spec("graalce", "25.0.2", true))).isEqualTo("=graalvm-ce-25.0.2");
+        assertThat(request(JdkTable.spec("mandrel", ">=25.0.2", true))).isEqualTo("=mandrel >=25.0.2 <26");
+    }
+
+    private static String request(ToolchainSpec graal) {
+        return new NativeTool.Ask(graal, 17).request();
+    }
+
+    private NativeTool.Found find(Path jdk, Map<String, String> env) throws IOException {
+        return NativeTool.find(jdk, env, null, new NativeTool.Ask(ToolchainSpec.NONE, 25), reads);
+    }
+
+    private NativeTool.Found find(Map<String, String> env, ToolchainSpec graal) throws IOException {
+        return NativeTool.find(jdk(), env, null, new NativeTool.Ask(graal, 25), reads);
+    }
+
+    private static String release(String implementor, String version) {
+        return "IMPLEMENTOR=\"" + implementor + "\"\nJAVA_VERSION=\"" + version + "\"\nJAVA_RUNTIME_VERSION=\""
+                + version + "+10\"\n";
     }
 
     private Path jdk() throws IOException {

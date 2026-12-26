@@ -19,6 +19,7 @@ version = { type = "string", required = true, example = "4.33.1", hint = "the pr
 src     = { type = "string-list", default = ["proto"] }   # proto roots, module-relative: one string or a list; [] for none
 test-src = { type = "string-list", default = [] }         # the test protos' roots (Maven's test-compile goal): generated into the test compile
 exclude = { type = "string-list", default = [] }          # root-relative globs protoc never sees (a proto another generation covers)
+test-exclude = { type = "string-list", default = [] }     # the same for the test protos
 lite    = { type = "bool", default = false }       # lite-runtime codegen (Android/datastore posture)
 kotlin  = { type = "bool", default = false }       # also emit Kotlin DSL codegen (--kotlin_out; pairs with protobuf-kotlin[-lite])
 replace = { type = "string-map", default = {}, hint = "regular expression → replacement, applied in order to every generated .java and .kt file after protoc; $1 names a group, as in Java's Matcher.replaceAll" }

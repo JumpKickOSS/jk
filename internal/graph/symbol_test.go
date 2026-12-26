@@ -117,20 +117,6 @@ func TestParseSymbolRejects(t *testing.T) {
 	}
 }
 
-func TestEscapeName(t *testing.T) {
-	for in, want := range map[string]string{
-		"plain_1$+-": "plain_1$+-",
-		"a b":        "`a b`",
-		"a`b":        "`a``b`",
-		"émile":      "`émile`",
-		"<init>":     "`<init>`",
-	} {
-		if got := EscapeName(in); got != want {
-			t.Errorf("EscapeName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestSymbolValidate(t *testing.T) {
 	for name, s := range map[string]Symbol{
 		"no scheme":     {Descriptors: []Descriptor{{Type, "A", ""}}},

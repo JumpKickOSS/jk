@@ -82,6 +82,8 @@ final class CentralUpload {
                                 realm,
                                 "token",
                                 Rpc.requestToken(),
+                                "root",
+                                Rpc.requestRoot(),
                                 "path",
                                 file.toAbsolutePath().toString(),
                                 "contentType",

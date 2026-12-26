@@ -25,6 +25,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/proc"
 )
 
 // entry is one entry of a commit's tree, as git ls-tree -r lists it.
@@ -57,23 +58,27 @@ var laidTime = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 // listTree is commit's tree, every entry, read from git ls-tree -r -l -z as git writes it: past
 // maxEntries entries or maxBytes bytes the read stops, git is stopped, and the tree is refused.
 func (s *Store) listTree(ctx context.Context, env []string, db, commit string) ([]entry, error) {
-	ctx, cancel := context.WithCancel(ctx)
+	run, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := s.command(ctx, env, db, "ls-tree", "-r", "-l", "-z", "--full-tree", "--end-of-options", commit)
+	cmd := s.command(run, env, db, "ls-tree", "-r", "-l", "-z", "--full-tree", "--end-of-options", commit)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
+	wait, err := proc.StartGroup(cmd)
+	if err != nil {
 		return nil, err
 	}
 	es, perr := parseLsTree(bufio.NewReader(out))
 	if perr != nil {
 		cancel() // git is stopped, not read to its end
 	}
-	werr := cmd.Wait()
+	werr := wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if perr != nil {
 		return nil, perr
 	}
@@ -302,6 +307,17 @@ type manifest struct {
 	Entries []manifestRow `json:"entries"`
 }
 
+// fetched is commit's tree, laid down at dir as m says.
+func (m *manifest) fetched(commit, dir string) Fetched {
+	f := Fetched{Commit: commit, Tree: m.Tree, Dir: dir}
+	for _, r := range m.Entries {
+		if r.Kind == "dir" {
+			f.Submodules = append(f.Submodules, r.Path)
+		}
+	}
+	return f
+}
+
 type manifestRow struct {
 	Path   string `json:"path"`
 	Kind   string `json:"kind"` // file, link, dir (a submodule's empty folder)
@@ -350,7 +366,9 @@ func (s *Store) layInto(ctx context.Context, env []string, db, root string, es [
 			blobs = append(blobs, e)
 		}
 	}
-	cmd := s.command(ctx, env, db, "cat-file", "--batch")
+	run, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := s.command(run, env, db, "cat-file", "--batch")
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -361,7 +379,8 @@ func (s *Store) layInto(ctx context.Context, env []string, db, root string, es [
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
+	wait, err := proc.StartGroup(cmd)
+	if err != nil {
 		return nil, err
 	}
 	go func() {
@@ -397,9 +416,12 @@ func (s *Store) layInto(ctx context.Context, env []string, db, root string, es [
 	}
 	m, lerr := layEntries(root, es, read)
 	if lerr != nil {
-		_ = cmd.Process.Kill() // stopped, not read to its end
+		cancel() // git is stopped, not read to its end
 	}
-	werr := cmd.Wait()
+	werr := wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if lerr != nil {
 		return nil, lerr
 	}

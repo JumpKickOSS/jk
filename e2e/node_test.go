@@ -455,3 +455,51 @@ func TestNodeFrontEndNonASCIIName(t *testing.T) {
 		})
 	}
 }
+
+// TestNodeFrontEndNonASCIIDirectory: a front end in a directory whose name a Latin-1 locale spells
+// otherwise is in the jar of the member that ships it, whose own resources are too. It was left out,
+// and nothing said so.
+func TestNodeFrontEndNonASCIIDirectory(t *testing.T) {
+	for _, tool := range []string{"node", "npm"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s on PATH", tool)
+		}
+	}
+	locale := []string{"LC_ALL=en_US.ISO-8859-1"}
+	skipWithoutLatin1(t, locale)
+	parallel(t, jvmSlots)
+	e := javaEnv(t)
+	log := filepath.Join(t.TempDir(), "builds.log")
+	e.vars = append(append(e.vars, "JK_E2E_NODE_LOG="+log), locale...)
+	dir := nodeShop(t, log)
+	if err := os.Rename(filepath.Join(dir, "web"), filepath.Join(dir, "vitrine-été")); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"jk.toml", "app/jk.toml"} {
+		write(t, filepath.Join(dir, f), strings.ReplaceAll(read(t, filepath.Join(dir, f)), `"web"`, `"vitrine-été"`))
+	}
+	writeFile(t, filepath.Join(dir, "app/src/main/resources/réglages.txt"), "x\n")
+	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+		t.Fatalf("jk build: %s", r)
+	}
+	b, err := os.ReadFile(findOut(t, dir, "app-1.0.0-SNAPSHOT.jar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"static/index.html", "réglages.txt"} {
+		if !zipHas(t, b, entry) {
+			t.Errorf("the jar has no %s: %q", entry, zipNames(t, b))
+		}
+	}
+}
+
+// skipWithoutLatin1 skips where locale's ISO-8859-1 is not installed: a program that asks for it
+// there runs in the C locale.
+func skipWithoutLatin1(t *testing.T, locale []string) {
+	t.Helper()
+	cmd := exec.Command("locale", "charmap")
+	cmd.Env = append(os.Environ(), locale...)
+	if b, err := cmd.Output(); err != nil || !strings.Contains(string(b), "8859-1") {
+		t.Skipf("no en_US.ISO-8859-1 locale on this machine (%q, %v)", b, err)
+	}
+}

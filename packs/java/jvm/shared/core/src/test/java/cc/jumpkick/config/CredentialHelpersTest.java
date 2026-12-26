@@ -7,18 +7,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.time.Clock;
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
 import org.tomlj.Toml;
 
 /** {@code ${cmd:...}}: argv, the run itself, its errors, the cache and where it may be written. */
@@ -120,6 +126,22 @@ class CredentialHelpersTest {
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("did not finish within");
         assertThat(Duration.ofNanos(Clock.SYSTEM.nanos() - start)).isLessThan(Duration.ofSeconds(10));
+    }
+
+    /** What a helper started (aws's session plugin, a login flow's browser helper) ends with it. */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void a_killed_helpers_children_end_too(@TempDir Path dir) throws Exception {
+        Path pid = dir.resolve("pid");
+        assertThatThrownBy(() -> CredentialHelpers.run(
+                        List.of("/bin/sh", "-c", "sleep 600 & echo $! > '" + pid + "'; wait"),
+                        Map.of("PATH", "/bin:/usr/bin"),
+                        Duration.ofSeconds(2),
+                        "w"))
+                .hasMessageContaining("did not finish within");
+        Optional<ProcessHandle> child =
+                ProcessHandle.of(Long.parseLong(Files.readString(pid).strip()));
+        if (child.isPresent()) child.get().onExit().get(60, TimeUnit.SECONDS);
     }
 
     @Test

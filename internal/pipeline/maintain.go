@@ -164,6 +164,7 @@ func (p *Pipeline) noteInstalled(home string) {
 func (p *Pipeline) Maintain(ctx context.Context, force bool) (MaintainReport, error) {
 	p.maint.mu.Lock()
 	defer p.maint.mu.Unlock()
+	p.scratch.Sweep(ctx, time.Now())
 	last := readLastPass(p.lastPassPath())
 	vol, verr := p.volume()
 	limit, lerr := ReadCacheLimit(p.cfg.Home, p.getenv, vol, verr)
@@ -950,6 +951,7 @@ func (p *Pipeline) installToolchain(ctx context.Context, kind string, e toolchai
 	if err := p.roomFor(e.SizeBytes, kind+" "+e.Version); err != nil {
 		return toolchain.Installed{}, err
 	}
+	opts.Mirror = p.mirror(ctx, kind)
 	inst, err := p.tools.Install(ctx, kind, e, opts)
 	if err == nil {
 		p.noteInstalled(inst.Root)

@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.model.Scope;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -79,7 +80,20 @@ final class SiblingGraph {
     /** {@link #runtimeDeps(Members.Member, Resolutions.Resolved)} with {@code packages} for its packages. */
     List<Object> runtimeDeps(Members.Member m, List<Resolutions.Pkg> packages) {
         List<Object> deps = new ArrayList<>();
-        Planner.addPackages(deps, packages, "dependency");
+        Set<String> seen = new HashSet<>();
+        for (Resolutions.Pkg k : packages) {
+            if (!seen.add(k.id() + "@" + k.version())) continue;
+            // Named, so that a layout under file names tells two groups' jars of one name apart.
+            deps.add(J.obj(
+                    "role",
+                    "dependency",
+                    "name",
+                    LibJars.name(k.id(), k.version()),
+                    "package",
+                    k.id(),
+                    "version",
+                    k.version()));
+        }
         for (Members.Member s : members.closure(m.id(), false)) {
             deps.add(J.obj("role", "dependency", "action", Planner.prefix(s) + "java:jar", "output", "jar"));
         }

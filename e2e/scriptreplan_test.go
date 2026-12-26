@@ -123,8 +123,29 @@ func (s scriptReplan) notRan(what, stem, manifest string, args ...string) {
 	}
 }
 
+// buildLogicKtsReplan (in TestJavaBuildLogicKotlin): a Kotlin script added to a built project, and
+// removed.
+func buildLogicKtsReplan(t *testing.T, e *env) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "jk.toml")
+	writeAll(t, manifest, "name = \"replankts\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n")
+	writeAll(t, filepath.Join(dir, "src/main/java/demo/A.java"), "package demo;\n\npublic final class A {}\n")
+	s := scriptReplan{t: t, e: e, dir: dir}
+	if r, _ := s.build(); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	kts := filepath.Join(dir, ".jk/scripts/before-compile.kts")
+	writeAll(t, kts, "println(\"kts ran\")\n")
+	s.ran("before-compile.kts added", "before-compile", manifest)
+	s.noop("before-compile.kts kept, no-op", manifest)
+	if err := os.Remove(kts); err != nil {
+		t.Fatal(err)
+	}
+	s.notRan("before-compile.kts removed", "before-compile", manifest)
+}
+
 // buildLogicModuleReplan (in TestJavaBuildLogic): a standalone module's stems (before-compile, after-resources,
-// after-compile, before-package; Groovy and Kotlin) added to a project with no .jk at all, to an
+// after-compile, before-package) added to a project with no .jk at all, to an
 // existing .jk/scripts, edited, given the "jk: always" pragma, made executable and removed; and
 // a script added while jkd was down.
 func buildLogicModuleReplan(t *testing.T, e *env) {
@@ -170,15 +191,6 @@ func buildLogicModuleReplan(t *testing.T, e *env) {
 	}
 	s.notRan("three scripts removed", "before-package", manifest)
 	s.noop("three scripts removed, no-op", manifest)
-
-	// A Kotlin script added.
-	kts := script("before-compile.kts", "println(\"kts ran\")\n")
-	s.ran("before-compile.kts added", "before-compile", manifest)
-	s.noop("before-compile.kts kept, no-op", manifest)
-	if err := os.Remove(kts); err != nil {
-		t.Fatal(err)
-	}
-	s.notRan("before-compile.kts removed", "before-compile", manifest)
 
 	// Content: an edit runs the script again (its bytes key its action).
 	write(t, ac, "println 'after-compile ran, edited'\n")

@@ -103,28 +103,49 @@ public record EvalContext(
         return System.identityHashCode(this);
     }
 
-    private static final Map<EvalContext, TypeHierarchy> HIERARCHIES = new WeakHashMap<>();
+    /** The memo keys of the hierarchies {@link #hierarchy()} and {@link #testHierarchy()} build. */
+    private static final Object HIERARCHY = new Object();
 
-    /** The memo key of the hierarchy {@link #testHierarchy()} builds. */
     private static final Object TEST_HIERARCHY = new Object();
 
-    private static final Map<EvalContext, Map<Object, Object>> MEMOS = new WeakHashMap<>();
+    private static final Map<EvalContext, Map<Object, Memo>> MEMOS = new WeakHashMap<>();
 
-    /** A value derived once per lane run under {@code key}; released with the hierarchy. */
+    /** One memoised value, computed under its own lock: a compute may ask for another key's. */
+    private static final class Memo {
+        private @Nullable Object value;
+
+        synchronized Object get(EvalContext ctx, Function<EvalContext, ?> compute) {
+            Object known = value;
+            if (known != null) return known;
+            Object computed = Objects.requireNonNull(compute.apply(ctx), "memo");
+            value = computed;
+            return computed;
+        }
+
+        synchronized @Nullable Object known() {
+            return value;
+        }
+    }
+
+    /**
+     * A value derived once per lane run under {@code key}; released with the hierarchies. No lock is
+     * held but the key's: what one module's lane computes holds up no other lane.
+     */
     @SuppressWarnings("unchecked")
     public <T> T memo(Object key, Function<EvalContext, T> compute) {
-        Map<Object, Object> mine;
+        Map<Object, Memo> mine;
         synchronized (MEMOS) {
             mine = MEMOS.computeIfAbsent(this, c -> new ConcurrentHashMap<>());
         }
-        return (T) mine.computeIfAbsent(key, k -> compute.apply(this));
+        return (T) mine.computeIfAbsent(key, k -> new Memo()).get(this, compute);
     }
 
-    /** The module's type hierarchy (facts, then classpath, then JDK), built once per lane run. */
+    /**
+     * The module's type hierarchy (facts, then classpath, then JDK), built once per lane run. A module's facts load under
+     * that lane run's own lock, so one module's slow load holds up no other's.
+     */
     public TypeHierarchy hierarchy() {
-        synchronized (HIERARCHIES) {
-            return HIERARCHIES.computeIfAbsent(this, c -> new TypeHierarchy(c.facts(), c.classpath()));
-        }
+        return memo(HIERARCHY, c -> new TypeHierarchy(c.facts(), c.classpath()));
     }
 
     /**
@@ -141,16 +162,15 @@ public record EvalContext(
      * run calls this once its rules are evaluated, and the next {@link #hierarchy()} builds afresh.
      */
     public void closeHierarchy() {
-        TypeHierarchy built;
-        synchronized (HIERARCHIES) {
-            built = HIERARCHIES.remove(this);
-        }
-        if (built != null) built.close();
-        Map<Object, Object> memos;
+        Map<Object, Memo> memos;
         synchronized (MEMOS) {
             memos = MEMOS.remove(this);
         }
-        if (memos != null && memos.get(TEST_HIERARCHY) instanceof TypeHierarchy test) test.close();
+        if (memos == null) return;
+        for (Object key : List.of(HIERARCHY, TEST_HIERARCHY)) {
+            Memo memo = memos.get(key);
+            if (memo != null && memo.known() instanceof TypeHierarchy built) built.close();
+        }
     }
 
     /** This module's main-source-set facts; loaded on first use. */

@@ -47,7 +47,8 @@ type run struct {
 	sourceErrs map[string]bool
 	testFails  map[string]int // action -> failed test cases
 	testCases  int
-	testsRan   bool // a test case ran (ranTest), here or in a replay from the cache
+	testsRan   bool    // a test case ran (ranTest), here or in a replay from the cache
+	skipped    *string // why the first skipped case was (skippedTest)
 	hits, ran  int
 	// checkKinds are the kinds of the check stage's steps that passed (checked).
 	checkKinds map[string]bool
@@ -288,6 +289,11 @@ func (r *run) packEvent(e protocol.JobEvent) {
 	case *protocol.TestCase:
 		r.mu.Lock()
 		r.testsRan = r.testsRan || ranTest(e)
+		if r.skipped == nil || *r.skipped == "" {
+			if why := skippedTest(e); why != nil {
+				r.skipped = why
+			}
+		}
 		r.testCases++
 		if ev.Result.Outcome == protocol.TestFailed || ev.Result.Outcome == protocol.TestAborted {
 			r.testFails[ev.Step]++
@@ -298,10 +304,22 @@ func (r *run) packEvent(e protocol.JobEvent) {
 	case *protocol.TestContainer:
 		r.mu.Lock()
 		r.testsRan = r.testsRan || ranTest(e)
+		if r.skipped == nil || *r.skipped == "" {
+			if why := skippedTest(e); why != nil {
+				r.skipped = why
+			}
+		}
 		r.mu.Unlock()
 		ev.StepRef = r.ref(ev.StepRef)
 	}
 	r.emit(e)
+}
+
+// skippedFor is why the first case the job skipped was, nil when it skipped none.
+func (r *run) skippedFor() *string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.skipped
 }
 
 // ranTests reports whether a test case ran in the job.

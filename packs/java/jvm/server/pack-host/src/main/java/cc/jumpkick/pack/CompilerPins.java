@@ -10,7 +10,6 @@ import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
@@ -26,6 +25,7 @@ import cc.jumpkick.scala.ScalaResolver;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -77,7 +77,7 @@ final class CompilerPins {
      */
     static Lockfile pin(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
             throws IOException, InterruptedException {
-        if (!Langs.mix(m, false).kotlin() && !Langs.mix(m, true).kotlin()) return lock;
+        if (Arrays.stream(Part.values()).noneMatch(p -> Langs.mix(m, p).kotlin())) return lock;
         String v = CompileToolchain.kotlinVersionFor(lock, m.build());
         String version = KotlinResolver.floored(v == null || v.isBlank() ? KotlinResolver.DEFAULT_VERSION : v);
         // Each plugin the lock does not pin: the previous lock's row, else its jar fetched. The jars
@@ -129,10 +129,14 @@ final class CompilerPins {
         }
     }
 
-    /** The compilers {@code m}'s main and test compiles load, at the versions {@code lock} gives them. */
+    /** The compilers {@code m}'s main, fixtures and test compiles load, at the versions {@code lock} gives them. */
     static List<Compiler> compilers(Members.Member m, Lockfile lock) {
-        Langs.Mix main = Langs.mix(m, false);
-        Langs.Mix test = Langs.mix(m, true);
+        // The fixtures are production code: they run what the main compile runs.
+        Langs.Mix own = Langs.mix(m, Part.MAIN);
+        Langs.Mix fixtures = Langs.mix(m, Part.FIXTURES);
+        Langs.Mix main = new Langs.Mix(
+                own.kotlin() || fixtures.kotlin(), own.groovy() || fixtures.groovy(), own.scala() || fixtures.scala());
+        Langs.Mix test = Langs.mix(m, Part.TESTS);
         JkBuild b = m.build();
         List<Compiler> out = new ArrayList<>();
         if (main.kotlin() || test.kotlin()) {
@@ -141,8 +145,7 @@ final class CompilerPins {
             out.add(new Compiler("Kotlin", List.of(coordinate(KotlinBtaResolver.BTA_IMPL_MODULE, version))));
         }
         // KSP's round runs ahead of a Kotlin compile whose member has processors (Langs.ksp).
-        if ((main.kotlin() || test.kotlin())
-                && !b.dependencies().of(Scope.PROCESSOR).isEmpty()) {
+        if (main.kotlin() && ProcessorTables.any(b, false) || test.kotlin() && ProcessorTables.any(b, true)) {
             out.add(new Compiler("KSP", List.of(coordinate(KspResolver.KSP_AA_MODULE, KspResolver.versionFor(b)))));
         }
         if (main.groovy() || test.groovy()) {

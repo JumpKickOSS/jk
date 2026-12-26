@@ -17,50 +17,6 @@ const CharsPerToken = 3
 // BudgetBytes is the byte size of a token budget.
 func BudgetBytes(tokens int) int { return tokens * CharsPerToken }
 
-// Page is the part of a list that fits a budget, and how many items it left
-// out.
-type Page[T any] struct {
-	Items []T
-	Total int
-}
-
-// More is how many items the page left out.
-func (p Page[T]) More() int { return p.Total - len(p.Items) }
-
-// Cut reports whether items were left out.
-func (p Page[T]) Cut() bool { return p.More() > 0 }
-
-// MoreLine is "... N more <noun>" for a cut page, "" otherwise.
-func (p Page[T]) MoreLine(noun string) string {
-	if !p.Cut() {
-		return ""
-	}
-	return fmt.Sprintf("... %d more %s", p.More(), noun)
-}
-
-// Fit keeps items from the front while their sizes (plus one separator byte
-// each after the first) fit maxBytes; the first keep items are always kept.
-// maxBytes <= 0 keeps everything.
-func Fit[T any](items []T, maxBytes, keep int, size func(T) int) Page[T] {
-	if maxBytes <= 0 {
-		return Page[T]{Items: items, Total: len(items)}
-	}
-	used := 0
-	n := 0
-	for i, it := range items {
-		s := size(it)
-		if i > 0 {
-			s++
-		}
-		if i >= keep && used+s > maxBytes {
-			break
-		}
-		used += s
-		n++
-	}
-	return Page[T]{Items: items[:n], Total: len(items)}
-}
-
 // cutAt is where s is cut to fit limit bytes: at the last newline before it,
 // else at limit moved back to a character boundary.
 func cutAt(s string, limit int) int {

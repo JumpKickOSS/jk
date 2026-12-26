@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -139,6 +140,36 @@ groups = ["com.jetbrains.intellij.*"]
 `
 }
 
+// providedElsewhere: javadoc resolves the provided types its sources name, and the IDE's model lists
+// the jars the compiles read, the test framework for the tests alone and nothing of the
+// distribution, which an import must not fetch.
+func providedElsewhere(t *testing.T, e *env, dir string) {
+	t.Helper()
+	r := e.jk(dir, "-O", "jsonl", "javadoc")
+	if st := stepStatuses(t, r.stdout); r.code != 0 || rootStep(st, "java:javadoc") != "succeeded" {
+		t.Errorf("jk javadoc of a member with provided jars: exit %d %q (%v)", r.code, errorsOf(t, r.stdout), st)
+	}
+	r = e.jk(dir, "ide", "--print-model")
+	var m ideModel
+	if err := json.Unmarshal([]byte(r.stdout), &m); r.code != 0 || err != nil {
+		t.Fatalf("jk ide --print-model (%v): %s", err, r)
+	}
+	scopes := map[string]string{}
+	for _, entry := range m.LibEntries {
+		if f := strings.Split(entry, "|"); len(f) == 3 {
+			scopes[f[1]] = f[2]
+		}
+	}
+	if scopes["intellij-libraries/fake-core-262.1.1.jar"] != "PROVIDED" || scopes["intellij-test-framework"] != "TEST" {
+		t.Errorf("the model's libraries lack the provided jars: %v", m.LibEntries)
+	}
+	for _, name := range m.LibNames {
+		if strings.Contains(name, "intellij-ide") {
+			t.Errorf("the model lists the distribution, which only the test JVMs run on: %s", name)
+		}
+	}
+}
+
 func TestJavaProvidedJarsReachEveryCompiler(t *testing.T) {
 	root, err := repoRoot()
 	if err != nil {
@@ -216,6 +247,9 @@ class KTest {
 			}
 			if st := stepStatuses(t, r.stdout); rootStep(st, c.step) != "succeeded" {
 				t.Errorf("%s did not run (%v)", c.step, st)
+			}
+			if c.name == "java" {
+				providedElsewhere(t, e, dir)
 			}
 			if c.name == "kotlin" {
 				r = e.jk(dir, "-O", "jsonl", "test")

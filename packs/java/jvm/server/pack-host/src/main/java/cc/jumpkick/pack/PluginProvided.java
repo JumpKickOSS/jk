@@ -7,6 +7,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.PluginBuild;
+import cc.jumpkick.runtime.base.ProvidedJars;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
@@ -73,19 +74,75 @@ final class PluginProvided {
             Planner.Picked picked,
             boolean testsRun)
             throws IOException, InterruptedException {
-        if (!Plugins.anyActive(b, m.dir())) return Jars.NONE;
-        List<PluginContributions.Provided> entries = new ArrayList<>();
-        for (PluginContributions.Provided p : PluginContributions.providedClasspath(b, m.dir())) {
-            if (testsRun || !p.runtimeOnly()) entries.add(p);
-        }
+        List<PluginContributions.Provided> entries = entries(b, m.dir(), testsRun);
         if (entries.isEmpty()) return Jars.NONE;
+        Map<String, Path> fetched = fetched(entries, m, b, r, repos);
+        for (Path tool : fetched.values()) picked.readTool(tool);
+        return split(entries, fetched, m.name());
+    }
+
+    private static List<PluginContributions.Provided> entries(JkBuild b, Path dir, boolean testsRun) {
+        if (!Plugins.anyActive(b, dir)) return List.of();
+        List<PluginContributions.Provided> out = new ArrayList<>();
+        for (PluginContributions.Provided p : PluginContributions.providedClasspath(b, dir)) {
+            if (testsRun || !p.runtimeOnly()) out.add(p);
+        }
+        return out;
+    }
+
+    /** The tools {@code entries} name, as {@code m}'s lock pins them: artifact name to path. */
+    private static Map<String, Path> fetched(
+            List<PluginContributions.Provided> entries,
+            Members.Member m,
+            JkBuild b,
+            Resolutions.Resolved r,
+            RepoGroup repos)
+            throws IOException, InterruptedException {
         Set<String> names = new LinkedHashSet<>();
         for (PluginContributions.Provided p : entries) names.add(p.dependency());
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
-        Map<String, Path> fetched =
-                tools.fetch(tools.named(b, m.dir(), r.lock(), names), JkStores.storeCas(), r.lock(), repos);
-        for (Path tool : fetched.values()) picked.readTool(tool);
-        return split(entries, fetched, m.name());
+        return tools.fetch(tools.named(b, m.dir(), r.lock(), names), JkStores.storeCas(), r.lock(), repos);
+    }
+
+    /**
+     * The provided jars of {@code m}'s compiles as an IDE's libraries, each named for its tool and
+     * its path in it. What the test JVMs alone run on (a whole IntelliJ distribution) is not one: no
+     * code compiles against it, and an import would fetch it.
+     */
+    static List<ProvidedJars.Jar> libraries(Members.Member m, Resolutions.Resolved r, RepoGroup repos)
+            throws IOException, InterruptedException {
+        List<PluginContributions.Provided> entries = entries(m.build(), m.dir(), false);
+        if (entries.isEmpty()) return List.of();
+        Map<String, Path> fetched = fetched(entries, m, m.build(), r, repos);
+        List<ProvidedJars.Jar> out = new ArrayList<>();
+        for (PluginContributions.Provided p : entries) {
+            Path tool = tool(p, fetched, m.name());
+            for (Path jar : jars(p, tool)) {
+                String name = jar.equals(tool)
+                        ? p.dependency()
+                        : p.dependency() + "/" + tool.relativize(jar).toString().replace('\\', '/');
+                out.add(new ProvidedJars.Jar(name, jar, p.testOnly()));
+            }
+        }
+        return out;
+    }
+
+    private static Path tool(PluginContributions.Provided p, Map<String, Path> fetched, String member)
+            throws IOException {
+        Path tool = fetched.get(p.dependency());
+        if (tool == null) {
+            throw new IOException("[[contribute.provided-classpath]] `" + p.dependency()
+                    + "`: no step dependency of that name resolved for " + member);
+        }
+        return tool;
+    }
+
+    /** The jars of {@code p}, whose tool is at {@code tool}: what its globs match in it, else the tool itself. */
+    private static List<Path> jars(PluginContributions.Provided p, Path tool) throws IOException {
+        if (p.jars().isEmpty()) return List.of(tool);
+        List<Path> out = new ArrayList<>();
+        for (String glob : p.jars()) out.addAll(matching(tool, glob));
+        return out;
     }
 
     /**
@@ -98,14 +155,8 @@ final class PluginProvided {
         Builder testCompile = new Builder();
         Builder testRuntime = new Builder();
         for (PluginContributions.Provided p : entries) {
-            Path tool = fetched.get(p.dependency());
-            if (tool == null) {
-                throw new IOException("[[contribute.provided-classpath]] `" + p.dependency()
-                        + "`: no step dependency of that name resolved for " + member);
-            }
-            List<Path> jars = new ArrayList<>();
-            if (p.jars().isEmpty()) jars.add(tool);
-            for (String glob : p.jars()) jars.addAll(matching(tool, glob));
+            Path tool = tool(p, fetched, member);
+            List<Path> jars = jars(p, tool);
             Object input = J.obj("role", ROLE, "name", p.dependency(), "digest", "sha256:" + Plugins.toolDigest(tool));
             if (!p.testOnly() && !p.runtimeOnly()) compile.add(input, jars);
             if (!p.runtimeOnly()) testCompile.add(input, jars);

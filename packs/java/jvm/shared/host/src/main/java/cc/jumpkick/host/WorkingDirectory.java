@@ -34,11 +34,6 @@ public final class WorkingDirectory {
         return (path.isAbsolute() ? path : current().resolve(path)).normalize();
     }
 
-    /** {@link #resolve(Path)} of {@code Path.of(path)}. */
-    public static Path resolve(String path) {
-        return resolve(Path.of(path));
-    }
-
     /**
      * Make {@code dir} the working directory of every command this process runs from now on, or
      * restore the process working directory with {@code null}. For in-process hosts only.

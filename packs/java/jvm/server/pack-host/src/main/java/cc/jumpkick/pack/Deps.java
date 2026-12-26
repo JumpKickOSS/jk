@@ -184,8 +184,6 @@ final class Deps {
         List<Provenance.Task> steps = path.steps();
         if (steps.size() <= 1) {
             String sel = g.rootSelector(a.name());
-            String reason = g.addedReason(a.name());
-            if (sel == null && reason != null) return reason;
             return "declared " + (sel == null ? a.version() : sel) + " in jk.toml";
         }
         Provenance.Task parent = steps.get(steps.size() - 2);

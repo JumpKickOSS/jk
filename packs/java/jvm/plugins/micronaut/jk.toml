@@ -1,5 +1,5 @@
 name = "jk-micronaut"
-description = "JumpKick's Micronaut AOT plugin"
+description = "JumpKick's Micronaut plugin"
 
 [java.dependencies]
 jk-plugin-sdk.workspace = true
@@ -22,7 +22,3 @@ options = [
   "-XepOpt:NullAway:OnlyNullMarked=true",
   "-XepOpt:NullAway:JSpecifyMode=true",
 ]
-
-[java.test-dependencies]
-assertj-core = "3.27.7"
-junit-jupiter = "6.1.3"

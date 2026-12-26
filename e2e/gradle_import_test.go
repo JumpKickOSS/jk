@@ -98,9 +98,10 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	writeAll(t, filepath.Join(dir, "build.gradle.kts"), "allprojects {\n    group = \"com.acme\"\n    version = \"1.0.0\"\n}\nfile(\"home.txt\").writeText(System.getProperty(\"user.home\"))\n")
 	// forkEvery: a fresh test JVM per class, [java.test] classes-per-jvm (JK-W7MW2). An argument
 	// provider's --add-exports is a test JVM argument as jvmArgs are (mockito-errorprone's,
-	// JK-H8AW4); one naming a path on this machine is reported, not written.
+	// JK-H8AW4); one naming a file of the checkout is written from the member, where jk starts the
+	// test JVM, and one naming another path of this machine is reported, not written.
 	writeAll(t, filepath.Join(dir, "lib/build.gradle.kts"), "plugins {\n    `java-library`\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_25\n    targetCompatibility = JavaVersion.VERSION_25\n}\n\ntasks.test {\n    forkEvery = 1\n"+
-		"    jvmArgumentProviders.add(CommandLineArgumentProvider {\n        listOf(\"--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED\", \"-Dfixture.jar=\" + rootDir.resolve(\"fixture.jar\").absolutePath)\n    })\n}\n"+
+		"    jvmArgumentProviders.add(CommandLineArgumentProvider {\n        listOf(\"--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED\", \"-Dfixture.jar=\" + rootDir.resolve(\"fixture.jar\").absolutePath, \"-Doutside.jar=\" + rootDir.resolveSibling(\"outside.jar\").absolutePath)\n    })\n}\n"+
 		// A source set's own exclude: [java.build] exclude-src (JK-FH06R); the file does not compile.
 		"\nsourceSets {\n    main {\n        java {\n            exclude(\"**/Legacy*\")\n        }\n    }\n}\n")
 	writeAll(t, filepath.Join(dir, "app/build.gradle.kts"), "plugins {\n    application\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_25\n    targetCompatibility = JavaVersion.VERSION_25\n}\n\napplication {\n    mainClass = \"com.acme.app.Main\"\n}\n\ndependencies {\n    implementation(project(\":lib\"))\n}\n")
@@ -143,11 +144,12 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	if !strings.Contains(lib, "classes-per-jvm = 1") {
 		t.Errorf("lib's forkEvery = 1 is not [java.test] classes-per-jvm = 1:\n%s", lib)
 	}
-	if !strings.Contains(lib, "--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED") || strings.Contains(lib, "fixture.jar") {
-		t.Errorf("lib's argument provider: want its --add-exports in [java.test] jvm-args and not its path:\n%s", lib)
+	if !strings.Contains(lib, `"--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED"`) ||
+		!strings.Contains(lib, `"-Dfixture.jar=../fixture.jar"`) || strings.Contains(lib, "outside.jar") {
+		t.Errorf("lib's argument provider: want its --add-exports and the checkout's file, from the member, in [java.test] jvm-args, and not the path outside:\n%s", lib)
 	}
-	if !strings.Contains(r.stdout+r.stderr, "-Dfixture.jar=") || !strings.Contains(r.stdout+r.stderr, "not imported") {
-		t.Errorf("the import did not report the argument naming a path: %s", r)
+	if said := r.stdout + r.stderr; !strings.Contains(said, "-Doutside.jar=") || !strings.Contains(said, "not imported") || strings.Contains(said, "-Dfixture.jar=") {
+		t.Errorf("the import did not report the argument naming a path outside the checkout, and it alone: %s", r)
 	}
 	if top := topLevel(app); strings.Contains(top, "group") {
 		t.Errorf("app/jk.toml holds the Java table's keys at the top level:\n%s", app)
@@ -163,6 +165,17 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	r = firstJavaBuild(t, e, dir, "build")
 	if r.code != 0 {
 		t.Fatalf("jk build of the imported Gradle build: %s\napp/jk.toml:\n%s", r, app)
+	}
+	// The written path names the file for the tests that run under jk.
+	writeAll(t, filepath.Join(dir, "fixture.jar"), "fixture")
+	writeAll(t, filepath.Join(dir, "lib/src/test/java/com/acme/lib/FixtureTest.java"), "package com.acme.lib;\n\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport org.junit.jupiter.api.Test;\n\nclass FixtureTest {\n    @Test\n    void reads() throws Exception {\n        assertEquals(\"fixture\", Files.readString(Path.of(System.getProperty(\"fixture.jar\"))));\n    }\n}\n")
+	writeAll(t, filepath.Join(dir, "lib/jk.toml"), lib+"\n[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n")
+	r = firstJavaBuild(t, e, dir, "-O", "jsonl", "test")
+	if r.code != 0 {
+		t.Fatalf("jk test with the imported argument: %s", r)
+	}
+	if passed := passedCases(t, r.stdout); passed != 1 {
+		t.Fatalf("jk test with the imported argument ran %d passing tests, want 1:\n%s", passed, r)
 	}
 }
 

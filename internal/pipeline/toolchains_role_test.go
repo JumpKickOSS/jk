@@ -1,14 +1,20 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
@@ -87,6 +93,50 @@ func TestBinderBindsRoles(t *testing.T) {
 	}
 }
 
+// What a plan needs for a role the member's read asked for too replaces the read's binding: one
+// toolchain a role.
+func TestBinderReplacesARoleWithWhatThePlanNeeds(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	for _, v := range []string{"2.1.0", "3.4.0", "5.0.0"} {
+		writeFiles(t, filepath.Join(runtimes, "acme-"+v), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": v + "\n"})
+	}
+	d := staticDescriptor(t, runtimes)
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &binder{p: p, offline: true}
+	reqs := []protocol.ToolchainRequest{{Kind: "acmert", Request: "5"}, {Kind: "acmert", Request: ">=2 <3", Role: "test"}}
+	need := func(request string) *pack.Plan {
+		return &pack.Plan{Needs: []pack.Need{{Pack: "acme", ToolchainNeed: protocol.ToolchainNeed{Member: "app",
+			Request: protocol.ToolchainRequest{Kind: "acmert", Request: request, Role: "test"}}}}}
+	}
+	for _, c := range []struct{ needs, want string }{{">=3 <4", "acme-3.4.0"}, {">=9", "acme-3.4.0"}} {
+		if !b.takeNeeds(need(c.needs)) || b.takeNeeds(need(c.needs)) {
+			t.Fatalf("%s: a need is taken once", c.needs)
+		}
+		got, err := b.Bind(context.Background(), h, "app", reqs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0].Role != "" || got[1].Role != "test" || filepath.Base(got[1].Home) != c.want {
+			t.Errorf("needing %s: bound %+v, want the member's and %s for the tests", c.needs, got, c.want)
+		}
+	}
+}
+
 // A role's request with a stage binds from what is installed; one nothing installed satisfies is
 // neither downloaded nor noted until the plan holds the member's actions of that stage
 // (fetchStaged), when the next Bind tries the download: a build that runs no tests fetches no
@@ -150,6 +200,46 @@ func TestBinderFetchesAStagedRoleOnlyForItsStage(t *testing.T) {
 	}
 	if len(notes) != 1 || !strings.Contains(notes[0], ">=5 <6") {
 		t.Errorf("notes %q: the fetch is tried (and, with no catalog, noted)", notes)
+	}
+}
+
+// The background fetch of a request that an install answers by the time it runs (another request's
+// download made it) says nothing: only a download is a fetch.
+func TestPrefetchOfAnInstalledToolchainIsNoFetch(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	writeFiles(t, filepath.Join(runtimes, "acme-3.4.0"), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.4.0\n"})
+	d := staticDescriptor(t, runtimes)
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	var logs bytes.Buffer
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&binder{p: p}).prefetch(context.Background(), h, protocol.ToolchainRequest{Kind: "acmert", Request: ">=3 <3.5", Level: "3", Role: "test", Stage: "test"})
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		p.mu.Lock()
+		bound := len(p.bindings) > 0
+		p.mu.Unlock()
+		if bound {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the background bind did not run")
+		}
+	}
+	p.Close(context.Background()) // waits for the background work
+	if strings.Contains(logs.String(), "in the background") {
+		t.Errorf("an installed toolchain was logged as fetched:\n%s", logs.String())
 	}
 }
 
@@ -365,5 +455,74 @@ func TestBinderRefusesAKindNoPackProvides(t *testing.T) {
 				t.Errorf("Bind = %v, want the missing kind named", err)
 			}
 		})
+	}
+}
+
+// A toolchain a plan says it needs and was not given (PlanResult.Needs) is bound beside the
+// member's own from the next Bind on, by its features; one that cannot be had is asked for once,
+// so the job ends on the plan's own error; toolchain-download = false forbids its download.
+func TestBinderBindsWhatAPlanNeeds(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	writeFiles(t, filepath.Join(runtimes, "acme-3.4.0"), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": "3.4.0\n"})
+	writeFiles(t, filepath.Join(runtimes, "acme-3.2.0"), map[string]string{"bin/acme": "#!/bin/sh\n", "bin/press": "", "VERSION": "3.2.0\n"})
+	d := staticDescriptor(t, runtimes)
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	d.Toolchains[0].Inspect.Features = []protocol.ToolchainFeature{{Name: "press", Marker: "bin/press"}}
+	fetched := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fetched = true; w.WriteHeader(http.StatusNotFound) }))
+	defer srv.Close()
+	here := protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
+	d.Toolchains[0].Catalog.Entries = []protocol.ToolchainCatalogEntry{{Version: "5.0.0", Platform: here, Features: []string{"press"},
+		URL: srv.URL + "/acme.tar.gz", SHA256: strings.Repeat("a", 64), Archive: "tar.gz"}}
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	b := &binder{p: p, on: func(s string) { notes = append(notes, s) },
+		jobEnv: map[string]string{"JK_TOOLCHAIN_DOWNLOAD": "false"}}
+	own := []protocol.ToolchainRequest{{Kind: "acmert", Request: "3", Level: "3"}}
+	plan := func(request string) *pack.Plan {
+		return &pack.Plan{Needs: []pack.Need{{Pack: "acme", ToolchainNeed: protocol.ToolchainNeed{Member: "app",
+			Request: protocol.ToolchainRequest{Kind: "acmert", Request: request, Role: "press", Features: []string{"press"}}}}}}
+	}
+	if b.takeNeeds(nil) || b.takeNeeds(&pack.Plan{}) {
+		t.Error("a plan without needs plans again")
+	}
+	if !b.takeNeeds(plan("3")) {
+		t.Fatal("a plan's need did not plan again")
+	}
+	got, err := b.Bind(context.Background(), h, "app", own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || filepath.Base(got[0].Home) != "acme-3.4.0" || got[1].Role != "press" || got[1].Member != "app" || filepath.Base(got[1].Home) != "acme-3.2.0" {
+		t.Fatalf("bound %+v, want the member's own 3.4.0 and 3.2.0, the one with the feature", got)
+	}
+	if b.takeNeeds(plan("3")) {
+		t.Error("the same need asked for twice: the job would plan forever")
+	}
+	if other, err := b.Bind(context.Background(), h, "lib", own); err != nil || len(other) != 1 {
+		t.Errorf("another member got the need too: %+v, %v", other, err)
+	}
+	if !b.takeNeeds(plan("5")) {
+		t.Fatal("another request of the role did not plan again")
+	}
+	if _, err := b.Bind(context.Background(), h, "app", own); err != nil {
+		t.Fatal(err)
+	}
+	if fetched || !strings.Contains(strings.Join(notes, "\n"), "not downloaded") {
+		t.Errorf("toolchain-download = false: fetched %v, notes %q", fetched, notes)
 	}
 }

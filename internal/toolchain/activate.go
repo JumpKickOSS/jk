@@ -2,9 +2,11 @@ package toolchain
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -33,15 +35,24 @@ func (s *Service) Activation(i Installed) Env {
 // SupplementActivation returns the extra environment (and the homes that supplied it) from any
 // descriptor feature marked Supplement whose feature is absent on sel, satisfied offline by the
 // best installed toolchain of sel.Kind that carries that feature (preferring one matching
-// requirement, then newest). Returns empty when no installed toolchain has the feature.
-func (s *Service) SupplementActivation(ctx context.Context, sel Installed, requirement string, hints Hints) (Env, []string) {
+// requirement, then newest). asks are the project's own requests by feature (the descriptor's
+// feature table, TableRequest): one replaces requirement for its feature, also on an install that
+// has it, and an exact one takes nothing else. Returns empty when no installed toolchain serves.
+func (s *Service) SupplementActivation(ctx context.Context, sel Installed, requirement string, asks map[string]string, hints Hints) (Env, []string) {
 	d, ok := s.Descriptor(sel.Kind)
 	if !ok {
 		return Env{}, nil
 	}
 	var need []int
 	for idx, f := range d.Inspect.Features {
-		if f.Activate != nil && f.Supplement && !slices.Contains(sel.Features, f.Name) {
+		if f.Activate == nil || !f.Supplement {
+			continue
+		}
+		served := slices.Contains(sel.Features, f.Name)
+		if ask, err := ParseRequirement(asks[f.Name], d.Channels); served && err == nil && ask.Exact {
+			served = ask.Satisfied(sel.candidate(), true, d.Level, true)
+		}
+		if !served {
 			need = append(need, idx)
 		}
 	}
@@ -52,14 +63,19 @@ func (s *Service) SupplementActivation(ctx context.Context, sel Installed, requi
 	if err != nil || len(avail) == 0 {
 		return Env{}, nil
 	}
-	req, reqErr := ParseRequirement(requirement, d.Channels)
 	var envs []Env
 	var homes []string
 	for _, idx := range need {
 		f := d.Inspect.Features[idx]
+		asked := requirement
+		if a := asks[f.Name]; a != "" {
+			asked = a
+		}
+		req, reqErr := ParseRequirement(asked, d.Channels)
+		only := reqErr == nil && asks[f.Name] != "" && req.Exact
 		var cands []Installed
 		for _, inst := range avail {
-			if slices.Contains(inst.Features, f.Name) {
+			if slices.Contains(inst.Features, f.Name) && (!only || req.Satisfied(inst.candidate(), true, d.Level, true)) {
 				cands = append(cands, inst)
 			}
 		}
@@ -102,6 +118,31 @@ func (s *Service) SupplementActivation(ctx context.Context, sel Installed, requi
 		}
 	}
 	return MergeEnv(envs...), homes
+}
+
+// TableRequest is the request a feature's table (ToolchainFeature.Table) makes: vendor and version as
+// written, exact when required. "" for a table that names neither.
+func (d Descriptor) TableRequest(vendor, version string, required bool) string {
+	version = strings.ReplaceAll(version, " ", "")
+	if vendor != "" {
+		vendor = d.vendorID(vendor)
+	}
+	req := vendor
+	switch floor, isFloor := strings.CutPrefix(version, ">="); {
+	case version == "":
+	case isFloor:
+		major, _, _ := strings.Cut(floor, ".")
+		n, _ := strconv.Atoi(major)
+		req = strings.TrimSpace(fmt.Sprintf("%s >=%s <%d", vendor, floor, n+1))
+	case vendor == "":
+		req = version
+	default:
+		req = vendor + "-" + version
+	}
+	if req != "" && required {
+		req = "=" + req
+	}
+	return req
 }
 
 func activationOf(a Activation, home string) Env {

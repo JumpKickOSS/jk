@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.task.TransferBoard;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -198,7 +196,6 @@ public final class ConditionalDependencies {
             if (!read.containsKey(jar) && !missing.contains(jar)) missing.add(jar);
         }
         if (missing.isEmpty()) return;
-        TransferBoard board = SessionContext.current().io().transfers();
         List<ArtifactFanOut.Fetch<Map.Entry<Coordinate, Optional<RepoGroup.RepoFetched>>>> fetches = new ArrayList<>();
         for (Coordinate jar : missing) {
             String owner = owners.getOrDefault(
@@ -207,9 +204,7 @@ public final class ConditionalDependencies {
                             .key());
             fetches.add(() -> Map.entry(jar, reposFor.apply(owner).tryFetchArtifact(jar)));
         }
-        for (var hit : ArtifactFanOut.all(
-                fetches,
-                h -> h.getValue().isPresent() && board.claimLanding(h.getKey().toString()))) {
+        for (var hit : ArtifactFanOut.all(fetches)) {
             Optional<RepoGroup.RepoFetched> fetched = hit.getValue();
             read.put(
                     hit.getKey(),

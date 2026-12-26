@@ -438,15 +438,6 @@ public final class GuardRules {
             return null;
         }
         Kind kind = Kind.byId(kindId).orElse(null);
-        if (kind == Kind.TEST) {
-            problems.add(err(
-                    file,
-                    source.line(),
-                    id,
-                    "kind = \"test\" is not a rule jk runs: use another kind, or write the rule as a test"
-                            + " under src/test"));
-            return null;
-        }
         if (kind == null) {
             problems.add(err(
                     file,

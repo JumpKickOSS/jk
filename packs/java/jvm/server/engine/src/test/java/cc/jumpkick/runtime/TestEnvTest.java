@@ -49,8 +49,7 @@ class TestEnvTest {
     @Test
     void jk_home_and_m2_are_sandboxed_outside_the_project(@TempDir Path tmp) throws Exception {
         JkBuild project = project(tmp, "");
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         Path sandbox = TestHomes.pathFor(tmp);
         assertThat(env.get("JK_HOME")).isEqualTo(sandbox.toString());
@@ -78,15 +77,8 @@ class TestEnvTest {
     @Test
     void the_engines_own_roots_are_replaced_by_the_sandboxes(@TempDir Path tmp) throws Exception {
         JkBuild project = project(tmp, "");
-        Map<String, String> engine = Map.of(
-                "JK_HOME", "/engine/home",
-                "JK_STATE_DIR", "/engine/state",
-                "JK_STORE_DIR", "/engine/store",
-                "JK_CACHE_DIR", "/engine/cache",
-                "JK_JDKS_DIR", "/engine/jdks");
-        Map<String, String> env = WorkerEnv.withEngineEnvironment(
-                engine, () -> TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                        .environment());
+        Map<String, String> env =
+                TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         Path sandbox = TestHomes.pathFor(tmp);
         assertThat(env.get("JK_HOME")).isEqualTo(sandbox.toString());
@@ -94,7 +86,6 @@ class TestEnvTest {
         assertThat(env.get("JK_STORE_DIR")).isEqualTo(sandbox.resolve("store").toString());
         assertThat(env.get("JK_CACHE_DIR")).isEqualTo(sandbox.resolve("cache").toString());
         assertThat(env.get("JK_JDKS_DIR")).isEqualTo(sandbox.resolve("jdks").toString());
-        assertThat(env.values()).noneMatch(v -> v.startsWith("/engine/"));
     }
 
     /**
@@ -117,10 +108,13 @@ class TestEnvTest {
         // link cannot split one directory into two spellings. Not under the project either: a
         // test may assume, as under Surefire, that @TempDir is outside its working directory.
         JkBuild project = project(tmp, "");
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
-        Path expected = TestHomes.slotFor(tmp).toRealPath().resolve("tmp");
+        Path slot = TestHomes.slotFor(tmp);
+        assertThat(slot).as("asking what the environment is creates nothing").doesNotExist();
+        // The spelling a plan takes before the slot exists is the one it has afterwards.
+        TestEnv.launch(tmp, env).close();
+        Path expected = slot.toRealPath().resolve("tmp");
         assertThat(Path.of(env.get("TMPDIR"))).isEqualTo(expected);
         // All three, because a suite that forks a process hands it the environment: TMP and TEMP
         // are what a Windows child reads, and disagreeing with TMPDIR would put its files elsewhere.
@@ -140,8 +134,7 @@ class TestEnvTest {
         // A project a test scaffolds under its temp root must not find whatever lies above that
         // root: the search ceiling is the temp root itself and jk's short @TempDir root.
         JkBuild project = project(tmp, "");
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         SearchCeiling ceiling = SearchCeiling.parse(env.get(SearchCeiling.ENV));
         Path tmpRoot = Path.of(env.get("TMPDIR"));
@@ -155,15 +148,14 @@ class TestEnvTest {
                 [test]
                 env = [{ TMPDIR = "${target}/scratch" }]
                 """);
-        env = TestEnv.forModuleUnseeded(scratch, tmp, BuildLayout.of(tmp, scratch))
-                .extras();
+        env = TestEnv.forModule(scratch, tmp, BuildLayout.of(tmp, scratch)).extras();
         assertThat(SearchCeiling.parse(env.get(SearchCeiling.ENV)).above(tmp.resolve("target/scratch/x")))
                 .isNull();
         JkBuild named = project(tmp, """
                 [test]
                 env = [{ JK_CEILING_DIRECTORIES = "/somewhere" }]
                 """);
-        env = TestEnv.forModuleUnseeded(named, tmp, BuildLayout.of(tmp, named)).extras();
+        env = TestEnv.forModule(named, tmp, BuildLayout.of(tmp, named)).extras();
         assertThat(env.get(SearchCeiling.ENV)).isEqualTo("/somewhere");
     }
 
@@ -174,8 +166,7 @@ class TestEnvTest {
                 [test]
                 env = [{ TMPDIR = "${target}/scratch" }]
                 """);
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         assertThat(Path.of(env.get("TMPDIR")))
                 .isEqualTo(tmp.resolve("target/scratch").toAbsolutePath());
@@ -189,8 +180,7 @@ class TestEnvTest {
     @Test
     void git_reads_the_sandboxs_configuration_not_the_users(@TempDir Path tmp) throws Exception {
         JkBuild project = project(tmp, "");
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         assertThat(env.get("GIT_CONFIG_NOSYSTEM")).isEqualTo("1");
         assertThat(env.get("GIT_CONFIG_GLOBAL"))
@@ -200,8 +190,8 @@ class TestEnvTest {
                 [test]
                 env = [{ GIT_CONFIG_GLOBAL = "${target}/gitconfig" }]
                 """);
-        var mine = TestEnv.forModuleUnseeded(declared, tmp, BuildLayout.of(tmp, declared))
-                .extras();
+        var mine =
+                TestEnv.forModule(declared, tmp, BuildLayout.of(tmp, declared)).extras();
         assertThat(Path.of(mine.get("GIT_CONFIG_GLOBAL")))
                 .isEqualTo(tmp.resolve("target/gitconfig").toAbsolutePath());
     }
@@ -212,8 +202,7 @@ class TestEnvTest {
                 [test]
                 env = [{ JK_HOME = "${target}/mine", JK_HTTP_ENABLED = "false" }]
                 """);
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         // ${target} expands to a host path, so on Windows the declared value reads
         // C:\…\target/mine — mixed separators. The contract is the directory named, not the string.
@@ -230,8 +219,8 @@ class TestEnvTest {
     void a_declared_path_overrides_the_machine_seed(@TempDir Path tmp) throws Exception {
         // Declared [test] env still wins — the machine seed is a default, like the sandbox.
         JkBuild project = project(tmp, "[test]\nenv = [{ PATH = \"/only/what/i/named\" }]\n");
-        SessionContext.where(Session.defaults().withVariant(null, Map.of("PATH", "/caller/nvm/bin:/usr/bin")), () -> {
-            var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
+        SessionContext.where(Session.defaults().withClientEnv(Map.of("PATH", "/caller/nvm/bin:/usr/bin")), () -> {
+            var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project))
                     .extras();
             assertThat(env.get("PATH")).isEqualTo("/only/what/i/named");
             return null;
@@ -243,8 +232,7 @@ class TestEnvTest {
         // The whole point of the bare form: the module says which variable it cares about, not what
         // the value is. HOME is used because it is the one variable a test can rely on having.
         JkBuild project = project(tmp, "[test]\nenv = [\"HOME\"]\n");
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         assertThat(env.get("HOME")).isEqualTo(System.getenv("HOME"));
     }
@@ -255,8 +243,7 @@ class TestEnvTest {
         // would answer "set" to every such check, which is the opposite of an opt-in escape hatch —
         // and unlike ${VAR}, an unset forward is not an error either.
         JkBuild project = project(tmp, "[test]\nenv = [\"" + UNSET + "\"]\n");
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         assertThat(env).doesNotContainKey(UNSET);
     }
@@ -268,8 +255,7 @@ class TestEnvTest {
         // or "take the caller's" would silently mean "take the caller's, or mine".
         JkBuild project = project(
                 tmp, "[test]\nenv = [{ A = \"first\", B = \"kept\" }, { A = \"second\" }, \"" + UNSET + "\"]\n");
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         assertThat(env.get("A")).isEqualTo("second");
         assertThat(env.get("B")).isEqualTo("kept");
@@ -303,8 +289,7 @@ class TestEnvTest {
                 [test]
                 env = [{ A = "${module}/fixtures", B = "${target}/scratch", C = "literal", D = "costs $5" }]
                 """);
-        var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                .extras();
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
 
         assertThat(env.get("A")).isEqualTo(tmp.toAbsolutePath() + "/fixtures");
         assertThat(env.get("B")).isEqualTo(tmp.resolve("target").toAbsolutePath() + "/scratch");
@@ -327,8 +312,7 @@ class TestEnvTest {
     @Test
     void by_default_a_test_jvm_inherits_nothing_beyond_the_allow_list(@TempDir Path tmp) throws Exception {
         JkBuild project = project(tmp, "");
-        assertThat(TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                        .inherit())
+        assertThat(TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).inherit())
                 .isFalse();
     }
 
@@ -341,5 +325,25 @@ class TestEnvTest {
                 group   = "com.example"
                 """ + extra);
         return JkBuildParser.parse(dir.resolve("jk.toml"));
+    }
+
+    /** What a plan of the same or another module does meanwhile takes nothing from a suite that runs. */
+    @Test
+    void a_launched_suites_sandbox_is_held_until_it_ends(@TempDir Path tmp) throws Exception {
+        JkBuild project = project(tmp, "");
+        var env = TestEnv.forModule(project, tmp, BuildLayout.of(tmp, project)).extras();
+        try (TestHomes.Hold running = TestEnv.launch(tmp, env)) {
+            assertThat(Path.of(env.get("JK_HOME"))).isDirectory();
+            assertThat(TestHomes.discard(tmp)).isFalse();
+            assertThat(Path.of(env.get("JK_HOME"))).isDirectory();
+        }
+        assertThat(TestHomes.discard(tmp)).isTrue();
+    }
+
+    /** A module that names a home and a temp root of its own gets no sandbox made. */
+    @Test
+    void a_suite_with_its_own_home_and_temp_root_makes_no_sandbox(@TempDir Path tmp) throws Exception {
+        TestEnv.launch(tmp, Map.of("JK_HOME", "/own", "TMPDIR", "/own/tmp")).close();
+        assertThat(TestHomes.slotFor(tmp)).doesNotExist();
     }
 }

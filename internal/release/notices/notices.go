@@ -16,7 +16,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 
@@ -392,13 +391,4 @@ func Render(title, intro string, sections []Section) []byte {
 		}
 	}
 	return []byte(strings.TrimRight(b.String(), "\n") + "\n")
-}
-
-// Names are the component names of cs, for messages.
-func Names(cs []Component) []string {
-	var n []string
-	for _, c := range cs {
-		n = append(n, c.Name)
-	}
-	return slices.Compact(n)
 }

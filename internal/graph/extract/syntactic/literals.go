@@ -26,10 +26,6 @@ const maxStringParse = 256 << 10
 // substitutionNodes are the parts of a template string that are code, not text.
 var substitutionNodes = setOf("template_substitution")
 
-// StringLanguage reports whether the file at p is in a language whose string literals
-// StringRanges reads.
-func StringLanguage(p string) bool { return sigLang(p) != 0 }
-
 // StringRanges is the text of every string literal the file p holding src writes, as byte ranges
 // in file order: a literal's delimiters included, a template string's substitutions (code) left
 // out, and each string written inside a substitution a range of its own. known is false for a

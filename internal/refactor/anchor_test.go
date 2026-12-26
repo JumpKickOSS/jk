@@ -103,18 +103,6 @@ func writeTree(t *testing.T, files map[string]string) string {
 	return root
 }
 
-func candidateRows(cs []Candidate) []string {
-	var out []string
-	for _, c := range cs {
-		g := c.Grade.String()
-		if c.Text {
-			g = "text"
-		}
-		out = append(out, c.ID+" "+g+" "+c.Path+":"+strconv.Itoa(c.Span.Start.Line))
-	}
-	return out
-}
-
 // An env variable's rename edits every place that sets or reads it by its literal name, in every
 // language and file kind (.env, compose, Go, a Go test's Setenv, TypeScript through a parameter);
 // the places that only name it (a string, a key, a README: inferred) and every other whole-word
@@ -166,6 +154,11 @@ func TestRenameAnchorEditsEveryBoundSite(t *testing.T) {
 		if body := read(p); len(wordSpans(root, p, "SHOP_TIMEOUT_MS")) > 0 {
 			t.Errorf("%s still spells the old name:\n%s", p, body)
 		}
+	}
+	// The same again: nothing of the list is left.
+	res, err = e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: "env:SHOP_TIMEOUT_MS", To: "SHOP_HTTP_TIMEOUT_MS", Also: "all"})
+	if err != nil || !res.IsError || !strings.Contains(res.Text, "none is left to apply for all") {
+		t.Errorf("also again: %v %s", err, res.Text)
 	}
 }
 

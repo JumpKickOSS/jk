@@ -136,28 +136,6 @@ public record TestSelection(
         return pattern.substring(pattern.lastIndexOf(MODULE_SEPARATOR) + 1);
     }
 
-    /** {@code pattern}'s class half qualified with {@code module}. */
-    public static String qualify(String module, String pattern) {
-        return module + MODULE_SEPARATOR + classOf(pattern);
-    }
-
-    /** The {@code --class} patterns that hold in every module: those no module qualifies. */
-    public List<String> unqualifiedClasses() {
-        return classes.stream().filter(p -> moduleOf(p) == null).toList();
-    }
-
-    /**
-     * Whether a qualified {@code --class} pattern names {@code moduleDir}. A relative module path is
-     * read from {@code base}; the CLI sends each one already resolved to the module's directory.
-     */
-    public boolean namesModule(Path moduleDir, Path base) {
-        for (String pattern : classes) {
-            String module = moduleOf(pattern);
-            if (module != null && sameDir(base.resolve(module), moduleDir)) return true;
-        }
-        return false;
-    }
-
     /**
      * This selection as {@code moduleDir} runs it: the unqualified {@code --class} patterns, and the
      * class half of each pattern qualified with this module. A module no qualified pattern names
@@ -281,29 +259,6 @@ public record TestSelection(
 
         public boolean ok() {
             return missing == null || missing.isEmpty();
-        }
-
-        public String missingMessage() {
-            if (ok()) return "";
-            if (missing.contains(TestSuites.GUARD)) {
-                return "jk runs no guard tests (src/guard); declare the rule in jk-guards.toml or test it under src/test";
-            }
-            String known =
-                    discovered == null || discovered.isEmpty() ? TestSuites.DEFAULT : String.join(", ", discovered);
-            return "unknown test suite"
-                    + (missing.size() == 1 ? "" : "s")
-                    + " '"
-                    + String.join("', '", missing)
-                    + "' (available: "
-                    + known
-                    + (missing.stream().allMatch(Resolved::className)
-                            ? "); a class runs with -S, MCP classes"
-                            : "; use --all for every suite)");
-        }
-
-        /** Whether {@code name} reads as a test class rather than a suite: qualified, or capitalized. */
-        private static boolean className(String name) {
-            return name.contains(".") || !name.isEmpty() && Character.isUpperCase(name.charAt(0));
         }
     }
 }

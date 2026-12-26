@@ -28,35 +28,31 @@
 //
 // initialize mints a [Session]: a 128-bit id (Mcp-Session-Id over HTTP), a
 // tag of its first hex digits, the client's name, the negotiated revision,
-// the elicitation modes declared, and a bind. The first call that carries dir
+// and a bind. The first call that carries dir
 // binds an unbound session; bind switches. A session opened with a project
-// (the Jk-Project header, or ServeStdio's project) is pinned: its cards carry no
-// dir. The table holds [Options.MaxSessions]; with a
-// [SessionStore] idle sessions are unloaded and come back on their next
-// request, without one a full table answers initialize 503 with Retry-After.
+// (the Jk-Project header) is pinned: its cards carry no
+// dir. The table holds [Options.MaxSessions]: the least
+// recently used quiet session ends to make room, and a table of sessions in
+// use answers initialize 503 with Retry-After.
 // A session idle past [Options.SessionExpiry] ends.
 //
-// # Progress, cancellation, elicitation
+// # Progress, cancellation
 //
 // A call that carries _meta.progressToken may send notifications/progress
 // ([Call.Progress]); values rise on every note. notifications/cancelled finds
 // the call by requestId, or by the progress token in its own params._meta,
 // only within the session the call went out on; a call that started a job
 // cancels the job and still answers with its verdict ([Call.OnCancel]),
-// any other call has its context cancelled. [Call.Elicit] sends
-// elicitation/create (form mode from 2025-06-18, URL mode from 2025-11-25,
-// only when declared) and waits for the client's response, withdrawing the
-// question with notifications/cancelled when it times out.
+// any other call has its context cancelled.
 //
-// # Transports
+// # Transport
 //
 // [Server.ServeHTTP] is Streamable HTTP for the daemon to mount at /mcp
 // behind its token gate: POST bodies, a response that turns into an event
 // stream when the call sends the client anything, GET event streams, DELETE,
 // 404 for an unknown session (the client re-initialises), 400 for an unknown
 // MCP-Protocol-Version or a pinned client without a session. The body cap is
-// 64 KiB. [Server.ServeStdio] is newline-delimited JSON-RPC on a reader and a
-// writer, requests served concurrently, for `jk mcp` serving directly.
+// 64 KiB. `jk mcp` relays a client's stdio to it (cmd/jk/internal/mcpbridge).
 //
 // # Budgets
 //

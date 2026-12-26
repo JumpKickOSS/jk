@@ -303,6 +303,37 @@ func TestTestRunsEveryTarget(t *testing.T) {
 }
 
 // The end of the client's input cancels what it had running: the server does not outlive it.
+// A test request that asks for a choice the server cannot make runs nothing and says so; a compile
+// runs, and the client is told what was not used.
+func TestArgumentsAreNotDroppedInSilence(t *testing.T) {
+	for _, c := range []struct {
+		name, method string
+		more         map[string]any
+		refused      bool
+		told         string
+	}{
+		{"test arguments", "buildTarget/test", map[string]any{"arguments": []string{"-t", "adds"}}, true, "--select"},
+		{"a choice of classes", "buildTarget/test", map[string]any{"dataKind": "scala-test-suites", "data": []string{"a.B"}}, true, "--select"},
+		{"no arguments", "buildTarget/test", map[string]any{"arguments": []string{}}, false, ""},
+		{"compile arguments", "buildTarget/compile", map[string]any{"arguments": []string{"-Xlint"}}, false, "-Xlint"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := &fakeBackend{answers: answers()}
+			s := start(t, f)
+			s.call("build/initialize", map[string]any{})
+			p := map[string]any{"targets": []map[string]string{{"uri": "file:///w#lib"}}}
+			for k, v := range c.more {
+				p[k] = v
+			}
+			m, notes := s.call(c.method, p)
+			said := fmt.Sprint(m["error"], notes)
+			if (m["error"] != nil) != c.refused || (len(f.jobs) == 0) != c.refused || !strings.Contains(said, c.told) {
+				t.Errorf("answer %v, told %v, jobs %+v", m, notes, f.jobs)
+			}
+		})
+	}
+}
+
 func TestTheClientsEndCancelsItsBuild(t *testing.T) {
 	for _, how := range []string{"end of input", "build/exit"} {
 		t.Run(how, func(t *testing.T) {

@@ -311,7 +311,7 @@ func cacheable(pa *PlannedAction) bool { return pa.Cacheable == nil || *pa.Cache
 const outputDeclRole = "output-decl"
 
 // outputDeclToken is the part of an output's declaration that decides where and how its files
-// are kept: its path, what that is relative to, its kind, its store and its marker.
+// are kept: its path, what that is relative to, its kind, its store, its marker and what is left out.
 func outputDeclToken(o protocol.OutputDecl) string {
 	base := o.Base
 	if base == "" {
@@ -324,7 +324,11 @@ func outputDeclToken(o protocol.OutputDecl) string {
 	if o.Marker != "" {
 		store += "|" + o.Marker
 	}
-	return base + "/" + o.Path + "|" + o.Kind + "|" + store
+	tok := base + "/" + o.Path + "|" + o.Kind + "|" + store
+	if len(o.Scratch) > 0 {
+		tok += "|-" + strings.Join(o.Scratch, "|-")
+	}
+	return tok
 }
 
 // Check implements sched.Cache: compute the key, look it up, restore the outputs.
@@ -2176,7 +2180,7 @@ func quotedWord(s string) string {
 
 // callJob is the job an execution's registry requests are answered for (a publish's fetch/put).
 func (x *Executor) callJob() callJob {
-	return callJob{env: environMap(x.jobEnv()), root: x.m.cfg.WorkspaceRoot}
+	return callJob{env: environMap(x.jobEnv()), by: x.m}
 }
 
 // jobEnv is the base environment of the job's exec actions.

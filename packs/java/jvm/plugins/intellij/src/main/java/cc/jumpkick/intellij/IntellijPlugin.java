@@ -41,6 +41,9 @@ public final class IntellijPlugin implements Plugin, TestExtension, PackageExten
      */
     static final String IDE_HERE = "${extra:" + IDE + "}";
 
+    /** The run's temporary directory, as a test-JVM flag names it. */
+    static final String RUN_TMP = "${test.tmp}";
+
     @Override
     public PluginManifest manifest() {
         return new PluginManifest("jk-intellij", "##JKIJ:");
@@ -53,8 +56,8 @@ public final class IntellijPlugin implements Plugin, TestExtension, PackageExten
 
     @Override
     public void test(TestContext ctx) {
-        // One test JVM: the IDE's system and index directories under the sandbox belong to one
-        // running application at a time.
+        // One test JVM: the IDE's system and index directories belong to one running application
+        // at a time.
         ctx.named(TEST_ENV_STEP)
                 .inputs(In.config())
                 .outputs(TEST_ENV_DIR)

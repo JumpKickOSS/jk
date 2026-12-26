@@ -39,7 +39,10 @@ import java.io.OutputStreamWriter
 import java.io.PrintStream
 import java.net.InetAddress
 import java.net.Socket
+import java.nio.file.AccessDeniedException
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.Executors
@@ -144,8 +147,6 @@ private class LoadedFromCopyCache(
     private val loadDir: File,
     private val jarFor: (SourceCode, ScriptCompilationConfiguration) -> File,
 ) : CompiledJvmScriptsCache {
-    private val jars = CompiledScriptJarsCache(jarFor)
-
     override fun get(
         script: SourceCode,
         scriptCompilationConfiguration: ScriptCompilationConfiguration,
@@ -162,11 +163,25 @@ private class LoadedFromCopyCache(
         return copy.loadScriptFromJar()
     }
 
+    /** Writes the jar beside its place and moves it there whole: the cache is every daemon's of this home. */
     override fun store(
         compiledScript: CompiledScript,
         script: SourceCode,
         scriptCompilationConfiguration: ScriptCompilationConfiguration,
-    ) = jars.store(compiledScript, script, scriptCompilationConfiguration)
+    ) {
+        val jar = jarFor(script, scriptCompilationConfiguration).toPath()
+        val staged = Files.createTempFile(jar.parent, jar.fileName.toString(), ".tmp")
+        try {
+            CompiledScriptJarsCache { _, _ -> staged.toFile() }
+                .store(compiledScript, script, scriptCompilationConfiguration)
+            Files.move(staged, jar, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: AccessDeniedException) {
+            // Windows, where another daemon's host has the same jar open: it is there, and the same bytes.
+            if (!Files.isRegularFile(jar)) throw e
+        } finally {
+            Files.deleteIfExists(staged)
+        }
+    }
 }
 
 /** This host's directory of loaded copies, under the temp dir; the copies of hosts that have exited are removed. */

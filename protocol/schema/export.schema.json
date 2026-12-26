@@ -7,6 +7,10 @@
       "description": "project/export (client → jkd with dir; jkd → pack with members and the pack's lock section).",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "env": {
           "type": "object",
           "additionalProperties": {

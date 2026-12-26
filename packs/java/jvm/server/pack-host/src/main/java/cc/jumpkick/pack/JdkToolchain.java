@@ -28,6 +28,18 @@ final class JdkToolchain {
 
     static final String KIND = "jdk";
 
+    /** GraalVM Community's vendor id: the GraalVM jk may download without asking. */
+    static final String GRAALVM_CE = "graalvm-ce";
+
+    /** Oracle GraalVM's vendor id. Its licence is the user's to accept, so it is downloaded only when named. */
+    static final String ORACLE_GRAALVM = "graalvm";
+
+    /**
+     * The vendor of the build with {@code native-image} by the vendor its release file names, where
+     * two builds of one maker name the same: Oracle's GraalVM and OpenJDK, Mandrel and Temurin.
+     */
+    private static final Map<String, Object> GRAALVM_OF = J.obj("openjdk", ORACLE_GRAALVM, "temurin", "mandrel");
+
     private JdkToolchain() {}
 
     /**
@@ -99,7 +111,11 @@ final class JdkToolchain {
                                                 "activate",
                                                 J.obj("env", J.obj("GRAALVM_HOME", "{home}")),
                                                 "supplement",
-                                                true))),
+                                                true,
+                                                "vendors",
+                                                GRAALVM_OF,
+                                                "table",
+                                                "native.graal"))),
                 "activate", J.obj("path", J.list("bin"), "env", J.obj("JAVA_HOME", "{home}")),
                 "catalog", J.obj("fromPack", true, "ttlMs", JdkCatalogs.TTL_MS));
     }
@@ -116,7 +132,7 @@ final class JdkToolchain {
         m.put("JetBrains s.r.o.", "jbr");
         m.put("International Business Machines Corporation", "semeru");
         m.put("Microsoft", "microsoft");
-        m.put("GraalVM Community", "graalvm-ce");
+        m.put("GraalVM Community", GRAALVM_CE);
         for (JdkVendor v : JdkVendor.values()) {
             String id = vendorId(v);
             if (id == null) continue;
@@ -136,7 +152,7 @@ final class JdkToolchain {
         return out;
     }
 
-    private static @Nullable String vendorId(JdkVendor v) {
+    static @Nullable String vendorId(JdkVendor v) {
         if (v == JdkVendor.UNKNOWN) return null;
         return v.jbPrefix().orElse(v.name().toLowerCase(Locale.ROOT).replace('_', '-'));
     }
@@ -166,6 +182,7 @@ final class JdkToolchain {
         try {
             String release = Files.readString(home.resolve("release"));
             String v = group(release, "^JAVA_RUNTIME_VERSION=\"([0-9][0-9.]*)");
+            if (v == null) v = group(release, "^JAVA_VERSION=\"([0-9][0-9.]*)");
             if (v != null) version = v;
             String impl = group(release, "^IMPLEMENTOR=\"([^\"]+)\"");
             if (impl != null) vendor = impl;
@@ -177,7 +194,17 @@ final class JdkToolchain {
         Object id = aliases().get(vendor);
         String vendorId =
                 id instanceof String s ? s : vendor.toLowerCase(Locale.ROOT).replace(' ', '-');
+        if (GRAALVM_OF.get(vendorId) instanceof String graalvm
+                && GraalLauncher.in(home).isPresent()) vendorId = graalvm;
         return vendorId.isEmpty() ? version : vendorId + "-" + version;
+    }
+
+    /** The vendor id of {@code named}, a vendor as a manifest writes it (graalce, for one). */
+    static String vendorNamed(String named) {
+        for (Map.Entry<String, Object> e : aliases().entrySet()) {
+            if (e.getKey().equalsIgnoreCase(named)) return String.valueOf(e.getValue());
+        }
+        return named;
     }
 
     private static @Nullable String group(String text, String regex) {

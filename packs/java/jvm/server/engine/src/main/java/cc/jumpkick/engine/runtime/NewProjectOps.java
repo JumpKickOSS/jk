@@ -4,7 +4,6 @@ package cc.jumpkick.engine.runtime;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkTemplatesConfig;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.docs.AgentChoice;
 import cc.jumpkick.giter8.Giter8Apply;
 import cc.jumpkick.giter8.Giter8Maven;
 import cc.jumpkick.giter8.Giter8ShortNames;
@@ -68,8 +67,6 @@ public final class NewProjectOps {
      * template path resolves against (as it does when the form is built); {@code null} means
      * {@code parentDir}. A {@code standalone} project with no {@code java} answer targets the
      * machine's default JDK ({@link NewProjectJava}); a module keeps whatever its caller sent.
-     * {@code agents} is the agents setting a standalone project is wired for ({@link
-     * NewProjectAgents}); null wires nothing, and a module is never wired, its workspace root is.
      */
     public record Request(
             @Nullable String name,
@@ -82,36 +79,7 @@ public final class NewProjectOps {
             Map<String, String> templateParams,
             boolean relaxParent,
             @Nullable String targetDir,
-            @Nullable String cwd,
-            @Nullable AgentChoice agents) {
-        /** As the canonical shape, wiring no agent files. */
-        public Request(
-                @Nullable String name,
-                @Nullable String parentDir,
-                @Nullable String group,
-                @Nullable String lang,
-                @Nullable String layout,
-                @Nullable String template,
-                boolean standalone,
-                Map<String, String> templateParams,
-                boolean relaxParent,
-                @Nullable String targetDir,
-                @Nullable String cwd) {
-            this(
-                    name,
-                    parentDir,
-                    group,
-                    lang,
-                    layout,
-                    template,
-                    standalone,
-                    templateParams,
-                    relaxParent,
-                    targetDir,
-                    cwd,
-                    null);
-        }
-
+            @Nullable String cwd) {
         /** HTTP compact shape: a standalone project, relative template paths against {@code parentDir}. */
         public Request(
                 @Nullable String name,
@@ -121,10 +89,6 @@ public final class NewProjectOps {
                 @Nullable String layout,
                 @Nullable String template) {
             this(name, parentDir, group, lang, layout, template, true, Map.of(), false, null, null);
-        }
-
-        private boolean wired() {
-            return standalone && agents != null;
         }
     }
 
@@ -186,8 +150,7 @@ public final class NewProjectOps {
     /**
      * The exact file set a create would produce, discovered by scaffolding into a scratch
      * directory and deleting it — never a guessed list, and the real target is untouched. Runs
-     * the same validation as {@link #create}, so an occupied target refuses here too. The agent
-     * files a create would wire are listed with the template's.
+     * the same validation as {@link #create}, so an occupied target refuses here too.
      */
     public static Preview preview(Request req) throws IOException {
         return preview(req, () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
@@ -202,7 +165,6 @@ public final class NewProjectOps {
         Path probe = scratch.resolve(prep.name());
         try {
             scaffoldInto(prep, probe);
-            if (req.wired()) NewProjectAgents.wire(probe, Objects.requireNonNull(req.agents()));
             List<String> files = new ArrayList<>();
             PathUtil.forEachRegularFile(
                     probe,
@@ -379,8 +341,9 @@ public final class NewProjectOps {
     private static Located locate(String ref, @Nullable String lang, Path cwd) throws IOException {
         Optional<Path> local = localTemplate(ref, cwd);
         if (local.isPresent()) return new Located(local.get(), Optional.empty(), null, true);
-        Optional<TemplateSpec> spec = resolveIndexed(ref, lang, cwd);
-        if (spec.isEmpty() && fetchFrameworkPlugin(ref)) spec = resolveIndexed(ref, lang, cwd);
+        if (!ref.contains("://")) cloneCatalogues();
+        Optional<TemplateSpec> spec = resolveIndexed(ref, lang);
+        if (spec.isEmpty() && fetchFrameworkPlugin(ref)) spec = resolveIndexed(ref, lang);
         if (spec.isPresent() && inJar(spec.get())) {
             Path extracted = extract(spec.get());
             return new Located(extracted, spec, extracted, false);
@@ -391,8 +354,19 @@ public final class NewProjectOps {
         Path root = resolveTemplate(ref, lang, cwd);
         // resolveTemplate may have freshened the official cache; re-resolve so layout metadata is
         // honored identically on cold and warm caches.
-        if (spec.isEmpty()) spec = resolveIndexed(ref, lang, cwd);
+        if (spec.isEmpty()) spec = resolveIndexed(ref, lang);
         return new Located(root, spec, null, false);
+    }
+
+    /**
+     * Clone the catalogues {@code [templates]} names that this machine has no clone of: they are
+     * read before the templates the packs ship, so a name both have must not find the shipped one
+     * only because nothing asked for the catalogue yet.
+     */
+    public static void cloneCatalogues() {
+        if (OfficialTemplatesFreshen.cloneMissingQuiet(s -> Log.warn(s), ProxyEnvironment.ambient()::gitHttpProxy)) {
+            Giter8TemplateIndex.invalidate();
+        }
     }
 
     /**
@@ -424,17 +398,12 @@ public final class NewProjectOps {
                 Objects.requireNonNull(spec.pluginId(), "pluginId"), spec.language(), spec.framework(), spec.name());
     }
 
-    private static Optional<TemplateSpec> resolveIndexed(@Nullable String ref, @Nullable String lang, Path cwd) {
-        try {
-            return Giter8TemplateIndex.resolve(ref, lang, Giter8TemplateIndex.searchRoots(cwd));
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+    private static Optional<TemplateSpec> resolveIndexed(@Nullable String ref, @Nullable String lang) {
+        return Giter8TemplateIndex.resolve(ref, lang, Giter8TemplateIndex.searchRoots());
     }
 
-    private static Optional<Path> indexedRoot(@Nullable String ref, @Nullable String lang, Path cwd)
-            throws IOException {
-        Optional<TemplateSpec> spec = resolveIndexed(ref, lang, cwd);
+    private static Optional<Path> indexedRoot(@Nullable String ref, @Nullable String lang) throws IOException {
+        Optional<TemplateSpec> spec = resolveIndexed(ref, lang);
         if (spec.isEmpty()) {
             try {
                 OfficialTemplatesFreshen.refreshQuiet(s -> {}, ProxyEnvironment.ambient()::gitHttpProxy);
@@ -443,7 +412,7 @@ public final class NewProjectOps {
                 Log.debug("resolveIndexed: best-effort", e);
             }
             Giter8TemplateIndex.invalidate();
-            spec = resolveIndexed(ref, lang, cwd);
+            spec = resolveIndexed(ref, lang);
         }
         if (spec.isEmpty()) return Optional.empty();
         TemplateSpec s = spec.get();
@@ -453,7 +422,7 @@ public final class NewProjectOps {
 
     /**
      * Resolve a template ref: absolute/relative path, catalog/plugin id via {@link
-     * Giter8TemplateIndex} (local roots + monorepo dogfood + official cache freshen).
+     * Giter8TemplateIndex} (the user's template directories, the packs' own, the official cache freshened).
      */
     static Path resolveTemplate(String ref, Path cwd) throws IOException {
         return resolveTemplate(ref, null, cwd);
@@ -465,13 +434,13 @@ public final class NewProjectOps {
 
         boolean twoSegments = ref.matches("[a-z][a-z0-9-]*/[a-z][a-z0-9-]*");
         if (ref.matches("[a-z][a-z0-9-]*") || twoSegments || ref.matches("[a-z]+/[a-z][a-z0-9-]*/[a-z][a-z0-9-]*")) {
-            Optional<Path> indexed = indexedRoot(ref, lang, cwd);
+            Optional<Path> indexed = indexedRoot(ref, lang);
             if (indexed.isPresent()) return indexed.get();
 
             // A framework jk knows names its templates, never a GitHub owner: a miss lists them.
             String framework = frameworkOf(ref);
-            if (framework != null && knownFramework(framework, cwd)) {
-                throw new IllegalArgumentException(noSuchTemplate(ref, framework, cwd));
+            if (framework != null && knownFramework(framework)) {
+                throw new IllegalArgumentException(noSuchTemplate(ref, framework));
             }
             // A two-segment ref that misses the catalog may be a GitHub owner/repo shorthand —
             // catalog first (framework/name is the documented meaning), remote clone on miss.
@@ -521,15 +490,15 @@ public final class NewProjectOps {
     }
 
     /** A first-party plugin's framework, or one some listed template is under. */
-    private static boolean knownFramework(String framework, Path cwd) {
+    private static boolean knownFramework(String framework) {
         if (PluginTableRegistry.builtInId(framework).isPresent()) return true;
-        return Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots(cwd)).stream()
+        return Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots()).stream()
                 .anyMatch(t -> t.framework().equals(framework));
     }
 
     /** The miss of {@code ref} under a framework jk knows, with the templates it does have. */
-    private static String noSuchTemplate(String ref, String framework, Path cwd) {
-        List<String> ids = Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots(cwd)).stream()
+    private static String noSuchTemplate(String ref, String framework) {
+        List<String> ids = Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots()).stream()
                 .filter(t -> t.framework().equals(framework))
                 .map(t -> framework + "/" + t.name())
                 .distinct()
@@ -551,7 +520,7 @@ public final class NewProjectOps {
         String sep = templatesDir.contains("\\") ? "\\" : "/";
         String name = twoSegments ? ref.substring(ref.indexOf('/') + 1) : ref;
         String catalogue = officialUrl.isBlank() ? "the templates the packs ship" : officialUrl;
-        return "template not found: " + ref + "\nlooked in $JK_TEMPLATES, " + templatesDir + ", templates/ and "
+        return "template not found: " + ref + "\nlooked in $JK_TEMPLATES, " + templatesDir + " and "
                 + catalogue + "\nto add one, write " + templatesDir + sep + "<lang>" + sep + "<framework>" + sep
                 + name + ".g8 with a .jk-template.toml";
     }

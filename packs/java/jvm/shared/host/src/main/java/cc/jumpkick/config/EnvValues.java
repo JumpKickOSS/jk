@@ -55,17 +55,6 @@ public final class EnvValues {
         }
     }
 
-    /** A {@code double} env value; absent or non-numeric → empty. */
-    public static Optional<Double> doubleValue(Function<String, @Nullable String> env, String name) {
-        String v = env.apply(name);
-        if (v == null || v.isBlank()) return Optional.empty();
-        try {
-            return Optional.of(Double.parseDouble(v.trim()));
-        } catch (NumberFormatException e) {
-            return Optional.empty();
-        }
-    }
-
     /** Coerce a raw string to a non-blank value; {@code null}/blank → empty. */
     public static Optional<String> parseString(@Nullable String raw) {
         return (raw != null && !raw.isBlank()) ? Optional.of(raw) : Optional.empty();

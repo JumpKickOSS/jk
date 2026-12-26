@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pack/packtest"
+	"jumpkick.build/jk/packs/java/javatest"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -22,6 +24,9 @@ import (
 // Only plans are made: nothing is compiled.
 func TestJavaKeyInputs(t *testing.T) {
 	f := setup(t)
+	packages := append(slices.Clone(javatest.FixturePackages), javatest.BootPackages...)
+	slices.Sort(packages)
+	f.stores = javatest.SeedLocal(t, t.TempDir(), slices.Compact(packages))
 	kinds := packtest.NewKeyKinds(hostKeyKinds(t))
 	type job struct {
 		key, table string // a line of [java]; a table after it
@@ -36,6 +41,7 @@ func TestJavaKeyInputs(t *testing.T) {
 	const guards = "[guards.no-x]\nkind = \"layers\"\n"
 	const corp = "[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \"http://127.0.0.1:9/m/\"\ngroups = [\"com.none\"]\n"
 	const snapshot = `{"publish":{"allowSnapshot":true}}`
+	const boot = "[java.spring-boot]\nversion = \"4.1.2\"\n\n"
 	kts := src("src/main/kotlin/demo/Main.kt")
 	groovy := src("src/main/groovy/demo/Thing.groovy")
 	script := src(".jk/scripts/after-resources.groovy")
@@ -52,7 +58,14 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "classes output", edit: job{files: map[string]string{"src/main/java/com/example/Greeter.java": fixtureMain + "\n"}}},
 		{kind: "test-classes output", edit: job{files: map[string]string{"src/test/java/com/example/GreeterTest.java": fixtureTest + "\n"}}},
 		{kind: "names names", edit: job{files: map[string]string{"src/test/data/new.txt": ""}}},
+		{kind: "key discoverProcessors", edit: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n"}},
+		{kind: "processorpath output", on: job{table: "[java.processor-dependencies]\nLIB.workspace = true\n"}, edit: job{files: map[string]string{"../LIB/src/main/java/lib/Lib.java": "1"}}, lib: true},
 		{kind: "processorpath package", edit: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n"}},
+		// The tests' own table, and what it takes from the main one.
+		{kind: "key discoverProcessors", edit: job{table: "[java.test-processor-dependencies]\ninherit = false\n"}},
+		{kind: "processorpath output", on: job{table: "[java.test-processor-dependencies]\nLIB.workspace = true\n"}, edit: job{files: map[string]string{"../LIB/src/main/java/lib/Lib.java": "2"}}, lib: true},
+		{kind: "processorpath package", edit: job{table: "[java.test-processor-dependencies]\nlombok = \"1.18.48\"\n"}},
+		{kind: "processorpath package", on: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n"}, edit: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n\n[java.test-processor-dependencies]\ninherit = false\n"}},
 		{kind: "template files", on: job{table: "[java.resources]\nsource-templates = [{ from = \"tpl\" }]\n", files: map[string]string{"tpl/a.java.in": "1"}}, edit: job{files: map[string]string{"tpl/a.java.in": "2"}}},
 		{kind: "key templates", on: job{table: "[java.resources]\nsource-templates = [{ from = \"tpl\" }]\n", files: map[string]string{"tpl/a.java.in": "1"}}, edit: job{table: "[java.resources]\nsource-templates = [{ from = \"tpl\", to = \"b.java\" }]\n"}},
 		{kind: "versions-* files", on: job{table: "[java.multi-release]\n17 = \"src/main/java17\"\n", files: src("src/main/java17/A.java")}, edit: job{files: map[string]string{"src/main/java17/A.java": "1"}}},
@@ -98,6 +111,7 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key op", on: job{verb: "compile"}, edit: job{verb: "package"}},
 		{kind: "key options", on: job{key: "javadoc = true\n"}, edit: job{key: "javadoc = \"strict\"\n"}},
 		{kind: "key dir", on: job{table: main}, edit: job{table: main + "lib-dir = \"lib\"\n"}},
+		{kind: "key unversioned", on: job{table: main + "lib-dir = \"lib\"\n"}, edit: job{table: main + "lib-dir = \"lib\"\nlib-versions = false\n"}},
 		{kind: "key jvm", edit: job{table: "[java.test]\njvm-args = [\"-Dx=1\"]\n"}},
 		{kind: "key env", edit: job{table: "[test]\nenv = [{ X = \"1\" }]\n"}},
 		{kind: "key envPolicy", edit: job{table: "[env]\ninherit = false\n"}},
@@ -135,6 +149,11 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key groovy", edit: job{files: script}},
 		{kind: "lang-source files", edit: job{files: groovy}},
 		{kind: "key spec", on: job{verb: "image", table: main}, edit: job{verb: "image", table: main + "\n[java.image]\nmain = \"com.example.Other\"\n"}},
+		// The release is the member's "version" line and the project's is any: this edit takes the latter away.
+		{kind: "key moduleVersion", on: job{files: src("src/main/java/module-info.java")}, edit: job{key: "version = 25\n"}},
+		{kind: "key packager", on: job{table: boot + main}, edit: job{table: boot + "[java.application]\nmain = \"com.example.Other\"\n"}},
+		{kind: "entry package", on: job{table: boot + main}, edit: job{table: boot + main + "\n[java.runtime-dependencies]\nlombok = \"1.18.48\"\n"}},
+		{kind: "entry output", on: job{table: boot + main}, edit: job{files: map[string]string{"../LIB/src/main/java/lib/Lib.java": "1"}}, lib: true},
 		{kind: "toolchain", edit: job{jdk: "toolchain:jdk:other-25"}},
 	}
 	root, wsRoot := t.TempDir(), t.TempDir()
@@ -243,13 +262,13 @@ func TestJavaKeyInputs(t *testing.T) {
 var keyedElsewhere = map[string]struct{ test, why string }{
 	"key code":                  {why: "the pack's own code: a constant of the pack a test runs"},
 	"key report":                {why: "the format of the report jk writes: a constant"},
-	"key reads":                 {why: "always null: jkd keys a run by what it read", test: "TestTestResultsKeyWhatTheTestsRead"},
 	"key root":                  {why: "the workspace's own place, the same for every plan in it"},
 	"groovy package":            {why: "the Groovy that runs a script: a constant of the pack"},
 	"key root-script":           {why: "the script's language, which its file's name says", test: "TestJavaBuildLogicRoot"},
 	"key m2":                    {why: "jk install is never cached"},
 	"key jacoco":                {why: "a coverage report is never cached"},
 	"key probe":                 {test: "TestJavaJooqLiveSchema"},
+	"key secrets":               {why: "the variables a step's secrets are read from, never their values", test: "TestJavaStepSecretReachesTheToolAlone"},
 	"probe output":              {test: "TestJavaJooqLiveSchema"},
 	"assets output":             {test: "TestNodeFrontEnd"},
 	"provided digest *":         {test: "aCompileAheadOfJavacIsKeyedOnTheProvidedToolsToo"},
@@ -259,16 +278,13 @@ var keyedElsewhere = map[string]struct{ test, why string }{
 	"compile-classpath package": {why: "written with runtime-classpath package, by one method"},
 
 	"added output":          {why: "unproved: needs Spring Boot's AOT step"},
-	"tree output":           {why: "unproved: needs Quarkus"},
 	"libs output":           {test: "TestJavaPluginSpringBoot", why: "a layer: jkd keys an image's own steps; unproved for the AOT cache's"},
 	"sbom output":           {test: "TestJavaImage", why: "attached to a pushed image: in no key"},
 	"cache output":          {test: "TestJavaImageAotCache", why: "a layer: jkd keys an image's own steps"},
-	"entry output":          {why: "unproved: needs a plugin's packager"},
-	"entry package":         {why: "unproved: needs a plugin's packager"},
-	"key packager":          {why: "unproved: needs a plugin's packager"},
-	"key unshipped":         {why: "unproved: needs a plugin's packager"},
+	"tree output":           {why: "unproved: needs Quarkus"},
+	"key unshipped":         {why: "unproved: a native build's: needs Spring Boot's AOT step"},
 	"generated *":           {why: "unproved: needs a generator beside Kotlin"},
-	"key graal":             {why: "unproved: needs a GraalVM"},
+	"key graal":             {test: "TestJavaNativeGraalVM"},
 	"key metadata":          {why: "unproved: needs a GraalVM"},
 	"key resourceJars":      {why: "unproved: needs a GraalVM"},
 	"key ksp":               {why: "unproved: needs KSP"},

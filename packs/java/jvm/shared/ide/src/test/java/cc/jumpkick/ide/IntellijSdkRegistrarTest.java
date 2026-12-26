@@ -4,9 +4,13 @@ package cc.jumpkick.ide;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -98,6 +102,34 @@ class IntellijSdkRegistrarTest {
         assertThat(xml).doesNotContain(T25_HOME_SLASH);
         assertThat(count(xml, "jk-temurin-25")).isEqualTo(1);
         assertThat(xml).contains("corretto-21");
+    }
+
+    /**
+     * The table is the IDE's: jk replaces it whole, so a reader that holds the old one reads it to
+     * its end, and writes nothing when the SDKs are there as it would write them.
+     */
+    @Test
+    void the_table_is_replaced_whole_and_only_when_it_changes(@TempDir Path tmp) throws IOException {
+        Path table = tmp.resolve("JetBrains/IntelliJIdea2025.1/options/jdk.table.xml");
+        Files.createDirectories(table.getParent());
+        String before = "<application><component name=\"ProjectJdkTable\"/></application>";
+        Files.writeString(table, before);
+        IntellijSdkRegistrar r = IntellijSdkRegistrar.of(List.of(tmp.resolve("JetBrains")));
+
+        try (InputStream open = Files.newInputStream(table)) {
+            assertThat(r.register(List.of(T25))).containsExactly(table);
+            assertThat(new String(open.readAllBytes(), StandardCharsets.UTF_8))
+                    .as("a reader that opened the table before the write")
+                    .isEqualTo(before);
+        }
+
+        FileTime old = FileTime.fromMillis(1_000_000_000_000L);
+        Files.setLastModifiedTime(table, old);
+        assertThat(r.register(List.of(T25))).isEmpty();
+        assertThat(Files.getLastModifiedTime(table)).isEqualTo(old);
+        try (Stream<Path> beside = Files.list(table.getParent())) {
+            assertThat(beside).containsExactly(table);
+        }
     }
 
     @Test

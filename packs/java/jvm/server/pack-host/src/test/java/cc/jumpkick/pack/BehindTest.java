@@ -39,13 +39,23 @@ class BehindTest {
     }
 
     private static Resolutions.Pkg pkg(String version) {
-        return new Resolutions.Pkg("maven:g:ranged:jar:", version, "", "ranged.jar", null, null, "", 1);
+        return new Resolutions.Pkg("maven:g:ranged:jar:", version, "", "ranged.jar", null, null, "", 1, null);
     }
 
     private static Resolutions.Resolved resolved(
             List<Resolutions.Pkg> compile, List<Resolutions.Pkg> runtime, List<Resolutions.Pkg> tests) {
         return new Resolutions.Resolved(
-                Lockfile.EMPTY, compile, compile, tests, List.of(), List.of(), List.of(), runtime, false);
+                Lockfile.EMPTY,
+                compile,
+                compile,
+                tests,
+                List.of(),
+                List.of(),
+                List.of(),
+                runtime,
+                runtime,
+                false,
+                false);
     }
 
     private static void read(Members members, Path dir, String name, String deps) throws Exception {

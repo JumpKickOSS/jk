@@ -45,13 +45,21 @@ class ReachabilityTest {
                 LockRows.jar("io.netty:netty-common", "4.2.20.Final", own, Scope.MAIN),
                 LockRows.jar("org.postgresql:postgresql", "42.7.8", "b".repeat(64), Scope.MAIN));
         Resolutions.Pkg netty = new Resolutions.Pkg(
-                "maven:io.netty:netty-common", "4.2.20.Final", "central", "n.jar", null, null, "sha256:" + own, 1);
+                "maven:io.netty:netty-common",
+                "4.2.20.Final",
+                "central",
+                "n.jar",
+                null,
+                null,
+                "sha256:" + own,
+                1,
+                null);
         assertThat(Reachability.own(lock, List.of(netty)))
                 .extracting(Lockfile.Artifact::name)
                 .containsExactly("io.netty:netty-common:jar:");
     }
 
     private static Resolutions.Pkg pkg(String id, String file) {
-        return new Resolutions.Pkg(id, "4.2.20.Final", "central", file, null, null, "sha256:0", 1);
+        return new Resolutions.Pkg(id, "4.2.20.Final", "central", file, null, null, "sha256:0", 1, null);
     }
 }

@@ -3,7 +3,6 @@ package cc.jumpkick.pack;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -53,11 +52,5 @@ final class RunnerArgs {
         }
         out.add("--filter=^(?!(?:" + names + ")(?:\\$.*)?$)" + keep + "$");
         return out;
-    }
-
-    /** The runner arguments of a spec from before it carried them: the excluded tags alone. */
-    static List<String> excludeTags(Map<String, Object> spec) {
-        List<String> exclude = J.strs(spec, "excludeTags");
-        return exclude.isEmpty() ? List.of() : List.of("--exclude-tags=" + String.join(",", exclude));
     }
 }

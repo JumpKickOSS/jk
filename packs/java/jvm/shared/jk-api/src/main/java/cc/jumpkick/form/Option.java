@@ -25,10 +25,6 @@ public record Option(
         return new Option(id, null, null);
     }
 
-    public static Option of(String id, String label) {
-        return new Option(id, label, null);
-    }
-
     /** The label when there is one, else the id. */
     public String display() {
         return label == null ? id : label;

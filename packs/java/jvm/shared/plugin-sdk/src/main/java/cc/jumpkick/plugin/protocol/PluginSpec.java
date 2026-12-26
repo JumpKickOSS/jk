@@ -36,7 +36,7 @@ public final class PluginSpec {
     private final Map<String, Object> config = new LinkedHashMap<>();
     private @Nullable ProjectFacts project;
     private final Map<String, String> manifest = new LinkedHashMap<>();
-    private @Nullable Path classesDir, sourceOutput, moduleDir, scratch, workdir, snapshotDir;
+    private @Nullable Path classesDir, moduleDir, scratch, workdir, snapshotDir;
     private @Nullable Path javaHome, artifactPath;
     private final List<Path> compileClasspath = new ArrayList<>();
     private final List<Path> compilerClasspath = new ArrayList<>();
@@ -90,7 +90,6 @@ public final class PluginSpec {
                             requiredString(line, PluginProtocol.KEY), requiredString(line, PluginProtocol.VALUE));
                 case PluginProtocol.LAYOUT -> {
                     s.classesDir = path(Jsonl.str(line, "classesDir"));
-                    s.sourceOutput = path(Jsonl.str(line, "sourceOutput"));
                     s.moduleDir = path(Jsonl.str(line, "moduleDir"));
                     s.scratch = path(Jsonl.str(line, "scratch"));
                     s.workdir = path(Jsonl.str(line, "workdir"));
@@ -260,10 +259,6 @@ public final class PluginSpec {
         if (jvmTarget == null) throw new IllegalArgumentException("spec missing config jvmTarget");
         if (sources.isEmpty()) throw new IllegalArgumentException("spec has no source entries");
         return jvmTarget;
-    }
-
-    public @Nullable Path sourceOutput() {
-        return sourceOutput;
     }
 
     public @Nullable Path moduleDir() {

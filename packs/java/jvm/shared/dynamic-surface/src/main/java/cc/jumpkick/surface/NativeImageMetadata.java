@@ -77,9 +77,6 @@ public final class NativeImageMetadata {
                 reflection(MiniJson.list(root, "reflection"), origin, REFLECTIVE_TYPE, REFLECTIVE_MEMBER, out);
                 reflection(MiniJson.list(root, "jni"), origin, JNI_TYPE, JNI_MEMBER, out);
                 reflection(MiniJson.list(root, "serialization"), origin, SERIALIZATION_TYPE, null, out);
-                // Not part of GraalVM's unified schema (proxies live inside "reflection"), but
-                // files jk emitted before  used this section — keep reading them.
-                proxies(MiniJson.list(root, "reflection-proxies"), origin, out);
                 resources(MiniJson.get(root, "resources"), origin, out);
             }
             default -> {}

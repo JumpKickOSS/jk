@@ -42,6 +42,8 @@ reaches) now lives here, in `packs/java/jvm`, and changes here.
    (`scripts/dev/scratch.sh keep <path> --why "..."`, three days at most; only the owner writes a
    longer date); never renew what you are done with. `scripts/dev/scratch.sh` lists what a sweep
    would delete and why. An agent never runs `sweep` and never installs a timer for it: the owner does.
+   Go's build cache has no size limit of its own: `scratch.sh gocache` holds it to 40 GiB, the gate
+   runs it, and anyone may.
 8. **Git.** Never add agent attribution to commits. Stage explicit paths.
 9. **Homes and credentials.** Every `jk`, `jkd`, pack host, worker or JVM you start runs with
    `JK_HOME` (and `HOME`, `user.home`, `GRADLE_USER_HOME`, the store and Maven repository) set to a
@@ -96,6 +98,13 @@ What this does not forbid, because it is the product and not compatibility with 
 importing another tool's project (Maven, Gradle), reading the ecosystem's formats (POMs, Maven
 repositories, `package.json`), and the installer and `jk self update` fetching, verifying and
 swapping in a release.
+
+One exception, the owner's: two jk versions may share a home (CI runs the release a project's form
+chooses beside the installed one). Neither reads the other's records and neither deletes them while
+they are in use. The code it covers, and no more: the record format in an action's key
+(`internal/action/key.go`, `Build`), the prune that leaves another version's record and the blobs it
+spells until it is unused (`internal/action/prune.go`, `otherFormat` and `spelledDigests`), and a
+kept file's name (`internal/pack/keep.go`, `keepName`).
 
 ## Output: three audiences
 

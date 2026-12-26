@@ -16,7 +16,7 @@ import (
 // its card does not take, then what the verb's tool does not.
 func TestCodeToolFacesTheGraphTools(t *testing.T) {
 	r := newRig(t)
-	c, _ := r.client(t, "http", nil)
+	c, _ := r.client(t, nil)
 	tests := []struct {
 		name string
 		verb string

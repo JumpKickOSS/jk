@@ -120,32 +120,3 @@ func TestCutKeepsCharacters(t *testing.T) {
 		t.Errorf("cut inside a character: %q", got)
 	}
 }
-
-func TestFit(t *testing.T) {
-	items := []string{"aaaa", "bbbb", "cccc"}
-	size := func(s string) int { return len(s) }
-	tests := []struct {
-		max, keep, n int
-	}{
-		{0, 0, 3},
-		{14, 0, 3},
-		{13, 0, 2},
-		{9, 0, 2},
-		{8, 0, 1},
-		{3, 0, 0},
-		{3, 2, 2},
-	}
-	for _, tt := range tests {
-		p := Fit(items, tt.max, tt.keep, size)
-		if len(p.Items) != tt.n || p.Total != 3 || p.More() != 3-tt.n {
-			t.Errorf("Fit(max %d, keep %d) = %d items, more %d", tt.max, tt.keep, len(p.Items), p.More())
-		}
-	}
-	p := Fit(items, 8, 0, size)
-	if got := p.MoreLine("callers"); got != "... 2 more callers" {
-		t.Errorf("MoreLine = %q", got)
-	}
-	if got := Fit(items, 0, 0, size).MoreLine("x"); got != "" {
-		t.Errorf("uncut MoreLine = %q", got)
-	}
-}

@@ -101,7 +101,7 @@ final class IdeModels {
         // The IDE's SDKs name stable pointers to the JDKs jkd bound; they live in this pack's own
         // directory, never in the user's ~/.jdks, which the Java-only jk owns.
         Path jdks = cacheDir == null ? null : cacheDir.resolve("jdks");
-        IdeWireModel wire = IdeOps.ideModel(root, rootBuild, workspace, modules, sources, jdks, ProvidedJars.NONE);
+        IdeWireModel wire = IdeOps.ideModel(root, rootBuild, workspace, modules, sources, jdks, sources::provided);
         if (wire.error() != null) throw new Rpc.Failure(Rpc.REQUEST_FAILED, wire.error());
         // jk's model names the root's project; a jkd workspace root that is no member names its directory.
         if (atRoot == null)
@@ -257,6 +257,25 @@ final class IdeModels {
                     sourceJars.computeIfAbsent(
                             pkg.name() + ":" + pkg.version(), k -> pool.submit(() -> sourcesOf(pkg, from)));
                 }
+            }
+        }
+
+        /** The module's plugin-provided jars; none, and a note, when its plugins' tools do not resolve. */
+        List<ProvidedJars.Jar> provided(Path moduleDir, JkBuild module) {
+            Members.Member m = byDir.get(moduleDir);
+            Resolutions.Resolved r = resolved.get(moduleDir);
+            if (m == null || r == null) return List.of();
+            try {
+                return PluginProvided.libraries(m, r, resolutions.repositories(m));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return List.of();
+            } catch (IOException | RuntimeException e) {
+                synchronized (notes) {
+                    notes.add(
+                            m.name() + ": the jars its plugins provide are missing from the model: " + e.getMessage());
+                }
+                return List.of();
             }
         }
 

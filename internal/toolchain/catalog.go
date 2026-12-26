@@ -382,19 +382,6 @@ func (s *Service) loadPackCatalog(ctx context.Context, d Descriptor, offline boo
 	return answer(cached, have), nil
 }
 
-// WarmPackCatalog asks kind's pack catalog now when the copy on disk is missing or stale, so the
-// job's bind, which waits for this ask rather than making its own, finds it on disk: a job starts
-// it beside its plan (a fresh home's first build asked JetBrains' JDK feed, about half a second,
-// after its resolve). Nothing for a kind whose catalog is not the pack's.
-func (s *Service) WarmPackCatalog(ctx context.Context, kind string, index PackIndex) error {
-	d, ok := s.Descriptor(kind)
-	if !ok || !d.Catalog.FromPack || index == nil {
-		return nil
-	}
-	_, err := s.loadPackCatalog(ctx, d, false, index)
-	return err
-}
-
 // packIndexURL marks a cached catalog as the pack's answer.
 const packIndexURL = "pack:toolchain/catalog"
 

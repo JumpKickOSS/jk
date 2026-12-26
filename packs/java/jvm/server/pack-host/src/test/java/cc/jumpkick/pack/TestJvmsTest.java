@@ -147,8 +147,8 @@ class TestJvmsTest {
     }
 
     /**
-     * A suite that sets no heap starts where jk's engine starts a test JVM it has not seen
-     * (LearnedHeaps.firstHeap under its testCeiling): a quarter of the budget, at most 2 GiB, in
+     * A suite that sets no heap and that no run has measured starts on
+     * a quarter of the budget, at most 2 GiB, in
      * whole 64 MiB, at least 256 MiB, never past a quarter of the RAM. commons-text's suite, which
      * ran out at 384 and 768 MiB and passed at 1.5 GiB, runs once on this box's 2 GiB.
      */

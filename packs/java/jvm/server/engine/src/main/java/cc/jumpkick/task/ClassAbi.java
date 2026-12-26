@@ -32,13 +32,6 @@ public final class ClassAbi {
 
     static final String KOTLIN_METADATA = "Lkotlin/Metadata;";
 
-    /**
-     * Names the shape of {@link #apiLines} and of {@link CopiedCode}'s. Moves with any change to
-     * what a line carries or how it is rendered, so a token memoized under the earlier shape is
-     * never served again.
-     */
-    static final String FORMAT = "5";
-
     private ClassAbi() {}
 
     public record Fingerprint(String apiHex) {}
@@ -57,21 +50,6 @@ public final class ClassAbi {
         } catch (IllegalArgumentException | IndexOutOfBoundsException malformed) {
             return List.of("RAW " + Hashing.sha256Hex(classBytes));
         }
-    }
-
-    public enum Kind {
-        ABI,
-        BODY
-    }
-
-    /**
-     * Compare a dirty FQC's current bytes to the pre-compile fingerprint. Matching hashes still
-     * yield {@link Kind#BODY} so a git-dirty source name-matches.
-     */
-    public static Kind classify(@Nullable Fingerprint previous, Fingerprint current) {
-        if (previous == null) return Kind.ABI;
-        if (!previous.apiHex().equals(current.apiHex())) return Kind.ABI;
-        return Kind.BODY;
     }
 
     private static final class ApiCollector extends ClassVisitor {

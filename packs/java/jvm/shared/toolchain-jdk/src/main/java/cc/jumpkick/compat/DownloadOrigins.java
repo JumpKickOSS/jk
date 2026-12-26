@@ -113,8 +113,7 @@ public final class DownloadOrigins {
         Map<String, Optional<String>> byOrigin = new LinkedHashMap<>();
         return uri -> {
             for (DownloadOrigin origin : origins) {
-                if (!RepositorySpec.sameOrigin(origin.url(), uri)
-                        || !uri.getPath().startsWith(origin.url().getPath())) continue;
+                if (!origin.holds(uri)) continue;
                 return byOrigin.computeIfAbsent(origin.url().toString(), k -> header(credential(origin, resolver)));
             }
             return Optional.empty();

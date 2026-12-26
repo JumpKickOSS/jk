@@ -217,7 +217,7 @@ public final class ManifestDeps {
                 shallow = false;
             }
             String canonical = GitUrl.canonicalize(parts.baseUrl());
-            GitSource source = new GitSource(canonical, parts.baseUrl(), ref, parts.subdir(), true, false, shallow);
+            GitSource source = new GitSource(canonical, parts.baseUrl(), ref, parts.subdir(), false, shallow);
             return Dependency.gitByName(name, source);
         }
 
@@ -649,7 +649,6 @@ public final class ManifestDeps {
         }
         String path = parts.subdir() != null ? parts.subdir() : explicitPath;
 
-        boolean submodules = !Boolean.FALSE.equals(optionalBool(obj, "submodules", displayPath + ".submodules"));
         boolean verifySigned = Boolean.TRUE.equals(optionalBool(obj, "verify-signed", displayPath + ".verify-signed"));
 
         GitRefSpec ref;
@@ -679,7 +678,7 @@ public final class ManifestDeps {
         }
 
         String canonical = GitUrl.canonicalize(parts.baseUrl());
-        return new GitSource(canonical, parts.baseUrl(), ref, path, submodules, verifySigned, shallow);
+        return new GitSource(canonical, parts.baseUrl(), ref, path, verifySigned, shallow);
     }
 
     /**

@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
 
 /**
  * What {@code jk format} operates on: the tree walk that collects formattable sources.
@@ -29,25 +28,9 @@ public final class FormatSources {
      * One walk, skipping excluded directories entirely ({@code target/}, Gradle's {@code build/},
      * {@code .git/}, …) instead of descending and filtering files afterwards. Gradle's build dir is
      * known by the script beside it, so a package named {@code build} is formatted like any other.
-     * Each module met on the way adds its generated roots to the {@link FormatExclusions}, so a
-     * generated root is skipped the same way, and the root's {@code [format] exclude} globs drop
-     * the files they match.
-     */
-    static CollectedSources collectSources(Path root) throws IOException {
-        FormatExclusions exclusions = FormatExclusions.forRoot(root).moduleIn(root);
-        return collectSources(root, exclusions, exclusions::moduleIn);
-    }
-
-    /**
-     * {@link #collectSources(Path)} with exclusions the caller read from the manifests: the walk
-     * reads none itself.
+     * The caller read {@code exclusions} from the manifests; the walk reads none itself.
      */
     static CollectedSources collectSources(Path root, FormatExclusions exclusions) throws IOException {
-        return collectSources(root, exclusions, dir -> {});
-    }
-
-    private static CollectedSources collectSources(Path root, FormatExclusions exclusions, Consumer<Path> entering)
-            throws IOException {
         if (!Files.isDirectory(root)) return new CollectedSources(List.of(), List.of(), List.of(), List.of());
         List<Path> java = new ArrayList<>();
         List<Path> kotlin = new ArrayList<>();
@@ -60,7 +43,6 @@ public final class FormatSources {
                     // A nested checkout's files are another branch's: formatting them rewrites work
                     // in progress somewhere else and reports it under this root's paths.
                     if (WalkSkip.formatSkip(dir) || WalkSkip.nestedCheckout(dir)) return true;
-                    entering.accept(dir);
                     return exclusions.excludes(dir);
                 },
                 (file, attrs) -> {

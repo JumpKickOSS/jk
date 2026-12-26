@@ -10,15 +10,11 @@ import cc.jumpkick.guard.schema.Kind;
 import cc.jumpkick.guard.schema.Lane;
 import cc.jumpkick.guard.validate.EngineValidations;
 import cc.jumpkick.run.ParallelMap;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -37,19 +33,11 @@ public final class LaneRun {
      * @param unseen what the lane's view lacks of what it counts ({@link #unseen(EvalContext)});
      *     non-empty only when a rule would have tightened or called its scope shrunk, which it then
      *     did not
-     * @param unseenModules how many of the lane's modules this run has not seen ({@link
-     *     UnseenModules}), counted only when {@code unseen} is non-empty
      */
-    public record Result(
-            Lane lane,
-            List<RuleReport> reports,
-            Baseline baseline,
-            int tightened,
-            List<String> unseen,
-            int unseenModules) {
+    public record Result(Lane lane, List<RuleReport> reports, Baseline baseline, int tightened, List<String> unseen) {
 
         public Result(Lane lane, List<RuleReport> reports, Baseline baseline, int tightened) {
-            this(lane, reports, baseline, tightened, List.of(), 0);
+            this(lane, reports, baseline, tightened, List.of());
         }
 
         public Result {
@@ -75,48 +63,15 @@ public final class LaneRun {
             }
             return out;
         }
-
-        /**
-         * The tools the lane's verdict stands on, or empty when it reached none: a guard skipped for
-         * want of tools it names makes the verdict this machine's while every one of them is
-         * missing, one that names none is judged again next build, and one that does not apply on
-         * this platform is part of this platform's verdict.
-         */
-        public Optional<Set<String>> verdictTools() {
-            Set<String> tools = new TreeSet<>();
-            for (RuleReport r : reports) {
-                if (r.outcome() != Outcome.SKIPPED) continue;
-                List<String> named = r.evaluation().tools();
-                if (named.isEmpty()) return Optional.empty();
-                tools.addAll(named);
-            }
-            return Optional.of(tools);
-        }
-
-        public int freshCount() {
-            int n = 0;
-            for (RuleReport r : reports) n += r.fresh().size();
-            return n;
-        }
     }
 
     /**
      * What the lane's view lacks of what its rules count, sorted as the lane reports it: main
-     * source files with no class for a bytecode lane, modules with no packaged artefact for the
-     * output lane; empty for a lane that sees the tree itself. A view that cannot be read lacks
-     * everything it would have shown.
+     * source files with no class for a bytecode lane; empty for a lane that sees the tree itself.
      */
     static List<String> unseen(EvalContext ctx) {
         return switch (ctx.lane()) {
             case MODULE, WORKSPACE -> ClassesView.uncompiled(ctx);
-            case OUTPUT -> {
-                try {
-                    yield OutputArtifacts.unbuilt(OutputArtifacts.of(
-                            ctx.root(), ctx.modules(), ctx.rules().config().coverageReport()));
-                } catch (IOException unreadable) {
-                    yield List.of("root");
-                }
-            }
             default -> List.of();
         };
     }
@@ -142,12 +97,10 @@ public final class LaneRun {
     }
 
     /**
-     * The baseline slice a lane's verdict on {@code rule} owns: the module for a module lane, the
-     * root otherwise — except a workspace-scoped guard test, which runs in its suite's module lane
-     * but judges the whole tree, so its entries live in the root slice where freeze puts them.
+     * The baseline slice a lane's verdict owns: the module for a module lane, the
+     * root otherwise.
      */
-    public static String sliceOf(Lane lane, Rule rule, String module) {
-        if (rule.kind() == Kind.TEST && Evaluators.laneOf(rule) == Lane.WORKSPACE) return "";
+    public static String sliceOf(Lane lane, String module) {
         return lane == Lane.MODULE ? module : "";
     }
 
@@ -167,7 +120,7 @@ public final class LaneRun {
                             ? current.of(rule.id())
                             : current.of(rule.id()).withoutEntries();
             if (ev.outcome() == Outcome.CLEAN || ev.outcome() == Outcome.VIOLATIONS) {
-                String slice = sliceOf(lane, rule, ctx.module());
+                String slice = sliceOf(lane, ctx.module());
                 Reconciliation rec = Reconciliation.of(
                         rule.id(), before, ev.observations(), ev.population(), slice, Evaluators.toleranceOf(rule));
                 if (rec.tighteningNeeded() || rec.scopeShrunk() != null) {
@@ -208,10 +161,7 @@ public final class LaneRun {
             }
         }
         List<String> missing = unseen == null ? List.of() : unseen;
-        int modules = missing.isEmpty()
-                ? 0
-                : UnseenModules.of(ctx.root(), ctx.modules(), ctx.workspace()).size();
-        return new Result(lane, reports, current, tightened, missing, modules);
+        return new Result(lane, reports, current, tightened, missing);
     }
 
     /**

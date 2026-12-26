@@ -48,19 +48,20 @@ final class ClassLevels {
 
     /**
      * The newest line {@code pkgs} need, fetching through {@code jkd} the jars this machine lacks
-     * into the repository trees of the store at {@code store}.
+     * into the repository trees of the store at {@code store}. A jar that could not be read says
+     * nothing, and why goes to {@code unread} by its file name.
      */
-    static Need of(List<Resolutions.Pkg> pkgs, JkdFetch.@Nullable Caller jkd, Path store) {
+    static Need of(List<Resolutions.Pkg> pkgs, JkdFetch.@Nullable Caller jkd, Path store, Map<String, String> unread) {
         Need need = Need.NONE;
         for (Resolutions.Pkg k : pkgs) {
             if (!k.file().endsWith(".jar")) continue;
-            int line = line(k, jkd, store);
+            int line = line(k, jkd, store, unread);
             if (line > need.feature()) need = new Need(line, k.file());
         }
         return need;
     }
 
-    private static int line(Resolutions.Pkg k, JkdFetch.@Nullable Caller jkd, Path store) {
+    private static int line(Resolutions.Pkg k, JkdFetch.@Nullable Caller jkd, Path store, Map<String, String> unread) {
         Integer known = LINES.get(k.digest());
         if (known != null) return known;
         int line;
@@ -68,7 +69,7 @@ final class ClassLevels {
             line = read(k, jkd, store);
         } catch (IOException e) {
             // Not readable here (offline, gone from its repository): the build's own fetch says so.
-            Log.info("pack-host: the class-file level of " + k.file() + " was not read: " + e.getMessage());
+            unread.put(k.file(), String.valueOf(e.getMessage()));
             return 0;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -81,7 +82,10 @@ final class ClassLevels {
 
     private static int read(Resolutions.Pkg k, JkdFetch.@Nullable Caller jkd, Path store)
             throws IOException, InterruptedException {
-        if (k.url() == null) throw new IOException("not on this machine, and offline");
+        if (k.url() == null) {
+            throw new IOException(
+                    "not on this machine, and " + (k.unavailable() == null ? "offline" : k.unavailable()));
+        }
         URI url = URI.create(k.url());
         if ("file".equals(url.getScheme())) return feature(Path.of(url));
         if (!k.digest().startsWith(SHA256)) throw new IOException("its digest " + k.digest() + " is not a sha256");

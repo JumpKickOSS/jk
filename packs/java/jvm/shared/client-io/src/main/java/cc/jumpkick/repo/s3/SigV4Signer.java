@@ -34,6 +34,14 @@ public final class SigV4Signer {
 
     private SigV4Signer() {}
 
+    /** Whether {@code authorization} is one {@link #sign} writes: a signature over its request, not a login. */
+    public static boolean isSignature(String authorization) {
+        for (Dialect d : Dialect.values()) {
+            if (authorization.startsWith(d.keyPrefix + "-HMAC-SHA256 ")) return true;
+        }
+        return false;
+    }
+
     /**
      * Compute the {@code Authorization} header value for a request.
      *

@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 // ---- descriptor and lifecycle ----
 
@@ -259,8 +262,8 @@ type ToolchainDiscovery struct {
 type PathProbe struct {
 	Name string `json:"name"`
 	// Up is how many levels above the directory holding the resolved executable the home is:
-	// 1 (the default) for <home>/bin/x, 0 for <home>/x.
-	Up int `json:"up,omitempty"`
+	// 1 for <home>/bin/x, 0 for <home>/x.
+	Up int `json:"up"`
 }
 
 // ToolchainInspection says how to tell that a directory is a home and what it holds. The version
@@ -311,6 +314,13 @@ type ToolchainFeature struct {
 	Marker     string               `json:"marker"`
 	Activate   *ToolchainActivation `json:"activate,omitempty"`
 	Supplement bool                 `json:"supplement,omitempty"`
+	// Vendors maps a vendor id an install reports to the vendor's that makes the builds with this
+	// feature, where the two report the same name.
+	Vendors map[string]string `json:"vendors,omitempty"`
+	// Table is the dotted path, below the pack's own table, of the table in which a project says
+	// which install supplies the feature: {vendor, version, required}. With required, activation
+	// supplements from an install it binds alone; without, that install comes first.
+	Table string `json:"table,omitempty"`
 }
 
 // ToolchainActivation is what a toolchain contributes to an environment: PATH entries (relative
@@ -342,7 +352,10 @@ type ToolchainCatalogEntry struct {
 	Channels []string `json:"channels,omitempty"`
 	Platform Platform `json:"platform"`
 	Features []string `json:"features,omitempty"`
-	URL      string   `json:"url"`
+	// Named marks a build offered only to a request that names its vendor (its licence is the
+	// user's to accept): nothing that leaves the vendor open downloads it.
+	Named bool   `json:"named,omitempty"`
+	URL   string `json:"url"`
 	// SHA256 is the archive's digest (lower-case hex). When empty, ChecksumURL names a file that
 	// holds it (a bare digest, or sha256sum lines).
 	SHA256          string     `json:"sha256,omitempty"`
@@ -654,6 +667,8 @@ type DiscoverResult struct {
 type CatalogParams struct {
 	Kind     string   `json:"kind"`
 	Platform Platform `json:"platform"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // CatalogResult is the kind's downloadable builds in jkd's catalog format: every platform the pack
@@ -747,9 +762,15 @@ type MemberReadParams struct {
 	// Workspace is every member of the workspace, this one included, so a pack can turn a
 	// manifest's reference to a sibling (by name) into a member id for DependsOn.
 	Workspace []WorkspaceMember `json:"workspace,omitempty"`
+	// Round names the pass over the workspace's members this read is one of: the reads of one pass
+	// name the same, so a pack may keep under it what it reads of the other members (their names).
+	// Empty for a read of its own.
+	Round string `json:"round,omitempty"`
 	// Offline: the job asked for no network. A pack that fetches what reading a manifest needs
 	// (the Java pack's library registry) sends nothing, and jkd refuses its fetch/get meanwhile.
 	Offline bool `json:"offline,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // WorkspaceMember is one member of the workspace as jkd knows it.
@@ -797,6 +818,8 @@ type ToolResolveParams struct {
 	// Dir is the client's working directory.
 	Dir     string `json:"dir,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // ToolResolveResult is the program a spec names. A pack that does not know the spec answers
@@ -903,6 +926,8 @@ type ToolchainRequest struct {
 	Kind    string `json:"kind"`
 	Request string `json:"request,omitempty"`
 	Level   string `json:"level,omitempty"`
+	// Features are the kind's features (ToolchainInspection.Features) the install must have.
+	Features []string `json:"features,omitempty"`
 	// Role names one use of the member that wants a toolchain of the kind of its own, beside the
 	// member's (a pack's tests on the level they were written for: "test"). jkd binds it as it
 	// binds the member's, installing a download when nothing installed satisfies it, but from
@@ -1000,6 +1025,9 @@ type ResolvedPackage struct {
 // Mirrors are other URLs serving the same bytes (a public registry's mirror), asked first in
 // order: the digest vouches for what they answer, the realm's login is not sent to them, and URL
 // is asked when none answers.
+//
+// Unavailable is why a file with no URL has none, for a person (the registry it is locked to is
+// blocked here); without it the pack plans offline.
 type PackageFile struct {
 	Name      string   `json:"name"`
 	URL       string   `json:"url,omitempty"`
@@ -1007,6 +1035,8 @@ type PackageFile struct {
 	SizeBytes int64    `json:"sizeBytes,omitempty"`
 	Realm     string   `json:"realm,omitempty"`
 	Mirrors   []string `json:"mirrors,omitempty"`
+
+	Unavailable string `json:"unavailable,omitempty"`
 }
 
 // FetchParams: fetch/get (pack → jkd). A pack that resolves against a package registry asks jkd
@@ -1014,10 +1044,17 @@ type PackageFile struct {
 // digest a lock records) instead of fetching it itself, so jkd's credentials (by Realm, as for
 // PackageFile.realm: the realm's login when it is bound to the URL's origin, else the host's),
 // its proxies and the job's offline setting apply, and no secret reaches the pack. Token is the
-// request (deps/resolve, deps/*) the fetch serves, when the pack has one.
+// request (deps/resolve, deps/*) the fetch serves, when the pack has one, or the execution (its
+// exec): a worker serves every workspace, so jkd answers for the one that execution runs for, and
+// refuses a fetch whose workspace it cannot tell.
 //
 // Method POST (with BodyPath, a file the sender owns, and ContentType) is a registry's query API
 // that takes a body, such as an advisory database's batch query; GET is the default.
+//
+// Signed are the headers (Authorization and X-…, nothing else) of a GET the pack signed itself, for
+// a store whose every request carries a signature over it instead of a login (an object store): jkd
+// sends them as they are, adds no login of its own, follows no redirect with them, and says them in
+// no error and no log.
 type FetchParams struct {
 	URL   string `json:"url"`
 	Realm string `json:"realm,omitempty"`
@@ -1030,7 +1067,8 @@ type FetchParams struct {
 	BodyPath    string `json:"bodyPath,omitempty"`
 	ContentType string `json:"contentType,omitempty"`
 	// IfNoneMatch is the ETag of the copy the pack holds: a GET answers NotModified for it.
-	IfNoneMatch string `json:"ifNoneMatch,omitempty"`
+	IfNoneMatch string            `json:"ifNoneMatch,omitempty"`
+	Signed      map[string]string `json:"signed,omitempty"`
 }
 
 // FetchResult is where jkd put the body: a file under the pack's cache directory, which the
@@ -1062,7 +1100,7 @@ type FetchErrorData struct {
 // (an artifact, its signature, a checksum, repository metadata) to a registry instead of sending
 // it itself, so jkd's credentials (by Realm, as for fetch/get), proxies and the job's offline
 // setting apply, and no secret reaches the pack. Path is a file the sender owns; jkd reads it and
-// leaves it. Token is the request or execution (exec) the upload serves, as for fetch/get: jkd
+// leaves it. Token (the request or execution, exec) and Root say whose upload it is, as for fetch/get: jkd
 // looks the login up with that job's environment. A registry that redirects an upload has not
 // taken it: jkd sends the file again where a 307 or 308 points (the login only within its origin),
 // and any other redirect fails the request, naming where it led.
@@ -1070,6 +1108,7 @@ type PutParams struct {
 	URL         string `json:"url"`
 	Realm       string `json:"realm,omitempty"`
 	Token       string `json:"token,omitempty"`
+	Root        string `json:"root,omitempty"`
 	Path        string `json:"path"`
 	ContentType string `json:"contentType,omitempty"`
 	// Method is PUT (the default) or POST, a registry API's call (an upload that answers an id, a
@@ -1142,6 +1181,28 @@ type CredsLoginParams struct {
 	Token string `json:"token,omitempty"`
 	Root  string `json:"root,omitempty"`
 }
+
+// JobEnvParams: job/env (pack → jkd). Variables of the environment of the job or request that Token
+// names (Root as for fetch/get), which the pack's own process does not have: what the user's
+// configuration or a signature names. No secret jkd keeps from packs is among them.
+type JobEnvParams struct {
+	Names []string `json:"names"`
+	Token string   `json:"token,omitempty"`
+	Root  string   `json:"root,omitempty"`
+}
+
+// JobEnvResult answers job/env: the Names that are set. Unknown says jkd holds no environment for the
+// call (jkd's own background work).
+type JobEnvResult struct {
+	Vars    map[string]string `json:"vars,omitempty"`
+	Unknown bool              `json:"unknown,omitempty"`
+}
+
+// String says no value: a variable may be a secret.
+func (r JobEnvResult) String() string { return "env(" + strconv.Itoa(len(r.Vars)) + " variables)" }
+
+// GoString is String, for %#v.
+func (r JobEnvResult) GoString() string { return r.String() }
 
 // CredsForgeParams: creds/forge (pack → jkd). The token jkd holds for a git forge (Forge, its id:
 // "github", "gitlab", "gitea", "bitbucket") at Host, for a package registry the forge runs: from the
@@ -1327,6 +1388,12 @@ type UpstreamOutput struct {
 	Kind   string `json:"kind,omitempty"`
 }
 
+// ToolchainNeed is a role's toolchain a member's plan found it needs and was not given.
+type ToolchainNeed struct {
+	Member  string           `json:"member"`
+	Request ToolchainRequest `json:"request"`
+}
+
 // PlanResult is the pack's actions.
 type PlanResult struct {
 	Actions []Action `json:"actions,omitempty"`
@@ -1334,6 +1401,11 @@ type PlanResult struct {
 	// makes them.
 	Images      []ImagePlan  `json:"images,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	// Needs are toolchains (each with a Role) that member/read could not ask for, because only this
+	// verb needs them or only the resolved packages say so. jkd binds each, in place of what it
+	// bound for the role, installing a download when nothing installed satisfies it, and plans
+	// again with it among Toolchains. The answer stands, errors and all, when jkd cannot bind one.
+	Needs []ToolchainNeed `json:"needs,omitempty"`
 	// Reads is what the answer read beyond its request, for the plan cache.
 	Reads *PlanReads `json:"reads,omitempty"`
 	// AppliedTests names the parts of request.tests the plan honoured (the TestSelection* names).
@@ -1609,6 +1681,11 @@ type OutputDecl struct {
 	// when it was stored, for a consumer that checks a file's time against a record of it (a
 	// JVM's startup cache refuses a jar whose time moved). Store packed only.
 	KeepTimes bool `json:"keepTimes,omitempty"`
+	// Scratch are paths below a directory output that its tool keeps for itself (a bundler's cache):
+	// jkd removes them after the run, so they are neither digested nor stored. jkd clears the
+	// output before a run, so no later one would have read them. Not of an output its tool updates
+	// in place (store digest or marked).
+	Scratch []string `json:"scratch,omitempty"`
 }
 
 // InterfaceDecl declares an output's interface digest.

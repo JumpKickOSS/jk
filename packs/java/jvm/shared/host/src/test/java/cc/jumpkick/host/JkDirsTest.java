@@ -5,22 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.testing.ShortTempDirs;
-import cc.jumpkick.testing.Symlinks;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
-import org.junit.jupiter.api.io.TempDir;
 
 class JkDirsTest {
 
@@ -44,11 +36,7 @@ class JkDirsTest {
         Path home = Path.of("/home/me/.jk");
 
         assertThat(dirs.homeDir()).isEqualTo(home);
-        assertThat(dirs.binDirectory()).isEqualTo(home.resolve("bin"));
         assertThat(dirs.cacheDir()).isEqualTo(home.resolve("cache"));
-        assertThat(dirs.configDir()).isEqualTo(home.resolve("config"));
-        assertThat(dirs.credsDir()).isEqualTo(home.resolve("creds"));
-        assertThat(dirs.productLibDir()).isEqualTo(home.resolve("lib"));
         assertThat(dirs.stateDir()).isEqualTo(home.resolve("state"));
         assertThat(dirs.storeDir()).isEqualTo(home.resolve("store"));
         assertThat(dirs.userConfigFilePath()).isEqualTo(home.resolve("config.toml"));
@@ -60,42 +48,7 @@ class JkDirsTest {
         assertThat(dirs.libraryRegistryFile()).isEqualTo(dirs.storeDir().resolve(JkDirs.LIBRARY_REGISTRY_FILE));
         assertThat(dirs.templatesDir()).isEqualTo(dirs.storeDir().resolve(JkDirs.TEMPLATES_DIR));
         assertThat(dirs.toolsDir()).isEqualTo(dirs.storeDir().resolve(JkDirs.TOOLS_DIR));
-        assertThat(dirs.buildsDir()).isEqualTo(dirs.stateDir().resolve("builds"));
         assertThat(dirs.tmpDir()).isEqualTo(dirs.stateDir().resolve("tmp"));
-        assertThat(dirs.toolEnvsDir()).isEqualTo(dirs.stateDir().resolve("tools/envs"));
-        assertThat(JkDirs.toolEnvsDir(Path.of("/elsewhere"))).isEqualTo(Path.of("/elsewhere/tools/envs"));
-    }
-
-    /**
-     * The point of the whole layout: the answer to "where is my cache" is one sentence, not a table
-     * with a column per platform. Only {@link JkDirs#jdksDir()} may differ, and it has its own test.
-     */
-    @Test
-    void the_layout_is_identical_on_every_platform() {
-        for (String os : List.of("Linux", "Mac OS X", "Windows 11")) {
-            JkDirs dirs = JkDirs.of(NO_ENV::get, "/home/me", os);
-            assertThat(List.of(
-                            dirs.homeDir(),
-                            dirs.binDirectory(),
-                            dirs.cacheDir(),
-                            dirs.configDir(),
-                            dirs.credsDir(),
-                            dirs.productLibDir(),
-                            dirs.stateDir(),
-                            dirs.storeDir(),
-                            dirs.userConfigFilePath()))
-                    .as("layout on %s", os)
-                    .isEqualTo(List.of(
-                            Path.of("/home/me/.jk"),
-                            Path.of("/home/me/.jk/bin"),
-                            Path.of("/home/me/.jk/cache"),
-                            Path.of("/home/me/.jk/config"),
-                            Path.of("/home/me/.jk/creds"),
-                            Path.of("/home/me/.jk/lib"),
-                            Path.of("/home/me/.jk/state"),
-                            Path.of("/home/me/.jk/store"),
-                            Path.of("/home/me/.jk/config.toml")));
-        }
     }
 
     /** Nothing may reintroduce a platform read for jk's own directories. */
@@ -113,10 +66,8 @@ class JkDirsTest {
         JkDirs clean = JkDirs.of(NO_ENV::get, "/home/me", "Windows 11");
 
         assertThat(polluted.cacheDir()).isEqualTo(clean.cacheDir());
-        assertThat(polluted.configDir()).isEqualTo(clean.configDir());
         assertThat(polluted.stateDir()).isEqualTo(clean.stateDir());
         assertThat(polluted.storeDir()).isEqualTo(clean.storeDir());
-        assertThat(polluted.binDirectory()).isEqualTo(clean.binDirectory());
         assertThat(polluted.userConfigFilePath()).isEqualTo(clean.userConfigFilePath());
     }
 
@@ -130,17 +81,11 @@ class JkDirsTest {
         };
         JkDirs dirs = JkDirs.of(recording, "/home/me", "Linux");
         dirs.homeDir();
-        dirs.binDirectory();
         dirs.cacheDir();
-        dirs.configDir();
-        dirs.credsDir();
-        dirs.productLibDir();
         dirs.stateDir();
         dirs.storeDir();
         dirs.userConfigFilePath();
-        dirs.buildsDir();
         dirs.tmpDir();
-        dirs.toolEnvsDir();
         dirs.toolsDir();
         dirs.templatesDir();
         dirs.libraryRegistryFile();
@@ -153,11 +98,7 @@ class JkDirsTest {
     void jk_home_relocates_every_root_but_not_jdks() {
         Path home = tmp("jk-home");
         JkDirs dirs = linux(Map.of("JK_HOME", home.toString()));
-        assertThat(dirs.binDirectory()).isEqualTo(home.resolve("bin"));
         assertThat(dirs.cacheDir()).isEqualTo(home.resolve("cache"));
-        assertThat(dirs.configDir()).isEqualTo(home.resolve("config"));
-        assertThat(dirs.credsDir()).isEqualTo(home.resolve("creds"));
-        assertThat(dirs.productLibDir()).isEqualTo(home.resolve("lib"));
         assertThat(dirs.stateDir()).isEqualTo(home.resolve("state"));
         assertThat(dirs.storeDir()).isEqualTo(home.resolve("store"));
         assertThat(dirs.userConfigFilePath()).isEqualTo(home.resolve("config.toml"));
@@ -170,33 +111,6 @@ class JkDirsTest {
         Path home = tmp("jk-home");
         JkDirs dirs = linux(Map.of("JK_HOME", home.toString()));
         assertThat(dirs.userConfigFilePath()).isEqualTo(home.resolve("config.toml"));
-        assertThat(dirs.userConfigFilePath().startsWith(dirs.configDir())).isFalse();
-    }
-
-    /**
-     * Credentials are a root, not a corner of the store. That is what makes
-     * {@code jk self nuke -S} unable to log the user out: the tokens are not in the tree it
-     * deletes, so no exclusion has to be remembered.
-     */
-    @Test
-    void creds_is_a_sibling_of_store_and_of_every_other_root() {
-        JkDirs dirs = linux(Map.of("JK_HOME", tmp("jk-home").toString()));
-        assertThat(dirs.credsDir().startsWith(dirs.storeDir())).isFalse();
-        assertThat(dirs.credsDir().startsWith(dirs.cacheDir())).isFalse();
-        assertThat(dirs.credsDir().startsWith(dirs.stateDir())).isFalse();
-        assertThat(dirs.credsDir().startsWith(dirs.configDir())).isFalse();
-        assertThat(dirs.credsDir().getParent()).isEqualTo(dirs.homeDir());
-    }
-
-    /** A relocated store must not drag credentials onto the same volume. */
-    @Test
-    void jk_store_dir_does_not_move_creds() {
-        Path home = tmp("jk-home");
-        Path store = tmp("jk-artifacts");
-        JkDirs plain = linux(Map.of("JK_HOME", home.toString()));
-        JkDirs relocated = linux(Map.of("JK_HOME", home.toString(), "JK_STORE_DIR", store.toString()));
-        assertThat(relocated.storeDir()).isEqualTo(store);
-        assertThat(relocated.credsDir()).isEqualTo(plain.credsDir());
     }
 
     @Test
@@ -240,10 +154,6 @@ class JkDirsTest {
         assertThat(dirs.cacheDir()).isEqualTo(cache);
         assertThat(dirs.storeDir()).isEqualTo(store);
         assertThat(dirs.stateDir()).isEqualTo(state);
-        // Roots without an override still follow JK_HOME.
-        assertThat(dirs.binDirectory()).isEqualTo(home.resolve("bin"));
-        assertThat(dirs.credsDir()).isEqualTo(home.resolve("creds"));
-        assertThat(dirs.productLibDir()).isEqualTo(home.resolve("lib"));
     }
 
     @Test
@@ -259,9 +169,7 @@ class JkDirsTest {
     void state_children_follow_the_state_root_when_only_state_is_overridden() {
         Path state = tmp("jk-state");
         JkDirs dirs = linux(Map.of("JK_STATE_DIR", state.toString()));
-        assertThat(dirs.buildsDir()).isEqualTo(state.resolve("builds"));
         assertThat(dirs.tmpDir()).isEqualTo(state.resolve("tmp"));
-        assertThat(dirs.toolEnvsDir()).isEqualTo(state.resolve("tools/envs"));
     }
 
     /**
@@ -319,42 +227,6 @@ class JkDirsTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> linux(Map.of("JK_JDKS_DIR", "relative")).jdksDir())
                 .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    private static final Set<PosixFilePermission> OWNER_ONLY = PosixFilePermissions.fromString("rwx------");
-
-    /** The engine socket is trusted on these directories' modes alone, so they are never left to the umask. */
-    @Test
-    @DisabledOnOs(OS.WINDOWS)
-    void securing_the_roots_creates_the_home_and_state_owner_only(@TempDir Path tmp) throws Exception {
-        Path home = tmp.resolve("jk");
-        JkDirs dirs = linux(Map.of("JK_HOME", home.toString()));
-
-        dirs.secureRoots();
-
-        assertThat(Files.getPosixFilePermissions(home)).isEqualTo(OWNER_ONLY);
-        assertThat(Files.getPosixFilePermissions(home.resolve("state"))).isEqualTo(OWNER_ONLY);
-    }
-
-    @Test
-    @DisabledOnOs(OS.WINDOWS)
-    void securing_the_roots_tightens_a_pre_existing_755_home_and_leaves_the_store_alone(@TempDir Path tmp)
-            throws Exception {
-        Path home = tmp.resolve("jk");
-        Set<PosixFilePermission> loose = PosixFilePermissions.fromString("rwxr-xr-x");
-        for (Path dir : List.of(home, home.resolve("state"), home.resolve("store"))) {
-            Files.createDirectories(dir);
-            Files.setPosixFilePermissions(dir, loose);
-        }
-        JkDirs dirs = linux(Map.of("JK_HOME", home.toString()));
-
-        dirs.secureRoots();
-
-        assertThat(Files.getPosixFilePermissions(home)).isEqualTo(OWNER_ONLY);
-        assertThat(Files.getPosixFilePermissions(home.resolve("state"))).isEqualTo(OWNER_ONLY);
-        assertThat(Files.getPosixFilePermissions(home.resolve("store")))
-                .as("the store holds nothing secret")
-                .isEqualTo(loose);
     }
 
     // ---- the overlay over the environment ----------------------------------
@@ -438,84 +310,6 @@ class JkDirsTest {
         assertThat(layered(Map.of(), Map.of("JK_JDKS_DIR", tmp("jk-shell-jdks").toString()))
                         .jdksDir())
                 .isEqualTo(tmp("jk-shell-jdks"));
-    }
-
-    @Test
-    void the_default_home_owns_its_store(@TempDir Path user) throws Exception {
-        Files.createDirectories(user.resolve(".jk/store"));
-        JkDirs dirs = JkDirs.of(NO_ENV::get, user.toString());
-
-        assertThat(dirs.borrowedDefaultStore(dirs.storeDir())).isNull();
-    }
-
-    /**
-     * The account's home is {@code .jk} under the home the OS records for the account, not under
-     * {@code $HOME}: a scratch or gate home run as {@code HOME=/x JK_HOME=/x/.jk} is the default home
-     * by {@code $HOME}'s rule, and must still not hold what is the person's alone (port 8910).
-     */
-    @Test
-    void the_accounts_home_is_under_the_accounts_own_home_whatever_HOME_says(@TempDir Path root) throws Exception {
-        Path account = Files.createDirectories(root.resolve("account"));
-        Files.createDirectories(account.resolve(".jk"));
-        Path scratch = Files.createDirectories(root.resolve("scratch"));
-        Path link = root.resolve("link");
-        Symlinks.create(link, account.resolve(".jk"));
-
-        assertThat(JkDirs.of(NO_ENV::get, account.toString(), "Linux").isAccountHome(account.toString()))
-                .as("no override")
-                .isTrue();
-        assertThat(JkDirs.of(Map.of("JK_HOME", link.toString())::get, account.toString(), "Linux")
-                        .isAccountHome(account.toString()))
-                .as("a JK_HOME that resolves to it")
-                .isTrue();
-        JkDirs scratchHome = JkDirs.of(
-                Map.of(
-                        "HOME",
-                        scratch.toString(),
-                        "JK_HOME",
-                        scratch.resolve(".jk").toString())::get,
-                scratch.toString(),
-                "Linux");
-        assertThat(scratchHome.isDefaultHome()).as("by $HOME's rule").isTrue();
-        assertThat(scratchHome.isAccountHome(account.toString())).isFalse();
-        assertThat(JkDirs.of(Map.of("JK_HOME", scratch.toString())::get, account.toString(), "Linux")
-                        .isAccountHome(account.toString()))
-                .as("a JK_HOME elsewhere")
-                .isFalse();
-        assertThat(JkDirs.of(NO_ENV::get, account.toString(), "Linux").isAccountHome(null))
-                .as("no account home known")
-                .isFalse();
-    }
-
-    @Test
-    void a_private_home_with_its_own_store_borrows_nothing(@TempDir Path user) throws Exception {
-        Files.createDirectories(user.resolve(".jk/store"));
-        Path home = user.resolve("scratch/jk-home");
-        Files.createDirectories(home.resolve("store"));
-        JkDirs dirs = JkDirs.of(Map.of("JK_HOME", home.toString())::get, user.toString());
-
-        assertThat(dirs.borrowedDefaultStore(dirs.storeDir())).isNull();
-    }
-
-    @Test
-    void a_private_home_pointed_at_the_default_store_borrows_it(@TempDir Path user) throws Exception {
-        Path defaultStore = Files.createDirectories(user.resolve(".jk/store"));
-        Path home = Files.createDirectories(user.resolve("scratch/jk-home"));
-        JkDirs dirs = JkDirs.of(
-                Map.of("JK_HOME", home.toString(), "JK_STORE_DIR", defaultStore.toString())::get, user.toString());
-
-        assertThat(dirs.borrowedDefaultStore(dirs.storeDir())).isEqualTo(defaultStore.toRealPath());
-    }
-
-    @Test
-    void a_private_home_whose_store_links_to_the_default_store_borrows_it(@TempDir Path user) throws Exception {
-        Path defaultStore = Files.createDirectories(user.resolve(".jk/store"));
-        Path home = Files.createDirectories(user.resolve("scratch/jk-home"));
-        Symlinks.create(home.resolve("store"), defaultStore);
-        JkDirs dirs = JkDirs.of(Map.of("JK_HOME", home.toString())::get, user.toString());
-
-        assertThat(dirs.storeDir()).isEqualTo(home.resolve("store"));
-        assertThat(dirs.borrowedDefaultStore(dirs.storeDir())).isEqualTo(defaultStore.toRealPath());
     }
 
     /**

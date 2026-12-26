@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"jumpkick.build/jk/internal/release"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,9 +19,6 @@ import (
 // node, go). Every subcommand takes the kind first. A kind a pack on disk declares is a verb too,
 // as the earlier client spelled it: `jk jdk install 25` is `jk toolchain install jdk 25`.
 
-// toolchainSubs are the subcommands, in help order.
-var toolchainSubs = []string{"list", "install", "ensure", "home", "pin", "uninstall", "verify"}
-
 func (c *client) toolchainCommand() *args.Command {
 	kind := args.Param{Name: "kind", Help: "The toolchain kind (what the harnesses declare: go, node, …)", Arity: args.One}
 	kindOpt := args.Param{Name: "kind", Help: "Only this kind (default every kind)", Arity: args.ZeroOrOne}
@@ -35,8 +31,8 @@ func (c *client) toolchainCommand() *args.Command {
 		Name: "toolchain", Aliases: []string{"toolchains"}, Help: "List, install, pin and remove toolchains (go, node, …: the kinds the harnesses declare)",
 		Subcommands: []*args.Command{
 			list,
-			{Name: "install", Aliases: []string{"add"}, Help: "Install a toolchain satisfying a version or range, unless one is installed", OutputFormats: machineFormats,
-				Params: []args.Param{kind, spec("A version, range, channel or identity (25, 1.25, lts, >=21, temurin-25.0.1)", args.One)}, Run: c.toolchainRun("toolchains/install", false)},
+			{Name: "install", Aliases: []string{"add"}, Help: "Install the toolchain a request names, unless it is installed", OutputFormats: machineFormats,
+				Params: []args.Param{kind, spec("A version, range, channel or identity (25, 1.25, lts, >=21, temurin-25.0.1)", args.One)}, Run: c.cmdToolchainInstall},
 			{Name: "ensure", Help: "Install a toolchain if needed, then print its home", OutputFormats: machineFormats,
 				Params: []args.Param{kind, spec("A version, range, channel or identity", args.One)}, Run: c.toolchainRun("toolchains/install", true)},
 			{Name: "home", Help: "Print the home of the installed toolchain satisfying a request (installs nothing)", OutputFormats: machineFormats,
@@ -97,7 +93,7 @@ func (c *client) emitToolchains(d output.Decision, con *tui.Console, r protocol.
 	}
 	t := con.OutTheme()
 	if len(r.Installs) > 0 {
-		tb := tui.NewTable(title, "Toolchain", "Version", "Vendor", "Where", "Home")
+		tb := tui.NewTable(title, "Toolchain", "Version", "Vendor", "Has", "Where", "Home")
 		for _, i := range r.Installs {
 			where := i.Source
 			if i.Managed {
@@ -106,7 +102,7 @@ func (c *client) emitToolchains(d output.Decision, con *tui.Console, r protocol.
 			if i.Problem != "" {
 				where += " " + t.Bright("! "+i.Problem)
 			}
-			tb.Row(i.Kind+":"+i.Identity, i.Version, i.Vendor, where, i.Home)
+			tb.Row(i.Kind+":"+i.Identity, i.Version, i.Vendor, strings.Join(i.Features, ", "), where, i.Home)
 		}
 		con.Out(tb.Lines(t)...)
 	}
@@ -154,6 +150,20 @@ func (c *client) cmdToolchainList(ctx context.Context, inv *args.Invocation) int
 		return tui.ExitOK
 	}
 	c.emitToolchains(d, con, r, "Toolchains")
+	return tui.ExitOK
+}
+
+// cmdToolchainInstall takes the request as written: a newer install, which serves a build that asks
+// for the version, is not what the person asked to have.
+func (c *client) cmdToolchainInstall(ctx context.Context, inv *args.Invocation) int {
+	p := c.toolchainParams(inv)
+	p.Exact = true
+	r, d, con, code, ok := c.toolchainCall(ctx, inv, "toolchains/install", p)
+	defer con.Close()
+	if !ok {
+		return code
+	}
+	c.emitToolchains(d, con, r, "Toolchain")
 	return tui.ExitOK
 }
 
@@ -272,24 +282,11 @@ type packDescribe struct {
 	Programs    []string             `json:"programs"`
 }
 
-// packDescribes are the describe files of the packs on disk ($JK_PACKS, then <home>/packs: the
-// directories jkd reads), in that order, without starting anything.
+// packDescribes are the describe files of the packs on disk (packDirs), in jkd's order, without
+// starting anything.
 func (c *client) packDescribes() []packDescribe {
-	var dirs []string
-	env := c.envLookup()
-	for _, d := range filepath.SplitList(env("JK_PACKS")) {
-		if d != "" {
-			dirs = append(dirs, d)
-		}
-	}
-	if exe, err := os.Executable(); err == nil {
-		if p := release.PacksBeside(exe); p != "" {
-			dirs = append(dirs, p)
-		}
-	}
-	dirs = append(dirs, c.homePacks()...)
 	var out []packDescribe
-	for _, dir := range dirs {
+	for _, dir := range c.packDirs() {
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			continue

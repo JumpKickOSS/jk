@@ -4,6 +4,8 @@ package cc.jumpkick.host;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -106,6 +108,28 @@ class KeyedLocksTest {
             outer.close();
             other.join(30_000);
             assertThat(entered.get()).isEqualTo(1);
+        }
+        assertThat(locks.size()).isZero();
+    }
+
+    @Test
+    void a_wait_ends_when_its_taker_gives_up() throws Exception {
+        KeyedLocks<String> locks = new KeyedLocks<>();
+        ExecutorService other = Executors.newSingleThreadExecutor();
+        try (KeyedLocks.Held held = locks.hold("k")) {
+            assertThat(other.submit(() -> locks.holdUnless("k", () -> true)).get(60, TimeUnit.SECONDS))
+                    .as("the lock is another's")
+                    .isNull();
+            Boolean free = other.submit(() -> {
+                        try (KeyedLocks.Held mine = locks.holdUnless("free", () -> true)) {
+                            return mine != null;
+                        }
+                    })
+                    .get(60, TimeUnit.SECONDS);
+            assertThat(free).as("a free lock is taken, whatever the taker says").isTrue();
+            assertThat(locks.size()).as("who gave up waits no more").isEqualTo(1);
+        } finally {
+            other.shutdownNow();
         }
         assertThat(locks.size()).isZero();
     }

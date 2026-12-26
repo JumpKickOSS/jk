@@ -566,27 +566,38 @@ func TestJavaUsersClaimHoldsOverAProjects(t *testing.T) {
 }
 
 // TestJavaLockedRowOfABlockedRepository: a package a committed lock pins is not fetched from its
-// repository on a machine whose user blocked that one, and is where it is not blocked.
+// repository on a machine whose user blocked that one, the build naming it, and is where it is not
+// blocked; the group claimed or not.
 func TestJavaLockedRowOfABlockedRepository(t *testing.T) {
+	parallel(t, jvmSlots)
 	const g = "com.claimed"
-	c := newClaims(t)
-	c.module(g, "dep", "1.0")
-	dir := c.workspace("\n[java.repositories.private]\nurl = \""+c.private.srv.URL+"/\"\n", "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
-	e := c.home()
-	c.userClaims(e, g, "")
-	if r := e.jk(dir, "lock"); r.code != 0 {
-		t.Fatalf("jk lock: %s", r)
-	}
-	for _, blocked := range []bool{true, false} {
-		c.private.forget()
-		e, more := c.home(), ""
-		if blocked {
-			more = "blocked = true\n"
+	for _, claims := range []string{"", "groups = [\"" + g + "\"]\n"} {
+		c := newClaims(t)
+		fixtureModule(t, c.private.dir, g, "dep", "1.0", nil, nil)
+		dir := c.workspace("\n[java.repositories.private]\nurl = \""+c.private.srv.URL+"/\"\n", "[java.dependencies]\ndep = \""+g+":dep:1.0\"\n", map[string]string{"src/main/java/lib/Main.java": libMain})
+		user := func(e *env, more string) {
+			config := filepath.Join(e.home, "config.toml")
+			writeAll(t, config, read(t, config)+"\n[repositories.private]\nurl = \""+c.private.srv.URL+"/\"\n"+claims+more)
 		}
-		c.userClaims(e, g, more)
-		r := e.jk(dir, "build", "-S")
-		if got := c.private.of(g); (r.code != 0) != blocked || (len(got) == 0) != blocked {
-			t.Errorf("blocked %v: the repository was asked for %v\n%s", blocked, got, r)
+		e := c.home()
+		user(e, "")
+		if r := e.jk(dir, "lock"); r.code != 0 {
+			t.Fatalf("jk lock: %s", r)
+		}
+		for _, blocked := range []bool{true, false} {
+			c.private.forget()
+			e, more := c.home(), ""
+			if blocked {
+				more = "blocked = true\n"
+			}
+			user(e, more)
+			r := e.jk(dir, "build", "-S")
+			if got := c.private.of(g); (r.code != 0) != blocked || (len(got) == 0) != blocked {
+				t.Errorf("claims %q, blocked %v: the repository was asked for %v\n%s", claims, blocked, got, r)
+			}
+			if out := r.stdout + r.stderr; blocked && (!strings.Contains(out, "repository `private` at") || !strings.Contains(out, "remove blocked = true from [repositories.private]") || strings.Contains(out, "offline")) {
+				t.Errorf("claims %q: the build does not say which repository is blocked: %s", claims, r)
+			}
 		}
 	}
 }
@@ -716,7 +727,7 @@ func TestJavaQuarkusRootClaim(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ws")
 	root := filepath.Join(dir, "jk.toml")
 	writeAll(t, root, "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[workspace]\nmembers = [\"app\"]\n")
-	writeAll(t, filepath.Join(dir, "app/jk.toml"), "name = \"app\"\n\n[java.quarkus]\nversion = \"3.40.1.1\"\n\n[java.dependencies]\nquarkus-rest = { group = \"io.quarkus\", name = \"quarkus-rest\" }\n")
+	writeAll(t, filepath.Join(dir, "app/jk.toml"), "name = \"app\"\n\n[java.quarkus]\nversion = \"3.40.2.1\"\n\n[java.dependencies]\nquarkus-rest = { group = \"io.quarkus\", name = \"quarkus-rest\" }\n")
 	writeAll(t, filepath.Join(dir, "app/src/main/java/demo/Hello.java"), "package demo;\n\nimport jakarta.ws.rs.GET;\nimport jakarta.ws.rs.Path;\n\n@Path(\"/hello\")\npublic class Hello {\n    @GET\n    public String hello() {\n        return \"hello\";\n    }\n}\n")
 	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
 		t.Fatalf("jk lock from Central: %s", r)

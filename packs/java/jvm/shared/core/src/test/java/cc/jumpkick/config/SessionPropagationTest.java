@@ -4,8 +4,8 @@ package cc.jumpkick.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.run.JkThreads;
-import cc.jumpkick.run.SessionCancel;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -24,7 +24,6 @@ class SessionPropagationTest {
     @AfterEach
     void tidy() {
         SessionContext.reset();
-        SessionCancel.bind(null); // undo any probe binding this test installed
     }
 
     private static Session sessionAt(String dir) {
@@ -103,30 +102,6 @@ class SessionPropagationTest {
     }
 
     @Test
-    void per_session_cancel_token_propagates_to_pool_tasks() throws Exception {
-        // Mirror the engine's binding: SessionCancel reads current().cancelled(). With the session
-        // now propagating to workers, a scoped session's cancel reaches async pool tasks too
-        // (this is the L7 async cancel-propagation fix).
-        SessionCancel.bind(() -> SessionContext.current().cancelled());
-
-        Session cancelled = sessionAt("/tmp/jk-cancel");
-        cancelled.cancel().cancel(); // signal this session's token before dispatch
-
-        boolean seenCancelled = SessionContext.where(
-                cancelled, () -> CompletableFuture.supplyAsync(SessionCancel::cancelled, JkThreads.platform())
-                        .get());
-
-        assertThat(seenCancelled).isTrue();
-
-        // And an un-cancelled session's task does not observe cancellation.
-        Session live = sessionAt("/tmp/jk-live");
-        boolean seenLive = SessionContext.where(
-                live, () -> CompletableFuture.supplyAsync(SessionCancel::cancelled, JkThreads.platform())
-                        .get());
-        assertThat(seenLive).isFalse();
-    }
-
-    @Test
     void sessions_built_inside_a_run_share_the_runs_io_ledger() {
         IoLedger run = new IoLedger();
         // What the engine does on a request's runner thread.
@@ -139,23 +114,20 @@ class SessionPropagationTest {
     }
 
     @Test
-    void a_pool_task_meters_into_the_runs_ledger() throws Exception {
+    void a_started_thread_holds_the_runs_ledger_and_a_bare_one_does_not() throws Exception {
         IoLedger run = new IoLedger();
-        // The pool worker pre-dates the request, so it inherits no thread state — it reaches the
-        // run's ledger only through the propagated binding.
+        IoLedger[] seen = new IoLedger[2];
+        Thread[] started = new Thread[2];
         Request.of(1, run).run(() -> {
-            Session session = sessionAt("/tmp/jk-io-pool");
-            SessionContext.where(session, () -> CompletableFuture.supplyAsync(
-                            () -> {
-                                SessionContext.current().io().remoteDown(1_234);
-                                Session.defaults().io().remoteDown(1);
-                                return null;
-                            },
-                            JkThreads.platform())
-                    .get());
+            started[0] = SessionContext.startPlatform(
+                    "jk-ledger-test", () -> seen[0] = Session.defaults().io());
+            started[1] =
+                    Thread.ofPlatform().start(() -> seen[1] = Session.defaults().io());
         });
+        for (Thread t : started) assertThat(t.join(Duration.ofSeconds(30))).isTrue();
 
-        assertThat(run.totals().remoteDown()).isEqualTo(1_235);
+        assertThat(seen[0]).isSameAs(run);
+        assertThat(seen[1]).isNotSameAs(run);
     }
 
     @Test
@@ -171,16 +143,6 @@ class SessionPropagationTest {
                         .get())
                 .as("a task submitted off a request carries none")
                 .isNull();
-    }
-
-    @Test
-    void a_request_bound_without_a_session_leaves_the_invocations_session_current() throws Exception {
-        Session installed = sessionAt("/tmp/jk-invocation");
-        Session seen = SessionContext.invocation(() -> {
-            SessionContext.install(installed);
-            return Request.detached().call(SessionContext::current);
-        });
-        assertThat(seen).isSameAs(installed);
     }
 
     @Test

@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.jdk;
 
-import cc.jumpkick.changes.Change;
-import cc.jumpkick.changes.ChangeJournal;
 import cc.jumpkick.compat.ToolRegistry;
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.discovery.ProbeSupport;
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.task.TransferBoard;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -23,7 +20,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.function.LongConsumer;
 import org.jspecify.annotations.Nullable;
@@ -147,11 +143,9 @@ public final class JdkInstaller {
         Path archive = Files.createTempFile(downloads, DOWNLOAD_PREFIX, "-" + extensionFor(entry.packageType()));
         boolean keep = false;
         try {
-            long bytes = streamingDownload(
-                    entry.url(), entry.sha256(), entry.installFolderName(), downloadName(entry), archive, onBytesRead);
+            long bytes =
+                    streamingDownload(entry.url(), entry.sha256(), entry.installFolderName(), archive, onBytesRead);
             keep = true;
-            // Metered once off the finished archive, not per chunk (onBytesRead is a progress hook).
-            SessionContext.current().io().remoteDown(bytes);
             return new DownloadedArchive(archive, bytes);
         } finally {
             if (!keep) Files.deleteIfExists(archive);
@@ -204,13 +198,8 @@ public final class JdkInstaller {
         return installed;
     }
 
-    /** Record a finished install: in the registry, the inventory and the change journal. */
+    /** Record a finished install: in the registry and the inventory. */
     private void recordInventory(InstalledJdk installed) {
-        ChangeJournal.note(
-                "JDK " + installed.identifier(),
-                Change.INSTALL,
-                "installed " + installed.identifier() + " into " + registry.jdksRoot(),
-                "home " + installed.home());
         // The new install invalidates the registry's memoized probe scan.
         registry.refresh();
         try {
@@ -293,7 +282,7 @@ public final class JdkInstaller {
     private void moveIntoPlace(Path stagingDir, Path target, Path javaHome) throws IOException {
         clearEmptyTarget(target);
         try {
-            Files.move(ArchiveExtractor.root(stagingDir), target);
+            AtomicWrites.publish(ArchiveExtractor.root(stagingDir), target);
         } catch (FileSystemException raced) {
             deleteRecursively(stagingDir);
             if (!completeInstall(target, javaHome)) throw raced;
@@ -382,32 +371,12 @@ public final class JdkInstaller {
     }
 
     /**
-     * How a download names this JDK beside the run's others: the vendor before the product unless
-     * the product already says it — {@code Eclipse Temurin 21}, {@code Azul Zulu Community™ 21},
-     * {@code GraalVM Community Edition 21}, {@code Oracle GraalVM 25}. The product alone
-     * ({@code Community Edition 21}) does not say what it is.
-     */
-    static String downloadName(JdkCatalog.Entry entry) {
-        String product = entry.product() == null || entry.product().isBlank() ? "JDK" : entry.product();
-        String vendor = entry.vendor() == null ? "" : entry.vendor().strip();
-        boolean named = vendor.isEmpty() || product.toLowerCase(Locale.ROOT).contains(vendor.toLowerCase(Locale.ROOT));
-        return (named ? product : vendor + " " + product) + " " + entry.majorVersion();
-    }
-
-    /**
      * Stream {@code uri} into {@code archive} while updating a SHA-256 digest and forwarding
-     * cumulative byte counts to {@code onBytesRead}, and to the run's download board as {@code
-     * boardLabel} so the archive shows beside every other download of the run. Verifies the digest
-     * against {@code expectedSha256} on completion; an entry without one is refused before the
-     * request goes out.
+     * cumulative byte counts to {@code onBytesRead}. Verifies the digest against {@code expectedSha256}
+     * on completion; an entry without one is refused before the request goes out.
      */
     private long streamingDownload(
-            URI uri,
-            @Nullable String expectedSha256,
-            String displayName,
-            String boardLabel,
-            Path archive,
-            LongConsumer onBytesRead)
+            URI uri, @Nullable String expectedSha256, String displayName, Path archive, LongConsumer onBytesRead)
             throws IOException, InterruptedException {
         String expected = requireDigest(expectedSha256, displayName, uri);
         uri = mirror.map(uri);
@@ -420,12 +389,8 @@ public final class JdkInstaller {
         }
         MessageDigest sha = Hashing.newSha256();
         long total = 0;
-        // The run's board shows this archive beside every other download of the run.
         try (InputStream body = response.body();
-                OutputStream sink = Files.newOutputStream(archive);
-                TransferBoard.Transfer transfer =
-                        SessionContext.current().io().transfers().open(boardLabel)) {
-            transfer.started(Http.declaredLength(response));
+                OutputStream sink = Files.newOutputStream(archive)) {
             byte[] buf = new byte[DOWNLOAD_BUFFER];
             int n;
             while ((n = readUnlessCancelled(body, buf, displayName)) > 0) {
@@ -433,9 +398,7 @@ public final class JdkInstaller {
                 sink.write(buf, 0, n);
                 total += n;
                 onBytesRead.accept(total);
-                transfer.advanced(total);
             }
-            transfer.finished();
         }
         String actual = Hashing.hex(sha.digest());
         if (!actual.equalsIgnoreCase(expected)) {

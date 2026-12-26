@@ -33,10 +33,6 @@ final class KcLogger implements KotlinLogger {
     private boolean iterated;
     private boolean inIteration;
 
-    KcLogger(CompilerProtocol proto) {
-        this(proto, List.of());
-    }
-
     /** A logger for a compile of {@code sources}, whose iterations it records. */
     KcLogger(CompilerProtocol proto, List<Path> sources) {
         this.proto = proto;

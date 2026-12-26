@@ -579,16 +579,6 @@ type pomDoc struct {
 	} `xml:"dependencyManagement>dependencies>dependency"`
 }
 
-// seedPOMChains copies into s.M2, from the real Maven repository or else the real store's Central
-// tree, the parent and imported-BOM POMs of every POM s.M2 holds, transitively. A POM found in
-// neither is left out (the test that walks it says so).
-// SeedPOMChains copies, for every POM the private Maven repository holds now, the parents and
-// imported BOMs it names from the real one (after a test seeded a POM of its own, such as a
-// framework's BOM a build imports).
-func SeedPOMChains(s Stores) {
-	seedPOMChains(RealPaths(), s)
-}
-
 func seedPOMChains(real Real, s Stores) {
 	var queue []string
 	_ = filepath.WalkDir(s.M2, func(p string, d fs.DirEntry, err error) error {
@@ -717,6 +707,35 @@ var FormatterPackages = []string{
 	"org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.0",
 	"org/jspecify/jspecify/1.0.0",
 	"org/jspecify/jspecify/1.0.1",
+}
+
+// BootPackages are what e2e/testdata/javaboot resolves on Spring Boot 4.1.2 (with the JUnit its BOM
+// pins), its packager's tools, and devtools, which a test adds. packs/java/test-seed.sh seeds them.
+var BootPackages = []string{
+	"commons-logging/commons-logging/1.3.6",
+	"io/micrometer/micrometer-commons/1.17.2",
+	"io/micrometer/micrometer-observation/1.17.2",
+	"org/apiguardian/apiguardian-api/1.1.2",
+	"org/jspecify/jspecify/1.0.1",
+	"org/junit/jupiter/junit-jupiter/6.0.3",
+	"org/junit/jupiter/junit-jupiter-api/6.0.3",
+	"org/junit/jupiter/junit-jupiter-engine/6.0.3",
+	"org/junit/jupiter/junit-jupiter-params/6.0.3",
+	"org/junit/platform/junit-platform-commons/6.0.3",
+	"org/junit/platform/junit-platform-engine/6.0.3",
+	"org/junit/platform/junit-platform-launcher/6.0.3",
+	"org/opentest4j/opentest4j/1.3.0",
+	"org/springframework/spring-aop/7.0.10",
+	"org/springframework/spring-beans/7.0.10",
+	"org/springframework/spring-context/7.0.10",
+	"org/springframework/spring-core/7.0.10",
+	"org/springframework/spring-expression/7.0.10",
+	"org/springframework/boot/spring-boot/4.1.2",
+	"org/springframework/boot/spring-boot-autoconfigure/4.1.2",
+	"org/springframework/boot/spring-boot-dependencies/4.1.2",
+	"org/springframework/boot/spring-boot-devtools/4.1.2",
+	"org/springframework/boot/spring-boot-jarmode-tools/4.1.2",
+	"org/springframework/boot/spring-boot-loader/4.1.2",
 }
 
 // SeedPackages copies into s the Maven directories pkgs (FormatterPackages, say) from the real

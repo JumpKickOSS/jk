@@ -2,7 +2,6 @@
 package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.Cas;
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
@@ -25,9 +24,7 @@ import cc.jumpkick.resolver.PlatformConstraints;
 import cc.jumpkick.resolver.PubGrubResolver;
 import cc.jumpkick.resolver.Resolution;
 import cc.jumpkick.resolver.pubgrub.UnsatisfiableException;
-import cc.jumpkick.task.TransferBoard;
 import cc.jumpkick.util.FileLocks;
-import cc.jumpkick.util.ToolUse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
@@ -46,6 +43,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -245,20 +243,16 @@ final class ToolClosures {
         for (String w : row.with()) roots.add(Coordinate.parse(w));
 
         Path dir = root(cas).resolve(cacheKey(row.root(), pinned));
-        if (complete(dir)) return used(cas, dir);
+        if (complete(dir)) return dir;
         Path staging = null;
         try {
             staging = Files.createTempDirectory(Files.createDirectories(dir.getParent()), ".closure-");
-            // The closure's jars at once, as a declared set on the run's board: the sync stage and
-            // its estimate then see every file still to come, not only the one streaming. One by
-            // one, jk's IntelliJ plugin tools took 19 s after the IDE zip with the bar at its top.
-            TransferBoard board = SessionContext.current().io().transfers();
+            // The closure's jars at once: one by one, jk's IntelliJ plugin tools took 19 s.
             List<ArtifactFanOut.Fetch<Fetched>> fetches = new ArrayList<>(pinned.size());
             for (Coordinate coord : pinned.keySet()) {
                 fetches.add(() -> new Fetched(coord, PluginBuild.fetchPinned(repos, coord, lock)));
             }
-            for (Fetched f : ArtifactFanOut.all(
-                    fetches, f -> board.claimLanding(f.coord().toString()))) {
+            for (Fetched f : ArtifactFanOut.all(fetches)) {
                 alias(staging, f.coord(), f.jar());
             }
             writeListing(staging);
@@ -267,7 +261,7 @@ final class ToolClosures {
             if (staging != null) PathUtil.deleteRecursively(staging);
             throw failure(roots, dir, e);
         }
-        return used(cas, dir);
+        return dir;
     }
 
     /**
@@ -306,12 +300,6 @@ final class ToolClosures {
     /** Where closure directories live: {@code <store>/tools/plugin-tools}. */
     static Path root(Cas cas) {
         return cas.root().resolve("tools").resolve(FAMILY);
-    }
-
-    /** Record a use of the closure directory {@code dir}, which the collector counts down from; answers it. */
-    static Path used(Cas cas, Path dir) {
-        ToolUse.record(cas.root().resolve("tools"), FAMILY, dir);
-        return dir;
     }
 
     private static List<Dependency> declared(List<Coordinate> roots) {
@@ -398,11 +386,16 @@ final class ToolClosures {
      * deleted: a step may be running on it.
      */
     static void publish(Path staging, Path dir) throws IOException {
+        publish(staging, dir, ToolClosures::complete);
+    }
+
+    /** {@link #publish(Path, Path)} for a tool's directory of any kind; {@code whole} tells a whole one. */
+    static void publish(Path staging, Path dir, Predicate<Path> whole) throws IOException {
         // Under the directory's lock, so the check and the replace are one step: two builders of
-        // one closure (two modules, two engines) cannot see it incomplete, and then one of them
+        // one directory (two modules, two engines) cannot see it incomplete, and then one of them
         // delete the whole directory the other just published and a step is reading.
         FileLocks.withLock(lockFile(dir), () -> {
-            if (complete(dir)) {
+            if (whole.test(dir)) {
                 PathUtil.deleteRecursively(staging);
                 return;
             }
@@ -410,7 +403,7 @@ final class ToolClosures {
             try {
                 AtomicWrites.publish(staging, dir);
             } catch (IOException e) {
-                if (!complete(dir)) throw e;
+                if (!whole.test(dir)) throw e;
                 PathUtil.deleteRecursively(staging);
             }
         });

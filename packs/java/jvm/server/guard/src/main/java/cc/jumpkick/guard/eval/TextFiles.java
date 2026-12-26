@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.guard.eval;
 
+import cc.jumpkick.config.RequestScope;
 import cc.jumpkick.host.OutputDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StatIdentity;
@@ -19,6 +20,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.LongAdder;
 import org.jspecify.annotations.Nullable;
@@ -98,31 +100,87 @@ final class TextFiles {
         void visit(String rel, Path file, BasicFileAttributes attrs) throws IOException;
     }
 
-    /** {@link #corpus(Path)}, walked once per lane run however many evaluators ask for it. */
-    static List<Entry> corpus(EvalContext ctx, Path root) throws IOException {
+    /**
+     * {@link #corpus(Path)}, walked once per request however many lanes and evaluators ask for it,
+     * and once per lane run outside of one. The corpus of a directory inside {@code ctx}'s root is
+     * read from the root's.
+     */
+    static List<Entry> corpus(EvalContext ctx, Path dir) throws IOException {
+        Path r = ctx.root().toAbsolutePath().normalize();
+        Path d = dir.toAbsolutePath().normalize();
         try {
-            return ctx.memo(new CorpusKey(root.toAbsolutePath().normalize()), c -> {
-                try {
-                    return corpus(root);
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
+            return ctx.memo(new CorpusKey(d), c -> {
+                RequestScope scope = RequestScope.current();
+                if (!scope.remembers() || !d.equals(r) && !within(r, d)) return walked(d);
+                List<Entry> all = scope.getOnce(new CorpusKey(r), k -> walked(k.root()), TextFiles::bytes);
+                return d.equals(r) ? all : under(all, r, d);
             });
         } catch (UncheckedIOException e) {
             throw e.getCause();
         }
     }
 
-    /** The lane-run memo key of one root's corpus. */
+    /** What one root's corpus is remembered under. */
     private record CorpusKey(Path root) {}
+
+    /** Remembers for the request what {@link TreeCorpus#scan} met of {@code root}'s corpus. */
+    static void remember(Path root, List<Entry> met) {
+        RequestScope.current()
+                .get(new CorpusKey(root.toAbsolutePath().normalize()), k -> sorted(met), TextFiles::bytes);
+    }
+
+    /** About what a corpus's entries hold of the heap: each one's path twice, and its stat. */
+    private static long bytes(List<Entry> corpus) {
+        long sum = 0;
+        for (Entry e : corpus) sum += 200 + 3L * e.rel().length();
+        return sum;
+    }
+
+    private static List<Entry> walked(Path root) {
+        try {
+            return corpus(root);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Whether a walk of {@code root} meets in {@code dir} what a walk of {@code dir} would: it goes
+     * there, and no source root above it makes {@link #skip} judge what lies in it otherwise.
+     */
+    private static boolean within(Path root, Path dir) {
+        if (!dir.startsWith(root)) return false;
+        for (Path at = dir; !at.equals(root); at = Objects.requireNonNull(at.getParent(), "above a root")) {
+            if (at.getFileName().toString().equals("src") || skip(root, at)) return false;
+        }
+        return true;
+    }
+
+    /** The entries of {@code all} (the corpus of {@code root}) in {@code dir}, as {@code dir}'s own. */
+    private static List<Entry> under(List<Entry> all, Path root, Path dir) {
+        String prefix = root.relativize(dir).toString().replace('\\', '/') + "/";
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : all) {
+            if (!e.rel().startsWith(prefix)) continue;
+            out.add(new Entry(e.file(), e.rel().substring(prefix.length()), e.language(), e.identity()));
+        }
+        return out;
+    }
+
+    /** One corpus file as the walk met it. */
+    static Entry entry(String rel, Path file, BasicFileAttributes attrs) throws IOException {
+        return new Entry(file, rel, languageOf(file.getFileName().toString()), StatIdentity.of(file, attrs));
+    }
 
     /** Every readable text file under {@code root}, sorted by relative path. */
     static List<Entry> corpus(Path root) throws IOException {
         List<Entry> out = new ArrayList<>();
-        walk(
-                root,
-                (rel, p, attrs) ->
-                        out.add(new Entry(p, rel, languageOf(p.getFileName().toString()), StatIdentity.of(p, attrs))));
+        walk(root, (rel, p, attrs) -> out.add(entry(rel, p, attrs)));
+        return sorted(out);
+    }
+
+    private static List<Entry> sorted(List<Entry> met) {
+        List<Entry> out = new ArrayList<>(met);
         out.sort((a, b) -> a.rel.compareTo(b.rel));
         return out;
     }

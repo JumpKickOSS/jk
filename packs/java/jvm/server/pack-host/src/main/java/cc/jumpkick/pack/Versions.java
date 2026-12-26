@@ -9,6 +9,7 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.java.compiler.JavaCompileJob;
 import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import java.io.IOException;
+import java.lang.module.ModuleDescriptor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -43,7 +44,7 @@ final class Versions {
     /**
      * Compile every entry of {@code versions} (the plan's spec: release, compileRelease) into
      * {@code classes}, lowest release first; stops at the first that fails. {@code sources} gives
-     * each release's sources (its input role).
+     * each release's sources (its input role), {@code spec} the compile's.
      */
     static Result compile(
             List<Map<String, Object>> versions,
@@ -51,6 +52,7 @@ final class Versions {
             Path classes,
             List<Path> classpath,
             List<String> args,
+            Map<String, Object> spec,
             List<Path> processorPath,
             Path scratch,
             PackWorkerMain.Exec x)
@@ -85,7 +87,7 @@ final class Versions {
             cp.add(classes);
             cp.addAll(classpath);
             // Each entry compiles at its own --release, whatever level the main compile's args set.
-            List<String> options = new ArrayList<>(JavacLevel.withoutLevel(args));
+            List<String> options = new ArrayList<>(stamped(JavacLevel.withoutLevel(args), srcs, spec));
             Path moduleInfo = moduleInfo(srcs);
             ModulePath.Declared module = moduleInfo == null ? null : ModulePath.declared(moduleInfo);
             if (module != null) {
@@ -120,6 +122,48 @@ final class Versions {
             lower.add(into);
         }
         return new Result(true, diags, compiled);
+    }
+
+    /** The spec's item and the key's: the version javac stamps into a compile's module descriptor. */
+    static final String MODULE_VERSION = "moduleVersion";
+
+    private static final String MODULE_VERSION_FLAG = "--module-version";
+
+    /**
+     * The version a module descriptor under one of {@code roots} (member-relative) is stamped with:
+     * the member's, as Maven's compiler plugin stamps it and {@code Module.getDescriptor().version()}
+     * then says. Null without a descriptor (so a version alone compiles nothing again), when {@code
+     * args} name one, or for a version no module may have. Where it looked goes to {@code picked}.
+     */
+    static @Nullable String moduleVersion(
+            Members.Member m, List<String> roots, List<String> args, Planner.Picked picked) {
+        boolean declared = false;
+        for (String root : roots) {
+            Path descriptor = m.dir().resolve(root).resolve(MemberActions.MODULE_INFO);
+            picked.readFiles.add(descriptor.normalize().toString());
+            declared |= Files.isRegularFile(descriptor);
+        }
+        if (!declared) return null;
+        for (String a : args) if (a.startsWith(MODULE_VERSION_FLAG)) return null;
+        try {
+            return ModuleDescriptor.Version.parse(m.version()).toString();
+        } catch (IllegalArgumentException none) {
+            return null;
+        }
+    }
+
+    /**
+     * {@code args}, with the spec's {@link #MODULE_VERSION} when {@code sources} hold a module
+     * descriptor: javac refuses the flag at a release without modules, where a multi-release
+     * module's main sources may be compiled.
+     */
+    static List<String> stamped(List<String> args, List<Path> sources, Map<String, Object> spec) {
+        String version = J.str(spec, MODULE_VERSION);
+        if (version == null || moduleInfo(sources) == null) return args;
+        List<String> out = new ArrayList<>(args);
+        out.add(MODULE_VERSION_FLAG);
+        out.add(version);
+        return out;
     }
 
     /** The {@code module-info.java} among {@code sources}, or null when they have none. */

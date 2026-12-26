@@ -57,6 +57,13 @@ every suite: the import adds a Failsafe suite's patterns to it. What the jar lea
 (`[java.jar] exclude`, globs over entry paths, Gradle's `jar { exclude(...) }`) is out of the tests'
 view only with `on-jar`.
 
+## Fixtures
+
+`src/fixtures/java` and `src/fixtures/resources` hold what a member's tests share with other
+members' tests: a sibling reads them with `{ workspace = true, fixtures = true }`. Another root is
+named by `[java.test] fixtures = "src/testFixtures/java"`; the `resources` directory beside it is
+its own. `fixtures = false` turns them off. A root that is named and is not there is a warning.
+
 ## Test JVMs
 
 A suite's classes share test JVMs (as many as the machine's cores and the recorded walls say).
@@ -107,6 +114,14 @@ Test classes that declare tests of which none is found (no engine on the class p
 classes with Jupiter's engine alone) fail the run too (`java:no-tests-discovered`); add their framework's engine
 to `[java.test-dependencies]`. A test root with no test class in it, and one whose every test the tags
 leave to another suite, are an empty run and green.
+
+## Credentials
+
+jk keeps its own logins (`JK_REPO_<ID>_TOKEN`, `_USERNAME` and `_PASSWORD`, the forge tokens) from
+tests. A suite that needs one lists it: `[test] env = ["JK_REPO_NEXUS_TOKEN"]`, or `[env] optional` (or
+`require`), which gives it to the member's build scripts too. Only the listed names pass. Their values
+are masked in output, are in no record, and another value runs the tests again. `JK_CACHE_KEY_SEED`,
+`JK_CACHE_REMOTE_TOKEN` and `JK_RELEASE_SIGNING_KEY` cannot be listed.
 
 ## Caching
 

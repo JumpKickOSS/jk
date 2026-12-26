@@ -39,8 +39,4 @@ public enum DebugInfo {
                 throw new IllegalArgumentException("unknown debug level `" + raw + "` (want full, lines or none)");
         };
     }
-
-    public String wireName() {
-        return name().toLowerCase(Locale.ROOT);
-    }
 }

@@ -170,10 +170,6 @@ file = "packs/java/jvm/plugins/localizer/jk-plugin.toml"
 match = '(?m)^version .*?default = "([^"]+)"'
 from = "maven:org.jvnet.localizer:localizer"
 [[pin]]
-file = "packs/java/jvm/plugins/micronaut/jk-plugin.toml"
-match = 'aot-version .*?default = "([^"]+)"'
-from = "maven:io.micronaut.aot:micronaut-aot-core"
-[[pin]]
 file = "packs/java/jvm/shared/jk-api/src/main/java/cc/jumpkick/model/BuildBlock.java"
 match = 'DEFAULT_VERSION = "([^"]+)"'
 from = "maven:org.jetbrains.dokka:dokka-cli"

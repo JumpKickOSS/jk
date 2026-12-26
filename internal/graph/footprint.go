@@ -105,12 +105,6 @@ func sliceOf[T any](f *Footprint, s []T) {
 	f.array(unsafe.Pointer(unsafe.SliceData(s[:1])), int64(cap(s))*int64(unsafe.Sizeof(z)))
 }
 
-func (f *Footprint) str(s string) {
-	if len(s) > 0 {
-		f.array(unsafe.Pointer(unsafe.StringData(s)), int64(len(s)))
-	}
-}
-
 // mappingOf is the live mapping holding p, nil when none does.
 func mappingOf(p unsafe.Pointer) []byte {
 	maps.mu.Lock()

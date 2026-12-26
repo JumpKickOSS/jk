@@ -174,71 +174,21 @@ func TestGateStopDrainsThenForces(t *testing.T) {
 	}
 }
 
-func TestWatchNotesSilenceRepeatedlyAndNeverCancelsForIt(t *testing.T) {
-	clock := newFakeClock()
-	var mu sync.Mutex
-	var notes []time.Duration
-	last := epoch
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		Watch(ctx, WatchConfig{
-			Clock: clock, Start: epoch, StallAfter: 30 * time.Minute,
-			LastActivity: func() time.Time { mu.Lock(); defer mu.Unlock(); return last },
-			OnStall:      func(d time.Duration) { mu.Lock(); notes = append(notes, d); mu.Unlock() },
-		})
-		close(done)
-	}()
-	step := func(d time.Duration) { clock.BlockUntil(1); clock.Advance(d) }
-	step(30 * time.Minute) // 30 min of silence
-	step(30 * time.Minute) // 60
-	clock.BlockUntil(1)
-	mu.Lock()
-	last = clock.Now() // the job speaks
-	mu.Unlock()
-	step(10 * time.Minute) // the old timer fires: no note, the silence restarted
-	step(20 * time.Minute) // 30 since it spoke
-	clock.BlockUntil(1)
-	mu.Lock()
-	got := slices.Clone(notes)
-	mu.Unlock()
-	want := []time.Duration{30 * time.Minute, 60 * time.Minute, 30 * time.Minute}
-	if !slices.Equal(got, want) {
-		t.Fatalf("notes %v, want %v", got, want)
-	}
-	cancel()
-	<-done
+// Tee sends every event to each sink in turn.
+func Tee(sinks ...EventSink) EventSink {
+	return SinkFunc(func(e Event) {
+		for _, s := range sinks {
+			if s != nil {
+				s.Event(e)
+			}
+		}
+	})
 }
 
-func TestWatchFiresTheDeadlineOnce(t *testing.T) {
-	clock := newFakeClock()
-	fired := make(chan struct{}, 2)
-	done := make(chan struct{})
-	go func() {
-		Watch(context.Background(), WatchConfig{Clock: clock, Start: epoch, Deadline: time.Hour, OnDeadline: func() { fired <- struct{}{} }})
-		close(done)
-	}()
-	clock.BlockUntil(1)
-	clock.Advance(59 * time.Minute)
-	clock.BlockUntil(1)
-	select {
-	case <-fired:
-		t.Fatal("fired early")
-	default:
-	}
-	clock.Advance(time.Minute)
-	<-done
-	if len(fired) != 1 {
-		t.Fatalf("fired %d times", len(fired))
-	}
-	Watch(context.Background(), WatchConfig{}) // nothing to watch: returns at once
-}
+// WeightPrice prices every node at its weight times Unit: the model with no history.
+type WeightPrice struct{ Unit time.Duration }
 
-func TestActivityKeepsTheLatestEvent(t *testing.T) {
-	var a Activity
-	a.Event(Event{At: epoch.Add(time.Minute)})
-	a.Event(Event{At: epoch})
-	if !a.Last().Equal(epoch.Add(time.Minute)) {
-		t.Fatal(a.Last())
-	}
+// Price implements PriceModel.
+func (w WeightPrice) Price(n *Node) (time.Duration, bool) {
+	return time.Duration(n.weight()) * w.Unit, true
 }

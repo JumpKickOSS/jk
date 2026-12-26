@@ -452,6 +452,33 @@ class AnnotateEvaluatorTest {
     }
 
     /**
+     * protoc writes its Java into the package of the hand-written Kotlin beside it: nothing there is
+     * the user's to mark, and no JSpecify is needed to say so. One hand-written Java class is.
+     */
+    @Test
+    void generated_java_beside_hand_written_kotlin_is_not_judged(@TempDir Path dir) throws Exception {
+        String pack = Files.readString(RepoRoot.file(AnnotateEvaluatorTest.class, "../guards/library/jk-guards.toml"));
+        String id = "null-marked-packages";
+        Path written = Files.createDirectories(dir.resolve("m/src/main/java/com/acme/pb"));
+        Files.writeString(written.resolve("Main.kt"), "package com.acme.pb");
+        Path gen = dir.resolve("target/m/plugin/protoc/gen");
+        Files.createDirectories(gen.resolve("com/acme/pb"));
+        Files.writeString(gen.resolve("com/acme/pb/Messages.java"), "package com.acme.pb;");
+        FactsIndex idx = index(
+                compiledFrom("com/acme/pb/MainKt", "Main.kt"), compiledFrom("com/acme/pb/Messages", "Messages.java"));
+
+        Evaluation e = evaluate(dir, pack, id, false, List.of(gen), idx);
+        assertThat(e.outcome()).as(e.note()).isEqualTo(Outcome.CLEAN);
+
+        Files.writeString(written.resolve("Names.java"), "package com.acme.pb;");
+        FactsIndex mixed = index(
+                compiledFrom("com/acme/pb/Messages", "Messages.java"), compiledFrom("com/acme/pb/Names", "Names.java"));
+        assertThat(evaluate(dir, pack, id, true, List.of(gen), mixed).observations())
+                .extracting(Observation::key)
+                .containsExactly("com.acme.pb");
+    }
+
+    /**
      * A Kotlin, Groovy or Scala app carries no JSpecify; a package of Java in it that an allow
      * covers needs no annotation to resolve, and one that no allow covers names the fix.
      */

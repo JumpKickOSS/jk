@@ -473,14 +473,6 @@ func writeDescriptor(b *strings.Builder, d Descriptor) {
 	}
 }
 
-// EscapeName is name as a descriptor writes it: bare when it is a simple
-// identifier, else in backticks with every backtick doubled.
-func EscapeName(name string) string {
-	var b strings.Builder
-	writeName(&b, name)
-	return b.String()
-}
-
 func writeName(b *strings.Builder, n string) {
 	if isSimple(n) {
 		b.WriteString(n)

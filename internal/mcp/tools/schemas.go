@@ -5,7 +5,6 @@ import "jumpkick.build/jk/internal/mcp"
 // Repeated argument wordings: an agent that learns one phrasing must not meet
 // a second for the same argument.
 const (
-	workspaceRoot  = "Project/workspace root (jk.toml): absolute, ~/…, or relative to the bound one"
 	projectRoot    = "Project root (jk.toml): absolute, ~/…, or relative to the bound one"
 	boundRoot      = "Project root (default: bound dir)"
 	checkoutFilter = "Checkout filter (default: bound dir)"

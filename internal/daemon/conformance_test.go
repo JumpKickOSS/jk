@@ -388,3 +388,18 @@ func TestReplayerRejectsMismatch(t *testing.T) {
 		t.Fatal("two recorded ids mapped to one live id")
 	}
 }
+
+// pingSessions pings every client that said hello: the request a client answers.
+func (d *Daemon) pingSessions(ctx context.Context) {
+	d.mu.Lock()
+	ss := make([]*session, 0, len(d.sessions))
+	for s := range d.sessions {
+		ss = append(ss, s)
+	}
+	d.mu.Unlock()
+	for _, s := range ss {
+		if s.helloed() {
+			_ = s.conn.Call(ctx, "ping", protocol.PingParams{}, nil)
+		}
+	}
+}
