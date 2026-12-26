@@ -153,7 +153,7 @@ func absPath(base, p string) string {
 // relReads is rs with its paths under base relative to it (relPath): how a last run keeps them,
 // so two checkouts of the same inputs read each other's.
 func relReads(base string, rs protocol.ExecReads) protocol.ExecReads {
-	out := protocol.ExecReads{Env: rs.Env, Material: rs.Material}
+	out := protocol.ExecReads{Env: rs.Env, Material: rs.Material, Inputs: rs.Inputs}
 	for _, f := range rs.Files {
 		out.Files = append(out.Files, relPath(base, f))
 	}
@@ -165,7 +165,7 @@ func relReads(base string, rs protocol.ExecReads) protocol.ExecReads {
 
 // absReads is the reverse of relReads.
 func absReads(base string, rs protocol.ExecReads) protocol.ExecReads {
-	out := protocol.ExecReads{Env: rs.Env, Material: rs.Material}
+	out := protocol.ExecReads{Env: rs.Env, Material: rs.Material, Inputs: rs.Inputs}
 	for _, f := range rs.Files {
 		out.Files = append(out.Files, absPath(base, f))
 	}
@@ -216,6 +216,8 @@ func readName(k string) string {
 		return "the listing of " + name
 	case "readable":
 		return "key item " + name
+	case "content":
+		return "the content of " + name
 	}
 	return name
 }

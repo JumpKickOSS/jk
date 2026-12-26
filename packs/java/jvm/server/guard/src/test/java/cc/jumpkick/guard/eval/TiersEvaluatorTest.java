@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.extract.FactsExtractor;
+import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.rules.GuardRules;
@@ -377,6 +378,7 @@ class TiersEvaluatorTest {
                 () -> tests,
                 List::of,
                 () -> List.of(jar),
+                WorkspaceFacts.NONE,
                 RuleSet.EMPTY);
         try {
             assertThat(Evaluators.forKind(byTag.kind()).evaluate(byTag, ctx).outcome())

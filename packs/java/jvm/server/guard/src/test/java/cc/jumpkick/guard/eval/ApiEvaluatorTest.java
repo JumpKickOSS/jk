@@ -9,6 +9,7 @@ import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.baseline.RuleBaseline;
 import cc.jumpkick.guard.extract.FactsExtractor;
 import cc.jumpkick.guard.extract.FactsIndexing;
+import cc.jumpkick.guard.extract.ModuleIndexes;
 import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.FactsFormat;
@@ -32,7 +33,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.jspecify.annotations.Nullable;
@@ -160,10 +160,16 @@ class ApiEvaluatorTest {
         return load.rules().rule("r").orElseThrow();
     }
 
+    private static EvalContext workspace(Path root, List<Path> modules) throws IOException {
+        WorkspaceFacts facts = ModuleIndexes.in(modules);
+        return new EvalContext(
+                        Lane.WORKSPACE, root, "", null, modules, () -> facts.merged(modules), () -> null, List::of)
+                .withWorkspace(facts);
+    }
+
     private static Evaluation eval(Path root, Rule rule) throws Exception {
         List<Path> modules = List.of(root.resolve("m"), root.resolve("other"));
-        Supplier<FactsIndex> merged = EvalContext.lazy(() -> WorkspaceFacts.merged(root, modules));
-        EvalContext ws = new EvalContext(Lane.WORKSPACE, root, "", null, modules, merged, () -> null, List::of);
+        EvalContext ws = workspace(root, modules);
         return Evaluators.forKind(rule.kind()).evaluate(rule, ws);
     }
 
@@ -302,8 +308,7 @@ class ApiEvaluatorTest {
                 "r",
                 RuleBaseline.of(Map.of(), List.of(new Entry.Site("CLASS_REMOVED api.Gone", "Gone was never used"))));
         List<Path> modules = List.of(root.resolve("m"));
-        Supplier<FactsIndex> merged = EvalContext.lazy(() -> WorkspaceFacts.merged(root, modules));
-        EvalContext ws = new EvalContext(Lane.WORKSPACE, root, "", null, modules, merged, () -> null, List::of);
+        EvalContext ws = workspace(root, modules);
 
         Rule forbid = rule(root, "against = \"releases/m-1.0.jar\"\n");
         RuleReport strict = LaneRun.run(Lane.WORKSPACE, List.of(forbid), ws, before)

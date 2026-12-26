@@ -11,11 +11,13 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import sbt.internal.inc.APIs;
 import sbt.internal.inc.Analysis;
+import sbt.internal.inc.Locate;
 import sbt.internal.inc.PlainVirtualFileConverter;
 import sbt.internal.inc.Stamps;
 import scala.Option;
 import xsbti.VirtualFileRef;
 import xsbti.api.AnalyzedClass;
+import xsbti.compile.DefinesClass;
 import xsbti.compile.analysis.ReadStamps;
 
 /**
@@ -41,15 +43,24 @@ import xsbti.compile.analysis.ReadStamps;
  */
 final class ClasspathAnalyses {
 
+    /** The compile classpath: of two entries that define one class, the first is compiled against. */
+    private final List<Path> classpath;
+
     private final Map<Path, Path> files;
     private final Map<Path, Path> roots;
     private final ReadStamps current;
     private final ProducerAnalysisCache cache;
     private final Map<Path, Optional<Analysis>> loaded = new HashMap<>();
-    private @Nullable List<Analysis> all;
+    private @Nullable Map<Path, Analysis> all;
+    private final Map<Path, DefinesClass> definers = new HashMap<>();
 
     private ClasspathAnalyses(
-            Map<Path, Path> files, Map<Path, Path> roots, ReadStamps current, ProducerAnalysisCache cache) {
+            List<Path> classpath,
+            Map<Path, Path> files,
+            Map<Path, Path> roots,
+            ReadStamps current,
+            ProducerAnalysisCache cache) {
+        this.classpath = classpath;
         this.files = files;
         this.roots = roots;
         this.current = current;
@@ -63,17 +74,25 @@ final class ClasspathAnalyses {
      * @param cache the worker's decoded analyses, which this instance reads through
      */
     static ClasspathAnalyses of(Map<Path, Path> files, ReadStamps current, ProducerAnalysisCache cache) {
-        return of(files, Map.of(), current, cache);
+        return of(List.copyOf(files.keySet()), files, Map.of(), current, cache);
     }
 
     /**
-     * As {@link #of(Map, ReadStamps, ProducerAnalysisCache)}, where an entry in {@code roots} is a
-     * copy of its producer's class output: its analysis recorded its products under the root, and
-     * each is checked at the same relative path in the entry. The analysis is then trusted only
-     * when it describes the copy the consumer is given, wherever the producer compiled.
+     * {@code job}'s, where an entry in its {@code producerRoots} is a copy of its producer's class
+     * output: its analysis recorded its products under the root, and each is checked at the same
+     * relative path in the entry. The analysis is then trusted only when it describes the copy the
+     * consumer is given, wherever the producer compiled.
      */
-    static ClasspathAnalyses of(
-            Map<Path, Path> files, Map<Path, Path> roots, ReadStamps current, ProducerAnalysisCache cache) {
+    static ClasspathAnalyses of(JavaCompileJob job, ReadStamps current, ProducerAnalysisCache cache) {
+        return of(job.classpath(), job.classpathAnalyses(), job.producerRoots(), current, cache);
+    }
+
+    private static ClasspathAnalyses of(
+            List<Path> classpath,
+            Map<Path, Path> files,
+            Map<Path, Path> roots,
+            ReadStamps current,
+            ProducerAnalysisCache cache) {
         Map<Path, Path> normalized = new LinkedHashMap<>();
         for (Map.Entry<Path, Path> e : files.entrySet()) {
             normalized.put(e.getKey().toAbsolutePath().normalize(), e.getValue());
@@ -84,7 +103,9 @@ final class ClasspathAnalyses {
                     e.getKey().toAbsolutePath().normalize(),
                     e.getValue().toAbsolutePath().normalize());
         }
-        return new ClasspathAnalyses(normalized, rooted, current, cache);
+        List<Path> entries = new ArrayList<>(classpath.size());
+        for (Path entry : classpath) entries.add(entry.toAbsolutePath().normalize());
+        return new ClasspathAnalyses(entries, normalized, rooted, current, cache);
     }
 
     boolean isEmpty() {
@@ -100,22 +121,44 @@ final class ClasspathAnalyses {
     }
 
     /**
-     * The producer's view of the class named {@code binaryClassName}, from whichever entry's
-     * analysis lists it as a product. Empty when no producer analysis knows the class — Zinc then
-     * treats the class as a library class and compares stamps.
+     * The producer's view of the class named {@code binaryClassName}, from the analysis of the entry
+     * the compile reads it from: the first on the classpath that defines it. Empty when that entry
+     * has no trusted analysis, or no entry's knows the class — Zinc then treats the class as a
+     * library class and compares stamps. Another entry's answer would record a class the compile
+     * never read, and miss the edits of the one it did.
      */
     Option<AnalyzedClass> analyzedClass(String binaryClassName) {
-        for (Analysis analysis : all()) {
+        for (Map.Entry<Path, Analysis> producer : all().entrySet()) {
+            Analysis analysis = producer.getValue();
             var classNames = analysis.relations()
                     .productClassName()
                     .reverse(binaryClassName)
                     .iterator();
             while (classNames.hasNext()) {
                 Option<AnalyzedClass> api = analysis.apis().internal().get(classNames.next());
-                if (api.isDefined()) return api;
+                if (api.isDefined()) return shadowed(binaryClassName, producer.getKey()) ? Option.empty() : api;
             }
         }
         return Option.empty();
+    }
+
+    /** Whether an entry with no trusted analysis, ahead of {@code entry} on the classpath, defines the class. */
+    private boolean shadowed(String binaryClassName, Path entry) {
+        for (Path ahead : classpath) {
+            if (ahead.equals(entry)) return false;
+            if (!all().containsKey(ahead)
+                    && definers.computeIfAbsent(ahead, ClasspathAnalyses::definer)
+                            .apply(binaryClassName)) return true;
+        }
+        return false;
+    }
+
+    private static DefinesClass definer(Path entry) {
+        try {
+            return Locate.definesClass(PlainVirtualFileConverter.converter().toVirtualFile(entry));
+        } catch (RuntimeException unreadable) {
+            return name -> false;
+        }
     }
 
     private static boolean definedOnlyByJava(Analysis analysis, String className) {
@@ -142,11 +185,15 @@ final class ClasspathAnalyses {
                 && c.bytecodeHash() == recorded.bytecodeHash();
     }
 
-    private List<Analysis> all() {
-        List<Analysis> got = all;
+    /** The trusted analyses, in the classpath's order. */
+    private Map<Path, Analysis> all() {
+        Map<Path, Analysis> got = all;
         if (got == null) {
-            got = new ArrayList<>();
-            for (Path entry : files.keySet()) analysis(entry).ifPresent(got::add);
+            got = new LinkedHashMap<>();
+            for (Path entry : classpath) {
+                Optional<Analysis> analysis = analysis(entry);
+                if (analysis.isPresent()) got.put(entry, analysis.get());
+            }
             all = got;
         }
         return got;

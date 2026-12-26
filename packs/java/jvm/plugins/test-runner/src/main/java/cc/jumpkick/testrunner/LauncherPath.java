@@ -587,8 +587,8 @@ final class LauncherPath {
     /** The failure line: the class count, then where to look. */
     static String noTestsMessage(long classes, Path scanClasspath) {
         return "no tests discovered in " + classes + (classes == 1 ? " class" : " classes") + " under "
-                + scanClasspath + "; rerun with -v for the runner's output"
-                + "\n  check the test engine: jk why org.junit.platform:junit-platform-launcher";
+                + scanClasspath + ", though they declare some: no test engine on the test class path runs them"
+                + "\n  add their framework's engine to [java.test-dependencies]";
     }
 
     /**

@@ -79,6 +79,22 @@ class TestWatchTest {
         assertThat(new TestWatch(0).overdue()).isFalse();
     }
 
+    /** A JVM that exited 0 before its runner returned fails what it was running, else the suite. */
+    @Test
+    void anEarlyExitFailsTheTestsItWasRunning() {
+        TestWatch w = new TestWatch(50);
+        w.started("[class:a.B]/[method:m()]", "m()");
+        TestWatch.Report r = w.exitedEarly(CaseRun::testId);
+        assertThat(r.why()).startsWith("exited 0 before the suite finished").contains("System.exit");
+        assertThat(r.cases()).singleElement().satisfies(c -> {
+            assertThat(c.get("test")).isEqualTo(J.obj("container", List.of("a.B"), "case", "m()"));
+            assertThat(c.get("outcome")).isEqualTo("failed");
+            assertThat(String.valueOf(c.get("message"))).startsWith("the test JVM running it exited 0");
+            assertThat(c).doesNotContainKeys("exception", "stack");
+        });
+        assertThat(new TestWatch(50).exitedEarly(CaseRun::testId).named()).containsExactly("the suite");
+    }
+
     /** A JVM slow to boot is not hung: the window counts from its runner's first start. */
     @Test
     void aBootingJvmHasTheLongerOfItsWindowAndTheBootAllowance() throws Exception {

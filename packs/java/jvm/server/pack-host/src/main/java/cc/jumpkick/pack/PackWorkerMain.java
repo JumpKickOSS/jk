@@ -283,6 +283,7 @@ public final class PackWorkerMain {
             case "test" -> new CaseRun(x, spec, call).run();
             case "format" -> format(x, spec);
             case PluginFork.OP -> PluginFork.step(x, spec);
+            case KeyProbes.OP -> KeyProbes.run(x, spec);
             case PluginFork.OP_PACKAGE -> PluginFork.packageArtifact(x, spec);
             case SourceTemplates.OP -> SourceTemplates.run(x, spec);
             case BuildLogic.OP -> BuildLogic.run(x, spec);
@@ -350,11 +351,12 @@ public final class PackWorkerMain {
 
     private Outcome compile(Exec x, Map<String, Object> spec, @Nullable Path previous) throws IOException {
         String at = x.key().toString();
+        long began = CompileClasspaths.begin();
         long phase = PhaseTrace.start();
         List<Path> sources = compileSources(x, spec);
         List<Path> classpath = PluginProvided.compileClasspath(x, spec);
         // What a type move's analysis of the member reads its sources against (TypeMoves).
-        CompileClasspaths.record(x.cwd(), libraries(x));
+        CompileClasspaths.record(x.cwd(), J.str(x.params, "action", ""), began, libraries(x));
         // A Kotlin or Groovy compile's classes ahead of this one (Langs): read, and laid into ours.
         List<Path> langClasses = x.inputs(Langs.ROLE_CLASSES);
         classpath.addAll(0, langClasses);
@@ -368,6 +370,8 @@ public final class PackWorkerMain {
         if (processorPath.isEmpty() && J.bool(spec, "discoverProcessors")) {
             processorPath = ClasspathProcessors.discoveredPath(classpath);
         }
+        // A declared processor path is all javac looks for one on; scalac takes macros off the classpath.
+        if (!scala.isEmpty() || x.inputs("processorpath").isEmpty()) ExtensionHelpers.report(x, spec, !scala.isEmpty());
         if (processingOff(args)) processorPath = List.of();
         Path classes = x.output("classes", "test-classes");
         Path report = x.optionalOutput("diagnostics");
@@ -647,38 +651,13 @@ public final class PackWorkerMain {
     }
 
     /**
-     * The service files that make a classes tree a compiler extension: an annotation processor, a
-     * javac plugin, an Error Prone check. A compile that finds one on its classpath runs its code.
-     */
-    static final List<String> COMPILER_SERVICES = List.of(
-            "META-INF/services/javax.annotation.processing.Processor",
-            "META-INF/services/com.sun.source.util.Plugin",
-            "META-INF/services/com.google.errorprone.bugpatterns.BugChecker");
-
-    /**
-     * What a compile that reads {@code classes} by interface depends on: the ABI of every class and
-     * the {@code META-INF} resources by content (jk's {@code ClasspathAbi.tokenWithResources}: a
-     * processor reads them, and a service file decides what is discovered), and, for a tree that
-     * registers a compiler extension ({@link #COMPILER_SERVICES}), every file by content, since its
-     * method bodies run inside the dependent's compile.
+     * What a compile that reads {@code classes} by interface depends on: the ABI of every class with
+     * what a compiler copies or runs of the tree (jk's {@code ClasspathAbi}: a Kotlin inline body, a
+     * processor's whole tree), and the {@code META-INF} resources by content (a processor reads them,
+     * and a service file decides what is discovered).
      */
     static String interfaceDigest(Path classes) throws IOException {
-        StringBuilder sb = new StringBuilder(ClasspathAbi.tokenWithResources(classes));
-        boolean extension = false;
-        for (String service : COMPILER_SERVICES) extension |= Files.isRegularFile(classes.resolve(service));
-        if (extension) {
-            List<Path> files = new ArrayList<>();
-            PathUtil.forEachRegularFile(classes, (f, a) -> files.add(f));
-            files.sort(null);
-            sb.append("\ncontent:");
-            for (Path f : files) {
-                sb.append('\n')
-                        .append(PathUtil.slashedUnder(classes, f))
-                        .append(' ')
-                        .append(Hashing.sha256Hex(f));
-            }
-        }
-        return "sha256:" + Hashing.sha256Hex(sb.toString());
+        return "sha256:" + Hashing.sha256Hex(ClasspathAbi.tokenWithResources(classes));
     }
 
     private static Map<String, Object> diagnostic(ZincJavaCompiler.Diag d) {

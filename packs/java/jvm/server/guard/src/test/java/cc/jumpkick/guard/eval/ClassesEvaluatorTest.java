@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.extract.FactsExtractor;
 import cc.jumpkick.guard.extract.FactsIndexing;
+import cc.jumpkick.guard.extract.ModuleIndexes;
 import cc.jumpkick.guard.extract.fixture.FixtureBytes;
 import cc.jumpkick.guard.extract.fixture.Sample;
 import cc.jumpkick.guard.extract.fixture.Tier;
@@ -212,14 +213,15 @@ class ClassesEvaluatorTest {
         FactsIndex workspace = new FactsIndex(all, Map.of(), "");
         String should = "that = { named = \"Secret\" }\nshould = { only-be-accessed-by = \"p.none.*\" }\n";
         EvalContext ctx = new EvalContext(
-                Lane.WORKSPACE,
-                dir,
-                "",
-                null,
-                List.of(dir.resolve("a"), dir.resolve("b")),
-                () -> workspace,
-                () -> null,
-                List::of);
+                        Lane.WORKSPACE,
+                        dir,
+                        "",
+                        null,
+                        List.of(dir.resolve("a"), dir.resolve("b")),
+                        () -> workspace,
+                        () -> null,
+                        List::of)
+                .withWorkspace(ModuleIndexes.in(List.of(dir.resolve("a"), dir.resolve("b"))));
 
         Evaluation every = Evaluators.forKind(Kind.CLASSES).evaluate(rule(dir, should), ctx);
         assertThat(every.observations()).hasSize(2);

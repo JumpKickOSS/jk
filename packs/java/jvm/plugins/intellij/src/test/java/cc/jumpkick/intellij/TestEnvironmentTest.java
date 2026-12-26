@@ -46,12 +46,14 @@ class TestEnvironmentTest {
                         "-Djava.awt.headless=true",
                         "-Didea.disable.collect.statistics=true",
                         "-Didea.suppress.statistics.report=true");
-        Path todo = ide.resolve("plugins/todo/lib").toAbsolutePath().normalize();
         assertThat(Files.readAllLines(out.resolve("classpath")))
                 .as("the named plugin is on the classpath already; what it needs joins it")
                 .containsExactly(
-                        todo.resolve("modules/todo-impl.jar").toString(),
-                        todo.resolve("todo.jar").toString());
+                        "${extra:intellij-ide}/plugins/todo/lib/modules/todo-impl.jar",
+                        "${extra:intellij-ide}/plugins/todo/lib/todo.jar");
+        // A result replayed in another home must not lead into this one's distribution.
+        assertThat(Files.readString(out.resolve("jvm.args")) + Files.readString(out.resolve("classpath")))
+                .doesNotContain(tmp.toString());
     }
 
     @Test

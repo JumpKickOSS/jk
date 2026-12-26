@@ -38,9 +38,10 @@ import org.jspecify.annotations.Nullable;
  * module's own outputs and the run's sandbox — is a <em>discovered input</em>: it is kept in jk's
  * cache for the project, where a clean leaves it, and keys the suite from then on, by content, together with the listing of
  * the directory it sits in (so a file added beside it is seen, though JFR records no directory
- * listing), and a process by the identity of its executable. A run that found new inputs stores its
- * green marker under the key that folds them in, when they held still while it ran; from then on
- * it is replayed only while they hold. A suite that talks to anything but this host is never
+ * listing), and a process by the identity of its executable and by the script it was given (its
+ * first argument that names a file, as in {@code sh tool.sh}). A run that found new inputs stores
+ * its green marker under the key that folds them in, when they held still while it ran; from then
+ * on it is replayed only while they hold. A suite that talks to anything but this host is never
  * replayed.
  *
  * <p>JFR on JDK 22 and later records every read; an older suite JDK records stream and random-access

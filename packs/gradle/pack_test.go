@@ -161,6 +161,26 @@ func TestBuildFacts(t *testing.T) {
 		{"Develocity", map[string]string{"settings.gradle": "plugins { id 'com.gradle.develocity' version '4.0' }\n" + settings}, "17", "", "", "com.gradle.develocity"},
 		{"Gradle Enterprise in Kotlin", map[string]string{"settings.gradle": "", "settings.gradle.kts": "plugins { id(\"com.gradle.enterprise\") version \"3.19\" }\ninclude(\"core\", \"app\")\n"}, "17", "", "", "com.gradle.enterprise"},
 		{"the build scan plugin in the root script", map[string]string{"build.gradle": "plugins { id 'com.gradle.build-scan' version '3.0' }\n"}, "17", "", "", "com.gradle.build-scan"},
+		{"an included build beside the build", map[string]string{"settings.gradle": "includeBuild('../lib')\n" + settings}, "17", "settings.gradle: includeBuild names ../lib, outside the build", "", ""},
+		{"a plugin build beside the build", map[string]string{"settings.gradle": "", "settings.gradle.kts": "pluginManagement { includeBuild(\"../logic\") }\ninclude(\"core\", \"app\")\n"}, "17", "includeBuild names ../logic, outside", "", ""},
+		{"an included build in the tree", map[string]string{"settings.gradle": "includeBuild 'logic'\n" + settings, "logic/settings.gradle": "", "logic/build.gradle": "java { sourceCompatibility = JavaVersion.VERSION_21 }\n"}, "17", "", "", ""},
+		{"an included build in the tree that includes one outside it", map[string]string{"settings.gradle": "includeBuild('logic') { name = 'l' }\n" + settings, "logic/settings.gradle": "includeBuild '../../more'\n"}, "17", "logic/settings.gradle: includeBuild names ../../more, outside", "", ""},
+		{"an included build in the tree that includes another in it", map[string]string{"settings.gradle": "includeBuild('logic')\n" + settings, "logic/settings.gradle": "includeBuild '../more'\n"}, "17", "", "", ""},
+		{"an included build on a dynamic version", map[string]string{"settings.gradle": "includeBuild('logic')\n" + settings, "logic/settings.gradle": "", "logic/build.gradle": "dependencies { implementation 'x:lib:1.+' }\n"}, "17", "logic/build.gradle: x:lib is a dynamic version", "", ""},
+		{"an included build named by a value", map[string]string{"settings.gradle": "includeBuild(logicDir)\n" + settings}, "17", "includeBuild names a path jk cannot read", "", ""},
+		{"a script applied from outside", map[string]string{"app/build.gradle": "apply from: '../../shared/common.gradle'\n"}, "17", "app/build.gradle: apply from names ../../shared/common.gradle, outside", "", ""},
+		{"a script applied from outside in Kotlin", map[string]string{"app/build.gradle.kts": "apply(from = \"${rootDir}/../common.gradle.kts\")\n"}, "17", "outside the build", "", ""},
+		{"a script applied from a URL", map[string]string{"build.gradle": "apply from: 'https://example.com/common.gradle'\n"}, "17", "apply from names https://example.com/common.gradle, which is fetched", "", ""},
+		{"a script applied in the tree", map[string]string{"app/build.gradle": "apply from: '../gradle/common.gradle'\n", "core/build.gradle": "apply from: \"$rootDir/gradle/common.gradle\"\n" + coreScript, "gradle/common.gradle": "ext.x = 1\n"}, "17", "", "", ""},
+		{"a script applied in the tree that leaves it", map[string]string{"app/build.gradle": "apply from: rootProject.file('gradle/common.gradle')\n", "gradle/common.gradle": "apply from: '../../x.gradle'\n"}, "17", "gradle/common.gradle: apply from names ../../x.gradle, outside", "", ""},
+		{"a project's directory outside", map[string]string{"settings.gradle": settings + "include ':shared'\nproject(':shared').projectDir = new File(settingsDir, '../shared')\n"}, "17", "a projectDir is ../shared, outside", "", ""},
+		{"a project's directory in the tree", map[string]string{"settings.gradle": settings + "include ':x'\nproject(':x').projectDir = file(\"$rootDir/modules/x\")\nproject(':core').projectDir = file(\"modules/$n\")\n"}, "17", "", "", ""},
+		{"a project's directory computed", map[string]string{"settings.gradle": settings + "project(':core').projectDir = file(base + '/core')\n"}, "17", "a projectDir is a path jk cannot read", "", ""},
+		{"projects beside the root", map[string]string{"settings.gradle": settings + "includeFlat 'shared'\n"}, "17", "includeFlat", "", ""},
+		{"a source directory outside", map[string]string{"app/build.gradle": "sourceSets { main { java { srcDir '../../shared/src' } } }\n"}, "17", "it names ../../shared/src, outside", "", ""},
+		{"a sibling's directory", map[string]string{"app/build.gradle": "sourceSets { main { java { srcDir '../core/src/gen' } } }\n"}, "17", "", "", ""},
+		{"buildSrc's catalog", map[string]string{"buildSrc/settings.gradle": "dependencyResolutionManagement { versionCatalogs { libs { from(files('../gradle/libs.versions.toml')) } } }\n"}, "17", "", "", ""},
+		{"a commented included build is not read", map[string]string{"settings.gradle": "// includeBuild '../lib'\n" + settings}, "17", "", "", ""},
 		{"a commented Develocity is not read", map[string]string{"settings.gradle": "// id 'com.gradle.develocity'\n" + settings}, "17", "", "", ""},
 	}
 	for _, c := range cases {
@@ -230,7 +250,10 @@ func merge(ms ...map[string]string) map[string]string {
 }
 
 func TestSelectTests(t *testing.T) {
-	root := buildTree(t, nil)
+	root := buildTree(t, map[string]string{
+		"core/src/test/java/com/acme/SharedTest.java": "", "app/src/test/kotlin/com/acme/SharedTest.kt": "",
+		"core/src/test/java/fixture/build.gradle": "", "core/src/test/java/fixture/MainTest.java": "",
+	})
 	b, err := readBuild(root)
 	if err != nil {
 		t.Fatal(err)
@@ -265,6 +288,8 @@ func TestSelectTests(t *testing.T) {
 			[]testTask{{":app", []string{"com.acme.app.MainTest"}}}, []string{"containers"}, false},
 		{"two classes of two projects", protocol.TestSelection{Containers: []string{"GreeterTest", "MainTest"}},
 			[]testTask{{":core", []string{"GreeterTest"}}, {":app", []string{"MainTest"}}}, []string{"containers"}, false},
+		{"a class two projects have, of a nested build's none", protocol.TestSelection{Containers: []string{"SharedTest", "GreeterTest", "com.acme.SharedTest"}},
+			[]testTask{{":app", []string{"SharedTest", "com.acme.SharedTest"}}, {":core", []string{"SharedTest", "GreeterTest", "com.acme.SharedTest"}}}, []string{"containers"}, false},
 		{"a tag is not Gradle's", protocol.TestSelection{IncludeTags: []string{"slow"}}, nil, nil, true},
 		{"the guard is not Gradle's", protocol.TestSelection{Guard: true}, nil, nil, true},
 	}
@@ -473,6 +498,30 @@ func TestMemberAction(t *testing.T) {
 		t.Errorf("GRADLE_USER_HOME is not where the person's Gradle home is read: %v", moved)
 	}
 
+	// The variables that change the build are inputs, set or not for the launcher's, and one is as
+	// good as another when none of them is named: any the job has.
+	envs := func(e map[string]string) []string {
+		a, _, _ := memberAction(&member{id: ".", dir: root, label: "greeter", build: b}, tok, plat, "build", nil, e)
+		var out []string
+		for _, in := range a.Inputs {
+			if in.Role == "env" {
+				out = append(out, in.Env)
+			}
+		}
+		return out
+	}
+	if got := envs(env); !slices.Equal(got, []string{"GRADLE_OPTS", "JAVA_OPTS"}) {
+		t.Errorf("env inputs %v", got)
+	}
+	if got := envs(merge(env, map[string]string{"ORG_GRADLE_PROJECT_flavor": "x", "ORG_GRADLE": "y"})); !slices.Equal(got, []string{"GRADLE_OPTS", "JAVA_OPTS", "ORG_GRADLE_PROJECT_flavor"}) {
+		t.Errorf("env inputs %v, want the project property's", got)
+	}
+	for _, n := range []string{"ORG_GRADLE_PROJECT_*", "GRADLE_OPTS", "JAVA_OPTS"} {
+		if !slices.Contains(PlanEnv, n) {
+			t.Errorf("%s does not reach the plan: %v", n, PlanEnv)
+		}
+	}
+
 	// A pass is not kept, with an info diagnostic saying why.
 	dyn := buildTree(t, map[string]string{"app/build.gradle": "dependencies { implementation 'x:lib:1.+' }\n"})
 	db, err := readBuild(dyn)
@@ -634,5 +683,28 @@ func TestContract(t *testing.T) {
 		if r == nil || r.Plan == nil || len(r.Plan.Actions) != 1 {
 			t.Fatalf("%s: the plan holds no one action: %+v", verb, r)
 		}
+	}
+}
+
+// A directory of test sources that cannot be read is said, and nothing is selected by what the
+// rest holds: the class may be there too. A project without test sources is no such error.
+func TestSelectTestsUnreadable(t *testing.T) {
+	root := buildTree(t, nil)
+	b, err := readBuild(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "core/src/test/java/com/acme/core")
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("this user, or this system, reads a directory of mode 0")
+	}
+	m := &member{id: ".", dir: root, label: "acme", build: b}
+	s, d := selectTests(m, &protocol.TestSelection{Containers: []string{"MainTest"}})
+	if d == nil || d.Severity != protocol.SeverityError || !strings.Contains(d.Message, dir) {
+		t.Errorf("selected %+v, said %+v", s, d)
 	}
 }

@@ -145,6 +145,11 @@ public final class ZincJavaCompiler {
         ProcessorLoaders.retireIdleButLatest();
     }
 
+    /** What a resident process drops of a workspace it forgets: the hashes of the files under {@code root}. */
+    public static void forgetWorkspace(Path root) {
+        ContentHashes.forgetUnder(root);
+    }
+
     /**
      * What a resident process that has stayed idle a while longer drops: its idle annotation
      * processors' class loaders ({@link ProcessorLoaders#retireIdle}), whose processors' static
@@ -530,8 +535,7 @@ public final class ZincJavaCompiler {
             // (mtime-cached) hash of a jar or the two could disagree mid-compile.
             ReadStamps stamper = sharedStamper;
             // The same stamper judges a producer's analysis against its classes on disk.
-            ClasspathAnalyses producers =
-                    ClasspathAnalyses.of(job.classpathAnalyses(), job.producerRoots(), stamper, producerAnalyses);
+            ClasspathAnalyses producers = ClasspathAnalyses.of(job, stamper, producerAnalyses);
             Setup setup = Setup.of(
                     new ClasspathLookup(producers, converter),
                     false,
@@ -732,11 +736,7 @@ public final class ZincJavaCompiler {
         LinkedHashMap<Path, String> invalid = new LinkedHashMap<>();
         forecastSources(analysis, sources, converter, invalid);
         forecastLibraries(analysis, classpath, classOutput, converter, invalid);
-        forecastExternals(
-                analysis,
-                ClasspathAnalyses.of(job.classpathAnalyses(), job.producerRoots(), sharedStamper, producerAnalyses),
-                converter,
-                invalid);
+        forecastExternals(analysis, ClasspathAnalyses.of(job, sharedStamper, producerAnalyses), converter, invalid);
 
         if (invalid.isEmpty()) {
             return new Plan(false, "zinc analysis current", List.of());

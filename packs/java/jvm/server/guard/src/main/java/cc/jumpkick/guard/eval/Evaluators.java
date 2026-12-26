@@ -8,6 +8,7 @@ import cc.jumpkick.guard.schema.Lane;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlTable;
 
 /**
@@ -42,10 +43,6 @@ public final class Evaluators {
         BY_KIND.put(Kind.PARITY, new ParityEvaluator());
         BY_KIND.put(Kind.GENERATED, new GeneratedEvaluator());
         BY_KIND.put(Kind.OUTPUT, new OutputEvaluator());
-        // A commit rule runs in no lane: the commit-msg hook judges one message at commit time.
-        BY_KIND.put(
-                Kind.COMMIT,
-                (rule, ctx) -> Evaluation.notEvaluated("commit rules run at commit time: jk guard commit-msg <file>"));
     }
 
     /** Test seam: drop every registration and reinstall the shipped evaluators. */
@@ -66,7 +63,23 @@ public final class Evaluators {
         return (rule, ctx) -> Evaluation.unsupported("kind " + kind.id() + " has no evaluator yet");
     }
 
-    /** The lane a rule runs in; the kind's default unless one of its keys moves it. */
+    /**
+     * Why no lane of a guard run judges {@code rule}, or {@code null} when one does. A run says it of
+     * every such rule: the person who wrote it believes it holds.
+     */
+    public static @Nullable String unjudged(Rule rule) {
+        return switch (laneOf(rule)) {
+            case OUTPUT -> "jk guard does not read jars, POMs, coverage or lint reports yet";
+            case HOOK -> "jk has no commit-message hook";
+            default ->
+                rule.kind() == Kind.TEST
+                        ? "jk runs no guard tests"
+                        : readsTestClasses(rule)
+                                ? "jk guard compiles no tests, and the rule reads their classes"
+                                : null;
+        };
+    }
+
     /**
      * Whether a rule's baseline entries apply to it at all. Every ratcheting kind's do; an {@code api}
      * rule with {@code breaking = "forbid"} stays red no matter what the baseline says.
@@ -109,6 +122,7 @@ public final class Evaluators {
         return rule.kind() == Kind.API ? ApiEvaluator.acceptsBaseline(rule) : rule.baseline();
     }
 
+    /** The lane a rule runs in; the kind's default unless one of its keys moves it. */
     public static Lane laneOf(Rule rule) {
         return switch (rule.kind()) {
             case TEST -> "workspace".equals(rule.table().getString("lane")) ? Lane.WORKSPACE : Lane.MODULE;

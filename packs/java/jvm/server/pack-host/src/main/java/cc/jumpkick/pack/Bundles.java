@@ -222,7 +222,7 @@ final class Bundles {
                             b, m.dir(), JkStores.storeCas(), lock, seams.repos())
                     .entrySet()) {
                 extras.put(t.getKey(), t.getValue().toString());
-                keyed.add("tool:" + t.getKey() + "=" + c.picked().readTool(t.getValue()));
+                keyed.add(Plugins.TOOL + t.getKey() + "=" + c.picked().readTool(t.getValue()));
             }
         } catch (IOException | RuntimeException e) {
             diags.add(J.obj(

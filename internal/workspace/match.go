@@ -19,39 +19,38 @@ var DefaultPrune = []string{"target", "node_modules", "build", "out", "dist"}
 // isGlob reports whether a pattern or segment has wildcards.
 func isGlob(s string) bool { return strings.ContainsAny(s, "*?[") }
 
-// dirLister lists directories once per load and remembers what it looked at, for the
-// fingerprint.
+// dirLister lists directories once per load and remembers what it looked at, each directory
+// stamped before it was read, for the fingerprint.
 type dirLister struct {
-	mu      sync.Mutex
-	entries map[string][]os.DirEntry
-	missing map[string]bool
+	mu   sync.Mutex
+	dirs map[string]listedDir
+}
+
+type listedDir struct {
+	entries []os.DirEntry
+	print   fpEntry
 }
 
 func newDirLister() *dirLister {
-	return &dirLister{entries: map[string][]os.DirEntry{}, missing: map[string]bool{}}
+	return &dirLister{dirs: map[string]listedDir{}}
 }
 
 // list is dir's entries sorted by name; nil when it cannot be read.
 func (l *dirLister) list(dir string) []os.DirEntry {
 	l.mu.Lock()
-	if e, ok := l.entries[dir]; ok {
-		l.mu.Unlock()
-		return e
-	}
-	if l.missing[dir] {
-		l.mu.Unlock()
-		return nil
-	}
+	d, ok := l.dirs[dir]
 	l.mu.Unlock()
-	e, err := os.ReadDir(dir)
+	if ok {
+		return d.entries
+	}
+	d.entries, d.print = readDirStamped(dir)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err != nil {
-		l.missing[dir] = true
-		return nil
+	if first, ok := l.dirs[dir]; ok {
+		return first.entries // listed at once by two: one listing decides, with its own stamp
 	}
-	l.entries[dir] = e
-	return e
+	l.dirs[dir] = d
+	return d.entries
 }
 
 // names is dir's entry names.
@@ -71,18 +70,14 @@ func (l *dirLister) has(dir, name string) bool {
 	return i < len(es) && es[i].Name() == name
 }
 
-// listed is every directory read, sorted.
-func (l *dirLister) listed() []string {
+// listed is the stamp of every directory read, as it was before the read.
+func (l *dirLister) listed() []fpEntry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := make([]string, 0, len(l.entries)+len(l.missing))
-	for d := range l.entries {
-		out = append(out, d)
+	out := make([]fpEntry, 0, len(l.dirs))
+	for _, d := range l.dirs {
+		out = append(out, d.print)
 	}
-	for d := range l.missing {
-		out = append(out, d)
-	}
-	sort.Strings(out)
 	return out
 }
 

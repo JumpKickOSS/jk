@@ -222,7 +222,17 @@ file.
 
 **Compile avoidance** comes from interface digests: a body-only edit re-runs `compile`, `test` and
 `jar`; `compile-test`, and every sibling's compile that reads the classes by interface, keep their
-keys and are cache hits.
+keys and are cache hits. The interface holds what a dependent's compiler takes (`ClasspathAbi`,
+`CopiedCode`): the ABI and constants, the `META-INF` resources, a Kotlin class's `@Metadata`, and the
+bodies a compiler copies or runs. A Kotlin class that declares an inline function or accessor (read
+from its metadata; metadata that cannot be read counts as one that does) is held whole, with the
+classes nested in it, so any edit of that class compiles its dependents; so are Scala 3's `.tasty`
+files. An edit to an ordinary Java or Kotlin body moves none.
+
+**The order of an action's inputs** is key material (`InputOrder`, item `inputOrder`): the names, per
+role, of its inputs from actions, packages and provided tools, in the plan's order. Of two classpath
+entries that hold one class the first wins, so swapping two dependency lines compiles, tests and
+packages again. Files a glob matches, state and `after` edges have no order.
 
 **Incremental compiles** come from `Action.state`: the compile's state directory holds Zinc's
 analysis and its own copy of the classes; the declared `classes` output is a copy of that tree plus
@@ -295,9 +305,12 @@ recur; `TestJavaWorkspace` checks a Lombok class in a test source). Since a sibl
 runs inside its dependents' compiles, a compile's reported interface is the ABI plus the `META-INF`
 resources by content (jk's `ClasspathAbi.tokenWithResources`), and for classes that register an
 annotation processor, a javac plugin or an Error Prone check, every file by content: a body edit to
-such a sibling recompiles its dependents (`TestJavaProcessorSiblingKeyedByContent`). A helper
-class of a processor that lives in a third sibling that registers nothing is still read by ABI
-there, as under jk's engine.
+such a sibling recompiles its dependents (`TestJavaProcessorSiblingKeyedByContent`). What the
+processor calls in other siblings counts too (`ExtensionHelpers`): the plan names each sibling's own
+siblings in the compile's spec, a compile that ran such code reports the trees it can have reached
+(`ExecReads.inputs`), and jkd keys the result over their content, so a helper's body edit compiles
+the processor's users again and no one else (`TestJavaCompileKeyFollowsWhatItReads`). Groovy AST
+transforms and Scala macros are such code as well, found by what their classes name.
 
 **Diagnostics** (the compiler's `Diag` → neutral `{severity, message, code (javac key),
 location}`) go to the compile's `diagnostics` report, one JSON object per line, not the event

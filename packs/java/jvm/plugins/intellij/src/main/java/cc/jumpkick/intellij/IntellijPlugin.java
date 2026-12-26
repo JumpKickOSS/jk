@@ -35,6 +35,12 @@ public final class IntellijPlugin implements Plugin, TestExtension, PackageExten
     /** The unpacked distribution, as the manifest names it. */
     static final String IDE = "intellij-ide";
 
+    /**
+     * The distribution as the step's output names it: each run resolves it to where this machine has
+     * it, so an output restored from another home leads into this one's.
+     */
+    static final String IDE_HERE = "${extra:" + IDE + "}";
+
     @Override
     public PluginManifest manifest() {
         return new PluginManifest("jk-intellij", "##JKIJ:");

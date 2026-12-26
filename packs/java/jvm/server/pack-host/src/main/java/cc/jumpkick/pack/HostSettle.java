@@ -191,6 +191,9 @@ final class HostSettle {
 
     /** Whether {@code op} only waits on the processes it starts (no compile, no work of its own in this heap). */
     static boolean forks(String op) {
-        return "test".equals(op) || PluginFork.OP.equals(op) || PluginFork.OP_PACKAGE.equals(op);
+        return "test".equals(op)
+                || PluginFork.OP.equals(op)
+                || KeyProbes.OP.equals(op)
+                || PluginFork.OP_PACKAGE.equals(op);
     }
 }

@@ -357,6 +357,29 @@ final class TestWatch {
             String dump, @Nullable String held, BiFunction<String, String, @Nullable Map<String, Object>> testId) {
         String why = "printed nothing for " + words(budgetMs)
                 + ": taken for hung and killed (raise [java.test] idle-timeout if it is only slow)";
+        return report(dump, held, testId, "java.util.concurrent.TimeoutException", why);
+    }
+
+    /**
+     * The report of this JVM, exited 0 by itself before its runner returned: the tests it was
+     * running did not finish, and no later one ran.
+     */
+    Report exitedEarly(BiFunction<String, String, @Nullable Map<String, Object>> testId) {
+        return report(
+                "",
+                null,
+                testId,
+                null,
+                "exited 0 before the suite finished: a test, or code it calls, ended the JVM (System.exit or"
+                        + " Runtime.halt), and the tests after it never ran; run what exits in a process of its own");
+    }
+
+    private Report report(
+            String dump,
+            @Nullable String held,
+            BiFunction<String, String, @Nullable Map<String, Object>> testId,
+            @Nullable String exception,
+            String why) {
         List<Map<String, Object>> cases = new ArrayList<>();
         List<String> named = new ArrayList<>();
         for (Running t : running()) {
@@ -365,7 +388,8 @@ final class TestWatch {
             named.add(display == null ? t.uniqueId() : display);
             cases.add(failed(
                     id == null ? J.obj("container", new ArrayList<Object>(List.of(t.uniqueId()))) : id,
-                    "the test " + why,
+                    exception,
+                    (exception == null ? "the test JVM running it " : "the test ") + why,
                     relevant(dump, classesOf(t.uniqueId()))));
         }
         if (cases.isEmpty()) {
@@ -373,13 +397,15 @@ final class TestWatch {
             named.add(what);
             cases.add(failed(
                     J.obj("container", new ArrayList<Object>(List.of(what))),
+                    exception,
                     "the test JVM running " + what + " " + why,
                     relevant(dump, held == null ? List.of() : List.of(held))));
         }
         return new Report(cases, named, why);
     }
 
-    private static Map<String, Object> failed(Map<String, Object> test, String message, String stack) {
+    private static Map<String, Object> failed(
+            Map<String, Object> test, @Nullable String exception, String message, String stack) {
         return J.obj(
                 "test",
                 test,
@@ -388,8 +414,8 @@ final class TestWatch {
                 "message",
                 message,
                 "exception",
-                "java.util.concurrent.TimeoutException",
+                exception,
                 "stack",
-                stack);
+                stack.isEmpty() ? null : stack);
     }
 }

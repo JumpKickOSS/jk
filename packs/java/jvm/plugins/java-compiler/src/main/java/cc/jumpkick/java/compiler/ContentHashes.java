@@ -11,14 +11,28 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * File content hashes kept for this worker's life, read again only when a file's size or mtime
- * moved: a rewrite with the bytes it had costs one read and leaves the hash alone.
+ * File content hashes, read again only when a file's size or mtime moved: a rewrite with the bytes
+ * it had costs one read and leaves the hash alone. Kept until the host drops the workspace they are
+ * of ({@link #forgetUnder}), and at most {@value #MOST} of them.
  */
 final class ContentHashes {
 
     private static final Map<Path, Hashed> HASHED = new ConcurrentHashMap<>();
 
+    /** Past this many the hashes start again: about 15 MB of them. */
+    static final int MOST = 50_000;
+
     private ContentHashes() {}
+
+    /** Forget the files under {@code root}. */
+    static void forgetUnder(Path root) {
+        HASHED.keySet().removeIf(f -> f.startsWith(root));
+    }
+
+    /** How many files are remembered. */
+    static int size() {
+        return HASHED.size();
+    }
 
     /** The SHA-256 of {@code file}'s bytes, in hex. */
     static String of(Path file) throws IOException {
@@ -32,6 +46,7 @@ final class ContentHashes {
         Hashed known = HASHED.get(file);
         if (known != null && known.size == size && known.mtime == mtime) return known.sha;
         String sha = Hashing.sha256Hex(file);
+        if (HASHED.size() >= MOST) HASHED.clear();
         HASHED.put(file, new Hashed(size, mtime, sha));
         return sha;
     }

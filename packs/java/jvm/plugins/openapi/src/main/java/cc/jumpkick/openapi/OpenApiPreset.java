@@ -143,20 +143,9 @@ public final class OpenApiPreset implements Plugin, BuildExtension {
                 List.of(),
                 List.of(),
                 null,
-                referencedFrom(spec),
+                GeneratorEntry.referencedFrom(spec),
                 Map.of(),
                 Map.of(),
                 eachSpec);
-    }
-
-    /**
-     * What a spec's {@code $ref}s can reach beyond the spec itself: a single file's directory. A
-     * glob's base is already the whole directory in the key; a spec at the module root adds
-     * nothing, since the module directory holds the build's own outputs and would miss every time.
-     */
-    static List<String> referencedFrom(String spec) {
-        if (GeneratorEntry.isGlob(spec) || !spec.contains("/")) return List.of();
-        String dir = spec.substring(0, spec.lastIndexOf('/'));
-        return dir.isEmpty() || dir.equals(".") ? List.of() : List.of(dir);
     }
 }

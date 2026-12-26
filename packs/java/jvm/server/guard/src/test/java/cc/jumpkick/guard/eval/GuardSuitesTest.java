@@ -9,6 +9,7 @@ import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.baseline.RuleBaseline;
 import cc.jumpkick.guard.extract.FactsExtractor;
 import cc.jumpkick.guard.extract.FactsIndexing;
+import cc.jumpkick.guard.extract.ModuleIndexes;
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.FactsFormat;
 import cc.jumpkick.guard.facts.FactsIndex;
@@ -140,10 +141,10 @@ class GuardSuitesTest {
         assertThat(GuardSuites.evaluate(Objects.requireNonNull(rules.get("owner")), lines.get("owner"), "m")
                         .outcome())
                 .isEqualTo(Outcome.OWNER_MISSING);
-        // a clean guard bites through its fixture; without one and with nothing examined it does not
+        // a guard that examined nothing has no bite, and a fixture it only names is no evidence
         assertThat(GuardSuites.evaluate(Objects.requireNonNull(rules.get("quiet")), lines.get("quiet"), "m")
                         .bites())
-                .isTrue();
+                .isFalse();
         assertThat(GuardSuites.evaluate(Objects.requireNonNull(rules.get("silent")), lines.get("silent"), "m")
                         .bites())
                 .isFalse();
@@ -248,14 +249,15 @@ class GuardSuitesTest {
                 "{\"id\":\"ws\",\"outcome\":\"ok\",\"population\":2,\"violations\":" + sites + "}\n"
                         + "{\"id\":\"esc\",\"outcome\":\"ok\",\"population\":2,\"violations\":" + sites + "}\n");
         EvalContext ctx = new EvalContext(
-                Lane.MODULE,
-                root,
-                "m",
-                root.resolve("m"),
-                List.of(root.resolve("m")),
-                () -> FactsIndex.EMPTY,
-                () -> null,
-                List::of);
+                        Lane.MODULE,
+                        root,
+                        "m",
+                        root.resolve("m"),
+                        List.of(root.resolve("m")),
+                        () -> FactsIndex.EMPTY,
+                        () -> null,
+                        List::of)
+                .withWorkspace(ModuleIndexes.in(List.of(root.resolve("m"), root.resolve("n"))));
 
         Evaluation ws = Evaluators.forKind(Kind.TEST).evaluate(Objects.requireNonNull(rules.get("ws")), ctx);
         assertThat(ws.observations()).hasSize(2);
@@ -329,7 +331,8 @@ class GuardSuitesTest {
         Rule rule = GuardSuites.rule(esc.declared(), root, "m");
         assertThat(GuardSuites.moduleOf(rule)).isEqualTo("m");
 
-        Freezer.Result frozen = Freezer.freeze(root, "esc", "grandfathered until the codec lands", false, false);
+        Freezer.Result frozen =
+                Freezer.freeze(root, "esc", "grandfathered until the codec lands", false, false, ModuleContexts::of);
         assertThat(frozen.error()).isNull();
         assertThat(frozen.accepted()).isEqualTo(1);
         String baseline = Files.readString(GuardsPresence.baselineFile(root));
@@ -337,7 +340,9 @@ class GuardSuitesTest {
                 .contains("[esc]")
                 .contains("a.Esc#write()V -> java.lang.String#replace(CC)Ljava/lang/String;")
                 .contains("grandfathered");
-        assertThat(Freezer.freeze(root, "nope", "r", false, false).error()).contains("no rule `nope`");
+        assertThat(Freezer.freeze(root, "nope", "r", false, false, ModuleContexts::of)
+                        .error())
+                .contains("no rule `nope`");
     }
 
     @Test

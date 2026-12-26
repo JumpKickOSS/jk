@@ -207,6 +207,17 @@ final class Planner {
         }
     }
 
+    /** The plan of {@code p}, with what holds of every action in it whatever verb and planner made it. */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> planAll(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
+        Map<String, Object> plan = planVerb(p, ev);
+        if (plan.get("actions") instanceof List<?> actions) {
+            InputOrder.key((List<Object>) actions);
+            ExtensionHelpers.plan(members, (List<Object>) actions);
+        }
+        return plan;
+    }
+
     private Map<String, Object> planned(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
         if (!J.bool(p, "early")) return Resolutions.planning(() -> planAll(p, ev));
         // PlanParams.early: planned from the members' early resolutions alone (a member without one
@@ -245,7 +256,7 @@ final class Planner {
         return J.obj("actions", actions, "diagnostics", errors);
     }
 
-    private Map<String, Object> planAll(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
+    private Map<String, Object> planVerb(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
         Map<String, String> bound = new TreeMap<>();
         Map<String, String> homes = new TreeMap<>();
         TestJdk.Runs testJdks = new TestJdk.Runs();
@@ -333,6 +344,7 @@ final class Planner {
         if (want.runTests()) selectionDiagnostics(picked, diags);
         soften(actions);
         actions = skipKinds(actions, J.strs(J.map(p, "request"), "skipKinds"));
+        Delivered.mark(J.str(p, "verb", ""), actions);
         // The workspace root's after-build and guard stems, after every member's remaining actions.
         String verbHere = J.str(p, "verb", "");
         actions.addAll(RootLogic.plan(

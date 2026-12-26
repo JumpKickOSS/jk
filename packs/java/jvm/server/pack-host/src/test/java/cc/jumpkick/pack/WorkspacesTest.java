@@ -79,14 +79,69 @@ class WorkspacesTest {
             Path r = workspace(tmp.resolve("w" + i), "w" + i, 25);
             roots.add(r);
             read(ws, r);
+            CompileClasspaths.record(r, ".:java:compile", CompileClasspaths.begin(), List.of(r.resolve("jk.toml")));
         }
         assertThat(ws.evict(2, Long.MAX_VALUE)).as("none idle long enough").isZero();
         // One in flight is never dropped, whatever its age.
         int dropped = ws.with(params(roots.get(0)), w -> ws.evict(2, 0));
         assertThat(dropped).isEqualTo(3);
         assertThat(ws.roots()).containsExactlyInAnyOrder(roots.get(0), roots.get(4), roots.get(5));
+        assertThat(CompileClasspaths.under(roots.get(1)))
+                .as("its other state goes with it")
+                .isEmpty();
+        assertThat(CompileClasspaths.under(roots.get(5))).hasSize(1);
         // A dropped workspace is read again on its next request.
         assertThat(read(ws, roots.get(1))).containsEntry("name", "w1");
+    }
+
+    /**
+     * {@code util} leaves the workspace (removed, or renamed to {@code tools}) and the app takes the
+     * published artifact of its name: the host once kept it as a sibling for its life, so that
+     * dependency was dropped from the app's graph without a word.
+     */
+    @Test
+    void aMemberThatLeftIsNoSiblingOfALaterPlan(@TempDir Path root) throws Exception {
+        Workspaces ws = new Workspaces();
+        Path jar = Files.writeString(root.resolve("lib.jar"), "x");
+        List<String> before = List.of("app", "util", "other");
+        for (String id : before) member(ws, root, before, id, id.equals("app") ? "util.workspace = true\n" : "");
+        CompileClasspaths.record(root.resolve("util"), "util:java:compile", CompileClasspaths.begin(), List.of(jar));
+        assertThat(held(ws, root, before)).containsExactly("app", "other", "util");
+        assertThat(held(ws, root, List.of("app")))
+                .as("a plan of one member of three")
+                .hasSize(3);
+
+        List<String> after = List.of("app", "tools", "other");
+        member(ws, root, after, "app", "util = { group = \"g\", version = \"1.0\" }\n");
+        member(ws, root, after, "tools", "");
+        // Only the members a plan is about were read again: the listing they brought is the workspace.
+        assertThat(held(ws, root, List.of("app"))).containsExactly("app", "other", "tools");
+        assertThat(CompileClasspaths.under(root)).isEmpty();
+        Map<String, Object> p = J.obj("root", root.toString());
+        assertThat(ws.<Map<String, String>>with(p, w -> w.resolutions.siblingModules(w.members.get("app"))))
+                .isEmpty();
+    }
+
+    /** The members a request about {@code asked} finds held. */
+    private static List<String> held(Workspaces ws, Path root, List<String> asked) throws Exception {
+        List<Object> members = new ArrayList<>();
+        for (String id : asked) members.add(J.obj("member", id));
+        Map<String, Object> p = J.obj("root", root.toString(), "members", members);
+        return ws.with(p, w -> {
+            w.forgetAbsent(p);
+            return List.copyOf(w.members.all().keySet());
+        });
+    }
+
+    private static void member(Workspaces ws, Path root, List<String> listed, String id, String deps) throws Exception {
+        List<Object> workspace = new ArrayList<>();
+        for (String m : listed) workspace.add(J.obj("member", m, "name", m, "packs", List.of("java")));
+        Path dir = Files.createDirectories(root.resolve(id));
+        Files.writeString(dir.resolve("jk.toml"), manifest(id, 25) + "[java.dependencies]\n" + deps);
+        Map<String, Object> p = J.obj(
+                "root", root.toString(), "member", id, "dir", dir.toString(), "version", "1.0", "workspace", workspace);
+        assertThat(J.maps(ws.<Map<String, Object>>with(p, w -> w.members.read(p)), "diagnostics"))
+                .isEmpty();
     }
 
     @Test

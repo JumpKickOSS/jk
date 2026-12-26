@@ -25,17 +25,19 @@ import org.objectweb.asm.TypePath;
  * annotations with values (type-use ones such as JSpecify's {@code @Nullable} included, array
  * values in declared order), {@code MethodParameters}, the class-file version, record components in
  * declared order, permitted subclasses, {@code module-info}. Method bodies, private and synthetic
- * package-private members, other debug attributes, and {@code kotlin.Metadata} stay out.
+ * package-private members, other debug attributes, and {@code kotlin.Metadata} stay out ({@link
+ * CopiedCode} adds what a dependent's compiler reads of the last).
  */
 public final class ClassAbi {
 
     static final String KOTLIN_METADATA = "Lkotlin/Metadata;";
 
     /**
-     * Names the shape of {@link #apiLines}. Moves with any change to what a line carries or how
-     * it is rendered, so a token memoized under the earlier shape is never served again.
+     * Names the shape of {@link #apiLines} and of {@link CopiedCode}'s. Moves with any change to
+     * what a line carries or how it is rendered, so a token memoized under the earlier shape is
+     * never served again.
      */
-    static final String FORMAT = "4";
+    static final String FORMAT = "5";
 
     private ClassAbi() {}
 

@@ -121,6 +121,44 @@ func TestReactorFacts(t *testing.T) {
 	}
 }
 
+// TestParentOutside: a parent Maven reads from a file outside the reactor is no input of the build, so
+// its pass is not kept; one it takes from the reactor, the tree or a repository changes nothing.
+func TestParentOutside(t *testing.T) {
+	parent := func(artifact, more string) string {
+		return `<project><groupId>com.acme</groupId><artifactId>` + artifact + `</artifactId><version>1</version><packaging>pom</packaging>` + more + `</project>`
+	}
+	child := func(relative string) string {
+		return `<project><parent><groupId>com.acme</groupId><artifactId>company</artifactId><version>1</version>` + relative + `</parent><artifactId>app</artifactId></project>`
+	}
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"by relativePath", map[string]string{"app/pom.xml": child("<relativePath>../parent/pom.xml</relativePath>"), "parent/pom.xml": parent("company", "")}, "pom.xml: the parent at ../parent/pom.xml lies outside the reactor"},
+		{"a directory", map[string]string{"app/pom.xml": child("<relativePath>../parent</relativePath>"), "parent/pom.xml": parent("company", "")}, "the parent at ../parent/pom.xml"},
+		{"where Maven looks unasked", map[string]string{"app/pom.xml": child(""), "pom.xml": parent("company", "")}, "the parent at ../pom.xml"},
+		{"another project above", map[string]string{"app/pom.xml": child(""), "pom.xml": parent("other", "")}, ""},
+		{"none above", map[string]string{"app/pom.xml": child("")}, ""},
+		{"asked for from the repository", map[string]string{"app/pom.xml": child("<relativePath/>"), "pom.xml": parent("company", "")}, ""},
+		{"in the tree", map[string]string{"app/pom.xml": child("<relativePath>build/parent.xml</relativePath>"), "app/build/parent.xml": parent("company", "")}, ""},
+		{"in the tree, its own outside", map[string]string{"app/pom.xml": child("<relativePath>build/parent.xml</relativePath>"), "pom.xml": parent("top", ""),
+			"app/build/parent.xml": parent("company", `<parent><groupId>com.acme</groupId><artifactId>top</artifactId><version>1</version><relativePath>../../pom.xml</relativePath></parent>`)}, "the parent at ../pom.xml"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, c.files)
+			r, err := readReactor(filepath.Join(root, "app"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := r.uncacheable(); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+				t.Errorf("uncacheable %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestJDKRequest(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -202,6 +240,7 @@ func TestSelectTests(t *testing.T) {
 		{"a class and a case", protocol.TestSelection{Containers: []string{"com.acme.core.GreeterTest"}, Cases: []string{"greets", "other"}}, nil, []string{"com.acme.core.GreeterTest#greets+other"}, []string{"containers", "cases"}, false},
 		{"a case alone", protocol.TestSelection{Cases: []string{"greets"}}, nil, []string{"*#greets"}, []string{"cases"}, false},
 		{"a module: its test classes", protocol.TestSelection{Containers: []string{"core"}}, []string{"core"}, []string{"com.acme.core.GreeterTest", "com.acme.core.TestThing"}, []string{"containers"}, false},
+		{"a module twice", protocol.TestSelection{Containers: []string{"core", "core/"}}, []string{"core"}, []string{"com.acme.core.GreeterTest", "com.acme.core.TestThing"}, []string{"containers"}, false},
 		{"a test source file", protocol.TestSelection{Containers: []string{"app/src/test/java/com/acme/app/MainTests.java"}}, []string{"app"}, []string{"com.acme.app.MainTests"}, []string{"containers"}, false},
 		{"a tag is not Maven's", protocol.TestSelection{IncludeTags: []string{"slow"}}, nil, nil, nil, true},
 	}
@@ -412,5 +451,28 @@ func TestReactorMembers(t *testing.T) {
 				t.Errorf("reactorMembers(%s) = %v, %v; want %v, error %v", c.file, got.Members, err, c.want, c.err)
 			}
 		})
+	}
+}
+
+// A directory of test sources that cannot be read is said, and nothing is selected by what the
+// rest holds: the module's other classes alone would pass for it. A project without test sources is no such error.
+func TestSelectTestsUnreadable(t *testing.T) {
+	root := reactorTree(t, "")
+	b, err := readReactor(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "core/src/test/java/com/acme/core")
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("this user, or this system, reads a directory of mode 0")
+	}
+	m := &member{id: ".", dir: root, label: "acme", reactor: b}
+	s, d := selectTests(m, &protocol.TestSelection{Containers: []string{"core"}})
+	if d == nil || d.Severity != protocol.SeverityError || !strings.Contains(d.Message, dir) {
+		t.Errorf("selected %+v, said %+v", s, d)
 	}
 }

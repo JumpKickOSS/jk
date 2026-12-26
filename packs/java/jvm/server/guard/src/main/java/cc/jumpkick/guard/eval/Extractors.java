@@ -5,7 +5,6 @@ import static cc.jumpkick.config.WorkspaceModules.expand;
 
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.Descriptors;
 import cc.jumpkick.guard.facts.FieldFacts;
@@ -333,7 +332,8 @@ final class Extractors {
         String internal = Descriptors.internalName(binaryName);
         ClassFacts own = ctx.facts().classes().get(internal);
         if (own != null) return own;
-        return WorkspaceFacts.lookup(ctx.root(), ctx.modules(), internal)
+        return ctx.workspace()
+                .lookup(ctx.modules(), internal)
                 .orElseThrow(() -> new ExtractorException(
                         binaryName + " is in no module's facts index; has its module been compiled?"));
     }

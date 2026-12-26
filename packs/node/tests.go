@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +17,7 @@ import (
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
@@ -84,6 +84,15 @@ const relatedMax = 64
 // otherwise, after a passing run, an edit runs only the tests the runner's own related mode
 // finds for the files changed since (Vitest's related, Jest's --findRelatedTests).
 func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inputs []protocol.Input, env map[string]string) (*protocol.Action, []protocol.Diagnostic, []string) {
+	a, diags, applied, pend := p.testRun(m, pc, pm, prefix, inputs, env)
+	p.setPending(pc.root, m.id+":node:test", pend)
+	return a, diags, applied
+}
+
+// testRun is testAction's decision, which records nothing: the action, and what its pass would
+// record as the member's last (nil for a selection, whose pass is not the suite's).
+func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs []protocol.Input, env map[string]string) (*protocol.Action, []protocol.Diagnostic, []string, *pendingPass) {
+	var pend *pendingPass
 	script := m.cfg.Test
 	if script == "" {
 		script = "test"
@@ -92,7 +101,7 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 	pc.tested = true
 	text, ok := m.pj.Scripts[script]
 	if !ok || strings.Contains(text, "no test specified") {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	for _, c := range w.containers {
 		if len(m.selectedFiles(pc.root, []string{c})) > 0 {
@@ -116,14 +125,14 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 	if len(w.containers) > 0 || len(w.cases) > 0 {
 		files := m.selectedFiles(pc.root, w.containers)
 		if len(w.containers) > 0 && len(files) == 0 {
-			return nil, nil, nil // the selection names none of this member's tests
+			return nil, nil, nil, nil // the selection names none of this member's tests
 		}
 		switch runner {
 		case runnerVitest, runnerJest, runnerNode:
 		default:
 			diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:select",
 				Message: fmt.Sprintf("%s: jk test cannot select within its test script (%s), so its tests are not run; run jk test without -S to run them all", m.label, text)})
-			return nil, diags, nil
+			return nil, diags, nil, nil
 		}
 		names := caseNames(runner, w.cases)
 		switch runner {
@@ -152,7 +161,7 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 		if len(w.cases) > 0 {
 			applied = append(applied, protocol.TestSelectionCases)
 		}
-	} else if changed, why := p.relatedFiles(m, pc, runner, text); len(changed) > 0 {
+	} else if changed, why := p.relatedFiles(m, pc, pm, runner, text, inputs, &pend); len(changed) > 0 {
 		switch runner {
 		case runnerVitest:
 			// vitest related <files> --run, then the script's own flags; "--" before the files
@@ -161,7 +170,8 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 			exec = append(append([]string{"related"}, changed...), "--run")
 			exec = append(exec, slices.DeleteFunc(words[1:], func(w string) bool { return w == "run" || w == "watch" || w == "dev" })...)
 		case runnerJest:
-			extra = append(extra, "--findRelatedTests")
+			// Files no test imports are no failure: the last pass stands for every test (collect).
+			extra = append(extra, "--passWithNoTests", "--findRelatedTests")
 			extra = append(extra, changed...)
 		}
 		// Keyed as the whole suite: the run's results carry the other tests from the last pass
@@ -197,7 +207,12 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 		extra = append([]string{"--json", "--outputFile=${output:report}"}, extra...)
 	case runnerNode:
 		report = ReportJUnit
-		env["NODE_OPTIONS"] = "--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${output:report}"
+		// Node splits its options at spaces, but not in quotes.
+		own := pc.env[nodeOptions]
+		env[nodeOptions] = strings.TrimSpace(own + " --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${quotedOutput:report}")
+		if own != "" {
+			a.Key.Material = append(a.Key.Material, value("node-options", own))
+		}
 	}
 	argv := append(slices.Clone(pm.argv), m.manager.runArgs(script, extra)...)
 	if exec != nil {
@@ -207,18 +222,18 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 	a.Run = protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env}}
 	if report == "" {
 		// No report: the exit status alone decides, and a pass is kept like any action's.
-		return a, diags, nil
+		return a, diags, nil, nil
 	}
 	a.Outputs = []protocol.OutputDecl{{Name: "report", Path: "node-test-report." + map[string]string{ReportJUnit: "xml", ReportJest: "json"}[report], Kind: "file", Optional: true}}
-	a.Reports = []protocol.Report{{Output: "report", Format: report}}
+	a.Reports = []protocol.Report{{Output: "report", Format: report + pend.mark()}}
 	a.Tests = &protocol.TestReporting{Results: "native"}
 	if len(selected) > 0 {
 		// The whole suite under the same request: what a red selection holds red.
 		whole := *pc
 		whole.want.containers, whole.want.cases = nil, nil
-		a.Tests.Whole, _, _ = p.testAction(m, &whole, pm, prefix, inputs, env)
+		a.Tests.Whole, _, _, _ = p.testRun(m, &whole, pm, prefix, inputs, env)
 	}
-	return a, diags, applied
+	return a, diags, applied, pend
 }
 
 func cloneEnv(m map[string]string) map[string]string {
@@ -367,11 +382,32 @@ func (m *member) selector(root, runner, file, cs string) *protocol.TestSelector 
 }
 
 // pendingPass is a planned test action's source snapshot, recorded as the member's last pass
-// when its run's results show no failure.
+// when its run passes.
 type pendingPass struct {
 	file    string // the state file
 	snap    snapshot
 	related bool // the run asks the runner's related mode: the last pass's other tests carry over
+}
+
+// Marks of the report format of a run whose pass is recorded, before what it ran on (mark).
+const (
+	markSuite   = "+suite-"
+	markRelated = "+related-"
+)
+
+// mark follows the report format of the run pp is recorded for, "" for none: it says whether the
+// run asks the runner's related mode, and names the sources it was planned on. collect records a
+// pass only for the run that was planned with it: a selection's has none, and the run of an
+// earlier plan (two jobs of one workspace) has another's.
+func (pp *pendingPass) mark() string {
+	if pp == nil {
+		return ""
+	}
+	d := strings.TrimPrefix(pp.snap.digest(), "sha256:")[:16]
+	if pp.related {
+		return markRelated + d
+	}
+	return markSuite + d
 }
 
 // lastPass is a member's last passing run: the sources it ran on and its results, which a run of
@@ -385,30 +421,30 @@ type lastPass struct {
 	Containers []protocol.TestContainerResult `json:"containers,omitempty"`
 }
 
-// snapshot is a member's source files by member-relative path, each its content digest.
+// snapshot is a member's source files by member-relative path, each its content digest, the
+// files it reads outside its directory (outsideReads) by absolute path after outsideMark, and
+// what else its tests run on (suiteContext) by its name after contextMark.
 type snapshot map[string]string
+
+// contextMark starts the name of what a suite runs on beside files.
+const contextMark = ":"
+
+// outsideMark starts the name of a snapshot's file outside the member.
+const outsideMark = "//"
 
 // relatedConfig are files whose change reaches tests no import graph shows: the whole suite runs.
 var relatedConfig = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`(^|/)(package\.json|[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|jsconfig\.json|babel\.config\.[^/]*|\.babelrc[^/]*|\.env[^/]*|[^/]*setup[^/]*\.[cm]?[jt]sx?)$`)
+	return regexp.MustCompile(`(^|/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|jsconfig\.json|babel\.config\.[^/]*|\.babelrc[^/]*|\.env[^/]*|[^/]*setup[^/]*\.[cm]?[jt]sx?)$`)
 })
 
-// relatedCode are the files a runner's related mode traces through imports.
-var relatedCode = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\.(?:[cm]?[jt]sx?|vue|svelte|astro|json|css|scss)$`) })
+// relatedCode are the files a runner's related mode traces through imports: programs. A JSON file
+// or a stylesheet may be imported too, but a test may as well read it as a file, which no import shows.
+var relatedCode = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\.(?:[cm]?[jt]sx?|vue|svelte|astro)$`) })
 
 // relatedFiles are the files changed since the member's last passing run, when its runner has a
-// related mode jk may ask (and why not, when it may but the whole suite runs); it also marks the
-// action's snapshot pending, for collect to record when the run passes.
-func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]string, string) {
-	switch runner {
-	case runnerVitest:
-		if w := singleCommand(text); len(w) == 0 || w[0] != "vitest" || (len(w) > 1 && !strings.HasPrefix(w[1], "-") && w[1] != "run" && w[1] != "watch" && w[1] != "dev") {
-			return p.markPending(m, pc), ""
-		}
-	case runnerJest:
-	default:
-		return p.markPending(m, pc), ""
-	}
+// related mode jk may ask (and why not, when it may but the whole suite runs). pend is what the
+// run's pass records.
+func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner, text string, inputs []protocol.Input, pend **pendingPass) ([]string, string) {
 	p.mu.Lock()
 	dir := p.cacheDir
 	p.mu.Unlock()
@@ -416,9 +452,19 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]stri
 		return nil, ""
 	}
 	state := stateFile(dir, m.dir)
+	now := takeSnapshot(m, pc.outside[m.id])
+	p.suiteContext(now, m, pc, pm, text, inputs)
+	*pend = &pendingPass{file: state, snap: now}
+	switch runner {
+	case runnerVitest:
+		if w := singleCommand(text); len(w) == 0 || w[0] != "vitest" || (len(w) > 1 && !strings.HasPrefix(w[1], "-") && w[1] != "run" && w[1] != "watch" && w[1] != "dev") {
+			return nil, ""
+		}
+	case runnerJest:
+	default:
+		return nil, ""
+	}
 	lp := readLastPass(state)
-	now := takeSnapshot(m)
-	p.setPending(pc.root, m.id+":node:test", pendingPass{file: state, snap: now})
 	if lp == nil || (pc.req != nil && (pc.req.RerunTests || pc.req.Force)) {
 		return nil, ""
 	}
@@ -431,7 +477,7 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]stri
 	}
 	for f := range last {
 		if _, ok := now[f]; !ok {
-			return nil, f + " was removed since the last passing run"
+			return nil, strings.TrimPrefix(strings.TrimPrefix(f, outsideMark), contextMark) + " was removed since the last passing run"
 		}
 	}
 	sort.Strings(changed)
@@ -442,30 +488,72 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]stri
 		return nil, fmt.Sprintf("%d files changed since the last passing run", len(changed))
 	}
 	for _, f := range changed {
+		if name, ok := strings.CutPrefix(f, contextMark); ok {
+			return nil, name + " changed since the last passing run"
+		}
+		if name, ok := strings.CutPrefix(f, outsideMark); ok {
+			return nil, name + " changed, outside the package"
+		}
 		if relatedConfig().MatchString(f) || !relatedCode().MatchString(f) {
 			return nil, f + " changed, which no import reaches"
 		}
 	}
-	p.setPending(pc.root, m.id+":node:test", pendingPass{file: state, snap: now, related: true})
+	(*pend).related = true
 	return changed, ""
 }
 
-// markPending records the member's snapshot as pending for a run with no related mode, so the
-// state is kept current; it answers no files.
-func (p *Pack) markPending(m *member, pc *planCtx) []string {
-	p.mu.Lock()
-	dir := p.cacheDir
-	p.mu.Unlock()
-	if dir != "" {
-		p.setPending(pc.root, m.id+":node:test", pendingPass{file: stateFile(dir, m.dir), snap: takeSnapshot(m)})
+// suiteContext adds to the snapshot what the member's suite is keyed on beside files: the Node it
+// and the packages it uses run on, the packages installed (what decides them: installAction), the
+// script and the package manager, and the variables of the job's environment it is keyed on. The
+// tests a runner relates to an edit say nothing of a change of one, so it runs the whole suite.
+func (p *Pack) suiteContext(s snapshot, m *member, pc *planCtx, pm pmTool, text string, inputs []protocol.Input) {
+	add := func(name string, v any) {
+		b, _ := json.Marshal(v)
+		sum := sha256.Sum256(b)
+		s[contextMark+name] = hex.EncodeToString(sum[:])
 	}
-	return nil
+	add("the test script or its package manager", []string{text, pm.identity})
+	nodes := []string{pc.tokens[m.id]}
+	for _, in := range inputs {
+		if in.Env != "" {
+			add(in.Env, pc.env[in.Env])
+		}
+		if id, ok := strings.CutSuffix(in.Action, ":node:build"); ok {
+			nodes = append(nodes, id+" "+pc.tokens[id])
+		}
+	}
+	add("Node.js", nodes)
+	im := p.member(pc.root, m.installer)
+	if im == nil {
+		return
+	}
+	install, _, err := installAction(im, pm, "", pc.plat, nil, pc.env)
+	if err != nil {
+		return // its install's own error
+	}
+	files := snapshot{}
+	for _, in := range install.Inputs {
+		switch g := in.Path + in.Glob; {
+		case in.Env != "":
+			files["$"+in.Env] = pc.env[in.Env]
+		case strings.HasSuffix(g, "/**"):
+			files.add(sourceTree{dir: filepath.Join(im.dir, filepath.FromSlash(strings.TrimSuffix(g, "/**")))}, g+" ")
+		default:
+			files[g] = fileDigest(filepath.Join(im.dir, filepath.FromSlash(g)))
+		}
+	}
+	add("what its packages are installed from ("+im.manager.Lock+", the manifests, the manager's settings)", []any{files, install.Key.Material})
 }
 
-func (p *Pack) setPending(root, action string, pp pendingPass) {
+// setPending records what the planned test action's pass would record, nil for nothing.
+func (p *Pack) setPending(root, action string, pp *pendingPass) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	if pp == nil {
+		delete(p.pending, root+"\x00"+action)
+		return
+	}
 	p.pending[root+"\x00"+action] = pp
-	p.mu.Unlock()
 }
 
 // stateFile is where the member's last passing snapshot is kept.
@@ -502,41 +590,51 @@ func writeLastPass(file string, lp *lastPass) error {
 	return os.Rename(tmp, file)
 }
 
-// takeSnapshot digests the member's source files: every file sourceInputs takes.
-func takeSnapshot(m *member) snapshot {
-	ex := sourceInputs(m)[0].Exclude
+// takeSnapshot digests the member's source files, every file sourceInputs takes, and those it reads
+// outside its directory.
+func takeSnapshot(m *member, outside outsideReads) snapshot {
 	s := snapshot{}
-	_ = filepath.WalkDir(m.dir, func(p string, d os.DirEntry, err error) error {
+	s.add(sourceTree{dir: m.dir, exclude: sourceExcludes(m)}, "")
+	for _, t := range outside.trees {
+		s.add(t, outsideMark+filepath.ToSlash(t.dir)+"/")
+	}
+	for _, f := range outside.files {
+		s[outsideMark+filepath.ToSlash(f)] = treekey.FileSum(f)
+	}
+	return s
+}
+
+// digest is the snapshot as one digest.
+func (s snapshot) digest() string {
+	h := sha256.New()
+	for _, f := range sortedKeys(s) {
+		fmt.Fprintf(h, "%s\x00%s\n", f, s[f])
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// add digests a tree's files into the snapshot, each named by prefix and its path in the tree.
+func (s snapshot) add(t sourceTree, prefix string) {
+	_ = filepath.WalkDir(t.dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		rel, _ := filepath.Rel(m.dir, p)
+		rel, _ := filepath.Rel(t.dir, p)
 		rel = filepath.ToSlash(rel)
 		if rel == "." {
 			return nil
 		}
 		if d.IsDir() {
-			if excluded(rel+"/x", ex) {
+			if excluded(rel+"/x", t.exclude) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() || excluded(rel, ex) {
-			return nil
-		}
-		f, err := os.Open(p)
-		if err != nil {
-			return nil
-		}
-		h := sha256.New()
-		_, err = io.Copy(h, f)
-		f.Close()
-		if err == nil {
-			s[rel] = hex.EncodeToString(h.Sum(nil))
+		if d.Type().IsRegular() && !excluded(rel, t.exclude) {
+			s[prefix+rel] = treekey.FileSum(p)
 		}
 		return nil
 	})
-	return s
 }
 
 // excluded reports whether rel matches one of the exclude globs ("dir/**", "**/*.x", a name).
@@ -552,8 +650,9 @@ func excluded(rel string, globs []string) bool {
 	return false
 }
 
-// collect answers test/collect: the reports in the neutral model; when the run shows no
-// failure, its snapshot becomes the member's last pass.
+// collect answers test/collect: the reports in the neutral model; when the run passed
+// (it exited 0 and its reports show no failure: a coverage threshold not met, or a crash after the
+// report, leaves only passing cases), its snapshot becomes the member's last pass.
 func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.CollectResult, error) {
 	p.mu.Lock()
 	label, dir := in.Member, ""
@@ -563,12 +662,18 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 		runner := m.testRunner()
 		sel = func(file, cs string) *protocol.TestSelector { return m.selector(in.Root, runner, file, cs) }
 	}
-	pp, pending := p.pending[in.Root+"\x00"+in.Action]
-	delete(p.pending, in.Root+"\x00"+in.Action)
+	// Only the run planned with it records the pending pass (pendingPass.mark).
+	format, mark, _ := strings.Cut(in.Format, "+")
+	pp := p.pending[in.Root+"\x00"+in.Action]
+	pending := mark != "" && pp.mark() == "+"+mark
+	if pending {
+		delete(p.pending, in.Root+"\x00"+in.Action)
+	}
 	p.mu.Unlock()
+	related := strings.HasPrefix("+"+mark, markRelated)
 	var res protocol.CollectResult
 	var err error
-	switch in.Format {
+	switch format {
 	case ReportJUnit:
 		res, err = collectJUnit(label, in.Root, dir, in.Reports, sel)
 	case ReportJest:
@@ -579,7 +684,16 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	if err != nil {
 		return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
 	}
-	if pending && passed(res) {
+	written := slices.ContainsFunc(in.Reports, isFile)
+	switch {
+	case related && !written:
+		res.Uncacheable = "the run of the related tests wrote no report"
+		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:related",
+			Message: label + ": the run of the tests related to the change wrote no report, so nothing says which ran: jk test --rerun runs them all"})
+	case related && !pending:
+		res.Uncacheable = "its tests were planned again while the related ones ran"
+	}
+	if pending && written && !in.Failed && (passed(res) || p.ranNone(res, in.Reports, pp)) {
 		// A related run carries the last pass's other files over; so does its replay from jk's
 		// cache (the same reports), which the next build with nothing changed answers with.
 		report := reportDigest(in.Reports)
@@ -595,6 +709,16 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 		_ = writeLastPass(pp.file, &lastPass{Snap: pp.snap, At: at, Report: report, Cases: kept(res.Cases), Containers: res.Containers})
 	}
 	return res, nil
+}
+
+// ranNone reports whether a run of the related tests (or its replay) had none to run: no test
+// reaches the files changed, so the last pass stands for every one.
+func (p *Pack) ranNone(res protocol.CollectResult, reports []string, pp *pendingPass) bool {
+	if len(res.Cases) > 0 || len(res.Diagnostics) > 0 {
+		return false
+	}
+	lp := readLastPass(pp.file)
+	return lp != nil && len(lp.Cases) > 0 && (pp.related || lp.Report == reportDigest(reports))
 }
 
 // reportDigest identifies a run by its reports' contents.

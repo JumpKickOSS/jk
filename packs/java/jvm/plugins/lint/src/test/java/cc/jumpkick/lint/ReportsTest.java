@@ -187,6 +187,30 @@ class ReportsTest {
                                 "Null pointer dereference of x in demo.Sample.run()"));
     }
 
+    /** A report of no bug over classes SpotBugs failed on is no clean report. */
+    @Test
+    void what_spotbugs_failed_on_is_an_error(@TempDir Path tmp) throws Exception {
+        Path report = Files.writeString(tmp.resolve("spotbugs.xml"), """
+                <BugCollection version="4.10.5">
+                <Errors errors="2" missingClasses="1">
+                <Error><ErrorMessage>Unable to read demo/Sample.class</ErrorMessage></Error>
+                <Error><ErrorMessage>Unable to read demo/Sample.class</ErrorMessage></Error>
+                <MissingClass>org.acme.Gone</MissingClass>
+                </Errors>
+                </BugCollection>
+                """);
+
+        assertThat(Reports.parse(LintTool.SPOTBUGS, report, List.of(), PmdExclusions.NONE))
+                .containsExactly(new Finding(
+                        "error",
+                        null,
+                        0,
+                        0,
+                        "",
+                        "SpotBugs did not analyse every class, 2 errors: Unable to read demo/Sample.class"));
+        assertThat(Reports.missingClasses(report)).containsExactly("org.acme.Gone");
+    }
+
     @Test
     void an_empty_report_is_no_finding(@TempDir Path tmp) throws Exception {
         Path report = Files.writeString(tmp.resolve("checkstyle.xml"), "");

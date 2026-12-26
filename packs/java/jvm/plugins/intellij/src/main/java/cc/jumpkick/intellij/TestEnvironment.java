@@ -18,7 +18,9 @@ import java.util.List;
  * ({@link PluginClosure}), which the IDE refuses to load them without.
  *
  * <p>The sandbox paths are relative: the test JVM starts in the module directory, so a replay of
- * this step in another checkout of the module still names that checkout's sandbox.
+ * this step in another checkout of the module still names that checkout's sandbox. Paths in the
+ * distribution start with {@link IntellijPlugin#IDE_HERE}, so a replay in another home names that
+ * home's own.
  */
 final class TestEnvironment {
 
@@ -56,7 +58,8 @@ final class TestEnvironment {
         for (String id : closure) {
             if (named.contains(id)) continue; // already provided, with the compile classpath
             for (Path jar : pluginJars(ide.resolve("plugins").resolve(String.valueOf(info.pluginDir(id))))) {
-                classpath.add(jar.toAbsolutePath().normalize().toString());
+                classpath.add(IntellijPlugin.IDE_HERE + "/"
+                        + ide.relativize(jar).toString().replace('\\', '/'));
             }
         }
         Files.write(out.resolve("classpath"), classpath, StandardCharsets.UTF_8);

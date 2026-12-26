@@ -1,8 +1,10 @@
 package gradlepack
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -195,18 +197,14 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	a := &protocol.Action{
 		ID: m.id + ":gradle:" + name, Member: m.id, Kind: kind, Label: label, Stage: stage,
 		Toolchain: tok,
-		Inputs:    []protocol.Input{{Role: "source", Glob: "**", Exclude: exclude}, {Role: "env", Env: "GRADLE_OPTS"}},
+		Inputs:    append([]protocol.Input{{Role: "source", Glob: "**", Exclude: exclude}}, envInputs(env)...),
 		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 			value("command", strings.Join(args, " ")), value("gradle", tool.Identity()), value("platform", plat.OS+"/"+plat.Arch)}},
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: argv, Problems: problems}},
 		Cost: &protocol.Cost{Locks: []string{PackName + ":build:" + b.Root}},
 	}
 	// Settings outside the tree that change what Gradle builds or how: keyed by content.
-	for _, f := range settingsFiles(tool, env, plat) {
-		item := value(f.name, f.digest)
-		item.Personal = strings.HasPrefix(f.name, "user-") && f.digest != "absent" // it may hold a login
-		a.Key.Material = append(a.Key.Material, item)
-	}
+	a.Key.Material = append(a.Key.Material, settingsItems(tool, env, plat)...)
 	what := "Gradle " + tool.Version + " (" + tool.Exe + ")"
 	if tool.Wrapper {
 		what = "the Gradle wrapper (" + tool.Exe + ")"
@@ -321,6 +319,7 @@ func selectTests(m *member, t *protocol.TestSelection) (*selection, *protocol.Di
 		return out
 	}
 	whole := map[string]bool{} // projects selected whole
+	var tests testIndex        // read for the first class a filter names
 	for _, c := range t.Containers {
 		c = strings.TrimSuffix(filepath.ToSlash(c), "/")
 		if pr, ok := projectNamed(b, c); ok {
@@ -334,7 +333,17 @@ func selectTests(m *member, t *protocol.TestSelection) (*selection, *protocol.Di
 			}
 			continue
 		}
-		projects := projectsHolding(b, c)
+		var projects []string
+		if !strings.Contains(c, "*") { // a pattern is every project's
+			if tests == nil {
+				var err error
+				if tests, err = indexTests(b); err != nil {
+					return nil, &protocol.Diagnostic{Severity: protocol.SeverityError, Code: "gradle:select",
+						Message: fmt.Sprintf("%s: which projects test %s is not known: %v; make it readable, or select a project directory (jk test -S <project directory>)", m.label, c, err)}
+				}
+			}
+			projects = tests.holding(c)
+		}
 		if len(projects) == 0 {
 			projects = []string{""}
 		}
@@ -427,76 +436,109 @@ func sourceClass(b *Build, file string) (Project, string, bool) {
 	return Project{}, "", false
 }
 
-// projectsHolding are the paths of the projects whose test sources hold a file of the class a
-// filter names (its simple name; a qualified one's package too), sorted; none when the filter is
-// a pattern (it holds *) or no project holds it.
-func projectsHolding(b *Build, filter string) []string {
-	if strings.Contains(filter, "*") {
+// testIndex are the classes of a build's test sources by their simple name (a file's name without
+// its extension), read once for a selection however many classes it names.
+type testIndex map[string][]testClass
+
+// testClass is where a test source file is: its project's path and its package's directory below
+// the test root.
+type testClass struct{ project, pkg string }
+
+// indexTests reads the build's test sources. A project without one of the test roots has no
+// tests there; any other directory it cannot read is an error, since which classes it holds is
+// then not known.
+func indexTests(b *Build) (testIndex, error) {
+	ix := testIndex{}
+	var walk func(project, dir, pkg string) error
+	walk = func(project, dir, pkg string) error {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			if pkg == "" && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if pkg != "" && slices.ContainsFunc(ents, func(e fs.DirEntry) bool {
+			return !e.IsDir() && (e.Name() == "build.gradle" || e.Name() == "build.gradle.kts")
+		}) {
+			return nil // a nested project's own tests are its own
+		}
+		for _, e := range ents {
+			if e.IsDir() {
+				if err := walk(project, filepath.Join(dir, e.Name()), path.Join(pkg, e.Name())); err != nil {
+					return err
+				}
+				continue
+			}
+			simple := strings.TrimSuffix(e.Name(), path.Ext(e.Name()))
+			ix[simple] = append(ix[simple], testClass{project, pkg})
+		}
 		return nil
 	}
-	class := filter
-	simple, pkg := class, ""
-	if i := strings.LastIndex(class, "."); i >= 0 {
-		simple, pkg = class[i+1:], strings.ReplaceAll(class[:i], ".", "/")
-	}
-	var out []string
 	for _, pr := range b.Projects {
-		dir := filepath.Join(b.Dir, filepath.FromSlash(pr.Dir))
-		found := false
 		for _, root := range testRoots {
-			r := filepath.Join(dir, filepath.FromSlash(root))
-			_ = filepath.WalkDir(r, func(p string, d fs.DirEntry, err error) error {
-				if err != nil || found {
-					return filepath.SkipDir
-				}
-				if d.IsDir() {
-					// A nested project's own tests are its own.
-					if p != r && (jvmtool.IsFile(filepath.Join(p, "build.gradle")) || jvmtool.IsFile(filepath.Join(p, "build.gradle.kts"))) {
-						return filepath.SkipDir
-					}
-					return nil
-				}
-				name := d.Name()
-				if strings.TrimSuffix(name, filepath.Ext(name)) != simple {
-					return nil
-				}
-				rel, _ := filepath.Rel(r, filepath.Dir(p))
-				if pkg == "" || filepath.ToSlash(rel) == pkg {
-					found = true
-				}
-				return nil
-			})
-		}
-		if found {
-			out = append(out, pr.Path)
+			if err := walk(pr.Path, filepath.Join(b.Dir, filepath.FromSlash(pr.Dir), filepath.FromSlash(root)), ""); err != nil {
+				return nil, err
+			}
 		}
 	}
-	sort.Strings(out)
-	return out
+	return ix, nil
 }
 
-// settingsFile is a file outside the build whose content changes it: the person's
-// gradle.properties and init scripts, and the installed Gradle's own init scripts.
-type settingsFile struct{ name, digest string }
+// holding are the paths of the projects whose test sources hold a file of the class a filter
+// names (its simple name; a qualified one's package too), sorted; none when no project does.
+func (ix testIndex) holding(filter string) []string {
+	simple, pkg := filter, ""
+	if i := strings.LastIndex(filter, "."); i >= 0 {
+		simple, pkg = filter[i+1:], strings.ReplaceAll(filter[:i], ".", "/")
+	}
+	var out []string
+	for _, c := range ix[simple] {
+		if pkg == "" || c.pkg == pkg {
+			out = append(out, c.project)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
 
-func settingsFiles(t jvmtool.Tool, env map[string]string, plat protocol.Platform) []settingsFile {
+// envInputs are the variables that change what Gradle builds: the launcher's, set or not, and each one
+// env holds that gives the build a project property.
+func envInputs(env map[string]string) []protocol.Input {
+	names := slices.Clone(launcherEnv)
+	for n := range env {
+		if strings.HasPrefix(n, projectEnv) {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	var in []protocol.Input
+	for _, n := range names {
+		in = append(in, protocol.Input{Role: "env", Env: n})
+	}
+	return in
+}
+
+// settingsItems key the files outside the build whose content changes it: the person's
+// gradle.properties and init scripts, and the installed Gradle's own init scripts.
+func settingsItems(t jvmtool.Tool, env map[string]string, plat protocol.Platform) []protocol.KeyItem {
 	userHome := env["GRADLE_USER_HOME"]
 	if userHome == "" {
 		if h := jvmtool.UserHome(env, plat); h != "" {
 			userHome = filepath.Join(h, ".gradle")
 		}
 	}
-	var out []settingsFile
+	var items []protocol.KeyItem
 	if userHome != "" {
-		out = append(out, settingsFile{"user-gradle-properties", jvmtool.Digest(filepath.Join(userHome, "gradle.properties"))},
-			settingsFile{"user-init", jvmtool.Digest(filepath.Join(userHome, "init.gradle"))},
-			settingsFile{"user-init-kts", jvmtool.Digest(filepath.Join(userHome, "init.gradle.kts"))},
-			settingsFile{"user-init-d", dirDigest(filepath.Join(userHome, "init.d"))})
+		items = append(items, personal("user-gradle-properties", jvmtool.Digest(filepath.Join(userHome, "gradle.properties"))),
+			personal("user-init", jvmtool.Digest(filepath.Join(userHome, "init.gradle"))),
+			personal("user-init-kts", jvmtool.Digest(filepath.Join(userHome, "init.gradle.kts"))),
+			personal("user-init-d", dirDigest(filepath.Join(userHome, "init.d"))))
 	}
 	if t.Home != "" {
-		out = append(out, settingsFile{"gradle-init-d", dirDigest(filepath.Join(t.Home, "init.d"))})
+		items = append(items, value("gradle-init-d", dirDigest(filepath.Join(t.Home, "init.d"))))
 	}
-	return out
+	return items
 }
 
 // dirDigest is the digests of a directory's init scripts, by name: "absent" when it holds none.
@@ -514,3 +556,10 @@ func dirDigest(dir string) string {
 }
 
 func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
+
+// personal is value for a file of the person's own: when it is there it may hold a login.
+func personal(name, digest string) protocol.KeyItem {
+	item := value(name, digest)
+	item.Personal = digest != "absent"
+	return item
+}

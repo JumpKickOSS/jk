@@ -65,6 +65,25 @@ class SuiteReadsTest {
         assertThat(DiscoveryRules.undeclared(seen.files(), List.of())).containsExactly(lookalike);
     }
 
+    /**
+     * A file of the workspace the suite read and then removed is an input still, keyed as absent, so a
+     * checkout that holds it runs the suite again. One outside the workspace, gone, is some tool's
+     * temporary file.
+     */
+    @Test
+    void a_workspace_file_gone_after_the_run_is_still_an_input(@TempDir Path tmp) {
+        Path ws = tmp.resolve("ws");
+        Path consumed = ws.resolve("a/fixture.json");
+        Path temporary = tmp.resolve("elsewhere/tool.tmp");
+        Set<Path> read = new TreeSet<>(List.of(consumed, temporary));
+
+        assertThat(DiscoveryRules.undeclared(read, List.of(), ws, 0)).containsExactly(consumed);
+        assertThat(DiscoveryRules.undeclared(read, List.of(ws.resolve("a")), ws, 0))
+                .as("under a root the key covers already")
+                .isEmpty();
+        assertThat(DiscoveryRules.undeclared(read, List.of())).isEmpty();
+    }
+
     @Test
     void a_recorded_jvm_reports_the_files_it_read(@TempDir Path tmp) throws Exception {
         Path data = Files.writeString(tmp.resolve("data.txt"), "payload");
@@ -302,6 +321,31 @@ class SuiteReadsTest {
         assertThat(SuiteReads.collect(recordings, tmp).commands())
                 .as("JFR joins the words with spaces; the program is the words that name its file")
                 .contains(tool.toString());
+    }
+
+    /** The script an interpreter runs is read by the child, which records nothing: it is a file the run read. */
+    @Test
+    void a_script_a_program_was_given_is_read(@TempDir Path tmp) throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("my scripts"));
+        Path script = Files.writeString(dir.resolve("tool.sh"), "exit 0\n");
+        Path other = Files.writeString(dir.resolve("other.sh"), "exit 0\n");
+        String[][] starts = {
+            {"/bin/sh " + script, null},
+            {"sh -e " + script + " " + other, null},
+            {"sh tool.sh other.sh", dir.toString()},
+            {"python3 ../my scripts/tool.sh", dir.toString()},
+        };
+        for (String[] start : starts) {
+            DiscoveryRules.Recording seen = new DiscoveryRules.Recording(tmp, tmp, f -> true);
+            seen.event("jdk.ProcessStart", 1, start);
+            assertThat(seen.files()).as(start[0]).containsExactly(script);
+        }
+
+        DiscoveryRules.Recording made = new DiscoveryRules.Recording(tmp, tmp, f -> true);
+        made.event("jdk.FileWrite", 1, new String[] {script.toString()});
+        made.event("jdk.ProcessStart", 2, starts[0]);
+        made.event("jdk.ProcessStart", 3, new String[] {"sh -c exit 0", dir.toString()});
+        assertThat(made.files()).as("a script the run wrote is its own").isEmpty();
     }
 
     @Test

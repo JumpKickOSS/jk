@@ -18,8 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Content identity → ABI token: the JVM ABI token of a jar or classes directory, or, under the
- * {@code kotlin:} namespace, the digest of its Kotlin classpath snapshot. Keyed by {@link
+ * Content identity → ABI token: the JVM ABI token of a jar or classes directory. Keyed by {@link
  * ClasspathFingerprint#entry}, never path or mtime: the same jar bytes at two paths share one extract. A hit is a map read; a miss is the
  * caller's to extract. Fail-open — a lost entry costs one re-extract. The file is a {@link MemoLog}:
  * a flush appends the tokens put since the last one rather than rewriting every one the memo holds.

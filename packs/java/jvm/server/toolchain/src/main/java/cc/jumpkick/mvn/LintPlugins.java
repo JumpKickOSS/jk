@@ -380,14 +380,10 @@ final class LintPlugins {
                         .orElse(true)) {
             failOn = "never";
         }
-        String excludes = PluginFacts.child(dom, "excludes");
-        if (excludes != null) {
-            List<String> globs = new ArrayList<>();
-            for (String glob : excludes.split(",")) {
-                if (!glob.isBlank()) globs.add(glob.strip());
-            }
-            if (!globs.isEmpty()) values.put("exclude", globs);
-        }
+        List<String> includes = globs(PluginFacts.child(dom, "includes"));
+        if (!includes.isEmpty() && !includes.equals(List.of("**/*.java"))) values.put("checkstyle-includes", includes);
+        List<String> excludes = globs(PluginFacts.child(dom, "excludes"));
+        if (!excludes.isEmpty()) values.put("exclude", excludes);
         values.put(
                 "checkstyle", ruleSet(config == null ? null : config.strip(), baseDir, reactorRoot, classpath, report));
         if (suppressions != null) {
@@ -405,6 +401,14 @@ final class LintPlugins {
             location(header.strip(), "checkstyle-header", "header", baseDir, reactorRoot, values, classpath, report);
         if (!properties.isEmpty()) values.put("checkstyle-properties", properties);
         return failOn;
+    }
+
+    /** maven-checkstyle-plugin's comma-separated globs. */
+    private static List<String> globs(@Nullable String written) {
+        List<String> globs = new ArrayList<>();
+        if (written == null) return globs;
+        for (String glob : written.split(",")) if (!glob.isBlank()) globs.add(glob.strip());
+        return globs;
     }
 
     /** A {@code <sourceDirectories>} entry as a module-relative root: {@code ./} and {@code .} are the module itself. */

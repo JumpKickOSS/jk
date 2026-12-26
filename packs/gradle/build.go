@@ -17,8 +17,8 @@ import (
 // projects and the build scripts' text, never by running Gradle. What it decides from this (the
 // projects whose outputs it names, the JDK level, whether a pass may be kept, what it refuses) it
 // decides only where the scripts say so plainly. A project directory set in a script
-// (projectDir = …), a plugin applied from a convention plugin and a script's computed values are
-// not seen.
+// (projectDir = …) is not followed, and a plugin applied from a convention plugin and a script's
+// computed values are not seen.
 type Build struct {
 	// Root is the build's root: the directory of its settings script, else the member's own.
 	Root string
@@ -379,15 +379,17 @@ func dynamic(v string) string {
 
 // uncacheable says why a pass of the build must not be kept, as far as its scripts and version
 // catalog show: a dependency or plugin on a dynamic version, a range or a SNAPSHOT (Gradle's cache
-// can serve another module under the same inputs), or a plugin that reads the Git repository.
+// can serve another module under the same inputs), a plugin that reads the Git repository, or a build,
+// script or path outside the build's root, whose content no input holds (evaluated).
 // "" when nothing says so. A project of the build is never a SNAPSHOT from outside it: projects
 // depend on each other through project(…), which names no version.
 func (b *Build) uncacheable() string {
-	if f, m := b.find(impurePlugins()); m != nil {
-		return fmt.Sprintf("%s: plugin %s reads the Git repository", f, m[1])
+	scripts, leaves := b.evaluated()
+	if leaves != "" {
+		return leaves
 	}
-	for _, p := range b.order {
-		text := b.scripts[p]
+	for _, s := range scripts {
+		p, text := s.path, s.text
 		if strings.HasSuffix(p, ".toml") {
 			for _, m := range catalogVersionRe().FindAllStringSubmatch(text, -1) {
 				for _, v := range []string{m[2], m[3], m[6]} {
@@ -397,6 +399,9 @@ func (b *Build) uncacheable() string {
 				}
 			}
 			continue
+		}
+		if m := impurePlugins().FindStringSubmatch(text); m != nil {
+			return fmt.Sprintf("%s: plugin %s reads the Git repository", p, m[1])
 		}
 		for _, m := range coordRe().FindAllStringSubmatch(text, -1) {
 			if why := dynamic(m[3]); why != "" {

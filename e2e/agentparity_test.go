@@ -77,6 +77,13 @@ func TestAgentCLIAnswersAsMCP(t *testing.T) {
 			before: func(t *testing.T) {
 				write(t, filepath.Join(shell, "calc", "broken_test.go"), failing)
 				write(t, filepath.Join(mcpDir, "calc", "broken_test.go"), failing)
+				// The copies are one set of inputs, so the first red run is told to the second's
+				// as well: here it is over before either is asked.
+				for _, dir := range []string{shell, mcpDir} {
+					if r := e.jk(dir, "test"); r.code == 0 {
+						t.Fatalf("a broken test passed: %s", r)
+					}
+				}
 			},
 			names: true},
 		{name: "usages", cli: []string{"-a", "code", "usages", "calc.Add"}, tool: "usages", args: map[string]any{"address": "calc.Add"}},

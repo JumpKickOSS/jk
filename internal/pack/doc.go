@@ -88,7 +88,7 @@
 //     single-slot worker is killed); a worker that dies fails the action with a *WorkerError;
 //     retire, single reuse and cancellation end the worker, otherwise it goes back warm.
 //   - exec: the argv with ${toolchain}, ${pack}, ${memoryBytes}, ${memoryMiB}, ${output:<name>},
-//     ${input:<name>} (and ${state}) and the platform's ${exe}, ${os}, ${arch} and ${pathListSep}
+//     ${quotedOutput:<name>}, ${input:<name>} (and ${state}) and the platform's ${exe}, ${os}, ${arch} and ${pathListSep}
 //     substituted, under a slotted memory lease, in the job's environment with the action's
 //     toolchains (Action.toolchain, then Action.tools) activated; a stream the exec names
 //     (stdout, stderr) is written to that declared output, the others forwarded as output

@@ -2,6 +2,7 @@ package mavenpack
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -167,7 +168,7 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: argv, Problems: problems}},
 		Cost: &protocol.Cost{Locks: []string{PackName + ":reactor:" + filepath.Clean(m.dir)}},
 	}
-	// Maven's home is the person's HOME, as settingsFiles reads it, not the account's its JVM would
+	// Maven's home is the person's HOME, as settingsItems reads it, not the account's its JVM would
 	// find. Not keyed: the settings under it are. A MAVEN_OPTS of the caller's stands as it is, and
 	// mvn splits the variable at white space, so a home with some cannot be named in it.
 	if home := jvmtool.MovedHome(env, plat); home != "" && !strings.ContainsAny(home, " \t") {
@@ -177,11 +178,7 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		a.Inputs = append(a.Inputs, protocol.Input{Role: "env", Env: e})
 	}
 	// Settings outside the tree that change what Maven resolves or how: keyed by content.
-	for _, f := range settingsFiles(tool, env, plat) {
-		item := value(f.name, f.digest)
-		item.Personal = strings.HasPrefix(f.name, "user-") && f.digest != "absent" // it may hold a login
-		a.Key.Material = append(a.Key.Material, item)
-	}
+	a.Key.Material = append(a.Key.Material, settingsItems(tool, env, plat)...)
 	// What runs, for the agent channels (info: a person sees it under -v).
 	what := "Maven " + tool.Version + " (" + tool.Exe + ")"
 	if tool.Wrapper {
@@ -193,7 +190,7 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		no := false
 		a.Cacheable = &no
 		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "maven:uncacheable",
-			Message: fmt.Sprintf("%s: each build runs Maven: %s, and its copy in the local repository can change under the same inputs", m.label, why)})
+			Message: fmt.Sprintf("%s: each build runs Maven: %s", m.label, why)})
 	}
 	for _, mod := range m.reactor.Modules {
 		if mod.POM.Packaging == "pom" {
@@ -254,11 +251,20 @@ func selectTests(m *member, t *protocol.TestSelection) (*selection, *protocol.Di
 	}
 	s := &selection{}
 	var classes []string
+	expanded := map[string]bool{} // the modules whose test classes are among them
 	for _, c := range t.Containers {
 		c = strings.TrimSuffix(filepath.ToSlash(c), "/")
 		if mod, ok := moduleNamed(m.reactor, c); ok {
+			if expanded[mod.Dir] {
+				continue
+			}
+			expanded[mod.Dir] = true
 			s.modules = appendNew(s.modules, mod.Dir)
-			found := testClasses(m.reactor, mod)
+			found, err := testClasses(m.reactor, mod)
+			if err != nil {
+				return nil, &protocol.Diagnostic{Severity: protocol.SeverityError, Code: "maven:select",
+					Message: fmt.Sprintf("%s: which test classes module %s holds is not known: %v; make it readable, or select classes (jk test -S <class>)", m.label, mod.Dir, err)}
+			}
 			if len(found) == 0 {
 				s.empty = fmt.Sprintf("module %s holds no test class Surefire runs", mod.Dir)
 			}
@@ -346,12 +352,19 @@ func sourceClass(r *Reactor, file string) (Module, string, bool) {
 }
 
 // testClasses are the classes of a module's test sources that Surefire's default includes run
-// (Test*, *Test, *Tests, *TestCase), qualified, sorted.
-func testClasses(r *Reactor, mod Module) []string {
+// (Test*, *Test, *Tests, *TestCase), qualified, sorted. A module without test sources has none;
+// a directory of them that cannot be read is an error, since it may hold more.
+func testClasses(r *Reactor, mod Module) ([]string, error) {
 	root := filepath.Join(r.Root, filepath.FromSlash(mod.Dir), "src", "test", "java")
 	var out []string
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".java") {
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if p == root && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".java") {
 			return nil
 		}
 		base := strings.TrimSuffix(d.Name(), ".java")
@@ -363,29 +376,31 @@ func testClasses(r *Reactor, mod Module) []string {
 		return nil
 	})
 	sort.Strings(out)
-	return out
+	return out, err
 }
 
-// settingsFile is a file outside the reactor whose content changes a build: the user's and the
-// installed Maven's settings, and the user's toolchains.
-type settingsFile struct{ name, digest string }
-
-func settingsFiles(t jvmtool.Tool, env map[string]string, plat protocol.Platform) []settingsFile {
-	var files [][2]string
+// settingsItems key the files outside the reactor whose content changes a build: the user's and the
+// installation's settings, and the user's toolchains.
+func settingsItems(t jvmtool.Tool, env map[string]string, plat protocol.Platform) []protocol.KeyItem {
+	var items []protocol.KeyItem
 	if home := jvmtool.UserHome(env, plat); home != "" {
-		files = append(files, [2]string{"user-settings", filepath.Join(home, ".m2", "settings.xml")}, [2]string{"user-toolchains", filepath.Join(home, ".m2", "toolchains.xml")})
+		items = append(items, personal("user-settings", jvmtool.Digest(filepath.Join(home, ".m2", "settings.xml"))),
+			personal("user-toolchains", jvmtool.Digest(filepath.Join(home, ".m2", "toolchains.xml"))))
 	}
 	if t.Home != "" {
-		files = append(files, [2]string{"global-settings", filepath.Join(t.Home, "conf", "settings.xml")})
+		items = append(items, value("global-settings", jvmtool.Digest(filepath.Join(t.Home, "conf", "settings.xml"))))
 	}
-	var out []settingsFile
-	for _, f := range files {
-		out = append(out, settingsFile{name: f[0], digest: jvmtool.Digest(f[1])})
-	}
-	return out
+	return items
 }
 
 func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
+
+// personal is value for a file of the person's own: when it is there it may hold a login.
+func personal(name, digest string) protocol.KeyItem {
+	item := value(name, digest)
+	item.Personal = digest != "absent"
+	return item
+}
 
 func mustJSON(v any) json.RawMessage {
 	b, err := json.Marshal(v)

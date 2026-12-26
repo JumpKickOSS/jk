@@ -17,8 +17,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * An IntelliJ distribution's {@code product-info.json}: its build number, the JVM flags its own
  * launcher starts the IDE with on this host ({@code launch[].additionalJvmArguments}, the IDE home
- * placeholder — {@code %IDE_HOME%}, {@code $IDE_HOME}, {@code $APP_PACKAGE} — replaced by the
- * distribution's directory), and its {@code layout}: where each bundled plugin's and each module's
+ * placeholder — {@code %IDE_HOME%}, {@code $IDE_HOME}, {@code $APP_PACKAGE} — replaced by {@link
+ * IntellijPlugin#IDE_HERE}), and its {@code layout}: where each bundled plugin's and each module's
  * jars lie, relative to that directory.
  */
 record ProductInfo(
@@ -43,7 +43,7 @@ record ProductInfo(
         if (launch == null) {
             throw new IOException(file + " has no launch entry for " + os + "/" + arch);
         }
-        String home = ide.toAbsolutePath().normalize().toString();
+        String home = IntellijPlugin.IDE_HERE;
         List<String> args = new ArrayList<>();
         for (Object arg : MiniJson.list(launch, "additionalJvmArguments")) {
             String flag = String.valueOf(arg);

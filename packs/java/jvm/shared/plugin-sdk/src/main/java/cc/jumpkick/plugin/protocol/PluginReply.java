@@ -93,18 +93,6 @@ public final class PluginReply {
                 .finish();
     }
 
-    /**
-     * One classpath entry's ABI snapshot, reported by the Kotlin worker's {@code snapshot} op: the
-     * entry as the engine named it and the SHA-256 of the snapshot file's bytes.
-     */
-    public static String classpathSnapshot(String path, String sha256) {
-        return JsonFields.object()
-                .string("t", "cp-snapshot")
-                .string("path", path)
-                .string("sha256", sha256)
-                .finish();
-    }
-
     /** The sources one pass of an incremental compile recompiled, each as the worker was handed it. */
     public static String compiled(List<String> files) {
         return JsonFields.object()

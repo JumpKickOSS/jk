@@ -784,7 +784,7 @@ final class PluginFork {
         return out;
     }
 
-    private static PackWorkerMain.Outcome failed(PackWorkerMain.Exec x, String message) {
+    static PackWorkerMain.Outcome failed(PackWorkerMain.Exec x, String message) {
         x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", message)));
         return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
     }

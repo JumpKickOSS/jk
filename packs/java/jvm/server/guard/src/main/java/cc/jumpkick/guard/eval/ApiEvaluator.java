@@ -3,7 +3,6 @@ package cc.jumpkick.guard.eval;
 
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.extract.JarFacts;
-import cc.jumpkick.guard.extract.WorkspaceFacts;
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.facts.FieldFacts;
@@ -103,7 +102,7 @@ final class ApiEvaluator implements Evaluator {
                 ctx.root().resolve(BuildLayout.TARGET).resolve("jk-guards").resolve("api"));
         FactsIndex now = ctx.moduleDir() != null
                 ? ctx.facts()
-                : WorkspaceFacts.merged(ctx.root(), List.of(ctx.root().resolve(module)));
+                : ctx.workspace().module(ctx.root().resolve(module));
 
         Map<String, ClassFacts> oldApi = surface(old, packages);
         Map<String, ClassFacts> newApi = surface(now, packages);

@@ -25,7 +25,8 @@ import (
 
 // listCache keeps the last go list answer per member, so a plan of an unchanged tree does not pay
 // a go process (about 0.1 s on a module of thirty packages). An answer is reused only while its
-// stamp holds: the size and modification time of go.mod, go.sum, every file of every local
+// stamp holds: the size and modification time of go.mod, go.sum, the go.work and the other modules'
+// files that decide the build list (moduleFiles), every file of every local
 // package go list named, and every directory of the member that ./... walks, package or not, with
 // the root of each nested module (a file or package added or removed moves only its own
 // directory's time: the first Go file in a directory that held none, docs/ or a suite's output,
@@ -50,8 +51,10 @@ type listEntry struct {
 }
 
 // list answers from the answer with tests when it holds, since it names every package the one
-// without them does (and more: the test variants, which a plan without tests never reads).
-func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKey string, env []string, tests bool) ([]*golist.Package, error) {
+// without them does (and more: the test variants, which a plan without tests never reads). modules
+// are the member's moduleFiles as they are now: they follow from files the answer stamps, so they
+// are the same while it holds.
+func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKey string, env, modules []string, tests bool) ([]*golist.Package, error) {
 	base := dir + "\x00" + goBin + "\x00" + envKey + "\x00"
 	key := base + fmt.Sprint(tests)
 	c.mu.Lock()
@@ -92,9 +95,9 @@ func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKe
 	if err != nil {
 		return nil, err
 	}
-	paths, embeds := stampPaths(dir, pkgs)
+	paths, embeds := stampPaths(dir, modules, pkgs)
 	stamps, racy := pathStamps(paths, started)
-	e = listEntry{paths: paths, stamps: stamps, racy: racy, stamp: stampOf(paths, stamps), heads: goHeads(paths), dirs: dirListings(paths, embeds), embeds: embeds, sums: moduleSums(paths), pkgs: pkgs}
+	e = listEntry{paths: paths, stamps: stamps, racy: racy, stamp: stampOf(paths, stamps), heads: goHeads(paths), dirs: dirListings(paths, embeds), embeds: embeds, sums: moduleSums(paths, modules), pkgs: pkgs}
 	c.mu.Lock()
 	if c.entries == nil {
 		c.entries = map[string]listEntry{}
@@ -106,7 +109,7 @@ func (c *listCache) list(ctx context.Context, r golist.Runner, goBin, dir, envKe
 
 // stampPaths are the paths whose stat says whether a go list answer still holds, and the
 // directories among them an embed pattern reaches.
-func stampPaths(dir string, pkgs []*golist.Package) ([]string, map[string]bool) {
+func stampPaths(dir string, modules []string, pkgs []*golist.Package) ([]string, map[string]bool) {
 	embeds := map[string]bool{}
 	seen := map[string]bool{}
 	var out []string
@@ -118,7 +121,9 @@ func stampPaths(dir string, pkgs []*golist.Package) ([]string, map[string]bool) 
 	}
 	add(filepath.Join(dir, "go.mod"))
 	add(filepath.Join(dir, "go.sum"))
-	add(filepath.Join(dir, "go.work"))
+	for _, f := range modules {
+		add(f)
+	}
 	for _, pk := range pkgs {
 		if !local(pk) || pk.Dir == "" {
 			continue
@@ -261,8 +266,7 @@ func (e listEntry) sameListing(stamps []string) (map[string]string, []string, []
 		if stamps[i] == "-" || e.stamps[i] == "-" {
 			return nil, nil, nil, false
 		}
-		switch filepath.Base(p) {
-		case "go.mod", "go.sum", "go.work", "go.work.sum":
+		if _, module := e.sums[p]; module || isModuleFile(p) {
 			// Moved: listed again. Racy, its stamp unchanged: its content says.
 			if stamps[i] != e.stamps[i] || e.sums == nil || treekey.FileSum(p) != e.sums[p] {
 				return nil, nil, nil, false
@@ -468,12 +472,11 @@ func holdsGo(dir string) bool {
 }
 
 // moduleSums are treekey.FileSum (read again while racy) of the module and workspace files among
-// paths that can be read.
-func moduleSums(paths []string) map[string]string {
+// paths that can be read, the ones of modules whatever their names.
+func moduleSums(paths, modules []string) map[string]string {
 	out := map[string]string{}
 	for _, p := range paths {
-		switch filepath.Base(p) {
-		case "go.mod", "go.sum", "go.work", "go.work.sum":
+		if isModuleFile(p) || slices.Contains(modules, p) {
 			if s := treekey.FileSum(p); s != "unreadable" {
 				out[p] = s
 			}
@@ -482,11 +485,12 @@ func moduleSums(paths []string) map[string]string {
 	return out
 }
 
-// goHeads are the heads of the Go files among paths ("" for one that cannot be read).
+// goHeads are the heads of the Go files among paths, without the vendored ones: there are many, a
+// person edits none, and a moved file without a head is listed again.
 func goHeads(paths []string) map[string]string {
 	out := map[string]string{}
 	for _, p := range paths {
-		if strings.HasSuffix(p, ".go") {
+		if strings.HasSuffix(p, ".go") && !strings.Contains(filepath.ToSlash(p), "/vendor/") {
 			h, err := goHead(p)
 			if err == nil {
 				out[p] = h

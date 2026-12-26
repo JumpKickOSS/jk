@@ -19,7 +19,7 @@
 //	JK_TOY_UNCACHEABLE a reason every worker execution reports its result not storable for
 //	JK_TOY_READS       what every worker execution reports it read beyond its key
 //	                   (ExecuteResult.Reads), comma-separated: env:NAME, file:/abs, dir:/abs,
-//	                   material:NAME
+//	                   material:NAME, input:NAME (an execution given a dep of that name)
 //	JK_TOY_READABLE    NAME=VALUE: readable key material every compile is planned with
 //	JK_TOY_READ_DIGESTS 1: the plan reports the content it read of JK_TOY_READS (PlanReads.Digests)
 //	JK_TOY_READS_REWRITE 1: the plan writes the bytes it read of JK_TOY_READS back after reading
@@ -713,7 +713,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 				id = u.Action
 			}
 		}
-		compile.Inputs = append(compile.Inputs, protocol.Input{Role: "dep", Action: id, Output: "out", Interface: true})
+		compile.Inputs = append(compile.Inputs, protocol.Input{Role: "dep", Name: id, Action: id, Output: "out", Interface: true})
 		if c.StateHint {
 			compile.Inputs = append(compile.Inputs, protocol.Input{Role: "dep-state", Name: id, Action: id, State: true})
 		}
@@ -820,7 +820,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 			Key:     protocol.KeyMaterial{Version: "toy-1"},
 			Run: protocol.Run{Exec: &protocol.Exec{
 				Argv: []string{exe, "${input:classes}", "${output:pkg}"},
-				Env:  map[string]string{"JK_TOY_ROLE": "exec", "JK_TOY_PACK": pack, "JK_TOY_PKG_MIB": "${memoryMiB}"},
+				Env:  map[string]string{"JK_TOY_ROLE": "exec", "JK_TOY_PACK": pack, "JK_TOY_PKG_MIB": "${memoryMiB}", "JK_TOY_QUOTED": "${quotedOutput:pkg}"},
 			}},
 		})
 	}
@@ -1058,6 +1058,12 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 						res.Reads.Dirs = append(res.Reads.Dirs, protocol.ReadDir{Path: v})
 					case "material":
 						res.Reads.Material = append(res.Reads.Material, v)
+					case "input":
+						for _, in := range p.Inputs {
+							if in.Name == v && in.Role == "dep" {
+								res.Reads.Inputs = append(res.Reads.Inputs, v)
+							}
+						}
 					}
 				}
 			}
@@ -1433,6 +1439,11 @@ func execCopy(args []string) error {
 	}
 	if in == "" || out == "" {
 		return fmt.Errorf("exec: want <classes> <pkg>, got %q", args)
+	}
+	if q := os.Getenv("JK_TOY_QUOTED"); q != "" { // ${quotedOutput}: the path as a quoted word
+		if p, err := strconv.Unquote(q); err != nil || p != out {
+			return fmt.Errorf("the output is %s, quoted %s", out, q)
+		}
 	}
 	b, err := os.ReadFile(filepath.Join(in, "all.txt"))
 	if err != nil {

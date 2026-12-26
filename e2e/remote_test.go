@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -282,6 +283,65 @@ func TestRemoteCacheSharesTestResultsWithoutReads(t *testing.T) {
 			t.Errorf("home B: node:test %q, want cached (A's result); calls %v", got, srv.Calls)
 		}
 	})
+}
+
+// TestRemoteCacheSharesGoTestResults: a Go test result reaches a second home through the remote
+// cache: a machine whose person has the same paths (every variable a test may read keys the step, HOME
+// and JK_HOME among them) but its own empty home, another checkout with its files written at other
+// times, an agent's command, and no right to upload. Another value of a variable runs the tests.
+func TestRemoteCacheSharesGoTestResults(t *testing.T) {
+	srv := cachetest.New()
+	defer srv.Close()
+	srv.Token = "tok"
+	srv.Seed, srv.SeedID = []byte(strings.Repeat("team seed ", 4)), "s1"
+	written := time.Now().Add(-time.Hour)
+	checkout := func() string {
+		dir := filepath.Join(t.TempDir(), "shared")
+		written = written.Add(-time.Hour)
+		for name, text := range map[string]string{
+			"go.mod":          "module example.com/shared\n\ngo 1.25\n",
+			"shared_test.go":  "package shared\n\nimport \"testing\"\n\nfunc TestShared(t *testing.T) {}\n",
+			"testdata/a.json": "{}\n",
+		} {
+			f := filepath.Join(dir, filepath.FromSlash(name))
+			writeFile(t, f, text)
+			if err := os.Chtimes(f, written, written); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	e := newEnv(t)
+	own := slices.Clone(e.vars)
+	step := func(dir string, vars ...string) string {
+		t.Helper()
+		e.vars = append(slices.Clone(own), "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_TOKEN=tok")
+		e.vars = append(e.vars, vars...)
+		r := e.jk(dir, "-O", "jsonl", "test")
+		if r.code != 0 {
+			t.Fatalf("jk test: %s", r)
+		}
+		return stepStatuses(t, r.stdout)[". go:test"]
+	}
+	if got := step(checkout(), "JK_CACHE_REMOTE_WRITE=1"); got != "succeeded" {
+		t.Fatalf("the first home: go:test %q", got)
+	}
+	e.stopDaemon() // flushes the uploads
+	for _, d := range []string{e.home, e.user} {
+		if err := os.RemoveAll(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(e.user, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := checkout()
+	if got := step(dir, "JK_AGENT=1"); got != "cached" {
+		t.Errorf("the second home: go:test %q, want cached (the first's result); calls %v", got, srv.Calls)
+	}
+	if got := step(dir, "SOME_SETTING=1"); got != "succeeded" {
+		t.Errorf("another variable set: go:test %q, want a run", got)
+	}
 }
 
 // stepKeys lists a build's finished steps, one a line: member, step, status and action key.
