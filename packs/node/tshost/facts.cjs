@@ -643,11 +643,11 @@ class Ids {
 }
 
 // nameText is a declaration name's text as source spells it (a private name with its #), null for
-// a computed one.
+// a computed one, and for the empty one ({'': 1}), which no symbol id can spell.
 function nameText(ts, name) {
   if (!name) return null;
   if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name)) return name.text;
-  if (ts.isStringLiteral(name) || ts.isNumericLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text;
+  if (ts.isStringLiteral(name) || ts.isNumericLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text || null;
   return null;
 }
 

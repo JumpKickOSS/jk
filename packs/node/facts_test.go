@@ -239,8 +239,9 @@ func forEachCompiler(t *testing.T, test func(t *testing.T, dir, version string))
 	}
 }
 
-// shortFixture is a shorthand property reading a const, its object of a declared type, and a
-// shorthand pattern reading that type's property into a local.
+// shortFixture is a shorthand property reading a const, its object of a declared type, a shorthand
+// pattern reading that type's property into a local, and a property whose name is empty, which has
+// no symbol of its own (one with an empty name once failed the member's whole pass).
 var shortFixture = map[string]string{"src/short.ts": `export const origin = "o";
 export interface Opts { n: number; origin: string }
 export function pack(n: number): Opts {
@@ -251,6 +252,7 @@ export function unpack(o: Opts): string {
   return origin;
 }
 export const lit = { origin };
+export const tree = { "": { under: 1 }, named: 2 };
 `}
 
 func testTSHostFacts(t *testing.T, dir, version string) {
