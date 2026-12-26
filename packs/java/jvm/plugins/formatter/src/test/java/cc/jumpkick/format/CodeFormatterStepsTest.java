@@ -78,7 +78,7 @@ class CodeFormatterStepsTest {
     @Test
     void scala_pipeline_is_scalafmt() {
         var spec = new CodeFormatter.Spec();
-        spec.scalaVersion = "3.8.1";
+        spec.scalaVersion = "3.11.5";
         spec.scalaJars = jars("/tmp/scalafmt.jar");
         assertThat(CodeFormatter.scalaSteps(spec))
                 .extracting(FormatterStep::getName)

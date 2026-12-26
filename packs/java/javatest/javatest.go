@@ -678,36 +678,45 @@ func seedPOMChains(real Real, s Stores) {
 
 // FormatterPackages are the Maven directories of what jk format resolves on jk's own tree (Java
 // with palantir-java-format and google-java-format's unused-import pass, Kotlin with ktfmt): the
-// pack's formatter versions (FormatPlans: palantir 2.80.0, google-java-format 1.34.1, ktfmt 0.61)
-// and their closures, as a first format --check fetched them into a fresh store (2026-11-28).
+// pack's formatter versions (FormatPlans: palantir 2.103.0, google-java-format 2.0.0, ktfmt 0.64)
+// and their closures, as a first format --check fetched them into a fresh store (2026-12-26).
 // A lock names none of them, so SeedLock leaves them out and a first format run fetched them all.
 var FormatterPackages = []string{
-	"com/facebook/ktfmt/0.61",
-	"com/fasterxml/jackson/core/jackson-annotations/2.19.2",
-	"com/fasterxml/jackson/core/jackson-core/2.19.2",
-	"com/fasterxml/jackson/core/jackson-databind/2.19.2",
-	"com/fasterxml/jackson/datatype/jackson-datatype-guava/2.19.2",
-	"com/fasterxml/jackson/datatype/jackson-datatype-jdk8/2.19.2",
-	"com/fasterxml/jackson/module/jackson-module-parameter-names/2.19.2",
-	"com/google/errorprone/error_prone_annotations/2.21.1",
-	"com/google/errorprone/error_prone_annotations/2.36.0",
+	"com/facebook/ktfmt/0.64",
+	"com/fasterxml/jackson/core/jackson-annotations/2.22",
+	"com/fasterxml/jackson/core/jackson-core/2.22.4",
+	"com/fasterxml/jackson/core/jackson-databind/2.22.4",
+	"com/fasterxml/jackson/datatype/jackson-datatype-guava/2.22.4",
+	"com/fasterxml/jackson/datatype/jackson-datatype-jdk8/2.22.4",
+	"com/fasterxml/jackson/module/jackson-module-parameter-names/2.22.4",
+	"com/google/code/findbugs/jsr305/3.0.2",
+	"com/google/errorprone/error_prone_annotations/2.41.0",
+	"com/google/errorprone/error_prone_annotations/2.47.0",
+	"com/google/errorprone/error_prone_annotations/2.50.0",
 	"com/google/googlejavaformat/google-java-format/1.23.0",
-	"com/google/googlejavaformat/google-java-format/1.34.1",
-	"com/google/guava/guava/32.1.3-jre",
-	"com/google/guava/guava/33.4.8-jre",
+	"com/google/googlejavaformat/google-java-format/2.0.0",
+	"com/google/guava/failureaccess/1.0.3",
 	"com/google/guava/guava/33.5.0-jre",
-	"com/google/j2objc/j2objc-annotations/3.0.0",
-	"com/palantir/javaformat/palantir-java-format/2.80.0",
-	"com/palantir/javaformat/palantir-java-format-spi/2.80.0",
+	"com/google/guava/guava/33.6.0-jre",
+	"com/google/guava/guava/33.7.2-jre",
+	"com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava",
+	"com/google/j2objc/j2objc-annotations/3.1",
+	"com/palantir/javaformat/palantir-java-format-spi/2.103.0",
+	"com/palantir/javaformat/palantir-java-format/2.103.0",
 	"net/java/dev/jna/jna/4.2.2",
-	"org/checkerframework/checker-qual/3.37.0",
+	"org/commonmark/commonmark-ext-gfm-tables/0.29.0",
+	"org/commonmark/commonmark/0.29.0",
 	"org/ec4j/core/ec4j-core/1.2.0",
-	"org/functionaljava/functionaljava/4.8",
+	"org/functionaljava/functionaljava/5.0",
 	"org/jetbrains/annotations/23.0.0",
-	"org/jetbrains/kotlin/kotlin-compiler-embeddable/2.2.0",
-	"org/jetbrains/kotlin/kotlin-daemon-embeddable/2.2.0",
-	"org/jetbrains/kotlin/kotlin-script-runtime/2.2.0",
-	"org/jetbrains/kotlin/kotlin-stdlib/2.2.0",
+	"org/jetbrains/kotlin/kotlin-compiler-embeddable/2.3.20",
+	"org/jetbrains/kotlin/kotlin-daemon-embeddable/2.3.20",
+	"org/jetbrains/kotlin/kotlin-reflect/1.6.10",
+	"org/jetbrains/kotlin/kotlin-script-runtime/2.3.20",
+	"org/jetbrains/kotlin/kotlin-stdlib/2.3.20",
+	"org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.0",
+	"org/jspecify/jspecify/1.0.0",
+	"org/jspecify/jspecify/1.0.1",
 }
 
 // SeedPackages copies into s the Maven directories pkgs (FormatterPackages, say) from the real

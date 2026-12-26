@@ -21,7 +21,7 @@ public final class ScalaResolver {
     public static final String FLOOR_VERSION = "3.0";
 
     /** jk's bundled default Scala 3 version. Never below {@link #FLOOR_VERSION}. */
-    public static final String DEFAULT_VERSION = "3.8.4";
+    public static final String DEFAULT_VERSION = "3.10.1";
 
     public static final String COMPILER_MODULE = "org.scala-lang:scala3-compiler_3";
 

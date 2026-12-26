@@ -195,9 +195,9 @@ public final class PomExporter {
 
     // Plugin coordinates baked into exported POMs — bump as upstreams release.
     private static final String TOOLCHAINS_PLUGIN = "4.5.0"; // org.mvnsearch:toolchains-maven-plugin (foojay)
-    private static final String SHADE_PLUGIN = "3.6.0"; // org.apache.maven.plugins:maven-shade-plugin
-    private static final String NATIVE_PLUGIN = "0.10.3"; // org.graalvm.buildtools:native-maven-plugin
-    private static final String JAR_PLUGIN = "3.4.1"; // org.apache.maven.plugins:maven-jar-plugin
+    private static final String SHADE_PLUGIN = "3.6.2"; // org.apache.maven.plugins:maven-shade-plugin
+    private static final String NATIVE_PLUGIN = "1.1.21"; // org.graalvm.buildtools:native-maven-plugin
+    private static final String JAR_PLUGIN = "3.5.1"; // org.apache.maven.plugins:maven-jar-plugin
     private static final String COMPILER_PLUGIN = "3.16.0"; // org.apache.maven.plugins:maven-compiler-plugin
 
     private static void appendBuild(

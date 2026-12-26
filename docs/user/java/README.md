@@ -24,7 +24,7 @@ version = 25
 group = "com.example"
 
 [java.dependencies]
-commons-lang3 = "3.21.0"
+commons-lang3 = "3.22.0"
 
 [java.test-dependencies]
 junit-jupiter = "6.1.3"
@@ -144,7 +144,7 @@ Quarkus POM writes it):
 
 ```toml
 [java.quarkus]
-version = "3.40.1.1"   # the platform BOM: io.quarkus extensions below are versionless
+version = "3.40.2.1"   # the platform BOM: io.quarkus extensions below are versionless
 # package = "uber-jar" # one runner jar instead of the fast-jar tree (untested)
 ```
 
@@ -205,13 +205,13 @@ JavaFX application, which would start it without the module path.
 
 ```toml
 [java]
-groovy = "5.1.3"
+groovy = "5.1.4"
 
 [java.application]
 main = "com.example.Application"
 
 [java.grails]
-version = "8.0.0"   # the Apache grails-bom release: org.apache.grails dependencies are versionless
+version = "8.1.1"   # the Apache grails-bom release: org.apache.grails dependencies are versionless
 
 [java.dependencies]
 grails-core     = { group = "org.apache.grails", name = "grails-core" }

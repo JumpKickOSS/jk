@@ -27,6 +27,12 @@ class KotlinResolverTest {
         }
     }
 
+    @Test
+    void the_default_is_never_below_the_floor() {
+        assertThat(KotlinResolver.DEFAULT_VERSION).isEqualTo("2.5.0");
+        assertThat(KotlinResolver.belowFloor(KotlinResolver.DEFAULT_VERSION)).isFalse();
+    }
+
     /**
      * A pre-release of the floor sorts below it. {@code 2.4.0-RC2} carries the {@code @file:Import}
      * bug the floor exists to exclude, so it compiles with the floor too.

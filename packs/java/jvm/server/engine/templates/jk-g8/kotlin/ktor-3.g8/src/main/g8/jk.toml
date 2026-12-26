@@ -4,24 +4,24 @@ version = "0.1.0"
 [java]
 group = "$organization$"
 version = $java$
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 
 [java.application]
 main = "$package$.MainKt"
 
 [java.dependencies]
-ktor-server-core = "3.6.0"
-ktor-server-netty = "3.6.0"
-ktor-server-content-negotiation = "3.6.0"
-ktor-serialization-jackson = "3.6.0"
+ktor-server-core = "3.6.3"
+ktor-server-netty = "3.6.3"
+ktor-server-content-negotiation = "3.6.3"
+ktor-serialization-jackson = "3.6.3"
 koin-ktor = "4.2.2"
-exposed-core = "1.6.0"
-exposed-jdbc = "1.6.0"
-h2 = "2.5.252"
-logback-classic = "1.6.5"
+exposed-core = "1.6.2"
+exposed-jdbc = "1.6.2"
+h2 = "2.6.260"
+logback-classic = "1.6.10"
 
 [java.test-dependencies]
-ktor-server-test-host = "3.6.0"
+ktor-server-test-host = "3.6.3"
 junit-jupiter = "6.1.3"
 
 # `jk image`: the default base, a JRE of this project's `java`, and a JEP 514 AOT cache trained

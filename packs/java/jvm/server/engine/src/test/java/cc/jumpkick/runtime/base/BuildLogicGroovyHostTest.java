@@ -87,10 +87,10 @@ class BuildLogicGroovyHostTest {
         Path source = tmp.resolve("download");
         Files.writeString(source, "not-the-pinned-bytes");
         Path cache = Files.createDirectories(tmp.resolve("tool-cache"));
-        Path out = cache.resolve("groovy-5.0.4.jar");
+        Path out = cache.resolve("groovy-5.1.5.jar");
         assertThatThrownBy(() -> BuildLogicGroovyHost.publish(source, out, "ab".repeat(32)))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("groovy-5.0.4.jar")
+                .hasMessageContaining("groovy-5.1.5.jar")
                 .hasMessageContaining(cache.toString());
         assertThat(out).doesNotExist();
         try (var listing = Files.list(cache)) {

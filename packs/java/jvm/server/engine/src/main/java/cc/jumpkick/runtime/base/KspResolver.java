@@ -31,7 +31,7 @@ public final class KspResolver {
     public static final String KSP_MAIN = "com.google.devtools.ksp.cmdline.KSPJvmMain";
 
     /** jk's KSP2 release: a standalone version, independent of the Kotlin compiler's. */
-    public static final String DEFAULT_VERSION = "2.3.12";
+    public static final String DEFAULT_VERSION = "2.3.16";
 
     private KspResolver() {}
 

@@ -4,8 +4,8 @@
 # formatting). Everything slower runs once a day and on request, and never blocks a push: the
 # checks on macOS and Windows, the end-to-end suite on all three, the unit tests without -short,
 # the Java pack's Go suites and its own Java suite, the Maven tests on macOS and Windows, the
-# plugin batteries, the slow and network-gated tests, the self-host build and the performance
-# gate. Run any of it on a workstation with the scripts in scripts/ci (scripts/ci/gate.sh runs the
+# plugin batteries, the slow and network-gated tests, the known vulnerabilities, the self-host build
+# and the performance gate. Run any of it on a workstation with the scripts in scripts/ci (scripts/ci/gate.sh runs the
 # merge gate's stages, the same ones these jobs run, and with --tier batch the batch of merges'
 # run).
 #
@@ -482,6 +482,25 @@ jobs:
       - name: Unit tests without -short
         shell: bash
         run: scripts/ci/units.sh
+
+  # Known vulnerabilities the source calls (scripts/ci/vuln.sh), daily and not on a push: an advisory
+  # published since would fail a change that has nothing to do with it. release.yml checks the
+  # executables it built.
+  vulnerabilities:
+    name: known vulnerabilities (ubuntu)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Known vulnerabilities in the source
+        shell: bash
+        run: scripts/ci/vuln.sh
 
   # jk's plugins through jkd against their real frameworks (Quarkus, Spring Boot, Hibernate,
   # JavaFX, the lint tools, a third-party plugin, Grails, every TestJavaPlugin*), which come from

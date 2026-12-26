@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -194,7 +195,7 @@ final class LangCompile {
                 roots.append(roots.isEmpty() ? "" : ",").append(p.toAbsolutePath());
             args.add("-Xjava-source-roots=" + roots);
         }
-        Path ic = state == null ? null : incrementalDir(state, work, in.target(), spec, args);
+        Path ic = state == null ? null : incrementalDir(state, work, in, spec, args);
         KotlincRequest req = new KotlincRequest(
                 sources,
                 in.classpath(),
@@ -236,14 +237,15 @@ final class LangCompile {
 
     /**
      * The incremental directory for this configuration in {@code state}: valid only for the
-     * configuration that wrote it, so
-     * another configuration's directory goes, and with it the classes it compiled.
+     * configuration and the compiler that wrote it (another Kotlin version cannot read it), so
+     * another's directory goes, and with it the classes it compiled.
      */
-    private static Path incrementalDir(Path state, Path work, int target, Map<String, Object> spec, List<String> args)
+    private static Path incrementalDir(Path state, Path work, Request in, Map<String, Object> spec, List<String> args)
             throws IOException {
-        String config = Hashing.sha256Hex(target + "|" + J.str(spec, "moduleName", "") + "|"
-                        + String.join(",", args) + "|" + J.str(spec, "javaHome", "") + "|"
-                        + MiniJson.write(new ArrayList<Object>(J.maps(spec, "plugins"))))
+        String config = Hashing.sha256Hex(
+                        in.target() + "|" + jarNames(in.closure()) + "|" + J.str(spec, "moduleName", "") + "|"
+                                + String.join(",", args) + "|" + J.str(spec, "javaHome", "") + "|"
+                                + MiniJson.write(new ArrayList<Object>(J.maps(spec, "plugins"))))
                 .substring(0, 12);
         Path ic = state.resolve("ic-" + config);
         for (Path d : PathUtil.childDirectories(state)) {
@@ -255,6 +257,11 @@ final class LangCompile {
             }
         }
         return ic;
+    }
+
+    /** The names of a compiler's jars, its version in them. */
+    private static String jarNames(List<Path> closure) {
+        return closure.stream().map(p -> p.getFileName().toString()).collect(Collectors.joining(","));
     }
 
     /** groovyc through jk's Groovy compiler plugin: a full joint compile into a clean tree (Groovy keeps no state). */

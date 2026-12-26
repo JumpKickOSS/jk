@@ -258,13 +258,13 @@ func TestJavaRootRepositoryServesTools(t *testing.T) {
 			func(*claims) string { return "[java]\ngroovy = \"6.0.0\"\n" },
 			map[string]string{"src/main/groovy/lib/A.groovy": "package lib\n\nclass A {}\n"}, []string{"build", "-S"}, nil, false},
 		{"ksp", []string{"com.google.devtools.ksp"}, func(c *claims) {
-			c.module("com.google.devtools.ksp", "symbol-processing-aa-embeddable", "2.3.12")
+			c.module("com.google.devtools.ksp", "symbol-processing-aa-embeddable", "2.3.16")
 			for _, a := range []string{"kotlin-build-tools-impl", "kotlin-compiler-embeddable"} {
-				fixtureModule(c.t, c.public.dir, "org.jetbrains.kotlin", a, "2.4.21", nil, nil)
+				fixtureModule(c.t, c.public.dir, "org.jetbrains.kotlin", a, "2.5.0", nil, nil)
 			}
 			fixtureModule(c.t, c.public.dir, "com.open", "proc", "1.0", nil, nil)
 		}, func(*claims) string {
-			return "[java]\nkotlin = \"2.4.21\"\n\n[java.processor-dependencies]\nproc = \"com.open:proc:1.0\"\n"
+			return "[java]\nkotlin = \"2.5.0\"\n\n[java.processor-dependencies]\nproc = \"com.open:proc:1.0\"\n"
 		}, map[string]string{"src/main/kotlin/lib/A.kt": "package lib\n\nclass A\n"}, []string{"build", "-S"}, nil, false},
 		{"plugin tool", []string{"org.antlr"}, func(c *claims) {
 			c.module("org.antlr", "antlr4", "4.13.2")
@@ -281,7 +281,7 @@ func TestJavaRootRepositoryServesTools(t *testing.T) {
 			"src/main/java/lib/Main.java":     libMain,
 			"src/test/java/lib/MainTest.java": "package lib;\n\nclass MainTest {\n    @org.junit.jupiter.api.Test\n    void runs() {}\n}\n",
 		}, []string{"test", "-T"}, nil, true},
-		{"minifier", []string{"com.android.tools"}, func(c *claims) { c.module("com.android.tools", "r8", "9.5.28") },
+		{"minifier", []string{"com.android.tools"}, func(c *claims) { c.module("com.android.tools", "r8", "9.6.3") },
 			func(*claims) string { return "[java.application]\nmain = \"lib.Main\"\n" },
 			map[string]string{"src/main/java/lib/Main.java": libMain}, []string{"assemble", "--fat", "--minified"}, nil, true},
 		{"formatter", []string{"com.palantir.javaformat"}, func(*claims) {},

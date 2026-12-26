@@ -29,6 +29,12 @@ class ClasspathSnapshotTest {
     /** Every entry the worker asked to have snapshotted, in order; each call writes the file. */
     private static final class RecordingSnapshotter implements KotlinCompiler.Snapshotter {
         final List<Path> requested = new ArrayList<>();
+        String version = "2.5.0";
+
+        @Override
+        public String version() {
+            return version;
+        }
 
         @Override
         public void snapshot(Path entry, Path out) throws IOException {
@@ -127,17 +133,46 @@ class ClasspathSnapshotTest {
     }
 
     @Test
+    void another_kotlin_version_reads_none_of_this_ones_snapshots(@TempDir Path tmp) throws Exception {
+        Path jar = write(tmp.resolve("lib.jar"), "jar");
+        Path snapshots = tmp.resolve("snapshots");
+        RecordingSnapshotter snapshotter = new RecordingSnapshotter();
+
+        snapshotter.version = "2.4.21";
+        List<Path> older = KotlinCompiler.snapshotClasspath(List.of(jar.toFile()), snapshots, snapshotter);
+        snapshotter.version = "2.5.0";
+        List<Path> newer = KotlinCompiler.snapshotClasspath(List.of(jar.toFile()), snapshots, snapshotter);
+        snapshotter.version = "2.4.21";
+        List<Path> back = KotlinCompiler.snapshotClasspath(List.of(jar.toFile()), snapshots, snapshotter);
+
+        assertThat(newer)
+                .as("the format is each version's own: 2.5.0 dies on a snapshot of 2.4.21")
+                .doesNotContainAnyElementsOf(older);
+        assertThat(snapshotter.requested).containsExactly(jar, jar);
+        assertThat(back).as("and neither takes the other's away").isEqualTo(older);
+        assertThat(older.getFirst()).isRegularFile();
+    }
+
+    @Test
     void a_missing_entry_is_skipped_and_a_failing_snapshot_degrades_to_none(@TempDir Path tmp) throws Exception {
         Path present = write(tmp.resolve("present.jar"), "jar");
         File absent = tmp.resolve("absent.jar").toFile();
         RecordingSnapshotter snapshotter = new RecordingSnapshotter();
+        KotlinCompiler.Snapshotter broken = new KotlinCompiler.Snapshotter() {
+            @Override
+            public String version() {
+                return "2.5.0";
+            }
+
+            @Override
+            public void snapshot(Path entry, Path out) throws IOException {
+                throw new IOException("boom");
+            }
+        };
 
         List<Path> out = KotlinCompiler.snapshotClasspath(
                 List.of(absent, present.toFile()), tmp.resolve("snapshots"), snapshotter);
-        List<Path> failed =
-                KotlinCompiler.snapshotClasspath(List.of(present.toFile()), tmp.resolve("other"), (e, o) -> {
-                    throw new IOException("boom");
-                });
+        List<Path> failed = KotlinCompiler.snapshotClasspath(List.of(present.toFile()), tmp.resolve("other"), broken);
 
         assertThat(out).hasSize(1);
         assertThat(snapshotter.requested).containsExactly(present);

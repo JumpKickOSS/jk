@@ -6,17 +6,18 @@ jk-plugin-sdk.workspace = true
 
 # The bootstrap BOM holds every io.quarkus:quarkus-bootstrap-* and org.apache.maven.resolver row
 # the provided closure below reaches on one line; its rows are scoped to this member alone.
+# The latest of the 3.x line: Quarkus 4 is out, and moving the plugin to its bootstrap is work of its own.
 [java.platform-dependencies]
-quarkus-bootstrap-bom = { group = "io.quarkus", version = "3.40.1.1" }
+quarkus-bootstrap-bom = { group = "io.quarkus", version = "3.40.2.1" }
 
 [java.provided-dependencies]
-quarkus-bootstrap-core = "3.40.1.1"
-quarkus-bootstrap-maven-resolver = "3.40.1.1"
-quarkus-bootstrap-app-model = "3.40.1.1"
+quarkus-bootstrap-core = "3.40.2.1"
+quarkus-bootstrap-maven-resolver = "3.40.2.1"
+quarkus-bootstrap-app-model = "3.40.2.1"
 
 [java.processor-dependencies]
-error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
-nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
+error_prone_core = { group = "com.google.errorprone", version = "2.54.0" }
+nullaway = { group = "com.uber.nullaway", version = "0.14.4" }
 
 # Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
 # checks it at error severity, with the same flags in every enforced module so the block is one

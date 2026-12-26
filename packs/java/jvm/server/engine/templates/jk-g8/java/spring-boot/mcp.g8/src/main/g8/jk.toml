@@ -9,7 +9,7 @@ version = $java$
 main = "$package$.Application"
 
 [java.spring-boot]
-version = "4.1.1"
+version = "4.2.1"
 
 # `git.properties` and Boot's `META-INF/build-info.properties` in the jar: the commit, branch and
 # version the build came from.
@@ -17,7 +17,7 @@ version = "4.1.1"
 
 [java.dependencies]
 starter-webmvc = "org.springframework.boot:spring-boot-starter-webmvc"
-mcp-server = "org.springframework.ai:spring-ai-starter-mcp-server-webmvc:2.0.1"
+mcp-server = "org.springframework.ai:spring-ai-starter-mcp-server-webmvc:2.1.1"
 
 [java.test-dependencies]
 starter-test = "org.springframework.boot:spring-boot-starter-test"

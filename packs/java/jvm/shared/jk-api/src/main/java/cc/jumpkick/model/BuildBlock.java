@@ -671,7 +671,7 @@ public record BuildBlock(
         }
 
         /** The Dokka release a module gets when the table names none. */
-        public static final String DEFAULT_VERSION = "2.2.0";
+        public static final String DEFAULT_VERSION = "2.3.1";
 
         /** The table at its defaults: {@link #DEFAULT_VERSION}, javadoc format. */
         public static final Dokka DEFAULT =

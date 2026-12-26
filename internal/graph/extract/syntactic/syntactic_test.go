@@ -643,8 +643,8 @@ func bigJava(methods int) []byte {
 // about its limit of CPU, and within its runs' wall time however busy the
 // machine (maxParseRuns).
 func TestDeadline(t *testing.T) {
-	src := bigJava(3000)
-	deadline := 20 * time.Millisecond
+	src := bigJava(3000) // ~490 KB, ~70 ms to parse on a 2026 desktop core
+	deadline := 5 * time.Millisecond
 	o := Options{Deadline: deadline}
 	x := NewJava(o)
 	x.Extract("Warm.java", []byte("class W {}\n")) // load the grammar off the clock
@@ -727,13 +727,13 @@ func TestDeadlineFor(t *testing.T) {
 // A large file that parses slowly gets more time than a small one: with a
 // scaled deadline a file a fixed one cuts short completes.
 func TestDeadlineScalesWithSize(t *testing.T) {
-	src := bigJava(1000) // ~160 KB, ~90 ms to parse on a 2026 desktop core
+	src := bigJava(1000) // ~160 KB, ~25 ms to parse on a 2026 desktop core
 	for _, tt := range []struct {
 		o       Options
 		partial bool
 	}{
-		{Options{Deadline: 20 * time.Millisecond}, true},
-		{Options{Deadline: 20 * time.Millisecond, DeadlinePerKiB: time.Second}, false},
+		{Options{Deadline: 2 * time.Millisecond}, true},
+		{Options{Deadline: 2 * time.Millisecond, DeadlinePerKiB: time.Second}, false},
 	} {
 		f, err := NewJava(tt.o).Extract("big/Big.java", src)
 		if err != nil {
@@ -746,21 +746,20 @@ func TestDeadlineScalesWithSize(t *testing.T) {
 }
 
 // A tree with a syntax error is partial, as a Go file with one is: error recovery can swallow
-// declarations whole, and a tree whose root stops short of the source (gotreesitter's Truncated,
-// which ParseStoppedEarly does not count) loses everything after it. Both fixtures are a body
+// declarations whole. Both fixtures are a body
 // edit of A that leaves run(int)'s declaration in the text and out of the facts: unmarked, an
 // edited file's declarations other files' compiler facts name were gone, not unknown (JK-FZT5Y).
 func TestBrokenTreeIsPartial(t *testing.T) {
 	const head = "package p;\nclass A {\n  void run() {\n    while (i < s.length()) {\n"
 	const tail = "    }\n  }\n  void run(int n) {}\n}\n"
 	for _, tt := range []struct {
-		name, src          string
-		partial, truncated bool
-		runInt             bool // run(int) among the facts (run(+1) to this tier)
+		name, src string
+		partial   bool
+		runInt    bool // run(int) among the facts (run(+1) to this tier)
 	}{
-		{"valid", head + "      throw new E(dex, token, \"x\");\n" + tail, false, false, true},
-		{"members swallowed", head + "      throw new Ex, token, \"x\");\n" + tail, true, false, false},
-		{"truncated", head + "      throw new ParseExceptiondex, token, \"expected #RGB or #RRGGBB\");\n" + tail, true, true, false},
+		{"valid", head + "      throw new E(dex, token, \"x\");\n" + tail, false, true},
+		{"open block", head + "      if (token) {\n" + tail, true, false},
+		{"open string", head + "      String s = \"x;\n" + tail, true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			x := NewJava(Options{})
@@ -768,10 +767,10 @@ func TestBrokenTreeIsPartial(t *testing.T) {
 			if err != nil || tree == nil {
 				t.Fatalf("parse: %v", err)
 			}
-			truncated, stopped := tree.ParseRuntime().Truncated, tree.ParseStoppedEarly()
+			stopped := tree.ParseStoppedEarly()
 			tree.Release()
-			if truncated != tt.truncated || stopped {
-				t.Fatalf("the fixture no longer shows it: truncated %v (want %v), stopped early %v", truncated, tt.truncated, stopped)
+			if stopped {
+				t.Fatal("the fixture no longer shows it: the parse stopped early")
 			}
 			f, err := x.Extract("p/A.java", []byte(tt.src))
 			if err != nil {

@@ -35,9 +35,9 @@ import org.jspecify.annotations.Nullable;
 public final class GradleExporter {
 
     // Plugin versions baked into generated builds — bump as upstreams release.
-    private static final String FOOJAY = "0.9.0"; // org.gradle.toolchains.foojay-resolver-convention
-    private static final String SHADOW = "8.3.6"; // com.gradleup.shadow
-    private static final String NATIVE = "0.10.3"; // org.graalvm.buildtools.native
+    private static final String FOOJAY = "1.0.0"; // org.gradle.toolchains.foojay-resolver-convention
+    private static final String SHADOW = "9.6.1"; // com.gradleup.shadow
+    private static final String NATIVE = "1.1.21"; // org.graalvm.buildtools.native
 
     /**
      * {@code settings} = settings.gradle.kts; {@code buildFiles} maps a project-relative dir ("" =

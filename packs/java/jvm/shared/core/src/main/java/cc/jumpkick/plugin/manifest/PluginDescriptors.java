@@ -870,7 +870,7 @@ public final class PluginDescriptors {
     private static @Nullable Object defaultFor(TomlTable spec, PluginDescriptor.SchemaKey.Type type, String where) {
         if (!spec.contains("default")) return null;
         return switch (type) {
-            case STRING, COORDINATE -> spec.getString("default");
+            case STRING, COORDINATE -> Interpolation.pinnedDefault(spec.getString("default"));
             case BOOL -> spec.getBoolean("default");
             case INT -> spec.getLong("default");
             case STRING_LIST -> {
