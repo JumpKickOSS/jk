@@ -225,7 +225,7 @@ func TestJavaGroovyAndScalaMixed(t *testing.T) {
 	} {
 		t.Run(c.fixture, func(t *testing.T) {
 			if c.fixture == "langscalamix" {
-				needsCentral(t, "Scala 3.10.0's resolve lists scala3-interfaces' versions, a listing none of this machine's stores holds")
+				needsCentral(t, "Scala 3.10.1's resolve lists scala3-interfaces' versions, a listing none of this machine's stores holds")
 			}
 			dir := fixture(t, c.fixture)
 			r := e.jk(dir, "-O", "jsonl", "test")
