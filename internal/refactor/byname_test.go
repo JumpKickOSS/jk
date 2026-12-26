@@ -9,6 +9,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/templates"
+	"jumpkick.build/jk/internal/graph/textuse"
 )
 
 // template adds the template file p, read by the templates extractor, to tr.
@@ -204,8 +205,8 @@ func TestMentionIsNoSegment(t *testing.T) {
 			if got := len(prose) == 1; got != c.want {
 				t.Errorf("in a document: %d mentions, want %v", len(prose), c.want)
 			}
-			strs := stringUses([]byte(`"`+c.text+`"`), c.word, c.owner, c.owner == "", false, nil)
-			got := slices.ContainsFunc(strs, func(u stringUse) bool { return u.qualified || u.bare || c.owner == "" })
+			strs := textuse.InStrings([]byte(`"`+c.text+`"`), c.word, c.owner, c.owner == "", false, nil)
+			got := slices.ContainsFunc(strs, func(u textuse.Use) bool { return u.Qualified || u.Bare || c.owner == "" })
 			if got != c.want {
 				t.Errorf("in a string: %v, want %v", strs, c.want)
 			}
@@ -242,7 +243,7 @@ func TestMentionPathOfMovedFile(t *testing.T) {
 			if got := len(prose) == 1; got != c.want {
 				t.Errorf("in a document: %v, want %v", prose, c.want)
 			}
-			if got := len(stringUses([]byte(`"`+c.text+`"`), "Inventory", "", true, false, c.moved)) == 1; got != c.want {
+			if got := len(textuse.InStrings([]byte(`"`+c.text+`"`), "Inventory", "", true, false, c.moved)) == 1; got != c.want {
 				t.Errorf("in a string: %v, want %v", got, c.want)
 			}
 		})
@@ -270,47 +271,6 @@ func TestPropertyForm(t *testing.T) {
 	}
 	if _, _, ok := propertyForm(nil, "side", "getSide", "getEdge"); ok {
 		t.Error("no rules took a property form")
-	}
-}
-
-// How text writes a renamed name as a use where a string would: qualified as comments write it, or
-// called; a type's name as a word (bare) or qualified. Never inside a longer word, never another
-// type's member, and only qualified in a file declaring another declaration of the name.
-func TestStringUses(t *testing.T) {
-	cases := []struct {
-		name, body, word, qual string
-		isType, own            bool
-		want                   []string // offset; "q" qualified by its own type or package, "bare" a type's word alone
-	}{
-		{"qualified", `"Ledger.post"`, "post", "Ledger", false, false, []string{"8:q"}},
-		{"lower-case owner", `"ledger.post failed"`, "post", "Ledger", false, false, []string{"8:q"}},
-		{"called", `"post(%d) = %v"`, "post", "Ledger", false, false, []string{"1"}},
-		{"format verb before it", `"%s.post(1)"`, "post", "Ledger", false, false, nil},
-		{"the letters inside a longer word", `"postal posting repost"`, "post", "Ledger", false, false, nil},
-		{"another type's member", `"Journal.post(1)"`, "post", "Ledger", false, false, nil},
-		{"a value's member", `"inv.post(1)"`, "post", "Ledger", false, false, nil},
-		{"the name alone", `"post it"`, "post", "Ledger", false, false, nil},
-		{"a function called and qualified by its package", `"Reserve(1)", "shop.Reserve(2)", "other.Reserve(3)"`, "Reserve", "shop", false, false, []string{"1", "20:q"}},
-		{"a type as a word, called, qualified", `"an Inventory", "Inventory(1)", "shop.Inventory", "Inventorying"`, "Inventory", "", true, false, []string{"4:bare", "17", "38"}},
-		{"#name in its own file", `"#post"`, "post", "Ledger", false, true, []string{"2:q"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			var got []string
-			for _, u := range stringUses([]byte(c.body), c.word, c.qual, c.isType, c.own, nil) {
-				s := fmt.Sprint(u.at)
-				if u.qualified {
-					s += ":q"
-				}
-				if u.bare {
-					s += ":bare"
-				}
-				got = append(got, s)
-			}
-			if !slices.Equal(got, c.want) {
-				t.Errorf("got %v, want %v", got, c.want)
-			}
-		})
 	}
 }
 

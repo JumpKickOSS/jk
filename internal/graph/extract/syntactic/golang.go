@@ -113,6 +113,13 @@ type goWalker struct {
 	routeUndo   []routeBind
 	routeFrames []int
 	routeLit    *ast.FuncLit
+
+	// The functions that register a route they are given (goroutehelper.go), by a local
+	// variable's binding and by a declared function's key, and where the call being read
+	// through one writes the pattern (nil: where the router's own call does).
+	routeLocals map[*binding]*routeHelper
+	routeDecls  map[string]*routeHelper
+	routeAt     *graph.Span
 	// The clients the file imports (nil until asked), the base URLs client variables carry and
 	// the file's string constants (nil until asked; goclients.go).
 	clientSet   *goClient
@@ -1458,6 +1465,7 @@ func (g *goWalker) expr(e ast.Expr, rel string) {
 		g.clientCall(e)
 		g.wrapperCall(e)
 		g.passCall(e)
+		g.helperCall(e)
 		undo := g.routeCall(e)
 		switch fn := e.Fun.(type) {
 		case *ast.IndexExpr:
@@ -1725,6 +1733,7 @@ func (g *goWalker) literalPart(c ast.Expr, owner string) {
 }
 
 func (g *goWalker) shortVar(n *ast.AssignStmt) {
+	defer g.routeFuncs(n.Lhs, n.Rhs)
 	g.routeDefine(n.Lhs, n.Rhs)
 	g.clientVar(n.Lhs, n.Rhs)
 	urls := g.urlTexts(n.Lhs, n.Rhs)
@@ -1766,6 +1775,7 @@ func (g *goWalker) localValues(n *ast.GenDecl) {
 			for i, id := range spec.Names {
 				names[i] = id
 			}
+			defer g.routeFuncs(names, spec.Values)
 			urls = g.urlTexts(names, spec.Values)
 			defer g.setURLs(names, urls, true)
 		}

@@ -17,6 +17,10 @@ jkd keeps a graph of the workspace: declarations, references between them, files
 
 \* off the default MCP tool list; `skill(tool=…)` is its card and says how to run it.
 
+A type no code uses may still be named in a string (`Class.forName("shop.Inventory")`, a message):
+its usages list those places in the workspace's code, which nothing checks. Configuration files are
+not searched for them.
+
 A usages answer past its budget (2,000 tokens unless `--budget` / `token_budget` says) lists every
 file first, each with its count of sites and their lines while they fit, main sources before tests,
 then who uses it where while that fits; its first line says what was left out and the call that
@@ -236,10 +240,11 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   reads is copied too: its readers are found by the name the source writes and listed as
   `inferred`, so an answer about a constant Kotlin may read is not complete.
 - **Anchors**: routes come from OpenAPI documents and from the calls in code that register or
-  request them, but one registered or requested through a helper function can be missed; tables and
-  columns come only from SQL files (`packs/sql`), ports only from manifests, compose files and
-  container build files. JSON and bean properties are not extracted (`docs/plan.md`, Phase 4). A
-  field's or type's anchors are not shown in its usages.
+  request them, helper functions followed: a Go route helper in the file that calls it, a client's
+  wrapper across files. A Go helper another file declares, and one held in an object or passed as a
+  value, can be missed; tables and columns come only from SQL files (`packs/sql`), ports only from
+  manifests, compose files and container build files. JSON and bean properties are not extracted
+  (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown in its usages.
 - Affected tests for Java from exact facts and test-read records are not done; `build/affected`
   answers from the graph's impact.
 - Coverage is not by module: one Go file with type errors anywhere makes every Go answer not

@@ -1041,7 +1041,7 @@ async function extract(id, p) {
     const errs = builder.state && builder.state.semanticDiagnosticsPerFile;
     if (!(errs instanceof Map) || errs.size > 0) while (builder.getSemanticDiagnosticsOfNextAffectedFile(undefined, () => true));
     out.affectedMs += Date.now() - t0;
-    const maps = proj.vue ? new vue.Maps(c.ts, proj.vue.language) : undefined;
+    const maps = proj.vue ? new vue.Maps(c.ts, proj.vue.generated) : undefined;
     // The first pass of a host that has just started may take what jkd holds of the project's
     // first program (facts.cjs, seed).
     const first = proj.first && Object.assign({}, proj.first, { basis: rooted(proj.first.basis, p.root) });

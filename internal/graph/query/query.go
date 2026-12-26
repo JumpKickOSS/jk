@@ -26,6 +26,7 @@ import (
 	"unsafe"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/outline"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -524,6 +525,39 @@ func Warm(g *graph.Graph) bool {
 	computed := false
 	g.Memo(codeFilesKey, func() any { computed = true; return codeFiles(scanCodeFiles(g)) })
 	return computed
+}
+
+// Unchecked is g's code files that lack the exact facts a type checker here gives their language,
+// in id order: one that names a symbol of a language some exact file names a symbol of, or, naming
+// none, has such a file's extension, as an answer about those symbols counts them
+// ([graph.Coverage.Syntactic]); and one silent reports, of a member whose checker gave no file any
+// facts. Files no build compiles are not among them, nor are those of a language no checker here
+// reads (a source fixture of another language): what their parser read is all there is to have.
+func Unchecked(g *graph.Graph, silent func(path string) bool) []string {
+	files := codeFilesOf(g)
+	langs, exts := map[string]bool{}, map[string]bool{}
+	for _, f := range files {
+		if f.tier != graph.Exact {
+			continue
+		}
+		for _, s := range f.schemes {
+			langs[s] = true
+		}
+		exts[path.Ext(f.path)] = true
+	}
+	delete(langs, "local") // no language's: any file may have these two
+	delete(langs, outline.Scheme)
+	var out []string
+	for _, f := range files {
+		if f.tier == graph.Exact || g.NoBuild(f.path) {
+			continue
+		}
+		if silent(f.path) || slices.ContainsFunc(f.schemes, func(s string) bool { return langs[s] }) ||
+			exts[path.Ext(f.path)] && !slices.ContainsFunc(f.schemes, func(s string) bool { return s != "local" && s != outline.Scheme }) {
+			out = append(out, f.path)
+		}
+	}
+	return out
 }
 
 // codeFile is a code file node with its schemes, the packages of its declarations (own) and of
@@ -1029,6 +1063,17 @@ type UsagesResult struct {
 	// implementations are the declarations that override a target, as "Label file:line", by
 	// file.
 	implementations []string
+	// Strings are, for types no code uses, the strings of the code that name one (textuse.Usages
+	// finds them: a query reads no file); MoreStrings says there were more than it lists.
+	Strings     []StringUse
+	MoreStrings bool
+}
+
+// StringUse is a place in a string literal that names a declaration: reflection, configuration or
+// a message, which nothing checks.
+type StringUse struct {
+	Target, File string
+	Span         graph.Span
 }
 
 // anchorHist is an anchor's history as an answer shows it ([graph.Graph.AnchorHistory]).
@@ -1333,7 +1378,9 @@ func (r UsagesResult) Text(budget int) string {
 		lines = append(lines, l)
 	}
 	if len(r.Sites) == 0 {
-		if len(r.gaps.hidden) > 0 {
+		if len(r.Strings) > 0 {
+			lines = append(lines, r.stringLines()...)
+		} else if len(r.gaps.hidden) > 0 {
 			lines = append(lines, "No use found.")
 		} else {
 			lines = append(lines, "Nothing uses it.")
@@ -1519,6 +1566,28 @@ func (r UsagesResult) declaredLine() string {
 		s += fmt.Sprintf("; implemented by %d: %s", n, strings.Join(impl, ", "))
 	}
 	return s + "."
+}
+
+// stringLines are the answer's lines for types no code uses that strings name, by file.
+func (r UsagesResult) stringLines() []string {
+	n := count(len(r.Strings), "string")
+	if r.MoreStrings {
+		n = "more than " + n
+	}
+	verb := map[bool]string{true: "names", false: "name"}[len(r.Strings) == 1 && !r.MoreStrings]
+	lines := []string{"No code uses it, but " + n + " " + verb + " it (reflection, configuration or a message; nothing checks these):"}
+	for i := 0; i < len(r.Strings); {
+		f := r.Strings[i].File
+		var at []int
+		for ; i < len(r.Strings) && r.Strings[i].File == f; i++ {
+			if l := r.Strings[i].Span.Line(); !slices.Contains(at, l) {
+				at = append(at, l)
+			}
+		}
+		slices.Sort(at)
+		lines = append(lines, "  "+f+":"+joinLines(at))
+	}
+	return lines
 }
 
 // wireLines are the answer's lines about the targets' JSON names: each mirror with its

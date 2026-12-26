@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/textuse"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
@@ -198,7 +199,7 @@ func nameMentionsIn(p string, b []byte, sp []protocol.Spelling) []Candidate {
 			}
 			at, end := i+j, i+j+len(old)
 			i = at + 1
-			if at > 0 && (nameByte(b[at-1]) || b[at-1] == '.' || b[at-1] == '$' || b[at-1] >= 0x80) || end < len(b) && (nameByte(b[end]) || b[end] >= 0x80) ||
+			if at > 0 && (textuse.NameByte(b[at-1]) || b[at-1] == '.' || b[at-1] == '$' || b[at-1] >= 0x80) || end < len(b) && (textuse.NameByte(b[end]) || b[end] >= 0x80) ||
 				overlaps(taken, at, end) || overlaps(news, at, end) {
 				continue
 			}

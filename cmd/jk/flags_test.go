@@ -179,6 +179,26 @@ func TestCodeStatusNamesStoppedFiles(t *testing.T) {
 	}
 }
 
+// jk code status says why a workspace is exact beside files with only a parser's facts: a type
+// checker reads none of them.
+func TestCodeStatusExactBesideOtherFiles(t *testing.T) {
+	for _, c := range []struct {
+		syntactic int
+		want      string
+	}{{0, "Tier exact Member"}, {241, "Tier exact (no type checker reads the 241 syntactic only: "}} {
+		h := newHarness(t, nil)
+		h.d.answers = map[string]any{"graph/status": protocol.GraphStatusResult{Workspace: "/ws", State: "ready", Files: 2527, ExactFiles: 2032, SyntacticFiles: c.syntactic, Tier: "exact", Members: []protocol.GraphMemberStatus{{Member: ".", Exact: true}}}}
+		ws := t.TempDir()
+		h.c.getwd = func() (string, error) { return ws, nil }
+		if code := h.run("code", "status", "--no-ansi"); code != 0 {
+			t.Fatalf("exit %d: %s", code, h.err.String())
+		}
+		if out := strings.Join(strings.Fields(term.StripANSI(h.out.String())), " "); !strings.Contains(out, c.want) {
+			t.Errorf("%d syntactic: %s", c.syntactic, out)
+		}
+	}
+}
+
 // deepPath is an absolute path of three or more elements, with or without a drive letter.
 var deepPath = regexp.MustCompile("(?:[A-Za-z]:)?(?:[\\\\/][^\\s\\\\/:\"']+){3,}")
 

@@ -247,10 +247,11 @@ func firstLineOf(s string) string {
 	return s
 }
 
-// statusTier is the tier of the code files' facts, counted as an answer over all of them would be:
-// exact when every one has exact facts for its current content and no exact pass is pending, failed
-// or yet to land, syntactic when none has any, else mixed. The files only the outline tier reads
-// (a manifest, a page of prose) are no code and do not count.
+// statusTier is the tier of the code files' facts, counted as answers count them: exact when every
+// one a type checker here can read has its facts for its current content and no exact pass is
+// pending, failed or yet to land, syntactic when none has any, else mixed. A file that no build
+// compiles, or of a language no checker here reads, keeps no answer from being exact, and the
+// workspace neither; the files only the outline tier reads (a manifest, a page of prose) are no code.
 func statusTier(st graphsvc.Status) string {
 	exact, all := 0, true
 	for _, m := range st.Members {
@@ -262,7 +263,7 @@ func statusTier(st graphsvc.Status) string {
 	switch {
 	case exact == 0:
 		return "syntactic"
-	case all && exact >= st.Files-st.OutlineFiles:
+	case all && st.UncheckedFiles == 0:
 		return "exact"
 	}
 	return "mixed"

@@ -395,6 +395,9 @@ func (g *tsWalker) hoistName(name, n *ts.Node, ctr *graph.Symbol, d graph.Descri
 	}
 	if bd := g.local(name, n, kind, sub, g.parent, ""); bd != nil {
 		g.pre[name.StartByte()] = bd
+		if kind == graph.KindFunction {
+			g.wrapInner(bd, bd.name)
+		}
 	}
 }
 
@@ -426,6 +429,9 @@ func (g *tsWalker) hoistVars(s *ts.Node, ctr *graph.Symbol) {
 			if bd := g.local(id, d, kind, "", g.parent, typ); bd != nil {
 				bd.module = module
 				g.pre[id.StartByte()] = bd
+				if value != nil && id == name && isFunctionValue(g.typ(value)) {
+					g.wrapInner(bd, bd.name)
+				}
 			}
 		})
 	}
@@ -1577,6 +1583,7 @@ func (g *tsWalker) node(n *ts.Node, rel string) {
 		if name := g.name(n); name != nil {
 			if bd := g.pre[name.StartByte()]; bd != nil {
 				parent = bd.sym
+				g.an.wrap.next = g.an.wrap.inner[bd]
 			} else if bd := g.local(name, n, graph.KindFunction, "", g.parent, ""); bd != nil {
 				parent = bd.sym
 			}
@@ -1715,6 +1722,9 @@ func (g *tsWalker) localVars(n *ts.Node) {
 		ty := g.field(d, "type")
 		g.wrapVar(name, ty, value)
 		g.typeNode(ty, graph.RelTypeRef)
+		if value != nil && isFunctionValue(g.typ(value)) && g.typ(name) == "identifier" {
+			g.an.wrap.next = g.an.wrap.inner[g.pre[name.StartByte()]]
+		}
 		g.node(value, graph.RelRead)
 		g.patternDefaults(name)
 		typ := g.typeQual(ty)

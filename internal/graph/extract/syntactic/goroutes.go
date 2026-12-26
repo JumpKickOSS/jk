@@ -14,7 +14,8 @@ import (
 // package): net/http's Handle and HandleFunc ("GET /orders/{id}", a host dropped, a trailing '/'
 // a subtree), gorilla/mux's with .Methods(…), chi's Get/Post/… and Method, gin's and echo's
 // GET/POST/… and Handle/Add, fiber's Get/Post/…; a prefix from a Group or PathPrefix assigned to a
-// variable in the same file, or a chi Route closure. Not read: a pattern computed at run time. A
+// variable in the same file, or a chi Route closure; and one registered through a function of the file (goroutehelper.go). Not read: a pattern
+// computed at run time. A
 // router mounted under a prefix elsewhere is a mount (gomounts.go); clients are goclients.go's.
 
 // goRouter is a router package a file imports, by how its route calls are written.
@@ -274,7 +275,7 @@ func (g *goWalker) routeCall(e *ast.CallExpr) func() {
 			}
 		}
 		if r := serverRoute(method, g.prefixOf(sel.X), p); r != "" {
-			g.b.RouteOn(g.scopeOf(sel.X), g.from, r, graph.RelDefines, graph.Declared, g.span(lit.Pos()+1, lit.End()-1))
+			g.b.RouteOn(g.scopeOf(sel.X), g.from, r, graph.RelDefines, graph.Declared, g.patternSpan(lit))
 		}
 		return nil
 	case name == "Mount" && rs&goChi != 0:
@@ -335,6 +336,6 @@ func (g *goWalker) route(method, prefix, scope string, at ast.Expr) {
 		return
 	}
 	if r := serverRoute(method, prefix, p); r != "" {
-		g.b.RouteOn(scope, g.from, r, graph.RelDefines, graph.Declared, g.span(lit.Pos()+1, lit.End()-1))
+		g.b.RouteOn(scope, g.from, r, graph.RelDefines, graph.Declared, g.patternSpan(lit))
 	}
 }

@@ -2309,18 +2309,29 @@ func (st *wsState) status(w Workspace) Status {
 		}
 		byDir[d] = ms
 	}
+	gave := map[[2]string]bool{} // the member and pack of every exact fact
 	for p, rec := range st.files {
 		ms := byDir[w.exactMemberOf(p)]
 		if ms == nil {
 			continue
 		}
 		ms.Files++
+		exact := false
 		for _, ref := range rec.Exact {
 			if ref.Digest == rec.Digest {
-				ms.ExactFiles++
-				break
+				exact = true
+				gave[[2]string{ms.Dir, ref.Pack}] = true
 			}
 		}
+		if exact {
+			ms.ExactFiles++
+		}
+	}
+	if st.graph != nil {
+		s.UncheckedFiles = len(query.Unchecked(st.graph.WithNoBuild(st.noBuildSet()), func(p string) bool {
+			ms := byDir[w.exactMemberOf(p)]
+			return ms != nil && slices.ContainsFunc(ms.ExactPacks, func(pack string) bool { return !gave[[2]string{ms.Dir, pack}] })
+		}))
 	}
 	for _, ms := range byDir {
 		s.Members = append(s.Members, *ms)

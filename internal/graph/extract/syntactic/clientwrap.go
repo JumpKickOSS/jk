@@ -113,6 +113,7 @@ type wrapSink struct {
 	prefix      string // the URL's text before the parameter
 	method      string // the method a request through the client makes; "*" computed
 	methodParam int    // the parameter the method is, -1 none
+	absent      string // the method when the caller passes none ("" not known)
 	callee      string
 	args        []wrapArg // the callee's arguments
 	span        graph.Span
@@ -123,6 +124,24 @@ type wrapSink struct {
 type wrapArg struct {
 	method string
 	param  int
+	none   bool // options that name no method
+}
+
+// methodAt is the method a call names by its argument at place i, or its caller's parameter that
+// does (-1 none): absent when it passes none, "*" when it is computed.
+func methodAt(args []wrapArg, i int, absent string) (method string, param int) {
+	if absent == "" {
+		absent = "*"
+	}
+	switch {
+	case i >= len(args) || args[i].none:
+		return absent, -1
+	case args[i].method != "":
+		return args[i].method, -1
+	case args[i].param >= 0:
+		return "", args[i].param
+	}
+	return "*", -1
 }
 
 // wrapCall is a call of a wrapper (keyed callee) with a request's path.
@@ -140,6 +159,7 @@ type wrapped struct {
 	prefix      string
 	method      string
 	methodParam int
+	absent      string
 	under       string
 	span        graph.Span
 }
@@ -197,21 +217,13 @@ func (w *wrappers) resolve() map[string][]wrapped {
 			var ways []wrapped
 			switch {
 			case s.callee == "":
-				ways = []wrapped{{prefix: s.prefix, method: s.method, methodParam: s.methodParam, span: s.span}}
+				ways = []wrapped{{prefix: s.prefix, method: s.method, methodParam: s.methodParam, absent: s.absent, span: s.span}}
 			case w.inFile(s.callee):
 				for _, c := range out[s.callee] {
 					x := wrapped{prefix: c.prefix + s.prefix, method: c.method, methodParam: -1, under: c.under, span: s.span}
 					if c.methodParam >= 0 {
-						x.method = "*"
-						if c.methodParam < len(s.args) {
-							a := s.args[c.methodParam]
-							switch {
-							case a.method != "":
-								x.method = a.method
-							case a.param >= 0:
-								x.method, x.methodParam = "", a.param
-							}
-						}
+						x.absent = c.absent
+						x.method, x.methodParam = methodAt(s.args, c.methodParam, c.absent)
 					}
 					ways = append(ways, x)
 				}
@@ -293,9 +305,8 @@ func (w *wrappers) emit(b *graph.Builder) {
 				method = guess(c.args)
 			}
 			if x.methodParam >= 0 {
-				method = "*"
-				if x.methodParam < len(c.args) && c.args[x.methodParam].method != "" {
-					method = c.args[x.methodParam].method
+				if method, _ = methodAt(c.args, x.methodParam, x.absent); method == "" {
+					method = "*"
 				}
 			}
 			mention(method, joinRoute(p, c.path), x.under)

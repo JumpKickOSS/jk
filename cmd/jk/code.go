@@ -461,7 +461,11 @@ func (c *client) cmdCodeStatus(ctx context.Context, inv *args.Invocation) int {
 		}
 		row("Graph", strconv.Itoa(r.Nodes)+" nodes, "+strconv.Itoa(r.Edges)+" edges")
 		if r.Tier != "" {
-			row("Tier", r.Tier)
+			tier := r.Tier
+			if n := r.SyntacticFiles; tier == "exact" && n > 0 {
+				tier += " (no type checker reads the " + strconv.Itoa(n) + " syntactic only: no build compiles them, or no pack here checks their language)"
+			}
+			row("Tier", tier)
 		}
 		if r.IndexMs > 0 {
 			row("Indexed", historyDuration(r.IndexMs)+" "+ago(r.IndexedAt, c.clock()().UnixMilli()))

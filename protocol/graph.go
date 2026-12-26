@@ -28,6 +28,14 @@ type GraphSite struct {
 	Grade  string `json:"grade"` // bound, declared, inferred, ambiguous
 }
 
+// GraphStringUse is a place in a string literal that names a symbol.
+type GraphStringUse struct {
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Col    int    `json:"col"`
+	Target string `json:"target"` // the id of the symbol named
+}
+
 // GraphCoverage is how the files an answer depends on were read.
 type GraphCoverage struct {
 	Files     int `json:"files"`
@@ -115,8 +123,11 @@ type GraphUsagesResult struct {
 	Query   string        `json:"query"`
 	Targets []GraphSymbol `json:"targets,omitempty"`
 	Sites   []GraphSite   `json:"sites,omitempty"`
-	Closest []GraphSymbol `json:"closest,omitempty"`
-	Tally   GraphTally    `json:"tally"`
+	// Strings are, for types no code uses, the strings of the code that name one (at most 40):
+	// reflection, configuration or a message, which nothing checks.
+	Strings []GraphStringUse `json:"strings,omitempty"`
+	Closest []GraphSymbol    `json:"closest,omitempty"`
+	Tally   GraphTally       `json:"tally"`
 	// Verified counts the sites where a use is bound or declared; Unverified those matched by
 	// name only (inferred or ambiguous).
 	Verified   int           `json:"verified"`
@@ -299,9 +310,10 @@ type GraphStatusResult struct {
 	RefreshMs    int64               `json:"refreshMs,omitempty"`
 	SnapshotPath string              `json:"snapshotPath,omitempty"`
 	Note         string              `json:"note,omitempty"`
-	// Tier is what the code files' facts are now: exact when every one has a type checker's for its
-	// current content and no pass is pending or failed, syntactic when none has, else mixed; absent
-	// before the first index.
+	// Tier is what the code files' facts are now: exact when every one a type checker here reads
+	// has the checker's for its current content and no pass is pending or failed, syntactic when
+	// none has, else mixed; absent before the first index. SyntacticFiles beside exact are files no
+	// build compiles, or of a language no checker of the workspace reads.
 	Tier string `json:"tier,omitempty"`
 	// Active says the workspace is graph-active: a graph question, a refactoring or an agent's
 	// MCP session used its graph lately. Only then do builds refresh it and name what an edit
