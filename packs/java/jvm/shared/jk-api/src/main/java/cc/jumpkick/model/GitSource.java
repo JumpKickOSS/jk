@@ -15,7 +15,6 @@ public record GitSource(
         String originalUrl,
         GitRefSpec ref,
         @Nullable String path,
-        boolean submodules,
         boolean verifySignature,
         boolean shallow) {
 
@@ -28,29 +27,20 @@ public record GitSource(
 
     /** {@code shallow} defaults true for {@link GitRefSpec.Tag}; use the full ctor for URL-embedded tags. */
     public GitSource(
-            String canonicalUrl,
-            String originalUrl,
-            GitRefSpec ref,
-            @Nullable String path,
-            boolean submodules,
-            boolean verifySignature) {
-        this(canonicalUrl, originalUrl, ref, path, submodules, verifySignature, ref instanceof GitRefSpec.Tag);
+            String canonicalUrl, String originalUrl, GitRefSpec ref, @Nullable String path, boolean verifySignature) {
+        this(canonicalUrl, originalUrl, ref, path, verifySignature, ref instanceof GitRefSpec.Tag);
     }
 
-    /** Default options: submodules=true, verifySignature=false, no path. */
+    /** Default options: verifySignature=false, no path. */
     public static GitSource of(String canonicalUrl, String originalUrl, GitRefSpec ref) {
-        return new GitSource(canonicalUrl, originalUrl, ref, null, true, false);
+        return new GitSource(canonicalUrl, originalUrl, ref, null, false);
     }
 
     public GitSource withPath(@Nullable String path) {
-        return new GitSource(canonicalUrl, originalUrl, ref, path, submodules, verifySignature, shallow);
-    }
-
-    public GitSource withSubmodules(boolean submodules) {
-        return new GitSource(canonicalUrl, originalUrl, ref, path, submodules, verifySignature, shallow);
+        return new GitSource(canonicalUrl, originalUrl, ref, path, verifySignature, shallow);
     }
 
     public GitSource withVerifySignature(boolean verifySignature) {
-        return new GitSource(canonicalUrl, originalUrl, ref, path, submodules, verifySignature, shallow);
+        return new GitSource(canonicalUrl, originalUrl, ref, path, verifySignature, shallow);
     }
 }

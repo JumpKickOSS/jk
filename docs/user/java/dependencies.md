@@ -330,7 +330,8 @@ resolution, and its id would land in every lock row's `source`.
 - `jk update` is not tested end to end: the offline fixtures have no newer version, so the
   manifest-pin and update-list paths are untested (`docs/plan.md`, "The Java pack's reach").
 - A path or git dependency is a jk project; a Maven or Gradle build is not built from source
-  (`jk import` it first). Git submodules are not fetched, signatures not verified.
+  (`jk import` it first). Git submodules are not fetched (a warning names
+  each when the commit is pinned), signatures not verified (`verify-signed = true` is refused).
 - `jk repo login <id>` needs `--url` unless the id is a host. No `jk auth` (forge tokens), no
   `repo search` or `repo refresh`.
 - An import's pins are not raised against a solve.

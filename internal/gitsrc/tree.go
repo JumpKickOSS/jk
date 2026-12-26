@@ -307,6 +307,17 @@ type manifest struct {
 	Entries []manifestRow `json:"entries"`
 }
 
+// fetched is commit's tree, laid down at dir as m says.
+func (m *manifest) fetched(commit, dir string) Fetched {
+	f := Fetched{Commit: commit, Tree: m.Tree, Dir: dir}
+	for _, r := range m.Entries {
+		if r.Kind == "dir" {
+			f.Submodules = append(f.Submodules, r.Path)
+		}
+	}
+	return f
+}
+
 type manifestRow struct {
 	Path   string `json:"path"`
 	Kind   string `json:"kind"` // file, link, dir (a submodule's empty folder)

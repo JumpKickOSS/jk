@@ -50,7 +50,7 @@ class TomlTableReaderTest {
                 "[java.dependencies]|foo = { group = 'g', name = 'a', version = '1', optional = 'yes' }; java.dependencies.foo.optional must be true or false",
                 "[java.dependencies]|foo = { group = 'g', name = 'a', version = '1', classifier = 1 }; java.dependencies.foo.classifier must be a string",
                 "[java.dependencies]|foo = { group = 'g', name = 'a', version = 1 }; java.dependencies.foo.version must be a string",
-                "[java.dependencies]|foo = { git = 'https://x/y.git', submodules = 'no' }; java.dependencies.foo.submodules must be true or false",
+                "[java.dependencies]|foo = { git = 'https://x/y.git', verify-signed = 'no' }; java.dependencies.foo.verify-signed must be true or false",
                 "[java.native]|main = 1; [java.native].main must be a string",
                 "[java.resolve]|platform = 1; [java.resolve].platform must be a string",
                 "[java.application]|main = 1; [java.application].main must be a string",

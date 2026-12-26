@@ -476,7 +476,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			// A member builds a project outside the workspace from source: include it, and plan
 			// again with its members, the lock read for the workspace that holds them.
 			srcs := &sourceFetch{lock: ls.lock, update: freshen, names: req.Update, held: pe.HeldIncludes,
-				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources}
+				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources,
+				warn: func(s string) {
+					r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:submodules", Message: s})
+				}}
 			w2, err2 := p.include(ctx, e, w, pe.Includes, srcs)
 			if err2 == nil && w2 == w {
 				// Included already, yet asked for again: the pack found none of its members.

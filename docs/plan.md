@@ -4630,7 +4630,7 @@ update` resolves it again (`jk update <name>` that one); `jk lock` of every memb
 pins used. A pinned commit already fetched builds offline and with the repository gone; a tree id
 that differs from the pin's fails. Unlike a path include, a git include is not kept in the cached
 workspace: every job includes it again from the lock's pin, which is what lets `jk update` move it.
-Not done: submodules, `verify-signed` (refused), shallow fetches (the mirror holds every branch and
+Not done: submodules (a warning names each when the commit is pinned), `verify-signed` (refused), shallow fetches (the mirror holds every branch and
 tag), the fetch as a scheduled action with progress (it runs inline in planning, before the plan
 is shown). Tests: `TestJavaGitDependency` (e2e: a `file://` repository, pinned, kept on the moved
 branch, moved by `jk update`, frozen with the repository gone, a missing tag, the cache's tree

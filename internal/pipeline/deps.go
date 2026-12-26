@@ -52,7 +52,7 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 	// A git repository a member builds from is fetched at the lock's pin (or its reference's
 	// commit now, with none); nothing is written.
 	fetch := func(ctx context.Context, incs []protocol.Include) ([]protocol.Include, error) {
-		f := &sourceFetch{lock: ls.lock, offline: in.Offline, note: func(string) {}}
+		f := &sourceFetch{lock: ls.lock, offline: in.Offline, note: func(string) {}, warn: func(string) {}}
 		return f.fetch(ctx, p.gitStore(), incs)
 	}
 	plan, err := planWidening(ctx, mgr, w, &req, fetch, grow)
