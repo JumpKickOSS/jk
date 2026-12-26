@@ -423,7 +423,7 @@ func TestPackedTrees(t *testing.T) {
 }
 
 // Review K7: a jk:jsonl report is read as it is written (complete lines only), and its last line
-// without a newline counts once the writer is done.
+// without a newline counts once the writer is done. A line that is no record is said once.
 func TestReportTail(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "r.jsonl")
 	f, err := os.Create(p)
@@ -433,6 +433,7 @@ func TestReportTail(t *testing.T) {
 	defer f.Close()
 	var mu sync.Mutex
 	var got []string
+	badLines := 0
 	pa := &PlannedAction{Action: protocol.Action{Reports: []protocol.Report{{Output: "r", Format: protocol.ReportJSONL}}}}
 	tail := tailReports(pa, map[string]OutputInfo{"r": {Path: p, Kind: "file"}}, func(ev protocol.WorkerEvent) {
 		mu.Lock()
@@ -440,6 +441,8 @@ func TestReportTail(t *testing.T) {
 		switch {
 		case ev.Case != nil:
 			got = append(got, ev.Case.Test.Case)
+		case ev.Diagnostic != nil && ev.Diagnostic.Code == "core:report-line":
+			badLines++
 		case ev.Diagnostic != nil:
 			got = append(got, ev.Diagnostic.Message)
 		}
@@ -458,8 +461,8 @@ func TestReportTail(t *testing.T) {
 	}
 	_, _ = f.WriteString(` written"}}`)
 	tail.finish()
-	if strings.Join(got, ",") != "one,half written" || !tail.followed(p) {
-		t.Errorf("after finish: %v", got)
+	if strings.Join(got, ",") != "one,half written" || badLines != 1 || !tail.followed(p) {
+		t.Errorf("after finish: %v, %d warnings of a bad line, want 1", got, badLines)
 	}
 }
 
