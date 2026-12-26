@@ -63,6 +63,9 @@ type Request struct {
 	// Index serves the kind's catalog when its descriptor says fromPack (the pack's
 	// toolchain/catalog). Nil: such a kind has only its inline and URL entries.
 	Index PackIndex
+	// Digests asks for the catalog's digests in the selection's pin, for a caller that writes it
+	// down: an install that satisfies the request is otherwise chosen without the catalog.
+	Digests bool
 }
 
 // PackIndex reaches the pack that serves a kind's catalog (toolchain/catalog), in two steps.
@@ -108,17 +111,31 @@ func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 		return Selection{}, err
 	}
 	exact := r.Exact || req.Exact
-	cat, catErr := s.loadCatalog(ctx, d, r.Offline)
-	if d.Catalog.FromPack && r.Index != nil {
-		more, err := s.loadPackCatalog(ctx, d, r.Offline, r.Index)
-		cat.Entries = append(cat.Entries, more...)
-		if catErr == nil {
-			catErr = err
+	// The catalog may be a request to the network: read only when the answer needs it, which an
+	// install that satisfies a plain request does not.
+	var cat Catalog
+	var catErr error
+	read := false
+	catalog := func() {
+		if read {
+			return
+		}
+		read = true
+		cat, catErr = s.loadCatalog(ctx, d, r.Offline)
+		if d.Catalog.FromPack && r.Index != nil {
+			more, err := s.loadPackCatalog(ctx, d, r.Offline, r.Index)
+			cat.Entries = append(cat.Entries, more...)
+			if catErr == nil {
+				catErr = err
+			}
 		}
 	}
-
-	if req.Channel != "" && len(req.Any) == 0 && catErr == nil {
-		if line, ok := cat.ResolveChannel(req.Channel, s.platform, d.Level); ok {
+	if r.Digests {
+		catalog()
+	}
+	if req.Channel != "" && len(req.Any) == 0 {
+		catalog()
+		if line, ok := cat.ResolveChannel(req.Channel, s.platform, d.Level); catErr == nil && ok {
 			req = req.withLine(line)
 		}
 	}
@@ -146,6 +163,7 @@ func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 				return Selection{Installed: &inst, Pin: s.makePin(d, r, exact, inst.Vendor, inst.Version.String(), inst.Identity, &inst, cat, pin), Reason: reason + "pinned"}, nil
 			}
 		}
+		catalog()
 		e, ok := findEntry(cat, d, pin.Identity, s.platform)
 		if !ok {
 			return Selection{}, fmt.Errorf("toolchain: %s is pinned and neither installed nor in the catalog: %w", pin.Token(), ErrNotFound)
@@ -180,6 +198,7 @@ func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 		return Selection{Installed: &inst, Pin: s.makePin(d, r, exact, inst.Vendor, inst.Version.String(), inst.Identity, &inst, cat, pin), Reason: reason + why}, nil
 	}
 
+	catalog()
 	if catErr != nil && len(cat.Entries) == 0 {
 		return Selection{}, fmt.Errorf("toolchain: no installed %s satisfies %s, and the catalog is unavailable: %w", r.Kind, r.display(), catErr)
 	}

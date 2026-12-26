@@ -507,6 +507,7 @@ func (p *Pipeline) toolchainPin(ctx context.Context, in protocol.ToolchainsParam
 	if err != nil {
 		return res, err
 	}
+	req.Digests = true
 	sel, err := p.tools.Select(ctx, req)
 	if err != nil {
 		return res, toolchainErr(err)

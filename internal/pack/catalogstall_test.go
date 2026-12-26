@@ -14,15 +14,15 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// A group root's first build from an empty home (ticket JK-ZTP8N): every workspace's job warms
-// the kind's pack catalog beside its plan, and the binds of the plans read it. With room for
-// fewer hosts than workspaces, one warm-up asked the catalog of its own workspace's host, which
-// was not started and waited for a memory lease, while holding the kind's catalog lock; the other
-// workspaces' plans held their started hosts (a plan holds every host it calls) and waited on that
-// lock, so the hosts asked to yield never went idle and the lease was never granted. The ask of a
-// catalog must not hold its lock across a host start: here the plans' selects find the catalog
-// with their own running hosts, end, and let go of their hosts, and the warm-up's host then starts.
-func TestCatalogWarmUpsOfManyWorkspacesUnderASmallLeaseBudgetFinish(t *testing.T) {
+// A group root's first build from an empty home (ticket JK-ZTP8N): the workspaces' binds read the
+// kind's pack catalog. With room for fewer hosts than workspaces, one asked the catalog of its own
+// workspace's host, which was not started and waited for a memory lease, while holding the kind's
+// catalog lock; the other workspaces' plans held their started hosts (a plan holds every host it
+// calls) and waited on that lock, so the hosts asked to yield never went idle and the lease was
+// never granted. The ask of a catalog must not hold its lock across a host start: here the plans'
+// selects find the catalog with their own running hosts, end, and let go of their hosts, and the
+// waiting host then starts.
+func TestCatalogAsksOfManyWorkspacesUnderASmallLeaseBudgetFinish(t *testing.T) {
 	const hostBytes = 32 << 20 // the toy host's declared memory (ws.register)
 	for _, tc := range []struct {
 		name       string
@@ -77,15 +77,15 @@ func TestCatalogWarmUpsOfManyWorkspacesUnderASmallLeaseBudgetFinish(t *testing.T
 					t.Fatal(err)
 				}
 			}
-			// The warm-ups of the workspaces whose hosts have no room yet ask first.
+			// The binds of the workspaces whose hosts have no room yet ask first.
 			done := make(chan string, 2*tc.workspaces)
 			for i := 0; i < tc.workspaces-tc.room; i++ {
 				go func() {
-					err := tools.WarmPackCatalog(ctx, "toyrt", index(hosts[i]))
-					done <- fmt.Sprintf("warm-up %d: %v", i, err)
+					_, err := tools.Select(ctx, toolchain.Request{Kind: "toyrt", Requirement: "1", Index: index(hosts[i]), NoDiscover: true})
+					done <- fmt.Sprintf("bind %d: %v", i, err)
 				}()
 			}
-			waitUntil(t, "warm-up's host waiting for a lease", func() bool { return leases.Snapshot().Queued > 0 })
+			waitUntil(t, "bind's host waiting for a lease", func() bool { return leases.Snapshot().Queued > 0 })
 			// Then the plans holding hosts bind: a select that reads the pack's catalog, after which
 			// the plan ends and lets go of its host.
 			for i := tc.workspaces - tc.room; i < tc.workspaces; i++ {
@@ -109,7 +109,7 @@ func TestCatalogWarmUpsOfManyWorkspacesUnderASmallLeaseBudgetFinish(t *testing.T
 				case <-timeout:
 					logMu.Lock()
 					t.Fatalf("%s (the catalog lock held across a host start); ledger: %+v; log: %q",
-						hung("end of every warm-up and bind"), leases.Snapshot(), lines)
+						hung("end of every bind"), leases.Snapshot(), lines)
 				}
 			}
 		})
