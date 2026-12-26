@@ -24,6 +24,7 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InnerClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
@@ -33,13 +34,14 @@ import org.objectweb.asm.tree.MethodNode;
  */
 final class LangClasses implements AutoCloseable {
 
-    /** A class's shape, as far as ids and overrides need it. */
+    /** A class's shape, as far as ids, overrides and constants need it. */
     record Shape(
             String name,
             int access,
             @Nullable String superName,
             List<String> interfaces,
             List<MethodNode> methods,
+            List<FieldNode> fields,
             String[] origin) {}
 
     private final List<Path> dirs = new ArrayList<>();
@@ -150,7 +152,7 @@ final class LangClasses implements AutoCloseable {
         ClassNode cn = new ClassNode();
         new ClassReader(in).accept(cn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         learn(cn);
-        return new Shape(cn.name, cn.access, cn.superName, cn.interfaces, cn.methods, origin);
+        return new Shape(cn.name, cn.access, cn.superName, cn.interfaces, cn.methods, cn.fields, origin);
     }
 
     /** {outer, simple} when {@code name} is a nested class, {"" , ""} when local or anonymous, else null. */
