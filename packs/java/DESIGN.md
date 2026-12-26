@@ -192,7 +192,7 @@ The target (`Shipping.target`, jk's `PublishTarget.resolve`): `--repository`, el
 repository`: `central` (the Portal, `JK_CENTRAL_PORTAL_URL` moves it), a URL, or a `[java.repositories]`
 entry's `publish-url`, else its `url`. A snapshot needs `--allow-snapshot`; `[publish] skip = true`
 plans nothing; Central needs `sign` and a key. The pack's lib directory leaves out jk-sigstore's
-client (`lib-exclude` in `server/pack-host/jk.toml`): no keyless signing, no SBOM or provenance files.
+client (`lib-exclude` in `server/pack-host/jk.toml`): no keyless signing.
 
 What jk's build plugins, build-logic scripts and variants add (`Plugins`, `BuildLogic`, `VariantPick`):
 
@@ -504,7 +504,7 @@ refused (shared `[workspace.java.dependencies]` entries are not supported yet).
 
 ## Deferred
 
-`jk native` as a verb, the native image's reachability metadata and heap retries, Sigstore signing, SBOM and provenance files, `jk install --destination jk`; the
+`jk native` as a verb, the native image's reachability metadata and heap retries, Sigstore signing, `jk install --destination jk`; the
 `[java.intellij]` battery and jk's other batteries; `[java.test-processor-dependencies]` and
 `inherit = false`; `[workspace.java.dependencies]`; first-party worker jars handed to a module's tests;
 git, path and file dependencies; jk's other test suites by name; sibling test-jar and fixtures edges; credentials for a realm (jkd
