@@ -170,7 +170,7 @@ func TestReplayPackDescribePlan(t *testing.T) {
 	var events []protocol.PackEventParams
 	res, err := h.Resolve(ctx, protocol.ResolveParams{Mode: "lock", Members: []string{"lib"}},
 		func(e protocol.PackEventParams) { events = append(events, e) })
-	if err != nil || len(res.Packages) != 1 || len(events) != 2 || events[0].Token != "r4" {
+	if err != nil || len(res.Packages) != 1 || len(events) != 2 || events[0].Token != "r3" {
 		t.Fatalf("deps/resolve: %+v events %+v %v", res, events, err)
 	}
 	plan, err := h.PlanActions(ctx, protocol.PlanParams{

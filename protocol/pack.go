@@ -664,6 +664,8 @@ type DiscoverResult struct {
 type CatalogParams struct {
 	Kind     string   `json:"kind"`
 	Platform Platform `json:"platform"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // CatalogResult is the kind's downloadable builds in jkd's catalog format: every platform the pack
@@ -764,6 +766,8 @@ type MemberReadParams struct {
 	// Offline: the job asked for no network. A pack that fetches what reading a manifest needs
 	// (the Java pack's library registry) sends nothing, and jkd refuses its fetch/get meanwhile.
 	Offline bool `json:"offline,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // WorkspaceMember is one member of the workspace as jkd knows it.
@@ -811,6 +815,8 @@ type ToolResolveParams struct {
 	// Dir is the client's working directory.
 	Dir     string `json:"dir,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // ToolResolveResult is the program a spec names. A pack that does not know the spec answers

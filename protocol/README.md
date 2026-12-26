@@ -207,7 +207,7 @@ a socket, as the `data` of an SSE frame (event name = `type`), and into the jour
   (`job-queued` or `job-started`) also carries the `origin`, which is how a caller with several
   submits in flight learns which job is its own. No event of a job follows its submit's response.
 - worker: `worker/execute` carries a jkd-chosen `exec` token; every `worker/event` carries it.
-- pack: a long request takes an optional `token`; `pack/event` carries it.
+- pack: a request takes a `token` of jkd's; `pack/event` and what the pack asks of jkd carry it.
 
 Cancelling the request (its context, hence `$/cancel`) cancels the work it started.
 
@@ -235,7 +235,11 @@ about a workspace names it in `root` (its absolute root directory): `member/read
 `creds/lookup`, `deps/*`, `ide/model`, `project/export`; `pack/describe` names none. A host keeps
 what it learns of a workspace under its root, since member ids repeat across workspaces. A
 `fetch/get` a host sends while serving such a request carries the request's `root`, and jkd
-answers it for that workspace (its pack's `creds/lookup` asked with that root).
+answers it for that workspace (its pack's `creds/lookup` asked with that root). A request that may
+make the pack ask jkd for something (a file, a login) carries a `token` of jkd's as well, and the
+asking names it: jkd answers for that request's workspace, with its job's environment and its offline
+setting. A token of no running request is refused, whatever root it comes with, and so is an asking
+that names neither while the host serves several workspaces.
 
 **Members.** A member is its workspace-relative directory with forward slashes; the root (or the
 only project) is `"."`, never `""`, so an omitted member is never confused with the root. Java's

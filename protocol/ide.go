@@ -52,6 +52,8 @@ type IdeModelParams struct {
 	Files map[string]string `json:"files,omitempty"`
 	// Toolchains are the members' bound toolchains (jkd → pack).
 	Toolchains []BoundToolchain `json:"toolchains,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // IdeModelResult is each serving pack's model.

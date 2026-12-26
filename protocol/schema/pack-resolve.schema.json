@@ -8,6 +8,10 @@
       "description": "member/read (jkd → pack, request).",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "root": {
           "type": "string",
           "minLength": 1,
@@ -223,6 +227,10 @@
       "description": "tool/resolve (client → jkd, and jkd → pack, request): a tool by what the user wrote (jkx <spec>, jk tool run <spec>), resolved to a program; jkd asks each pack that serves the method until one claims the spec.",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "spec": {
           "type": "string",
           "minLength": 1,

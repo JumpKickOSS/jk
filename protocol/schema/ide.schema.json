@@ -7,6 +7,10 @@
       "description": "ide/model (client → jkd with dir; jkd → pack with root, members, lock, files and toolchains).",
       "type": "object",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "dir": {
           "type": "string",
           "description": "Where the client stands (client → jkd)."

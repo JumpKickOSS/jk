@@ -38,7 +38,6 @@ func TestRegistryRequestsAreAnsweredForTheirJob(t *testing.T) {
 	off := &offlineCalls{}
 	defer off.serving("e1", callJob{env: map[string]string{"REPO_TOKEN": "made-up"}, by: second})()
 	defer off.serving("e2", callJob{by: second})()
-	defer off.begin("e2", true)()
 	mux := rpc.NewMux()
 	first.registryMethods("toy", off, &callWatches{}, func(token, _ string) (*Manager, error) {
 		if m := off.jobOf(token).by; m != nil {
@@ -63,8 +62,12 @@ func TestRegistryRequestsAreAnsweredForTheirJob(t *testing.T) {
 		{token: "e1", root: "/two", want: seen{"toy", "made-up"}},
 		{token: "", root: "/one", want: seen{"toy", ""}},
 		{token: "e2", offline: true},
+		{token: "", offline: true}, // it may be e2's
 	} {
 		got = map[string]seen{}
+		if c.token == "e2" {
+			defer off.begin("e2", true)()
+		}
 		for what, err := range map[string]error{
 			"get": call("fetch/get", protocol.FetchParams{URL: "https://r.example/a?k=made-up", Token: c.token}),
 			"put": call("fetch/put", protocol.PutParams{URL: "https://r.example/a?k=made-up", Token: c.token, Path: file}),
@@ -153,7 +156,7 @@ func TestHostAsksForALogin(t *testing.T) {
 			return "made-up", forge == "github" && host == "github.com" && JobEnvOf(ctx)["REPO_TOKEN"] == "made-up", nil
 		},
 	})
-	p.m = New(Config{})
+	p.users["/one"] = New(Config{})
 	defer p.off.serving("r1", callJob{env: map[string]string{"REPO_TOKEN": "made-up"}, by: p.users["/two"]})()
 	mux := rpc.NewMux()
 	p.loginMethods(mux)
@@ -165,7 +168,9 @@ func TestHostAsksForALogin(t *testing.T) {
 		{"creds/login", `{"realm":"corp","url":"https://r.example/m","token":"r1"}`, protocol.CredsLookupResult{Scheme: "basic", Username: "ci", Secret: "made-up"}, ""},
 		{"creds/login", `{"realm":"none","url":"https://r.example/m","token":"r1"}`, protocol.CredsLookupResult{}, ""},
 		{"creds/login", `{"realm":"open","url":"https://r.example/m","token":"r1"}`, protocol.CredsLookupResult{}, "readable by other users"},
-		{"creds/login", `{"realm":"corp","url":"https://r.example/m"}`, protocol.CredsLookupResult{}, ""},
+		{"creds/login", `{"realm":"corp","url":"https://r.example/m"}`, protocol.CredsLookupResult{}, "serves several"},
+		{"creds/login", `{"realm":"corp","url":"https://r.example/m","token":"r9","root":"/two"}`, protocol.CredsLookupResult{}, "is not running"},
+		{"creds/login", `{"realm":"corp","url":"https://r.example/m","root":"/three"}`, protocol.CredsLookupResult{}, "serves no workspace"},
 		{"creds/login", `{"realm":"corp","url":"https://r.example/m","token":"r9"}`, protocol.CredsLookupResult{}, "is not running"},
 		{"creds/forge", `{"forge":"github","host":"github.com","token":"r9"}`, protocol.CredsLookupResult{}, "is not running"},
 		{"creds/forge", `{"forge":"github","host":"github.com","token":"r1"}`, protocol.CredsLookupResult{Scheme: "bearer", Secret: "made-up"}, ""},

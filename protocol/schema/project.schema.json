@@ -7,6 +7,10 @@
       "type": "object",
       "description": "project/templates.",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "dir": {
           "type": "string",
           "description": "Where the client stands."
@@ -77,6 +81,10 @@
       "type": "object",
       "description": "project/new.",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "dir": {
           "type": "string",
           "description": "Where the client stands: a relative template path is read against it."
@@ -175,6 +183,10 @@
       "type": "object",
       "description": "project/lint.",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "dir": {
           "type": "string"
         },
@@ -216,6 +228,10 @@
       "type": "object",
       "description": "project/import.",
       "properties": {
+        "token": {
+          "type": "string",
+          "description": "Names the request in what the pack asks jkd while it answers (fetch/get, creds/login): jkd answers for this request's workspace and job, and refuses a token of no running request."
+        },
         "dir": {
           "type": "string"
         },

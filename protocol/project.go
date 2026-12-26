@@ -19,6 +19,8 @@ type TemplatesParams struct {
 	Lang string `json:"lang,omitempty"`
 	// Env is the asker's environment, as ImportParams.Env.
 	Env map[string]string `json:"env,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // TemplatesResult lists the templates, each with the pack that renders it.
@@ -66,6 +68,8 @@ type NewProjectParams struct {
 	Offline bool `json:"offline,omitempty"`
 	// Env is the asker's environment, as ImportParams.Env.
 	Env map[string]string `json:"env,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // NewProjectResult is what a create wrote (or, dry, would write).
@@ -93,6 +97,8 @@ type TemplateLintParams struct {
 	Paths []string `json:"paths,omitempty"`
 	// Env is the asker's environment, as ImportParams.Env.
 	Env map[string]string `json:"env,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // TemplateLintResult counts the templates checked and lists every failure.
@@ -120,6 +126,8 @@ type ImportParams struct {
 	// this request starts is found on a toolchain home it names and fetched from the release site it
 	// names, though jkd's own environment has neither. No pack is sent it.
 	Env map[string]string `json:"env,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // ImportResult is what an import did.

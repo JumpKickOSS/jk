@@ -39,6 +39,8 @@ type ExportParams struct {
 	Lock json.RawMessage `json:"lock,omitempty"`
 	// Env (client → jkd) is the asker's environment, as ImportParams.Env.
 	Env map[string]string `json:"env,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // ExportResult is what an export wrote (or, dry, would write).
