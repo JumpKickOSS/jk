@@ -28,18 +28,19 @@ import (
 // space separated (front icons: both); JK_E2E_INSTALL_ONLY=cold leaves each pair at the raw install
 // and jk's first one: with one pair of one shape, a check of about a minute. Elsewhere than on the
 // machine that built it, the test binary runs with JK_E2E_BIN, as scripts/ci/remote-windows.sh runs it.
+// =restore goes on to the no-op and the restore.
 //
 // JK_E2E_INSTALL_ONLY=bump measures instead what a lock that changes often costs: after a first
 // install, ten changes of one package each, npm run by jk each time ("jk bump", its phases, and the
 // bytes the store grew by).
 //
-// JK_E2E_INSTALL_BEFORE is a directory with another build's jk, measured in each pair too, its rows
-// named "before: ...", for a change's before and after alternated.
+// JK_E2E_INSTALL_BEFORE names directories with other builds' jk, separated as PATH is, each measured
+// in each pair too, its rows named for its directory, for a change's before and after alternated.
 //
 // JK_E2E_INSTALL_JK names another file of the binaries' directory to run as jk: a virus scanner
 // that leaves out a process by its name (jk.exe) then scans what jk opens, as it does for most people.
 //
-// Each pair, npm's half and jk's in turn first (with a build before: the three in rotation):
+// Each pair, npm's half and jk's in turn first (with other builds: all in rotation):
 //
 //	npm           npm ci, no node_modules
 //	npm again     npm ci over the tree it just wrote
@@ -90,12 +91,13 @@ func TestInstallCost(t *testing.T) {
 					name string
 					run  func()
 				}
-				halves := []half{{"jk", func() { jk(bin, "", only == "cold") }}}
+				halves := []half{{"jk", func() { jk(bin, "", only) }}}
 				if only != "bump" {
-					halves = append([]half{{"npm", func() { b.npmHalf(only == "cold") }}}, halves...)
+					halves = append([]half{{"npm", func() { b.npmHalf(only) }}}, halves...)
 				}
-				if before := os.Getenv("JK_E2E_INSTALL_BEFORE"); before != "" {
-					halves = append(halves, half{"before", func() { jk(before, "before: ", only == "cold") }})
+				for _, before := range filepath.SplitList(os.Getenv("JK_E2E_INSTALL_BEFORE")) {
+					name := filepath.Base(before)
+					halves = append(halves, half{name, func() { jk(before, name+": ", only) }})
 				}
 				var order []string
 				for i := range halves {
@@ -128,6 +130,7 @@ func (b *installBench) remove(dir string) {
 
 func (b *installBench) checkout(name string) (root, web string) {
 	root = filepath.Join(b.dir, name)
+	b.remove(root) // another build of this pair may have left its tree there
 	copyTree(b.t, b.project, root)
 	return root, filepath.Join(root, "web")
 }
@@ -153,11 +156,11 @@ func (b *installBench) runNpm(row string, e *env, web string) {
 	b.rows.add(row, r.wall)
 }
 
-func (b *installBench) npmHalf(onlyCold bool) {
+func (b *installBench) npmHalf(only string) {
 	e := b.env()
 	_, web := b.checkout("npm")
 	b.runNpm("npm", e, web)
-	if !onlyCold {
+	if only == "" {
 		b.runNpm("npm again", e, web)
 	}
 }
@@ -190,7 +193,7 @@ func (b *installBench) runJk(from, row string, e *env, root, status string) []st
 }
 
 // jkHalf measures the jk in the directory from, its rows named with prefix.
-func (b *installBench) jkHalf(from, prefix string, onlyCold bool) {
+func (b *installBench) jkHalf(from, prefix string, only string) {
 	e := b.env()
 	e.vars = append(e.vars, "JK_PHASES="+filepath.Join(b.dir, "phases"))
 	root, _ := b.checkout("jk")
@@ -198,7 +201,7 @@ func (b *installBench) jkHalf(from, prefix string, onlyCold bool) {
 	b.rows.figure(prefix+"jkd's peak after jk first, MiB", b.daemonPeak(from, e, root))
 	files, size := treeUsage(b.t, filepath.Join(e.home, "cache"))
 	b.rows.note(prefix+"store", fmt.Sprintf("%d files, %.1f MiB", files, float64(size)/(1<<20)))
-	if onlyCold {
+	if only == "cold" {
 		b.done(e)
 		return
 	}
@@ -206,6 +209,10 @@ func (b *installBench) jkHalf(from, prefix string, onlyCold bool) {
 	again, _ := b.checkout("jk2")
 	b.runJk(from, prefix+"jk restore", e, again, "cached")
 	b.rows.figure(prefix+"jkd's peak after jk restore, MiB", b.daemonPeak(from, e, root))
+	if only == "restore" {
+		b.done(e)
+		return
+	}
 	known, web := b.checkout("jk3")
 	for _, f := range []string{"package.json", "package-lock.json"} {
 		p := filepath.Join(web, f)
@@ -229,7 +236,7 @@ func (b *installBench) jkHalf(from, prefix string, onlyCold bool) {
 }
 
 // bumps is jkHalf for a lock that changes one package at a time.
-func (b *installBench) bumps(from, prefix string, _ bool) {
+func (b *installBench) bumps(from, prefix string, _ string) {
 	e := b.env()
 	e.vars = append(e.vars, "JK_PHASES="+filepath.Join(b.dir, "phases"))
 	root, web := b.checkout("jk")
