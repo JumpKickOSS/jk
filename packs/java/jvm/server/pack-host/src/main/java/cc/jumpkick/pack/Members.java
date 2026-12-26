@@ -22,6 +22,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -152,6 +154,48 @@ final class Members {
     }
 
     private final Map<String, Map<String, Object>> paramsById = new ConcurrentHashMap<>();
+
+    /**
+     * Drops what this holds of every member that is no longer in the workspace, and answers them:
+     * one that was removed or moved would still count as a sibling, take a published artifact of
+     * its name out of the others' graphs and lend them its repositories. The workspace is what the
+     * last reads of {@code ids}, the members a request is about, listed, with those members and the
+     * included ones they reach; nothing is dropped when none was read with a listing.
+     */
+    synchronized List<Member> forgetAbsent(Collection<String> ids) {
+        Set<String> keep = new LinkedHashSet<>(ids);
+        Set<Path> frontEnds = new LinkedHashSet<>();
+        boolean listed = false;
+        for (String id : ids) {
+            Map<String, Object> p = paramsById.getOrDefault(id, Map.of());
+            List<Map<String, Object>> workspace = J.maps(p, "workspace");
+            listed |= !workspace.isEmpty();
+            for (Map<String, Object> w : workspace) keep.add(J.str(w, "member", ""));
+            frontEnds.addAll(frontEndDirs(p));
+        }
+        if (!listed) return List.of();
+        // An included member is in no listing of the workspace's: it is kept while one kept builds on it.
+        ArrayDeque<String> reached = new ArrayDeque<>(keep);
+        while (!reached.isEmpty()) {
+            String id = reached.poll();
+            List<String> next = new ArrayList<>();
+            for (SourceDeps.Provider p : providers.getOrDefault(id, Map.of()).values()) next.add(p.member());
+            Member m = byId.get(id);
+            if (m != null && !SourceDeps.ownId(id).equals(id)) {
+                next.addAll(m.mainSiblings());
+                next.addAll(m.testSiblings());
+            }
+            for (String n : next) if (keep.add(n)) reached.add(n);
+        }
+        List<Member> gone =
+                byId.values().stream().filter(m -> !keep.contains(m.id())).toList();
+        for (Map<String, ?> held : List.of(byId, providers, answers, paramsById, reading))
+            held.keySet().retainAll(keep);
+        withSources.retainAll(keep);
+        frontEndDirs.retainAll(frontEnds);
+        frontEndDirs.addAll(frontEnds);
+        return gone;
+    }
 
     @Nullable
     Member get(String id) {
@@ -356,7 +400,6 @@ final class Members {
                         p.nodeSpec()));
     }
 
-    /** Every member read so far, by id. */
     /**
      * The coordinates included members stand in for in member {@code id}'s graph, by {@code
      * group:artifact}: every include of the build's, whichever member names it, since an include
@@ -456,8 +499,9 @@ final class Members {
         return out;
     }
 
+    /** Every member read, by id and in its order: what a plan makes of them is the same in every host. */
     Map<String, Member> all() {
-        return Map.copyOf(byId);
+        return Collections.unmodifiableMap(new TreeMap<>(byId));
     }
 
     /** The member, read again from its last member/read when this host has not read it (it restarted). */
@@ -568,13 +612,15 @@ final class Members {
     }
 
     /** The workspace's front-end members' directories, as {@code p} lists them. */
-    private void noteFrontEnds(Map<String, Object> p) {
+    private static List<Path> frontEndDirs(Map<String, Object> p) {
+        List<Path> out = new ArrayList<>();
         for (Map<String, Object> w : J.maps(p, "workspace")) {
             List<String> packs = J.strs(w, "packs");
             String wdir = J.str(w, "dir");
             if (wdir != null && !packs.isEmpty() && packs.getFirst().equals(FRONT_END_PACK))
-                frontEndDirs.add(Path.of(wdir).toAbsolutePath().normalize());
+                out.add(Path.of(wdir).toAbsolutePath().normalize());
         }
+        return out;
     }
 
     private Map<String, Object> readNow(String id, Map<String, Object> p, LibraryRegistry.Use registry) {
@@ -648,7 +694,7 @@ final class Members {
                                     "location",
                                     location(e, toml))));
         }
-        noteFrontEnds(p);
+        frontEndDirs.addAll(frontEndDirs(p));
         // Dependencies built from source (path, git, [java.includes]): an included member's become
         // workspace edges onto it; the others are asked for (includes) or refused.
         SourceDeps.Read sources = SourceDeps.apply(id, p, dir, local, build);

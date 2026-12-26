@@ -197,18 +197,14 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	a := &protocol.Action{
 		ID: m.id + ":gradle:" + name, Member: m.id, Kind: kind, Label: label, Stage: stage,
 		Toolchain: tok,
-		Inputs:    []protocol.Input{{Role: "source", Glob: "**", Exclude: exclude}, {Role: "env", Env: "GRADLE_OPTS"}},
+		Inputs:    append([]protocol.Input{{Role: "source", Glob: "**", Exclude: exclude}}, envInputs(env)...),
 		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 			value("command", strings.Join(args, " ")), value("gradle", tool.Identity()), value("platform", plat.OS+"/"+plat.Arch)}},
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: argv, Problems: problems}},
 		Cost: &protocol.Cost{Locks: []string{PackName + ":build:" + b.Root}},
 	}
 	// Settings outside the tree that change what Gradle builds or how: keyed by content.
-	for _, f := range settingsFiles(tool, env, plat) {
-		item := value(f.name, f.digest)
-		item.Personal = strings.HasPrefix(f.name, "user-") && f.digest != "absent" // it may hold a login
-		a.Key.Material = append(a.Key.Material, item)
-	}
+	a.Key.Material = append(a.Key.Material, settingsItems(tool, env, plat)...)
 	what := "Gradle " + tool.Version + " (" + tool.Exe + ")"
 	if tool.Wrapper {
 		what = "the Gradle wrapper (" + tool.Exe + ")"
@@ -506,28 +502,43 @@ func (ix testIndex) holding(filter string) []string {
 	return slices.Compact(out)
 }
 
-// settingsFile is a file outside the build whose content changes it: the person's
-// gradle.properties and init scripts, and the installed Gradle's own init scripts.
-type settingsFile struct{ name, digest string }
+// envInputs are the variables that change what Gradle builds: the launcher's, set or not, and each one
+// env holds that gives the build a project property.
+func envInputs(env map[string]string) []protocol.Input {
+	names := slices.Clone(launcherEnv)
+	for n := range env {
+		if strings.HasPrefix(n, projectEnv) {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	var in []protocol.Input
+	for _, n := range names {
+		in = append(in, protocol.Input{Role: "env", Env: n})
+	}
+	return in
+}
 
-func settingsFiles(t jvmtool.Tool, env map[string]string, plat protocol.Platform) []settingsFile {
+// settingsItems key the files outside the build whose content changes it: the person's
+// gradle.properties and init scripts, and the installed Gradle's own init scripts.
+func settingsItems(t jvmtool.Tool, env map[string]string, plat protocol.Platform) []protocol.KeyItem {
 	userHome := env["GRADLE_USER_HOME"]
 	if userHome == "" {
 		if h := jvmtool.UserHome(env, plat); h != "" {
 			userHome = filepath.Join(h, ".gradle")
 		}
 	}
-	var out []settingsFile
+	var items []protocol.KeyItem
 	if userHome != "" {
-		out = append(out, settingsFile{"user-gradle-properties", jvmtool.Digest(filepath.Join(userHome, "gradle.properties"))},
-			settingsFile{"user-init", jvmtool.Digest(filepath.Join(userHome, "init.gradle"))},
-			settingsFile{"user-init-kts", jvmtool.Digest(filepath.Join(userHome, "init.gradle.kts"))},
-			settingsFile{"user-init-d", dirDigest(filepath.Join(userHome, "init.d"))})
+		items = append(items, personal("user-gradle-properties", jvmtool.Digest(filepath.Join(userHome, "gradle.properties"))),
+			personal("user-init", jvmtool.Digest(filepath.Join(userHome, "init.gradle"))),
+			personal("user-init-kts", jvmtool.Digest(filepath.Join(userHome, "init.gradle.kts"))),
+			personal("user-init-d", dirDigest(filepath.Join(userHome, "init.d"))))
 	}
 	if t.Home != "" {
-		out = append(out, settingsFile{"gradle-init-d", dirDigest(filepath.Join(t.Home, "init.d"))})
+		items = append(items, value("gradle-init-d", dirDigest(filepath.Join(t.Home, "init.d"))))
 	}
-	return out
+	return items
 }
 
 // dirDigest is the digests of a directory's init scripts, by name: "absent" when it holds none.
@@ -545,3 +556,10 @@ func dirDigest(dir string) string {
 }
 
 func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
+
+// personal is value for a file of the person's own: when it is there it may hold a login.
+func personal(name, digest string) protocol.KeyItem {
+	item := value(name, digest)
+	item.Personal = digest != "absent"
+	return item
+}

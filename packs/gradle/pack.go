@@ -49,9 +49,15 @@ const ScanEnv = "JK_GRADLE_BUILD_SCAN"
 
 // PlanEnv is what the plan reads of the job's environment: where Gradle is (PATH, GRADLE_HOME,
 // SDKMAN_DIR, the home), the person's Gradle home (GRADLE_USER_HOME, whose gradle.properties and
-// init scripts are keyed), the variable Gradle's launcher reads into every build (GRADLE_OPTS,
-// keyed) and the build scan opt-in.
-var PlanEnv = []string{"PATH", "GRADLE_HOME", "SDKMAN_DIR", "HOME", "USERPROFILE", "GRADLE_USER_HOME", "GRADLE_OPTS", ScanEnv}
+// init scripts are keyed), the variables Gradle's launcher reads into every build (launcherEnv) and
+// those Gradle takes a project property from (projectEnv), all keyed, and the build scan opt-in.
+var PlanEnv = append([]string{"PATH", "GRADLE_HOME", "SDKMAN_DIR", "HOME", "USERPROFILE", "GRADLE_USER_HOME", projectEnv + "*", ScanEnv}, launcherEnv...)
+
+// launcherEnv are the variables gradlew and gradle hand the JVM that runs the build.
+var launcherEnv = []string{"GRADLE_OPTS", "JAVA_OPTS"}
+
+// projectEnv begins the name of a variable whose value is the project property the rest names.
+const projectEnv = "ORG_GRADLE_PROJECT_"
 
 // Options configure the pack.
 type Options struct {

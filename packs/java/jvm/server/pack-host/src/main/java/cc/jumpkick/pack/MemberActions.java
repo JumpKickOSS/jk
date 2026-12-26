@@ -15,7 +15,6 @@ import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
 import cc.jumpkick.model.ReleaseSources;
-import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.run.TaskNames;
@@ -88,6 +87,9 @@ final class MemberActions {
 
     /** What the member's plugin steps hand every test JVM ({@link Plugins#ROLE_TEST_JVM_ARGS} inputs). */
     final List<Object> testJvmInputs = new ArrayList<>();
+
+    /** The tools of the steps those inputs come from. */
+    StepJvmArgs.Tools testJvmTools = new StepJvmArgs.Tools();
 
     /** Whether a plugin step asks for the member's tests in one JVM (Quarkus's test application). */
     boolean oneTestJvm;
@@ -277,9 +279,6 @@ final class MemberActions {
         }
         Planner.addPackages(ins, r.compileMain(), "classpath");
         Planner.addPackages(ins, r.processors(), "processorpath");
-        for (Planner.SiblingOutput s : seams.graph().siblings(m, Set.of(Scope.PROCESSOR), false)) {
-            ins.add(J.obj("role", "processorpath", "action", s.action(), "output", s.output()));
-        }
         frontEnds(ins);
         Plugins.Packaging packaging = pluginSteps(args.plugged(), siblingClasspath, ins, out);
         ins.addAll(provided.compile().inputs());
@@ -454,6 +453,7 @@ final class MemberActions {
         compileInputs.addAll(steps.compileInputs());
         testGenerated.addAll(steps.testCompileInputs());
         testJvmInputs.addAll(steps.testJvmInputs());
+        testJvmTools = steps.testJvmTools();
         oneTestJvm |= steps.oneTestJvm();
         if (steps.classesAction() != null) classes = steps.classesAction();
         for (String error : steps.errors()) {

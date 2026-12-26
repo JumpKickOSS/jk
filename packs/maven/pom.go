@@ -86,14 +86,16 @@ func (m *propertyMap) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error
 }
 
 // readPOM parses dir/pom.xml.
-func readPOM(dir string) (*POM, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "pom.xml"))
+func readPOM(dir string) (*POM, error) { return parsePOM(filepath.Join(dir, "pom.xml")) }
+
+func parsePOM(file string) (*POM, error) {
+	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
 	var p POM
 	if err := xml.Unmarshal(b, &p); err != nil {
-		return nil, fmt.Errorf("%s: %v", filepath.Join(dir, "pom.xml"), err)
+		return nil, fmt.Errorf("%s: %v", file, err)
 	}
 	p.trim()
 	return &p, nil
@@ -289,11 +291,48 @@ var impurePlugins = map[string]string{
 // androidPlugins mark an Android build.
 var androidPlugins = []string{"android-maven-plugin"}
 
+// outsideParent is the POM file, relative to the root, that Maven reads outside the reactor for the
+// project at dir (its parent by relativePath, or that one's own), "" for none. Maven takes the file only
+// when it is the parent the project names; else the repository's.
+func (r *Reactor) outsideParent(dir string, p *POM) string {
+	for range 32 {
+		if p.Parent.ArtifactID == "" {
+			return ""
+		}
+		at := "../pom.xml"
+		if rel := p.Parent.RelativePath; rel != nil {
+			if at = filepath.ToSlash(strings.TrimSpace(*rel)); at == "" {
+				return ""
+			}
+		}
+		if !path.IsAbs(at) {
+			at = path.Join(dir, at)
+		}
+		file := filepath.FromSlash(at)
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(r.Root, file)
+		}
+		if fi, err := os.Stat(file); err == nil && fi.IsDir() {
+			at, file = path.Join(at, "pom.xml"), filepath.Join(file, "pom.xml")
+		}
+		parent, err := parsePOM(file)
+		if err != nil || parent.ArtifactID != p.Parent.ArtifactID {
+			return ""
+		}
+		if at == ".." || strings.HasPrefix(at, "../") || path.IsAbs(at) {
+			return at
+		}
+		dir, p = path.Dir(at), parent
+	}
+	return ""
+}
+
 // uncacheable says why a pass of the reactor's build must not be kept, as far as its POMs show:
 // a dependency, plugin or parent on a SNAPSHOT or a version range that the reactor does not build
-// itself (the local repository's copy can change under the same key), or a plugin that reads what
-// no key holds. "" when nothing says so. A parent outside the reactor is read by Maven, not here:
-// what it declares is not seen.
+// itself (the local repository's copy can change under the same key), a parent Maven reads from a
+// directory outside the reactor, which no input holds, or a plugin that reads what no key holds. ""
+// when nothing says so. A parent from a repository is read by Maven, not here: what it declares is
+// not seen.
 func (r *Reactor) uncacheable() string {
 	own := map[string]bool{}
 	for _, m := range r.Modules {
@@ -308,9 +347,9 @@ func (r *Reactor) uncacheable() string {
 			v, _ := expand(strings.TrimSpace(c.Version), props)
 			switch {
 			case strings.HasSuffix(v, "-SNAPSHOT"):
-				return fmt.Sprintf("%s %s:%s is a SNAPSHOT (%s) the reactor does not build", what, c.GroupID, c.ArtifactID, v)
+				return fmt.Sprintf("%s %s:%s is a SNAPSHOT (%s) the reactor does not build, and its copy in the local repository can change under the same inputs", what, c.GroupID, c.ArtifactID, v)
 			case strings.HasPrefix(v, "[") || strings.HasPrefix(v, "("):
-				return fmt.Sprintf("%s %s:%s is a version range (%s)", what, c.GroupID, c.ArtifactID, v)
+				return fmt.Sprintf("%s %s:%s is a version range (%s), which can resolve to another version under the same inputs", what, c.GroupID, c.ArtifactID, v)
 			}
 			return ""
 		}
@@ -319,6 +358,9 @@ func (r *Reactor) uncacheable() string {
 			if why := check(coord{p.GroupID, p.ArtifactID, p.Version}, "the parent"); why != "" {
 				return file + ": " + why
 			}
+		}
+		if at := r.outsideParent(m.Dir, m.POM); at != "" {
+			return fmt.Sprintf("%s: the parent at %s lies outside the reactor, which is not keyed", file, at)
 		}
 		var deps []coord
 		deps = append(append(append(deps, m.POM.Deps...), m.POM.ManagedDeps...), m.POM.Build.Extensions...)

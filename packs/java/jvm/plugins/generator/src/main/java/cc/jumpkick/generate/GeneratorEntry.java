@@ -252,6 +252,17 @@ public record GeneratorEntry(
                 (Map<String, String>) values.getOrDefault("secret-env", Map.of()));
     }
 
+    /**
+     * What a spec's {@code $ref}s can reach beyond the spec itself: a single file's directory. A
+     * glob's base is already the whole directory in the key; a spec at the module root adds
+     * nothing, since the module directory holds the build's own outputs and would miss every time.
+     */
+    public static List<String> referencedFrom(String spec) {
+        if (isGlob(spec) || !spec.contains("/")) return List.of();
+        String dir = spec.substring(0, spec.lastIndexOf('/'));
+        return dir.isEmpty() || dir.equals(".") ? List.of() : List.of(dir);
+    }
+
     /** Whether a module-relative input names every file it matches rather than one path. */
     public static boolean isGlob(String input) {
         return Inputs.isGlob(input);

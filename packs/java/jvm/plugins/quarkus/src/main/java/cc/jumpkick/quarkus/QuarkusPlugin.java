@@ -124,8 +124,10 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
 
     @Override
     public void test(TestContext ctx) {
+        // The model names this checkout's classes and module, and jars in this home's stores, by
+        // absolute path (Quarkus reads it so): in another checkout it would boot this one's classes.
         ctx.named(TEST_MODEL_STEP)
-                .inputs(In.classes(), In.testRuntimeEntries(), In.config(), In.repositories())
+                .inputs(In.classes(), In.testRuntimeEntries(), In.config(), In.repositories(), In.location())
                 .outputs(TEST_MODEL_DIR)
                 .contributesTestJvmArgs(TEST_JVM_ARGS)
                 .oneTestJvm()

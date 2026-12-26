@@ -13,6 +13,7 @@ import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -727,9 +728,12 @@ class PluginContributionsTest {
                 .containsOnly("latest");
     }
 
-    /** A manifest that floats from the platform line composes with the locked version, not the selector. */
+    /**
+     * Quarkus's bootstrap, its BOM and the platform's properties are the locked platform's own
+     * release: one that floated above it augmented an application with a later Quarkus.
+     */
     @Test
-    void a_step_tool_floating_from_the_platform_line_composes_with_the_locked_version() {
+    void quarkus_is_augmented_by_the_release_the_lock_pinned() {
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
                 version = "1.0.0"
@@ -739,13 +743,22 @@ class PluginContributionsTest {
                 version = 25
 
                 [java.quarkus]
-                version = "=3.30.0"
+                version = "^3.30.0"
                 """);
-        Map<String, String> pins = Map.of("io.quarkus.platform:quarkus-bom", "3.30.0");
+        Map<String, String> pins = Map.of("io.quarkus.platform:quarkus-bom", "3.30.4");
 
-        assertThat(PluginContributions.stepDependencies(build, null, pins))
-                .extracting(PluginContributions.StepDep::coordinateSpec)
-                .allSatisfy(spec -> assertThat(spec).doesNotContain("=").contains(":^3.30.0"));
+        List<String> tools = new ArrayList<>();
+        for (PluginContributions.StepDep d : PluginContributions.stepDependencies(build, null, pins)) {
+            tools.add(d.coordinateSpec());
+            tools.addAll(d.with());
+            if (d.managedBy() != null) tools.add(d.managedBy());
+        }
+        assertThat(tools)
+                .containsExactlyInAnyOrder(
+                        "io.quarkus:quarkus-bootstrap-core:3.30.4",
+                        "io.quarkus:quarkus-bootstrap-maven-resolver:3.30.4",
+                        "io.quarkus:quarkus-bootstrap-bom:3.30.4",
+                        "io.quarkus.platform:quarkus-bom-quarkus-platform-properties:3.30.4!properties");
     }
 
     /** A key that does not select the platform line is interpolated as written. */

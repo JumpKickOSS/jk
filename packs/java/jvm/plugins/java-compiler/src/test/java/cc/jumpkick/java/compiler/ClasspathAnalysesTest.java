@@ -9,12 +9,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import sbt.internal.inc.Analysis;
 import sbt.internal.inc.FileAnalysisStore;
 
@@ -86,6 +89,35 @@ class ClasspathAnalysesTest {
         assertThat(names(plan.sources())).containsExactly("A.java");
         assertThat(names(app.compile())).containsExactly("A.java");
         assertThat(names(app.compile())).isEmpty();
+    }
+
+    /**
+     * Two producers define {@code lib.T}, and the compile reads the first on the classpath: put the
+     * other first and its users compile again, whichever of the two has an analysis. The analysis of
+     * the one behind says nothing of the class that was read.
+     */
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void swapping_two_entries_that_define_a_class_recompiles_its_users(
+            boolean oneAnalysed, boolean twoAnalysed, @TempDir Path dir) throws Exception {
+        String t = "package lib; public class T { public static final int A = 1; public int a() { return 1; } }";
+        Producer one = Producer.compiled(dir.resolve("one"), t, U);
+        Producer two = Producer.compiled(dir.resolve("two"), t.replace("A = 1", "A = 2"), U);
+        Map<Path, Path> analyses = new HashMap<>();
+        if (oneAnalysed) analyses.put(one.classes, one.analysis);
+        if (twoAnalysed) analyses.put(two.classes, two.analysis);
+        Consumer app = new Consumer(dir.resolve("app"), one.classes, analyses);
+        app.write("app/A.java", "package app; public class A { public int f() { return lib.T.A; } }");
+        app.entries = List.of(one.classes, two.classes);
+        app.compile();
+        // Where one entry alone has an analysis, Zinc compiles anew what it reads from the other.
+        boolean settles = oneAnalysed == twoAnalysed;
+        if (settles) assertThat(names(app.compile())).isEmpty();
+        assertThat(app.externals().contains("lib.T")).isEqualTo(oneAnalysed);
+
+        app.entries = List.of(two.classes, one.classes);
+        assertThat(names(app.compile())).contains("A.java");
+        if (settles) assertThat(names(app.compile())).isEmpty();
     }
 
     @Test
@@ -257,7 +289,7 @@ class ClasspathAnalysesTest {
         final Path src;
         final Path classes;
         final Path workdir;
-        final Path entry;
+        List<Path> entries;
         final Map<Path, Path> analyses;
         final Map<Path, Path> roots;
 
@@ -269,7 +301,7 @@ class ClasspathAnalysesTest {
             this.src = dir.resolve("src");
             this.classes = dir.resolve("classes");
             this.workdir = dir.resolve("zinc-work");
-            this.entry = entry;
+            this.entries = List.of(entry);
             this.analyses = analyses;
             this.roots = roots;
             write("app/A.java", A);
@@ -309,7 +341,7 @@ class ClasspathAnalysesTest {
         }
 
         private JavaCompileJob job() throws IOException {
-            return new JavaCompileJob(sources(src), List.of(entry), classes, workdir, null, 25, List.of(), List.of())
+            return new JavaCompileJob(sources(src), entries, classes, workdir, null, 25, List.of(), List.of())
                     .withProducerAnalyses(analyses, roots);
         }
 

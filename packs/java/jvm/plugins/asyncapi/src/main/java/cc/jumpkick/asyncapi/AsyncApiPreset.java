@@ -46,7 +46,10 @@ public final class AsyncApiPreset implements Plugin, BuildExtension {
                 .task());
     }
 
-    /** The generator entry the table expands to: the documents as the inputs, the keys as jsonschema2pojo's flags. */
+    /**
+     * The generator entry the table expands to: the documents as the inputs, the keys as
+     * jsonschema2pojo's flags, keyed on what the documents refer to.
+     */
     static GeneratorEntry entry(PluginConfig config, List<Path> classpath) {
         List<String> src = config.stringList("src");
         if (src.isEmpty()) src = List.of(DEFAULT_SRC);
@@ -63,6 +66,7 @@ public final class AsyncApiPreset implements Plugin, BuildExtension {
             args.addAll(List.of(
                     AsyncApiMain.PROTOC, "${extra:protoc}", AsyncApiMain.PROTOBUF_JAVA, "${extra:protobuf-java}"));
         }
+        args.addAll(List.of(AsyncApiMain.MODULE, "${module.dir}"));
         args.add("--");
         args.add("${inputs}");
         return new GeneratorEntry(
@@ -77,7 +81,11 @@ public final class AsyncApiPreset implements Plugin, BuildExtension {
                 "generated/asyncapi",
                 withAvroMain(classpath),
                 List.of(),
-                null);
+                null,
+                src.stream()
+                        .flatMap(s -> GeneratorEntry.referencedFrom(s).stream())
+                        .distinct()
+                        .toList());
     }
 
     /** {@code classpath} and the jar carrying {@link AvroMain}, which compiles the Avro payloads. */

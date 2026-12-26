@@ -5,8 +5,10 @@ import cc.jumpkick.plugin.protocol.CompilerProtocol;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.jetbrains.kotlin.buildtools.api.KotlinLogger;
 import org.jspecify.annotations.Nullable;
@@ -24,7 +26,9 @@ final class KcLogger implements KotlinLogger {
     private static final String REASON = " <- ";
 
     private final CompilerProtocol proto;
-    private final List<Path> sources;
+    /** The compile's sources by file name: an iteration names thousands of them, each by a suffix. */
+    private final Map<Path, List<Path>> sources = new HashMap<>();
+
     private final Set<Path> compiled = new LinkedHashSet<>();
     private boolean iterated;
     private boolean inIteration;
@@ -36,9 +40,12 @@ final class KcLogger implements KotlinLogger {
     /** A logger for a compile of {@code sources}, whose iterations it records. */
     KcLogger(CompilerProtocol proto, List<Path> sources) {
         this.proto = proto;
-        List<Path> normalized = new ArrayList<>(sources.size());
-        for (Path p : sources) normalized.add(p.toAbsolutePath().normalize());
-        this.sources = normalized;
+        for (Path p : sources) {
+            Path abs = p.toAbsolutePath().normalize();
+            this.sources
+                    .computeIfAbsent(abs.getFileName(), n -> new ArrayList<>(1))
+                    .add(abs);
+        }
     }
 
     /**
@@ -110,13 +117,9 @@ final class KcLogger implements KotlinLogger {
         } catch (InvalidPathException notAPath) {
             return null;
         }
-        if (named.isAbsolute()) {
-            Path abs = named.normalize();
-            return sources.contains(abs) ? abs : null;
-        }
-        if (named.getNameCount() == 0) return null;
-        for (Path p : sources) {
-            if (p.endsWith(named)) return p;
+        if (named.isAbsolute()) named = named.normalize();
+        for (Path p : sources.getOrDefault(named.getFileName(), List.of())) {
+            if (named.isAbsolute() ? p.equals(named) : p.endsWith(named)) return p;
         }
         return null;
     }

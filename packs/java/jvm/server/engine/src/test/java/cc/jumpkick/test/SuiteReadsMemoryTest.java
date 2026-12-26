@@ -129,7 +129,7 @@ class SuiteReadsMemoryTest {
 
     /**
      * Holding only the candidates while reading changes nothing: the inputs kept are the ones the
-     * whole set gives, a file the run wrote included, a file that is gone excluded.
+     * whole set gives, a file the run wrote included, and one it read that is gone.
      */
     @Test
     @Timeout(120)
@@ -147,7 +147,8 @@ class SuiteReadsMemoryTest {
         Set<Path> fromWhole = DiscoveryRules.undeclared(whole.files(), roots, ws, 0);
         assertThat(DiscoveryRules.undeclared(held.files(), roots, ws, 0))
                 .isEqualTo(fromWhole)
-                .hasSize(50);
+                .contains(inputs.resolve("gone"))
+                .hasSize(51);
     }
 
     /**

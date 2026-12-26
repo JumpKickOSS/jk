@@ -220,9 +220,15 @@ public final class PackHostMain {
             HostSettle.onSettle(() -> workspaces.evict(Workspaces.keep(), Workspaces.DROP_IDLE_NANOS));
         }
 
-        /** The workspace's requests: {@code body} with its manifests read ({@link Manifests#reading}). */
+        /**
+         * The workspace's requests: {@code body} with its manifests read ({@link Manifests#reading}),
+         * over the members the workspace has now ({@link Workspaces.Workspace#forgetAbsent}).
+         */
         private <T> T reading(Map<String, Object> p, Workspaces.Body<T> body) throws Exception {
-            return workspaces.with(p, w -> w.manifests.reading(() -> body.run(w)));
+            return workspaces.with(p, w -> {
+                w.forgetAbsent(p);
+                return w.manifests.reading(() -> body.run(w));
+            });
         }
 
         void register() {
@@ -734,6 +740,7 @@ public final class PackHostMain {
         private static List<Object> stepKinds() {
             return J.list(
                     J.obj("kind", Plugins.KIND_STEP, "label", "plugin step", "stage", "generate"),
+                    J.obj("kind", KeyProbes.KIND, "label", "key probe", "stage", "generate"),
                     J.obj("kind", SourceTemplates.KIND, "label", "source templates", "stage", "generate"),
                     J.obj("kind", BuildLogic.KIND, "label", "build logic", "stage", "generate"),
                     // A member's main compiles may run while the resolve runs (Planner.early), for

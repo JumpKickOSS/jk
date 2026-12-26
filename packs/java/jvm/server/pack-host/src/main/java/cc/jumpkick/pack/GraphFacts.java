@@ -2,11 +2,13 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.StatIdentity;
 import cc.jumpkick.java.compiler.References;
 import cc.jumpkick.jsonl.JsonFields;
 import cc.jumpkick.jsonl.MiniJson;
@@ -202,10 +204,21 @@ final class GraphFacts implements References.NamesFactory {
 
     /** The package fields of a library jar: maven coordinates from its pom.properties, else its name. */
     static final class Artifacts {
-        private static final Map<Path, String[]> KNOWN = new ConcurrentHashMap<>();
+        /**
+         * By path, while the file there is the one read: a local jar or a repository's snapshot is
+         * replaced in place. Not by a {@code FileStamp}, which remembers nothing of a jar just
+         * downloaded: every type of a cold compile asks again.
+         */
+        private static final StampedMemo<Path, StatIdentity, String[]> KNOWN = StampedMemo.bounded(4_096);
 
         static String[] of(Path jar) {
-            return KNOWN.computeIfAbsent(jar, Artifacts::read);
+            StatIdentity now;
+            try {
+                now = StatIdentity.of(jar);
+            } catch (IOException e) {
+                return byName(jar);
+            }
+            return KNOWN.get(jar, now, () -> read(jar));
         }
 
         private static String[] read(Path jar) {

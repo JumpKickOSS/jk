@@ -14,7 +14,7 @@ worker          = "jk-asyncapi"
 protocol-prefix = "##JKASYNCAPI:"
 
 [schema]
-src                   = { type = "string-list", default = ["src/main/asyncapi/asyncapi.yaml"], hint = "the module-relative AsyncAPI documents, YAML or JSON, 2.x or 3.x: one string or a list" }
+src                   = { type = "string-list", default = ["src/main/asyncapi/asyncapi.yaml"], hint = "the module-relative AsyncAPI documents, YAML or JSON, 2.x or 3.x: one string or a list; a $ref may name a file in the document's directory" }
 package               = { type = "string", hint = "the package of the generated payload classes" }
 annotation-style      = { type = "string", default = "jackson", hint = "the annotations on the generated classes: jackson (Jackson 2), jackson3, jsonb1, jsonb2, gson, moshi1 or none" }
 jsr303                = { type = "bool", default = false, hint = "add Bean Validation annotations from the schemas' rules" }

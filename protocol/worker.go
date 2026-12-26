@@ -251,6 +251,9 @@ type ExecReads struct {
 	// Material names entries of the action's KeyMaterial.Readable the execution read: each keyed by
 	// the value or digest the plan gave it.
 	Material []string `json:"material,omitempty"`
+	// Inputs names inputs the action takes by interface (Input.Name) whose whole content the
+	// execution depended on after all (code of one ran in it): each keyed by its content's digest.
+	Inputs []string `json:"inputs,omitempty"`
 }
 
 // ReadDir is one directory listing an execution read.
@@ -262,7 +265,7 @@ type ReadDir struct {
 
 // Empty reports whether r names nothing.
 func (r *ExecReads) Empty() bool {
-	return r == nil || len(r.Env) == 0 && len(r.Files) == 0 && len(r.Dirs) == 0 && len(r.Material) == 0
+	return r == nil || len(r.Env) == 0 && len(r.Files) == 0 && len(r.Dirs) == 0 && len(r.Material) == 0 && len(r.Inputs) == 0
 }
 
 // ProducedOutput is what an execution produced for one declared output.

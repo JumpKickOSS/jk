@@ -39,7 +39,8 @@ var sharedConfig = []string{"tsconfig*.json", "jsconfig*.json", "*.config.*", ".
 //     built is read by its output and its package.json, and by its sources too when an entry of
 //     its package.json is not in the output; one that builds nothing by its sources;
 //   - the shared configuration in each directory above it (sharedConfig);
-//   - the files its tsconfig.json files extend or reference, and the referenced projects' sources.
+//   - the files its tsconfig.json files extend or reference, the referenced projects' sources, and
+//     the directories their include, files and compilerOptions.paths lead to.
 func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 	var r outsideReads
 	seen := map[string]bool{}
@@ -82,16 +83,16 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 		for _, f := range pc.sharedConfig(u.dir) {
 			file("config", f)
 		}
-		files, dirs, names := followTSConfigs(u.dir)
-		for _, f := range files {
+		ts := followTSConfigs(u.dir)
+		for _, f := range ts.files {
 			if !within(f, m.dir) {
 				file("config", f)
 			}
 		}
-		for _, n := range names {
+		for _, n := range ts.packages {
 			use(p.memberNamed(pc.root, n))
 		}
-		for _, d := range dirs {
+		for _, d := range ts.projects {
 			if within(d, m.dir) {
 				continue
 			}
@@ -102,6 +103,15 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 			} else if !seen[d] {
 				seen[d] = true
 				t := sourceTree{dir: d, exclude: neverSources()}
+				r.trees = append(r.trees, t)
+				tree(t)
+			}
+		}
+		// Read where it lies, whatever a build of its package writes: no build comes first.
+		for _, d := range ts.sources {
+			if !within(d, m.dir) && !seen[d] {
+				seen[d] = true
+				t := sourceTree{dir: d, exclude: p.excludesBelow(pc.root, d)}
 				r.trees = append(r.trees, t)
 				tree(t)
 			}
@@ -162,6 +172,29 @@ func (p *Pack) memberAt(root, dir string) *member {
 	return p.findMember(root, func(m *member) bool { return within(dir, m.dir) })
 }
 
+// excludesBelow are the exclude patterns of dir as a source tree: neverSources, and the outputs of the
+// members of root's workspace that hold it or lie below it, the reading one's own among them.
+func (p *Pack) excludesBelow(root, dir string) []string {
+	ex := neverSources()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k, m := range p.members {
+		if !strings.HasPrefix(k, memberKey(root, "")) || m.out.Dir == "" {
+			continue
+		}
+		if rel, ok := relIn(dir, filepath.Join(m.dir, filepath.FromSlash(outputTop(m.out.Dir)))); ok && rel != "." {
+			ex = append(ex, rel+"/**")
+		}
+		if rel, ok := relIn(dir, m.dir); ok && rel != "." {
+			for _, e := range neverSources() {
+				ex = append(ex, path.Join(rel, e))
+			}
+		}
+	}
+	slices.Sort(ex)
+	return slices.Compact(ex)
+}
+
 // findMember is the member of root's workspace match takes, the one of the longest directory.
 func (p *Pack) findMember(root string, match func(*member) bool) *member {
 	p.mu.Lock()
@@ -207,59 +240,6 @@ func filesMatching(dir string, patterns []string) []string {
 		}
 	}
 	return out
-}
-
-// followTSConfigs reads the tsconfig and jsconfig files in dir and what they extend and reference,
-// at any depth: the files read, the directories of the projects referenced (tsc -b reads their
-// sources), and the packages extended by name.
-func followTSConfigs(dir string) (files, projects, packages []string) {
-	queue := filesMatching(dir, []string{"tsconfig*.json", "jsconfig*.json"})
-	seen := map[string]bool{}
-	for len(queue) > 0 {
-		f := queue[0]
-		queue = queue[1:]
-		if seen[f] {
-			continue
-		}
-		seen[f] = true
-		b, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		files = append(files, f)
-		var tc struct {
-			Extends    json.RawMessage `json:"extends"`
-			References []struct {
-				Path string `json:"path"`
-			} `json:"references"`
-		}
-		if json.Unmarshal(stripJSONC(b), &tc) != nil {
-			continue
-		}
-		for _, e := range jsonStrings(tc.Extends) {
-			if !strings.HasPrefix(e, "./") && !strings.HasPrefix(e, "../") && e != ".." && e != "." && !filepath.IsAbs(e) {
-				packages = append(packages, e)
-				continue
-			}
-			at := fromDir(filepath.Dir(f), e)
-			if !isFile(at) {
-				at += ".json"
-			}
-			queue = append(queue, at)
-		}
-		for _, r := range tc.References {
-			if r.Path == "" {
-				continue
-			}
-			at := fromDir(filepath.Dir(f), r.Path)
-			if !isFile(at) {
-				at = filepath.Join(at, "tsconfig.json")
-			}
-			queue = append(queue, at)
-			projects = append(projects, filepath.Dir(at))
-		}
-	}
-	return files, projects, packages
 }
 
 func fromDir(dir, p string) string {

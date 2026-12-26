@@ -2,12 +2,22 @@
 package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.plugin.build.KeyProbe;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class PluginsTest {
 
@@ -39,6 +49,38 @@ class PluginsTest {
                 null,
                 false,
                 null);
+    }
+
+    /** A source generator with {@code probe} as its key probe. */
+    static TaskDecl probed(@Nullable KeyProbe probe) {
+        return new TaskDecl(
+                "gen",
+                List.of(),
+                List.of("config"),
+                List.of("generated/gen"),
+                List.of(),
+                List.of(),
+                List.of("generated/gen"),
+                List.of(),
+                List.of(),
+                List.of(),
+                null,
+                null,
+                false,
+                probe);
+    }
+
+    /** A tool's jar replaced in place, at the same size and its time put back, is another tool. */
+    @Test
+    void aToolReplacedInPlaceIsDigestedAgain(@TempDir Path dir) throws Exception {
+        Path tool = Files.writeString(dir.resolve("tool.jar"), "one");
+        FileTime old = FileTime.from(Instant.now().minusSeconds(3_600));
+        Files.setLastModifiedTime(tool, old);
+        String one = Plugins.toolDigest(tool);
+        Files.writeString(tool, "two");
+        Files.setLastModifiedTime(tool, old);
+        assertThat(Plugins.toolDigest(tool)).isNotEqualTo(one);
+        assertThatThrownBy(() -> Plugins.toolDigest(dir.resolve("gone.jar"))).isInstanceOf(IOException.class);
     }
 
     @Test
@@ -201,7 +243,7 @@ class PluginsTest {
     private static final TaskDecl TEST_MODEL = new TaskDecl(
             "quarkus-test-model",
             List.of(),
-            List.of("classes", "test-runtime-entries", "config", "repositories"),
+            List.of("classes", "test-runtime-entries", "config", "repositories", "location"),
             List.of("test-model"),
             List.of(),
             List.of(),
@@ -282,5 +324,24 @@ class PluginsTest {
         TaskDecl cycle = step(List.of("classes"), List.of("gen"), List.of("gen"), List.of(), List.of(), null);
         assertThat(Plugins.check(cycle)).isFalse();
         assertThat(unsupported(cycle)).contains("reads classes");
+    }
+
+    /**
+     * Quarkus's test model names the checkout's classes and the stores' jars by absolute path: two
+     * checkouts of one module, or one with its tool elsewhere, are two keys.
+     */
+    @Test
+    void aStepThatReadsItsLocationIsKeyedOnIt(@TempDir Path one, @TempDir Path two) {
+        String here = places(TEST_MODEL, one, "/store/a");
+        assertThat(places(TEST_MODEL, one, "/store/a")).isEqualTo(here).contains(one.toString());
+        assertThat(places(TEST_MODEL, two, "/store/a")).isNotEqualTo(here);
+        assertThat(places(TEST_MODEL, one, "/store/b")).isNotEqualTo(here);
+        assertThat(places(AUGMENT, one, "/store/a")).isEmpty();
+    }
+
+    private static String places(TaskDecl step, Path root, String tool) {
+        List<String> keyed = new ArrayList<>();
+        StepPlaces.into(step, root, root.resolve("app"), Map.of("quarkus-bootstrap", tool), keyed);
+        return String.join("\n", keyed);
     }
 }

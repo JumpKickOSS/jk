@@ -68,6 +68,10 @@ func TestReadsKeyTheFirstRun(t *testing.T) {
 		{"the file edited", map[string]string{"TOY_READ": "a"}, func() { write(file, "two\n") }, "succeeded"},
 		{"the file restored", map[string]string{"TOY_READ": "a"}, func() { write(file, "one\n") }, "cache-hit"},
 		{"a new name beside the file", map[string]string{"TOY_READ": "a"}, func() { write(filepath.Join(data, "new.txt"), "") }, "succeeded"},
+		// A file the run read and removed is keyed as absent: one put back runs it again.
+		{"the file gone", map[string]string{"TOY_READ": "a"}, func() { _ = os.Remove(file) }, "succeeded"},
+		{"still gone", map[string]string{"TOY_READ": "a"}, nil, "cache-hit"},
+		{"put back with other content", map[string]string{"TOY_READ": "a"}, func() { write(file, "three\n") }, "succeeded"},
 	}
 	for i, s := range steps {
 		if s.edit != nil {
@@ -253,5 +257,40 @@ func TestReadSetLookupSeesEveryChange(t *testing.T) {
 	}
 	if key() == k4 {
 		t.Fatal("a name added to the listed directory kept the key")
+	}
+}
+
+// TestInterfaceInputReadByContent: an action that takes an input by interface keeps its result
+// through a change the interface does not show, unless its run said it depended on the whole
+// input (ExecReads.Inputs): then that change runs it again.
+func TestInterfaceInputReadByContent(t *testing.T) {
+	for _, tc := range []struct {
+		what, reads string
+		body, api   string // the dependent's status after a change of lib's body, and of its API
+	}{
+		{"by interface", "input:nothing", "cache-hit", "succeeded"},
+		{"by content", "input:lib:toy:compile", "succeeded", "succeeded"},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			w := newWS(t, []string{"toy"}, withEnv("JK_TOY_READS="+tc.reads))
+			lib, app := libApp(w, "toy")
+			run := func(what, want string) {
+				t.Helper()
+				r := w.run(context.Background(), w.plan(lib, app))
+				if !r.Success {
+					t.Fatalf("%s: %v", what, statuses(r))
+				}
+				if got := statuses(r)["app:toy:compile"]; got != want {
+					t.Errorf("%s: app:toy:compile %s, want %s", what, got, want)
+				}
+			}
+			run("first run", "succeeded")
+			run("the same again", "cache-hit")
+			w.write("lib", "src/body.txt", "a line that is not of the API\n")
+			run("the body changed", tc.body)
+			run("unchanged", "cache-hit")
+			w.write("lib", "src/body.txt", "pub fn more\n")
+			run("the API changed", tc.api)
+		})
 	}
 }

@@ -1353,8 +1353,9 @@ type Input struct {
 	// (internal/treekey), .git directories left out. Each declared in-tree output of
 	// another action under it is keyed as that output instead (and orders this action after its
 	// writer). It is digested when the action is about to run, after the actions it follows, and
-	// neither handed to the run nor checked after it; a tree of more than 100,000 entries keeps
-	// the action's result out of the cache.
+	// not handed to the run; it is digested again after it, and a result whose tree moved meanwhile
+	// (an edit, or a file the run itself left or changed there) is not cached. Nor is one of a tree
+	// of more than 100,000 entries.
 	Tree bool `json:"tree,omitempty"`
 	// Names, with Path, keys the names under the directory at Path: every entry by its relative
 	// path and kind (file, directory, a symbolic link with its target), never a size, a time or

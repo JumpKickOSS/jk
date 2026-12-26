@@ -54,11 +54,6 @@ public final class CompilerProtocol {
         out.emit(PluginReply.diagnostic(severity, file, line, col, message));
     }
 
-    /** One classpath entry's ABI snapshot digest — the reply of the {@code snapshot} op. */
-    public void classpathSnapshot(String entry, String sha256) {
-        out.emit(PluginReply.classpathSnapshot(entry, sha256));
-    }
-
     /** The sources one pass of an incremental compile recompiled. */
     public void compiled(List<String> files) {
         out.emit(PluginReply.compiled(files));
