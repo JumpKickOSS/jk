@@ -209,7 +209,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	phases.Mark("go.env", t0, "member", m.Member, "toolchain", pc.toolchain)
 	pc.goenv = ge
 	t0 = time.Now()
-	pc.modules = moduleFiles(m.Dir, ge.work)
+	pc.modules = moduleFiles(m.Dir, ge)
 	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, m.Dir, ge.listKey+"\x00"+strings.Join(golist.GoEnv(offline), "\x00"), env, pc.modules, pc.listsTests(in.Verb))
 	phases.Mark("go.list", t0, "member", m.Member, "packages", len(pkgs))
 	if err != nil {
@@ -421,14 +421,28 @@ func (pc *planCtx) relDir(dir string) string {
 
 // moduleInputs are the files that decide the module versions and language versions the member
 // builds with: its own go.mod and go.sum by path, and the other modules' (moduleFiles) by one
-// literal digest per directory ("modules:<dir relative to the member>"), since they lie outside it.
+// literal digest per directory ("modules:<dir relative to the member>"), since they lie outside it;
+// and what an -overlay in GOFLAGS puts in place of other files, with the overlay itself, by one more.
 func (pc *planCtx) moduleInputs() []protocol.Input {
 	in := []protocol.Input{{Role: "module", Path: "go.mod"}}
 	if pc.hasGoSum {
 		in = append(in, protocol.Input{Role: "lock", Path: "go.sum"})
 	}
 	byDir := map[string][]string{}
+	overlay, replaces := pc.overlay()
+	if overlay != "" {
+		files := []string{overlay}
+		for _, f := range replaces {
+			if f != "" {
+				files = append(files, f)
+			}
+		}
+		in = append(in, protocol.Input{Role: "overlay", Name: "overlay", Digest: treeDigest(filepath.Dir(overlay), files)})
+	}
 	for _, f := range pc.modules {
+		if f == overlay || overlaid(replaces, f) {
+			continue
+		}
 		if _, err := os.Stat(f); err == nil {
 			byDir[filepath.Dir(f)] = append(byDir[filepath.Dir(f)], f)
 		}
@@ -437,6 +451,24 @@ func (pc *planCtx) moduleInputs() []protocol.Input {
 		in = append(in, protocol.Input{Role: "module", Name: "modules:" + pc.relDir(d), Digest: treeDigest(d, byDir[d])})
 	}
 	return in
+}
+
+// overlay is goEnv.overlay of the member.
+func (pc *planCtx) overlay() (file string, replaces map[string]string) {
+	if pc.goenv == nil {
+		return "", nil
+	}
+	return pc.goenv.overlay(pc.dir)
+}
+
+// overlaid reports whether f is what an overlay puts in place of another file.
+func overlaid(replaces map[string]string, f string) bool {
+	for _, with := range replaces {
+		if with == f {
+			return true
+		}
+	}
+	return false
 }
 
 // pgoInputs are the profiles the compiler optimises by: with -pgo=auto, go's default, the
@@ -521,11 +553,15 @@ func archLevelVar(arch string) string {
 // fileInputs are the files of the packages, relative to the member, as source inputs. Files
 // outside the member (a dependency replaced by a local directory elsewhere) cannot be named by a
 // member-relative path: they are keyed by one literal digest per module directory, computed here
-// over their names and contents ("replace:<dir relative to the member>").
+// over their names and contents ("replace:<dir relative to the member>"), as a vendor directory's
+// are wherever it is ("vendor:<dir>"): they are many. A path an overlay speaks for is left out, for
+// moduleInputs keys what the go command reads there.
 func (pc *planCtx) fileInputs(pkgs []*golist.Package, tests bool) []protocol.Input {
 	seen := map[string]bool{}
 	var out []protocol.Input
 	outside := map[string][]string{} // module dir -> absolute files
+	vendored := map[string][]string{}
+	_, replaces := pc.overlay()
 	add := func(pk *golist.Package, files []string, role string) {
 		for _, f := range files {
 			if !filepath.IsAbs(f) {
@@ -536,6 +572,13 @@ func (pc *planCtx) fileInputs(pkgs []*golist.Package, tests bool) []protocol.Inp
 				continue
 			}
 			seen[rel] = true
+			if _, over := replaces[f]; over {
+				continue
+			}
+			if d := vendorDir(pk); d != "" {
+				vendored[d] = append(vendored[d], f)
+				continue
+			}
 			if rel == ".." || strings.HasPrefix(rel, "../") || filepath.IsAbs(filepath.FromSlash(rel)) {
 				root := pk.Dir
 				if pk.Module != nil && pk.Module.Dir != "" {
@@ -562,12 +605,10 @@ func (pc *planCtx) fileInputs(pkgs []*golist.Package, tests bool) []protocol.Inp
 		}
 	}
 	slices.SortFunc(out, func(a, b protocol.Input) int { return strings.Compare(a.Path, b.Path) })
-	dirs := make([]string, 0, len(outside))
-	for d := range outside {
-		dirs = append(dirs, d)
+	for _, d := range sortedKeys(vendored) {
+		out = append(out, protocol.Input{Role: "source", Name: "vendor:" + pc.relDir(d), Digest: treeDigest(d, vendored[d])})
 	}
-	slices.Sort(dirs)
-	for _, d := range dirs {
+	for _, d := range sortedKeys(outside) {
 		out = append(out, protocol.Input{Role: "source", Name: "replace:" + pc.relDir(d), Digest: treeDigest(d, outside[d])})
 	}
 	return out
@@ -589,16 +630,29 @@ func treeDigest(dir string, files []string) string {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// local reports whether a package's files are part of the build's inputs: the module's own, or
-// a dependency replaced by a local directory.
+// local reports whether a package's files are part of the build's inputs: the module's own, a
+// dependency replaced by a local directory, or a vendored one, which go.sum does not vouch for (the
+// go command compiles what lies there, unchecked).
 func local(pk *golist.Package) bool {
 	if pk.Standard || pk.Module == nil {
 		return false
 	}
-	if pk.Module.Main {
+	if pk.Module.Main || vendorDir(pk) != "" {
 		return true
 	}
 	return pk.Module.Replace != nil && pk.Module.Replace.Version == ""
+}
+
+// vendorDir is the vendor directory pk was taken from, "" for a package that is none's.
+func vendorDir(pk *golist.Package) string {
+	if pk.Module == nil || pk.Module.Main {
+		return ""
+	}
+	path, _, _ := strings.Cut(pk.ImportPath, " ")
+	if d, ok := strings.CutSuffix(filepath.ToSlash(pk.Dir), "/vendor/"+path); ok {
+		return filepath.Join(filepath.FromSlash(d), "vendor")
+	}
+	return ""
 }
 
 // basePackages are the module's non-test packages.
@@ -1240,21 +1294,15 @@ func (pc *planCtx) goFlags() []string {
 	if pc.goenv == nil {
 		return nil
 	}
-	return strings.Fields(pc.goenv.keyed["GOFLAGS"])
+	return pc.goenv.flags()
 }
 
-// goFlag is the value GOFLAGS gives a flag, the last one's ("true" for one without a value), ""
-// when it does not name it.
+// goFlag is goEnv.flag of the plan's.
 func (pc *planCtx) goFlag(name string) string {
-	out := ""
-	for _, f := range pc.goFlags() {
-		if n, v, hasValue := strings.Cut(strings.TrimLeft(f, "-"), "="); n == name {
-			if out = v; !hasValue {
-				out = "true"
-			}
-		}
+	if pc.goenv == nil {
+		return ""
 	}
-	return out
+	return pc.goenv.flag(name)
 }
 
 // testVariants are a package and its test variants (internal and external test packages).

@@ -74,6 +74,23 @@ func (e *goEnv) passed() map[string]string {
 	return out
 }
 
+// flags are the effective GOFLAGS.
+func (e *goEnv) flags() []string { return strings.Fields(e.keyed["GOFLAGS"]) }
+
+// flag is the value GOFLAGS gives a flag, the last one's ("true" for one without a value), "" when it
+// does not name it.
+func (e *goEnv) flag(name string) string {
+	out := ""
+	for _, f := range e.flags() {
+		if n, v, hasValue := strings.Cut(strings.TrimLeft(f, "-"), "="); n == name {
+			if out = v; !hasValue {
+				out = "true"
+			}
+		}
+	}
+	return out
+}
+
 // cgo reports whether cgo is effectively on.
 func (e *goEnv) cgo() bool { return e.keyed["CGO_ENABLED"] == "1" }
 
