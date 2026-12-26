@@ -784,6 +784,20 @@ lock to what 0.60.0 read, and every bench arm that ran a Java-only jk are gone.
 `prove-bootstrap.sh` builds the pack again with the pack just built and compares the two byte for
 byte.
 
+**Released: 0.74.3 (2026-12-25).** Tag `v0.74.3` on `c5e47defd`: on Windows nothing jk starts opens a
+console window. The merge gate passed whole, performance included; full CI on the commit (run
+51859127431) was green on the three systems, with the Java window test on Windows; the release
+workflow's build (51859130064) and `rehearse.sh` were rehearsed on it. The release run 51861738173,
+the site, the plugin SDK and the installers uploaded, the GitHub release marked latest;
+`verify-release` passed (51865243886). From clean homes the installer installed it and Go and Java
+projects built and tested on Linux, macOS arm64 and Windows, where a Go test that fails in a console
+window passed. An installed 0.74.2 updated to it. The tap, the bucket and jk-examples name it. The
+pack is built by it (`packs/java/build-jk.sha256`).
+
+**Deleted: 0.70.2 to 0.74.2 (2026-12-25),** by the owner's decision: their GitHub releases, site
+directories and plugin SDK versions; the tags remain. The release index withdraws 0.74.1 and 0.74.2,
+whose users move to 0.74.3, and says project form 1 is defunct.
+
 **Released: 0.74.2 (2026-12-25).** Tag `v0.74.2` on `4e4f2c347`. It replaces 0.74.1, whose
 installers have no build provenance. Full CI on the commit (run 51820632158): every Linux and Windows
 job green, the self-host performance job among them, and the end-to-end suite on macOS; GitHub

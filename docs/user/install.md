@@ -1,8 +1,8 @@
 # Install
 
-The current release is 0.74.2 (`CHANGELOG.md`), for Linux and macOS on amd64 and arm64 and for
-Windows on amd64 and arm64. 0.70.0 and 0.70.1 were withdrawn: their archives are no longer on the
-release site or on GitHub, and only their git tags remain. Install with the installers, Homebrew
+The current release is 0.74.3 (`CHANGELOG.md`), for Linux and macOS on amd64 and arm64 and for
+Windows on amd64 and arm64. The earlier releases are deleted from the
+release site and from GitHub, and only their git tags remain. Install with the installers, Homebrew
 or Scoop, or build from source (below).
 
 ## The installers
@@ -165,7 +165,7 @@ pwsh and powershell.
 
 ## What is missing
 
-- Only the latest release can be installed; 0.70.0 and 0.70.1 cannot (withdrawn).
+- Only the latest release can be installed; the earlier ones are deleted.
 - Homebrew was tried on macOS arm64 and Scoop on Windows x86-64: install, first command and
   uninstall. Homebrew on Linux, Intel Macs and Windows arm64 have not been tried. While an agent's
   `jk mcp` started through Scoop runs, `scoop uninstall jk` leaves Scoop's `jk.exe` behind: close

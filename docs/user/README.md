@@ -2,7 +2,7 @@
 
 These pages describe what the code in this repository does today. Each page ends with
 **What is missing**: the gaps found in the code, `docs/plan.md` (Status) and `docs/parity.md`.
-The current release is 0.74.2; [install.md](install.md) says how to install it.
+The current release is 0.74.3; [install.md](install.md) says how to install it.
 
 ## Two products, one engine
 
