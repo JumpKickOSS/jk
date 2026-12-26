@@ -237,12 +237,6 @@ func (t *reportTail) followed(path string) bool {
 	return slices.ContainsFunc(t.files, func(f *reportFile) bool { return f.path == path })
 }
 
-// readJSONLReport forwards every line of a jk:jsonl report output (a file, or a directory's
-// files), stamping replayedFrom on a cache hit's replay.
-func readJSONLReport(path string, replayedFrom int64, emit func(protocol.WorkerEvent)) {
-	readJSONLReportAs(path, replayedFrom, emit, false)
-}
-
 // readJSONLReportAs is readJSONLReport; countsOnly leaves out the cases that passed or were
 // skipped (quietCase), most without decoding their lines (quietCaseLine).
 func readJSONLReportAs(path string, replayedFrom int64, emit func(protocol.WorkerEvent), countsOnly bool) {

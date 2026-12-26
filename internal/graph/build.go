@@ -554,15 +554,6 @@ func (l *Linker) winnerFile(s uint32) uint32 {
 	return best
 }
 
-// dedupeEdges sorts one file's edges by site and keeps the strongest of
-// edges equal but for grade, as a base build does.
-func dedupeEdges(es []Edge) []Edge {
-	slices.SortFunc(es, func(a, b Edge) int {
-		return cmpOr(cmpEdgeSite(a, b), int(a.Grade)-int(b.Grade))
-	})
-	return slices.CompactFunc(es, func(a, b Edge) bool { return cmpEdgeSite(a, b) == 0 })
-}
-
 func cmpOr(c ...int) int {
 	for _, x := range c {
 		if x != 0 {

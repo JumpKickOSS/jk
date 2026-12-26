@@ -307,17 +307,6 @@ func syncGuide(w writer, root, section string) (Change, error) {
 	return Inserted, w.write(path, blk+nl+text)
 }
 
-// HasGuide reports whether root's AGENTS.md holds jk's section: an agent working there reads the
-// playbook in it, so an MCP server need not send it again.
-func HasGuide(root string) bool {
-	data, err := os.ReadFile(filepath.Join(root, GuideFile))
-	if err != nil {
-		return false
-	}
-	_, _, ok, err := span(string(data))
-	return ok && err == nil
-}
-
 // RefreshGuide rewrites jk's section only where AGENTS.md already has one of this jk's form (what
 // a build does); unpaired markers are left alone, and so is a section of another form: an older
 // one is regenerated with every file jk agents wrote beside it (by the next job: beside the lock it

@@ -65,27 +65,6 @@ func platformRestoreCodePages() {
 	}
 }
 
-// WindowsConsoleAttended reports whether a person can type into this process's console: a
-// pseudoconsole (Windows Terminal, ssh -t, an IDE terminal), or a console window that is
-// visible. When the check cannot run the console counts as attended.
-func WindowsConsoleAttended() bool {
-	if procGetConsoleWindow.Find() != nil {
-		return true
-	}
-	r, _, _ := procGetConsoleWindow.Call()
-	hwnd := windows.HWND(r)
-	if hwnd == 0 {
-		return consoleAttended("", false, false)
-	}
-	var buf [256]uint16
-	n, _ := windows.GetClassName(hwnd, &buf[0], int32(len(buf)))
-	class := ""
-	if n > 0 {
-		class = windows.UTF16ToString(buf[:n])
-	}
-	return consoleAttended(class, true, windows.IsWindowVisible(hwnd))
-}
-
 // probeNativeSize reads the visible window of stdout's, then stderr's, console screen buffer.
 func probeNativeSize() (Window, bool) {
 	for _, std := range []uint32{windows.STD_OUTPUT_HANDLE, windows.STD_ERROR_HANDLE} {

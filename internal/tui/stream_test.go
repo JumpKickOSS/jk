@@ -194,8 +194,6 @@ func ev(job int64, seq *int64, e protocol.JobEvent) protocol.JobEvent {
 	return protocol.Stamp(e, job, *seq)
 }
 
-func i64(v int64) *int64 { return &v }
-
 // A successful two-member build whose test count ticks down: stage lines print once per family,
 // built per member, the heartbeat after 30 s of silence says the fresh count.
 func TestPlainCadenceStagesAndHeartbeat(t *testing.T) {

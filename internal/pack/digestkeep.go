@@ -55,11 +55,6 @@ type DigestMemoStats struct {
 	Written    int64 // files written
 }
 
-// DigestMemo reports the digest memo's counters.
-func DigestMemo() DigestMemoStats {
-	return DigestMemoStats{Remembered: filesum.Held(), Loaded: digestKeep.loaded.Load(), Written: digestKeep.written.Load()}
-}
-
 // shardFor is the shard of file path (one value per file in the process).
 func shardFor(path string, h keepHeader) *digestShard {
 	digestKeep.mu.Lock()

@@ -91,12 +91,6 @@ func role(argv []string) (int, bool) {
 	return 0, false
 }
 
-// isRole reports whether argv names one of the roles role runs.
-func isRole(argv []string) bool {
-	return len(argv) >= 2 && argv[0] == transport.DaemonCommand && daemoncmd.IsRole(argv[1]) ||
-		len(argv) >= 1 && (argv[0] == cacheprog.Command || argv[0] == testwatch.Command)
-}
-
 // newClient is the client wired to the process: its streams, environment, terminal and daemon.
 // exe is the running executable (os.Executable, and its error).
 func newClient(exe string, exeErr error) *client {

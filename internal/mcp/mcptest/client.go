@@ -114,8 +114,6 @@ func (c *Client) serverMessage(m Message) {
 // Close ends the client's transport.
 func (c *Client) Close() { c.tr.close() }
 
-func key(id json.RawMessage) string { return strings.TrimSpace(string(id)) }
-
 // Request sends a request and waits for its response.
 func (c *Client) Request(method string, params any) Message {
 	c.t.Helper()

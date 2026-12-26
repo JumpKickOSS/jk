@@ -165,11 +165,6 @@ func notificationBytes(method string, params any) []byte {
 	return MustMarshal(o)
 }
 
-// requestBytes is a request the server sends the client.
-func requestBytes(id string, method string, params any) []byte {
-	return MustMarshal(Obj("jsonrpc", "2.0", "id", id, "method", method, "params", params))
-}
-
 // idKey is a request id as a map key: 5 and 5.0 are one id, and a string is
 // never a number.
 func idKey(raw json.RawMessage) string {

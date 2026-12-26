@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -63,5 +62,3 @@ func readFiles(t *testing.T, root string, paths []string) []File {
 	}
 	return out
 }
-
-func lines(s ...string) string { return strings.Join(s, "\n") + "\n" }

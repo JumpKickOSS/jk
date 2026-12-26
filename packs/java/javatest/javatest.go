@@ -579,16 +579,6 @@ type pomDoc struct {
 	} `xml:"dependencyManagement>dependencies>dependency"`
 }
 
-// seedPOMChains copies into s.M2, from the real Maven repository or else the real store's Central
-// tree, the parent and imported-BOM POMs of every POM s.M2 holds, transitively. A POM found in
-// neither is left out (the test that walks it says so).
-// SeedPOMChains copies, for every POM the private Maven repository holds now, the parents and
-// imported BOMs it names from the real one (after a test seeded a POM of its own, such as a
-// framework's BOM a build imports).
-func SeedPOMChains(s Stores) {
-	seedPOMChains(RealPaths(), s)
-}
-
 func seedPOMChains(real Real, s Stores) {
 	var queue []string
 	_ = filepath.WalkDir(s.M2, func(p string, d fs.DirEntry, err error) error {

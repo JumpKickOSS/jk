@@ -180,9 +180,6 @@ func (s Styled) Append(text string, style Style) Styled {
 	return Styled{spans: append(s.Spans(), Span{text, style})}
 }
 
-// AppendStyled returns s followed by o.
-func (s Styled) AppendStyled(o Styled) Styled { return Styled{spans: append(s.Spans(), o.spans...)} }
-
 // Spans returns a copy of the spans.
 func (s Styled) Spans() []Span { return append([]Span(nil), s.spans...) }
 
@@ -206,8 +203,6 @@ func (s Styled) PlainText() string {
 
 // Columns is the display width.
 func (s Styled) Columns() int { return Columns(s.PlainText()) }
-
-func (s Styled) String() string { return s.PlainText() }
 
 // ColorDepth is how many colours a terminal can show.
 type ColorDepth uint8

@@ -174,13 +174,6 @@ func (t *strtab) listID(words []string) uint32 {
 	return t.id(strings.Join(words, "\x00"))
 }
 
-func splitList(s string) []string {
-	if s == "" {
-		return nil
-	}
-	return strings.Split(s, "\x00")
-}
-
 // A memberSet is the members of one index key with how many facts put each
 // there. Almost every key of the linker's indices has one member, so the set
 // is a value in idIndex.one until a second member arrives.
@@ -261,18 +254,6 @@ func (x *idIndex) bump(k uint64, id uint32, d int32) bool {
 	x.addDiff(k, id, d)
 	after := before + d
 	return (before > 0) != (after > 0)
-}
-
-// has reports whether id is under k.
-func (x *idIndex) has(k uint64, id uint32) bool {
-	return x.fz.count(k, id)+x.diff(k, id) > 0
-}
-
-// len is how many distinct ids are under k.
-func (x *idIndex) len(k uint64) int {
-	n := 0
-	x.each(k, func(uint32) { n++ })
-	return n
 }
 
 // each calls f for every id under k, in no order.
@@ -387,6 +368,3 @@ func (d *dense[T]) add(i uint32, v T) T {
 	d.set(i, n)
 	return n
 }
-
-// len is one past the last id that may be non-zero.
-func (d *dense[T]) len() int { return max(len(d.fz), len(d.pages)*densePage) }

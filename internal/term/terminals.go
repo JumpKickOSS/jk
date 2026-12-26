@@ -39,14 +39,6 @@ func Controlling() Session {
 	return controlling
 }
 
-// ControllingIsTTY reports whether a person can type into this process: the input side of
-// "can prompt". On POSIX, whether the controlling terminal opens. On Windows also that stdin is
-// that console (not a file or pipe, as under Git Bash's mintty) and that the console is attended:
-// a Windows process nearly always has a console, whether or not anyone is at it. It writes nothing.
-func ControllingIsTTY() bool {
-	return controllingIsTTY(isWindows, func() bool { return Controlling().Live() }, StdinIsTTY, WindowsConsoleAttended)
-}
-
 func controllingIsTTY(windows bool, live, stdin, attended func() bool) bool {
 	return live() && (!windows || (stdin() && attended()))
 }
@@ -65,13 +57,6 @@ func consoleAttended(class string, hasWindow, visible bool) bool {
 	}
 	return class == pseudoConsoleWindow || visible
 }
-
-// StdinIsTTY reports whether the process's own stdin is a terminal: false under < file or a
-// pipe even when a terminal or console is attached.
-func StdinIsTTY() bool { return xterm.IsTerminal(int(os.Stdin.Fd())) }
-
-// StdoutIsTTY reports whether stdout is a terminal: the output side of animation.
-func StdoutIsTTY() bool { return xterm.IsTerminal(int(os.Stdout.Fd())) }
 
 // StderrIsTTY reports whether stderr is a terminal.
 func StderrIsTTY() bool { return xterm.IsTerminal(int(os.Stderr.Fd())) }

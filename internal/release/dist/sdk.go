@@ -38,9 +38,6 @@ const SDKGroup = "cc.jumpkick"
 // depends on jk-host.
 var SDKArtifacts = []string{"jk-host", "jk-plugin-sdk"}
 
-// RepoManifestName is the release file listing the repository files of version.
-func RepoManifestName(version string) string { return "jk-repo-" + version + ".sha256" }
-
 // SDKOptions is one SDK staging.
 type SDKOptions struct {
 	Version string

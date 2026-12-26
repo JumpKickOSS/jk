@@ -559,9 +559,3 @@ func (f *registryFetch) putOnce(ctx context.Context, method string, p protocol.P
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	return resp.StatusCode, answer, nil
 }
-
-// RegistryPut is the fetch/put jkd serves its packs (pack.Config.Put), over the credential store
-// in credsDir: for a test that drives a pack through a pack.Manager of its own.
-func RegistryPut(credsDir string, log *slog.Logger) func(context.Context, protocol.PutParams) (protocol.PutResult, error) {
-	return newRegistryFetch(creds.Store{Dir: credsDir}, log, nil).put
-}

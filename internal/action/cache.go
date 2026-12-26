@@ -70,9 +70,6 @@ func WithExtraStores(s ...*cas.Store) Option {
 // WithClock sets the clock records are dated and aged by.
 func WithClock(now func() time.Time) Option { return func(c *Cache) { c.now = now } }
 
-// WithHost sets the platform records name as their HOST (HostPlatform by default).
-func WithHost(platform string) Option { return func(c *Cache) { c.host = platform } }
-
 // WithAdmit sets a hook asked with the bytes a store would add; false refuses the store with
 // ErrNotAdmitted.
 func WithAdmit(admit func(bytes int64) bool) Option { return func(c *Cache) { c.admit = admit } }

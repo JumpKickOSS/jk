@@ -20,9 +20,6 @@ import (
 // node, go). Every subcommand takes the kind first. A kind a pack on disk declares is a verb too,
 // as the earlier client spelled it: `jk jdk install 25` is `jk toolchain install jdk 25`.
 
-// toolchainSubs are the subcommands, in help order.
-var toolchainSubs = []string{"list", "install", "ensure", "home", "pin", "uninstall", "verify"}
-
 func (c *client) toolchainCommand() *args.Command {
 	kind := args.Param{Name: "kind", Help: "The toolchain kind (what the harnesses declare: go, node, …)", Arity: args.One}
 	kindOpt := args.Param{Name: "kind", Help: "Only this kind (default every kind)", Arity: args.ZeroOrOne}
