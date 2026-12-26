@@ -29,7 +29,7 @@ func TestAnImportSaysItsTraffic(t *testing.T) {
 	host.more = func(mux *rpc.Mux) {
 		mux.Register("project/import", rpc.Typed(func(ctx context.Context, p protocol.ImportParams) (protocol.ImportResult, error) {
 			var got protocol.FetchResult
-			_ = host.conn.Call(ctx, "fetch/get", protocol.FetchParams{URL: srv.URL + path}, &got)
+			_ = host.jkd().Call(ctx, "fetch/get", protocol.FetchParams{URL: srv.URL + path}, &got)
 			return protocol.ImportResult{Exit: exit}, nil
 		}))
 	}
