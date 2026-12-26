@@ -16926,3 +16926,48 @@ upfront. What the calls show:
 - **Not one series with r83**: other models, and ToolSearch in the session.
 - **The Java pack's jars** were built on 2026-12-19, before the pack source of 2b0ab509.
 - **Costs of Neon and Astra** are their reported tokens at list prices, not a bill.
+
+# What a first web install costs, and where it goes on NTFS (2026-12-26, JK-HVM7A, JK-N31ZT)
+
+`TestInstallCost`, on the Windows test host (NTFS, Node 24.19, npm 11.17): `npm ci` of a generated lock from
+npm's own full cache, no network, beside jk's first install of the same lock into an empty jk home, its
+no-op, and its restore into another checkout. Two shapes: *front*, 18,175 files and 235 MiB; *icons*,
+42,863 files and 263 MiB. The order turns by one each round.
+
+**Defender's real-time protection is on, and this machine leaves out processes named `jk.exe` and
+`node.exe`.** Most machines leave out neither, and there every new file costs about 2 ms, in one queue,
+whoever writes it. Rows called *scanned* ran the same jk under another file name.
+
+## Where a small file's cost goes
+
+17,347 distinct blobs, a file each, the real jk's store phase, median of five rounds (raw):
+
+| | s | rounds |
+|---|---|---|
+| staged in one folder every lane shares, renamed out of it (before) | 19.7 | 16.21, 19.88, 19.67, 21.76, 17.53 |
+| **staged in the blob's own folder** (now, for any small output) | 10.5 | 10.60, 10.50, 10.53, 10.58, 8.55 |
+| the same, 256 folders instead of 65,536 | 18.3 | 22.49, 18.26, 14.82, 16.53, 18.60 |
+| renamed through the handle that wrote it | 11.3 | 9.93, 11.27, 11.89, 12.43, 9.66 |
+| the same, 256 folders | 7.5 | 7.44, 7.64, 7.46, 9.03, 7.39 |
+| created in place, 256 folders | 4.4 | 5.26, 2.99, 3.21, 4.41, 5.03 |
+
+In place is the fastest and not taken: a blob being written would stand under its final name, and
+another process would find it short and delete it. The other test runs on the host overlapped rounds
+1 and 5.
+
+Scanned, 4,337 of the blobs, the write loop alone, five rounds: one lane 9.1 s, four 9.1, sixteen 9.4; in
+place 8.3; in place over 256 folders 7.8; the files of a tree at their own names, one, four or eight
+lanes, 8.8 to 8.9. Defender uses about seven cores meanwhile. The same files in 1 MiB bundles: 1.2 s from one
+lane, 2.8 from eight. Only fewer files help.
+
+## Bundles: what a changed lock writes
+
+Trees npm made of the front shape after ten changes of one package each, in one store (MiB):
+
+| | first | one change | ten | of it index | dead bytes, icons then front |
+|---|---|---|---|---|---|
+| runs to 4 MiB, 512 KiB and over alone | 236.0 | 3.7 | 30.2 | 8.3 | 0 |
+| **runs to 1 MiB, 256 KiB and over alone** | 236.0 | 3.2 | 22.1 | 8.3 | 0 |
+| the same, and an index of digests and offsets, only new bytes written | 236.4 | 3.1 | 24.0 | 21.3 | 53.0 |
+
+The two shapes share only 10 MiB; two real projects with more in common would favour the last row more.
