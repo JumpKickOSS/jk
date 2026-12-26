@@ -480,6 +480,29 @@ func TestAByteOrderMarkIsKept(t *testing.T) {
 			}
 		})
 	}
+	// Codex's TOML: jk's table added, brought to this jk's, and taken out again, the mark at the start.
+	toml := t.TempDir()
+	mine := bom + "model = \"o3\"\r\n"
+	write(t, toml, codexConfig, mine)
+	for _, step := range []struct {
+		before func(string) string
+		remove bool
+		want   string
+	}{
+		{nil, false, mine + "\r\n[mcp_servers.jk]\r\ncommand = \"jk\"\r\nargs = [\"mcp\"]\r\n"},
+		{func(s string) string { return strings.Replace(s, `"mcp"`, `"serve"`, 1) }, false, mine + "\r\n[mcp_servers.jk]\r\ncommand = \"jk\"\r\nargs = [\"mcp\"]\r\n"},
+		{nil, true, mine},
+	} {
+		if step.before != nil {
+			write(t, toml, codexConfig, step.before(read(t, toml, codexConfig)))
+		}
+		if _, err := mergeTOMLServer(writer{}, toml, codexConfig, step.remove); err != nil || read(t, toml, codexConfig) != step.want {
+			t.Errorf("Codex's config: %v\n%q\nwant\n%q", err, read(t, toml, codexConfig), step.want)
+		}
+		if tomlHoldsJK([]byte(read(t, toml, codexConfig))) == step.remove {
+			t.Errorf("jk's table read as %v", step.remove)
+		}
+	}
 	// The settings file with a mark: one rule added back is a one-line diff, the mark kept.
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".claude"), 0o755); err != nil {
@@ -641,6 +664,40 @@ func TestRegenerateNeverWritesThroughASymlinkPutMeanwhile(t *testing.T) {
 				t.Errorf("changes %v named", r.Changes)
 			}
 		})
+	}
+}
+
+// A write whose place already leads outside the project makes no file there, not even the one it
+// stages; and the refresh after a build leaves an AGENTS.md that does.
+func TestNothingIsStagedOutside(t *testing.T) {
+	root, elsewhere := t.TempDir(), t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(root, ".claude")); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	guide := "# x\n\n" + BeginPrefix + " form=1 -->\nold\n" + End + "\n"
+	write(t, root, GuideFile, guide)
+	old := time.Unix(1_700_000_000, 0)
+	if err := os.Chtimes(elsewhere, old, old); err != nil {
+		t.Fatal(err)
+	}
+	err := writer{guard: regenGuard(root, ReadMarker(root))}.write(filepath.Join(root, filepath.FromSlash(claudeSettings)), "{}\n")
+	if err == nil || !strings.Contains(err.Error(), "leads outside the project") {
+		t.Errorf("the write: %v", err)
+	}
+	if fi, err := os.Stat(elsewhere); err != nil || !fi.ModTime().Equal(old) {
+		t.Errorf("a file was made outside the project: %v %v", fi.ModTime(), err)
+	}
+
+	guide = "# x\n\n" + Begin + "\nold\n" + End + "\n"
+	write(t, elsewhere, GuideFile, guide)
+	if err := os.Remove(filepath.Join(root, GuideFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(elsewhere, GuideFile), filepath.Join(root, GuideFile)); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := RefreshGuide(root, "new\n"); c != Unchanged || err != nil || read(t, elsewhere, GuideFile) != guide {
+		t.Errorf("the refresh: %v %v\n%s", c, err, read(t, elsewhere, GuideFile))
 	}
 }
 

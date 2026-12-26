@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -96,6 +97,7 @@ func firstDelim(s string) int {
 // that does not parse holds it when a header of its opens jk's table: its regeneration then stops
 // on it, as on any file jk cannot read.
 func tomlHoldsJK(b []byte) bool {
+	b = bytes.TrimPrefix(b, bom)
 	var doc map[string]any
 	if err := toml.Unmarshal(b, &doc); err != nil {
 		names, _ := headers(strings.Split(string(b), "\n"))
@@ -120,6 +122,12 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 	if err != nil && !missing {
 		return "", err
 	}
+	// A byte-order mark is no part of the TOML, and stays where it was.
+	mark := ""
+	if bytes.HasPrefix(data, bom) {
+		mark, data = string(bom), data[len(bom):]
+	}
+	write := func(text string) error { return w.write(p, mark+text) }
 	text := string(data)
 	var doc map[string]any
 	if err := toml.Unmarshal(data, &doc); err != nil {
@@ -131,7 +139,7 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 	lines := strings.Split(text, nl)
 	if !remove {
 		if defined {
-			return editTOMLServer(w, p, text, lines, nl, servers[Server])
+			return editTOMLServer(write, text, lines, nl, servers[Server])
 		}
 		block := strings.Join(tomlServerLines, nl) + nl
 		change := Updated
@@ -146,7 +154,7 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 		if err := verifyTOML(data, []byte(text), true); err != nil {
 			return "", err
 		}
-		return change, w.write(p, text)
+		return change, write(text)
 	}
 	if !defined {
 		return Unchanged, nil
@@ -161,7 +169,7 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 	if err := verifyTOML(data, []byte(out), true); err != nil {
 		return "", err
 	}
-	return Removed, w.write(p, out)
+	return Removed, write(out)
 }
 
 // verifyTOML is the net under the line editor: out, the text jk would write, must read back as
@@ -229,7 +237,7 @@ func trailingComment(line string) string {
 // spelling of every key and the quoting of every other value. A table already running jk with jk's
 // arguments is not touched. One jk cannot edit by its lines (defined inline, or args written over
 // several lines) is one jk cannot edit, as is any edit that would not read back (verifyTOML).
-func editTOMLServer(w writer, p, text string, lines []string, nl string, v any) (Change, error) {
+func editTOMLServer(write func(text string) error, text string, lines []string, nl string, v any) (Change, error) {
 	t, _ := v.(map[string]any)
 	cmd, hasCmd := t["command"].(string)
 	hasCmd = hasCmd && cmd != ""
@@ -279,7 +287,7 @@ func editTOMLServer(w writer, p, text string, lines []string, nl string, v any) 
 	if err := verifyTOML([]byte(text), []byte(edited), false); err != nil {
 		return "", err
 	}
-	return Updated, w.write(p, edited)
+	return Updated, write(edited)
 }
 
 // cutJKTables is lines without jk's table and its sub-tables, joined by nl.
