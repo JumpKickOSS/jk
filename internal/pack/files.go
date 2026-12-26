@@ -19,6 +19,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Digests here are lower-case SHA-256 hex. A file's digest is the hash of its bytes; a
@@ -225,7 +226,8 @@ func digestPath(p string) (digest string, files []string, err error) {
 // digestTree is digestPath, and the tree's symbolic links ("<relative path>\x00<target>", sorted).
 // A link under a directory is not followed: it is the line "<relative path>\x00link:<target>" in
 // the tree's digest, so a tree of regular files digests as it always did and a link's target is
-// part of the content.
+// part of the content. p itself is followed when it is a link to a directory: an action that reads
+// through it reads what is behind it.
 func digestTree(p string) (digest string, files []string, links []string, err error) {
 	fi, err := os.Stat(p)
 	if err != nil {
@@ -239,16 +241,20 @@ func digestTree(p string) (digest string, files []string, links []string, err er
 		return d, []string{p}, nil, nil
 	}
 	sums := map[string]string{}
-	err = filepath.WalkDir(p, func(f string, de fs.DirEntry, err error) error {
+	real := osfile.FollowDir(p)
+	err = filepath.WalkDir(real, func(f string, de fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		rel, _ := filepath.Rel(real, f)
+		if real != p {
+			f = filepath.Join(p, rel) // as the caller spells it
 		}
 		if de.Type()&fs.ModeSymlink != 0 {
 			t, err := os.Readlink(f)
 			if err != nil {
 				return err
 			}
-			rel, _ := filepath.Rel(p, f)
 			sums[filepath.ToSlash(rel)] = "link:" + filepath.ToSlash(t)
 			links = append(links, filepath.ToSlash(rel)+"\x00"+filepath.ToSlash(t))
 			return nil
@@ -264,7 +270,6 @@ func digestTree(p string) (digest string, files []string, links []string, err er
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(p, f)
 		sums[filepath.ToSlash(rel)] = d
 		files = append(files, f)
 		return nil
@@ -357,7 +362,8 @@ func excludeMatcher(exclude []string) func(rel string, dir bool) bool {
 // /-separated, with path.Match segments and ** for any number of segments), as sorted relative
 // paths. A match of an exclude pattern is dropped, and a directory one names (the pattern, or the
 // pattern without a trailing "/**") is not walked; nor is any directory in skip (absolute paths:
-// the plan's in-tree outputs).
+// the plan's in-tree outputs), nor one no file of which the pattern can match. The directory the
+// pattern's fixed part names is followed when it is a link; a link below it is not.
 func globFiles(root, pattern string, exclude []string, skip map[string]bool) ([]string, error) {
 	segs := strings.Split(pattern, "/")
 	excluded := excludeMatcher(exclude)
@@ -369,17 +375,22 @@ func globFiles(root, pattern string, exclude []string, skip map[string]bool) ([]
 	base := path.Join(segs[:fixed]...)
 	start := filepath.Join(root, filepath.FromSlash(base))
 	var out []string
-	err := filepath.WalkDir(start, func(f string, de fs.DirEntry, err error) error {
+	real := osfile.FollowDir(start)
+	err := filepath.WalkDir(real, func(f string, de fs.DirEntry, err error) error {
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) && f == start {
+			if errors.Is(err, fs.ErrNotExist) && f == real {
 				return filepath.SkipAll
 			}
 			return err
 		}
+		if real != start {
+			below, _ := filepath.Rel(real, f)
+			f = filepath.Join(start, below) // as the caller spells it
+		}
 		rel, _ := filepath.Rel(root, f)
 		rel = filepath.ToSlash(rel)
 		if de.IsDir() {
-			if f != start && (skip[f] || excluded(rel, true)) {
+			if f != start && (skip[f] || excluded(rel, true) || !reaches(segs, strings.Split(rel, "/"))) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -400,6 +411,22 @@ func globFiles(root, pattern string, exclude []string, skip map[string]bool) ([]
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// reaches reports whether pat can match a path below the directory dir.
+func reaches(pat, dir []string) bool {
+	for i, d := range dir {
+		if i == len(pat) {
+			return false
+		}
+		if pat[i] == "**" {
+			return true
+		}
+		if ok, _ := path.Match(pat[i], d); !ok {
+			return false
+		}
+	}
+	return len(pat) > len(dir)
 }
 
 func matchSegs(pat, name []string) bool {

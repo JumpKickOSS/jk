@@ -1,9 +1,14 @@
-// Package treekey digests a directory tree the way a test runner's own result cache checks what a
-// test read (go test's does: cmd/go/internal/test, computeTestInputsID): every entry by path, type,
-// mode, size, modification time and content, a symbolic link by its target and what it leads to, a
-// directory by its mode, its listing being its entries. An action input of the whole tree
-// (protocol.Input.Tree) is keyed by it, so a result replayed under the key is one such a cache
-// would have answered too.
+// Package treekey digests a directory tree for a test runner's results: every entry by path, type,
+// mode, size and content, a symbolic link by its target and what it leads to, a directory by its
+// mode, its listing being its entries. An action input of the whole tree (protocol.Input.Tree) is
+// keyed by it.
+//
+// It checks what go test's own result cache checks of what a test read (cmd/go/internal/test,
+// computeTestInputsID), with one difference: go takes a file's modification time for its content,
+// which it does not read, and this reads the content. So a file rewritten with the bytes it had (a
+// formatter, an editor's save, another checkout) keeps the key, and an edit that puts the old time
+// back, which go misses, moves it. A test that asserts on a modification time itself is the one that
+// can tell the two apart.
 package treekey
 
 import (
@@ -19,6 +24,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Limit bounds the entries a digest walks: a larger tree is not keyed (ErrTooLarge).
@@ -30,18 +36,24 @@ var ErrTooLarge = errors.New("tree too large to key")
 // maxEntries is Limit, lowered by tests.
 var maxEntries = Limit
 
-// Digest is "sha256:" + the SHA-256 of the sorted lines of every entry under root: a regular file
-// by its stat (type and mode, size, modification time) and content, a symbolic link by its target
-// and the stat and content of what it leads to, a directory by its mode. .git directories below
+// Digest is "sha256:" + the SHA-256 of the sorted lines of every entry under root, itself followed
+// when it is a link: a regular file by its type and mode, size and content, a symbolic link by its
+// target and what it leads to (a file as a file; a directory, which is not walked, by its mode and
+// modification time), a directory by its mode. .git directories below
 // the root are left out (every git command writes there), and so is every path skip reports
 // (a directory with all below it). Contents come from FileSum's memo: an unchanged tree is
 // stat-ed, not read.
 func Digest(root string, skip func(abs string) bool) (string, error) {
 	var lines []string
 	n := 0
-	err := filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+	real := osfile.FollowDir(root)
+	err := filepath.WalkDir(real, func(p string, de fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		rel, _ := filepath.Rel(real, p)
+		if real != root {
+			p = filepath.Join(root, rel) // as the caller spells it, for skip and FileSum's memo
 		}
 		if n++; n > maxEntries {
 			return ErrTooLarge
@@ -52,7 +64,6 @@ func Digest(root string, skip func(abs string) bool) (string, error) {
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(root, p)
 		rel = filepath.ToSlash(rel)
 		info, err := de.Info()
 		if err != nil {
@@ -71,8 +82,11 @@ func Digest(root string, skip func(abs string) bool) (string, error) {
 				line += " -> err"
 			} else {
 				line += " -> " + statLine(fi)
-				if fi.Mode().IsRegular() {
+				switch {
+				case fi.Mode().IsRegular():
 					line += " " + FileSum(p)
+				case fi.IsDir():
+					line += fmt.Sprintf(" %d", fi.ModTime().UnixNano())
 				}
 			}
 			lines = append(lines, line+"\n")
@@ -94,10 +108,10 @@ func Digest(root string, skip func(abs string) bool) (string, error) {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// statLine is what go's test cache keys of a path it checks (hashWriteStat): size, mode, and
-// modification time to the nanosecond.
+// statLine is a path's size and mode: what go's test cache keys of a path it checks
+// (hashWriteStat), but the modification time.
 func statLine(fi fs.FileInfo) string {
-	return fmt.Sprintf("%d %x %d", fi.Size(), uint32(fi.Mode()), fi.ModTime().UnixNano())
+	return fmt.Sprintf("%d %x", fi.Size(), uint32(fi.Mode()))
 }
 
 // sums remembers file digests while their stamps hold, so a digest re-reads only what moved.
