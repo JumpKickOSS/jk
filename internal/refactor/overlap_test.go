@@ -104,7 +104,7 @@ func TestRenameBuildsWhileIndexing(t *testing.T) {
 	g := &overlapGraphs{root: root, paths: paths, release: make(chan struct{}),
 		members: []graphsvc.Member{{Dir: "a"}, {Dir: "b"}, {Dir: "c"}, {Dir: "d"}, {Dir: "e"}}}
 	jobs := &overlapJobs{g: g}
-	e := New(Config{Graphs: g, Jobs: jobs, Journal: overlapJournal{}})
+	e := New(Config{Graphs: g, Jobs: jobs, Journal: overlapJournal{}}).newCall()
 	_, _, err := e.exactView(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: "Hashing.sha256Hex(Path)", To: "sha256HexOf"}, "sha256HexOf")
 	if err != nil {
 		t.Fatal(err)

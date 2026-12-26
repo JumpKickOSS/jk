@@ -614,8 +614,16 @@ packs):
 None of this is in the core: the core never names a getter.
 
 **Apply and verify.**
-1. Undo: under `<state>/refactor/undo/`, write blobs of every file touched plus a manifest.
-   Apply the edits with one atomic rename per file.
+1. One writer makes every change of a refactoring (`internal/refactor/writer.go`). It compares
+   each file with the bytes the plan read and refuses, naming the file, when one changed, is
+   read-only, is a symbolic link, or a new path is taken. It keeps the text of each file and a
+   manifest under `<state>/undo-<time>/`, writes every new text beside its place, all synced, and
+   only then renames each over its file, compared once more. An undo leaves a file someone wrote
+   since and names it; the texts before the write then stay in `<state>/kept-<time>/` (the newest
+   20). A jkd killed on the way leaves the manifest, and the next refactoring of the workspace puts
+   the files back before it starts, or, where one changed since, touches none and says so. The
+   refactorings of one workspace take turns, across the daemons of a home; other workspaces' run
+   beside them.
 2. Recompile the members whose files changed and their dependents, through the ordinary job
    pipeline (`job/submit` with those members, kind `build`, tests compiled). This is what the
    build already does, so the action cache keeps it cheap.

@@ -239,7 +239,7 @@ func TestMoveOfAFileNamesTheRename(t *testing.T) {
 		{callform.CLI, "src/a.ts", "rename: jk code rename file:src/a.ts src/b/a.ts"},
 		{callform.Code, `src\a.ts`, `rename: code(verb="rename", address="file:src\\a.ts", to="src/b/a.ts")`},
 	} {
-		_, err := (&Engine{}).move(callform.With(context.Background(), tc.form), tools.RefactorRequest{Address: tc.address, To: "src/b/a.ts"})
+		_, err := (&call{Engine: &Engine{}}).move(callform.With(context.Background(), tc.form), tools.RefactorRequest{Address: tc.address, To: "src/b/a.ts"})
 		var ref *refusal
 		if !errors.As(err, &ref) || !strings.HasPrefix(ref.msg, "Nothing was moved: move moves a member to another type; a file moves, its imports fixed, by ") || !strings.HasSuffix(ref.msg, tc.want) {
 			t.Errorf("%s: %v, want a refusal ending %q", tc.address, err, tc.want)

@@ -93,7 +93,8 @@ yours once made.
 - In the workspace:
   - `target/` (build outputs, `target/jk-results.md`) and `jk-lock.toml`, each path judged as the
     kernel walks it from the workspace root first: a link on the way is refused (above);
-  - source edits from the refactoring tools, with undo records under the home;
+  - source edits from the refactoring tools, with undo records under the home (the text
+    of each file edited, owner-only; those of the last 20 a workspace could not undo whole are kept);
   - `jk.toml` from the dependency verbs;
   - `.idea`, `.vscode` and `.bsp` from `jk ide`;
   - project files from `new`, `import` and `export`;

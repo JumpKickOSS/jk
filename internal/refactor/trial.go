@@ -2,6 +2,7 @@ package refactor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
 	"maps"
@@ -49,6 +50,7 @@ type failure struct {
 	// cancelled: the run was cancelled before it judged anything; the answer says to ask again,
 	// and no second attempt is made.
 	cancelled bool
+	undone    restored // what undoing the attempt left
 }
 
 // buildFailure is the failure of a check build that did not pass after what ("the edits").
@@ -59,9 +61,9 @@ func (e *Engine) buildFailure(ctx context.Context, run tools.Run, what string) f
 	return failure{why: "after " + what + " the build failed", run: &run}
 }
 
-// refusal is the answer when f is the last attempt's failure and every file was restored.
+// refusal is the answer when f is the last attempt's failure, its edits undone.
 func (f failure) refusal() error {
-	return refuse("Nothing was kept: %s, so every file was restored%s.%s", f.why, f.after(), f.trailer())
+	return &refusal{msg: fmt.Sprintf("Nothing was kept: %s, so %s%s.%s", f.why, f.undone.said(), f.after(), f.trailer()), undone: f.undone}
 }
 
 // after is what the restored sentence adds: a cancelled run judged nothing.
@@ -127,6 +129,61 @@ type tested struct {
 	subject string  // what changed, as asked (the address)
 }
 
+// graphUnread is the graph not being readable after a change that built and was kept.
+type graphUnread struct{ err error }
+
+func (g *graphUnread) Error() string {
+	return "refactor: reading the graph after the change: " + g.err.Error()
+}
+
+func (g *graphUnread) Unwrap() error { return g.err }
+
+// proven writes cs, the whole of what ("the move"), planned from v, and proves it: every member
+// builds, and the graph after passes check (whose reason is a clause). Else it is undone and the
+// error says so. Where the build alone proves the change (buildProves), a graph that could not be
+// read leaves it, and the error is a graphUnread.
+func (e *call) proven(ctx context.Context, r tools.RefactorRequest, v graphsvc.View, cs []fileChange, what string, buildProves bool, check func(*graph.Graph) (bool, string)) (tools.Run, error) {
+	for _, c := range cs {
+		if d, ok := v.Digest(c.path); ok && d != graph.Digest(c.old) {
+			return tools.Run{}, refuse("Nothing was edited: %s changed since its facts were read; build and ask again.", c.path)
+		}
+	}
+	u, err := writer{}.write(v.Root, e.stateDir(v.Root), cs)
+	if err != nil {
+		return tools.Run{}, err
+	}
+	e.keep(u)
+	run, err := e.build(ctx, r, nil)
+	if err != nil {
+		return run, undone(err, u.undo())
+	}
+	if !run.Success() {
+		return run, e.notKept(ctx, run, what, u.undo())
+	}
+	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+	if err != nil {
+		if !buildProves {
+			return run, undone(err, u.undo())
+		}
+		u.forget()
+		return run, &graphUnread{err}
+	}
+	if ok, why := check(after.Graph); !ok {
+		return run, refuse("Nothing was kept: the build passed, but %s, so %s.", why, u.undo().said())
+	}
+	u.forget()
+	return run, nil
+}
+
+// undone is err, what stopped a refactoring after its write, with what the undo left when it could
+// not put every file back.
+func undone(err error, r restored) error {
+	if r.whole() {
+		return err
+	}
+	return fmt.Errorf("refactor: %w; %s", err, r.said())
+}
+
 // written is one attempt on disk: its undo record, its proof and its tests.
 type written struct {
 	u     *undoRec
@@ -155,14 +212,14 @@ type outcome struct {
 // attempt writes t's planned edits and proves them; when they do not prove, or their tests fail,
 // and candidates remain, it tries them too. It returns the kept rename, or the refusal that says
 // why nothing was kept.
-func (e *Engine) attempt(ctx context.Context, t trial) (outcome, error) {
+func (e *call) attempt(ctx context.Context, t trial) (outcome, error) {
 	a1, err := e.write(ctx, t, nil)
 	if err != nil {
 		return outcome{}, err
 	}
 	if !a1.proof.ok {
 		f := a1.proof.fail
-		if f.cancelled || len(t.cands) == 0 {
+		if f.cancelled || len(t.cands) == 0 || !f.undone.whole() {
 			return outcome{}, f.refusal()
 		}
 		e.log.Info("refactor: the planned edits did not prove, trying with the candidates", "address", t.r.Address, "candidates", len(t.cands), "why", f.why)
@@ -180,8 +237,8 @@ func (e *Engine) attempt(ctx context.Context, t trial) (outcome, error) {
 		}
 		lines := candidateLines(t.cands)
 		lines[0] = fmt.Sprintf("Matched by name only, edited in the second attempt and restored (%d):", len(t.cands))
-		return outcome{}, refuse("Nothing was kept: %s; edited with the %d use%s matched by name only too, %s; so every file was restored.%s\n%s",
-			f.why, len(t.cands), plural(len(t.cands)), f2.why, f2.trailer(), strings.Join(lines, "\n"))
+		return outcome{}, refuse("Nothing was kept: %s; edited with the %d use%s matched by name only too, %s; so %s.%s\n%s",
+			f.why, len(t.cands), plural(len(t.cands)), f2.why, f2.undone.said(), f2.trailer(), strings.Join(lines, "\n"))
 	}
 	if !a1.tests.ran || a1.tests.passed || len(t.cands) == 0 {
 		a1.u.forget()
@@ -190,16 +247,26 @@ func (e *Engine) attempt(ctx context.Context, t trial) (outcome, error) {
 	// Proven, its tests red: the candidates may be what the tests need.
 	e.log.Info("refactor: the tests failed after the planned edits, trying with the candidates", "address", t.r.Address, "candidates", len(t.cands))
 	failed1 := fmt.Sprintf("the tests of %s failed (build #%d)", a1.tests.label, a1.tests.run.BuildNumber)
-	if err := a1.u.undo(); err != nil {
-		return outcome{}, fmt.Errorf("refactor: undoing the planned edits to try the candidates: %w", err)
+	n := fmt.Sprintf("%d use%s matched by name only", len(t.cands), plural(len(t.cands)))
+	if changed, ok := a1.u.intact(); !ok {
+		// Trying them means undoing the planned edits first, and with them what someone wrote since.
+		a1.u.forget()
+		return e.kept(ctx, t, a1, "", fmt.Sprintf("Not tried with the %s too, as %s changed while the tests ran.", n, strings.Join(firstN(changed, 5), ", "))), nil
+	}
+	if r := a1.u.undo(); !r.whole() {
+		return outcome{}, refuse("Nothing was kept: the edits proved but %s, and undoing them to try the %s, %s.", failed1, n, r.said())
 	}
 	a2, err := e.write(ctx, t, t.cands)
-	if err != nil {
+	var ref *refusal
+	if err != nil && !errors.As(err, &ref) {
 		return outcome{}, err
 	}
-	n := fmt.Sprintf("%d use%s matched by name only", len(t.cands), plural(len(t.cands)))
 	var dropped string
 	switch {
+	case ref != nil:
+		dropped = fmt.Sprintf("Not kept with the %s too: %s", n, ref.msg)
+	case !a2.proof.ok && !a2.proof.fail.undone.whole():
+		return outcome{}, a2.proof.fail.refusal()
 	case !a2.proof.ok:
 		dropped = fmt.Sprintf("Edited with the %s too, %s; so they were not kept.", n, a2.proof.fail.why)
 	case a2.tests.ran && (a2.tests.passed || fewer(a2.tests, a1.tests)):
@@ -211,16 +278,15 @@ func (e *Engine) attempt(ctx context.Context, t trial) (outcome, error) {
 		} else {
 			dropped = fmt.Sprintf("Edited with the %s too, the tests did not give a verdict (%s); so they were not kept.", n, strings.TrimSuffix(strings.TrimSpace(a2.tests.note), "."))
 		}
-		if err := a2.u.undo(); err != nil {
-			return outcome{}, fmt.Errorf("refactor: undoing the candidates, which did not help: %w", err)
+		if r := a2.u.undo(); !r.whole() {
+			return outcome{}, refuse("Nothing was kept: %s and undoing them, %s.", dropped, r.said())
 		}
 	}
 	// Back to the planned edits, proven before: written again as they were.
-	u, err := applyFiles(t.root, e.stateDir(t.root), a1.edits, t.moves, t.creates, t.deletes)
+	u, err := e.put(t, a1.edits)
 	if err != nil {
 		return outcome{}, fmt.Errorf("refactor: writing the planned edits again after the candidates did not help: %w", err)
 	}
-	e.keep(u)
 	u.forget()
 	return e.kept(ctx, t, a1, "", dropped), nil
 }
@@ -239,30 +305,37 @@ func fewer(b, a tested) bool {
 	return b.nFailed > 0 && a.nFailed > 0 && b.nFailed < a.nFailed
 }
 
+// put writes edits, t's or with candidates, with t's moves, new files and deletions.
+func (e *call) put(t trial, edits map[string][]Edit) (*undoRec, error) {
+	cs, err := changesOf(t.root, edits, t.moves, t.creates, t.deletes)
+	if err != nil {
+		return nil, err
+	}
+	u, err := writer{}.write(t.root, e.stateDir(t.root), cs)
+	if err == nil {
+		e.keep(u)
+	}
+	return u, err
+}
+
 // write writes t's edits with taken, proves them and, when proven and asked, runs the edited
-// members' tests. Unless proven, every file is restored before it returns.
-func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written, error) {
+// members' tests. Unless proven, it is undone before it returns.
+func (e *call) write(ctx context.Context, t trial, taken []Candidate) (written, error) {
 	edits := withTaken(t.edits, taken)
-	u, err := applyFiles(t.root, e.stateDir(t.root), edits, t.moves, t.creates, t.deletes)
+	u, err := e.put(t, edits)
 	if err != nil {
 		return written{}, err
 	}
-	e.keep(u)
 	w := written{u: u, edits: edits, taken: taken}
 	w.proof, err = t.prove(ctx, edits, taken)
 	if err == nil && w.proof.ok && t.tests() {
 		w.tests, err = e.testEdited(ctx, t, touchedPaths(edits, t.moves))
 	}
 	if err != nil {
-		if uerr := u.undo(); uerr != nil {
-			return written{}, fmt.Errorf("refactor: %w, and undoing the rename failed: %w", err, uerr)
-		}
-		return written{}, err
+		return written{}, undone(err, u.undo())
 	}
 	if !w.proof.ok {
-		if uerr := u.undo(); uerr != nil {
-			return written{}, fmt.Errorf("refactor: %s, and undoing it failed: %w", w.proof.fail.why, uerr)
-		}
+		w.proof.fail.undone = u.undo()
 		if w.proof.fail.run != nil {
 			w.proof.fail.detail = e.verdictIn(ctx, *w.proof.fail.run)
 		}
@@ -273,7 +346,7 @@ func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written
 // kept is the outcome of the attempt w left on disk: first is why the planned edits alone fell
 // short when w took candidates, dropped the candidates tried and not kept. Its tests' verdict is
 // read now, from the files as kept.
-func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped string) outcome {
+func (e *call) kept(ctx context.Context, t trial, w written, first, dropped string) outcome {
 	edited, full := editedLines(t.root, w.edits, t.moves)
 	e.rec.add("Edited, each file with its changed lines as it now reads:", full)
 	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped,

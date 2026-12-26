@@ -104,6 +104,13 @@ question about; a question there indexes it, and later CI builds keep it fresh.
 
 ## Refactoring
 
+A refactoring writes all its files or none (`internal/refactor/writer.go`). A file that changed
+since the graph read it, a read-only one or a symbolic link refuses it, by name, with nothing
+written. A file you save while the check build runs is never written over: when the build fails, the
+others are restored, and the answer names yours and the directory that keeps the text of each before
+the edits. If jk is killed on the way, the next refactoring in the workspace first puts the files
+back and says so.
+
 Edits proven by a rebuild, or undone: `jk code rename`, `delete`, `move` (a static member),
 `pull-up`. MCP `rename`, `delete`\*, `move`\*, `pull_up`\*. A file moves by `rename` of
 `file:<path>` to its new path, a directory, or (Go, Java) a package's name (`example.com/shop/stock`,

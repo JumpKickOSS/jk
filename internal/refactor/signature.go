@@ -225,7 +225,7 @@ type sigPlan struct {
 // signature is the signature tool: build, plan from exact facts, write with an undo record,
 // build again, prove the compiler finds the function where it was, and run the edited members'
 // tests when asked. Any failure after the write undoes every file.
-func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string, error) {
+func (e *call) signature(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	start := time.Now()
 	if len(r.Params) == 0 {
 		return "", refuse("Nothing was edited: params lists the new parameters in order (an empty list is [\"\"]).")
