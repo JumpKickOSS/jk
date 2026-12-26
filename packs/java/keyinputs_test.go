@@ -98,6 +98,7 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key op", on: job{verb: "compile"}, edit: job{verb: "package"}},
 		{kind: "key options", on: job{key: "javadoc = true\n"}, edit: job{key: "javadoc = \"strict\"\n"}},
 		{kind: "key dir", on: job{table: main}, edit: job{table: main + "lib-dir = \"lib\"\n"}},
+		{kind: "key unversioned", on: job{table: main + "lib-dir = \"lib\"\n"}, edit: job{table: main + "lib-dir = \"lib\"\nlib-versions = false\n"}},
 		{kind: "key jvm", edit: job{table: "[java.test]\njvm-args = [\"-Dx=1\"]\n"}},
 		{kind: "key env", edit: job{table: "[test]\nenv = [{ X = \"1\" }]\n"}},
 		{kind: "key envPolicy", edit: job{table: "[env]\ninherit = false\n"}},

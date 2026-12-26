@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.compile.AssemblyPackager;
 import cc.jumpkick.compile.ClasspathProcessors;
 import cc.jumpkick.compile.JarPackager;
+import cc.jumpkick.compile.LibDirLayout;
 import cc.jumpkick.compile.PackagedTree;
 import cc.jumpkick.config.FormatStyles;
 import cc.jumpkick.config.SessionContext;
@@ -833,11 +834,9 @@ public final class PackWorkerMain {
         String dir = J.str(spec, "dir", "lib");
         Files.createDirectories(lib);
         List<String> names = new ArrayList<>();
-        for (Path dep : x.inputs("dependency")) {
-            String name = String.valueOf(dep.getFileName());
-            if (names.contains(name)) continue;
-            Files.copy(dep, lib.resolve(name), StandardCopyOption.REPLACE_EXISTING);
-            names.add(name);
+        for (LibDirLayout.Lib dep : LibJars.of(x, !J.bool(spec, "unversioned"))) {
+            Files.copy(dep.jar(), lib.resolve(dep.name()), StandardCopyOption.REPLACE_EXISTING);
+            names.add(dep.name());
         }
         ClassPathJar.write(thin, app, ClassPathJar.under(dir, names), J.str(spec, "mainClass", ""));
         String unmet = JvmModules.layOut(x, spec, lib, names);

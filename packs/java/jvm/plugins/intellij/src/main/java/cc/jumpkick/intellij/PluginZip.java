@@ -5,13 +5,12 @@ import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.TreeContent;
 import cc.jumpkick.plugin.RuntimeEntry;
 import cc.jumpkick.plugin.build.PackageIo;
+import cc.jumpkick.plugin.build.UniqueFileNames;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.zip.ZipOutputStream;
 
@@ -58,15 +57,13 @@ final class PluginZip {
 
         io.label(zip.getFileName().toString());
         String lib = name + "/lib/";
-        Set<String> written = new LinkedHashSet<>();
+        UniqueFileNames names = new UniqueFileNames();
         try (ZipOutputStream out = new ZipOutputStream(DeterministicZip.archiveStream(zip))) {
-            ZIP.writeEntry(out, lib + jarName, jar);
-            written.add(jarName);
+            ZIP.writeEntry(out, lib + names.take(jarName, ""), jar);
             for (RuntimeEntry entry : io.runtimeEntries()) {
                 Path dep = entry.jar();
                 if (dep == null) continue;
-                if (!written.add(entry.fileName())) continue;
-                ZIP.writeEntry(out, lib + entry.fileName(), dep);
+                ZIP.writeEntry(out, lib + names.take(entry.fileName(), entry.group()), dep);
             }
         }
         io.produced(jar);

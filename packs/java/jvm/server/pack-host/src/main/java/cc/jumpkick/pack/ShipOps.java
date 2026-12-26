@@ -15,7 +15,6 @@ import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Jlink;
-import cc.jumpkick.model.LibDir;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.plugin.publish.CentralBundle;
 import cc.jumpkick.plugin.publish.GpgSigner;
@@ -214,7 +213,7 @@ final class ShipOps {
             throws IOException, InterruptedException {
         Path image = x.output("image");
         Path thin = x.inputs("jar").getFirst();
-        List<LibDirLayout.Lib> libs = libs(x.inputs("dependency"));
+        List<LibDirLayout.Lib> libs = LibJars.of(x, true);
         Map<String, String> training = new LinkedHashMap<>();
         J.map(spec, "trainingEnv").forEach((k, v) -> training.put(k, String.valueOf(v)));
         Jlink config = new Jlink(
@@ -252,11 +251,6 @@ final class ShipOps {
             PathUtil.deleteRecursively(work);
         }
         return ok();
-    }
-
-    /** The runtime jars under the names jk's lib directory ships them (their own file names here). */
-    static List<LibDirLayout.Lib> libs(List<Path> jars) throws IOException {
-        return LibDirLayout.libs(jars, Map.of(), LibDir.defaults());
     }
 
     /**

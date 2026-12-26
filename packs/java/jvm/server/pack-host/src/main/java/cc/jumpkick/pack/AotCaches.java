@@ -122,7 +122,7 @@ final class AotCaches {
         Path thin = x.inputs("jar").getFirst();
         List<String> names = new ArrayList<>();
         boolean boot = false;
-        for (LibDirLayout.Lib lib : ShipOps.libs(x.inputs("dependency"))) {
+        for (LibDirLayout.Lib lib : LibJars.of(x, true)) {
             Files.copy(lib.jar(), out.resolve("lib").resolve(lib.name()), StandardCopyOption.REPLACE_EXISTING);
             names.add(lib.name());
             if (lib.name().startsWith("spring-boot-")) boot = true;

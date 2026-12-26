@@ -44,6 +44,7 @@ class PluginZipTest {
                 </idea-plugin>
                 """);
         io.entry("gson-2.13.2.jar", "com.google.code.gson", "gson", "2.13.2");
+        io.entry("gson-2.13.2.jar", "com.example.other", "gson", "2.13.2");
         FakeBuildIo.write(io.classesDir().resolve("templates/app/.jk-template.toml"), "title = \"t\"\n");
         FakeBuildIo.write(io.classesDir().resolve(".jk-scratch/repo.jar"), "scratch");
 
@@ -52,7 +53,9 @@ class PluginZipTest {
         try (ZipFile zip = new ZipFile(io.artifactPath().toFile())) {
             assertThat(names(zip))
                     .containsExactly(
-                            "example-plugin/lib/example-plugin-1.4.0.jar", "example-plugin/lib/gson-2.13.2.jar");
+                            "example-plugin/lib/example-plugin-1.4.0.jar",
+                            "example-plugin/lib/gson-2.13.2.jar",
+                            "example-plugin/lib/com.example.other-gson-2.13.2.jar");
             try (ZipInputStream jar = new ZipInputStream(
                     zip.getInputStream(zip.getEntry("example-plugin/lib/example-plugin-1.4.0.jar")))) {
                 List<String> entries = new ArrayList<>();

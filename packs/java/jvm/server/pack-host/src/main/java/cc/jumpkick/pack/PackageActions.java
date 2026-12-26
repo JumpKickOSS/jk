@@ -276,9 +276,26 @@ final class PackageActions {
                 "toolchain",
                 a.toolchain,
                 "key",
-                Planner.key(a.code, "main", main, "dir", dirName, "exclude", String.join(",", libDir.exclude())),
+                Planner.key(
+                        a.code,
+                        "main",
+                        main,
+                        "dir",
+                        dirName,
+                        "exclude",
+                        String.join(",", libDir.exclude()),
+                        "unversioned",
+                        libDir.versions() ? null : "true"),
                 "run",
-                worker(J.obj("op", "lib-dir", "mainClass", main, "dir", dirName)));
+                worker(J.obj(
+                        "op",
+                        "lib-dir",
+                        "mainClass",
+                        main,
+                        "dir",
+                        dirName,
+                        "unversioned",
+                        libDir.versions() ? null : true)));
     }
 
     /** A run on the javac worker pool with {@code spec}. */

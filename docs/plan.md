@@ -1398,7 +1398,7 @@ whose every request is jkd's `fetch/get` or the new `fetch/put` (pack or worker 
 login it holds for the realm, so the worker never sees one), signed by `GpgSigner` over `[publish]
 key-file` with the caller's `JK_GPG_PASSPHRASE`, or Central's bundle (`CentralBundle`,
 `CentralBudget`'s size line). The install and publish kinds are never plan-cached. Not done: Sigstore, `jk
-install --destination jk` and launcher shims, `lib-versions` in the lib dir, the native image's
+install --destination jk` and launcher shims, the native image's
 heap retries, and the framework batteries other than Spring Boot's jar and Micronaut
 (still refused, `Unsupported`; the generators run since branch `plugins`; Kotlin, Scala and Groovy
 compile since branch `langs`); `jk run` gained only `[java.application] jvm-args`, and `jk dev` is
