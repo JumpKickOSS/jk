@@ -322,6 +322,7 @@ public final class PluginDescriptors {
                 Boolean.TRUE.equals(packaging.getBoolean("self-contained")),
                 Boolean.TRUE.equals(packaging.getBoolean("classes-run")),
                 Boolean.TRUE.equals(packaging.getBoolean("main-scan")),
+                Boolean.TRUE.equals(packaging.getBoolean("own-entry-point")),
                 Boolean.TRUE.equals(packaging.getBoolean("layered-image")),
                 extension,
                 deployCommand == null ? "" : deployCommand,

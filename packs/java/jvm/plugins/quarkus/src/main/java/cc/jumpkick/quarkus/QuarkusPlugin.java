@@ -578,12 +578,12 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
     }
 
     /**
-     * The uber-jar augment staged as {@code quarkus-uber.jar}. A fast-jar tree has other
+     * The uber jar the augment staged in its output, {@code quarkus-app/}. A fast-jar tree has other
      * {@code *-runner.jar} files (the {@code native-sources/} input, {@code lib/boot}'s
      * bootstrap runner), so only the staged name counts.
      */
     private static @Nullable Path findUberJar(Path root) {
-        Path staged = root.resolve("quarkus-uber.jar");
+        Path staged = root.resolve("quarkus-app").resolve(QuarkusAugmentMain.UBER_JAR_FILE);
         return Files.isRegularFile(staged) ? staged : null;
     }
 

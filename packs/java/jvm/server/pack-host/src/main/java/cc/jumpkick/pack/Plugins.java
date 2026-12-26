@@ -1248,14 +1248,9 @@ final class Plugins {
                                 chained.isEmpty() ? null : chained,
                                 "besideJar",
                                 besideJarNames(a),
-                                // A packager that writes its own runner (Quarkus's quarkus-run.jar
-                                // starts its generated entry point) takes a main only if there is one.
+                                // A packager that generates the entry point takes a main only if there is one.
                                 "mainOptional",
-                                scanShape != null
-                                                && scanShape.appJar() != null
-                                                && !scanShape.appJar().isBlank()
-                                        ? true
-                                        : null,
+                                scanShape != null && scanShape.ownEntryPoint() ? true : null,
                                 SPEC_SCAN_MAIN,
                                 scanMain,
                                 Unshipped.SPEC,

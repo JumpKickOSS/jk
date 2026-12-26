@@ -55,6 +55,9 @@ public final class QuarkusAugmentMain {
     /** The {@code package} of one self-contained runner jar; the other is Quarkus's fast-jar tree. */
     private static final String UBER_JAR = "uber-jar";
 
+    /** The runner of an uber-jar package, in the directory this fork is given to write. */
+    static final String UBER_JAR_FILE = "quarkus-uber.jar";
+
     public static void main(String[] args) throws Exception {
 
         if (args.length != 13) {
@@ -136,7 +139,7 @@ public final class QuarkusAugmentMain {
             if (uber == null || !Files.isRegularFile(uber)) {
                 throw new IllegalStateException("uber-jar not produced under " + augmentOut);
             }
-            Path dest = targetDir.resolve("quarkus-uber.jar");
+            Path dest = targetDir.resolve(UBER_JAR_FILE);
             Files.copy(uber, dest, StandardCopyOption.REPLACE_EXISTING);
             System.out.println(LOG_PREFIX + ": " + dest);
             PathUtil.deleteRecursively(scratch);
