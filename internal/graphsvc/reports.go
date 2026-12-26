@@ -17,6 +17,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol/graphwire"
 )
 
@@ -194,11 +195,8 @@ func (st *wsState) scanReports(ctx context.Context, w Workspace) (pending []pend
 // relDir is the member directory dir (absolute) relative to the workspace root, slash-separated;
 // false when it is outside the root.
 func (st *wsState) relDir(dir string) (string, bool) {
-	rel, err := filepath.Rel(st.root, dir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return filepath.ToSlash(rel), true
+	rel, ok := osfile.Below(st.root, dir)
+	return filepath.ToSlash(rel), ok
 }
 
 // joinMember is the workspace path of a report's member-relative path p; false when it leaves the

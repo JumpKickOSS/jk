@@ -190,6 +190,47 @@ func TestExactPassRunsInTheAskersEnvironment(t *testing.T) {
 	}
 }
 
+// buildSource is fakeSource whose pack's extractor is of a build.
+type buildSource struct {
+	*fakeSource
+	build string
+}
+
+func (b buildSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
+	w, err := b.fakeSource.Workspace(ctx, dir)
+	w.ExtractorBuild = func(string) string { return b.build }
+	return w, err
+}
+
+// A daemon with another build of the pack's extractor makes the stored exact facts anew, with no
+// digest or basis of them offered as held; one with the same build answers from them.
+func TestAnotherExtractorMakesTheFactsAnew(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, fixture)
+	ctx := context.Background()
+	for i, c := range []struct {
+		build string
+		calls int
+	}{{"one", 1}, {"one", 0}, {"two", 1}, {"two", 0}} {
+		src := &fakeSource{root: root, exact: true, typed: true}
+		s := newService(t, state, buildSource{src, c.build}, nil)
+		v, err := s.Settled(ctx, root)
+		if err != nil || !v.Exact || exactFiles(v.Graph) != 2 {
+			t.Fatalf("daemon %d: %v, exact %v %q", i, err, v.Exact, v.Note)
+		}
+		if n := src.callCount(); n != c.calls {
+			t.Errorf("daemon %d with extractor %s: %d exact passes, want %d", i, c.build, n, c.calls)
+		}
+		if c.calls > 0 {
+			if in := src.lastCall(t); len(in.Held) > 0 || len(in.HeldBases) > 0 {
+				t.Errorf("daemon %d: the pass was offered the other extractor's facts: %v %v", i, in.Held, in.HeldBases)
+			}
+		}
+		waitPersisted(t, s)
+		s.Close()
+	}
+}
+
 // A question in the environment of the pass running (the member's first, so no facts carry an
 // identity yet) waits for that pass instead of queueing another behind it: the pass's facts, or
 // its failure, land as this asker's. Before, every question during a first pass queued a second

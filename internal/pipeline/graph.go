@@ -92,6 +92,9 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 		}
 		return pack.SelectEnv(envNames[name], env)
 	}
+	if mgr != nil {
+		out.ExtractorBuild = mgr.PackBuild
+	}
 	// A pass reads the member as its builds do: the pack gets its manifest tables, as member/read
 	// does, whether or not a plan has read the member.
 	tables := func(params *protocol.ExtractParams, pack string) {
