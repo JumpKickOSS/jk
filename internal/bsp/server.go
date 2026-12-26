@@ -101,8 +101,6 @@ type Job struct {
 	Verb   string // "build" (compile, tests skipped) or "test"
 	Dirs   []string
 	Suites []string
-	// Args are the client's arguments for a test (BSP TestParams.arguments).
-	Args []string
 }
 
 // Backend is what the server needs of jkd.
@@ -324,6 +322,8 @@ type targetsParams struct {
 	} `json:"targets"`
 	OriginID  string   `json:"originId,omitempty"`
 	Arguments []string `json:"arguments,omitempty"`
+	// DataKind is the kind of a test request's data: a choice of test classes in a framework's words.
+	DataKind string `json:"dataKind,omitempty"`
 }
 
 func (p targetsParams) uris() []string {
@@ -474,6 +474,14 @@ func (s *Server) run(ctx context.Context, a *Answers, method string, p targetsPa
 	verb := "build"
 	if method == "buildTarget/test" {
 		verb = "test"
+		// A choice of tests this server cannot make is refused: every test run in its place would
+		// answer another question.
+		if len(p.Arguments) > 0 || p.DataKind != "" {
+			return nil, &rpcError{Code: codeInvalidParams, Message: "jk bsp runs a test target whole: it takes no test arguments and no choice of classes. Ask for a suite's target, or run jk test --select <tests>"}
+		}
+	} else if len(p.Arguments) > 0 {
+		s.notify("build/logMessage", map[string]any{"type": 2, "originId": p.OriginID,
+			"message": "jk bsp compiles with the options of jk.toml; the arguments " + strings.Join(p.Arguments, " ") + " were not used"})
 	}
 	var targets []string
 	var plain []string              // the directories asked for whole, in the order asked
@@ -504,7 +512,7 @@ func (s *Server) run(ctx context.Context, a *Answers, method string, p targetsPa
 	// A job runs the same suites in all its members: one for each different choice of them.
 	var jobs []Job
 	if len(plain) > 0 || len(suiteDirs) == 0 {
-		jobs = append(jobs, Job{Verb: verb, Dirs: plain, Args: p.Arguments})
+		jobs = append(jobs, Job{Verb: verb, Dirs: plain})
 	}
 	bySuites := map[string]int{}
 	for _, dir := range suiteDirs {
@@ -515,7 +523,7 @@ func (s *Server) run(ctx context.Context, a *Answers, method string, p targetsPa
 			continue
 		}
 		bySuites[key] = len(jobs)
-		jobs = append(jobs, Job{Verb: verb, Dirs: []string{dir}, Suites: suites[dir], Args: p.Arguments})
+		jobs = append(jobs, Job{Verb: verb, Dirs: []string{dir}, Suites: suites[dir]})
 	}
 	byDir := map[string]string{}
 	for t, d := range a.Modules {

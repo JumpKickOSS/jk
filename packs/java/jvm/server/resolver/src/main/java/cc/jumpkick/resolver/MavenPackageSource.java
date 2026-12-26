@@ -541,7 +541,7 @@ public final class MavenPackageSource implements PackageSource {
      * The line a blocked repository earns when a package resolves nowhere: it was known and not
      * asked, with the way out — for a plaintext {@code http://} one, https or allow-insecure.
      */
-    static String blockedNote(RepositorySpec spec) {
+    public static String blockedNote(RepositorySpec spec) {
         String where = "repositories." + spec.name();
         boolean plaintext = "http".equalsIgnoreCase(spec.url().getScheme())
                 && !RepositorySpec.loopback(spec.url().getHost());

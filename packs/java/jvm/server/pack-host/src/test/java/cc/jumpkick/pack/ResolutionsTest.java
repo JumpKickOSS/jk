@@ -120,7 +120,8 @@ class ResolutionsTest {
                 locked("com.google.guava:guava", "33.0.0-jre", List.of()),
                 locked("com.google.truth:truth", "1.4.5", List.of("com.google.guava:guava:jar:@33.0.0-jre"))));
         Resolutions.Resolved base = new Resolutions.Resolved(
-                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
+                false);
 
         Resolutions.Resolved rows = new Resolutions(members).selected(members.get("app"), base);
 

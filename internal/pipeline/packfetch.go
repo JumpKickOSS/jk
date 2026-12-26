@@ -123,8 +123,10 @@ type fetchError struct {
 	refused error
 	// elsewhere is the origins the realm's stored login is for, when none of them is this URL's.
 	elsewhere string
-	until     time.Time // a rate-limited host is not asked again before
-	err       error
+	// signed: the pack signed the request itself, so there is no login to speak of.
+	signed bool
+	until  time.Time // a rate-limited host is not asked again before
+	err    error
 }
 
 func (e *fetchError) Error() string {
@@ -150,6 +152,8 @@ func (e *fetchError) LoginSaid() string {
 	switch {
 	case !denied(e.status):
 		return ""
+	case e.signed:
+		return "the signature the pack sent with it was refused"
 	case e.sent != "":
 		return fmt.Sprintf("sent the %s login jkd holds for it", e.sent)
 	case e.refused != nil:
@@ -227,9 +231,22 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 	default:
 		return protocol.FetchResult{}, fmt.Errorf("fetch/get: method %q is not GET or POST", p.Method)
 	}
-	cred, ok, cerr := f.logins.find(ctx, p.Realm, p.URL)
-	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.logins.store.Dir, refused: cerr}
-	if ok {
+	for h := range p.Signed {
+		if name := http.CanonicalHeaderKey(h); method != http.MethodGet || name != "Authorization" && !strings.HasPrefix(name, "X-") {
+			return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: %s is not a header a pack may sign a GET with", webreq.Redact(p.URL), name)
+		}
+	}
+	signed := len(p.Signed) > 0
+	var cred creds.Credential
+	var ok bool
+	var cerr error
+	if !signed {
+		cred, ok, cerr = f.logins.find(ctx, p.Realm, p.URL)
+	}
+	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.logins.store.Dir, refused: cerr, signed: signed}
+	if signed {
+		// The signature is the pack's: no login is missing or misplaced.
+	} else if ok {
 		fe.sent = cred.Scheme()
 	} else {
 		fe.elsewhere = f.logins.store.Elsewhere(p.Realm, p.URL)
@@ -262,6 +279,9 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 		if ok {
 			req.Header.Set("Authorization", cred.Authorization())
 		}
+		for h, v := range p.Signed {
+			req.Header.Set(h, v)
+		}
 		release, err := f.net.acquire(ctx, u.Host)
 		if err != nil {
 			if body != nil {
@@ -270,7 +290,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 			return protocol.FetchResult{}, err
 		}
 		f.net.sent(u.Host)
-		res, retry, err := f.once(req, dir)
+		res, retry, err := f.once(req, dir, signed)
 		release()
 		if err == nil {
 			return res, nil
@@ -361,7 +381,7 @@ func (s *stallReader) Read(p []byte) (int, error) {
 // once sends req and writes a 200's body into a new file in dir; retry says whether a failure
 // may pass on a second try. Silence past answerWithin (before the headers) or stallWithin (between
 // two reads of the body) ends the request with a *silenceError, which is not tried again.
-func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResult, bool, error) {
+func (f *registryFetch) once(req *http.Request, dir string, signed bool) (protocol.FetchResult, bool, error) {
 	ctx, cancel := context.WithCancelCause(req.Context())
 	defer cancel(nil)
 	timer := time.AfterFunc(f.answerWithin, func() { cancel(&silenceError{within: f.answerWithin}) })
@@ -373,7 +393,14 @@ func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResul
 		}
 		return err
 	}
-	resp, err := f.client.Do(req.WithContext(ctx))
+	client := f.client
+	if signed {
+		// A signature is for the one address, and a session token beside it is a secret of its own.
+		c := *client
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &c
+	}
+	resp, err := client.Do(req.WithContext(ctx))
 	if err != nil {
 		if err := silent(err); errors.As(err, new(*silenceError)) {
 			return protocol.FetchResult{}, false, err

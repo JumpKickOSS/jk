@@ -10,6 +10,7 @@ import cc.jumpkick.repo.ReleaseVerifier;
 import cc.jumpkick.testing.DeadEndpoint;
 import java.io.IOException;
 import java.net.URI;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,5 +52,24 @@ class JkdHttpTest {
                     .isInstanceOf(ReleaseArtifacts.NotPublished.class);
             assertThat(asked).containsExactly(tool.toString(), site + "/9.9.9/SHA256SUMS");
         }
+    }
+
+    /** Of what a client sets on its request, jkd is told a signature over it, never a login. */
+    @Test
+    void aSignatureGoesToJkdAndALoginDoesNot() {
+        URI object = URI.create("https://s3.eu-west-1.amazonaws.com/bucket/a.jar");
+        HttpRequest.Builder request = HttpRequest.newBuilder(object)
+                .header("x-amz-date", "20261226T120000Z")
+                .header("Accept", "*/*");
+        assertThat(JkdHttp.signed(request.copy()
+                        .header("Authorization", "AWS4-HMAC-SHA256 Credential=made-up")
+                        .build()))
+                .containsOnlyKeys("Authorization", "x-amz-date");
+        for (String login : List.of("Basic bWFkZTp1cA==", "Bearer AWS4-HMAC-SHA256")) {
+            assertThat(JkdHttp.signed(
+                            request.copy().header("Authorization", login).build()))
+                    .isEmpty();
+        }
+        assertThat(JkdHttp.signed(request.build())).isEmpty();
     }
 }

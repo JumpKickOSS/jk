@@ -9,6 +9,7 @@ import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.kotlin.KotlinResolver;
+import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -84,10 +85,15 @@ final class Langs {
     }
 
     /**
-     * The member-relative source roots of the main ({@code test} false) or test compile; the main
+     * The member-relative source roots of one of its compiles, there or not; the main
      * ones end with what its carried plugins add ({@link PluginRoots}: Grails's {@code grails-app/…}).
      */
-    static List<String> roots(Members.Member m, boolean test) {
+    static List<String> roots(Members.Member m, Part part) {
+        if (part == Part.FIXTURES) {
+            FixtureRoots fixtures = FixtureRoots.of(m.build().build(), m.simpleLayout());
+            return fixtures == null ? List.of() : fixtures.languages();
+        }
+        boolean test = part == Part.TESTS;
         List<String> layout;
         if (m.simpleLayout()) {
             layout = List.of(test ? "test/src" : "src");
@@ -103,10 +109,10 @@ final class Langs {
         return out;
     }
 
-    /** What the main or test source roots of {@code m} hold besides Java: one walk of each root. */
-    static Mix mix(Members.Member m, boolean test) {
+    /** What the source roots of one compile of {@code m} hold besides Java: one walk of each root. */
+    static Mix mix(Members.Member m, Part part) {
         boolean[] seen = new boolean[3];
-        for (String r : roots(m, test)) {
+        for (String r : roots(m, part)) {
             Path root = m.dir().resolve(r);
             if (!Files.isDirectory(root)) continue;
             try {
@@ -124,12 +130,13 @@ final class Langs {
     }
 
     /** Source globs of {@code ext} under the compile's roots. */
-    static List<Object> globs(Members.Member m, boolean test, String role, String ext) {
+    static List<Object> globs(Members.Member m, Part part, String role, String ext) {
         List<Object> out = new ArrayList<>();
         // The Java beside a Kotlin, Groovy or Scala compile is what javac takes (JavaSources).
-        JavaSources.Filter java = JavaSources.Filter.of(m.build().build(), test);
-        for (String r : roots(m, test)) {
-            if (ext.equals(".java")) out.addAll(JavaSources.inputs(role, r, java));
+        // The fixtures' Java has no filter of its own to read ([java.build], [java.test]).
+        JavaSources.Filter java = JavaSources.Filter.of(m.build().build(), part == Part.TESTS);
+        for (String r : roots(m, part)) {
+            if (ext.equals(".java") && part != Part.FIXTURES) out.addAll(JavaSources.inputs(role, r, java));
             else out.add(J.obj("role", role, "glob", r + "/**/*" + ext));
         }
         return out;
@@ -382,7 +389,7 @@ final class Langs {
             Map<String, Tool> tools,
             RepoGroup repos,
             Mix mix,
-            boolean test,
+            Part part,
             String id,
             String code,
             String toolchain,
@@ -402,9 +409,9 @@ final class Langs {
         int target = mix.kotlin()
                 ? CompileSupport.kotlinJvmTarget(release, host)
                 : CompileSupport.effectiveRelease(release, host);
-        List<Object> ins = aheadInputs(m, mix, test, ext, javacInputs, friend);
+        List<Object> ins = aheadInputs(m, mix, part, ext, javacInputs, friend);
         List<Object> javaRoots = new ArrayList<>();
-        for (String root : roots(m, test)) {
+        for (String root : roots(m, part)) {
             if (Files.isDirectory(m.dir().resolve(root)))
                 javaRoots.add(m.dir().resolve(root).toString());
         }
@@ -421,19 +428,19 @@ final class Langs {
                 "kind",
                 Planner.KIND_COMPILE,
                 "label",
-                (test ? "compile-test-" : "compile-") + lang,
+                "compile-" + part.before() + lang,
                 "stage",
                 "compile",
                 "inputs",
                 ins,
                 "outputs",
                 J.list(
-                        J.obj("name", "classes", "path", (test ? "test-" : "") + lang + "-classes", "kind", "dir"),
+                        J.obj("name", "classes", "path", part.before() + lang + "-classes", "kind", "dir"),
                         J.obj(
                                 "name",
                                 "diagnostics",
                                 "path",
-                                (test ? "compile-test-" : "compile-") + lang + "-diagnostics.jsonl",
+                                "compile-" + part.before() + lang + "-diagnostics.jsonl",
                                 "kind",
                                 "file")),
                 "toolchain",
@@ -476,7 +483,11 @@ final class Langs {
                                         "javaHome",
                                         jdk.home(),
                                         "discoverProcessors",
-                                        mix.groovy() && !mix.kotlin() && !r.declaredProcessors(),
+                                        mix.groovy()
+                                                && !mix.kotlin()
+                                                && !(part == Part.TESTS
+                                                        ? r.declaredTestProcessors()
+                                                        : r.declaredProcessors()),
                                         "moduleName",
                                         moduleName,
                                         "args",
@@ -500,9 +511,9 @@ final class Langs {
      * and for a test compile the main classes it is the friend of.
      */
     private static List<Object> aheadInputs(
-            Members.Member m, Mix mix, boolean test, String ext, List<Object> javacInputs, @Nullable String friend) {
-        List<Object> ins = new ArrayList<>(globs(m, test, "source", ext));
-        ins.addAll(globs(m, test, ROLE_JAVA_SOURCE, ".java"));
+            Members.Member m, Mix mix, Part part, String ext, List<Object> javacInputs, @Nullable String friend) {
+        List<Object> ins = new ArrayList<>(globs(m, part, "source", ext));
+        ins.addAll(globs(m, part, ROLE_JAVA_SOURCE, ".java"));
         ins.addAll(classpathOf(javacInputs));
         // Groovy's joint sweep runs javac over the Java sources: with the processors jk's javac
         // compile runs, or references to what they generate fail resolution (jk's groovyRequest).
@@ -605,7 +616,7 @@ final class Langs {
             Resolutions.Resolved r,
             Tool kotlin,
             Tool tool,
-            boolean test,
+            Part part,
             String id,
             String code,
             String toolchain,
@@ -620,13 +631,13 @@ final class Langs {
         read(tool, picked);
         read(kotlin, picked);
         int target = CompileSupport.kotlinJvmTarget(release, Planner.feature(Path.of(jdk.home())));
-        List<Object> ins = new ArrayList<>(globs(m, test, "source", ".kt"));
-        ins.addAll(globs(m, test, "source", ".java"));
+        List<Object> ins = new ArrayList<>(globs(m, part, "source", ".kt"));
+        ins.addAll(globs(m, part, "source", ".java"));
         ins.addAll(classpathOf(javacInputs));
         ins.addAll(inputsOf(javacInputs, "processorpath"));
-        String base = test ? "ksp-test/" : "ksp/";
+        String base = "ksp" + part.after() + "/";
         List<Object> roots = new ArrayList<>();
-        for (String root : roots(m, test)) roots.add(root);
+        for (String root : roots(m, part)) roots.add(root);
         return J.obj(
                 "id",
                 id,
@@ -635,7 +646,7 @@ final class Langs {
                 "kind",
                 Planner.KIND_COMPILE,
                 "label",
-                test ? "ksp-test" : "ksp",
+                "ksp" + part.after(),
                 "stage",
                 "compile",
                 "inputs",
@@ -697,11 +708,11 @@ final class Langs {
      * the graph facts (a javac listener) are not collected for it.
      */
     static void scalaCompile(
-            Map<String, Object> compile, Members.Member m, boolean test, Tool scala, Planner.Picked picked) {
+            Map<String, Object> compile, Members.Member m, Part part, Tool scala, Planner.Picked picked) {
         read(scala, picked);
         @SuppressWarnings("unchecked")
         List<Object> ins = (List<Object>) compile.get("inputs");
-        ins.addAll(globs(m, test, "source", ".scala"));
+        ins.addAll(globs(m, part, "source", ".scala"));
         @SuppressWarnings("unchecked")
         List<Object> outs = (List<Object>) compile.get("outputs");
         outs.removeIf(o -> o instanceof Map<?, ?> d && "graph".equals(d.get("name")));
@@ -745,5 +756,9 @@ final class Langs {
             "src/test/java",
             "src/test/kotlin",
             "src/test/groovy",
-            "src/test/scala");
+            "src/test/scala",
+            "src/fixtures/java",
+            "src/fixtures/kotlin",
+            "src/fixtures/groovy",
+            "src/fixtures/scala");
 }

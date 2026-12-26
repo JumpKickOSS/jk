@@ -179,7 +179,7 @@ func (m *Manager) extractOnce(ctx context.Context, h *Host, launch protocol.Work
 func (w *worker) extract(ctx context.Context, by *Manager, p protocol.WorkerExtractParams, what string) (protocol.ExtractResult, error) {
 	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
 	w.retire.Store(false)
-	defer w.asks().serving(p.Exec, callJob{by: by})()
+	defer w.asks().serving(p.Exec, callJob{env: JobEnvOf(ctx), by: by})()
 	// Events run on the connection's read goroutine, one at a time, and every one sent before the
 	// result is handled before Call returns (internal/rpc, "Streams"): no lock is needed.
 	var streamed []json.RawMessage

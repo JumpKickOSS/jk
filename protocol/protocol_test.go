@@ -458,7 +458,7 @@ func init() {
 		(*ResolveParams)(nil), "ResolveParams", (*ResolveResult)(nil), "ResolveResult",
 		(*FetchParams)(nil), "FetchParams", (*FetchResult)(nil), "FetchResult",
 		(*CredsLookupParams)(nil), "CredsLookupParams", (*CredsLookupResult)(nil), "CredsLookupResult",
-		(*CredsLoginParams)(nil), "CredsLoginParams", (*CredsForgeParams)(nil), "CredsForgeParams", (*FetchErrorData)(nil), "FetchErrorData",
+		(*CredsLoginParams)(nil), "CredsLoginParams", (*CredsForgeParams)(nil), "CredsForgeParams", (*JobEnvParams)(nil), "JobEnvParams", (*JobEnvResult)(nil), "JobEnvResult", (*FetchErrorData)(nil), "FetchErrorData",
 		(*PutParams)(nil), "PutParams", (*PutResult)(nil), "PutResult",
 		(*TrustPluginsParams)(nil), "TrustPluginsParams", (*TrustPluginsResult)(nil), "TrustPluginsResult",
 		(*ResolvedPackage)(nil), "ResolvedPackage", (*PackageFile)(nil), "PackageFile", (*LockChange)(nil), "LockChange")

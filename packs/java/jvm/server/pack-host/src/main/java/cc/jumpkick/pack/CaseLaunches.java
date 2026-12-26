@@ -468,7 +468,7 @@ final class CaseLaunches {
      * each {@code [java.test] extra-src} entry, a directory or one file.
      */
     static List<String> testSourceRoots(Members.Member m, List<String> suiteRoots) {
-        Set<String> out = new LinkedHashSet<>(Langs.roots(m, true));
+        Set<String> out = new LinkedHashSet<>(Langs.roots(m, Part.TESTS));
         out.addAll(suiteRoots);
         out.addAll(m.build().build().testExtraSrc());
         return List.copyOf(out);
@@ -485,7 +485,7 @@ final class CaseLaunches {
      */
     static int testSources(Members.Member m) {
         Set<Path> roots = new LinkedHashSet<>();
-        for (String r : Langs.roots(m, true)) roots.add(m.dir().resolve(r).normalize());
+        for (String r : Langs.roots(m, Part.TESTS)) roots.add(m.dir().resolve(r).normalize());
         for (String r : m.build().build().testExtraSrc())
             roots.add(m.dir().resolve(r).normalize());
         int n = 0;

@@ -105,6 +105,13 @@ public final class WorkspaceMerge {
         Set<String> own = new HashSet<>();
         for (List<Dependency> deps : resolvedByScope.values()) for (Dependency d : deps) own.add(d.module());
         Set<String> carried = new LinkedHashSet<>();
+        // Each scope's packages, so what a sibling brings is not compared with every row held.
+        Map<Scope, Set<String>> held = new EnumMap<>(Scope.class);
+        resolvedByScope.forEach((scope, deps) -> {
+            Set<String> packages = new HashSet<>();
+            for (Dependency d : deps) packages.add(d.packageKey());
+            held.put(scope, packages);
+        });
 
         // The non-optional externals of every sibling the member reaches, transitively over the
         // siblings' own edges, by scope as Maven folds a dependency's scopes: a sibling's main and
@@ -155,7 +162,9 @@ public final class WorkspaceMerge {
                             }
                             continue;
                         }
-                        if (holds(resolvedByScope, scopesHolding(target), r)) continue;
+                        String key = r.packageKey();
+                        if (holds(held, scopesHolding(target), key)) continue;
+                        held.computeIfAbsent(target, k -> new HashSet<>()).add(key);
                         resolvedByScope
                                 .computeIfAbsent(target, k -> new ArrayList<>())
                                 .add(r);
@@ -201,13 +210,9 @@ public final class WorkspaceMerge {
         return scope == Scope.TEST || scope == Scope.TEST_DEV;
     }
 
-    /** True when one of {@code scopes} of {@code byScope} already holds {@code d}'s package. */
-    private static boolean holds(Map<Scope, List<Dependency>> byScope, Set<Scope> scopes, Dependency d) {
-        for (Scope scope : scopes) {
-            for (Dependency e : byScope.getOrDefault(scope, List.of())) {
-                if (e.packageKey().equals(d.packageKey())) return true;
-            }
-        }
+    /** True when one of {@code scopes} of {@code held} already holds the package {@code key}. */
+    private static boolean holds(Map<Scope, Set<String>> held, Set<Scope> scopes, String key) {
+        for (Scope scope : scopes) if (held.getOrDefault(scope, Set.of()).contains(key)) return true;
         return false;
     }
 

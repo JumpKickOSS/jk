@@ -1,6 +1,7 @@
 package javapack_test
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,6 +155,68 @@ func TestJavaWorkspaceProcessor(t *testing.T) {
 	write(t, test, "package app;\n\nimport static org.junit.jupiter.api.Assertions.*;\n\nimport org.junit.jupiter.api.Test;\n\nclass MainTest {\n    @Test\n    void words() {\n        assertEquals(\"none\", Main.words());\n        assertNull(Main.class.getResource(\"/META-INF/words.txt\"));\n    }\n}\n")
 	did, _ = b.build()
 	passed(t, b, "with the resource gone", did)
+}
+
+// TestJavaTestProcessors: a processor in [java.test-processor-dependencies] runs on the tests and
+// not on the main sources, with a main table beside it or none; the tests run the main table's too,
+// but not under inherit = false. A member's processor and a repository's alike.
+func TestJavaTestProcessors(t *testing.T) {
+	const echo = "[java.dependencies]\necho.workspace = true\n\n"
+	manifest := func(tables string) string {
+		return "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n" + echo + tables + "\n" + junitDeps
+	}
+	b, root := workspaceBuilder(t, []string{"app", "echo", "proc"}, map[string]string{
+		"echo/jk.toml":                               "",
+		"echo/src/main/java/proc/Echo.java":          "package proc;\n\npublic @interface Echo {}\n",
+		"proc/jk.toml":                               "[java.javac]\nargs = [\"-proc:none\"]\n\n" + echo,
+		"proc/src/main/java/proc/EchoProcessor.java": echoProcessor,
+		"proc/src/main/resources/META-INF/services/javax.annotation.processing.Processor": "proc.EchoProcessor\n",
+		"app/jk.toml":                     echo + "[java.test-processor-dependencies]\nproc.workspace = true\n\n" + junitDeps,
+		"app/src/main/java/app/Main.java": "package app;\n\n@proc.Echo\npublic class Main {}\n",
+		"app/src/test/java/app/MainTest.java": "package app;\n\nimport static org.junit.jupiter.api.Assertions.*;\n\nimport org.junit.jupiter.api.Test;\n\n@proc.Echo\nclass MainTest {\n    @Test\n    void words() {\n" +
+			"        assertEquals(\"none\", MainTestWords.WORDS);\n        assertThrows(ClassNotFoundException.class, () -> Class.forName(\"app.MainWords\"));\n    }\n}\n",
+	})
+	did, _ := b.build()
+	passed(t, b, "the test table alone", did)
+	if n := len(b.cases()); n != 1 {
+		t.Fatalf("%d cases ran, want 1", n)
+	}
+
+	const lombok = "lombok = \"1.18.48\"\n"
+	path := func(id string) string {
+		var on []string
+		for _, a := range b.plan.Actions {
+			if !strings.HasSuffix(a.ID, id) {
+				continue
+			}
+			for _, in := range a.Inputs {
+				if in.Role == "processorpath" {
+					on = append(on, cmp.Or(in.Action, in.Package))
+				}
+			}
+		}
+		said := strings.Join(on, " ")
+		var names []string
+		for _, n := range []string{"proc:", "lombok"} {
+			if strings.Contains(said, n) {
+				names = append(names, strings.TrimSuffix(n, ":"))
+			}
+		}
+		return strings.Join(names, " ")
+	}
+	for _, c := range []struct{ name, tables, main, tests string }{
+		{"a repository's, tests alone", "[java.test-processor-dependencies]\n" + lombok, "", "lombok"},
+		{"both", "[java.processor-dependencies]\n" + lombok + "\n[java.test-processor-dependencies]\nproc.workspace = true\n", "lombok", "proc lombok"},
+		{"both, not inherited", "[java.processor-dependencies]\n" + lombok + "\n[java.test-processor-dependencies]\ninherit = false\nproc.workspace = true\n", "lombok", "proc"},
+		{"none for the tests", "[java.processor-dependencies]\n" + lombok + "\n[java.test-processor-dependencies]\ninherit = false\n", "lombok", ""},
+		{"the main table alone", "[java.processor-dependencies]\nproc.workspace = true\n", "proc", "proc"},
+	} {
+		write(t, filepath.Join(root, "app/jk.toml"), manifest(c.tables))
+		b.build()
+		if main, tests := path("app:java:compile"), path("app:java:compile-test"); main != c.main || tests != c.tests {
+			t.Errorf("%s: main runs %q, want %q; the tests %q, want %q", c.name, main, c.main, tests, c.tests)
+		}
+	}
 }
 
 // TestJavaFixturesByConvention: src/fixtures is a module's test fixtures with no key written, its

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.forge.ForgeKind;
@@ -23,11 +24,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -46,7 +50,8 @@ final class JkdFetch implements RepoTransport {
         /**
          * A GET, or a POST of the file at {@code bodyPath} (a query API's), as jkd sends it. {@code
          * ifNoneMatch} is the ETag of the copy a GET's caller holds, which jkd may answer {@code
-         * notModified} for; a caller that cannot send it answers the document.
+         * notModified} for; a caller that cannot send it answers the document. {@code signed} are the
+         * headers of a GET this process signed itself (an object store's), which jkd sends as they are.
          */
         default Map<String, Object> fetch(
                 String url,
@@ -54,7 +59,8 @@ final class JkdFetch implements RepoTransport {
                 String method,
                 @Nullable String bodyPath,
                 @Nullable String contentType,
-                @Nullable String ifNoneMatch)
+                @Nullable String ifNoneMatch,
+                Map<String, String> signed)
                 throws IOException, InterruptedException {
             if (method.equals("GET") && bodyPath == null) return fetch(url, realm);
             throw new IOException("this fetch/get sends GET only, not " + method + " " + url);
@@ -66,6 +72,14 @@ final class JkdFetch implements RepoTransport {
          */
         default RepoCredential login(@Nullable String realm, URI url) {
             return RepoCredential.ANONYMOUS;
+        }
+
+        /**
+         * Of {@code names}, the variables set in the environment of the job this request serves
+         * (job/env); null when jkd holds none for it.
+         */
+        default @Nullable Map<String, String> env(List<String> names) {
+            return null;
         }
 
         /** The token jkd holds for a git forge (creds/forge), under the same rule. */
@@ -301,7 +315,7 @@ final class JkdFetch implements RepoTransport {
             @Override
             public Map<String, Object> fetch(String url, @Nullable String realm)
                     throws IOException, InterruptedException {
-                return fetch(url, realm, "GET", null, null, null);
+                return fetch(url, realm, "GET", null, null, null, Map.of());
             }
 
             @Override
@@ -311,7 +325,8 @@ final class JkdFetch implements RepoTransport {
                     String method,
                     @Nullable String bodyPath,
                     @Nullable String contentType,
-                    @Nullable String ifNoneMatch)
+                    @Nullable String ifNoneMatch,
+                    Map<String, String> signed)
                     throws IOException, InterruptedException {
                 try {
                     return rpc.call(
@@ -324,7 +339,8 @@ final class JkdFetch implements RepoTransport {
                                     "method", method.equals("GET") ? null : method,
                                     "bodyPath", bodyPath,
                                     "contentType", contentType,
-                                    "ifNoneMatch", ifNoneMatch));
+                                    "ifNoneMatch", ifNoneMatch,
+                                    "signed", signed.isEmpty() ? null : signed));
                 } catch (Rpc.Failure f) {
                     throw refusal(f);
                 }
@@ -342,6 +358,15 @@ final class JkdFetch implements RepoTransport {
                 return token == null || token.isEmpty() ? Optional.empty() : Optional.of(token);
             }
 
+            @Override
+            public @Nullable Map<String, String> env(List<String> names) {
+                Map<String, Object> answer = asked("job/env", J.obj("names", List.copyOf(names)));
+                if (J.bool(answer, "unknown")) return null;
+                Map<String, String> set = new LinkedHashMap<>();
+                J.map(answer, "vars").forEach((k, v) -> set.put(k, String.valueOf(v)));
+                return set;
+            }
+
             private Map<String, Object> asked(String method, Map<String, Object> params) {
                 params.put("token", Rpc.requestToken());
                 params.put("root", Rpc.requestRoot());
@@ -352,6 +377,26 @@ final class JkdFetch implements RepoTransport {
                     throw new IllegalStateException(method + ": interrupted", e);
                 }
             }
+        };
+    }
+
+    /**
+     * The caller's shell as jkd holds it for the job this request serves, each variable asked for
+     * once: a request that resolves carries no environment of its own. Where jkd has none, this
+     * process's.
+     */
+    static Function<String, @Nullable String> shell(@Nullable Caller through) {
+        Function<String, @Nullable String> own = BuildEnv.ambient();
+        if (through == null) return own;
+        Map<String, Optional<String>> asked = new HashMap<>();
+        return name -> {
+            Optional<String> known = asked.get(name);
+            if (known == null) {
+                Map<String, String> job = through.env(List.of(name));
+                known = Optional.ofNullable(job == null ? own.apply(name) : job.get(name));
+                asked.put(name, known);
+            }
+            return known.orElse(null);
         };
     }
 

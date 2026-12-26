@@ -130,6 +130,47 @@ func labelsOf(t *testing.T, stdout string) []string {
 	return out
 }
 
+// TestJavaFixturesInOtherLanguages: test fixtures in Kotlin, Groovy and Scala are compiled with the
+// Java beside them, and read by the module's own tests and by a consumer's (fixtures = true).
+func TestJavaFixturesInOtherLanguages(t *testing.T) {
+	e := langEnv(t)
+	for _, l := range []struct{ name, pin, file, runtime, class string }{
+		{"Kotlin", `kotlin = "2.4.21"`, "kotlin/lib/Fix.kt", "", "package lib\n\nclass Fix {\n    fun n(): Int = Lib.N + Base.ONE\n}\n"},
+		// A Java consumer of a Groovy class names Groovy itself: every such class is a GroovyObject.
+		{"Groovy", `groovy = "6.0.0"`, "groovy/lib/Fix.groovy", "groovy = { group = \"org.apache.groovy\", version = \"6.0.0\" }\n", "package lib\n\nclass Fix {\n    int n() { Lib.N + Base.ONE }\n}\n"},
+		{"Scala", `scala = "3.10.1"`, "scala/lib/Fix.scala", "", "package lib\n\nclass Fix {\n  def n(): Int = Lib.N + Base.ONE\n}\n"},
+	} {
+		t.Run(l.name, func(t *testing.T) {
+			if l.name == "Scala" {
+				needsCentral(t, "Scala 3.10.1's resolve lists scala3-interfaces' versions, a listing none of this machine's stores holds")
+			}
+			e := e.sub(t)
+			manifest := func(name, pin, dependencies, fixtures string) string {
+				return "name = \"" + name + "\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n" + pin + "\n" + dependencies + "[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n" + fixtures
+			}
+			test := func(member, equal string) string {
+				return "package " + member + ";\n\nimport static org.junit.jupiter.api.Assertions.*;\n\nimport org.junit.jupiter.api.Test;\n\nclass UseTest {\n    @Test\n    void reads() {\n        assertEquals(" + equal + ");\n    }\n}\n"
+			}
+			dir := t.TempDir()
+			writeTree(t, dir, map[string]string{
+				"jk.toml":                             "name = \"ws\"\nversion = \"0.1.0\"\n\n[workspace]\nmembers = [\"lib\", \"app\"]\n",
+				"lib/jk.toml":                         manifest("lib", l.pin+"\n", "", ""),
+				"lib/src/main/java/lib/Lib.java":      "package lib;\n\npublic class Lib {\n    public static final int N = 7;\n}\n",
+				"lib/src/fixtures/java/lib/Base.java": "package lib;\n\npublic class Base {\n    public static final int ONE = 1;\n}\n",
+				"lib/src/fixtures/" + l.file:          l.class,
+				"lib/src/test/java/lib/UseTest.java":  test("lib", "8, new Fix().n()"),
+				"app/jk.toml":                         manifest("app", "", "[java.dependencies]\nlib.workspace = true\n"+l.runtime+"\n", "lib-fixtures = { workspace = true, name = \"lib\", fixtures = true }\n"),
+				"app/src/main/java/app/App.java":      "package app;\n\npublic class App {}\n",
+				"app/src/test/java/app/UseTest.java":  test("app", "8, new lib.Fix().n()"),
+			})
+			r := e.jk(dir, "-O", "jsonl", "test")
+			if n := passedCases(t, r.stdout); r.code != 0 || n != 2 {
+				t.Fatalf("jk test: exit %d, %d cases passed, want 2: %q\n%s", r.code, n, errorsOf(t, r.stdout), tail(r.stdout+r.stderr, 30))
+			}
+		})
+	}
+}
+
 // TestJavaKotlinMixed: a member whose Kotlin calls its Java and whose Java calls its Kotlin, with
 // Kotlin and Java tests (one reads an internal function: the test compile is the main compile's
 // friend). jk test passes all three cases; a second build is a no-op; a body edit to one Kotlin

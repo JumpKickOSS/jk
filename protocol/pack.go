@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 // ---- descriptor and lifecycle ----
 
@@ -664,6 +667,8 @@ type DiscoverResult struct {
 type CatalogParams struct {
 	Kind     string   `json:"kind"`
 	Platform Platform `json:"platform"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // CatalogResult is the kind's downloadable builds in jkd's catalog format: every platform the pack
@@ -764,6 +769,8 @@ type MemberReadParams struct {
 	// Offline: the job asked for no network. A pack that fetches what reading a manifest needs
 	// (the Java pack's library registry) sends nothing, and jkd refuses its fetch/get meanwhile.
 	Offline bool `json:"offline,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // WorkspaceMember is one member of the workspace as jkd knows it.
@@ -811,6 +818,8 @@ type ToolResolveParams struct {
 	// Dir is the client's working directory.
 	Dir     string `json:"dir,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
+	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
+	Token string `json:"token,omitempty"`
 }
 
 // ToolResolveResult is the program a spec names. A pack that does not know the spec answers
@@ -1016,6 +1025,9 @@ type ResolvedPackage struct {
 // Mirrors are other URLs serving the same bytes (a public registry's mirror), asked first in
 // order: the digest vouches for what they answer, the realm's login is not sent to them, and URL
 // is asked when none answers.
+//
+// Unavailable is why a file with no URL has none, for a person (the registry it is locked to is
+// blocked here); without it the pack plans offline.
 type PackageFile struct {
 	Name      string   `json:"name"`
 	URL       string   `json:"url,omitempty"`
@@ -1023,6 +1035,8 @@ type PackageFile struct {
 	SizeBytes int64    `json:"sizeBytes,omitempty"`
 	Realm     string   `json:"realm,omitempty"`
 	Mirrors   []string `json:"mirrors,omitempty"`
+
+	Unavailable string `json:"unavailable,omitempty"`
 }
 
 // FetchParams: fetch/get (pack → jkd). A pack that resolves against a package registry asks jkd
@@ -1036,6 +1050,11 @@ type PackageFile struct {
 //
 // Method POST (with BodyPath, a file the sender owns, and ContentType) is a registry's query API
 // that takes a body, such as an advisory database's batch query; GET is the default.
+//
+// Signed are the headers (Authorization and X-…, nothing else) of a GET the pack signed itself, for
+// a store whose every request carries a signature over it instead of a login (an object store): jkd
+// sends them as they are, adds no login of its own, follows no redirect with them, and says them in
+// no error and no log.
 type FetchParams struct {
 	URL   string `json:"url"`
 	Realm string `json:"realm,omitempty"`
@@ -1048,7 +1067,8 @@ type FetchParams struct {
 	BodyPath    string `json:"bodyPath,omitempty"`
 	ContentType string `json:"contentType,omitempty"`
 	// IfNoneMatch is the ETag of the copy the pack holds: a GET answers NotModified for it.
-	IfNoneMatch string `json:"ifNoneMatch,omitempty"`
+	IfNoneMatch string            `json:"ifNoneMatch,omitempty"`
+	Signed      map[string]string `json:"signed,omitempty"`
 }
 
 // FetchResult is where jkd put the body: a file under the pack's cache directory, which the
@@ -1161,6 +1181,28 @@ type CredsLoginParams struct {
 	Token string `json:"token,omitempty"`
 	Root  string `json:"root,omitempty"`
 }
+
+// JobEnvParams: job/env (pack → jkd). Variables of the environment of the job or request that Token
+// names (Root as for fetch/get), which the pack's own process does not have: what the user's
+// configuration or a signature names. No secret jkd keeps from packs is among them.
+type JobEnvParams struct {
+	Names []string `json:"names"`
+	Token string   `json:"token,omitempty"`
+	Root  string   `json:"root,omitempty"`
+}
+
+// JobEnvResult answers job/env: the Names that are set. Unknown says jkd holds no environment for the
+// call (jkd's own background work).
+type JobEnvResult struct {
+	Vars    map[string]string `json:"vars,omitempty"`
+	Unknown bool              `json:"unknown,omitempty"`
+}
+
+// String says no value: a variable may be a secret.
+func (r JobEnvResult) String() string { return "env(" + strconv.Itoa(len(r.Vars)) + " variables)" }
+
+// GoString is String, for %#v.
+func (r JobEnvResult) GoString() string { return r.String() }
 
 // CredsForgeParams: creds/forge (pack → jkd). The token jkd holds for a git forge (Forge, its id:
 // "github", "gitlab", "gitea", "bitbucket") at Host, for a package registry the forge runs: from the

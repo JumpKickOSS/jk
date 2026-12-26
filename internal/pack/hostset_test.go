@@ -156,14 +156,16 @@ func TestWorkspacesOfOneIdentityShareOneHostProcess(t *testing.T) {
 		t.Fatalf("status: %+v and %+v, want one running process", sa, sb)
 	}
 	p := ha.current()
-	if got := p.userFor(a.m.cfg.WorkspaceRoot); got != a.m {
-		t.Error("a fetch/get naming workspace a is not answered for it")
+	asks := func(token, root string) *Manager {
+		m, _ := p.answersFor(token, root)
+		return m
 	}
-	if got := p.userFor(b.m.cfg.WorkspaceRoot); got != b.m {
-		t.Error("a fetch/get naming workspace b is not answered for it")
+	rootA, rootB := a.m.cfg.WorkspaceRoot, b.m.cfg.WorkspaceRoot
+	if asks("", rootA) != a.m || asks("", rootB) != b.m {
+		t.Error("a request naming a workspace is not answered for it")
 	}
-	if got := p.userFor(""); got != b.m {
-		t.Error("a fetch/get naming no workspace is not answered for the last one's")
+	if asks("", "") != nil || asks("r99", rootA) != nil || asks("", t.TempDir()) != nil {
+		t.Error("a request of nobody known is answered: no name, a token of no running request, a root not served")
 	}
 
 	sctx, cancel := context.WithTimeout(ctx, hungAfter)
@@ -171,6 +173,9 @@ func TestWorkspacesOfOneIdentityShareOneHostProcess(t *testing.T) {
 	_ = a.m.Shutdown(sctx)
 	if !hb.Status().Running {
 		t.Fatal("one workspace's shutdown stopped the host the other uses")
+	}
+	if asks("", rootA) != nil || asks("", "") != b.m {
+		t.Error("after a's shutdown its root is answered by another, or a request naming nothing not by the one left")
 	}
 	if r := b.run(ctx, b.plan(libB)); !r.Success {
 		t.Fatal("workspace b's build after a's shutdown failed")

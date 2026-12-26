@@ -61,6 +61,11 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key discoverProcessors", edit: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n"}},
 		{kind: "processorpath output", on: job{table: "[java.processor-dependencies]\nLIB.workspace = true\n"}, edit: job{files: map[string]string{"../LIB/src/main/java/lib/Lib.java": "1"}}, lib: true},
 		{kind: "processorpath package", edit: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n"}},
+		// The tests' own table, and what it takes from the main one.
+		{kind: "key discoverProcessors", edit: job{table: "[java.test-processor-dependencies]\ninherit = false\n"}},
+		{kind: "processorpath output", on: job{table: "[java.test-processor-dependencies]\nLIB.workspace = true\n"}, edit: job{files: map[string]string{"../LIB/src/main/java/lib/Lib.java": "2"}}, lib: true},
+		{kind: "processorpath package", edit: job{table: "[java.test-processor-dependencies]\nlombok = \"1.18.48\"\n"}},
+		{kind: "processorpath package", on: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n"}, edit: job{table: "[java.processor-dependencies]\nlombok = \"1.18.48\"\n\n[java.test-processor-dependencies]\ninherit = false\n"}},
 		{kind: "template files", on: job{table: "[java.resources]\nsource-templates = [{ from = \"tpl\" }]\n", files: map[string]string{"tpl/a.java.in": "1"}}, edit: job{files: map[string]string{"tpl/a.java.in": "2"}}},
 		{kind: "key templates", on: job{table: "[java.resources]\nsource-templates = [{ from = \"tpl\" }]\n", files: map[string]string{"tpl/a.java.in": "1"}}, edit: job{table: "[java.resources]\nsource-templates = [{ from = \"tpl\", to = \"b.java\" }]\n"}},
 		{kind: "versions-* files", on: job{table: "[java.multi-release]\n17 = \"src/main/java17\"\n", files: src("src/main/java17/A.java")}, edit: job{files: map[string]string{"src/main/java17/A.java": "1"}}},

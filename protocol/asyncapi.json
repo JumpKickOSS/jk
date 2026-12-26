@@ -409,6 +409,12 @@
         "pack.ide_model.result": {
           "$ref": "#/components/messages/pack.ide_model.result"
         },
+        "pack.job_env.params": {
+          "$ref": "#/components/messages/pack.job_env.params"
+        },
+        "pack.job_env.result": {
+          "$ref": "#/components/messages/pack.job_env.result"
+        },
         "pack.member_read.params": {
           "$ref": "#/components/messages/pack.member_read.params"
         },
@@ -2103,6 +2109,29 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/ide.schema.json#/$defs/IdeModelResult"
+          }
+        }
+      },
+      "pack.job_env.params": {
+        "name": "job/env",
+        "title": "job/env params",
+        "summary": "Variables of the environment of the job a pack's request serves, by name.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/JobEnvParams"
+          }
+        }
+      },
+      "pack.job_env.result": {
+        "name": "job/env",
+        "title": "job/env result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/JobEnvResult"
           }
         }
       },
@@ -4519,6 +4548,32 @@
         "messages": [
           {
             "$ref": "#/channels/pack/messages/pack.ide_model.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.job_env.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "job/env (request, pack → jkd)",
+      "summary": "Variables of the environment of the job a pack's request serves, by name.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.job_env.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.job_env.result"
           },
           {
             "$ref": "#/channels/pack/messages/error"

@@ -25,6 +25,7 @@ import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.m2.MavenSettings;
+import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
@@ -39,6 +40,7 @@ import cc.jumpkick.repo.MavenMetadataCache;
 import cc.jumpkick.repo.RepoArtifactStore;
 import cc.jumpkick.repo.RepoCredentialResolver;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.repo.transport.RepoTransports;
 import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.MemberSolves;
@@ -100,7 +102,11 @@ import org.jspecify.annotations.Nullable;
  */
 final class Resolutions {
 
-    /** A resolved package file: what jkd fetches and keys an action on. */
+    /**
+     * A resolved package file: what jkd fetches and keys an action on. Without a {@code url} it is
+     * nowhere to be fetched from, because the pack plans offline or, when {@code unavailable} says
+     * so, for that reason.
+     */
     record Pkg(
             String id,
             String version,
@@ -109,7 +115,8 @@ final class Resolutions {
             @Nullable String url,
             @Nullable String realm,
             String digest,
-            long size) {}
+            long size,
+            @Nullable String unavailable) {}
 
     /**
      * One member's resolution: the lock and its classpaths, in classpath order. {@code testRunner}
@@ -117,7 +124,8 @@ final class Resolutions {
      * ClasspathResolver#testRunnerOnlyRows}): the test JVM loads it beside jk's runner, apart from the
      * tests' class path. {@code launched} is what {@code jk run} and {@code jk dev} start the program
      * with: {@code runtime}, or with it the development scopes' packages when the member declares any
-     * ({@link ClasspathResolver#RUN}).
+     * ({@link ClasspathResolver#RUN}). {@code declaredProcessors} and {@code declaredTestProcessors}:
+     * {@link ProcessorTables#declared}, of the main compile and of the tests'.
      */
     record Resolved(
             Lockfile lock,
@@ -129,7 +137,8 @@ final class Resolutions {
             List<Pkg> testProcessors,
             List<Pkg> runtime,
             List<Pkg> launched,
-            boolean declaredProcessors) {}
+            boolean declaredProcessors,
+            boolean declaredTestProcessors) {}
 
     /** Set to {@code 1} to resolve from the local store only (tests; machines without network). */
     static final String OFFLINE_ENV = "JK_PACK_JAVA_OFFLINE";
@@ -889,6 +898,7 @@ final class Resolutions {
             Path m2 = M2Dirs.localRepository().resolve(rel);
             @Nullable String url;
             String realm = null;
+            String unavailable = null;
             long size = 0;
             Path stored = stored(cas, central.name() + "+" + central.url(), rel, jar.sha256());
             if (Files.isRegularFile(local)) {
@@ -903,8 +913,10 @@ final class Resolutions {
             } else {
                 // Not offline's to refuse: the script host is jk's own runtime, fetched as jk's
                 // engine fetches it, and the steps that run scripts say what they could not fetch.
-                RowRepositories.From at = from.of(
-                        jar.group() + ":" + jar.artifact(), jar.version(), central.name() + "+" + central.url());
+                String module = jar.group() + ":" + jar.artifact();
+                String source = central.name() + "+" + central.url();
+                RowRepositories.From at = from.of(module, jar.version(), source);
+                if (at == null) unavailable = from.refusal(module, source);
                 url = at == null ? null : at.base() + rel;
                 realm = at == null ? null : at.realm();
             }
@@ -916,7 +928,8 @@ final class Resolutions {
                     url,
                     realm,
                     "sha256:" + jar.sha256(),
-                    size));
+                    size,
+                    unavailable));
         }
         return out;
     }
@@ -1068,10 +1081,8 @@ final class Resolutions {
         runRows.removeIf(row -> eff.build().testExcludesDependency(row.moduleGroup(), row.moduleArtifact()));
         List<Pkg> run = pkgs(cas, from, runRows);
         List<Pkg> runner = pkgs(cas, from, runnerRows(lock, eff, m.dir(), runRows));
-        boolean declared = !eff.dependencies().of(Scope.PROCESSOR).isEmpty();
-        List<Pkg> proc = declared
-                ? pkgs(cas, from, ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, eff, m.dir()))
-                : List.of();
+        List<Pkg> proc = processors(cas, from, lock, eff, m, false);
+        List<Pkg> testProc = processors(cas, from, lock, eff, m, true);
         List<Pkg> runtime =
                 pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
         boolean dev = !eff.dependencies().of(Scope.DEV).isEmpty()
@@ -1079,7 +1090,26 @@ final class Resolutions {
         List<Pkg> launched = dev
                 ? pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUN, eff, m.dir())))
                 : runtime;
-        return new Resolved(lock, main, test, run, runner, proc, proc, runtime, launched, declared);
+        return new Resolved(
+                lock,
+                main,
+                test,
+                run,
+                runner,
+                proc,
+                testProc,
+                runtime,
+                launched,
+                ProcessorTables.declared(eff, false),
+                ProcessorTables.declared(eff, true));
+    }
+
+    /** The packages of the main compile's processor path, or of the tests' ({@link ProcessorTables}). */
+    private static List<Pkg> processors(
+            Cas cas, RowRepositories from, Lockfile lock, JkBuild eff, Members.Member m, boolean tests)
+            throws IOException {
+        if (!ProcessorTables.any(eff, tests)) return List.of();
+        return pkgs(cas, from, ClasspathResolver.moduleRows(lock, ProcessorTables.of(eff, tests), eff, m.dir()));
     }
 
     /**
@@ -1289,7 +1319,7 @@ final class Resolutions {
         return RepoGroupBuilder.buildWithoutCredentials(
                 eff,
                 cas,
-                BuildEnv.ambient(),
+                JkdFetch.shell(through),
                 (id, own) -> through == null || !(own instanceof HttpTransport)
                         ? own
                         : new JkdFetch(through, id, own, cas.root().resolve("metadata"), stale));
@@ -1330,6 +1360,7 @@ final class Resolutions {
             Path local = cas.pathFor(hex);
             @Nullable String url;
             String realm = null;
+            String unavailable = null;
             long size = 0;
             if (Files.isRegularFile(local)) {
                 url = local.toUri().toString();
@@ -1351,17 +1382,32 @@ final class Resolutions {
                 } else {
                     // Through the mirror this machine declares for it, as the solve was.
                     RowRepositories.From at = from.of(g + ":" + n, a.version(), a.source());
-                    url = at == null
-                            ? null
-                            : reachable(at.base() + g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file);
-                    if (at != null) realm = at.realm();
+                    if (at == null) {
+                        url = null;
+                        unavailable = from.refusal(g + ":" + n, a.source());
+                    } else if (RepoTransports.objectStore(URI.create(at.base()))) {
+                        // Its requests are signed here, not by jkd: fetched now, for jkd to take from this machine.
+                        try {
+                            Path got = from.fetched(
+                                    new Coordinate(g, n, a.version(), classifier.isEmpty() ? null : classifier, ext),
+                                    hex);
+                            url = got.toUri().toString();
+                            size = Files.size(got);
+                        } catch (IOException e) {
+                            url = null;
+                            unavailable = e.getMessage();
+                        }
+                    } else {
+                        url = reachable(at.base() + g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file);
+                        realm = at.realm();
+                    }
                     if (Rpc.TIMINGS) {
                         Log.info("pack-host: " + id + "@" + a.version() + " from " + url + " (not in the store; " + m2
                                 + (Files.isRegularFile(m2) ? " has another digest)" : " absent)"));
                     }
                 }
             }
-            out.add(new Pkg(id, a.version(), a.source(), file, url, realm, "sha256:" + hex, size));
+            out.add(new Pkg(id, a.version(), a.source(), file, url, realm, "sha256:" + hex, size, unavailable));
         }
         return out;
     }

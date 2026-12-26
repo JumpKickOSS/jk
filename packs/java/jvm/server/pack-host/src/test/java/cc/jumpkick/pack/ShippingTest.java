@@ -50,7 +50,8 @@ class ShippingTest {
                 shipped("org.postgresql:postgresql", "42.7.15", Scope.PROVIDED),
                 shipped("org.junit.jupiter:junit-jupiter", "6.1.3", Scope.TEST));
         Resolutions.Resolved resolved = new Resolutions.Resolved(
-                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
+                false);
         Members.Member app = members.get("app");
 
         String snapPom = Shipping.pom(members.shipped(app), resolved, members.siblingCoordinates());
@@ -143,7 +144,8 @@ class ShippingTest {
         Members members = workspaceMembers(dir);
         Lockfile lock = LockRows.lock(shipped("com.zaxxer:HikariCP", "7.1.1", Scope.MAIN, Scope.RUNTIME));
         Resolutions.Resolved resolved = new Resolutions.Resolved(
-                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
+                false);
         String pom = Shipping.pom(members.shipped(members.get("app")), resolved, members.siblingCoordinates());
         String declared = pom.substring(pom.indexOf("  <dependencies>\n", pom.indexOf("</dependencyManagement>")));
         assertThat(declared)
