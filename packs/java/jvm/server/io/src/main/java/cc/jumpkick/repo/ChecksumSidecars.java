@@ -7,6 +7,8 @@ import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -107,18 +109,46 @@ final class ChecksumSidecars {
 
     /** The strongest SHA digest published, or empty when the repository publishes neither. */
     Optional<Published> strongestSha() throws IOException, InterruptedException {
+        return firstPublished(shaReads());
+    }
+
+    /** The SHA reads in the order their answers count. */
+    private List<Read> shaReads() {
+        Future<Optional<Published>> strong = sha256;
+        return strong == null
+                ? List.of(() -> join(sha1), () -> read(Algorithm.SHA256))
+                : List.of(() -> join(strong), () -> join(sha1));
+    }
+
+    /** One checksum read, or the wait for one already started. */
+    @FunctionalInterface
+    private interface Read {
+        Optional<Published> run() throws IOException, InterruptedException;
+    }
+
+    /**
+     * The first of {@code reads} that yields a digest. One that fails says nothing of the next: an
+     * object store that may not be listed answers 403 for a {@code .sha256} nobody wrote, beside a
+     * {@code .sha1} it serves. Only when none yields one is the first failure the answer, since a
+     * checksum that could not be read is not one that is not published.
+     */
+    private Optional<Published> firstPublished(List<Read> reads) throws IOException, InterruptedException {
+        IOException unread = null;
         try {
-            if (sha256 == null) {
-                Optional<Published> weak = join(sha1);
-                if (weak.isPresent()) return weak;
-                return read(Algorithm.SHA256);
+            for (Read read : reads) {
+                try {
+                    Optional<Published> published = read.run();
+                    if (published.isPresent()) return published;
+                } catch (IOException e) {
+                    if (Thread.currentThread().isInterrupted()) throw e;
+                    if (unread == null) unread = e;
+                }
             }
-            Optional<Published> strong = join(sha256);
-            if (strong.isPresent()) return strong;
-            return join(sha1);
         } finally {
             cancel();
         }
+        if (unread != null) throw unread;
+        return Optional.empty();
     }
 
     /** Stop the two SHA reads: a leg still parked in its request is interrupted and ends at once. */
@@ -129,9 +159,9 @@ final class ChecksumSidecars {
 
     /** {@link #strongestSha()}, falling back to the {@code .md5} read now; empty when none is published. */
     Optional<Published> strongest() throws IOException, InterruptedException {
-        Optional<Published> sha = strongestSha();
-        if (sha.isPresent()) return sha;
-        return read(Algorithm.MD5);
+        List<Read> reads = new ArrayList<>(shaReads());
+        reads.add(() -> read(Algorithm.MD5));
+        return firstPublished(reads);
     }
 
     private Optional<Published> read(Algorithm algorithm) throws IOException, InterruptedException {

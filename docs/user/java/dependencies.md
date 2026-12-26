@@ -223,6 +223,8 @@ write. The rules, wherever the repositories are declared:
   for the URL would not give the member as much: that repository is not asked for what the root's
   claims, and leaves the root's as strict as it was. The refusal of a file without a checksum names
   the file that decides.
+- A file whose repository publishes no checksum for it is refused; the next repository's file of the
+  same name is not taken instead. `allow-unverified = true` accepts the first one's.
 - `central`, `google` and `jumpkick` can be given another URL, in one place. A table that spells the
   name's own address out gives way to it, and its `groups`, `blocked` and every `false` go with the
   name. It gives way only to a place at least as strong (your configuration, then the root, an
@@ -263,6 +265,14 @@ finds as the Java-only jk did: the repository's inline credential in your user c
 `JK_REPO_<ID>_USERNAME`/`_PASSWORD`/`_TOKEN` (each with `_FILE`) in the shell that ran `jk`, jk's
 login store, `settings.xml`'s `<server>`, the forge's token. A name-keyed login is sent only when
 something the project does not control binds the id to the repository's address.
+
+A login goes to the scheme, host and port it was given for: a redirect elsewhere is followed without
+it. A stored login that cannot be used (its file open to other users, say) is an error naming the
+file and the fix; no other login is sent in its place.
+
+**Snapshots.** A repository manager keeps each deploy of a `-SNAPSHOT` under a name of its own, which
+the version's `maven-metadata.xml` lists. `jk lock` reads that list and pins the file it names (the
+row's `path`), so a later deploy does not change what a lock fetches; `jk lock` again takes the newest.
 
 A build plugin step that resolves for itself (Quarkus's augmentation and its lock closure) gets
 the logins of the repositories it is routed to as it runs, the same logins jk's own downloads use.

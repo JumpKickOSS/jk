@@ -14,6 +14,12 @@ public final class HttpStatusException extends IOException {
         this.status = status;
     }
 
+    /** An answer another client got: {@code message} is what it said of the refusal. */
+    public HttpStatusException(int status, String message) {
+        super(message);
+        this.status = status;
+    }
+
     public int status() {
         return status;
     }

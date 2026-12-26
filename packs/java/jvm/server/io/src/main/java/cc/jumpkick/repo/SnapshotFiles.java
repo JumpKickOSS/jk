@@ -28,21 +28,31 @@ final class SnapshotFiles {
     }
 
     /**
+     * Where a repository keeps a file.
+     *
+     * @param path relative to the repository's root
+     * @param unread why {@code path} is only the name asked for: the metadata that may name another
+     *     could not be read. Null when it was, or there is none
+     */
+    record Source(String path, @Nullable IOException unread) {}
+
+    /**
      * Where {@code repository} keeps {@code relativePath}: a {@code -SNAPSHOT} version's file under
      * the timestamped name its version directory's {@code maven-metadata.xml} lists ({@link
-     * #stamped}), as {@code jk publish} deploys a snapshot; else {@code relativePath} itself, as
-     * {@code mvn install} keeps a snapshot and as every release is kept.
+     * #stamped}), as {@code jk publish} and Maven deploy a snapshot; else {@code relativePath}
+     * itself, as {@code mvn install} keeps a snapshot and as every release is kept.
      */
-    static String source(String relativePath, Repository repository) throws InterruptedException {
+    static Source source(String relativePath, Repository repository) throws InterruptedException {
         String metadata = metadataPath(relativePath);
-        if (relativePath.equals(metadata) || !metadata.endsWith("-SNAPSHOT/maven-metadata.xml")) return relativePath;
+        if (relativePath.equals(metadata) || !metadata.endsWith("-SNAPSHOT/maven-metadata.xml"))
+            return new Source(relativePath, null);
         try {
-            return repository
-                    .read(metadata)
-                    .flatMap(xml -> stamped(relativePath, xml))
-                    .orElse(relativePath);
-        } catch (IOException unreadable) {
-            return relativePath;
+            Optional<byte[]> xml = repository.read(metadata);
+            String path = relativePath;
+            if (xml.isPresent()) path = stamped(relativePath, xml.get()).orElse(relativePath);
+            return new Source(path, null);
+        } catch (IOException unread) {
+            return new Source(relativePath, unread);
         }
     }
 
@@ -55,8 +65,10 @@ final class SnapshotFiles {
      * {@code relativePath} ({@code g/a/1.0-SNAPSHOT/a-1.0-SNAPSHOT[-classifier].ext}) under the
      * timestamped name {@code metadata} lists for it; empty when the metadata names none, or says
      * the files keep their {@code -SNAPSHOT} names ({@code <localCopy>true}).
+     *
+     * @throws IOException when {@code metadata} is no metadata document
      */
-    static Optional<String> stamped(String relativePath, byte[] metadata) {
+    static Optional<String> stamped(String relativePath, byte[] metadata) throws IOException {
         int slash = relativePath.lastIndexOf('/');
         int versionSlash = slash <= 0 ? -1 : relativePath.lastIndexOf('/', slash - 1);
         int artifactSlash = versionSlash <= 0 ? -1 : relativePath.lastIndexOf('/', versionSlash - 1);
@@ -71,7 +83,7 @@ final class SnapshotFiles {
         try {
             versioning = childElement(DomXml.parse(metadata).getDocumentElement(), "versioning");
         } catch (IOException | RuntimeException unreadable) {
-            return Optional.empty();
+            throw new IOException(metadataPath(relativePath) + " is not a metadata document", unreadable);
         }
         Element snapshot = childElement(versioning, "snapshot");
         if (EnvValues.parseBool(childText(snapshot, "localCopy")).orElse(false)) return Optional.empty();

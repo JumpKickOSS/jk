@@ -7,6 +7,7 @@ import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
+import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.MavenMetadataCache;
@@ -20,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -58,9 +60,9 @@ final class JkdFetch implements RepoTransport {
     private final RepoTransport own;
     /** jk's version-list cache ({@code <store>/metadata}, as {@link MavenMetadataCache}), or null. */
     private final @Nullable Path metadata;
-    /** Told of each version list answered from a copy older than a day because its repository was not heard from. */
+    /** Told of each version list answered from the copy kept at {@code kept} because its repository was not heard from. */
     interface StaleList {
-        void answered(String realm, IOException refused);
+        void answered(String realm, IOException refused, Instant kept);
     }
 
     private final @Nullable StaleList stale;
@@ -72,7 +74,9 @@ final class JkdFetch implements RepoTransport {
      * Over {@code metadata}, jk's version-list cache: a repository's {@code maven-metadata.xml}
      * is answered from it for a day ({@link MavenMetadataCache#DEFAULT_TTL}) without a request,
      * and from a stale copy when the repository refuses or cannot be reached (Maven Central's
-     * HTTP 429), as jk's engine answers it; a loopback repository's never is.
+     * HTTP 429), as jk's engine answers it; a loopback repository's never is. {@code jk update} and
+     * {@code jk outdated} ask for each list kept from before they began ({@link
+     * MavenMetadataCache#distrusts}).
      */
     JkdFetch(Caller jkd, String realm, RepoTransport own, @Nullable Path metadata) {
         this(jkd, realm, own, metadata, CentralMirror.standard());
@@ -103,9 +107,13 @@ final class JkdFetch implements RepoTransport {
         this.stale = stale;
     }
 
-    /** The cached body file of {@code uri}, when it is a version list this cache may hold. */
+    /**
+     * The cached body file of {@code uri}, when it is a version list this cache may hold. A
+     * snapshot's own metadata, which names its current build, is not one: every deploy moves it.
+     */
     private @Nullable Path listing(URI uri) {
         if (metadata == null || uri.getPath() == null || !uri.getPath().endsWith("/maven-metadata.xml")) return null;
+        if (uri.getPath().endsWith("-SNAPSHOT/maven-metadata.xml")) return null;
         if (RepositorySpec.loopback(uri.getHost())) return null;
         return metadata.resolve(Hashing.sha256Hex(uri.toString()));
     }
@@ -146,8 +154,7 @@ final class JkdFetch implements RepoTransport {
     /** A miss kept within {@code ttl}. */
     private static boolean knownMiss(Path miss, Duration ttl) {
         try {
-            Duration age = Duration.between(Files.getLastModifiedTime(miss).toInstant(), Clock.SYSTEM.instant());
-            return age.compareTo(ttl) < 0;
+            return within(ttl, Files.getLastModifiedTime(miss).toInstant());
         } catch (IOException absent) {
             return false;
         }
@@ -180,20 +187,18 @@ final class JkdFetch implements RepoTransport {
     }
 
     /**
-     * A checksum's own miss goes with its file's alone: beside a file that is there it is no news. One
-     * answered since {@code asOf} stays, whatever its file's says: another member just asked.
+     * Each miss is judged by its own age, the file's and those of the checksums beside it: a file may
+     * arrive after its checksum was missed, and the checksum with it. One answered since {@code asOf}
+     * stays: another member just asked.
      */
     @Override
     public void forgetMiss(URI uri, Instant asOf) {
-        Path miss = missFile(uri);
-        if (miss == null) return;
+        Path file = missFile(uri);
+        if (file == null) return;
+        List<Path> kept = new ArrayList<>(List.of(file));
+        for (String suffix : SIDECARS) kept.add(Objects.requireNonNull(missFile(URI.create(uri + suffix))));
         synchronized (MISSES) {
-            if (!answeredBefore(miss, asOf)) return;
-            for (String suffix : SIDECARS) {
-                Path beside = missFile(URI.create(uri + suffix));
-                if (beside != null && answeredBefore(beside, asOf)) writeMiss(beside, false);
-            }
-            writeMiss(miss, false);
+            for (Path miss : kept) if (answeredBefore(miss, asOf)) writeMiss(miss, false);
         }
     }
 
@@ -208,8 +213,18 @@ final class JkdFetch implements RepoTransport {
 
     private static boolean fresh(Path body) throws IOException {
         if (!Files.isRegularFile(body) || Files.size(body) == 0) return false;
-        Duration age = Duration.between(Files.getLastModifiedTime(body).toInstant(), Clock.SYSTEM.instant());
-        return age.compareTo(MavenMetadataCache.DEFAULT_TTL) < 0;
+        Instant kept = Files.getLastModifiedTime(body).toInstant();
+        return within(MavenMetadataCache.DEFAULT_TTL, kept) && !MavenMetadataCache.distrusts(kept);
+    }
+
+    /** A list's miss kept within its hour, which the session trusts. */
+    private static boolean knownListMiss(Path miss) throws IOException {
+        return knownMiss(miss, LISTING_MISS_TTL)
+                && !MavenMetadataCache.distrusts(Files.getLastModifiedTime(miss).toInstant());
+    }
+
+    private static boolean within(Duration ttl, Instant kept) {
+        return Duration.between(kept, Clock.SYSTEM.instant()).compareTo(ttl) < 0;
     }
 
     /**
@@ -231,14 +246,14 @@ final class JkdFetch implements RepoTransport {
         Path body = Objects.requireNonNull(listing(asked), "listing");
         if (fresh(body)) return Optional.of(Files.readAllBytes(body));
         Path miss = body.resolveSibling(body.getFileName() + ".miss");
-        boolean force = SessionContext.current().config().forceOr(false);
-        if (!force && !Files.isRegularFile(body) && knownMiss(miss, LISTING_MISS_TTL)) return Optional.empty();
+        if (!Files.isRegularFile(body) && knownListMiss(miss)) return Optional.empty();
         Path p;
         try {
             p = get(asked);
         } catch (IOException refused) {
             if (!Files.isRegularFile(body) || Files.size(body) == 0) throw refused;
-            if (stale != null) stale.answered(realm, refused);
+            if (stale != null)
+                stale.answered(realm, refused, Files.getLastModifiedTime(body).toInstant());
             return Optional.of(Files.readAllBytes(body));
         }
         // Central's refusal of this very request sent it to the mirror (route): the mirror's answer.
@@ -343,6 +358,19 @@ final class JkdFetch implements RepoTransport {
             if (rerouted.equals(uri)) throw refused;
             return send(rerouted);
         }
+    }
+
+    /**
+     * jkd's refusal of a request as a publisher's transport raises it: the registry's 401 or 403
+     * keeps its status (jkd's message: {@code <url>: HTTP 403}), so a caller can tell "may not read"
+     * from "could not be read".
+     */
+    static IOException refusal(Rpc.Failure f) {
+        String said = String.valueOf(f.getMessage());
+        for (int status : new int[] {401, 403}) {
+            if (said.contains(": HTTP " + status)) return new HttpStatusException(status, said);
+        }
+        return new IOException(said);
     }
 
     /** Whether jkd's failure is the registry's HTTP 429 (jkd's message: {@code <url>: HTTP 429}). */

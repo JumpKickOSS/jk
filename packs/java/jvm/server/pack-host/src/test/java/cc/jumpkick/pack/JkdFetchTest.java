@@ -9,7 +9,9 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.CentralMirror;
+import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
+import cc.jumpkick.repo.MavenMetadataCache;
 import cc.jumpkick.repo.RepoTransport;
 import cc.jumpkick.testing.DeadEndpoint;
 import java.io.IOException;
@@ -76,7 +78,7 @@ class JkdFetchTest {
                 RepoTransport.class.cast(null),
                 metadata,
                 noMirror(tmp),
-                (realm, why) -> stale.add(realm + ": " + why.getMessage()));
+                (realm, why, kept) -> stale.add(realm + ": " + why.getMessage() + " at " + kept));
 
         // The first ask goes to jkd and is kept under jk's key; the second is answered from disk.
         assertThat(text(fetch.fetch(LIST, new RepoCredential.Anonymous()))).isEqualTo("<metadata>fresh</metadata>");
@@ -363,5 +365,79 @@ class JkdFetchTest {
 
         assertThat(fetch.fetch(jar, new RepoCredential.Anonymous())).isEmpty();
         assertThat(mirror.active()).isTrue();
+    }
+
+    /** jk update asks for a list kept from before it began, within its day or not, and once. */
+    @Test
+    void anUpdateAsksOnceForAListKeptFromBeforeIt(@TempDir Path tmp) throws Exception {
+        Path metadata = tmp.resolve("store/metadata");
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        JkdFetch fetch = new JkdFetch(jkd, "central", RepoTransport.class.cast(null), metadata, noMirror(tmp));
+        RepoCredential anon = new RepoCredential.Anonymous();
+        fetch.fetch(LIST, anon);
+        Path body = metadata.resolve(Hashing.sha256Hex(LIST.toString()));
+        Files.setLastModifiedTime(body, FileTime.from(Instant.now().minus(Duration.ofHours(2))));
+        jkd.body = "<metadata>newer</metadata>";
+        assertThat(text(fetch.fetch(LIST, anon))).as("a lock within the day").contains("fresh");
+
+        Instant began = Instant.now().minusSeconds(5);
+        assertThat(text(MavenMetadataCache.withRevalidation(began, () -> fetch.fetch(LIST, anon))))
+                .contains("newer");
+        assertThat(text(MavenMetadataCache.withRevalidation(began, () -> fetch.fetch(LIST, anon))))
+                .contains("newer");
+        assertThat(jkd.asked)
+                .as("the next member's solve reads what the first heard")
+                .hasSize(2);
+
+        // A forced session trusts nothing kept.
+        Session s = SessionContext.current();
+        SessionContext.where(s.withConfig(s.config().withForce(true)), () -> fetch.fetch(LIST, anon));
+        assertThat(jkd.asked).hasSize(3);
+
+        // A list's miss is no surer than a list.
+        URI absent = URI.create("https://repo.maven.apache.org/maven2/g/a/maven-metadata.xml");
+        jkd.missing.add(absent.toString());
+        assertThat(fetch.fetch(absent, anon)).isEmpty();
+        assertThat(MavenMetadataCache.withRevalidation(Instant.now().plusSeconds(1), () -> fetch.fetch(absent, anon)))
+                .isEmpty();
+        assertThat(jkd.asked).hasSize(5);
+    }
+
+    /** What a snapshot's current build is moves with every deploy: it is asked each time. */
+    @Test
+    void aSnapshotsMetadataIsNotKept(@TempDir Path tmp) throws Exception {
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        JkdFetch fetch = new JkdFetch(jkd, "s", RepoTransport.class.cast(null), tmp.resolve("metadata"), noMirror(tmp));
+        URI build = URI.create("https://repo.example.org/g/a/1-SNAPSHOT/maven-metadata.xml");
+        fetch.fetch(build, new RepoCredential.Anonymous());
+        jkd.body = "<metadata>next build</metadata>";
+        assertThat(text(fetch.fetch(build, new RepoCredential.Anonymous()))).contains("next build");
+    }
+
+    /** A checksum missed while its file was there (published after it) is forgotten by its own age. */
+    @Test
+    void aLoneOldChecksumMissIsForgotten(@TempDir Path tmp) throws Exception {
+        FakeJkd jkd = new FakeJkd(Files.createDirectories(tmp.resolve("cache")));
+        JkdFetch fetch = new JkdFetch(jkd, "r", RepoTransport.class.cast(null), tmp.resolve("metadata"), noMirror(tmp));
+        URI jar = URI.create("https://repo.example.org/g/a/1/a-1.jar");
+        URI sha256 = URI.create(jar + ".sha256");
+        jkd.missing.add(sha256.toString());
+        RepoCredential anon = new RepoCredential.Anonymous();
+        assertThat(fetch.fetch(sha256, anon)).isEmpty();
+        jkd.missing.clear();
+        assertThat(fetch.fetch(sha256, anon)).as("remembered").isEmpty();
+        fetch.forgetMiss(jar, Instant.now().plusSeconds(1));
+        assertThat(fetch.fetch(sha256, anon)).isPresent();
+    }
+
+    /** jkd's 401 and 403 keep their status; any other failure is one that says nothing of the file. */
+    @Test
+    void aRefusalKeepsItsStatus() {
+        assertThat(JkdFetch.refusal(new Rpc.Failure(1, "https://r.example/x: HTTP 403 (sent the basic login)")))
+                .isInstanceOfSatisfying(HttpStatusException.class, e -> assertThat(e.refusesAccess())
+                        .isTrue());
+        assertThat(JkdFetch.refusal(new Rpc.Failure(1, "https://r.example/x: HTTP 502")))
+                .isNotInstanceOf(HttpStatusException.class)
+                .hasMessageContaining("HTTP 502");
     }
 }

@@ -175,4 +175,30 @@ class LockSnapshotRefreshTest {
         }
         return out.toByteArray();
     }
+
+    /**
+     * A repository manager keeps each deploy under a name of its own: the lock pins the file its
+     * metadata named, which the next deploy leaves as it is.
+     */
+    @Test
+    void a_snapshot_kept_under_timestamped_names_is_pinned_by_its_builds_file(@TempDir Path dir) throws Exception {
+        String base = "/com/foo/lib/" + SNAPSHOT + "/";
+        snapshots.serve(base + "maven-metadata.xml", """
+                <metadata><groupId>com.foo</groupId><artifactId>lib</artifactId><version>1.0-SNAPSHOT</version>
+                <versioning><snapshot><timestamp>20260101.120000</timestamp><buildNumber>1</buildNumber></snapshot>
+                </versioning></metadata>
+                """.getBytes(StandardCharsets.UTF_8));
+        snapshots.serve(
+                base + "lib-" + TIMESTAMPED + ".pom",
+                MavenStub.emptyPom("com.foo", "lib", SNAPSHOT).getBytes(StandardCharsets.UTF_8));
+        snapshots.serve(base + "lib-" + TIMESTAMPED + ".jar", jar("A"));
+
+        Lockfile lock = lock(dir, remoteRepo(dir), SNAPSHOT);
+
+        assertThat(sha256Of(lock, "com.foo:lib:")).isEqualTo("sha256:" + Hashing.sha256Hex(jar("A")));
+        assertThat(lock.artifacts())
+                .filteredOn(a -> a.name().startsWith("com.foo:lib:"))
+                .singleElement()
+                .satisfies(a -> assertThat(a.path()).isEqualTo("lib-" + TIMESTAMPED + ".jar"));
+    }
 }
