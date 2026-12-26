@@ -42,7 +42,8 @@
 #              it, on a workstation the guard formats the file and the stage fails because
 #              packs/java/jvm changed
 #   checks     scripts/ci/checks.sh (gofmt, vet, race tests but e2e, notices, shellcheck)
-#   units      scripts/ci/units.sh: the same packages without -short and without the race detector
+#   units      scripts/ci/units.sh: the same packages without -short and without the race detector,
+#              and internal/graphsvc's whole suite with it
 #   suites     go test ./e2e ./packs/java/... (the Go suites, with the assembled pack), in a sandbox
 #              shaped like a CI runner (scripts/ci/sandbox.sh: a host name of its own, an empty
 #              HOME, only the directories the run needs, read-only, PATH only the Go, JDK and
