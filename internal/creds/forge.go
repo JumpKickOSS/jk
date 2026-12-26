@@ -18,15 +18,14 @@ import (
 )
 
 // Forge logins: a token for a git forge's API and its HTTPS git remotes, by host. They live
-// beside the repository logins, one owner-only file per host, as the Java engine kept them
-// (shared/client-io TokenStore):
+// beside the repository logins, one owner-only file per host:
 //
 //	<home>/creds/forge/<host>     the token itself (a file that holds "keychain <backend> <item>"
 //	                              points at an OS keychain, which jkd does not read)
 //
 // A token is found, first match wins, in JK_<KIND>_TOKEN, the forge's own variables (GH_TOKEN,
 // GITHUB_TOKEN, GITLAB_TOKEN, …), the forge's own CLI (gh auth token, glab auth token), then the
-// store: the Java engine's order (ForgeAuth.resolveSilently).
+// store.
 
 // Forge is a kind of git forge.
 type Forge struct {
@@ -134,7 +133,7 @@ func ForgeDir(credsDir string) string { return filepath.Join(credsDir, "forge") 
 
 func (s ForgeStore) path(host string) string { return filepath.Join(s.Dir, sanitizeHost(host)) }
 
-// sanitizeHost is the Java engine's file name for a host: letters, digits, dots and hyphens
+// sanitizeHost is the file name for a host: letters, digits, dots and hyphens
 // kept (lower-cased), every other character an underscore.
 func sanitizeHost(host string) string {
 	var b strings.Builder

@@ -115,9 +115,14 @@ class GlobalConfigTest {
 
     /** Its claim would hold nothing, so one that is no repository may not carry it. */
     @Test
-    void a_credential_only_table_that_claims_or_blocks_is_refused(@TempDir Path dir) throws IOException {
+    void a_credential_only_table_that_guards_something_is_refused(@TempDir Path dir) throws IOException {
         Path config = dir.resolve("config.toml");
-        for (String more : List.of("groups = [\"com.acme\"]", "blocked = true")) {
+        for (String more : List.of(
+                "groups = [\"com.acme\"]",
+                "blocked = true",
+                "releases = false",
+                "snapshots = false",
+                "allow-unverified = false")) {
             Files.writeString(config, """
                     [repositories.corp]
                     url = "https://nexus.example.com/repo"
@@ -127,7 +132,7 @@ class GlobalConfigTest {
             assertThatThrownBy(() -> GlobalConfig.repositories(config))
                     .isInstanceOf(JkBuildParseException.class)
                     .hasMessageContaining("repositories.corp: a credential-only table")
-                    .hasMessageContaining("groups")
+                    .hasMessageContaining("its " + more.substring(0, more.indexOf(' ')) + " would hold nothing")
                     .hasMessageContaining(config.toString());
         }
     }

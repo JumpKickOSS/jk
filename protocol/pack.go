@@ -956,6 +956,8 @@ type ResolveParams struct {
 	// warning.
 	Builds  bool `json:"builds,omitempty"`
 	Offline bool `json:"offline"`
+	// Force (jk -F) is that no list of versions the pack kept from before the request is believed.
+	Force bool `json:"force,omitempty"`
 	// Early asks the pack to keep, per member, the resolution of what the member's early actions
 	// read (StepKindDecl.Early) as soon as it is decided, fetch and verify those packages first,
 	// and say so with a PackEventEarly event. jkd asks only in lock mode, online; a pack may send
@@ -1027,25 +1029,47 @@ type FetchParams struct {
 	Method      string `json:"method,omitempty"`
 	BodyPath    string `json:"bodyPath,omitempty"`
 	ContentType string `json:"contentType,omitempty"`
+	// IfNoneMatch is the ETag of the copy the pack holds: a GET answers NotModified for it.
+	IfNoneMatch string `json:"ifNoneMatch,omitempty"`
 }
 
 // FetchResult is where jkd put the body: a file under the pack's cache directory, which the
 // pack owns from then on (it removes it). NotFound is the registry saying it has no such
-// document (HTTP 404 or 410), so the pack may ask the next one; any other failure is an error.
+// document (HTTP 404 or 410), so the pack may ask the next one; any other failure is an error,
+// whose data is a FetchErrorData when the registry answered.
 type FetchResult struct {
 	Path      string `json:"path,omitempty"`
 	SizeBytes int64  `json:"sizeBytes,omitempty"`
 	NotFound  bool   `json:"notFound,omitempty"`
+	// NotModified is that the copy FetchParams.IfNoneMatch names is still the document (HTTP 304):
+	// there is no file.
+	NotModified bool `json:"notModified,omitempty"`
+	// ETag is the document's, when the registry sends one.
+	ETag string `json:"etag,omitempty"`
+}
+
+// FetchErrorData is the error.data of a fetch/get or fetch/put the registry refused: the HTTP status
+// it answered (a 429 also for a request jkd did not send because the host is cooling down). An error
+// without it is one no registry answered: no connection, silence, an offline request.
+//
+// Login is, for a 401 or 403, which login jkd sent or why it sent none, never the login itself.
+type FetchErrorData struct {
+	Status int    `json:"status"`
+	Login  string `json:"login,omitempty"`
 }
 
 // PutParams: fetch/put (pack or worker → jkd). A pack that publishes asks jkd to send each file
 // (an artifact, its signature, a checksum, repository metadata) to a registry instead of sending
 // it itself, so jkd's credentials (by Realm, as for fetch/get), proxies and the job's offline
 // setting apply, and no secret reaches the pack. Path is a file the sender owns; jkd reads it and
-// leaves it.
+// leaves it. Token is the request or execution (exec) the upload serves, as for fetch/get: jkd
+// looks the login up with that job's environment. A registry that redirects an upload has not
+// taken it: jkd sends the file again where a 307 or 308 points (the login only within its origin),
+// and any other redirect fails the request, naming where it led.
 type PutParams struct {
 	URL         string `json:"url"`
 	Realm       string `json:"realm,omitempty"`
+	Token       string `json:"token,omitempty"`
 	Path        string `json:"path"`
 	ContentType string `json:"contentType,omitempty"`
 	// Method is PUT (the default) or POST, a registry API's call (an upload that answers an id, a
@@ -1076,15 +1100,19 @@ type TrustPluginsResult struct {
 // CredsLookupParams: creds/lookup (jkd → pack; optional, the descriptor lists it). When jkd's own
 // store holds no login for a request to URL under Realm, jkd asks the pack whose request it is:
 // the pack knows where its ecosystem keeps logins (its tool's settings file, variables by its
-// naming, an OS keychain record) and answers only for an origin it may send that login to. Env is
-// the job's environment when jkd knows the job.
+// naming) and answers only for an origin it may send that login to. Env is the job's environment
+// when jkd knows the job. Token names the request in a creds/forge the pack sends to answer it.
 type CredsLookupParams struct {
+	Token string `json:"token,omitempty"`
 	// Root is the root of the workspace whose request needs the login (its settings name logins
 	// too).
 	Root  string            `json:"root"`
 	Realm string            `json:"realm,omitempty"`
 	URL   string            `json:"url"`
 	Env   map[string]string `json:"env,omitempty"`
+	// Refused says the registry refused (401, 403) the login the pack last answered: one a helper
+	// command prints is printed anew. The same answer again is the end of it.
+	Refused bool `json:"refused,omitempty"`
 }
 
 // CredsLookupResult is the login (Scheme "basic": Username and Secret; "bearer": Secret), or an
@@ -1101,6 +1129,30 @@ func (r CredsLookupResult) String() string { return "login(" + r.Scheme + ")" }
 
 // GoString is String, for %#v.
 func (r CredsLookupResult) GoString() string { return r.String() }
+
+// CredsLoginParams: creds/login (pack → jkd). The login a request to URL under Realm is sent with
+// (jkd's store, then the pack's own creds/lookup), for a client of the pack's that opens the
+// registry itself while the pack plans; a step that runs asks worker/logins. jkd's store is read by
+// jkd alone: a pack never opens its files. Token and Root are the request it serves, as for
+// fetch/get. The answer is a CredsLookupResult; a login that is stored and may not be used (its file
+// is open to others) is an error naming the file.
+type CredsLoginParams struct {
+	Realm string `json:"realm,omitempty"`
+	URL   string `json:"url"`
+	Token string `json:"token,omitempty"`
+	Root  string `json:"root,omitempty"`
+}
+
+// CredsForgeParams: creds/forge (pack → jkd). The token jkd holds for a git forge (Forge, its id:
+// "github", "gitlab", "gitea", "bitbucket") at Host, for a package registry the forge runs: from the
+// job's environment, the forge's own command, then jk auth login's store. Token and Root are the
+// request it serves (a creds/lookup's). The answer is a CredsLookupResult of scheme "bearer".
+type CredsForgeParams struct {
+	Forge string `json:"forge"`
+	Host  string `json:"host"`
+	Token string `json:"token,omitempty"`
+	Root  string `json:"root,omitempty"`
+}
 
 // PutResult is the registry's answer to an upload, for the sender to judge (a 409 says the
 // repository holds other bytes); 401, 403 and an unreachable registry are errors instead.

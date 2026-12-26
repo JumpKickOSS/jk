@@ -844,6 +844,23 @@ public final class PluginContributions {
         return values == null ? config : config.withValues(values);
     }
 
+    /**
+     * The key of {@code [java.<table>]} that holds the version of {@code module}, a platform the
+     * table brings; null when the version is written another way, or by no plugin of that table.
+     */
+    public static @Nullable String platformVersionKey(
+            JkBuild build, @Nullable Path moduleDir, String table, String module) {
+        for (PluginDescriptor manifest : PluginTableRegistry.manifestsFor(moduleDir, build.plugins())) {
+            if (!manifest.table().equals(table)) continue;
+            for (PluginDescriptor.PlatformDependency dep :
+                    manifest.contributions().platformDependencies()) {
+                String[] parts = dep.coordinate().split(":");
+                if (parts.length == 3 && module.equals(parts[0] + ":" + parts[1])) return configKey(parts[2]);
+            }
+        }
+        return null;
+    }
+
     /** The {@code key} of a segment that is exactly {@code ${config.<key>}}, else null. */
     private static @Nullable String configKey(String segment) {
         String open = "${config.";

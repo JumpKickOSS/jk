@@ -12,11 +12,13 @@ import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Jlink;
 import cc.jumpkick.model.LibDir;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.plugin.publish.CentralBundle;
+import cc.jumpkick.plugin.publish.CentralDeployment;
 import cc.jumpkick.plugin.publish.GpgSigner;
 import cc.jumpkick.plugin.publish.MavenPublisher;
 import cc.jumpkick.plugin.publish.SigningOptions;
@@ -379,9 +381,11 @@ final class ShipOps {
                                     "code", "java:publish-unsigned",
                                     "message", coord.toGav() + ": published unsigned: [publish] sets no key-file")));
         }
+        List<MavenPublisher.Artifact> released = List.copyOf(artifacts);
         ShipEvidence.attach(x, spec, artifacts, gpg);
         if (central) {
             Path bundle = x.output("bundle");
+            String content = CentralDeployment.contentOf(coord.toGav(), released);
             Files.createDirectories(bundle.getParent());
             if (gpg == null) return failed(x, "Maven Central needs every file signed: set [publish] key-file");
             CentralBundle.Bundle b = CentralBundle.build(project, artifacts, gpg, null, bundle);
@@ -397,7 +401,8 @@ final class ShipOps {
                         J.obj("diagnostic", J.obj("severity", "warning", "code", "java:central-size", "message", w)));
             }
             if (dryRun) return ok();
-            return CentralUpload.run(x, J.str(spec, "url"), J.str(spec, "realm"), J.bool(spec, "hold"), coord, bundle);
+            return CentralUpload.run(
+                    x, J.str(spec, "url"), J.str(spec, "realm"), J.bool(spec, "hold"), coord, bundle, content);
         }
         String url = J.str(spec, "url");
         if (dryRun) {
@@ -410,7 +415,7 @@ final class ShipOps {
                                 "line",
                                 "would publish " + coord.artifact() + "-"
                                         + coord.version() + a.filenameSuffix() + (gpg == null ? "" : " (+ .asc)")
-                                        + (url == null ? "" : " to " + url)));
+                                        + (url == null ? "" : " to " + SafeUri.forMessage(URI.create(url)))));
             }
             return ok();
         }
@@ -422,7 +427,7 @@ final class ShipOps {
                 "label",
                 J.obj(
                         "text",
-                        "published " + coord.toGav() + " to " + url + ": "
+                        "published " + coord.toGav() + " to " + SafeUri.forMessage(URI.create(url)) + ": "
                                 + r.statusByPath().size() + " files, " + r.bytes() + " bytes"
                                 + (r.alreadyThere().isEmpty()
                                         ? ""
@@ -460,7 +465,7 @@ final class ShipOps {
                                 "root",
                                 Rpc.requestRoot()));
             } catch (Rpc.Failure f) {
-                throw new IOException(f.getMessage());
+                throw JkdFetch.refusal(f);
             }
             if (J.bool(r, "notFound")) return Optional.empty();
             Path p = Path.of(J.str(r, "path", ""));
@@ -495,12 +500,14 @@ final class ShipOps {
                                 uri.toString(),
                                 "realm",
                                 realm,
+                                "token",
+                                Rpc.requestToken(),
                                 "path",
                                 file.toAbsolutePath().toString(),
                                 "contentType",
                                 contentType));
             } catch (Rpc.Failure f) {
-                throw new IOException(f.getMessage());
+                throw JkdFetch.refusal(f);
             }
             return (int) J.num(r, "status", 0);
         }

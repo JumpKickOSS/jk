@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -9,6 +10,7 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.testing.MavenStub;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -148,5 +150,20 @@ class RepoGroupRefusalTest {
         assertThatThrownBy(() -> group.tryFetchPom(LIB))
                 .hasMessageNotContaining("no repository served")
                 .hasMessageContaining("HTTP 429");
+    }
+
+    /** The first repository's file has no checksum: another repository's file of that name is not its answer. */
+    @Test
+    void a_file_refused_for_its_checksum_is_not_taken_from_the_next_repository(@TempDir Path tmp) throws Exception {
+        RemoteStub first = new RemoteStub("nochecksum.example.test");
+        first.served.put(MavenStub.path("com.example", "lib", "1.0", ".pom"), "<project/>".getBytes(UTF_8));
+        RemoteStub second = new RemoteStub("vouched.example.test");
+        new MavenStub(second.served)
+                .pomOnly("com.example", "lib", "1.0", MavenStub.emptyPom("com.example", "lib", "1.0"));
+        RepoGroup group = new RepoGroup(List.of(first.repo(tmp, "first"), second.repo(tmp, "second")));
+
+        assertThatThrownBy(() -> group.tryFetchPom(LIB))
+                .isInstanceOf(MavenRepo.MissingChecksumException.class)
+                .hasMessageContaining("no checksum for com.example:lib:1.0 from first");
     }
 }

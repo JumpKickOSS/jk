@@ -28,6 +28,7 @@ import (
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/treekey"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -1697,7 +1698,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	if launch.Concurrency > 1 {
 		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow, x.loginGranter(pa))
 	} else {
-		res, err = w.execute(ctx, params, ev.worker, grow, x.loginGranter(pa))
+		res, err = w.execute(ctx, params, ev.worker, grow, x.loginGranter(pa), x.callJob())
 		if err != nil {
 			w.kill()
 			lease.Done(false)
@@ -1753,7 +1754,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 // cancelled one, or finishes it, on its own time; a pack whose executions share state across a
 // cancel guards it in the worker). Only a worker that went away is killed.
 func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lease[*worker], params protocol.ExecuteParams, ev *stepEvents, warm bool, grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
-	res, err := w.execute(ctx, params, ev.worker, grow, logins)
+	res, err := w.execute(ctx, params, ev.worker, grow, logins, x.callJob())
 	var we *WorkerError
 	switch {
 	case errors.As(err, &we):
@@ -2110,10 +2111,10 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 		for _, want := range p.Logins {
 			i := slices.IndexFunc(declared, func(d protocol.LoginRef) bool { return d.Realm == want.Realm && d.URL == want.URL })
 			if i < 0 {
-				return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: %s did not declare the registry %s (%s)", pa.ID, want.Realm, redactURL(want.URL))
+				return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: %s did not declare the registry %s (%s)", pa.ID, want.Realm, webreq.Redact(want.URL))
 			}
 			ref := declared[i]
-			l, ok := x.m.cfg.Login(ctx, ref.Realm, ref.URL)
+			l, ok, _ := x.m.cfg.Login(ctx, ref.Realm, ref.URL) // jkd's log says why one was not used
 			if !ok {
 				continue
 			}
@@ -2131,6 +2132,11 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 // (${quotedOutput}).
 func quotedWord(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+// callJob is the job an execution's registry requests are answered for (a publish's fetch/put).
+func (x *Executor) callJob() callJob {
+	return callJob{env: environMap(x.jobEnv()), root: x.m.cfg.WorkspaceRoot}
 }
 
 // jobEnv is the base environment of the job's exec actions.

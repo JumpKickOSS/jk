@@ -141,10 +141,11 @@ func JudgeOutputPath(what, p string, self bool, allow []string, roots ...string)
 	return nil
 }
 
-// storedOutputs is what a run's outputs put in the cache: files by record name, the paths of
+// storedOutputs is what a run's outputs put in the cache: files by record name, each with the
+// digest its output's token was made of (the store keeps those bytes or none), the paths of
 // outputs packed whole and the link lists of trees with links, by output name.
 type storedOutputs struct {
-	files  map[string]string
+	files  map[string]action.File
 	packed map[string]string
 	links  map[string][]string
 	// plain: every file is under the member's output directory (StoreFiles' fast path).
@@ -392,7 +393,7 @@ func (pa *PlannedAction) currentOne(decl protocol.OutputDecl, o OutputInfo) bool
 
 // collect digests the declared outputs and their interfaces, and says what the cache keeps.
 func collect(pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.ProducedOutput) (storedOutputs, error) {
-	st := storedOutputs{files: map[string]string{}, packed: map[string]string{}, links: map[string][]string{}, plain: true}
+	st := storedOutputs{files: map[string]action.File{}, packed: map[string]string{}, links: map[string][]string{}, plain: true}
 	reported := map[string]protocol.ProducedOutput{}
 	for _, p := range produced {
 		reported[p.Name] = p
@@ -458,7 +459,7 @@ func collect(pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.
 				pre, st.plain = recWS, false
 			}
 			for _, f := range files {
-				rel, err := filepath.Rel(base, f)
+				rel, err := filepath.Rel(base, f.Path)
 				if err != nil {
 					return st, err
 				}
@@ -495,11 +496,11 @@ func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spe
 		return err
 	}
 	if st.plain {
-		files := make([]string, 0, len(st.files))
+		files := make([]action.File, 0, len(st.files))
 		for _, f := range st.files {
 			files = append(files, f)
 		}
-		slices.Sort(files)
+		sortFiles(files)
 		_, err := c.StoreFiles(ctx, spec, pa.OutDir, files)
 		return err
 	}

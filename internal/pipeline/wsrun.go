@@ -45,7 +45,7 @@ func (p *Pipeline) runLockPath(root string) string {
 
 // newEntry is the entry of the workspace at root, which no job holds.
 func (p *Pipeline) newEntry(root string) *wsEntry {
-	return &wsEntry{root: root, run: newWSRun(p.runLockPath(root))}
+	return &wsEntry{root: root, run: newWSRun(p.runLockPath(root)), editing: make(chan struct{}, 1)}
 }
 
 // Lock takes the workspace for a job, waiting until ctx ends for the job of this process that

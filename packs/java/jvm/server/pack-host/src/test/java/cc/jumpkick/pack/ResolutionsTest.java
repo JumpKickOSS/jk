@@ -94,6 +94,70 @@ class ResolutionsTest {
                         "com.google.guava:guava-testlib", "com.google.guava:guava", "com.google.guava:guava-tests");
     }
 
+    private static Lockfile.Artifact locked(String module, String version, List<String> deps) {
+        return new Lockfile.Artifact(
+                module + ":jar:",
+                version,
+                "central+https://repo1.maven.org/maven2/",
+                "sha256:" + "ab".repeat(32),
+                null,
+                deps);
+    }
+
+    /** A lock from before a sibling served its coordinate is followed as it is, less the sibling's row. */
+    @Test
+    void a_frozen_locks_row_for_a_sibling_is_on_no_class_path(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        List<Object> workspace = List.of(ws("guava"), ws("app"));
+        read(members, dir, workspace, "guava", "");
+        read(
+                members,
+                dir,
+                workspace,
+                "app",
+                "[java.dependencies]\nguava.workspace = true\ntruth = \"com.google.truth:truth:1.4.5\"\n");
+        Lockfile lock = new Lockfile(List.of(
+                locked("com.google.guava:guava", "33.0.0-jre", List.of()),
+                locked("com.google.truth:truth", "1.4.5", List.of("com.google.guava:guava:jar:@33.0.0-jre"))));
+        Resolutions.Resolved base = new Resolutions.Resolved(
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false);
+
+        Resolutions.Resolved rows = new Resolutions(members).selected(members.get("app"), base);
+
+        for (List<Resolutions.Pkg> path :
+                List.of(rows.compileMain(), rows.compileTest(), rows.testRuntime(), rows.runtime())) {
+            assertThat(path).extracting(Resolutions.Pkg::id).containsExactly("maven:com.google.truth:truth");
+        }
+    }
+
+    /**
+     * A published artifact's dependency on a member the consumer does not reach is the published jar;
+     * the lock says so, except where the consumer named the coordinate or the member builds on it.
+     */
+    @Test
+    void a_published_jar_of_an_unreached_member_is_said(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        List<Object> workspace = List.of(ws("guava"), ws("app"), ws("named"), ws("below"));
+        read(members, dir, workspace, "below", "");
+        read(members, dir, workspace, "guava", "[java.dependencies]\nbelow.workspace = true\n");
+        read(members, dir, workspace, "app", "");
+        read(members, dir, workspace, "named", "[java.dependencies]\nguava = \"com.google.guava:guava:33.0.0-jre\"\n");
+        Lockfile lock = new Lockfile(List.of(
+                locked("com.google.guava:guava", "33.0.0-jre", List.of()),
+                locked("com.google.truth:truth", "1.4.5", List.of("com.google.guava:guava:jar:@33.0.0-jre"))));
+        Resolutions resolutions = new Resolutions(members);
+
+        Members.Member app = members.get("app");
+        assertThat(resolutions.publishedMembers(app, app.build(), lock))
+                .containsExactly("app runs the published com.google.guava:guava 33.0.0-jre that com.google.truth:truth"
+                        + " depends on, not member guava; to run the member, write guava.workspace = true in its"
+                        + " dependencies");
+        Members.Member below = members.get("below");
+        assertThat(resolutions.publishedMembers(below, below.build(), lock)).isEmpty();
+        Members.Member named = members.get("named");
+        assertThat(resolutions.publishedMembers(named, named.build(), lock)).isEmpty();
+    }
+
     /** Which repositories a member is asked of does not depend on its dependencies: formatting needs the first alone. */
     @Test
     void a_reference_nothing_answers_is_no_matter_of_the_repositories(@TempDir Path dir) throws Exception {

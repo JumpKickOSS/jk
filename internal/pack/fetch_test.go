@@ -112,7 +112,7 @@ func TestOfflineAndFetchReachTheResolvingPack(t *testing.T) {
 	var offlineErr error
 	for _, offline := range []bool{false, true} {
 		if _, err := w.m.Plan(context.Background(), PlanRequest{Verb: "build", Members: []Member{m}, ResolveMode: protocol.ResolveLock,
-			Request: &protocol.BuildRequest{Offline: offline}}); err != nil {
+			Request: &protocol.BuildRequest{Offline: offline, Force: !offline}}); err != nil {
 			t.Fatal(err)
 		}
 		h.mu.Lock()
@@ -132,6 +132,10 @@ func TestOfflineAndFetchReachTheResolvingPack(t *testing.T) {
 	defer h.mu.Unlock()
 	if len(h.resolves) != 2 || h.resolves[0].Offline || !h.resolves[1].Offline {
 		t.Fatalf("deps/resolve offline: %+v, want false then true", h.resolves)
+	}
+	// jk -F reaches the resolve the same way: no list the pack kept is believed.
+	if !h.resolves[0].Force || h.resolves[1].Force {
+		t.Errorf("deps/resolve force: %+v, want true then false", h.resolves)
 	}
 	// member/read too: a pack fetching what reading a manifest needs (a library registry) is told.
 	if !slices.Equal(h.reads, []bool{false, true}) {

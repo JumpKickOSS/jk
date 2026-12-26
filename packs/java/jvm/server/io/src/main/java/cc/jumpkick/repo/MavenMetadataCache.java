@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
+import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.AtomicWrites;
@@ -23,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * On-disk {@code maven-metadata.xml} cache (mutable index — not content-addressed).
@@ -33,7 +33,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * {@code Last-Modified}); 304 restarts the TTL. Network/4xx errors reuse a stale copy; 404 →
  * {@link MavenRepo.ArtifactNotFoundException}, remembered for {@link RepoMisses#CATALOGS}' hour.
  *
- * <p>{@link #withForceRevalidate} / {@code -F} skip the TTL short-circuit (still conditional
+ * <p>{@link #withRevalidation} / {@code -F} skip the TTL short-circuit (still conditional
  * GET when validators exist). Reserved for {@code jk update} and explicit force — not every
  * {@code jk lock}, so back-to-back locks do not hammer Central.
  *
@@ -87,33 +87,30 @@ public final class MavenMetadataCache {
         this.gate = Objects.requireNonNull(gate, "gate");
     }
 
-    /** What a forced revalidation clears beyond this module: process memos of the layers above it. */
-    private static final List<Runnable> FORCE_CLEARS = new CopyOnWriteArrayList<>();
-
     /**
-     * Have {@link #withForceRevalidate} run {@code clear}. A memo registers from its owner's static
-     * initializer: until that class loads, the memo holds nothing a revalidation could distrust.
+     * Run {@code body} under a session that asks for each version listing kept from before {@code
+     * since} again ({@link cc.jumpkick.config.Session#revalidate}; a conditional GET still applies),
+     * on this thread and the pool tasks and threads it starts. The process's memos of POMs and module
+     * files stay: what they hold is published and immutable, and the host's other workspaces read them.
      */
-    public static void onForceRevalidate(Runnable clear) {
-        FORCE_CLEARS.add(clear);
+    public static <T> T withRevalidation(Instant since, Callable<T> body) throws Exception {
+        return SessionContext.where(SessionContext.current().withRevalidate(since), body);
+    }
+
+    /** True inside {@link #withRevalidation}. */
+    static boolean revalidates() {
+        return SessionContext.current().revalidate() != null;
     }
 
     /**
-     * Run {@code body} under a session that {@linkplain cc.jumpkick.config.Session#revalidate
-     * revalidates}: metadata TTL bypassed (conditional GET still applies) on this thread and the
-     * pool tasks and threads it starts.
+     * Whether the session may not take an answer kept at {@code kept}: under {@code --force} none, and
+     * inside {@link #withRevalidation} none from before the verb began.
      */
-    public static <T> T withForceRevalidate(Callable<T> body) throws Exception {
-        // Force means do not trust process-wide resolve memos computed against a prior view.
-        EffectivePomBuilder.clearProcessCache();
-        GradleModuleMetadata.clearParseCache();
-        for (Runnable clear : FORCE_CLEARS) clear.run();
-        return SessionContext.where(SessionContext.current().withRevalidate(true), body);
-    }
-
-    /** True inside {@link #withForceRevalidate}: the session asks for {@link cc.jumpkick.config.Session#revalidate}. */
-    static boolean forceRevalidate() {
-        return SessionContext.current().revalidate();
+    public static boolean distrusts(Instant kept) {
+        Session session = SessionContext.current();
+        if (session.config().forceOr(false)) return true;
+        Instant since = session.revalidate();
+        return since != null && kept.isBefore(since);
     }
 
     /** Metadata bytes for {@code uri}; 404 → {@link MavenRepo.ArtifactNotFoundException}. */
@@ -129,11 +126,12 @@ public final class MavenMetadataCache {
     public byte[] fetch(URI uri, RepoCredential credential, boolean staleOnRefusal)
             throws IOException, InterruptedException {
         Path body = dir.resolve(Hashing.sha256Hex(uri.toString()));
-        boolean force = SessionContext.current().config().forceOr(false) || forceRevalidate();
+        // One that may be answered from this disk never stands in for one that must ask.
+        boolean trusting = !SessionContext.current().config().forceOr(false) && !revalidates();
         // Two graphs of one lock read the same catalog at once: one request, and each caller its own copy.
         return FLIGHTS.run(
-                        List.of(body, force, credential, staleOnRefusal),
-                        () -> read(uri, credential, body, force, staleOnRefusal))
+                        List.of(body, trusting, credential, staleOnRefusal),
+                        () -> read(uri, credential, body, staleOnRefusal))
                 .clone();
     }
 
@@ -154,21 +152,21 @@ public final class MavenMetadataCache {
     /** One catalog read per body file at a time, process-wide. */
     private static final SingleFlight<byte[]> FLIGHTS = new SingleFlight<>(failure -> false);
 
-    private byte[] read(URI uri, RepoCredential credential, Path body, boolean force, boolean staleOnRefusal)
+    private byte[] read(URI uri, RepoCredential credential, Path body, boolean staleOnRefusal)
             throws IOException, InterruptedException {
         Path meta = body.resolveSibling(body.getFileName() + ".h");
 
-        // -F / withForceRevalidate (jk update) skip the TTL window. Unchanged indexes still
-        // cost only a conditional GET (304); warm TTL hits never leave the disk.
-        if (!force && fresh(body)) {
+        // -F skips the TTL window, and withRevalidation (jk update) does for what was kept before it
+        // began. Unchanged indexes still cost only a conditional GET (304); warm TTL hits never
+        // leave the disk.
+        if (fresh(body)) {
             // The memo's own array: fetch hands each caller a copy.
             byte[] held = BODIES.get(body, Files::readAllBytes).orElse(null);
             if (held != null) return held;
         }
         // A repository that lacks the artifact answered so within the hour: a version list fans out
         // to every repository, so on a multi-repository project the misses are most of its requests.
-        if (!force && RepoMisses.CATALOGS.known(uri))
-            throw new MavenRepo.ArtifactNotFoundException("not found: " + uri);
+        if (RepoMisses.CATALOGS.known(uri)) throw new MavenRepo.ArtifactNotFoundException("not found: " + uri);
         Map<String, String> auth = AuthHeaders.of(credential);
         Map<String, String> headers = new LinkedHashMap<>(auth);
         // Validators speak only for the body they were stored beside. A sidecar that outlived its
@@ -232,7 +230,7 @@ public final class MavenMetadataCache {
         if (ttl.isZero() || ttl.isNegative()) return false;
         if (!Files.isRegularFile(body) || Files.size(body) == 0) return false;
         Instant mtime = Files.getLastModifiedTime(body).toInstant();
-        return Duration.between(mtime, Clock.SYSTEM.instant()).compareTo(ttl) < 0;
+        return Duration.between(mtime, Clock.SYSTEM.instant()).compareTo(ttl) < 0 && !distrusts(mtime);
     }
 
     /** Echo back the validators stored alongside a cached body (ETag, then Last-Modified). */

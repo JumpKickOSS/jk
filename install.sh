@@ -15,6 +15,7 @@
 #   JK_RELEASE_KEYS  trusted ed25519 public keys, base64, comma separated, beside the ones
 #                    built in below
 #   JK_INSTALL_VIA   the package manager whose jk runs this: nothing is said about PATH then
+#   JK_INSTALL_STALL  seconds a download may stand still before the install gives up (default 30)
 #   JK_INSTALL_PLATFORM  <os>/<arch> to unpack another platform's build (darwin/arm64 into a
 #                    folder shared with a Mac, say), made current on that machine by
 #                    <home>/versions/<v>/bin/jk self activate <v>; default this machine's
@@ -76,9 +77,13 @@ main() {
     *) proto='=https' ;;
   esac
   if command -v curl >/dev/null 2>&1; then
-    fetch() { curl -fsSL --proto "$proto" --proto-redir "$proto" --tlsv1.2 -o "$2" "$1"; }
+    # A server that does not answer, or stops sending, ends the install; it does not hang it.
+    fetch() {
+      curl -fsSL --proto "$proto" --proto-redir "$proto" --tlsv1.2 --connect-timeout 15 \
+        --speed-limit 1024 --speed-time "${JK_INSTALL_STALL:-30}" --retry 2 -o "$2" "$1"
+    }
   elif command -v wget >/dev/null 2>&1; then
-    fetch() { wget -q -O "$2" "$1"; } # busybox's wget takes no protocol options
+    fetch() { wget -q -T "${JK_INSTALL_STALL:-30}" -O "$2" "$1"; } # busybox's wget takes no protocol options
   else
     die "curl or wget is needed"
   fi

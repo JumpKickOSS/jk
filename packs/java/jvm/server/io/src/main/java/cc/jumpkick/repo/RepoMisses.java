@@ -25,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * that lacks an artifact once, short enough that a coordinate's first release is seen the same
  * afternoon. {@code jk outdated} and {@code jk update} revalidate, so they see it at once.
  *
- * <p>A forced session ({@code --force}, or a revalidating lock) bypasses both and refreshes them,
+ * <p>A forced session ({@code --force}) bypasses both and refreshes them, a revalidating one ({@code
+ * jk update}) asks again for what was missed before it began,
  * and {@link RepoGroup#clearProcessFetchCache()} drops them with the positive fetch memos. Each is
  * capped so a long-lived engine cannot retain an unbounded set of misses.
  *
@@ -61,7 +62,7 @@ final class RepoMisses {
         return ttl;
     }
 
-    /** True when {@code uri} answered not-found within {@link #ttl}. */
+    /** True when {@code uri} answered not-found within {@link #ttl}, and the session trusts that answer. */
     boolean known(URI uri) {
         String key = uri.toString();
         Miss miss = misses.get(key);
@@ -70,7 +71,7 @@ final class RepoMisses {
             misses.remove(key, miss);
             return false;
         }
-        return true;
+        return !MavenMetadataCache.distrusts(miss.at());
     }
 
     /**

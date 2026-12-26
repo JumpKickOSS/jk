@@ -19,7 +19,8 @@
 // unavailable, rate_limited, 429 and 5xx are worth a retry later; the rest skip the one item.
 //
 // A read that fails takes the tier down for a while (Config.Backoff), so a build never waits on
-// a store it cannot reach twice; a miss is never an error. The credential goes only to the
+// a store it cannot reach twice, nor long on one that answers slowly (bound.go); a miss is never an
+// error. The credential goes only to the
 // service's own origin, never to a signed URL.
 package httpcache
 
@@ -42,6 +43,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/webreq"
 )
 
 // Defaults of the service's limits when its capabilities name none, as the reference engine's.
@@ -60,8 +62,12 @@ type Config struct {
 	Write bool
 	// Authorization is the header value sent to the service's origin ("" none).
 	Authorization string
-	// Client is the HTTP client; a 10 s timeout one by default.
+	// Client is the HTTP client; by default one that keeps the credential to the service's origin
+	// (webreq.Redirect). The bounds on time are this package's, not the client's.
 	Client *http.Client
+	// Stall is how long a transfer may move no byte (10 s by default), and Lookup how long a
+	// lookup may take (5 s by default).
+	Stall, Lookup time.Duration
 	// Backoff is how long the tier stays down after a read fails; default one minute.
 	Backoff time.Duration
 	// Version is jk's version, sent as User-Agent.
@@ -79,6 +85,8 @@ type Backend struct {
 	caps     *capabilities
 	capsAt   time.Time
 	downTill time.Time
+	waits    [slowWindow]time.Duration // what the last lookups waited, a ring
+	nwaits   int
 
 	writesOff atomic.Bool
 }
@@ -89,10 +97,10 @@ var _ action.Backend = (*Backend)(nil)
 func New(cfg Config) (*Backend, error) {
 	u, err := url.Parse(strings.TrimRight(cfg.URL, "/"))
 	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("remote cache: %q is not a URL", cfg.URL)
+		return nil, fmt.Errorf("remote cache: %s is not a URL", webreq.Redact(cfg.URL))
 	}
 	if u.User != nil {
-		return nil, fmt.Errorf("remote cache: %s carries a login; store the credential instead", u.Redacted())
+		return nil, fmt.Errorf("remote cache: %s carries a login; store the credential instead", webreq.Redact(cfg.URL))
 	}
 	switch u.Scheme {
 	case "https":
@@ -104,7 +112,13 @@ func New(cfg Config) (*Backend, error) {
 		return nil, fmt.Errorf("remote cache: %s: the scheme must be https", u)
 	}
 	if cfg.Client == nil {
-		cfg.Client = &http.Client{Timeout: 10 * time.Second}
+		cfg.Client = &http.Client{CheckRedirect: webreq.Redirect}
+	}
+	if cfg.Stall <= 0 {
+		cfg.Stall = defaultStall
+	}
+	if cfg.Lookup <= 0 {
+		cfg.Lookup = defaultLookup
 	}
 	if cfg.Backoff <= 0 {
 		cfg.Backoff = time.Minute
@@ -179,6 +193,15 @@ func (b *Backend) down() bool {
 	return time.Now().Before(b.downTill)
 }
 
+// readErr is a read's failure: it takes the tier down, unless the caller's own end (a job
+// cancelled) is what stopped the read.
+func (b *Backend) readErr(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return b.fail(err)
+}
+
 func (b *Backend) fail(err error) error {
 	b.mu.Lock()
 	first := !time.Now().Before(b.downTill)
@@ -192,17 +215,23 @@ func (b *Backend) fail(err error) error {
 
 // call sends one request to the service. A 2xx answer's body is decoded into out (when not nil).
 func (b *Backend) call(ctx context.Context, method, path string, in, out any) error {
-	var body io.Reader
+	w := b.watched(ctx)
+	defer w.end()
+	var sent []byte
 	if in != nil {
-		data, err := json.Marshal(in)
-		if err != nil {
+		var err error
+		if sent, err = json.Marshal(in); err != nil {
 			return err
 		}
-		body = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, b.base.String()+"/v0/"+path, body)
+	req, err := http.NewRequestWithContext(w.ctx, method, b.base.String()+"/v0/"+path, nil)
 	if err != nil {
 		return err
+	}
+	if in != nil {
+		req.ContentLength = int64(len(sent))
+		req.GetBody = func() (io.ReadCloser, error) { return w.sending(bytes.NewReader(sent), int64(len(sent))), nil }
+		req.Body, _ = req.GetBody()
 	}
 	req.Header.Set(protocolHeader, "0")
 	req.Header.Set("Accept", "application/json")
@@ -215,10 +244,11 @@ func (b *Backend) call(ctx context.Context, method, path string, in, out any) er
 	}
 	resp, err := b.cfg.Client.Do(req)
 	if err != nil {
-		return err
+		return webreq.Cause(w.why(err))
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	w.moved(0)
+	data, err := io.ReadAll(io.LimitReader(&receiving{w, resp.Body}, 64<<20))
 	if err != nil {
 		return err
 	}
@@ -236,6 +266,17 @@ func (b *Backend) call(ctx context.Context, method, path string, in, out any) er
 	return json.Unmarshal(data, out)
 }
 
+// ask is call for a question a build waits on: it ends at the lookup bound.
+func (b *Backend) ask(ctx context.Context, method, path string, in, out any) error {
+	bounded, cancel := context.WithTimeout(ctx, b.cfg.Lookup)
+	defer cancel()
+	err := b.call(bounded, method, path, in, out)
+	if err != nil && ctx.Err() == nil && bounded.Err() != nil {
+		return fmt.Errorf("no answer to %s within %s", path, b.cfg.Lookup)
+	}
+	return err
+}
+
 // capabilitiesOf asks the service what it allows, at most every ten minutes.
 func (b *Backend) capabilitiesOf(ctx context.Context) (*capabilities, error) {
 	b.mu.Lock()
@@ -246,7 +287,7 @@ func (b *Backend) capabilitiesOf(ctx context.Context) (*capabilities, error) {
 	}
 	b.mu.Unlock()
 	var c capabilities
-	if err := b.call(ctx, http.MethodGet, "capabilities", nil, &c); err != nil {
+	if err := b.ask(ctx, http.MethodGet, "capabilities", nil, &c); err != nil {
 		return nil, err
 	}
 	ok := len(c.Versions) == 0
@@ -309,7 +350,7 @@ func (b *Backend) Records(ctx context.Context, l action.Lookup) (map[action.Key]
 	}
 	caps, err := b.capabilitiesOf(ctx)
 	if err != nil {
-		return nil, b.fail(err)
+		return nil, b.readErr(ctx, err)
 	}
 	out := map[action.Key][]byte{}
 	for start := 0; start < len(l.Keys); start += caps.Limits.BatchEntries {
@@ -336,9 +377,11 @@ func (b *Backend) Records(ctx context.Context, l action.Lookup) (map[action.Key]
 				Record string `json:"record"`
 			} `json:"found"`
 		}
-		if err := b.call(ctx, http.MethodPost, "records/lookup", body, &ans); err != nil {
-			return nil, b.fail(err)
+		t0 := time.Now()
+		if err := b.ask(ctx, http.MethodPost, "records/lookup", body, &ans); err != nil {
+			return nil, b.readErr(ctx, err)
 		}
+		b.waited(time.Since(t0))
 		for _, f := range ans.Found {
 			k, err := action.ParseKey(f.Key)
 			if err == nil && f.Record != "" {
@@ -396,7 +439,7 @@ func (b *Backend) Fetch(ctx context.Context, blobs map[cas.Digest]int64, sink ac
 	}
 	caps, err := b.capabilitiesOf(ctx)
 	if err != nil {
-		return b.fail(err)
+		return b.readErr(ctx, err)
 	}
 	var small, large []hashRef
 	for _, r := range refs(blobs) {
@@ -414,7 +457,7 @@ func (b *Backend) Fetch(ctx context.Context, blobs map[cas.Digest]int64, sink ac
 			} `json:"blobs"`
 		}
 		if err := b.call(ctx, http.MethodPost, "blobs/batch-read", map[string]any{"digests": batch}, &ans); err != nil {
-			return b.fail(err)
+			return b.readErr(ctx, err)
 		}
 		want := map[string]bool{}
 		for _, r := range batch {
@@ -447,7 +490,7 @@ func (b *Backend) Fetch(ctx context.Context, blobs map[cas.Digest]int64, sink ac
 			Requests []signed `json:"requests"`
 		}
 		if err := b.call(ctx, http.MethodPost, "blobs/download-urls", map[string]any{"blobs": chunk}, &ans); err != nil {
-			return b.fail(err)
+			return b.readErr(ctx, err)
 		}
 		want := map[string]bool{}
 		for _, r := range chunk {
@@ -461,7 +504,10 @@ func (b *Backend) Fetch(ctx context.Context, blobs map[cas.Digest]int64, sink ac
 			if err != nil {
 				continue
 			}
-			if err := b.direct(ctx, http.MethodGet, s, nil, func(r io.Reader) error { return sink(d, r) }); err != nil {
+			if err := b.direct(ctx, http.MethodGet, s, nil, 0, func(r io.Reader) error { return sink(d, r) }); err != nil {
+				if errors.As(err, new(*stallError)) {
+					return b.readErr(ctx, err)
+				}
 				return err
 			}
 			delete(want, s.Hash)
@@ -492,18 +538,25 @@ func batches(rs []hashRef, caps *capabilities) [][]hashRef {
 	return out
 }
 
-// direct sends a signed request: no credential, the headers it was signed with.
-func (b *Backend) direct(ctx context.Context, method string, s signed, body io.Reader, read func(io.Reader) error) error {
+// direct sends a signed request: no credential, the headers it was signed with, and body's size
+// when it has one (an object store takes no upload of unknown length). A signed URL is as good as
+// a login, so it is used over https alone (http to this machine), and its query is in no message.
+func (b *Backend) direct(ctx context.Context, method string, s signed, body io.ReadSeeker, size int64, read func(io.Reader) error) error {
 	u, err := url.Parse(s.URL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return fmt.Errorf("remote cache: the service handed out a request jk cannot send: %q", s.URL)
+	if err != nil || (u.Scheme != "https" && (u.Scheme != "http" || !loopback(u.Hostname()))) || u.Host == "" {
+		return fmt.Errorf("remote cache: the service handed out an address jk does not use (https only): %s", webreq.Redact(s.URL))
 	}
+	w := b.watched(ctx)
+	defer w.end()
 	if s.Method != "" {
 		method = s.Method
 	}
-	req, err := http.NewRequestWithContext(ctx, method, s.URL, body)
+	req, err := http.NewRequestWithContext(w.ctx, method, s.URL, nil)
 	if err != nil {
-		return err
+		return webreq.Cause(err)
+	}
+	if body != nil && size > 0 {
+		req.ContentLength, req.Body = size, w.sending(body, size)
 	}
 	for k, v := range s.Headers {
 		switch strings.ToLower(k) {
@@ -514,9 +567,10 @@ func (b *Backend) direct(ctx context.Context, method string, s signed, body io.R
 	}
 	resp, err := b.cfg.Client.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("remote cache: blob %s: %w", s.Hash, webreq.Cause(w.why(err)))
 	}
 	defer resp.Body.Close()
+	w.moved(0)
 	if resp.StatusCode/100 != 2 {
 		if resp.StatusCode == 429 || resp.StatusCode/100 == 5 {
 			return fmt.Errorf("remote cache: the store answered %d: %w", resp.StatusCode, action.ErrUnavailable)
@@ -524,7 +578,7 @@ func (b *Backend) direct(ctx context.Context, method string, s signed, body io.R
 		return fmt.Errorf("remote cache: the store answered %d for blob %s", resp.StatusCode, s.Hash)
 	}
 	if read != nil {
-		return read(resp.Body)
+		return read(&receiving{w, resp.Body})
 	}
 	return nil
 }
@@ -593,7 +647,7 @@ func (b *Backend) PutBlobs(ctx context.Context, blobs map[cas.Digest]string) err
 			if err != nil {
 				return err
 			}
-			err = b.direct(ctx, http.MethodPut, s, f, nil)
+			err = b.direct(ctx, http.MethodPut, s, f, sizes[d], nil)
 			f.Close()
 			if err != nil {
 				return err

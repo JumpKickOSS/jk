@@ -2,12 +2,14 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.model.RepositorySpec.Permission;
+import cc.jumpkick.model.RepositorySpec.Refusal;
 import cc.jumpkick.plugin.RepositoryRoute;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * A member's repositories ({@link Resolutions#asks}) as a worker's spec carries them, for a step that
@@ -32,7 +34,8 @@ final class RepositoryRows {
                     "blocked", r.blocked(),
                     "optional", r.optional(),
                     // Without the manifests: their paths are this machine's, and the rows are in a step's key.
-                    "withheld", r.withheld().keySet().stream().map(Enum::name).toList()));
+                    "withheld", withheld(r, false),
+                    "silent", withheld(r, true)));
         }
         return out;
     }
@@ -53,9 +56,22 @@ final class RepositoryRows {
                     J.bool(r, "blocked"),
                     J.bool(r, "optional"),
                     null,
-                    J.strs(r, "withheld").stream()
-                            .collect(Collectors.toMap(RepositorySpec.Permission::valueOf, k -> ""))));
+                    withheld(r)));
         }
+        return out;
+    }
+
+    private static List<String> withheld(RepositorySpec r, boolean silent) {
+        return r.withheld().entrySet().stream()
+                .filter(e -> e.getValue().silent() == silent)
+                .map(e -> e.getKey().name())
+                .toList();
+    }
+
+    private static Map<Permission, Refusal> withheld(Map<String, Object> row) {
+        Map<Permission, Refusal> out = new EnumMap<>(Permission.class);
+        for (String k : J.strs(row, "withheld")) out.put(Permission.valueOf(k), Refusal.explicit(""));
+        for (String k : J.strs(row, "silent")) out.put(Permission.valueOf(k), new Refusal("", true));
         return out;
     }
 }

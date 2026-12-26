@@ -79,9 +79,7 @@ class DeclaredRepositoriesTest {
         DeclaredRepositories declared = declaredOver(base("https://repo1.maven.org/maven2/"));
         declared.ignoreAll();
 
-        assertThat(declared.propagate(
-                        "org.acme:parent", pomDeclaring("https://jitpack.io/"), List.of("org.acme:child")))
-                .isEmpty();
+        declared.propagate("org.acme:parent", pomDeclaring("https://jitpack.io/"), List.of("org.acme:child"));
         declared.propagate("org.acme:parent", pomDeclaring("https://jitpack.io/"), List.of("org.acme:other"));
         declared.propagate("org.acme:parent", pomDeclaring("https://jitpack.io/"), List.of());
 
@@ -281,6 +279,7 @@ class DeclaredRepositoriesTest {
                 null,
                 Map.of(),
                 List.of(new Pom.Repository("jitpack", url, "org.acme:parent:1.0")),
+                List.of(),
                 List.of(),
                 List.of(),
                 List.of());

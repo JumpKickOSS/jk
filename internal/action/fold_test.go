@@ -41,7 +41,7 @@ func TestRestoreRefusesOutputsThatCollideByCase(t *testing.T) {
 	f := newFixture(t)
 	base := f.tree(filepath.Join(f.dir, "target"), map[string]string{"Foo.class": "a", "foo.class": "b", "ok/x": "x"})
 	spec := mustBuild(t, NewKey("package:jar").Task("p@1").Producer("p"))
-	r, err := f.cache.StoreFiles(ctx, spec, base, []string{filepath.Join(base, "Foo.class"), filepath.Join(base, "foo.class")})
+	r, err := f.cache.StoreFiles(ctx, spec, base, filesAt(filepath.Join(base, "Foo.class"), filepath.Join(base, "foo.class")))
 	if err != nil {
 		t.Skip("this file system folds case:", err)
 	}
@@ -62,7 +62,7 @@ func TestRestoreRefusesCaseCollidingRecordFromElsewhere(t *testing.T) {
 	f := newFixture(t)
 	base := f.tree(filepath.Join(f.dir, "target"), map[string]string{"Foo.class": "a", "bar.class": "b"})
 	spec := mustBuild(t, NewKey("package:jar").Task("p@2").Producer("p"))
-	r, err := f.cache.StoreFiles(ctx, spec, base, []string{filepath.Join(base, "Foo.class"), filepath.Join(base, "bar.class")})
+	r, err := f.cache.StoreFiles(ctx, spec, base, filesAt(filepath.Join(base, "Foo.class"), filepath.Join(base, "bar.class")))
 	if err != nil {
 		t.Fatal(err)
 	}

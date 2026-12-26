@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -241,5 +242,67 @@ func TestRegistryPost(t *testing.T) {
 	}
 	if _, err := f.put(ctx, protocol.PutParams{URL: srv.URL + "/api/upload", Path: body, Method: "DELETE"}); err == nil {
 		t.Error("a DELETE was sent")
+	}
+}
+
+// An upload answered with a redirect was not stored: a 301, 302 or 303 (a sign-in page, which would
+// answer the GET in its place with a 200) fails naming where it led, without its query; a 307 or 308
+// sends the whole file again, with the login within its origin and without it elsewhere.
+func TestAnUploadIsNotLostToARedirect(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	record := func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(b)+" "+strconv.FormatBool(r.Header.Get("Authorization") != ""))
+	}
+	other := httptest.NewServer(http.HandlerFunc(record))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if status, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/")); err == nil {
+			to := "/stored?session=made-up"
+			if r.URL.RawQuery == "away" {
+				to = other.URL + to
+			}
+			w.Header().Set("Location", to)
+			w.WriteHeader(status)
+			return
+		}
+		record(w, r)
+	}))
+	defer srv.Close()
+	credDir := filepath.Join(t.TempDir(), "creds")
+	if err := os.MkdirAll(filepath.Join(credDir, "repo"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeLogin(t, filepath.Join(credDir, "repo", "corp"), "bearer "+srv.URL+"\nmade-up-token\n")
+	body := filepath.Join(t.TempDir(), "a.jar")
+	if err := os.WriteFile(body, []byte("jar"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := newRegistryFetch(creds.Store{Dir: credDir}, nil, nil)
+	f.wait = func(int) time.Duration { return time.Millisecond }
+	for _, c := range []struct {
+		to, method, want string // want: what stored it, "" for a refusal
+	}{
+		{"/301", "PUT", ""}, {"/302", "PUT", ""}, {"/303", "PUT", ""}, {"/302?away", "POST", ""}, {"/300", "PUT", ""},
+		{"/307", "PUT", "PUT /stored jar true"}, {"/308", "POST", "POST /stored jar true"},
+		{"/307?away", "PUT", "PUT /stored jar false"},
+	} {
+		got = nil
+		res, err := f.put(context.Background(), protocol.PutParams{URL: srv.URL + c.to, Realm: "corp", Path: body, Method: c.method})
+		if all := strings.Join(got, "; "); all != c.want {
+			t.Errorf("%s %s: the servers got %q, want %q", c.method, c.to, all, c.want)
+		}
+		if c.want != "" {
+			if err != nil || res.Status != 200 {
+				t.Errorf("%s %s: %+v %v", c.method, c.to, res, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "/stored, and stored nothing") || strings.Contains(err.Error(), "made-up") {
+			t.Errorf("%s %s: %+v %v, want an error naming where it led", c.method, c.to, res, err)
+		}
 	}
 }

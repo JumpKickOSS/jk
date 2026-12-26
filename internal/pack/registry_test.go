@@ -1,0 +1,183 @@
+package pack
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/protocol"
+)
+
+// A registry request names the call it serves, and is answered for that call's job: its workspace's
+// manager, with its environment (a login a variable names) and its pack to ask for one; an offline
+// call's sends nothing. An upload as a fetch.
+func TestRegistryRequestsAreAnsweredForTheirJob(t *testing.T) {
+	type seen struct{ pack, token string }
+	var got map[string]seen
+	note := func(root, what string) func(context.Context) {
+		return func(ctx context.Context) { got[root+" "+what] = seen{PackOf(ctx), JobEnvOf(ctx)["REPO_TOKEN"]} }
+	}
+	mgr := func(root string) *Manager {
+		c := Config{WorkspaceRoot: root, PackCaches: t.TempDir()}
+		c.Fetch = func(ctx context.Context, _ string, _ protocol.FetchParams) (protocol.FetchResult, error) {
+			note(root, "get")(ctx)
+			return protocol.FetchResult{}, nil
+		}
+		c.Put = func(ctx context.Context, _ protocol.PutParams) (protocol.PutResult, error) {
+			note(root, "put")(ctx)
+			return protocol.PutResult{}, nil
+		}
+		return New(c)
+	}
+	first, second := mgr("/one"), mgr("/two")
+	off := &offlineCalls{}
+	defer off.serving("e1", callJob{env: map[string]string{"REPO_TOKEN": "made-up"}, root: "/two"})()
+	defer off.serving("e2", callJob{root: "/two"})()
+	defer off.begin("e2", true)()
+	mux := rpc.NewMux()
+	first.registryMethods("toy", off, &callWatches{}, func(root string) *Manager {
+		if root == "/two" {
+			return second
+		}
+		return first
+	})(mux)
+	call := func(method string, p any) error {
+		raw, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = mux.Handle(context.Background(), &rpc.Request{Method: method, Params: raw})
+		return err
+	}
+	file := filepath.Join(t.TempDir(), "f")
+	for _, c := range []struct {
+		token, root string
+		want        seen
+		offline     bool
+	}{
+		{token: "e1", root: "/two", want: seen{"toy", "made-up"}},
+		{token: "", root: "/one", want: seen{"toy", ""}},
+		{token: "e2", offline: true},
+	} {
+		got = map[string]seen{}
+		for what, err := range map[string]error{
+			"get": call("fetch/get", protocol.FetchParams{URL: "https://r.example/a?k=made-up", Token: c.token}),
+			"put": call("fetch/put", protocol.PutParams{URL: "https://r.example/a?k=made-up", Token: c.token, Path: file}),
+		} {
+			if c.offline {
+				if err == nil || !strings.Contains(err.Error(), "offline") || strings.Contains(err.Error(), "made-up") || len(got) != 0 {
+					t.Errorf("%s of an offline call: %v, sent %v", what, err, got)
+				}
+				continue
+			}
+			if err != nil || got[c.root+" "+what] != c.want {
+				t.Errorf("%s under %q: %v, answered as %v, want %s %v", what, c.token, err, got, c.root, c.want)
+			}
+		}
+	}
+}
+
+type answeredError int
+
+func (e answeredError) Error() string   { return fmt.Sprintf("https://r.example/a: HTTP %d", int(e)) }
+func (e answeredError) HTTPStatus() int { return int(e) }
+
+type deniedAnswer struct{ answeredError }
+
+func (deniedAnswer) LoginSaid() string { return "realm corp: no login" }
+
+// A registry's refusal reaches the pack with its status as a field, not in the message alone; a
+// failure no registry answered carries none.
+func TestRegistryRefusalCarriesItsStatus(t *testing.T) {
+	fail := error(nil)
+	m := New(Config{PackCaches: t.TempDir(),
+		Fetch: func(context.Context, string, protocol.FetchParams) (protocol.FetchResult, error) {
+			return protocol.FetchResult{}, fail
+		},
+		Put: func(context.Context, protocol.PutParams) (protocol.PutResult, error) {
+			return protocol.PutResult{}, fail
+		},
+	})
+	mux := rpc.NewMux()
+	m.registryMethods("toy", &offlineCalls{}, &callWatches{}, nil)(mux)
+	for _, c := range []struct {
+		err  error
+		data string
+	}{
+		{answeredError(403), `{"status":403}`},
+		{deniedAnswer{401}, `{"status":401,"login":"realm corp: no login"}`},
+		{fmt.Errorf("sent: %w", answeredError(429)), `{"status":429}`},
+		{answeredError(0), ""},
+		{errors.New("connection refused"), ""},
+	} {
+		fail = c.err
+		for _, method := range []string{"fetch/get", "fetch/put"} {
+			_, err := mux.Handle(context.Background(), &rpc.Request{Method: method, Params: []byte(`{"url":"https://r.example/a"}`)})
+			var e *rpc.Error
+			data := ""
+			if errors.As(err, &e) {
+				data = string(e.Data)
+			}
+			if data != c.data || !strings.Contains(err.Error(), c.err.Error()) {
+				t.Errorf("%s failing with %q: %v, data %q, want %q", method, c.err, err, data, c.data)
+			}
+		}
+	}
+}
+
+// A host asks for a login, or a forge's token, for the call it serves: its workspace's manager
+// answers, with the call's environment and the pack to ask. A login that may not be used is the
+// error, and nothing of a login is in one.
+func TestHostAsksForALogin(t *testing.T) {
+	p := &hostProc{name: "toy", users: map[string]*Manager{}}
+	refused := errors.New("creds/repo/corp: readable by other users")
+	p.users["/two"] = New(Config{
+		Login: func(ctx context.Context, realm, url string) (protocol.RegistryLogin, bool, error) {
+			if PackOf(ctx) != "toy" || JobEnvOf(ctx)["REPO_TOKEN"] != "made-up" {
+				t.Errorf("asked for pack %q with %v", PackOf(ctx), JobEnvOf(ctx))
+			}
+			switch realm {
+			case "corp":
+				return protocol.RegistryLogin{Scheme: "basic", Username: "ci", Secret: "made-up"}, true, nil
+			case "open":
+				return protocol.RegistryLogin{}, false, refused
+			}
+			return protocol.RegistryLogin{}, false, nil
+		},
+		ForgeToken: func(ctx context.Context, forge, host string) (string, bool, error) {
+			return "made-up", forge == "github" && host == "github.com" && JobEnvOf(ctx)["REPO_TOKEN"] == "made-up", nil
+		},
+	})
+	p.m = New(Config{})
+	defer p.off.serving("r1", callJob{env: map[string]string{"REPO_TOKEN": "made-up"}, root: "/two"})()
+	mux := rpc.NewMux()
+	p.loginMethods(mux)
+	for _, c := range []struct {
+		method, params string
+		want           protocol.CredsLookupResult
+		err            string
+	}{
+		{"creds/login", `{"realm":"corp","url":"https://r.example/m","token":"r1"}`, protocol.CredsLookupResult{Scheme: "basic", Username: "ci", Secret: "made-up"}, ""},
+		{"creds/login", `{"realm":"none","url":"https://r.example/m","token":"r1"}`, protocol.CredsLookupResult{}, ""},
+		{"creds/login", `{"realm":"open","url":"https://r.example/m","token":"r1"}`, protocol.CredsLookupResult{}, "readable by other users"},
+		{"creds/login", `{"realm":"corp","url":"https://r.example/m"}`, protocol.CredsLookupResult{}, ""},
+		{"creds/forge", `{"forge":"github","host":"github.com","token":"r1"}`, protocol.CredsLookupResult{Scheme: "bearer", Secret: "made-up"}, ""},
+		{"creds/forge", `{"forge":"github","host":"ghe.example","token":"r1"}`, protocol.CredsLookupResult{}, ""},
+	} {
+		got, err := mux.Handle(context.Background(), &rpc.Request{Method: c.method, Params: []byte(c.params)})
+		if c.err != "" {
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("%s %s: %v, want %q", c.method, c.params, err, c.err)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("%s %s: %v %v, want %v", c.method, c.params, got, err, c.want)
+		}
+	}
+}

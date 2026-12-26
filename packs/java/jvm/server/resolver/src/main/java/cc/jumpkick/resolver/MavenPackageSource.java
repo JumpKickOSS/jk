@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.host.Interned;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Platform;
@@ -19,6 +20,7 @@ import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.GradleModuleMetadata;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.Pom;
+import cc.jumpkick.repo.PomParseException;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.pubgrub.PackageSource;
 import cc.jumpkick.resolver.pubgrub.Term;
@@ -106,26 +108,38 @@ public final class MavenPackageSource implements PackageSource {
      */
     static volatile Runnable candidatesMissed = () -> {};
 
-    /** A candidate list with the wanted set it was computed for, stored as one entry so the two never disagree. */
-    private record Cached(List<String> versions, Set<String> wanted) {}
+    /**
+     * What a read asked: the versions something named, the repositories, and whether snapshots
+     * counted. A grant or a {@code LATEST} edge changes the last two for a package read before it,
+     * whose answer then no longer stands, however the read and the edge interleaved.
+     */
+    private record Asked(Set<String> wanted, RepoGroup repos, boolean snapshots) {
+        boolean covers(Asked now) {
+            return repos == now.repos && snapshots == now.snapshots && wanted.containsAll(now.wanted);
+        }
+    }
+
+    /** A candidate list with what it was read for, stored as one entry so the two never disagree. */
+    private record Cached(List<String> versions, Asked asked) {}
 
     /** Reads one candidate list from the repositories. */
     @FunctionalInterface
     private interface CandidateRead {
         List<String> read() throws IOException, InterruptedException;
     }
+
     /**
      * Raw POM edge cache keyed by {@code pkg@version} only. Exclusion filtering is applied
      * per-call so backtracking does not re-parse EffectivePoms under shifting exclusion keys.
      */
-    private final Map<String, List<RawEdge>> rawDepsCache = new ConcurrentHashMap<>();
+    private final Map<String, Expansion> rawDepsCache = new ConcurrentHashMap<>();
 
     /**
      * {@link #rawDepsCache} for the graphs that substitute no workspace coordinate (the processor
      * path, {@link #setWorkspaceSubstitution}): their edges onto a member's coordinate are the
      * published artifact's.
      */
-    private final Map<String, List<RawEdge>> toolRawDepsCache = new ConcurrentHashMap<>();
+    private final Map<String, Expansion> toolRawDepsCache = new ConcurrentHashMap<>();
 
     /** Whether the graph being solved has the workspace serve its members' coordinates. */
     private volatile boolean substituting = true;
@@ -134,19 +148,30 @@ public final class MavenPackageSource implements PackageSource {
      * One compile/runtime edge before inherited-exclusion filtering. {@code declaredVersion} is the
      * plain version the POM wrote, or {@code null} when it wrote a range or the edge is synthetic.
      * A {@code constraintOnly} edge is a Gradle metadata {@code dependencyConstraints} entry: it
-     * bounds {@code depPkg} when something else brings it in and is silent otherwise.
+     * bounds {@code depPkg} when something else brings it in and is silent otherwise. {@code latest}
+     * marks one written as Maven's {@code LATEST}. {@code platforms} names the platforms an edge
+     * whose classifier names the platform is for; null for an edge every platform takes.
      */
     private record RawEdge(
             String depPkg,
             VersionSet constraint,
             Set<String> edgeExclusions,
             @Nullable String declaredVersion,
-            boolean constraintOnly) {
+            boolean constraintOnly,
+            boolean latest,
+            @Nullable Set<String> platforms) {
 
         RawEdge(String depPkg, VersionSet constraint, Set<String> edgeExclusions, @Nullable String declaredVersion) {
-            this(depPkg, constraint, edgeExclusions, declaredVersion, false);
+            this(depPkg, constraint, edgeExclusions, declaredVersion, false, false, null);
         }
     }
+
+    /**
+     * What one POM says, read without a trace in the graph: a warm-up reads POMs no path reaches and
+     * the solver ones it backtracks from. {@link #dependencies} acts on it, {@link #settled} speaks
+     * of it. {@code pom} is null where the edges come from no dependency list (a member, a relocation).
+     */
+    private record Expansion(List<RawEdge> edges, @Nullable EffectivePom pom, RepoGroup asked) {}
 
     /**
      * Package key → plain version an edge expanded in this solve declared for it → the {@code
@@ -187,6 +212,12 @@ public final class MavenPackageSource implements PackageSource {
 
     /** Per workspace coordinate a POM edge asked for, the sentence naming the first such edge. */
     private final Map<String, String> workspaceSubstitutionNotes = new ConcurrentHashMap<>();
+
+    /** One sentence per profile of a decided package's POM that only some machines activate. */
+    private final Set<String> unreadProfiles = ConcurrentHashMap.newKeySet();
+
+    /** Package key → why a version of it was left out: its POM does not read as one. */
+    private final Map<String, Set<String>> unreadablePoms = new ConcurrentHashMap<>();
 
     /** Catalog and POM reads completed, speculative ones included; see {@link #readsCompleted}. */
     private final AtomicLong readsCompleted = new AtomicLong();
@@ -345,6 +376,11 @@ public final class MavenPackageSource implements PackageSource {
         return List.copyOf(out);
     }
 
+    /** One sentence per profile a decided package's POM brings dependencies in with and only some machines activate, sorted. */
+    public List<String> unreadProfiles() {
+        return unreadProfiles.stream().sorted().toList();
+    }
+
     /** Refresh soft-prefer lock pins for a subsequent scope solve (does not clear version/deps caches). */
     public void setLockedVersionPrefs(Map<String, String> prefs) {
         this.lockedVersionPrefs = Map.copyOf(Objects.requireNonNull(prefs, "prefs"));
@@ -434,9 +470,8 @@ public final class MavenPackageSource implements PackageSource {
      * was computed: a later edge naming a version the first repository never listed is exactly
      * what must send the walk on to the next one. The read runs outside the map, since a
      * repository read can take seconds and a lock on the entry would stall every other package
-     * in its bin; the result is installed only while no entry computed for a superset of
-     * {@code wanted} has landed, so no list is ever labelled with a wanted set it was not
-     * computed for.
+     * in its bin; the result is installed only while no entry that {@linkplain Asked#covers
+     * covers} it has landed, so no list is ever labelled with a question it does not answer.
      *
      * <p>One read per package and cache at a time: the warm-up and the solver's decide ask for the
      * same package, and a caller that finds a read running waits for it and takes its list when it
@@ -447,10 +482,12 @@ public final class MavenPackageSource implements PackageSource {
      */
     private List<String> cachedCandidates(Map<String, Cached> cache, String pkg, Set<String> wanted, CandidateRead read)
             throws IOException, InterruptedException {
+        Set<String> named = Set.copyOf(wanted);
         String flight = (cache == versionCache ? "window|" : "history|") + pkg;
         while (true) {
+            Asked asked = new Asked(named, declared.reposFor(pkg), isSnapshotPackage(pkg));
             Cached current = cache.get(pkg);
-            if (current != null && current.wanted().containsAll(wanted)) return current.versions();
+            if (current != null && current.asked().covers(asked)) return current.versions();
             candidatesMissed.run();
             CompletableFuture<Cached> mine = new CompletableFuture<>();
             CompletableFuture<Cached> theirs = candidateReads.putIfAbsent(flight, mine);
@@ -461,16 +498,14 @@ public final class MavenPackageSource implements PackageSource {
                 } catch (ExecutionException | CancellationException leaderFailed) {
                     continue;
                 }
-                if (led.wanted().containsAll(wanted)) return led.versions();
+                if (led.asked().covers(asked)) return led.versions();
                 continue;
             }
             try {
                 Cached landed = cache.get(pkg);
-                Cached fresh = landed != null && landed.wanted().containsAll(wanted)
-                        ? landed
-                        : new Cached(read.read(), Set.copyOf(wanted));
+                Cached fresh = landed != null && landed.asked().covers(asked) ? landed : new Cached(read.read(), asked);
                 Cached installed = cache.compute(
-                        pkg, (k, cached) -> cached != null && cached.wanted().containsAll(wanted) ? cached : fresh);
+                        pkg, (k, cached) -> cached != null && cached.asked().covers(asked) ? cached : fresh);
                 mine.complete(installed);
                 return installed.versions();
             } catch (Throwable failure) {
@@ -484,7 +519,7 @@ public final class MavenPackageSource implements PackageSource {
 
     @Override
     public List<String> refusalNotes(String pkg) {
-        List<String> out = new ArrayList<>();
+        List<String> out = new ArrayList<>(unreadablePoms.getOrDefault(pkg, Set.of()));
         RepoGroup group = declared.reposFor(pkg);
         for (RepositorySpec spec : group.blocked()) out.add(blockedNote(spec));
         for (MavenRepo repo : group.passedOver()) out.add(passedOverNote(repo));
@@ -601,23 +636,22 @@ public final class MavenPackageSource implements PackageSource {
     }
 
     /**
-     * The constraint a POM edge written as {@code LATEST} or {@code RELEASE} carries: a platform pin
+     * The edge a POM writes as {@code LATEST} or {@code RELEASE}: a platform pin
      * on the module stands as it does for every edge; otherwise the edge admits every version and
      * the solver takes the newest candidate, the way Maven reads the repository's {@code <latest>}
      * or {@code <release>}. {@code LATEST} widens the module's candidate window to snapshots and
      * pre-releases where a repository serves them; {@code RELEASE} keeps the stable window.
      */
-    private VersionSet constraintForMetaversionEdge(String depPkg, String metaversion) {
+    private RawEdge metaversionEdge(
+            String depPkg, String metaversion, Set<String> edgeExclusions, @Nullable Set<String> platforms) {
         String ga = PackageId.parse(depPkg).ga();
         String bomPin = firstNonBlank(bomConstraints.get(ga), bomConstraints.get(depPkg));
-        if (bomPin != null) return constraintForManagedEdge(depPkg, bomPin);
-        if (MavenMetaversion.of(metaversion) == MavenMetaversion.LATEST && latestEdges.add(ga)) {
-            // The window differs for a package that may float to a snapshot, so a list cached
-            // under the stable window is stale.
-            versionCache.keySet().removeIf(k -> ga.equals(gaOf(k)));
-            expandedVersionCache.keySet().removeIf(k -> ga.equals(gaOf(k)));
+        if (bomPin != null) {
+            VersionSet pinned = constraintForManagedEdge(depPkg, bomPin);
+            return new RawEdge(depPkg, pinned, edgeExclusions, null, false, false, platforms);
         }
-        return VersionSet.ALL;
+        boolean latest = MavenMetaversion.of(metaversion) == MavenMetaversion.LATEST;
+        return new RawEdge(depPkg, VersionSet.ALL, edgeExclusions, null, false, latest, platforms);
     }
 
     /**
@@ -639,7 +673,12 @@ public final class MavenPackageSource implements PackageSource {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (IOException e) {
-                // Metadata unreachable: fall through to the ordinary prefs rather than fail here.
+                // The pin stands, and the lock says so: an outage does not read as nothing newer.
+                String pin = firstNonBlank(lockedVersionPrefs.get(pkg), lockedVersionPrefs.get(ga));
+                RunNotices.warnOnce(
+                        "repo-snapshot-unread:" + ga,
+                        () -> "jk: warning: " + ga + ": its newest snapshot is unknown, "
+                                + (pin == null ? "" : "the lock's " + pin + " is kept: ") + e.getMessage());
             }
         }
         String lock = firstNonBlank(lockedVersionPrefs.get(pkg), lockedVersionPrefs.get(ga));
@@ -776,7 +815,15 @@ public final class MavenPackageSource implements PackageSource {
         if (substituted().containsKey(PackageId.parse(pkg).ga())) return List.of();
         Map<String, Set<String>> view = exclusions.viewFor(pkg);
         Set<String> excl = view.keySet();
-        List<RawEdge> raw = rawEdges(pkg, version);
+        Expansion read = rawEdges(pkg, version);
+        List<RawEdge> raw = read.edges();
+        for (RawEdge edge : raw) {
+            if (edge.latest()) latestEdges.add(gaOf(edge.depPkg()));
+        }
+        if (read.pom() != null) {
+            List<String> children = raw.stream().map(RawEdge::depPkg).toList();
+            declared.propagate(pkg, read.pom(), children);
+        }
         List<Term> out = new ArrayList<>(raw.size());
         Set<String> kept = new LinkedHashSet<>();
         Set<String> filtered = new LinkedHashSet<>();
@@ -822,34 +869,41 @@ public final class MavenPackageSource implements PackageSource {
         return immutable;
     }
 
-    /** POM edges for {@code pkg@version}, cached without inherited exclusions. */
-    private List<RawEdge> rawEdges(String pkg, String version) throws IOException, InterruptedException {
+    /** POM edges for {@code pkg@version}, cached without inherited exclusions; a read, with no say in the graph. */
+    private Expansion rawEdges(String pkg, String version) throws IOException, InterruptedException {
         // One read of the graph's mode: the edges onto members differ with it, so each mode has a cache.
         boolean substitute = substituting;
         Map<String, String> members = substitute ? workspaceModules : Map.of();
-        Map<String, List<RawEdge>> cache = substitute ? rawDepsCache : toolRawDepsCache;
+        Map<String, Expansion> cache = substitute ? rawDepsCache : toolRawDepsCache;
+        RepoGroup asked = declared.reposFor(pkg);
         // The member stands in for this coordinate, and no repository publishes it at the
         // member's own version. It contributes no edges, so there is no POM to read.
-        if (members.containsKey(PackageId.parse(pkg).ga())) return List.of();
+        if (members.containsKey(PackageId.parse(pkg).ga())) return new Expansion(List.of(), null, asked);
         // GA@ver: jar/aar (and classifiers) share one POM; BOM warm seeds the default jar: key.
         String key = rawEdgesCacheKey(pkg, version);
-        List<RawEdge> hit = cache.get(key);
-        if (hit != null) return hit;
+        Expansion hit = cache.get(key);
+        if (hit != null && hit.asked() == asked) return hit;
         // A relocation's one edge keeps the asking package's type and classifier, so it is cached
         // per package rather than per POM.
         String packageKey = Interned.of(pkg + "@" + version);
         hit = cache.get(packageKey);
-        if (hit != null) return hit;
+        if (hit != null && hit.asked() == asked) return hit;
 
         Coordinate coord = withVersion(pkg, version);
         EffectivePom pom;
         try {
             pom = declared.builderFor(pkg).build(coord);
         } catch (MavenRepo.ArtifactNotFoundException e) {
-            readsCompleted.incrementAndGet();
             throw new VersionUnavailableException(e.getMessage());
+        } catch (PomParseException e) {
+            String why = "the POM of " + coord.toGav() + " does not read as one: " + e.getMessage();
+            unreadablePoms
+                    .computeIfAbsent(pkg, k -> ConcurrentHashMap.newKeySet())
+                    .add(why);
+            throw VersionUnavailableException.unreadable(why, e);
+        } finally {
+            readsCompleted.incrementAndGet();
         }
-        readsCompleted.incrementAndGet();
         // <distributionManagement><relocation>: this coordinate moved. The stub has no classes and
         // no dependencies of its own, so its one edge is to the target — which is how Maven and
         // Gradle render it too. Chains terminate because each hop is a normal package expansion.
@@ -860,8 +914,9 @@ public final class MavenPackageSource implements PackageSource {
         if (moved != null && moved.redirects(coord)) {
             Coordinate to = moved.applyTo(coord);
             String toPkg = relocatedPackage(pkg, to);
-            List<RawEdge> redirect =
-                    List.of(new RawEdge(toPkg, constraintForManagedEdge(toPkg, to.version()), Set.of(), to.version()));
+            VersionSet target = constraintForManagedEdge(toPkg, to.version());
+            Expansion redirect =
+                    new Expansion(List.of(new RawEdge(toPkg, target, Set.of(), to.version())), null, asked);
             cache.put(packageKey, redirect);
             return redirect;
         }
@@ -884,7 +939,7 @@ public final class MavenPackageSource implements PackageSource {
             String spec = c.version().trim();
             String declared =
                     spec.isEmpty() || c.strictly() || VersionSelectors.looksLikeMavenRange(spec) ? null : spec;
-            out.add(new RawEdge(depPkg, constraintForGmmConstraint(depPkg, c), Set.of(), declared, true));
+            out.add(new RawEdge(depPkg, constraintForGmmConstraint(depPkg, c), Set.of(), declared, true, false, null));
         }
         // A Gradle module's runtime dependency on another module's test fixtures: its POM names only
         // the plain module, so the fixtures jar (classifier test-fixtures) is an edge of its own.
@@ -902,10 +957,6 @@ public final class MavenPackageSource implements PackageSource {
             if (dep.version() == null || dep.version().isBlank()) continue;
             String memberVersion = members.get(dep.module());
             if (memberVersion != null) {
-                workspaceSubstitutionNotes.putIfAbsent(
-                        dep.module(),
-                        PackageId.parse(pkg).ga() + " " + version + " depends on " + dep.module()
-                                + ", which this workspace builds; the module is used and not locked");
                 // Unconstrained on purpose. The member answers the edge whatever version it named,
                 // so two POMs asking for different versions are not a conflict to report about a
                 // coordinate that never reaches the lock.
@@ -914,37 +965,53 @@ public final class MavenPackageSource implements PackageSource {
             }
             Set<String> edgeExcl = modulesOf(dep.exclusions());
             String edgeVersion = dep.version().trim();
-            EffectivePom.PlatformClassifier spelled = pom.platformClassified().get(dep.module());
-            List<String> depPkgs = spelled == null ? List.of(packageKey(dep)) : platformPackages(dep, spelled);
-            for (String depPkg : depPkgs) {
-                if (spelled == null) plainReached.add(depPkg);
+            EffectivePom.PlatformClassifier spelled = pom.platformClassifier(dep);
+            Map<String, Set<String>> depPkgs = spelled == null ? Map.of() : platformPackages(dep, spelled);
+            for (String depPkg : spelled == null ? List.of(packageKey(dep)) : depPkgs.keySet()) {
+                Set<String> platforms = depPkgs.get(depPkg);
                 if (MavenMetaversion.of(edgeVersion) != null) {
-                    out.add(new RawEdge(depPkg, constraintForMetaversionEdge(depPkg, edgeVersion), edgeExcl, null));
+                    out.add(metaversionEdge(depPkg, edgeVersion, edgeExcl, platforms));
                     continue;
                 }
                 String declared = VersionSelectors.looksLikeMavenRange(edgeVersion) ? null : edgeVersion;
-                out.add(new RawEdge(depPkg, constraintForManagedEdge(depPkg, edgeVersion), edgeExcl, declared));
+                VersionSet constraint = constraintForManagedEdge(depPkg, edgeVersion);
+                out.add(new RawEdge(depPkg, constraint, edgeExcl, declared, false, false, platforms));
             }
         }
-        List<RawEdge> immutable = List.copyOf(out);
-        grantDeclaredRepositories(pkg, pom, immutable);
-        cache.put(key, immutable);
-        return immutable;
+        Expansion read = new Expansion(List.copyOf(out), pom, asked);
+        cache.put(key, read);
+        return read;
     }
 
     /**
-     * Hand the repositories {@code pom} makes available to every child edge, and forget what was
-     * cached for a child whose repository set grew: a version list or POM asked before the grant
-     * was answered by fewer repositories than the child now has.
+     * Say what the POMs of a solved graph say: which platforms reached a package, which edges a
+     * member of the workspace serves, and which profiles were left out. Read off the packages the
+     * solve ended with, so a POM that was only read, ahead of the solver or on a path it took back,
+     * says nothing.
      */
-    private void grantDeclaredRepositories(String pkg, EffectivePom pom, List<RawEdge> edges) {
-        List<String> children = new ArrayList<>(edges.size());
-        for (RawEdge edge : edges) children.add(edge.depPkg());
-        for (String ga : declared.propagate(pkg, pom, children)) {
-            versionCache.keySet().removeIf(k -> ga.equals(gaOf(k)));
-            expandedVersionCache.keySet().removeIf(k -> ga.equals(gaOf(k)));
-            rawDepsCache.keySet().removeIf(k -> k.startsWith(ga + "@") || k.startsWith(ga + ":"));
-            toolRawDepsCache.keySet().removeIf(k -> k.startsWith(ga + "@") || k.startsWith(ga + ":"));
+    void settled(Map<String, String> decisions) throws IOException, InterruptedException {
+        for (Map.Entry<String, String> decision : decisions.entrySet()) {
+            String pkg = decision.getKey();
+            if (substituted().containsKey(gaOf(pkg)) || !PackageId.isMavenPackageKey(pkg)) continue;
+            Expansion read = rawEdges(pkg, decision.getValue());
+            if (read.pom() != null) unreadProfiles.addAll(read.pom().unreadProfiles());
+            Set<String> excluded = exclusions.exclusionsFor(pkg);
+            for (RawEdge edge : read.edges()) {
+                String depPkg = edge.depPkg();
+                if (edge.constraintOnly() || isExcluded(depPkg, excluded)) continue;
+                if (edge.platforms() == null) plainReached.add(depPkg);
+                else
+                    platformReached
+                            .computeIfAbsent(depPkg, k -> ConcurrentHashMap.newKeySet())
+                            .addAll(edge.platforms());
+                String module = gaOf(depPkg);
+                if (substituted().containsKey(module)) {
+                    workspaceSubstitutionNotes.putIfAbsent(
+                            module,
+                            gaOf(pkg) + " " + decision.getValue() + " depends on " + module
+                                    + ", which this workspace builds; the module is used and not locked");
+                }
+            }
         }
     }
 
@@ -981,9 +1048,9 @@ public final class MavenPackageSource implements PackageSource {
         exclusions.decided(decisions);
     }
 
-    /** Whether a decided expansion disagrees with its converged set; see {@link ExclusionLedger#anyExpansionStale}. */
-    boolean anyExpansionStale() {
-        return exclusions.anyExpansionStale();
+    /** The decided packages whose expansion disagrees with its converged set; see {@link ExclusionLedger#staleExpansions}. */
+    Set<String> staleExpansions() {
+        return exclusions.staleExpansions();
     }
 
     /** The edges {@code pkg@version} pruned, as lock {@code excluded-by} lines; see {@link ExclusionLedger#prunedEdges}. */
@@ -1017,21 +1084,18 @@ public final class MavenPackageSource implements PackageSource {
 
     /**
      * The packages an edge onto {@code dep}, whose classifier names the platform, stands for: one per
-     * classifier the lock's platforms value it to, each recorded with the platforms that take it.
-     * {@link #valueless} says which it has no value for.
+     * classifier the lock's platforms value it to, each with the platforms that take it. {@link
+     * #valueless} says which it has no value for.
      */
-    private List<String> platformPackages(Pom.Dep dep, EffectivePom.PlatformClassifier spelled) {
-        Set<String> out = new LinkedHashSet<>();
+    private Map<String, Set<String>> platformPackages(Pom.Dep dep, EffectivePom.PlatformClassifier spelled) {
+        Map<String, Set<String>> out = new LinkedHashMap<>();
         for (Platform platform : lockPlatforms) {
             String classifier = spelled.byPlatform().get(platform.word());
             if (classifier == null) continue;
-            String depPkg = packageKey(dep, classifier);
-            platformReached
-                    .computeIfAbsent(depPkg, k -> ConcurrentHashMap.newKeySet())
+            out.computeIfAbsent(packageKey(dep, classifier), k -> new LinkedHashSet<>())
                     .add(platform.word());
-            out.add(depPkg);
         }
-        return List.copyOf(out);
+        return out;
     }
 
     /** A packaging that is still one library on the classpath keys as the default type. */

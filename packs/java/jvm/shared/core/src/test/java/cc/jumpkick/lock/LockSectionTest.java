@@ -65,8 +65,9 @@ class LockSectionTest {
                             List.of(Coordinate.parse("org.example:extra:1.0")),
                             "org.example:bom:1.0",
                             List.of(
-                                    Coordinate.parse("org.example:extra:1.0"),
-                                    Coordinate.parse("org.example:cli:1.0"))),
+                                    ClosureJar.parse("org.example:extra:1.0"),
+                                    ClosureJar.parse("org.example:native:1.0:linux for linux-amd64,linux-arm64"),
+                                    ClosureJar.parse("org.example:cli:1.0"))),
                     new ToolEntry(
                             "org.example:native.bin",
                             "1.0",

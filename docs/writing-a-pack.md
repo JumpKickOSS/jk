@@ -95,7 +95,9 @@ workspace's absolute root directory, on `member/read`, `workspace/members`, `dep
 and `project/export`. Keep what you learn about a workspace under its root (member ids repeat
 across workspaces: `"."` is every workspace's root member), never under a member id alone, and
 let two workspaces' requests run at once. A `fetch/get` you send while serving such a request
-names its `root` too, so jkd answers it with that workspace's logins. pack/describe names no
+names its `root` too, so jkd answers it with that workspace's logins. A client of your own that
+must hold a login asks jkd for it (`creds/login`, or `creds/forge` for a git forge's token): never
+read `<home>/creds`. pack/describe names no
 workspace. A host that keeps a lot per workspace should drop the least recently used ones'
 when it is asked to give memory back (`worker/trim`, for a host that serves pools), so it does
 not grow with every workspace it has seen.

@@ -385,7 +385,7 @@ final class Rpc {
      * methods, such as fetch/get). The reading loop delivers the response, so this must not be
      * called from it; handlers run on their own threads.
      *
-     * @throws Failure the peer's error, by its code and message
+     * @throws Failure the peer's error, by its code, message and data
      */
     Map<String, Object> call(String method, Map<String, Object> params) throws InterruptedException {
         long id = nextId.incrementAndGet();
@@ -416,7 +416,9 @@ final class Rpc {
         if (r.get("error") instanceof Map<?, ?> err) {
             Object code = err.get("code");
             throw new Failure(
-                    code instanceof Number n ? n.intValue() : REQUEST_FAILED, String.valueOf(err.get("message")));
+                    code instanceof Number n ? n.intValue() : REQUEST_FAILED,
+                    String.valueOf(err.get("message")),
+                    err.get("data"));
         }
         return asMap(r.get("result"));
     }

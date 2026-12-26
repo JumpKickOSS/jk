@@ -110,7 +110,7 @@ members = [
 #   jk test -s slow        framework and language e2e.
 #   jk test -s network     talks to a real remote.
 #   jk test -s release     a real browser, or an end-to-end too slow for the fast tier.
-#   jk test -s live        talks to this machine's own services (the OS keychain). On demand.
+#   jk test -s live        talks to this machine's own services (a gpg-agent). On demand.
 #   jk test -s bench       microbenchmarks. On demand, gates nothing.
 #   jk test -A             every suite but live and bench (explicit).
 # ---------------------------------------------------------------------------
@@ -169,17 +169,15 @@ exclude-tags = ["release", "live", "bench"]
 tags = ["release"]
 exclude-tags = ["live", "bench"]
 
-# Talks to a service of the machine it runs on and writes to it: the user's OS keychain, or a
-# private gpg-agent it starts in a scratch GNUPGHOME and stops. Off every gate and every CI run,
+# Talks to a service of the machine it runs on and writes to it: a private
+# gpg-agent it starts in a scratch GNUPGHOME and stops. Off every gate and every CI run,
 # which have no desktop session; on demand on a desktop. The env entries are each live test's own
-# opt-in, and the suite runs only when named, so `jk test -A` leaves the user's keychain alone.
-# JK_KEYCHAIN_SANDBOX = "off" lifts the sandbox keychain every other test JVM gets: here alone a
-# backend over the real keychain answers, and each live test touches only items it created.
+# opt-in, and the suite runs only when named.
 [test.suites.live]
 tags = ["live"]
 exclude-tags = ["bench"]
 explicit = true
-env = { JK_TEST_SECRET_SERVICE = "1", JK_TEST_GPG_AGENT = "1", JK_KEYCHAIN_SANDBOX = "off" }
+env = { JK_TEST_GPG_AGENT = "1" }
 
 # Microbenchmarks print medians and assert nothing about deltas, so gating on them would
 # gate on CI noise. They still need a tier, or nothing runs them at all.

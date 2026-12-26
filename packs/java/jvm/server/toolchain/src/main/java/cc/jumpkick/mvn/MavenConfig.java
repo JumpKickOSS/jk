@@ -5,10 +5,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The {@code -D} options of a build's {@code .mvn/maven.config}, which Maven reads as if they were
@@ -36,42 +39,75 @@ final class MavenConfig {
         return dir.resolve(PATH);
     }
 
-    /** The user properties the config of {@code pom}'s build defines; empty with no readable file. */
-    static Properties properties(Path pom) {
+    /** The options of the config of {@code pom}'s build that say what its POMs mean; none with no readable file. */
+    static Options read(Path pom) {
         Path config = file(pom);
-        if (!Files.isRegularFile(config)) return new Properties();
+        if (!Files.isRegularFile(config)) return NONE;
         try {
             return parse(Files.readAllLines(config, StandardCharsets.UTF_8));
         } catch (IOException unreadable) {
-            return new Properties();
+            return NONE;
         }
     }
 
+    static final Options NONE = new Options(new Properties(), List.of());
+
     /**
-     * The {@code -Dname=value} options of {@code lines}, also spelled {@code -D name=value} or
-     * {@code --define name=value}; a bare {@code -Dname} is {@code true}, as on Maven's command line.
-     * Blank lines, {@code #} comments and every other option are skipped.
+     * What the options say.
+     *
+     * @param properties the {@code -D} user properties
+     * @param profiles the {@code -P} profile ids, one switched off with a {@code !} before it
      */
-    static Properties parse(List<String> lines) {
+    record Options(Properties properties, List<String> profiles) {}
+
+    /**
+     * The {@code -Dname=value} and {@code -Pid,id} options of {@code lines}, each in every spelling of
+     * Maven's command line ({@code -D name=value}, {@code --define name=value}, {@code
+     * --activate-profiles id}); a bare {@code -Dname} is {@code true}. Blank lines, {@code #}
+     * comments and every other option are skipped.
+     */
+    static Options parse(List<String> lines) {
         Properties props = new Properties();
-        boolean defineNext = false;
+        List<String> profiles = new ArrayList<>();
+        Consumer<String> define = text -> define(props, text);
+        Consumer<String> activate = text -> profiles.addAll(profileIds(text));
+        // The option whose value is the next word.
+        @Nullable Consumer<String> next = null;
         for (String line : lines) {
             String text = line.strip();
             if (text.isEmpty() || text.startsWith("#")) continue;
             for (String option : OPTIONS.split(text)) {
-                if (defineNext) {
-                    define(props, option);
-                    defineNext = false;
-                } else if (option.equals("-D") || option.equals("--define")) {
-                    defineNext = true;
-                } else if (option.startsWith("--define ") || option.startsWith("--define=")) {
-                    define(props, option.substring("--define".length() + 1));
-                } else if (option.startsWith("-D")) {
-                    define(props, option.substring(2));
+                if (next != null) {
+                    next.accept(option);
+                    next = null;
+                    continue;
                 }
+                boolean defines = option.startsWith("-D") || named(option, "--define");
+                if (!defines && !option.startsWith("-P") && !named(option, "--activate-profiles")) continue;
+                Consumer<String> takes = defines ? define : activate;
+                int flag = option.startsWith("--") ? (defines ? "--define" : "--activate-profiles").length() : 2;
+                String value = option.substring(flag).strip();
+                if (value.isEmpty()) next = takes;
+                else takes.accept(value.startsWith("=") ? value.substring(1) : value);
             }
         }
-        return props;
+        return new Options(props, List.copyOf(profiles));
+    }
+
+    private static boolean named(String option, String name) {
+        return option.equals(name) || option.startsWith(name + " ") || option.startsWith(name + "=");
+    }
+
+    /** The ids of a {@code -P} value: {@code a,+b} switched on, {@code !c,-d} off, written {@code !c}, {@code !d}. */
+    static List<String> profileIds(String value) {
+        List<String> ids = new ArrayList<>();
+        for (String each : value.split(",")) {
+            String id = each.strip();
+            boolean off = id.startsWith("!") || id.startsWith("-");
+            if (off || id.startsWith("+")) id = id.substring(1).strip();
+            if (!id.isEmpty()) ids.add(off ? "!" + id : id);
+        }
+        return ids;
     }
 
     private static void define(Properties props, String definition) {

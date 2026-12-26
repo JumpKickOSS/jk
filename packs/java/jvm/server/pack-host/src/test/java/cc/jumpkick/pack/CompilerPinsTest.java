@@ -11,6 +11,7 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
@@ -376,8 +377,8 @@ class CompilerPinsTest {
                 .contains("2.3.9");
 
         ToolEntry pin = ToolEntry.single(ksp.root(), "ab".repeat(32));
-        Lockfile lock = Lockfile.EMPTY.withTools(
-                List.of(ToolEntry.closureOf(ksp.root(), List.of(), null, List.of(ksp.root())), pin));
+        Lockfile lock = Lockfile.EMPTY.withTools(List.of(
+                ToolEntry.closureOf(ksp.root(), List.of(), null, List.of(ClosureJar.everywhere(ksp.root()))), pin));
         Path jar = d.resolve("ksp.jar");
         Langs.Tool other = new Langs.Tool("2.3.9", List.of(jar), List.of(), Map.of(), "x", Map.of(jar, "0".repeat(64)));
         assertThatThrownBy(() -> CompilerPins.check(m, lock, Map.of("KSP", other)))

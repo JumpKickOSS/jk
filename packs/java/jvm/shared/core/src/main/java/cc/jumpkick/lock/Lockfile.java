@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.lock;
 
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -133,6 +135,22 @@ public record Lockfile(
         return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
     }
 
+    /** {@link #platforms} as platforms; every one there is for a lock that names none. */
+    public List<Platform> lockPlatforms() {
+        return platforms.isEmpty()
+                ? Platform.ALL
+                : platforms.stream().map(Platform::parse).toList();
+    }
+
+    /**
+     * Whether {@code closure}, kept from this lock, is whole in one made for {@code platforms}: it
+     * holds no jar of its own per platform, or this lock was made for them too.
+     */
+    public boolean closureServes(Collection<ClosureJar> closure, List<Platform> platforms) {
+        return closure.stream().allMatch(jar -> jar.platforms().isEmpty())
+                || lockPlatforms().containsAll(platforms);
+    }
+
     /** This lock made for {@code platforms}, those in {@code unpublished} lacking what it names. */
     public Lockfile withPlatforms(List<String> platforms, List<Unpublished> unpublished) {
         return new Lockfile(kotlin, scala, artifacts, plugins, tools, nativeMetadata, variants, platforms, unpublished);
@@ -195,8 +213,7 @@ public record Lockfile(
      *
      * <p>A third-party plugin's row also carries its {@link #closure}: every other jar its fork runs
      * on (its POM's runtime closure for a coordinate pin, the plugin SDK it compiled against for a
-     * path pin), one {@code group:artifact:version[:classifier][!type] sha256:<hex>} line each, in
-     * classpath order. The fork's classpath is the plugin's jar and these files, each fetched and
+     * path pin), one {@code <jar> sha256:<hex>} line each ({@link ClosureJar}), in classpath order. The fork's classpath is the plugin's jar and these files, each fetched and
      * loaded only at the bytes the line pins; none of them is a row of the module's own graph.
      */
     public record PluginEntry(
@@ -214,25 +231,25 @@ public record Lockfile(
         }
 
         /** The closure line for {@code file} at {@code sha256Hex}. */
-        public static String closureLine(Coordinate file, String sha256Hex) {
+        public static String closureLine(ClosureJar file, String sha256Hex) {
             return file + " sha256:" + sha256Hex;
         }
 
-        /** The {@link #closure} as coordinates, each to the hex digest it pins, in classpath order. */
-        public Map<Coordinate, String> closureFiles() {
-            Map<Coordinate, String> out = new LinkedHashMap<>();
+        /** The {@link #closure} as jars, each to the hex digest it pins, in classpath order. */
+        public Map<ClosureJar, String> closureFiles() {
+            Map<ClosureJar, String> out = new LinkedHashMap<>();
             for (String file : closure) {
-                Map.Entry<Coordinate, String> e = closureFile(coordinate, file);
+                Map.Entry<ClosureJar, String> e = closureFile(coordinate, file);
                 out.put(e.getKey(), e.getValue());
             }
             return out;
         }
 
         /**
-         * One closure line read: its coordinate and digest. Anything else is refused where the lock
+         * One closure line read: its jar and digest. Anything else is refused where the lock
          * is read: a digest names a file in the store, so it is never a path or a partial digest.
          */
-        private static Map.Entry<Coordinate, String> closureFile(String plugin, String line) {
+        private static Map.Entry<ClosureJar, String> closureFile(String plugin, String line) {
             int at = line.indexOf(" sha256:");
             String hex = at < 0 ? "" : line.substring(at + " sha256:".length());
             if (at <= 0
@@ -241,14 +258,14 @@ public record Lockfile(
                 throw new IllegalArgumentException("plugin " + plugin + " closure line `" + line
                         + "` is not `group:artifact:version sha256:<64 hex>`");
             }
-            Coordinate coord;
+            ClosureJar jar;
             try {
-                coord = Coordinate.parse(line.substring(0, at));
+                jar = ClosureJar.parse(line.substring(0, at));
             } catch (RuntimeException e) {
                 throw new IllegalArgumentException(
                         "plugin " + plugin + " closure line `" + line + "`: " + e.getMessage(), e);
             }
-            return Map.entry(coord, hex);
+            return Map.entry(jar, hex);
         }
 
         /** A jar fetched from the repository {@code source} names, pinned to its bytes. */

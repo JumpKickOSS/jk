@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,16 @@ import (
 // then each member's pack is asked about the members it owns, with its lock
 // section. A pack that does not answer the method is said so in a diagnostic.
 func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
+	mark := p.net.mark()
+	out, err := p.deps(ctx, method, in)
+	out.Network = p.net.since(mark)
+	for _, line := range trafficNotes(out.Network) {
+		out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "core:network", Message: line})
+	}
+	return out, err
+}
+
+func (p *Pipeline) deps(ctx context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
 	env := in.Env
 	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	var out protocol.DepsResult
@@ -132,7 +143,7 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 // DepsEdit answers deps/edit: the member's pack (after the workspace's members are read) answers
 // the new text of each manifest it edits, and jkd writes it, atomically and keeping the file's
 // mode, unless the request is a dry run. A lock that cannot be used refuses it, naming jk lock. Only a
-// member's own manifest may be written.
+// member's own manifest or the workspace's may be written.
 func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (protocol.DepsEditResult, error) {
 	env := in.Env
 	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
@@ -161,6 +172,15 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	}
 	if m.Primary == "" {
 		return out, fmt.Errorf("deps/edit: member %s belongs to no pack", id)
+	}
+	// One edit of a workspace at a time: each is of the manifests as the one before left them.
+	if !in.DryRun {
+		select {
+		case e.editing <- struct{}{}:
+			defer func() { <-e.editing }()
+		case <-ctx.Done():
+			return out, ctx.Err()
+		}
 	}
 	// The relock after the edit does not write over a lock that cannot be used: nothing is edited.
 	var lock json.RawMessage
@@ -198,10 +218,19 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if !slices.Contains(desc.Methods, "deps/edit") {
 		return out, fmt.Errorf("the %s pack does not edit dependencies", m.Primary)
 	}
+	top := filepath.Join(w.Root, workspace.ManifestName)
+	before := map[string][]byte{} // what the pack's edits are of
+	for _, f := range []string{top, filepath.Join(m.Dir, workspace.ManifestName)} {
+		before[f], _ = os.ReadFile(f)
+	}
 	params := in
-	params.Dir, params.Member, params.DryRun, params.Update, params.Lock = "", id, false, false, lock
+	params.Dir, params.Member, params.DryRun, params.Lock = "", id, false, lock
 	if err := h.Call(ctx, "deps/edit", params, &out); err != nil {
 		return out, err
+	}
+	// What the workspace's own manifest says of a version holds for every member.
+	if m.Dir != w.Root && slices.ContainsFunc(out.Edits, func(ed protocol.FileEdit) bool { return filepath.Clean(ed.File) == top }) {
+		whole = true
 	}
 	if !in.DryRun {
 		_, uses, unread := p.readMembers(ctx, e, grow)
@@ -210,17 +239,25 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 			out.Diagnostics = append(out.Diagnostics, notLocked(uses, unread, out.Relock)...)
 		}
 	}
-	manifests := map[string]bool{}
+	manifests := map[string]bool{top: true}
 	for _, mid := range w.IDs() {
 		manifests[filepath.Join(w.Member(mid).Dir, workspace.ManifestName)] = true
 	}
 	for _, ed := range out.Edits {
 		if !manifests[filepath.Clean(ed.File)] {
-			return out, fmt.Errorf("the %s pack answered an edit of %s, which is no member's %s", m.Primary, ed.File, workspace.ManifestName)
+			return out, fmt.Errorf("the %s pack answered an edit of %s, which is neither a member's %s nor the workspace's", m.Primary, ed.File, workspace.ManifestName)
 		}
 	}
 	if in.DryRun {
 		return out, nil
+	}
+	for _, ed := range out.Edits {
+		// An editor or another program wrote it meanwhile: its change is not written over.
+		if was, read := before[filepath.Clean(ed.File)]; read {
+			if now, _ := os.ReadFile(ed.File); !bytes.Equal(was, now) {
+				return protocol.DepsEditResult{}, fmt.Errorf("%s changed while it was being edited, so nothing was written: run it again", ed.File)
+			}
+		}
 	}
 	for _, ed := range out.Edits {
 		mode := os.FileMode(0o644)

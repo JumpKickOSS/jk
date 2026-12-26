@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/pack"
@@ -415,7 +414,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	procs := newProcGroup()
 	job.SetControl(procs.control)
 	defer job.SetControl(nil)
-	fetcher := &packageFetcher{p: p, offline: req.Offline, creds: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: newCredsAsker(mgr)}
+	fetcher := &packageFetcher{p: p, offline: req.Offline, logins: p.loginsOf(mgr)}
 	// A member's compiles may run while the rest of the resolve downloads (pack.Early): on this
 	// job's scheduler, leases and context; the plan's own schedule takes them over.
 	var early *pack.Early
@@ -688,7 +687,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Note{Text: "finishing what started while the dependencies downloaded: " + strings.Join(left, ", ") + more})
 	}
 	early.Wait()
-	p.prefetchPackages(ctx, plan, fetcher)
+	p.prefetchPackages(pack.WithJobEnv(ctx, env.vars), plan, fetcher)
 	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Secrets: held, Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
 		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root), ContainerTimes: p.containerTimes(w.Root),

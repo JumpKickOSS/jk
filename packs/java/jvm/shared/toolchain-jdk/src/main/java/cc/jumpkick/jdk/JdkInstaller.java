@@ -3,6 +3,7 @@ package cc.jumpkick.jdk;
 
 import cc.jumpkick.changes.Change;
 import cc.jumpkick.changes.ChangeJournal;
+import cc.jumpkick.compat.ToolRegistry;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.discovery.ProbeSupport;
 import cc.jumpkick.host.GraalLauncher;
@@ -220,7 +221,13 @@ public final class JdkInstaller {
     }
 
     private static Path javaHomeFor(JdkCatalog.Entry entry, Path target) {
-        return entry.javaHomeSubpath().isEmpty() ? target : target.resolve(entry.javaHomeSubpath());
+        if (entry.javaHomeSubpath().isEmpty()) return target;
+        Path home = target.resolve(entry.javaHomeSubpath()).normalize();
+        if (!home.startsWith(target)) {
+            throw new IllegalArgumentException(
+                    "the JDK catalog names a home outside the JDK " + entry.version() + ": " + entry.javaHomeSubpath());
+        }
+        return home;
     }
 
     // jk owns the on-disk names: the durable install dir is
@@ -232,12 +239,20 @@ public final class JdkInstaller {
 
     /** Durable install dir name, e.g. {@code temurin-25.0.3} / {@code graalvm-25.0.4}. */
     private static String installName(JdkCatalog.Entry e) {
-        return vendorToken(e) + "-" + e.version();
+        return directoryName(vendorToken(e) + "-" + e.version());
     }
 
     /** Stable pointer name, e.g. {@code temurin-25} / {@code graalvm-25}. */
     private static String pointerName(JdkCatalog.Entry e) {
-        return vendorToken(e) + "-" + e.majorVersion();
+        return directoryName(vendorToken(e) + "-" + e.majorVersion());
+    }
+
+    /** The feed chose the name's parts, and jk marks the directory its own to delete: one segment only. */
+    private static String directoryName(String name) {
+        if (ToolRegistry.invalidVersion(name) != null) {
+            throw new IllegalArgumentException("the JDK catalog's name is not a single directory name: " + name);
+        }
+        return name;
     }
 
     private static String vendorToken(JdkCatalog.Entry e) {

@@ -126,6 +126,13 @@ One of them that uses a member moved can then run a library older than that memb
 against: `jk update` warns, naming the member, the library, both versions and the `jk update -m`
 that moves it too, or the selector, managed version or BOM that holds it.
 
+`jk update` changes a version where it is written: in the member's own table, in the root's
+`[workspace.java.dependencies]` or platform tables (for every member that uses it, each locked with
+it), or as the `version` of a plugin's table that brings a platform (`[java.grails]`,
+`[java.quarkus]`, `[java.micronaut]`, `[java.helidon]`, `[java.spring-boot]` with `platform = true`);
+`jk update grails` names that one. A range or `latest` keeps its text and moves on the relock.
+`jk add` over a shared version is refused: change it in the root's `jk.toml`.
+
 Edits keep the file's comments and land in the right `[java.*-dependencies]` table. `deps` replies
 with what the manifest now declares, then the lock's verdict; no separate lock step is needed
 before `build()`.
@@ -157,8 +164,9 @@ does: `jk add`, `jk remove` and `jk update` refuse such a lock before they chang
 
 - `jk lock` (`deps(action=lock)`): resolve and write the lock, building nothing; keep what it
   already holds, and add every pin a build needs that it lacks (a compiler plugin's, a tool's, a
-  guard pack's), even when the manifests did not change. `jk lock -F` also asks the harness again
-  instead of reusing a remembered answer. A pin it cannot find again (a jar gone from its
+  guard pack's), even when the manifests did not change. `jk lock -F` also believes no
+  version list jk kept from before, and asks the harness again instead of reusing a remembered
+  answer. A pin it cannot find again (a jar gone from its
   repository, a guard pack this machine's store lacks) stays in the lock, and `jk lock` fails
   naming it and where it looked: add the repository that serves it, restore the jar, or move the
   pin (the manifest's version, `[guards] extends`).
@@ -223,6 +231,8 @@ write. The rules, wherever the repositories are declared:
   for the URL would not give the member as much: that repository is not asked for what the root's
   claims, and leaves the root's as strict as it was. The refusal of a file without a checksum names
   the file that decides.
+- A file whose repository publishes no checksum for it is refused; the next repository's file of the
+  same name is not taken instead. `allow-unverified = true` accepts the first one's.
 - `central`, `google` and `jumpkick` can be given another URL, in one place. A table that spells the
   name's own address out gives way to it, and its `groups`, `blocked` and every `false` go with the
   name. It gives way only to a place at least as strong (your configuration, then the root, an
@@ -260,9 +270,17 @@ stdin. `jk repo logout`, `jk repo list` (never prints a secret).
 
 Where a login comes from: jkd's store (`jk repo login`, `<jk home>/creds`), then what the harness
 finds as the Java-only jk did: the repository's inline credential in your user configuration,
-`JK_REPO_<ID>_USERNAME`/`_PASSWORD`/`_TOKEN` (each with `_FILE`) in the shell that ran `jk`, jk's
-login store, `settings.xml`'s `<server>`, the forge's token. A name-keyed login is sent only when
+`JK_REPO_<ID>_USERNAME`/`_PASSWORD`/`_TOKEN` (each with `_FILE`) in the shell that ran `jk`,
+`settings.xml`'s `<server>`, the forge's token (over https only). A name-keyed login is sent only when
 something the project does not control binds the id to the repository's address.
+
+A login goes to the scheme, host and port it was given for: a redirect elsewhere is followed without
+it. A stored login that cannot be used (its file open to other users, say) is an error naming the
+file and the fix; no other login is sent in its place.
+
+**Snapshots.** A repository manager keeps each deploy of a `-SNAPSHOT` under a name of its own, which
+the version's `maven-metadata.xml` lists. `jk lock` reads that list and pins the file it names (the
+row's `path`), so a later deploy does not change what a lock fetches; `jk lock` again takes the newest.
 
 A build plugin step that resolves for itself (Quarkus's augmentation and its lock closure) gets
 the logins of the repositories it is routed to as it runs, the same logins jk's own downloads use.
@@ -327,8 +345,6 @@ resolution, and its id would land in every lock row's `source`.
 
 ## What is missing
 
-- `jk update` is not tested end to end: the offline fixtures have no newer version, so the
-  manifest-pin and update-list paths are untested (`docs/plan.md`, "The Java pack's reach").
 - A path or git dependency is a jk project; a Maven or Gradle build is not built from source
   (`jk import` it first). Git submodules are not fetched, signatures not verified.
 - `jk repo login <id>` needs `--url` unless the id is a host. No `jk auth` (forge tokens), no

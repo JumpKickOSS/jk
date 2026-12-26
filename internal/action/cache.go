@@ -46,7 +46,7 @@ type Cache struct {
 	mode    cas.Mode
 	extra   []*cas.Store
 	lanes   int
-	remMiss sync.Map // Key -> struct{}: remote misses already asked this Cache's lifetime
+	remMiss misses
 	slots   sync.Map // stable Key -> map[Key][]byte: read-set slots a remote miss answered, until taken
 	nslots  atomic.Int64
 	up      *uploader // WithUploads; nil uploads nothing
@@ -279,7 +279,7 @@ func (c *Cache) lookupRemote(ctx context.Context, key Key, want Want) *Record {
 	if c.remote == nil {
 		return nil
 	}
-	if _, missed := c.remMiss.Load(key); missed {
+	if c.remMiss.known(key, c.now()) {
 		return nil
 	}
 	lookup := Lookup{Keys: append([]Key{key}, slotKeys(key)...), Platform: c.platform(want)}
@@ -300,11 +300,11 @@ func (c *Cache) lookupRemote(ctx context.Context, key Key, want Want) *Record {
 }
 
 // takeRemote is the record texts holds for key, parsed as untrusted and checked against want, or
-// nil. A key absent from texts, or whose record is refused, is remembered as a remote miss.
+// nil. A key absent from texts, or whose record is refused, is remembered as a remote miss for a while (misses).
 func (c *Cache) takeRemote(key Key, texts map[Key][]byte, want Want) *Record {
 	text, ok := texts[key]
 	if !ok {
-		c.remMiss.Store(key, struct{}{})
+		c.remMiss.add(key, c.now())
 		return nil
 	}
 	r, err := Parse(text, key)
@@ -314,7 +314,7 @@ func (c *Cache) takeRemote(key Key, texts map[Key][]byte, want Want) *Record {
 	if err != nil {
 		c.refused.Add(1)
 		c.logf("jk: remote action record refused: key=%s cause=%v", key, err)
-		c.remMiss.Store(key, struct{}{})
+		c.remMiss.add(key, c.now())
 		return nil
 	}
 	if !want.accepts(r) || !forPlatform(r.Target, c.platform(want)) {
@@ -347,7 +347,7 @@ func (c *Cache) RestorableAmong(ctx context.Context, keys []Key, want Want) (*Re
 	}
 	var ask []Key
 	for _, k := range keys {
-		if _, missed := c.remMiss.Load(k); !missed {
+		if !c.remMiss.known(k, c.now()) {
 			ask = append(ask, k)
 		}
 	}
@@ -472,45 +472,54 @@ func (c *Cache) PointAt(r *Record) error {
 
 // --- storing ---------------------------------------------------------------------------------
 
-// StoreFiles records files (paths under baseDir) as the outputs of spec's action, each named by
-// its path relative to baseDir. Every file must exist: a record of fewer would restore a short
-// set under a key that promises all of it.
-func (c *Cache) StoreFiles(ctx context.Context, spec Spec, baseDir string, files []string) (*Record, error) {
+// File is an output file to record. Sum and Size are what its writer already found it to hold (the
+// digest its output's token was made of), zero when nobody has: a file is hashed once, and one that
+// no longer holds Sum when its bytes are taken fails the store with ErrOutputChanged.
+type File struct {
+	Path string
+	Sum  cas.Digest
+	Size int64
+}
+
+// StoreFiles records files (under baseDir) as the outputs of spec's action, each named by its path
+// relative to baseDir. Every file must exist: a record of fewer would restore a short set under a
+// key that promises all of it.
+func (c *Cache) StoreFiles(ctx context.Context, spec Spec, baseDir string, files []File) (*Record, error) {
 	if len(files) == 0 {
 		return nil, ErrNoOutputs
 	}
 	rels := make([]string, 0, len(files))
 	for _, f := range files {
-		fi, err := os.Lstat(f)
+		fi, err := os.Lstat(f.Path)
 		if err != nil || !fi.Mode().IsRegular() {
-			return nil, fmt.Errorf("action cache: not recording an action whose output was not written: %s", f)
+			return nil, fmt.Errorf("action cache: not recording an action whose output was not written: %s", f.Path)
 		}
-		rel, err := filepath.Rel(baseDir, f)
+		rel, err := filepath.Rel(baseDir, f.Path)
 		if err != nil || !IsSafeRelative(filepath.ToSlash(rel)) {
-			return nil, fmt.Errorf("action cache: output %s is not under %s", f, baseDir)
+			return nil, fmt.Errorf("action cache: output %s is not under %s", f.Path, baseDir)
 		}
 		rels = append(rels, filepath.ToSlash(rel))
 	}
-	outputs, execs, err := c.deposit(ctx, baseDir, rels)
+	outputs, execs, err := c.deposit(ctx, rels, files)
 	if err != nil {
 		return nil, err
 	}
 	return c.storeRecord(ctx, WritesOutputs, spec, outputs, execs, true)
 }
 
-// StoreMixed records outputs that live in several places: files (record name to path on disk,
-// each hashed and put in the CAS as StoreFiles does) and blobs already in the CAS (record name to
+// StoreMixed records outputs that live in several places: files (record name to file on disk, each
+// put in the CAS as StoreFiles does) and blobs already in the CAS (record name to
 // digest: an archive the caller stored). Names are the record's, safe relative paths; a file's
 // executable bit is kept. Nothing given is ErrNoOutputs.
-func (c *Cache) StoreMixed(ctx context.Context, spec Spec, files map[string]string, blobs map[string]cas.Digest) (*Record, error) {
+func (c *Cache) StoreMixed(ctx context.Context, spec Spec, files map[string]File, blobs map[string]cas.Digest) (*Record, error) {
 	if len(files)+len(blobs) == 0 {
 		return nil, ErrNoOutputs
 	}
 	rels := make([]string, 0, len(files))
-	for rel, p := range files {
-		fi, err := os.Lstat(p)
+	for rel, f := range files {
+		fi, err := os.Lstat(f.Path)
 		if err != nil || !fi.Mode().IsRegular() {
-			return nil, fmt.Errorf("action cache: not recording an action whose output was not written: %s", p)
+			return nil, fmt.Errorf("action cache: not recording an action whose output was not written: %s", f.Path)
 		}
 		if !IsSafeRelative(rel) {
 			return nil, fmt.Errorf("action cache: output name %q is not a safe relative path", rel)
@@ -518,11 +527,11 @@ func (c *Cache) StoreMixed(ctx context.Context, spec Spec, files map[string]stri
 		rels = append(rels, rel)
 	}
 	slices.Sort(rels)
-	paths := make([]string, len(rels))
+	from := make([]File, len(rels))
 	for i, rel := range rels {
-		paths[i] = files[rel]
+		from[i] = files[rel]
 	}
-	outputs, execs, err := c.depositPaths(ctx, rels, paths)
+	outputs, execs, err := c.deposit(ctx, rels, from)
 	if err != nil {
 		return nil, err
 	}
@@ -591,19 +600,11 @@ func (c *Cache) StoreAlias(ctx context.Context, from Key, spec Spec) (*Record, e
 	return c.storeRecord(ctx, WritesAlias, spec, r.Outputs, r.Exec, false)
 }
 
-// deposit hashes and stores every file, in parallel lanes for a wide tree, and joins them all
-// before the caller writes the record: a record naming a blob that is not on disk would not be
-// recoverable by re-running.
-func (c *Cache) deposit(ctx context.Context, dir string, rels []string) (map[string]Output, []string, error) {
-	paths := make([]string, len(rels))
-	for i, rel := range rels {
-		paths[i] = filepath.Join(dir, filepath.FromSlash(rel))
-	}
-	return c.depositPaths(ctx, rels, paths)
-}
-
-// depositPaths is deposit with each output's path given: rels[i] is stored from paths[i].
-func (c *Cache) depositPaths(ctx context.Context, rels, paths []string) (map[string]Output, []string, error) {
+// deposit stores every file (files[i] as the output rels[i]), in parallel lanes for a wide tree, and
+// joins them all before the caller writes the record: a record naming a blob that is not on disk
+// would not be recoverable by re-running. A file is read only to be hashed, when its digest is not
+// known, or copied, when the store lacks it; the copy's own hash is the check of the digest.
+func (c *Cache) deposit(ctx context.Context, rels []string, files []File) (map[string]Output, []string, error) {
 	type result struct {
 		out  Output
 		exec bool
@@ -611,8 +612,8 @@ func (c *Cache) depositPaths(ctx context.Context, rels, paths []string) (map[str
 	results := make([]result, len(rels))
 	var total atomic.Int64
 	if c.admit != nil {
-		for _, path := range paths {
-			if fi, err := os.Stat(path); err == nil {
+		for _, f := range files {
+			if fi, err := os.Stat(f.Path); err == nil {
 				total.Add(fi.Size())
 			}
 		}
@@ -621,16 +622,17 @@ func (c *Cache) depositPaths(ctx context.Context, rels, paths []string) (map[str
 		}
 	}
 	err := parallel(ctx, len(rels), c.lanes, func(i int) error {
-		path := paths[i]
+		path, d, size := files[i].Path, files[i].Sum, files[i].Size
 		fi, err := os.Stat(path)
 		if err != nil {
 			return err
 		}
-		d, size, err := cas.SumFile(path)
-		if err != nil {
-			return err
+		if d.IsZero() {
+			// Hash first: on a warm rebuild most outputs are already stored and cost no copy.
+			if d, size, err = cas.SumFile(path); err != nil {
+				return err
+			}
 		}
-		// Hash first: on a warm rebuild most outputs are already stored and cost no copy.
 		if _, ok := c.local.store.ReuseSize(d, size); !ok {
 			info, err := c.local.store.PutFile(path)
 			if err != nil {

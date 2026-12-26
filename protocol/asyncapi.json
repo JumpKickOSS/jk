@@ -337,6 +337,18 @@
         "pack.cancel_rt.params": {
           "$ref": "#/components/messages/pack.cancel_rt.params"
         },
+        "pack.creds_forge.params": {
+          "$ref": "#/components/messages/pack.creds_forge.params"
+        },
+        "pack.creds_forge.result": {
+          "$ref": "#/components/messages/pack.creds_forge.result"
+        },
+        "pack.creds_login.params": {
+          "$ref": "#/components/messages/pack.creds_login.params"
+        },
+        "pack.creds_login.result": {
+          "$ref": "#/components/messages/pack.creds_login.result"
+        },
         "pack.creds_lookup.params": {
           "$ref": "#/components/messages/pack.creds_lookup.params"
         },
@@ -1815,6 +1827,52 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/envelope.schema.json#/$defs/CancelParams"
+          }
+        }
+      },
+      "pack.creds_forge.params": {
+        "name": "creds/forge",
+        "title": "creds/forge params",
+        "summary": "The token jkd holds for a git forge, for a package registry the forge runs.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/CredsForgeParams"
+          }
+        }
+      },
+      "pack.creds_forge.result": {
+        "name": "creds/forge",
+        "title": "creds/forge result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/CredsLookupResult"
+          }
+        }
+      },
+      "pack.creds_login.params": {
+        "name": "creds/login",
+        "title": "creds/login params",
+        "summary": "The login jkd sends a registry, for a client of the pack's that opens it while the pack plans.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/CredsLoginParams"
+          }
+        }
+      },
+      "pack.creds_login.result": {
+        "name": "creds/login",
+        "title": "creds/login result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-resolve.schema.json#/$defs/CredsLookupResult"
           }
         }
       },
@@ -4155,6 +4213,58 @@
           "$ref": "#/channels/pack/messages/pack.cancel_rt.params"
         }
       ]
+    },
+    "pack.creds_forge.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "creds/forge (request, pack → jkd)",
+      "summary": "The token jkd holds for a git forge, for a package registry the forge runs.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.creds_forge.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.creds_forge.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
+    },
+    "pack.creds_login.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "creds/login (request, pack → jkd)",
+      "summary": "The login jkd sends a registry, for a client of the pack's that opens it while the pack plans.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.creds_login.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/pack"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/pack/messages/pack.creds_login.result"
+          },
+          {
+            "$ref": "#/channels/pack/messages/error"
+          }
+        ]
+      }
     },
     "pack.creds_lookup.send": {
       "action": "send",
