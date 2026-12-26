@@ -23,6 +23,16 @@ import (
 // then each member's pack is asked about the members it owns, with its lock
 // section. A pack that does not answer the method is said so in a diagnostic.
 func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
+	mark := p.net.mark()
+	out, err := p.deps(ctx, method, in)
+	out.Network = p.net.since(mark)
+	for _, line := range trafficNotes(out.Network) {
+		out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "core:network", Message: line})
+	}
+	return out, err
+}
+
+func (p *Pipeline) deps(ctx context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
 	env := in.Env
 	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	var out protocol.DepsResult

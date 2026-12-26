@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -34,6 +35,47 @@ func TestHostLedgerBoundsACooldown(t *testing.T) {
 	now = now.Add(time.Hour)
 	if got := l.coolUntil("registry.example.org"); !got.IsZero() {
 		t.Errorf("a lapsed cooldown still holds: %v", got)
+	}
+}
+
+// A cooldown outlives the daemon: the next jkd of the home, and one that runs beside it, asks the host
+// no sooner, and a file that says longer than a cooldown may last, or does not read, wedges nothing.
+func TestACooldownOutlivesTheDaemon(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	file := filepath.Join(t.TempDir(), "cooldowns.json")
+	start := func() *hostLedger {
+		l := newHostLedger()
+		l.now = func() time.Time { return now }
+		l.keepIn(file)
+		return l
+	}
+	first, beside := start(), start()
+	until := first.rateLimited("Registry.example.org", 10*time.Minute)
+	beside.rateLimited("other.example.org", time.Minute)
+	next := start()
+	if got := next.coolUntil("registry.example.org"); !got.Equal(until) {
+		t.Errorf("the next daemon's cooldown is until %v, want %v", got, until)
+	}
+	if next.coolUntil("other.example.org").IsZero() {
+		t.Error("the cooldown a second daemon kept is lost")
+	}
+	if ts := next.since(nil); len(ts) != 0 {
+		t.Errorf("a cooldown taken over counts as traffic: %+v", ts)
+	}
+	now = now.Add(11 * time.Minute)
+	if got := start().coolUntil("registry.example.org"); !got.IsZero() {
+		t.Errorf("a lapsed cooldown is taken over: %v", got)
+	}
+	for _, c := range []struct {
+		text string
+		want time.Time
+	}{{`{"registry.example.org":99999999999999}`, now.Add(maxCooldown)}, {`{"registry`, time.Time{}}} {
+		if err := os.WriteFile(file, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := start().coolUntil("registry.example.org"); !got.Equal(c.want) {
+			t.Errorf("%s: cooling until %v, want %v", c.text, got, c.want)
+		}
 	}
 }
 

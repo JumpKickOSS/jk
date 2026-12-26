@@ -264,6 +264,7 @@ func New(cfg Config) (*Pipeline, error) {
 	// A container has limits of its own, and so a file of its own (transport.Paths).
 	files := transport.Paths(cfg.Home)
 	_ = os.MkdirAll(files.Dir, 0o700) // jkd's transport made it already
+	p.net.keepIn(filepath.Join(files.Dir, "cooldowns.json"))
 	host := proc.NewHostLeases(proc.HostLeasesConfig{Dir: files.Dir,
 		Alive: func(o proc.Owner) bool { return o.AliveIn(files.Alive) },
 		Log:   func(s string) { log.Info(s) }})

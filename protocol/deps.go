@@ -50,6 +50,8 @@ type DepsParams struct {
 type DepsResult struct {
 	Members     []MemberDeps `json:"members,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	// Network is the registry traffic jkd sent for the question, by host, as a job's outcome has it.
+	Network []HostTraffic `json:"network,omitempty"`
 }
 
 // MemberDeps is one member's answer to a deps/* query; the field of the query asked is set.

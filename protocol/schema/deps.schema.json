@@ -81,6 +81,13 @@
           "items": {
             "$ref": "common.schema.json#/$defs/Diagnostic"
           }
+        },
+        "network": {
+          "type": "array",
+          "description": "The registry traffic jkd sent for the question, by host.",
+          "items": {
+            "$ref": "common.schema.json#/$defs/HostTraffic"
+          }
         }
       },
       "additionalProperties": false
