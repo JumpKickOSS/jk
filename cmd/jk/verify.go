@@ -12,6 +12,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -144,7 +145,7 @@ func (c *client) cmdVerify(ctx context.Context, inv *args.Invocation) int {
 	if err := copySourceTree(root, tree); err != nil {
 		return c.fail(con, verifyTitle, "copy "+root+": "+err.Error())
 	}
-	rel, ok := relUnder(root, dir)
+	rel, ok := osfile.BelowReal(root, dir)
 	if !ok {
 		rel = "."
 	}

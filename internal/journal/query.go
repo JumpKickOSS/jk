@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
@@ -57,7 +58,7 @@ type Page struct {
 func (f *Filter) match(s *Summary) bool {
 	switch {
 	case f.Workspace != "" && s.Workspace != cleanDir(f.Workspace),
-		f.DirPrefix != "" && !underDir(s.Workspace, cleanDir(f.DirPrefix)),
+		f.DirPrefix != "" && !osfile.Holds(cleanDir(f.DirPrefix), s.Workspace),
 		f.Verb != "" && s.Verb != f.Verb,
 		f.Status != "" && s.Status != f.Status,
 		f.State != "" && s.State != f.State,
@@ -71,11 +72,6 @@ func (f *Filter) match(s *Summary) bool {
 		return false
 	}
 	return true
-}
-
-func underDir(dir, prefix string) bool {
-	sep := string(filepath.Separator)
-	return dir == prefix || strings.HasPrefix(dir, strings.TrimSuffix(prefix, sep)+sep)
 }
 
 // cursor: "<begunAt>/<workspace key>/<build>" of the last run of the previous page.
@@ -244,7 +240,7 @@ func (j *Journal) Tests(workspace string, build int64) (*TestReport, error) {
 
 // Results reads one run's results file, without its byte-order mark.
 func (j *Journal) Results(workspace string, build int64) ([]byte, error) {
-	b, err := os.ReadFile(filepath.Join(j.runDir(WorkspaceKey(workspace), build), ResultsFile))
+	b, err := cas.ReadFile(filepath.Join(j.runDir(WorkspaceKey(workspace), build), ResultsFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNotFound
 	}

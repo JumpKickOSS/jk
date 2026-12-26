@@ -6,11 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -64,12 +67,12 @@ func imageOf(m *member, pc *planCtx, pm pmTool, build protocol.Action, set proto
 	out := protocol.Input{Role: "site", Action: build.ID, Output: o.Name()}
 	if o.Static {
 		img := &protocol.ImagePlan{Member: m.id, Output: &out, Rides: true}
-		site := isFile(filepath.Join(m.dir, "index.html"))
+		site := osfile.IsFile(filepath.Join(m.dir, "index.html"))
 		switch o.Framework {
 		case "angular", "next", "sveltekit", "astro":
 			site = true
 		case "plain", "tsc":
-			site = site || isFile(filepath.Join(m.dir, "public", "index.html")) || isFile(filepath.Join(m.dir, "src", "index.html"))
+			site = site || osfile.IsFile(filepath.Join(m.dir, "public", "index.html")) || osfile.IsFile(filepath.Join(m.dir, "src", "index.html"))
 		}
 		if !site {
 			if set.Asked {
@@ -152,7 +155,7 @@ func serverImage(m *member, pc *planCtx, pm pmTool, build protocol.Action, set p
 	if o.Framework == "next" {
 		inputs = append(inputs, protocol.Input{Role: "public", Glob: "public/**"})
 	}
-	material := []protocol.KeyItem{value("npm", npm.identity)}
+	material := []protocol.KeyItem{packsdk.Value("npm", npm.identity)}
 	if o.Framework == "sveltekit" {
 		// The build holds the server's own code and what it bundled; dependencies are read at run time.
 		inputs = append(inputs, protocol.Input{Role: "manifest", Path: "package.json"})
@@ -162,7 +165,7 @@ func serverImage(m *member, pc *planCtx, pm pmTool, build protocol.Action, set p
 			}
 			from := installRootInputs(m, pc)
 			inputs, material = append(inputs, from.inputs...), append(material, from.material...)
-			material = append(material, value("manager", pm.identity))
+			material = append(material, packsdk.Value("manager", pm.identity))
 		}
 	}
 	var acts []protocol.Action
@@ -189,7 +192,7 @@ func serverImage(m *member, pc *planCtx, pm pmTool, build protocol.Action, set p
 			ID: m.id + ":node:image:" + on, Member: m.id, Kind: KindImage, Label: "lay out the server for " + platform, Stage: "package",
 			Toolchain: tok, Inputs: slices.Clone(inputs),
 			Outputs: []protocol.OutputDecl{{Name: "image", Path: "image/node/" + on, Kind: "dir"}},
-			Key:     protocol.KeyMaterial{Version: keyVersion, Material: append(slices.Clone(material), value("script", textDigest(imageScript)), value("spec", string(text)), value("install", strings.Join(s.Install, " ")))},
+			Key:     protocol.KeyMaterial{Version: keyVersion, Material: append(slices.Clone(material), packsdk.Value("script", textDigest(imageScript)), packsdk.Value("spec", string(text)), packsdk.Value("install", strings.Join(s.Install, " ")))},
 			Run: protocol.Run{Exec: &protocol.Exec{Env: scriptEnv(pm),
 				Argv: append([]string{tool(pc.plat, "node"), "-e", imageScript, "${input:built}", "${output:image}", m.manager.Dir, string(text), "--"}, append(slices.Clone(npm.argv), append([]string{"--"}, s.Install...)...)...)}},
 		}
@@ -274,15 +277,13 @@ func installRootInputs(m *member, pc *planCtx) installFrom {
 			from.inputs = append(from.inputs, protocol.Input{Role: "config", Base: protocol.BaseWorkspace, Glob: rel(c)})
 		}
 	}
-	for _, k := range sortedKeys(pc.env) {
+	for _, k := range slices.Sorted(maps.Keys(pc.env)) {
 		if installReads(m.manager, k) {
 			from.inputs = append(from.inputs, protocol.Input{Role: "env", Env: k})
 		}
 	}
 	for _, rc := range userConfigs(m.manager, pc.env, pc.plat) {
-		item := value("user-config "+filepath.Base(rc), fileDigest(rc))
-		item.Personal = *item.Value != "absent"
-		from.material = append(from.material, item)
+		from.material = append(from.material, packsdk.Personal("user-config "+filepath.Base(rc), packsdk.FileDigest(rc)))
 	}
 	return from
 }

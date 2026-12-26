@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -395,8 +396,8 @@ func (r *releaseRecord) save(first bool) error {
 	kept.Files = nil
 	for _, f := range r.Files {
 		g := *f
-		if rel, ok := within(r.top, f.Path); ok {
-			g.Path = rel
+		if rel, ok := osfile.Below(r.top, f.Path); ok {
+			g.Path = filepath.ToSlash(rel)
 		}
 		kept.Files = append(kept.Files, &g)
 	}
@@ -574,20 +575,11 @@ func (r *releaseRecord) claimLock(home string) {
 
 // projectIn is dir relative to the checkout at top, slash-separated.
 func projectIn(top, dir string) string {
-	rel, ok := within(resolvedDir(top), resolvedDir(dir))
+	rel, ok := osfile.Below(resolvedDir(top), resolvedDir(dir))
 	if !ok {
 		return dir
 	}
-	return rel
-}
-
-// within is path relative to dir, slash-separated, and whether it is in it. Both are resolved.
-func within(dir, path string) (string, bool) {
-	rel, err := filepath.Rel(dir, path)
-	if err != nil || !filepath.IsLocal(rel) {
-		return "", false
-	}
-	return filepath.ToSlash(rel), true
+	return filepath.ToSlash(rel)
 }
 
 // resolvedPath is path with the links of its directory resolved, not one at path itself; what of
@@ -877,8 +869,8 @@ func (r *releaseCut) tagLost() string {
 func (r *releaseRecord) wrote() []string {
 	var out []string
 	for _, f := range r.Files {
-		if rel, ok := within(r.top, f.Path); ok && f.Wrote {
-			out = append(out, rel)
+		if rel, ok := osfile.Below(r.top, f.Path); ok && f.Wrote {
+			out = append(out, filepath.ToSlash(rel))
 		}
 	}
 	return out
@@ -914,8 +906,8 @@ func (r *releaseCut) relocked(wrote []protocol.FileWrite) {
 // name is path as messages name it: relative to the project, else to the checkout, else whole.
 func (r *releaseCut) name(path string) string {
 	for _, d := range []string{r.dir, r.top} {
-		if rel, ok := within(resolvedDir(d), path); ok {
-			return rel
+		if rel, ok := osfile.Below(resolvedDir(d), path); ok {
+			return filepath.ToSlash(rel)
 		}
 	}
 	return path
@@ -925,7 +917,7 @@ func (r *releaseCut) name(path string) string {
 // top, and in no other repository there (a submodule, a member with a .git of its own).
 func (r *releaseCut) tracked(path string) (rel string, ok bool) {
 	top := resolvedDir(r.top)
-	if rel, ok = within(top, path); !ok {
+	if rel, ok = osfile.Below(top, path); !ok {
 		return "", false
 	}
 	for d := filepath.Dir(path); d != top && len(d) > len(top); d = filepath.Dir(d) {
@@ -933,7 +925,7 @@ func (r *releaseCut) tracked(path string) (rel string, ok bool) {
 			return "", false
 		}
 	}
-	return rel, true
+	return filepath.ToSlash(rel), true
 }
 
 // commit commits what jk wrote, and that alone: the paths are named to git (--only), so whatever
@@ -1498,7 +1490,7 @@ func (c *client) releaseUndo(ctx context.Context, inv *args.Invocation, git gitR
 func (r *releaseCut) foreign(behind []string) ([]string, error) {
 	out, said, err := r.rec.git.exec("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
 	if err != nil {
-		return nil, errors.New(firstNonEmpty(strings.TrimSpace(said), err.Error()))
+		return nil, errors.New(cmp.Or(strings.TrimSpace(said), err.Error()))
 	}
 	var lines []string
 	for _, l := range strings.Split(out, "\x00") {

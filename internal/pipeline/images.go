@@ -21,9 +21,11 @@ import (
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/image"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -86,7 +88,7 @@ func (r imageResult) line(root string) string {
 		return r.Image + " loaded into " + r.To
 	case "wrote":
 		to := r.To
-		if rel, err := filepath.Rel(root, to); err == nil && filepath.IsLocal(rel) {
+		if rel, ok := osfile.Below(root, to); ok {
 			to = rel
 		}
 		return r.Image + " written to " + to
@@ -422,8 +424,6 @@ func slug(s string) string {
 	return strings.Trim(notInName().ReplaceAllString(strings.ToLower(s), "-"), "-.")
 }
 
-func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
-
 // steps are one image's: its base, a step for each layer, and the image.
 func (g *images) steps(plan *pack.Plan, p protocol.ImagePlan, set workspace.Image, id string, ref name.Tag, outputs map[string]protocol.Input) ([]*pack.PlannedAction, error) {
 	base, err := baseOf(p, set)
@@ -532,7 +532,7 @@ func (g *images) steps(plan *pack.Plan, p protocol.ImagePlan, set workspace.Imag
 	if err != nil {
 		return nil, err
 	}
-	final.Key = material(value("config", string(config)), value("layers", strings.Join(built, " ")), value("ref", ref.Name()))
+	final.Key = material(packsdk.Value("config", string(config)), packsdk.Value("layers", strings.Join(built, " ")), packsdk.Value("ref", ref.Name()))
 	fa := plan.CoreAction(p.Member, g.mgr, final)
 	rootSaid := s.User != ""
 	fa.Core = func(ctx context.Context, r *pack.CoreRun) error {
@@ -580,7 +580,7 @@ func (g *images) baseFiles(plan *pack.Plan, member, id, base, platform, dir stri
 	a := plan.CoreAction(member, g.mgr, protocol.Action{ID: id, Kind: kindImageFiles, Label: "base files for " + platform, Stage: string(sched.StagePackage),
 		Inputs:  []protocol.Input{{Role: "base", Name: "base", Action: base, Output: "base"}},
 		Outputs: []protocol.OutputDecl{{Name: "files", Path: dir + "/base-" + strings.ReplaceAll(platform, "/", "-"), Kind: "dir", Store: protocol.StoreDigest}},
-		Key:     protocol.KeyMaterial{Version: image.Version, Material: []protocol.KeyItem{value("platform", platform), value("runs", here)}}})
+		Key:     protocol.KeyMaterial{Version: image.Version, Material: []protocol.KeyItem{packsdk.Value("platform", platform), packsdk.Value("runs", here)}}})
 	a.Core = func(ctx context.Context, r *pack.CoreRun) error {
 		bs, err := readBases(r)
 		if err != nil {
@@ -639,7 +639,7 @@ func (g *images) layer(plan *pack.Plan, member string, l protocol.ImageLayer, id
 		spec = append(spec, string(b))
 		entries = append(entries, m)
 	}
-	a.Key = protocol.KeyMaterial{Version: image.Version, Material: []protocol.KeyItem{value("entries", strings.Join(spec, "\n"))}}
+	a.Key = protocol.KeyMaterial{Version: image.Version, Material: []protocol.KeyItem{packsdk.Value("entries", strings.Join(spec, "\n"))}}
 	la := plan.CoreAction(member, g.mgr, a)
 	la.Core = func(ctx context.Context, r *pack.CoreRun) error {
 		var es []image.Entry

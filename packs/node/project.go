@@ -3,16 +3,19 @@ package nodepack
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // PackageJSON is what the pack reads of a package.json.
@@ -97,7 +100,7 @@ func parseConfig(raw json.RawMessage) (Config, []string, error) {
 	}
 	known := map[string]bool{"version": true, "out": true, "build": true, "test": true, "package-manager": true}
 	var warn []string
-	for _, k := range sortedKeys(all) {
+	for _, k := range slices.Sorted(maps.Keys(all)) {
 		if known[k] {
 			continue
 		}
@@ -116,15 +119,6 @@ func parseConfig(raw json.RawMessage) (Config, []string, error) {
 		return cfg, nil, fmt.Errorf("[node] out = %q: a path inside the member", cfg.Out)
 	}
 	return cfg, warn, nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // safeRel reports whether p is a relative slash path that stays inside its base.
@@ -192,7 +186,7 @@ func frameworkOutput(dir string, pj *PackageJSON) Output {
 		return m[0]
 	}
 	switch {
-	case isFile(filepath.Join(dir, "angular.json")) || strings.Contains(pj.Scripts["build"], "ng build"):
+	case osfile.IsFile(filepath.Join(dir, "angular.json")) || strings.Contains(pj.Scripts["build"], "ng build"):
 		return Output{Dir: angularOut(dir, pj), Static: true, Framework: "angular"}
 	case has("next.config.*") != "":
 		text, _ := os.ReadFile(has("next.config.*"))
@@ -326,7 +320,7 @@ func angularOut(dir string, pj *PackageJSON) string {
 		pick := ws.DefaultProject
 		if _, ok := ws.Projects[pick]; !ok {
 			pick = ""
-			for _, k := range sortedKeys(ws.Projects) {
+			for _, k := range slices.Sorted(maps.Keys(ws.Projects)) {
 				if ws.Projects[k].ProjectType == "application" || pick == "" {
 					pick = k
 					if ws.Projects[k].ProjectType == "application" {
@@ -413,11 +407,6 @@ func requestString(v any) string {
 		return x.String()
 	}
 	return fmt.Sprint(v)
-}
-
-func isFile(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.Mode().IsRegular()
 }
 
 // packageFiles remembers the package.json files read while their stamps hold: reading each member

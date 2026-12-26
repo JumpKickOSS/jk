@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -92,13 +91,7 @@ var ErrInsecure = errors.New("insecure download")
 
 // plainHTTPAllowed reports whether plain http to host is as good as https: loopback, where
 // nothing sits on the path (tests, a local mirror).
-var plainHTTPAllowed = func(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
+var plainHTTPAllowed = webreq.Loopback
 
 // insecureURL reports a plain-http URL to a host that is not loopback.
 func insecureURL(raw string) bool {

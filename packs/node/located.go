@@ -104,7 +104,7 @@ func workspaceFile(root, dir, name string) string {
 	if st, err := os.Stat(abs); err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
-	if rel, ok := below(root, dir, abs); ok {
+	if rel, ok := relativeTo(root, dir, abs); ok {
 		return rel
 	}
 	// Node names a module by its real path, the workspace may be asked for by a link.
@@ -114,15 +114,16 @@ func workspaceFile(root, dir, name string) string {
 	if err1 != nil || err2 != nil || err3 != nil {
 		return ""
 	}
-	rel, _ := below(root, dir, real)
+	rel, _ := relativeTo(root, dir, real)
 	return rel
 }
 
-func below(root, dir, abs string) (string, bool) {
-	r, err := filepath.Rel(root, abs)
-	if err != nil || !filepath.IsLocal(r) || slices.Contains(strings.Split(filepath.ToSlash(r), "/"), "node_modules") {
+// relativeTo is abs relative to dir when it is a file of the workspace at root and no dependency.
+func relativeTo(root, dir, abs string) (string, bool) {
+	r, ok := osfile.Below(root, abs)
+	if !ok || slices.Contains(strings.Split(filepath.ToSlash(r), "/"), "node_modules") {
 		return "", false
 	}
-	r, err = filepath.Rel(dir, abs)
+	r, err := filepath.Rel(dir, abs)
 	return filepath.ToSlash(r), err == nil
 }

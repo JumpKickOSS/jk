@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -307,8 +308,7 @@ func isLoopback(addr string) bool {
 	if err != nil {
 		return false
 	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	return webreq.LoopbackAddr(host)
 }
 
 // askToDrain says hello again as a probe (always answered) and asks the daemon to drain. The

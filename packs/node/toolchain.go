@@ -1,16 +1,18 @@
 package nodepack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -99,27 +101,7 @@ type HTTPIndex struct {
 
 // Releases implements ReleaseIndex.
 func (h HTTPIndex) Releases(ctx context.Context) ([]Release, error) {
-	u := h.URL
-	if u == "" {
-		u = DistBase + "index.json"
-	}
-	c := h.Client
-	if c == nil {
-		c = &http.Client{Timeout: 30 * time.Second}
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", u, resp.Status)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	data, err := packsdk.FetchIndex(ctx, h.Client, cmp.Or(h.URL, DistBase+"index.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +141,7 @@ func Catalog(rs []Release, p protocol.Platform) []protocol.ToolchainCatalogEntry
 	for _, r := range rs {
 		ver := strings.TrimPrefix(r.Version, "v")
 		major, err := strconv.Atoi(strings.SplitN(ver, ".", 2)[0])
-		if err != nil || major < MinCatalogMajor || !contains(r.Files, token) {
+		if err != nil || major < MinCatalogMajor || !slices.Contains(r.Files, token) {
 			continue
 		}
 		e := protocol.ToolchainCatalogEntry{
@@ -175,13 +157,4 @@ func Catalog(rs []Release, p protocol.Platform) []protocol.ToolchainCatalogEntry
 		out = append(out, e)
 	}
 	return out
-}
-
-func contains(xs []string, x string) bool {
-	for _, s := range xs {
-		if s == x {
-			return true
-		}
-	}
-	return false
 }

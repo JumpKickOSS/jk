@@ -38,14 +38,7 @@ func e2eRefusal() string {
 	// Compared by their real paths: a home a jk names by its real path (a link
 	// resolved, a Windows 8.3 short name spelled long) is under the directory the harness spelled
 	// another way, and one whose links lead out of it is not.
-	realRoot := osfile.RealPath(root)
-	under := func(p string) bool {
-		if !filepath.IsAbs(p) {
-			return false
-		}
-		rel, err := filepath.Rel(realRoot, osfile.RealPath(p))
-		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-	}
+	under := func(p string) bool { return filepath.IsAbs(p) && osfile.Within(root, p) }
 	if h := os.Getenv("JK_HOME"); !under(h) {
 		return fmt.Sprintf("JK_HOME=%q is not under %s", h, root)
 	}

@@ -18,6 +18,7 @@ import (
 	"jumpkick.build/jk/internal/front"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/transport"
+	"jumpkick.build/jk/internal/webreq"
 )
 
 // Opt-in diagnostics for measuring the daemon's own memory and CPU, read from the environment so a
@@ -75,7 +76,7 @@ func servePprof(addr, home string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+	if !webreq.Loopback(host) {
 		return fmt.Errorf("not a loopback address")
 	}
 	token, _, err := front.LoadHTTPToken(transport.Paths(home).HTTPToken)

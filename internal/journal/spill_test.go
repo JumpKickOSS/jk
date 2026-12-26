@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"jumpkick.build/jk/internal/callform"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/callform"
 
 	"jumpkick.build/jk/protocol"
 )

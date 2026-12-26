@@ -193,21 +193,28 @@ func flushDigests() error {
 	}
 	digestKeep.mu.Unlock()
 	// shardOf is the shard that keeps path p: the workspace shard whose root or output root
-	// holds it (the deepest), else the shared one (nil without one).
-	shardOf := func(p string) *digestShard {
-		var best *digestShard
-		depth := -1
-		for _, s := range shards {
-			for _, r := range []string{s.header.Root, s.header.Out} {
-				if r != "" && len(r) > depth && under(r, p) {
-					best, depth = s, len(r)
-				}
+	// holds it (the deepest), else the shared one (nil without one). It climbs p's directories,
+	// a cut and a lookup each: it is asked of every digest the memo holds.
+	sep := string(os.PathSeparator)
+	holders := map[string]*digestShard{}
+	for _, s := range shards {
+		for _, r := range []string{s.header.Root, s.header.Out} {
+			if r != "" {
+				holders[strings.TrimSuffix(r, sep)] = s
 			}
 		}
-		if best == nil {
-			return shared
+	}
+	shardOf := func(p string) *digestShard {
+		for {
+			if s := holders[p]; s != nil {
+				return s
+			}
+			i := strings.LastIndex(p, sep)
+			if i < 0 {
+				return shared
+			}
+			p = p[:i]
 		}
-		return best
 	}
 	var first error
 	if shared != nil {
@@ -253,12 +260,4 @@ func flushDigests() error {
 		digestKeep.written.Add(1)
 	}
 	return first
-}
-
-// under reports whether p is root or below it, by their spelling (both absolute and clean).
-func under(root, p string) bool {
-	if !strings.HasPrefix(p, root) {
-		return false
-	}
-	return len(p) == len(root) || p[len(root)] == os.PathSeparator || strings.HasSuffix(root, string(os.PathSeparator))
 }

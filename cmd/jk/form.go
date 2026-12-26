@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
@@ -16,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
@@ -288,7 +288,7 @@ func (c *client) memberForm(ctx context.Context, inv *args.Invocation) (int, boo
 func (c *client) memberPath(inv *args.Invocation) string {
 	dir := c.startDir(inv)
 	if wd, err := c.getwd(); err == nil {
-		if rel, err := filepath.Rel(wd, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if rel, ok := osfile.Below(wd, dir); ok {
 			return rel
 		}
 	}

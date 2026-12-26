@@ -34,10 +34,9 @@ func plan(names []string) protocol.Action {
 	add("a", "module")
 	add("b", "embed")
 	in = append(in, protocol.Input{Role: "source", Name: "vendor:" + names[0], Digest: "d"}, protocol.Input{Role: "env", Env: "E"})
-	return protocol.Action{Toolchain: "t", Inputs: in, Key: protocol.KeyMaterial{Material: []protocol.KeyItem{value("command", "c"), value("config " + names[1], "c")}}}
+	return protocol.Action{Toolchain: "t", Inputs: in, Key: protocol.KeyMaterial{Material: []protocol.KeyItem{packsdk.Value("command", "c"), packsdk.Value("config " + names[1], "c")}}}
 }
 
-func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
 `
 
 func TestKeyKinds(t *testing.T) {

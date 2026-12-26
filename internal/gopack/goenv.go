@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -167,7 +168,7 @@ func (c *goEnvCache) resolve(ctx context.Context, r golist.Runner, goBin, dir st
 		}
 	}
 	h := sha256.New()
-	for _, k := range sortedKeys(ge.keyed) {
+	for _, k := range slices.Sorted(maps.Keys(ge.keyed)) {
 		fmt.Fprintf(h, "%s=%s\n", k, ge.keyed[k])
 	}
 	ge.digest = hex.EncodeToString(h.Sum(nil))
@@ -233,13 +234,4 @@ func lookPathIn(name string, env []string) string {
 		}
 	}
 	return ""
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
 }

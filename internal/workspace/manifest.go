@@ -202,8 +202,6 @@ func (m *Manifest) At(path ...string) Pos { return m.doc.at(path...) }
 // IsGroup reports whether the manifest is a group root.
 func (m *Manifest) IsGroup() bool { return m.Group != nil }
 
-// Claimed is the packs whose table the manifest writes ([java], or a subtree such as
-// [profiles.ci.java]), sorted.
 // SettingsOnly reports whether the manifest holds only cross-language settings: no [workspace],
 // no group, no pack = "…" and no pack's table. Beside a native workspace file (go.work) it leaves
 // the members to that file.
@@ -211,6 +209,8 @@ func (m *Manifest) SettingsOnly() bool {
 	return m.Workspace == nil && !m.IsGroup() && m.Pack == "" && len(m.Tables) == 0
 }
 
+// Claimed is the packs whose table the manifest writes ([java], or a subtree such as
+// [profiles.ci.java]), sorted.
 func (m *Manifest) Claimed() []string {
 	var out []string
 	for _, t := range m.Tables {

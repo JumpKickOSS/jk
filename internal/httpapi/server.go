@@ -16,6 +16,7 @@ import (
 
 	"jumpkick.build/jk/internal/httpapi/sse"
 	"jumpkick.build/jk/internal/httpapi/static"
+	"jumpkick.build/jk/internal/webreq"
 )
 
 // Options configures a [Server]. Only Token is required; every backend left nil answers 501.
@@ -264,18 +265,10 @@ func Listen(addr string, allowRemote bool) (net.Listener, error) {
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	if !allowRemote && !isLoopbackHost(host) {
+	if !allowRemote && !webreq.Loopback(host) {
 		return nil, fmt.Errorf("httpapi: refusing to listen on %s: not a loopback address", host)
 	}
 	return net.Listen("tcp", net.JoinHostPort(host, port))
-}
-
-func isLoopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
-	return ip != nil && ip.IsLoopback()
 }
 
 // InFlight is how many requests are being served now, event streams included.

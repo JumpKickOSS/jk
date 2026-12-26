@@ -577,7 +577,7 @@ func (p *Pipeline) letGo(root string) {
 	p.holdMu.Lock()
 	defer p.holdMu.Unlock()
 	for h, release := range p.holds {
-		if h == root || strings.HasPrefix(h, root+string(filepath.Separator)) {
+		if osfile.Holds(root, h) {
 			release()
 			delete(p.holds, h)
 		}

@@ -482,7 +482,7 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 				res.DependsOn = append(res.DependsOn, m)
 			}
 		}
-		res.Section = mustJSON(ProjectSection{Go: wf.Go, Toolchain: wf.Toolchain, Work: true, Use: wf.Use})
+		res.Section = packsdk.MustJSON(ProjectSection{Go: wf.Go, Toolchain: wf.Toolchain, Work: true, Use: wf.Use})
 	} else {
 		mf, err := ParseModFile("go.mod", modData)
 		if err != nil {
@@ -497,7 +497,7 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 				}
 			}
 		}
-		res.Section = mustJSON(ProjectSection{Module: mf.Module, Go: mf.Go, Toolchain: mf.Toolchain})
+		res.Section = packsdk.MustJSON(ProjectSection{Module: mf.Module, Go: mf.Go, Toolchain: mf.Toolchain})
 	}
 	req, level, err := MemberRequest(st.mod, cfg.Toolchain)
 	if err != nil {
@@ -524,14 +524,6 @@ func memberOf(root, member, rel string) string {
 		return ""
 	}
 	return joined
-}
-
-func mustJSON(v any) json.RawMessage {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(err)
-	}
-	return b
 }
 
 func parseTarget(s string) (protocol.Platform, bool) {

@@ -1,15 +1,15 @@
 package nodepack
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -139,11 +139,9 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 		if in.Verb == "image" && pi.Image != nil {
 			pc.images[pi.Member] = pi.Image
 		}
-		p.mu.Lock()
-		m := p.members[memberKey(in.Root, pi.Member)]
-		p.mu.Unlock()
+		m := p.members.Get(in.Root, pi.Member)
 		if m == nil {
-			out.Diagnostics = append(out.Diagnostics, errDiag(pi.Member, "member %s was not read", pi.Member))
+			out.Diagnostics = append(out.Diagnostics, packsdk.ErrDiag("node:plan", "", "member %s was not read", pi.Member))
 			continue
 		}
 		ms = append(ms, m)
@@ -152,7 +150,7 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 	sort.SliceStable(ms, func(i, j int) bool { return ms[i].installer == ms[i].id && ms[j].installer != ms[j].id })
 	for _, m := range ms {
 		if pc.tokens[m.id] == "" {
-			out.Diagnostics = append(out.Diagnostics, errDiag(m.id, "%s: no Node.js is bound to the member", m.label))
+			out.Diagnostics = append(out.Diagnostics, packsdk.ErrDiag("node:plan", "", "%s: no Node.js is bound to the member", m.label))
 			pc.failed[m.id] = true
 			continue
 		}
@@ -178,10 +176,6 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 		out.UnknownSuites = pc.want.suites
 	}
 	return out, nil
-}
-
-func errDiag(member, format string, args ...any) protocol.Diagnostic {
-	return protocol.Diagnostic{Severity: protocol.SeverityError, Message: fmt.Sprintf(format, args...), Code: "node:plan"}
 }
 
 // tool is an executable of the bound Node install, as ${toolchain} expands.
@@ -250,7 +244,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		modules = protocol.Input{Role: "modules", Action: m.installer + ":node:install", Output: "modules"}
 	}
 	sources := sourceInputs(m)
-	for _, k := range sortedKeys(pc.env) {
+	for _, k := range slices.Sorted(maps.Keys(pc.env)) {
 		if baked(k) {
 			sources = append(sources, protocol.Input{Role: "env", Env: k})
 		}
@@ -274,7 +268,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			Inputs:    inputs,
 			Outputs:   []protocol.OutputDecl{{Name: o.Name(), Path: o.Dir, Kind: "dir", Base: protocol.BaseMember, Optional: o.Framework == "plain" && m.cfg.Out == "", Scratch: o.scratch()}},
 			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
-				value("script", script), value("command", m.pj.Scripts[script]), value("out", o.Dir), value("manager", pm.identity)}},
+				packsdk.Value("script", script), packsdk.Value("command", m.pj.Scripts[script]), packsdk.Value("out", o.Dir), packsdk.Value("manager", pm.identity)}},
 			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(script, nil)...), Env: env, Problems: tscProblems}},
 			Cost: dirLock(m),
 		}
@@ -321,7 +315,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			ID: prefix + "check", Member: m.id, Kind: KindCheck, Label: pmLabel(m.manager, tc), Stage: "check",
 			Toolchain: tok, Inputs: inputs,
 			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
-				value("script", tc), value("command", m.pj.Scripts[tc]), value("manager", pm.identity)}},
+				packsdk.Value("script", tc), packsdk.Value("command", m.pj.Scripts[tc]), packsdk.Value("manager", pm.identity)}},
 			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(tc, nil)...), Env: env, Problems: tscProblems}},
 			Cost: dirLock(m),
 		}
@@ -332,7 +326,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			case host != "":
 				_, digest := tsHostScript()
 				check.Run = protocol.Run{Worker: &protocol.WorkerRun{Pool: PoolTS, Spec: spec.raw()}}
-				check.Key.Material = []protocol.KeyItem{value("script", tc), value("command", m.pj.Scripts[tc]), value("checker", digest)}
+				check.Key.Material = []protocol.KeyItem{packsdk.Value("script", tc), packsdk.Value("command", m.pj.Scripts[tc]), packsdk.Value("checker", digest)}
 				check.Cost.ReserveBytes = tsCheckEstimate(m.dir, m.out.Dir)
 			case err != nil:
 				diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:tshost",
@@ -429,7 +423,7 @@ func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env
 	for _, d := range m.installs {
 		inputs = append(inputs, protocol.Input{Role: "manifest", Glob: d + "/package.json"})
 	}
-	for _, k := range sortedKeys(jobEnv) {
+	for _, k := range slices.Sorted(maps.Keys(jobEnv)) {
 		if installReads(mgr, k) {
 			inputs = append(inputs, protocol.Input{Role: "env", Env: k})
 		}
@@ -439,11 +433,9 @@ func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env
 		platform += "/" + plat.Libc
 	}
 	material := []protocol.KeyItem{
-		value("command", mgr.Name+" "+strings.Join(args, " ")), value("manager", pm.identity), value("platform", platform)}
+		packsdk.Value("command", mgr.Name+" "+strings.Join(args, " ")), packsdk.Value("manager", pm.identity), packsdk.Value("platform", platform)}
 	for _, rc := range userConfigs(mgr, jobEnv, plat) {
-		item := value("user-config "+filepath.Base(rc), fileDigest(rc))
-		item.Personal = *item.Value != "absent" // it may hold a login
-		material = append(material, item)
+		material = append(material, packsdk.Personal("user-config "+filepath.Base(rc), packsdk.FileDigest(rc)))
 	}
 	outputs, why := installOutputs(m, marker)
 	return protocol.Action{
@@ -491,7 +483,7 @@ func installOutputs(m *member, marker string) ([]protocol.OutputDecl, string) {
 		}
 		pkgs[d] = pj
 	}
-	for _, d := range sortedKeys(pkgs) {
+	for _, d := range slices.Sorted(maps.Keys(pkgs)) {
 		pj, where := pkgs[d], "package.json"
 		if d != "." {
 			where = d + "/package.json"
@@ -563,16 +555,6 @@ func userConfigs(mgr Manager, env map[string]string, plat protocol.Platform) []s
 	return out
 }
 
-// fileDigest is the SHA-256 of the file at p, or "absent".
-func fileDigest(p string) string {
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return "absent"
-	}
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
-}
-
 // dirLock is the lock a member's script actions hold while they run (Cost.Locks), so no two
 // of them run at once, in one job or in two. The rule: npm runs every script in the member's own
 // directory, and a script may write anywhere in it, not only its declared output (a framework's
@@ -637,8 +619,6 @@ func sourceExcludes(m *member) []string {
 	return ex
 }
 
-func value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
-
 // nextStageScript lays a Next.js standalone server out as Next's documentation says it must be
 // deployed: the standalone tree, with .next/static and public beside its server.js (the build
 // leaves them out, and without them every script and stylesheet the pages name is a 404).
@@ -660,7 +640,7 @@ func nextStage(m *member, tok string, plat protocol.Platform, prefix, build stri
 			{Role: "public", Glob: "public/**"},
 		},
 		Outputs: []protocol.OutputDecl{{Name: "server", Path: "next-server", Kind: "dir"}},
-		Key:     protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{value("script", nextStageScript)}},
+		Key:     protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{packsdk.Value("script", nextStageScript)}},
 		Run:     protocol.Run{Exec: &protocol.Exec{Argv: []string{tool(plat, "node"), "-e", nextStageScript, "${input:built}", "${output:server}"}}},
 		Program: &protocol.Program{Name: ".", Output: "server", Argv: []string{tool(plat, "node"), "${output:server}/server.js"}},
 	}

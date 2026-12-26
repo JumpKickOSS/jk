@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // span is a byte range [s, e) of a file.
@@ -101,7 +102,7 @@ func MoveFile(ctx context.Context, ld Loader, from, to string) (*Change, error) 
 	// The file move is proven by a build of its member: an edit in another module of the
 	// workspace would go unproven.
 	for _, e := range ch.Edits {
-		if r, err := filepath.Rel(m.modDir, m.abs(e.Path)); err != nil || strings.HasPrefix(r, "..") {
+		if !osfile.Holds(m.modDir, m.abs(e.Path)) {
 			return nil, refuse("%s uses what %s declares, and it is in another module of this workspace.\nTry: move the type with rename (which builds every module it edits), or move %s by hand.", e.Path, from, from)
 		}
 	}
@@ -198,7 +199,7 @@ func (j *job) resolveSpec(spec string) error {
 	switch len(hits) {
 	case 0:
 		parent := filepath.Dir(j.pDir)
-		if r, err := filepath.Rel(m.modDir, parent); err != nil || strings.HasPrefix(r, "..") {
+		if !osfile.Holds(m.modDir, parent) {
 			parent = m.modDir
 		}
 		return j.resolveDir(filepath.Join(parent, spec), false)
@@ -214,7 +215,7 @@ func (j *job) resolveDir(dir string, file bool) error {
 	m := j.m
 	dir = filepath.Clean(dir)
 	rel := m.rel(dir)
-	if r, err := filepath.Rel(m.modDir, dir); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+	if !osfile.Holds(m.modDir, dir) {
 		return refuse("%s is outside module %s.\nTry: move it by hand.", rel, m.modPath)
 	}
 	for d := dir; d != filepath.Clean(m.modDir); d = filepath.Dir(d) {

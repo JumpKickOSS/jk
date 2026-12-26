@@ -943,11 +943,6 @@ func exeName(n string) string {
 	return n
 }
 
-func isFile(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && !fi.IsDir()
-}
-
 // verbEffect is what a verb's job leaves for others, which decides what it does at a release tag
 // whose lock its commit does not hold (runVerbOnce).
 type verbEffect int

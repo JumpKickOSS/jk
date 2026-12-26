@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // HostMemory is what the host has: its total and what it can still hand out without swapping.
@@ -122,7 +124,7 @@ func ownCgroup(root string) string {
 		return ""
 	}
 	own := filepath.Join(mount, strings.TrimPrefix(p, "/"))
-	if rel, err := filepath.Rel(mount, own); err != nil || strings.HasPrefix(rel, "..") {
+	if !osfile.Holds(mount, own) {
 		return ""
 	}
 	if fi, err := os.Stat(own); err != nil || !fi.IsDir() {
@@ -136,8 +138,7 @@ func groupsUp(group, mount string) []string {
 	mount = filepath.Clean(mount)
 	var out []string
 	for p := filepath.Clean(group); ; p = filepath.Dir(p) {
-		rel, err := filepath.Rel(mount, p)
-		if err != nil || strings.HasPrefix(rel, "..") {
+		if !osfile.Holds(mount, p) {
 			break
 		}
 		out = append(out, p)

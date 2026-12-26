@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/toolchain"
@@ -99,7 +100,7 @@ func (p *Pipeline) absentPack(id string) string {
 		}
 	}
 	for _, dir := range p.cfg.Packs {
-		if at := filepath.Join(dir, id); isFile(filepath.Join(at, "pack.json")) {
+		if at := filepath.Join(dir, id); osfile.IsFile(filepath.Join(at, "pack.json")) {
 			return fmt.Sprintf("the %s pack in %s came after this daemon started; `jk daemon restart` loads it", id, at)
 		}
 	}

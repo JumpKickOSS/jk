@@ -71,3 +71,28 @@ func TestWriteExport(t *testing.T) {
 		})
 	}
 }
+
+// A file that is inside the workspace by its spelling alone, through a link the checkout ships, is
+// refused before anything is written.
+func TestWriteExportThroughALinkOut(t *testing.T) {
+	base := t.TempDir()
+	root, out := filepath.Join(base, "ws"), filepath.Join(base, "out")
+	for _, d := range []string{root, out} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(out, filepath.Join(root, "app")); err != nil {
+		t.Skip(err)
+	}
+	var p Pipeline
+	files := []protocol.FileEdit{{File: filepath.Join(root, "pom.xml"), Text: "x"}, {File: filepath.Join(root, "app", "pom.xml"), Text: "x"}}
+	if _, err := p.writeExport(protocol.ExportResult{Pack: "p", Format: "f"}, files, root, true, false); err == nil || !strings.Contains(err.Error(), "outside the workspace") {
+		t.Errorf("err = %v", err)
+	}
+	for _, f := range []string{filepath.Join(root, "pom.xml"), filepath.Join(out, "pom.xml")} {
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("%s was written", f)
+		}
+	}
+}
