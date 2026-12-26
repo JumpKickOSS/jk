@@ -98,7 +98,8 @@ var drainEvery int64 = 1 << 20
 var parsedSince atomic.Int64
 
 // ReleaseMemory drops the tree-sitter runtime's cached arenas (after a bulk
-// index; the next parse allocates afresh).
+// index; the next parse allocates afresh). The runtime's pool of record pages,
+// at most 128 MiB, it drops itself after they lie unused for 30 seconds.
 func ReleaseMemory() {
 	parsedSince.Store(0)
 	ts.DrainArenaPools()
@@ -246,8 +247,8 @@ func (x *extractor) Version() string  { return x.version }
 func (x *extractor) Tier() graph.Tier { return graph.Syntactic }
 
 // Extract parses src whole under the parse limit ([Options.DeadlineFor]), reads the facts off
-// the tree and releases it. A parse that stopped early still yields the facts of its partial
-// tree, with the file marked Partial, and Stopped when what stopped it was the limit.
+// the tree and releases it. A parse the limit stopped has an empty tree: no facts, with the file
+// marked Partial and Stopped.
 func (x *extractor) Extract(p string, src []byte) (f *graph.Fragment, err error) {
 	if x.lang == langVue {
 		return x.extractSFC(p, src)
@@ -340,11 +341,9 @@ func (x *extractor) parse(b *graph.Builder, p string, src []byte) (partial, stop
 	}
 	// A tree with a syntax error is partial as a Go file with one is (golang.go): error recovery
 	// may have swallowed declarations whole (an unbalanced call in a method body hid every
-	// member after it), and a tree whose root does not span the source (gotreesitter's
-	// Truncated, which ParseStoppedEarly does not count) has an error too. What such a parse did
-	// not read is unknown, not removed: an edited file keeps the declarations its last compile
-	// named (graph's keepStaleDecls), and no answer over it is complete. A parse the limit (time,
-	// memory) stopped is Stopped too: what a run under no limit would add is missing.
+	// member after it). What such a parse did not read is unknown, not removed: an edited file
+	// keeps the declarations its last compile named (graph's keepStaleDecls), and no answer over
+	// it is complete. A parse the limit (time, memory) stopped is Stopped too: its tree is empty.
 	root := tree.RootNode()
 	stopped = limitStopped(tree)
 	partial = stopped || tree.ParseStoppedEarly() || root.HasError()

@@ -7,16 +7,16 @@ jk is Apache-2.0 (LICENSE, NOTICE). It includes the components below, each under
 | Component | Version | Licence | Source |
 |---|---|---|---|
 | The Go programming language (standard library and runtime) | 1.27.5 | BSD-3-Clause | https://go.dev |
-| github.com/odvcencio/gotreesitter | v0.58.0 | MIT | https://pkg.go.dev/github.com/odvcencio/gotreesitter@v0.58.0 |
+| github.com/odvcencio/gotreesitter | v0.59.0 | MIT | https://pkg.go.dev/github.com/odvcencio/gotreesitter@v0.59.0 |
 | github.com/pelletier/go-toml/v2 | v2.4.3 | MIT | https://pkg.go.dev/github.com/pelletier/go-toml/v2@v2.4.3 |
 | github.com/tetratelabs/wazero | v1.12.0 | Apache-2.0 | https://pkg.go.dev/github.com/tetratelabs/wazero@v1.12.0 |
-| github.com/ulikunitz/xz | v0.5.17 | BSD-3-Clause | https://pkg.go.dev/github.com/ulikunitz/xz@v0.5.17 |
-| golang.org/x/mod | v0.43.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/mod@v0.43.0 |
+| github.com/ulikunitz/xz | v0.5.18 | BSD-3-Clause | https://pkg.go.dev/github.com/ulikunitz/xz@v0.5.18 |
+| golang.org/x/mod | v0.44.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/mod@v0.44.0 |
 | golang.org/x/sync | v0.25.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/sync@v0.25.0 |
-| golang.org/x/sys | v0.50.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/sys@v0.50.0 |
-| golang.org/x/term | v0.48.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/term@v0.48.0 |
+| golang.org/x/sys | v0.51.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/sys@v0.51.0 |
+| golang.org/x/term | v0.49.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/term@v0.49.0 |
 | golang.org/x/text | v0.45.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/text@v0.45.0 |
-| golang.org/x/tools | v0.53.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/tools@v0.53.0 |
+| golang.org/x/tools | v0.54.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/tools@v0.54.0 |
 
 ## Dashboard assets embedded in jkd
 
@@ -106,7 +106,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 ```
 
-### github.com/odvcencio/gotreesitter v0.58.0
+### github.com/odvcencio/gotreesitter v0.59.0
 
 `LICENSE`:
 
@@ -2514,9 +2514,9 @@ fortran -- https://github.com/stadelmanma/tree-sitter-fortran @ 2880b7aab4fb
     copyright line. No copyright statement is asserted here; the repository owner (stadelmanma) is
     recorded for reference only, not as a confirmed copyright holder.
 
-fsharp -- https://github.com/ionide/tree-sitter-fsharp @ 5141851c278a
+fsharp -- https://github.com/ionide/tree-sitter-fsharp @ b576ecf7ced0
   Copyright (c) 2023 Nikolaj Sidorenco
-  License file: https://github.com/ionide/tree-sitter-fsharp/blob/5141851c278a99958469eb1736c7afc4ec738e47/LICENSE
+  License file: https://github.com/ionide/tree-sitter-fsharp/blob/b576ecf7ced09c0cd74a39618694512dcfc6c110/LICENSE
 
 gdscript -- https://github.com/PrestonKnopp/tree-sitter-gdscript @ 89e66b6bdc00
   Copyright (c) 2016 Max Brunsfeld
@@ -2874,9 +2874,9 @@ svelte -- https://github.com/tree-sitter-grammars/tree-sitter-svelte @ ae5199db4
   Copyright (c) 2024 Amaan Qureshi <amaanq12@gmail.com>
   License file: https://github.com/tree-sitter-grammars/tree-sitter-svelte/blob/ae5199db47757f785e43a14b332118a5474de1a2/LICENSE
 
-swift -- https://github.com/alex-pinkus/tree-sitter-swift @ 00bbb0a2550f
+swift -- https://github.com/alex-pinkus/tree-sitter-swift @ 171fa3bc3432
   Copyright (c) 2021 alex-pinkus
-  License file: https://github.com/alex-pinkus/tree-sitter-swift/blob/00bbb0a2550f8bc0023a2a4992922d51ae045626/LICENSE
+  License file: https://github.com/alex-pinkus/tree-sitter-swift/blob/171fa3bc343233fe07f5e17205aaada33d778825/LICENSE
 
 tablegen -- https://github.com/amaanq/tree-sitter-tablegen @ b1170880c613
   Copyright (c) 2023 Sebastian Neubauer <flakebi@t-online.de>, Amaan Qureshi <amaanq12@gmail.com>
@@ -3450,6 +3450,36 @@ as the name is changed.
   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
 
  0. You just DO WHAT THE FUCK YOU WANT TO.
+```
+
+`licenses/Rust-MIT.txt`:
+
+``` text
+Copyright (c) The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ```
 
 `licenses/grammars.json`:
@@ -4405,13 +4435,13 @@ as the name is changed.
     {
       "name": "fsharp",
       "repo": "https://github.com/ionide/tree-sitter-fsharp",
-      "ref": "5141851c278a99958469eb1736c7afc4ec738e47",
+      "ref": "b576ecf7ced09c0cd74a39618694512dcfc6c110",
       "spdx": "MIT",
       "license_name": "MIT License",
       "copyright_holders": [
         "Copyright (c) 2023 Nikolaj Sidorenco"
       ],
-      "license_file_url": "https://github.com/ionide/tree-sitter-fsharp/blob/5141851c278a99958469eb1736c7afc4ec738e47/LICENSE",
+      "license_file_url": "https://github.com/ionide/tree-sitter-fsharp/blob/b576ecf7ced09c0cd74a39618694512dcfc6c110/LICENSE",
       "method": "github_license_api",
       "copyleft": false
     },
@@ -5774,13 +5804,13 @@ as the name is changed.
     {
       "name": "swift",
       "repo": "https://github.com/alex-pinkus/tree-sitter-swift",
-      "ref": "00bbb0a2550f8bc0023a2a4992922d51ae045626",
+      "ref": "171fa3bc343233fe07f5e17205aaada33d778825",
       "spdx": "MIT",
       "license_name": "MIT License",
       "copyright_holders": [
         "Copyright (c) 2021 alex-pinkus"
       ],
-      "license_file_url": "https://github.com/alex-pinkus/tree-sitter-swift/blob/00bbb0a2550f8bc0023a2a4992922d51ae045626/LICENSE",
+      "license_file_url": "https://github.com/alex-pinkus/tree-sitter-swift/blob/171fa3bc343233fe07f5e17205aaada33d778825/LICENSE",
       "method": "github_license_api",
       "copyleft": false
     },
@@ -6613,7 +6643,7 @@ wazero
 Copyright 2020-2023 wazero authors
 ```
 
-### github.com/ulikunitz/xz v0.5.17
+### github.com/ulikunitz/xz v0.5.18
 
 `LICENSE`:
 
@@ -6646,7 +6676,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### golang.org/x/mod v0.43.0
+### golang.org/x/mod v0.44.0
 
 `LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.5 `LICENSE`.
 
@@ -6658,13 +6688,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 `PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.5 `PATENTS`.
 
-### golang.org/x/sys v0.50.0
+### golang.org/x/sys v0.51.0
 
 `LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.5 `LICENSE`.
 
 `PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.5 `PATENTS`.
 
-### golang.org/x/term v0.48.0
+### golang.org/x/term v0.49.0
 
 `LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.5 `LICENSE`.
 
@@ -6676,7 +6706,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 `PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.5 `PATENTS`.
 
-### golang.org/x/tools v0.53.0
+### golang.org/x/tools v0.54.0
 
 `LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.5 `LICENSE`.
 

@@ -46,9 +46,8 @@ type Options struct {
 	// DeadlineMax (0: no cap). With Deadline 0 all three take their defaults
 	// ([DefaultDeadline], [DefaultDeadlinePerKiB], [DefaultDeadlineMax]);
 	// with Deadline set, the other two are used as given, so Deadline alone
-	// is a fixed bound. A parse that runs out yields the facts of its partial
-	// tree, and the fragment's file is marked [graph.File.Partial] and
-	// [graph.File.Stopped]. Time spent waiting for a parse slot (see
+	// is a fixed bound. A parse that runs out leaves no tree and so no facts, and
+	// the fragment's file is marked [graph.File.Partial] and [graph.File.Stopped]. Time spent waiting for a parse slot (see
 	// [ParseSlots]) or off the CPU does not count.
 	Deadline       time.Duration
 	DeadlinePerKiB time.Duration
@@ -84,9 +83,9 @@ type TSRoot struct {
 // codeVersion changes whenever the facts emitted for some input change: Java's, Go's (its walker
 // is go/ast's, the others' tree-sitter's) and TypeScript's and JavaScript's, each its own.
 const (
-	codeVersion   = "8"
+	codeVersion   = "9"
 	goCodeVersion = "11"
-	tsCodeVersion = "10"
+	tsCodeVersion = "11"
 )
 
 // deadlines is the effective base, per-KiB step and cap.

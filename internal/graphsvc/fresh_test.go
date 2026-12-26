@@ -306,8 +306,7 @@ func TestPartialParseKeepsOtherFilesExactUses(t *testing.T) {
 	}
 }
 
-// A body edit that leaves a syntax error before run(int): error recovery swallows the members
-// after it, or the tree stops short of the source (gotreesitter's Truncated). Either way run(int)'s
+// A body edit that leaves a syntax error before run(int): error recovery swallows it. run(int)'s
 // declaration is in the text and not in the syntactic facts; the file is partial, so it keeps the
 // declarations its last compile named, and the unchanged caller's compiler fact keeps its target
 // (JK-FZT5Y: without it, 0 sites and no target, the answer CI gave).
@@ -316,8 +315,8 @@ func TestBrokenEditKeepsOtherFilesExactUses(t *testing.T) {
 	const head = "package p;\nclass A {\n  void run() {\n    while (i < s.length()) {\n"
 	const tail = "    }\n  }\n  void run(int n) {}\n}\n"
 	for _, tt := range []struct{ name, edit string }{
-		{"members swallowed", head + "      throw new Ex, token, \"x\");\n" + tail},
-		{"truncated", head + "      throw new ParseExceptiondex, token, \"expected #RGB or #RRGGBB\");\n" + tail},
+		{"open block", head + "      if (token) {\n" + tail},
+		{"open string", head + "      String s = \"x;\n" + tail},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			root, state := t.TempDir(), t.TempDir()
