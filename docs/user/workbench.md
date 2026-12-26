@@ -65,7 +65,9 @@ one of those directories is followed.
 
 No process a build starts gets jk's own secrets (`JK_REPO_<ID>_TOKEN` and the other repository
 logins, the forge tokens, `JK_GPG_PASSPHRASE`, `JK_CACHE_REMOTE_TOKEN`): only the step that signs a
-publish reads the passphrase. Tests otherwise get your environment, as you run them.
+publish reads the passphrase. The one exception is a login a Java member lists by name, which its
+tests and build scripts get ([java/tests.md](java/tests.md#credentials)). Tests otherwise get your
+environment, as you run them.
 
 ## The code graph
 

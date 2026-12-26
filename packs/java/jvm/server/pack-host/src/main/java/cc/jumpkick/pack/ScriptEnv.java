@@ -14,7 +14,6 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.test.SuiteEnvReads;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -101,12 +100,6 @@ final class ScriptEnv {
         });
         List<String> names = J.strs(plan, "names");
         Map<String, Object> fixed = J.map(plan, "fixed");
-        Map<String, String> out = CaseRun.childEnv(base, x.env(), names, fixed, JavaHomes.runningJavaHome());
-        // A credential of jk's the module declares by name is meant for the script (ChildEnv.withhold).
-        Set<String> asked = new HashSet<>(names);
-        asked.addAll(fixed.keySet());
-        String forwarded = ChildEnv.forwardedValue(asked);
-        if (forwarded != null) out.put(ChildEnv.FORWARDED, forwarded);
-        return out;
+        return CaseRun.childEnv(base, x.env(), names, fixed, JavaHomes.runningJavaHome());
     }
 }

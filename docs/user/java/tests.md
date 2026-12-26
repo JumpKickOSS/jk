@@ -115,6 +115,14 @@ classes with Jupiter's engine alone) fail the run too (`java:no-tests-discovered
 to `[java.test-dependencies]`. A test root with no test class in it, and one whose every test the tags
 leave to another suite, are an empty run and green.
 
+## Credentials
+
+jk keeps its own logins (`JK_REPO_<ID>_TOKEN`, `_USERNAME` and `_PASSWORD`, the forge tokens) from
+tests. A suite that needs one lists it: `[test] env = ["JK_REPO_NEXUS_TOKEN"]`, or `[env] optional` (or
+`require`), which gives it to the member's build scripts too. Only the listed names pass. Their values
+are masked in output, are in no record, and another value runs the tests again. `JK_CACHE_KEY_SEED`,
+`JK_CACHE_REMOTE_TOKEN` and `JK_RELEASE_SIGNING_KEY` cannot be listed.
+
 ## Caching
 
 A green suite replays while what it read holds. Its key covers the files the tests were found to

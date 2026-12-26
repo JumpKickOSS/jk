@@ -190,7 +190,9 @@ final class TestInputs {
         SuiteEnvReads.Policy policy = SuiteEnvReads.Policy.of(b);
         List<String> caller = new ArrayList<>();
         for (String n : names) {
-            if (fixed.containsKey(n) || SuiteEnvReads.volatileName(n) || BuildEnv.withheld(n)) continue;
+            if (fixed.containsKey(n) || SuiteEnvReads.volatileName(n) || BuildEnv.refused(n)) continue;
+            // A credential of jk's is the tests' only when the module lists it by name.
+            if (BuildEnv.withheld(n) && !forwarded.contains(n)) continue;
             boolean seen = policy.strict() ? policy.held(n) : policy.visible(n) || policy.held(n);
             if (!seen && !forwarded.contains(n) && !JVM_OPTIONS.contains(n)) continue;
             caller.add(n);

@@ -977,7 +977,9 @@ final class CaseRun {
      * The test JVM's environment: the caller's (what jkd hands this worker), each variable the
      * action keys on as jkd gave its value, or taken out when the caller has none, then what jk
      * fixes for every test JVM ({@code fixed}), and the JDK it runs on as {@code JAVA_HOME}. jk's own
-     * withheld names (the cache seed, its credentials) never pass from the caller.
+     * withheld names (the cache seed, its credentials) never pass from the caller unless the module
+     * lists one: such a name is in {@code keyedNames} or {@code fixed}, and {@link
+     * ChildEnv#FORWARDED} names it to every {@link ChildEnv#withhold}.
      */
     static Map<String, String> childEnv(
             Map<String, String> base,
@@ -986,7 +988,7 @@ final class CaseRun {
             Map<String, Object> fixed,
             Path javaHome) {
         Map<String, String> out = new LinkedHashMap<>(base);
-        out.keySet().removeIf(BuildEnv::withheld);
+        out.keySet().removeIf(name -> BuildEnv.withheld(name) || ChildEnv.FORWARDED.equalsIgnoreCase(name));
         for (String name : keyedNames) {
             String v = keyed.get(name);
             if (v != null) out.put(name, v);
@@ -994,6 +996,10 @@ final class CaseRun {
         }
         fixed.forEach((k, v) -> out.put(k, String.valueOf(v)));
         out.put("JAVA_HOME", javaHome.toString());
+        Set<String> asked = new HashSet<>(keyedNames);
+        asked.addAll(fixed.keySet());
+        String forwarded = ChildEnv.forwardedValue(asked);
+        if (forwarded != null) out.put(ChildEnv.FORWARDED, forwarded);
         return out;
     }
 
