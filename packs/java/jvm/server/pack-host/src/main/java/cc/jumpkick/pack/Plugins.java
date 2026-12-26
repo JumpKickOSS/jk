@@ -3,6 +3,8 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.SnapshotQualifier;
+import cc.jumpkick.config.StampedMemo;
+import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
@@ -26,9 +28,11 @@ import cc.jumpkick.runtime.PluginBuild;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -1068,25 +1072,37 @@ final class Plugins {
         return out;
     }
 
-    private static final Map<Path, String> TOOL_DIGESTS = new ConcurrentHashMap<>();
+    /**
+     * By path and, for a file, its stamp: a jar replaced in place is another tool. A directory's
+     * stamp says nothing (each use touches it), and its content is what its name says it is.
+     */
+    private static final StampedMemo<Path, Object, String> TOOL_DIGESTS = StampedMemo.bounded(4_096);
 
     /** A fetched tool by content: a file's sha256, a directory's (a closure, an unpacked archive) tree. */
     static String toolDigest(Path p) throws IOException {
-        String known = TOOL_DIGESTS.get(p);
-        if (known != null) return known;
-        String d;
-        if (Files.isDirectory(p)) {
+        boolean dir = Files.isDirectory(p);
+        FileStamp stamp = dir ? null : FileStamp.of(p);
+        if (!dir && stamp == null) throw new NoSuchFileException(p.toString());
+        try {
+            return TOOL_DIGESTS.get(p, dir ? "directory" : stamp, () -> readToolDigest(p, dir));
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    private static String readToolDigest(Path p, boolean dir) {
+        try {
+            if (!dir) return Hashing.sha256Hex(p);
             Set<String> lines = new TreeSet<>();
             PathUtil.forEachRegularFile(
                     p, (f, attrs) -> lines.add(p.relativize(f).toString().replace('\\', '/') + "=" + attrs.size()));
             // A content-addressed directory (jk's closure and archive caches are named by what they
             // hold): its name and its listing stand for its bytes.
-            d = Hashing.sha256Hex((p.getFileName() + "\n" + String.join("\n", lines)).getBytes(StandardCharsets.UTF_8));
-        } else {
-            d = Hashing.sha256Hex(p);
+            return Hashing.sha256Hex(
+                    (p.getFileName() + "\n" + String.join("\n", lines)).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
-        TOOL_DIGESTS.put(p, d);
-        return d;
     }
 
     // ---- packaging ---------------------------------------------------------------------------

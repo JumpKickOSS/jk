@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.java.compiler.ZincJavaCompiler;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -49,6 +50,23 @@ final class Workspaces {
             this.exports = new Exports(members, resolutions);
             resolutions.fetchThrough(through);
             ideModels = new IdeModels(members, resolutions, through, cache);
+        }
+
+        /**
+         * Drops the members that left the workspace, before request {@code p} plans or resolves:
+         * what is neither named by it nor in the workspace as its members' reads last listed it.
+         */
+        void forgetAbsent(Map<String, Object> p) {
+            if (!(p.get("members") instanceof List<?> asked)) return;
+            List<String> ids = new ArrayList<>();
+            for (Object o : asked) {
+                Object id = o instanceof Map<?, ?> in ? in.get("member") : o;
+                if (id != null) ids.add(id.toString());
+            }
+            for (Members.Member gone : members.forgetAbsent(ids)) {
+                resolutions.forget(gone.id());
+                CompileClasspaths.forget(gone.dir());
+            }
         }
     }
 
@@ -162,7 +180,10 @@ final class Workspaces {
                 gone[0] = true;
                 return null;
             });
-            if (gone[0]) dropped++;
+            if (!gone[0]) continue;
+            dropped++;
+            CompileClasspaths.forgetUnder(w.root);
+            ZincJavaCompiler.forgetWorkspace(w.root);
         }
         return dropped;
     }

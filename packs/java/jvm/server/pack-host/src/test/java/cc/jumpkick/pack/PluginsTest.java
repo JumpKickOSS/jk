@@ -2,13 +2,20 @@
 package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.plugin.build.KeyProbe;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class PluginsTest {
 
@@ -59,6 +66,19 @@ class PluginsTest {
                 null,
                 false,
                 probe);
+    }
+
+    /** A tool's jar replaced in place, at the same size and its time put back, is another tool. */
+    @Test
+    void aToolReplacedInPlaceIsDigestedAgain(@TempDir Path dir) throws Exception {
+        Path tool = Files.writeString(dir.resolve("tool.jar"), "one");
+        FileTime old = FileTime.from(Instant.now().minusSeconds(3_600));
+        Files.setLastModifiedTime(tool, old);
+        String one = Plugins.toolDigest(tool);
+        Files.writeString(tool, "two");
+        Files.setLastModifiedTime(tool, old);
+        assertThat(Plugins.toolDigest(tool)).isNotEqualTo(one);
+        assertThatThrownBy(() -> Plugins.toolDigest(dir.resolve("gone.jar"))).isInstanceOf(IOException.class);
     }
 
     @Test

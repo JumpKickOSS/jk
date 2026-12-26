@@ -145,6 +145,11 @@ public final class ZincJavaCompiler {
         ProcessorLoaders.retireIdleButLatest();
     }
 
+    /** What a resident process drops of a workspace it forgets: the hashes of the files under {@code root}. */
+    public static void forgetWorkspace(Path root) {
+        ContentHashes.forgetUnder(root);
+    }
+
     /**
      * What a resident process that has stayed idle a while longer drops: its idle annotation
      * processors' class loaders ({@link ProcessorLoaders#retireIdle}), whose processors' static
