@@ -19,8 +19,7 @@ import org.w3c.dom.Element;
 
 /**
  * JaCoCo for a coverage run: the agent a suite JVM starts with and the command-line tool that turns
- * its execution data into the XML the {@code coverage.*} guard measures and the results file read,
- * and the HTML report beside it. Both come from the project's repositories at the one release this
+ * its execution data into the XML the results file reads and the HTML report beside it. Both come from the project's repositories at the one release this
  * pack pins, by the digests below: coverage is a flag of a test run, so no lock names them, and the
  * agent runs in every test JVM. A repository that serves other bytes is refused.
  */

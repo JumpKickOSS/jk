@@ -19,12 +19,10 @@ class ManifestGuardsTest {
     }
 
     @Test
-    void the_two_keys_parse() {
-        GuardsConfig c = ManifestGuards.parse(
-                Toml.parse("[guards]\non-build = false\ncoverage-report = \"target/jacoco.xml\"\n"));
+    void on_build_parses() {
+        GuardsConfig c = ManifestGuards.parse(Toml.parse("[guards]\non-build = false\n"));
         assertThat(c.declared()).isTrue();
         assertThat(c.onBuild()).isFalse();
-        assertThat(c.coverageReport()).isEqualTo("target/jacoco.xml");
     }
 
     @Test
@@ -33,6 +31,9 @@ class ManifestGuardsTest {
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("unknown key `onbuild`")
                 .hasMessageContaining("jk-guards.toml");
+        assertThatThrownBy(() -> ManifestGuards.parse(Toml.parse("[guards]\ncoverage-report = \"jacoco.xml\"\n")))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("unknown key `coverage-report`");
     }
 
     @Test

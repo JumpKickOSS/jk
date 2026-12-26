@@ -703,11 +703,17 @@ public final class MavenRepo {
         return answer.flatMap(a -> Hashing.checksumFromSidecar(new String(a.body(), StandardCharsets.UTF_8), 64));
     }
 
-    /** See {@link RepoGroup#forgetMiss}. */
+    /**
+     * See {@link RepoGroup#forgetMiss}. An artifact the store holds is missed by nobody, so what is
+     * remembered is that this repository publishes no {@code .sha256} (or no checksum) beside it: that
+     * stands for its day, or every lock would ask for it again.
+     */
     void forgetMiss(Coordinate coord, Instant asOf) {
         if (local()) return;
+        String path = MavenLayout.artifactPath(coord);
+        if (localMirror.stored(path, null).isPresent()) return;
         // A snapshot's files are never remembered missing.
-        URI uri = fetchBase.resolve(MavenLayout.artifactPath(coord));
+        URI uri = fetchBase.resolve(path);
         transport.forgetMiss(uri, asOf);
         URI routed = centralMirror.routeForDownload(uri);
         if (!routed.equals(uri)) transport.forgetMiss(routed, asOf);

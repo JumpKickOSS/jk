@@ -4,6 +4,7 @@ package cc.jumpkick.guard.schema;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The closed set of rule kinds. A rule names exactly one; the kind fixes the schema, the substrate,
@@ -26,13 +27,11 @@ public enum Kind {
     API("api", Substrate.BYTECODE, Lane.WORKSPACE, "public API compatibility ratchet"),
     DEPEND("depend", Substrate.MODEL, Lane.MODEL, "dependency policy over manifest and resolved lock"),
     TOOLCHAIN("toolchain", Substrate.MODEL, Lane.MODEL, "build environment requirements"),
-    TIERS("tiers", Substrate.BYTECODE, Lane.MODULE, "test-tier routing"),
     TEXT("text", Substrate.TEXT, Lane.TREE, "a pattern over text"),
     METRIC("metric", Substrate.TEXT, Lane.TREE, "numeric caps and ratchets"),
     VOCABULARY("vocabulary", Substrate.HYBRID, Lane.TREE, "owner constants banned as literals elsewhere"),
     PARITY("parity", Substrate.TEXT, Lane.TREE, "two extractions must agree"),
     GENERATED("generated", Substrate.TEXT, Lane.TREE, "a block in a file is rendered from a source of truth"),
-    OUTPUT("output", Substrate.OUTPUT, Lane.OUTPUT, "build artefact assertions"),
     COMMIT("commit", Substrate.TEXT, Lane.HOOK, "commit-message rules");
 
     private final String id;
@@ -88,6 +87,11 @@ public enum Kind {
     /** The keys every kind shares (`why`, `scope`, `allow`, `baseline`, `fixture`, …). */
     public static List<KeySpec> commonKeys() {
         return KindSchemas.common();
+    }
+
+    /** Why {@code measure} is none a {@code metric} rule can name, or null when it is one. */
+    public static @Nullable String measureProblem(String measure) {
+        return KindSchemas.measureProblem(measure);
     }
 
     public static Optional<Kind> byId(String id) {

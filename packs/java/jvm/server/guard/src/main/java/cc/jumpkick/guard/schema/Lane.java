@@ -11,8 +11,6 @@ public enum Lane {
     WORKSPACE,
     /** Root, {@code --guard} and {@code jk guard}: the tree scan. */
     TREE,
-    /** Root, after package / native / test-with-coverage. */
-    OUTPUT,
     /** Never a build task: the commit-msg hook. */
     HOOK
 }

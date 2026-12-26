@@ -23,6 +23,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The key tables, one-of groups and examples per kind. Data, not code: the loader validates against
@@ -57,6 +58,18 @@ final class KindSchemas {
     private record Schema(List<KeySpec> keys, List<KeyGroup> groups, InsteadRule instead, String example) {}
 
     private static final Map<Kind, Schema> SCHEMAS;
+
+    /** What a {@code metric} rule can measure; {@code matches:} names a rule. */
+    private static final List<String> MEASURES = List.of(
+            "lines", "fqcn", "matches:<rule>", "comment-lines", "methods", "params", "public-members", "cyclomatic");
+
+    private static final String MATCHES = "matches:";
+
+    /** Why {@code measure} is none a {@code metric} rule can name, or null when it is one. */
+    static @Nullable String measureProblem(String measure) {
+        boolean known = measure.startsWith(MATCHES) ? measure.length() > MATCHES.length() : MEASURES.contains(measure);
+        return known ? null : "unknown measure `" + measure + "`; measures are " + String.join(", ", MEASURES);
+    }
 
     static {
         Map<Kind, Schema> m = new EnumMap<>(Kind.class);
@@ -306,23 +319,6 @@ final class KindSchemas {
                 """.formatted(RepositorySpec.CENTRAL));
         define(
                 m,
-                Kind.TIERS,
-                InsteadRule.OPTIONAL,
-                List.of(
-                        optional("uses", STRING_LIST, "type globs whose use routes a test class"),
-                        optional("tagged", STRING_LIST, "tags whose presence routes a test class"),
-                        optional("suite", STRING, "the suite such classes must live in"),
-                        optional("tag", STRING, "the tag such classes must carry")),
-                List.of(new KeyGroup(List.of("uses", "tagged"), true), new KeyGroup(List.of("suite", "tag"), true)),
-                """
-                [guards.containers-are-integration]
-                kind  = "tiers"
-                uses  = ["org.testcontainers.**"]
-                suite = "integration"
-                why   = "a Docker daemon is not a unit-test dependency"
-                """);
-        define(
-                m,
                 Kind.TEXT,
                 InsteadRule.REQUIRED,
                 List.of(
@@ -359,10 +355,7 @@ final class KindSchemas {
                 Kind.METRIC,
                 InsteadRule.ABSENT,
                 List.of(
-                        required(
-                                "measure",
-                                STRING,
-                                "lines, fqcn, matches:<rule>, comment-lines, methods, params, public-members, cyclomatic, coverage.line, coverage.branch, jar-size, native-size, lint.findings, lint.<tool>"),
+                        required("measure", STRING, String.join(", ", MEASURES)),
                         optional("cap", NUMBER_OR_TABLE, "maximum, scalar or per-language table"),
                         optional("min", NUMBER_OR_TABLE, "minimum, scalar or per-language table"),
                         optional(
@@ -437,21 +430,6 @@ final class KindSchemas {
                 into     = "docs/contributors/code-as-art.md"
                 markers  = "guards"
                 why      = "the registry drifted twice by hand; the third reconciliation is not by hand"
-                """);
-        define(
-                m,
-                Kind.OUTPUT,
-                InsteadRule.ABSENT,
-                List.of(
-                        optional("pom", TABLE, "no-unspecified = true, groups = [published groups]"),
-                        optional("jar", TABLE, "forbid-entries, require-entries"),
-                        optional("manifest", TABLE, "jar manifest attributes that must be present")),
-                List.of(new KeyGroup(List.of("pom", "jar", "manifest"), false)),
-                """
-                [guards.published-poms]
-                kind = "output"
-                pom  = { no-unspecified = true, groups = ["cc.jumpkick"] }
-                why  = "a POM with an unspecified coordinate is an artifact nobody can depend on"
                 """);
         define(
                 m,

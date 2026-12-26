@@ -339,8 +339,9 @@ resident memory.
 - No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,
   no Kotlin and Groovy in one member. Spock, Kotest and scalafmt are untested.
 - No exact graph facts for Kotlin, Groovy or Scala.
-- Guard tests (`src/guard`) do not run: `jk guard` warns of the members that have some. The guards'
-  output lane and a coverage rollup are not done. `jk dev` is absent.
+- Guard tests (`src/guard`) do not run: `jk guard` warns of the members that have some. No guard
+  rule reads a jar, a POM, or a coverage or lint report. A coverage rollup is not done. `jk dev` is
+  absent.
 - `format --check` offline fails with a raw worker error when the formatter's jars are not in the
   store.
 - No `jkx` / `jk tool`, `jk trust`, `jk auth`, `jshell`, `mvn`/`gradle` passthrough, git or path
