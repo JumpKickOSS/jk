@@ -9,7 +9,7 @@
 #   scripts/ci/browser.sh
 #
 # The browser is Playwright's own Chromium, else an installed Chrome, Chromium or Edge. The same
-# script runs by hand on macOS and, from Git Bash, on Windows.
+# script runs by hand on macOS and, from a Git Bash that is not elevated, on Windows.
 #
 #   JK_E2E_BROWSER       another browser: `firefox`, or the path of a Chromium
 #   JK_E2E_BROWSER_RUN   only the tests whose names match (Playwright's --grep)

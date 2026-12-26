@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // TestDashboardInABrowser drives the dashboard this jk embeds in a real browser (Playwright,
@@ -26,6 +28,9 @@ import (
 // JK_E2E_BROWSER names another browser (web/e2e/browser.ts); JK_E2E_BROWSER_RUN is passed on as
 // Playwright's --grep; JK_E2E_BROWSER_OUT keeps the screenshots and traces of what failed.
 func TestDashboardInABrowser(t *testing.T) {
+	if osfile.IsElevated() {
+		t.Skip("this terminal is elevated, whose daemon has another token after each restart, and the tests restart it: run it from one that is not")
+	}
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +70,13 @@ func TestDashboardInABrowser(t *testing.T) {
 		dir, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if local := e.lookup("LOCALAPPDATA"); runtime.GOOS == "windows" {
+			// Without that folder, Chrome's first start takes the profile it is given for the person's own
+			// and refuses to be driven in it.
+			if err := os.MkdirAll(local, 0o700); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if r := e.jk(dir, "test"); r.code != 0 {
 			t.Fatalf("the first run in %s: %s", dir, r)
