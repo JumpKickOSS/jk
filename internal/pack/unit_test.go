@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -346,6 +347,80 @@ func TestGlobsSkipTheOutputRoot(t *testing.T) {
 		}
 		if !slices.Contains(rels, "src/a.txt") {
 			t.Errorf("%s: the glob lost the sources: %v", id, rels)
+		}
+	}
+}
+
+// A directory input that is itself a link, and the directory a glob starts in, are read through the
+// link, under the names the input gives: an edit behind it moves the key. A link inside is not
+// followed.
+func TestLinkedInputDirectoryIsFollowed(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.MkdirAll(filepath.Join(real, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(real, "sub", "a.x")
+	if err := os.WriteFile(src, []byte("1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked")
+	if err := os.Symlink("real", link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	if err := os.Symlink("sub", filepath.Join(real, "inner")); err != nil {
+		t.Fatal(err)
+	}
+	digest := func(p string) string {
+		t.Helper()
+		d, _, err := digestPath(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	tree := func(p string) string {
+		t.Helper()
+		d, err := treekey.Digest(p, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if digest(link) != digest(real) || tree(link) != tree(real) {
+		t.Error("the tree behind the link digests as another than the tree itself")
+	}
+	if _, files, err := digestPath(link); err != nil || !slices.Equal(files, []string{filepath.Join(link, "sub", "a.x")}) {
+		t.Errorf("files %v %v, want them under the link's name", files, err)
+	}
+	for pattern, want := range map[string][]string{"linked/**/*.x": {"linked/sub/a.x"}, "linked/**": {"linked/inner", "linked/sub/a.x"}} {
+		if got, err := globFiles(root, pattern, nil, nil); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %v %v, want %v", pattern, got, err, want)
+		}
+	}
+	if got, err := globFiles(link, "**/*.x", nil, nil); err != nil || !slices.Equal(got, []string{"sub/a.x"}) {
+		t.Errorf("a linked root: %v %v", got, err)
+	}
+	d, k := digest(link), tree(link)
+	if err := os.WriteFile(src, []byte("22"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if digest(link) == d || tree(link) == k {
+		t.Error("an edit behind the link did not move the digest")
+	}
+}
+
+// A glob enters no directory its pattern cannot match below, and misses none it can.
+func TestReaches(t *testing.T) {
+	for _, c := range []struct {
+		pattern, dir string
+		want         bool
+	}{
+		{"*.json", "src", false}, {"**", "src/a", true}, {"**/*.x", "src/a", true}, {"a/*/c.x", "a/b", true},
+		{"a/*/c.x", "a/b/c", false}, {"a/*/c.x", "b", false}, {"a/**/c.x", "a/b/c", true}, {"a/**", "b", false},
+	} {
+		if got := reaches(strings.Split(c.pattern, "/"), strings.Split(c.dir, "/")); got != c.want {
+			t.Errorf("reaches(%s, %s) = %v", c.pattern, c.dir, got)
 		}
 	}
 }

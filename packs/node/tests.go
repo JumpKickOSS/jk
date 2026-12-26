@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +17,7 @@ import (
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
@@ -385,8 +385,12 @@ type lastPass struct {
 	Containers []protocol.TestContainerResult `json:"containers,omitempty"`
 }
 
-// snapshot is a member's source files by member-relative path, each its content digest.
+// snapshot is a member's source files by member-relative path, each its content digest, and the
+// files it reads outside its directory (outsideReads) by absolute path after outsideMark.
 type snapshot map[string]string
+
+// outsideMark starts the name of a snapshot's file outside the member.
+const outsideMark = "//"
 
 // relatedConfig are files whose change reaches tests no import graph shows: the whole suite runs.
 var relatedConfig = sync.OnceValue(func() *regexp.Regexp {
@@ -417,7 +421,7 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]stri
 	}
 	state := stateFile(dir, m.dir)
 	lp := readLastPass(state)
-	now := takeSnapshot(m)
+	now := takeSnapshot(m, pc.outside[m.id])
 	p.setPending(pc.root, m.id+":node:test", pendingPass{file: state, snap: now})
 	if lp == nil || (pc.req != nil && (pc.req.RerunTests || pc.req.Force)) {
 		return nil, ""
@@ -431,7 +435,7 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]stri
 	}
 	for f := range last {
 		if _, ok := now[f]; !ok {
-			return nil, f + " was removed since the last passing run"
+			return nil, strings.TrimPrefix(f, outsideMark) + " was removed since the last passing run"
 		}
 	}
 	sort.Strings(changed)
@@ -442,6 +446,9 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, runner, text string) ([]stri
 		return nil, fmt.Sprintf("%d files changed since the last passing run", len(changed))
 	}
 	for _, f := range changed {
+		if name, ok := strings.CutPrefix(f, outsideMark); ok {
+			return nil, name + " changed, outside the package"
+		}
 		if relatedConfig().MatchString(f) || !relatedCode().MatchString(f) {
 			return nil, f + " changed, which no import reaches"
 		}
@@ -457,7 +464,7 @@ func (p *Pack) markPending(m *member, pc *planCtx) []string {
 	dir := p.cacheDir
 	p.mu.Unlock()
 	if dir != "" {
-		p.setPending(pc.root, m.id+":node:test", pendingPass{file: stateFile(dir, m.dir), snap: takeSnapshot(m)})
+		p.setPending(pc.root, m.id+":node:test", pendingPass{file: stateFile(dir, m.dir), snap: takeSnapshot(m, pc.outside[m.id])})
 	}
 	return nil
 }
@@ -502,41 +509,51 @@ func writeLastPass(file string, lp *lastPass) error {
 	return os.Rename(tmp, file)
 }
 
-// takeSnapshot digests the member's source files: every file sourceInputs takes.
-func takeSnapshot(m *member) snapshot {
-	ex := sourceInputs(m)[0].Exclude
+// takeSnapshot digests the member's source files, every file sourceInputs takes, and those it reads
+// outside its directory.
+func takeSnapshot(m *member, outside outsideReads) snapshot {
 	s := snapshot{}
-	_ = filepath.WalkDir(m.dir, func(p string, d os.DirEntry, err error) error {
+	s.add(sourceTree{dir: m.dir, exclude: sourceExcludes(m)}, "")
+	for _, t := range outside.trees {
+		s.add(t, outsideMark+filepath.ToSlash(t.dir)+"/")
+	}
+	for _, f := range outside.files {
+		s[outsideMark+filepath.ToSlash(f)] = treekey.FileSum(f)
+	}
+	return s
+}
+
+// digest is the snapshot as one digest.
+func (s snapshot) digest() string {
+	h := sha256.New()
+	for _, f := range sortedKeys(s) {
+		fmt.Fprintf(h, "%s\x00%s\n", f, s[f])
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// add digests a tree's files into the snapshot, each named by prefix and its path in the tree.
+func (s snapshot) add(t sourceTree, prefix string) {
+	_ = filepath.WalkDir(t.dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		rel, _ := filepath.Rel(m.dir, p)
+		rel, _ := filepath.Rel(t.dir, p)
 		rel = filepath.ToSlash(rel)
 		if rel == "." {
 			return nil
 		}
 		if d.IsDir() {
-			if excluded(rel+"/x", ex) {
+			if excluded(rel+"/x", t.exclude) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() || excluded(rel, ex) {
-			return nil
-		}
-		f, err := os.Open(p)
-		if err != nil {
-			return nil
-		}
-		h := sha256.New()
-		_, err = io.Copy(h, f)
-		f.Close()
-		if err == nil {
-			s[rel] = hex.EncodeToString(h.Sum(nil))
+		if d.Type().IsRegular() && !excluded(rel, t.exclude) {
+			s[prefix+rel] = treekey.FileSum(p)
 		}
 		return nil
 	})
-	return s
 }
 
 // excluded reports whether rel matches one of the exclude globs ("dir/**", "**/*.x", a name).

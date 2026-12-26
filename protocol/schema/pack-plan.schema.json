@@ -396,7 +396,7 @@
         },
         "tree": {
           "type": "boolean",
-          "description": "With path, a directory: keyed whole as a test runner's own result cache checks what a test read (every entry by path, type, mode, size, modification time and content; .git directories left out), each declared in-tree output of another action under it as that output (this action runs after its writer). Digested when the action is about to run; not handed to the run nor checked after it. More than 100,000 entries keeps the result out of the cache."
+          "description": "With path, a directory: keyed whole as a test runner's own result cache checks what a test read (every entry by path, type, mode, size and content; .git directories left out), each declared in-tree output of another action under it as that output (this action runs after its writer). Digested when the action is about to run; not handed to the run nor checked after it. More than 100,000 entries keeps the result out of the cache."
         },
         "names": {
           "type": "boolean",

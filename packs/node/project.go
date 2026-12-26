@@ -27,6 +27,13 @@ type PackageJSON struct {
 		Node string `json:"node"`
 	} `json:"engines"`
 	Workspaces json.RawMessage `json:"workspaces"`
+	// The package's entries: what an importer of it reads (member.entersSources).
+	Main    json.RawMessage `json:"main"`
+	Module  json.RawMessage `json:"module"`
+	Types   json.RawMessage `json:"types"`
+	Typings json.RawMessage `json:"typings"`
+	Browser json.RawMessage `json:"browser"`
+	Exports json.RawMessage `json:"exports"`
 	// Bin and Directories.Bin are the package's executables: an install links them into
 	// node_modules/.bin and makes the files themselves executable.
 	Bin         json.RawMessage `json:"bin"`

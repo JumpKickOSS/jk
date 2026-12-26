@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// TestDigest: the digest moves with what a test runner's cache checks of a path a test read (a
-// file's content, its modification time alone, its mode, an empty directory, a symbolic link's
-// destination outside the tree), not with .git or what skip leaves out; a tree past the limit is
+// TestDigest: the digest moves with what a test may read of a path (a file's content, its mode, an
+// empty directory, a symbolic link's destination outside the tree), not when a file is written again
+// with the bytes it had, nor with .git or what skip leaves out; a tree past the limit is
 // not keyed.
 func TestDigest(t *testing.T) {
 	root := t.TempDir()
@@ -47,12 +47,13 @@ func TestDigest(t *testing.T) {
 		t.Error("a data file's content did not move the key")
 	}
 	golden := filepath.Join(root, "data", "golden.txt")
+	put("data/golden.txt", "b\n")
 	if err := os.Chtimes(golden, time.Now(), time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	d := key()
-	if d == c {
-		t.Error("a modification time alone did not move the key")
+	if d != c {
+		t.Error("a file written again with the same bytes moved the key")
 	}
 	// Read-only: the one mode change Windows has (no execute bit there; go's test cache sees it).
 	if err := os.Chmod(golden, 0o444); err != nil {

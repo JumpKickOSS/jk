@@ -45,7 +45,7 @@ func TestListCache(t *testing.T) {
 	var c listCache
 	list := func() int {
 		t.Helper()
-		if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), true); err != nil {
+		if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), nil, true); err != nil {
 			t.Fatal(err)
 		}
 		return int(r.n.Load())
@@ -124,7 +124,7 @@ func TestListCache(t *testing.T) {
 		}
 	}
 	// A plan without tests is answered from the answer with them (a superset), not listed again.
-	if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), false); err != nil {
+	if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := int(r.n.Load()); got != 9 {
@@ -246,7 +246,7 @@ func TestListCacheSeesPackagesComeAndGo(t *testing.T) {
 			var c listCache
 			list := func() []*golist.Package {
 				t.Helper()
-				pkgs, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), true)
+				pkgs, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), nil, true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -314,7 +314,7 @@ func TestListCacheChecksRacyStamps(t *testing.T) {
 		var c listCache
 		list := func() {
 			t.Helper()
-			if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), true); err != nil {
+			if _, err := c.list(context.Background(), r, goBin, mod, "env", golist.GoEnv(true), nil, true); err != nil {
 				t.Fatal(err)
 			}
 		}
