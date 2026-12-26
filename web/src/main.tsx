@@ -19,7 +19,8 @@ window.addEventListener('hashchange', () => {
   const next = takeCode();
   if (next) {
     void signInWith(next).then((token) => {
-      dashboard.signIn(token);
+      // A spent address does not sign out a page that is signed in.
+      if (token) dashboard.signIn(token);
     });
     return;
   }
