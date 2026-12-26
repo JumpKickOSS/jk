@@ -76,8 +76,8 @@ public final class JavaSourceApi {
      * the exported view even though they are private: their accessors are the record's API.
      */
     public enum View {
-        DECLARATIONS("java-src.2:"),
-        EXPORTED("java-api.2:"),
+        DECLARATIONS,
+        EXPORTED,
         /**
          * What an annotation processor can shape output from: {@link #DECLARATIONS} less private
          * methods that carry no annotation. A processor generates from fields, types and annotated
@@ -85,19 +85,12 @@ public final class JavaSourceApi {
          * method, so renaming one is a body edit even in a module that runs a processor. The
          * forecast's body-only hint reads it; compile keys keep {@link #DECLARATIONS}.
          */
-        PROCESSOR("java-proc.2:"),
+        PROCESSOR,
         /**
          * The whole file as code, bodies included, without its comments and layout: two files with
          * one code digest compile to classes that differ in their line tables alone.
          */
-        CODE("java-code.1:");
-
-        /** The memo's key prefix; it moves with what {@link #renderUnit} writes, so no earlier shape is served. */
-        private final String memoNamespace;
-
-        View(String memoNamespace) {
-            this.memoNamespace = memoNamespace;
-        }
+        CODE
     }
 
     /**
@@ -144,7 +137,7 @@ public final class JavaSourceApi {
             if (out.containsKey(abs)) continue;
             String content = FileHashMemo.contentHash(abs);
             contentByPath.put(abs, content);
-            String hit = AbiMemo.get(view.memoNamespace + content);
+            String hit = AbiMemo.get(view + ":" + content);
             if (hit != null) {
                 out.put(abs, hit);
             } else {
@@ -161,7 +154,7 @@ public final class JavaSourceApi {
                 String token;
                 if (shape != null) {
                     token = PREFIX + Hashing.sha256Hex(shape);
-                    AbiMemo.put(view.memoNamespace + content, token);
+                    AbiMemo.put(view + ":" + content, token);
                 } else {
                     // Not memoized: the next sighting asks javac again, in case the file was
                     // mid-edit.

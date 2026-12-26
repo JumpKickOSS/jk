@@ -17,7 +17,7 @@ import java.util.TreeMap;
  * Content (not path/mtime) fingerprint for cache keys: CAS path encodes the hash; local files use
  * raw content SHA ({@code file:…}); directories use a tree of the same. Packagers emit
  * byte-reproducible jars ({@code DeterministicZip}), so raw jar bytes are stable across no-op
- * rebuilds and match CAS digests seeded by {@link FileHashMemo#rememberContent} after clean→restore.
+ * rebuilds.
  * Missing entries become a distinct {@code missing:} token spelled with the entry's module-relative
  * path, so an absent jar is the same absence in every checkout and still distinct from its
  * neighbours.
@@ -120,9 +120,8 @@ public final class ClasspathFingerprint {
             hashInto(abs, digests);
             return entryFromOutputDigests(digests);
         }
-        // Raw content for jars and non-jars alike: deterministic packaging makes raw stable, and
-        // rememberContent can seed it for free after an action-cache restore. The memo is what
-        // stops every build from re-hashing each non-CAS jar (repos/ deps, sibling module jars,
+        // Raw content for jars and non-jars alike: deterministic packaging makes raw stable. The
+        // memo is what stops every build from re-hashing each non-CAS jar (repos/ deps, sibling module jars,
         // worker fat jars).
         if (attrs.isRegularFile()) return "file:" + FileHashMemo.contentHash(abs, attrs);
         return "missing:" + PortablePath.of(abs);

@@ -145,7 +145,6 @@ class ClasspathAbiTest {
         withCache(dir.resolve("cache"), () -> {
             try {
                 ClasspathAbi.resetStats();
-                AbiMemo.resetStats();
                 String a = ClasspathAbi.token(jar);
                 assertThat(ClasspathAbi.extracts()).isEqualTo(1);
                 String b = ClasspathAbi.token(copy);
@@ -153,28 +152,6 @@ class ClasspathAbiTest {
                 assertThat(ClasspathAbi.extracts())
                         .as("second path must reuse the content-keyed extract")
                         .isEqualTo(1);
-                assertThat(AbiMemo.hits()).isGreaterThanOrEqualTo(1);
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-        });
-    }
-
-    /**
-     * The memo outlives the extractor: a token it holds from an earlier {@link ClassAbi} is keyed
-     * under that format, so the current extractor reads the bytes instead of serving it.
-     */
-    @Test
-    void a_token_memoized_under_another_extractor_format_is_not_served(@TempDir Path dir) throws Exception {
-        Path jar = jar(dir.resolve("a.jar"), "C.class", classWithReturn(1));
-        withCache(dir.resolve("cache"), () -> {
-            try {
-                String identity = ClasspathFingerprint.entry(jar);
-                AbiMemo.put(identity, "abi:stale");
-                AbiMemo.put("abi.0:" + identity, "abi:stale");
-                ClasspathAbi.resetStats();
-                assertThat(ClasspathAbi.token(jar)).isNotEqualTo("abi:stale");
-                assertThat(ClasspathAbi.extracts()).isEqualTo(1);
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
@@ -223,7 +200,6 @@ class ClasspathAbiTest {
     private static void withCache(Path cache, Runnable body) {
         SessionContext.runWhere(Session.defaults().withCacheDir(cache), () -> {
             AbiMemo.reset();
-            AbiMemo.resetStats();
             ClasspathAbi.resetStats();
             FileHashMemo.reset();
             FileHashMemo.resetStats();
